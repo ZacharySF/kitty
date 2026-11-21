@@ -98,6 +98,19 @@ sources:
     min_interval_seconds: 5
     options:
       max_topics: 40
+  linkedin:  # OFF by default: LinkedIn's robots.txt disallows all crawling; opt-in exception (GUIDE)
+    kind: aggregator
+    enabled: false
+    fragile: true  # signed-out guest pages in an isolated Firefox; a block or 429 stays an error
+    min_interval_seconds: 8
+    cache_ttl_minutes: 0
+    options:
+      posted_within_seconds: 10800  # LinkedIn's f_TPR=r<seconds>: 3600 = last hour, 86400 = last day
+      locations:
+      - United States
+      max_searches: 6
+      max_pages: 3  # 10 postings per page, newest first
+      max_details: 20
   usajobs:
     kind: gov
     enabled: false

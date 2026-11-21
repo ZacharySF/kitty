@@ -38,6 +38,7 @@ from kitty.core.discovery.hackernews import HackerNewsAdapter
 from kitty.core.discovery.hiringcafe import HiringCafeAdapter
 from kitty.core.discovery.http import PoliteHttp
 from kitty.core.discovery.jobspy_source import JobSpyAdapter
+from kitty.core.discovery.linkedin import LinkedInAdapter
 from kitty.core.discovery.repos import (
     DereC4Adapter, NuftAdapter, SimplifyAdapter, SpeedyApplyAdapter, VanshAdapter,
 )
@@ -81,6 +82,7 @@ ADAPTERS = {
     "hackernews": HackerNewsAdapter,
     "starbucks": StarbucksAdapter,
     "hiringcafe": HiringCafeAdapter,
+    "linkedin": LinkedInAdapter,
     "jobspy": JobSpyAdapter,
 }
 

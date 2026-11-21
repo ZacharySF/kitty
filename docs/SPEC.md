@@ -40,6 +40,7 @@ Stage 1: done.
   * Ashby: GET api.ashbyhq.com/posting-api/job-board/<name>?includeCompensation=true. Use workplaceType, not isRemote. A board that returns 0 jobs after previously returning jobs = warning status.
   * Workday (fragile): POST https://<tenant>.<wdN>.myworkdayjobs.com/wday/cxs/<tenant>/<site>/jobs with JSON {"appliedFacets":{}, "limit":20, "offset":0, "searchText":"intern"}; paginate by offset; details via GET .../job/<externalPath>. Always send searchText (Workday paginates to at most 2,000 results and returns empty pages past that; limit maxes at 20 and larger values return HTTP 400; only the first page carries total, later pages return 0). 1-2 s between requests. Respect robots.txt.
   * JobSpy (python-jobspy): Indeed, Google, ZipRecruiter, Glassdoor. LinkedIn off by default. Conservative results_wanted, our own delay between calls, cache. Indeed allows only one of hours_old / job_type+is_remote / easy_apply per search; Google needs a google_search_term written like a Google Jobs query.
+  * LinkedIn (`linkedin`, off by default): see the addendum entry; JobSpy's LinkedIn site stays off.
   * USAJOBS: GET https://data.usajobs.gov/api/search with headers Host: data.usajobs.gov, User-Agent: <configured email>, Authorization-Key: <key from .env>. Focus on internships / Pathways / student programs.
   * Hacker News "Who is hiring" monthly threads via the HN Algolia API.
   * Manual import: paste URL or JD text (for Handshake and other portals with no API).
@@ -551,3 +552,14 @@ Stage 1: done.
   upload group, family attach control, styled box, Workday prompt); a required one is
   a `hidden_target_refused` handoff and never ready. Checks: `uv run pytest
   tests/test_apply_widgets.py tests/test_no_hidden.py tests/test_apply.py tests/test_application_selectors.py`.
+- 2026-11-20: `linkedin` discovery source, the one owner-approved exception to the
+  robots rule (LinkedIn's robots.txt is `Disallow: /` for every crawler). Off by
+  default; runs when enabled or named (`kitty discover --source linkedin`) for tracks
+  listing it. Signed-out guest search (`/jobs-guest/jobs/api/seeMoreJobPostings/search`,
+  `sortBy=DD`, `f_TPR=r<posted_within_seconds>`) and posting pages
+  (`/jobs-guest/jobs/api/jobPosting/<id>`) in headless Firefox on `data/linkedin-firefox`;
+  plain HTTP is answered 429 with a cookie-setting script. Capped (`max_searches`,
+  `max_pages` x 10, `max_details`) and paced (>= 5 s, default 8 s). An uncleared 429 check
+  is `rate_limited`, a sign-in wall/redirect is an error, both stop the run with what was
+  read kept (partial). Searches never close postings. Checks: `uv run pytest
+  tests/test_discovery_linkedin.py`.

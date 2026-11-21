@@ -54,7 +54,7 @@ FREE_SOURCES = frozenset({
     "simplify2027", "nuft2027", "vansh2027", "speedyapply2027", "derec4", "greenhouse",
     "lever", "ashby", "smartrecruiters", "workable", "workday", "employers",
     "local_employers", "usajobs", "research", "yc_internships", "hackernews",
-    "starbucks", "hiringcafe", "jobspy",
+    "starbucks", "hiringcafe", "linkedin", "jobspy",
 })
 STATIC_TYPES = {
     ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
