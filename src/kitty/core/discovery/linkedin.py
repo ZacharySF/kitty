@@ -2,13 +2,13 @@
 
 Opt-in exception, off by default. LinkedIn's robots.txt disallows all automated
 access (`User-agent: *` / `Disallow: /`) and its user agreement forbids scraping.
-Every other kitty source respects robots.txt; this one exists only because I
-turned it on knowingly (2026-11-20) for my own job search, and it stays as small
-as it can be:
+Every other kitty source respects robots.txt; this one exists only because the
+owner turned it on knowingly (2026-11-20) for their own job search, and it stays
+as small as it can be:
 
   * never signed in: the guest endpoints only, in a headless Firefox with a
     profile of its own (data/linkedin-firefox), never the form filler's profile
-    or my everyday browser, so no account is ever at risk;
+    or the owner's everyday browser, so no account is ever at risk;
   * no hidden automation flag, changed user agent or solved challenge. Plain
     HTTP gets a 429 page whose script sets a cookie and reloads; a real browser
     clears it by itself. One that does not clear within CHALLENGE_WAIT, or a
