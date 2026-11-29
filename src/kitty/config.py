@@ -873,6 +873,21 @@ class BrowserSettings(_Base):
     foxpaw: str = "foxpaw"
 
 
+class LearnSettings(_Base):
+    """`kitty apply learn`: after each stop, an agent teaches the filler (a developer tool: its
+    lessons are commits to this kitty checkout, merged only through the full test suite)."""
+
+    #: The teacher's command: omp or an omp-compatible agent CLI, run non-interactively (`-p`).
+    teacher: str = "omp"
+    model: str = "sonnet"
+    #: Each lesson stops after this long.
+    max_minutes: int = Field(default=45, ge=5, le=240)
+    #: A code lesson pays off only when its code runs again: a site-behaviour stop on a page whose
+    #: code fewer open jobs than this use (its ATS family's, or its site's when the family is
+    #: unknown) is finished by hand in its window instead. Missing facts are always taught.
+    reach_to_teach: int = Field(default=3, ge=1)
+
+
 class ApplyFile(_Base):
     """config/apply.yaml - the Stage 4 daily-flow settings (reminders and the digest)."""
 
@@ -891,8 +906,9 @@ class ApplyFile(_Base):
     autofill_pause_seconds: float = Field(default=15.0, ge=2)
     #: Login and account creation remain off unless explicitly approved locally.
     authentication: AuthenticationSettings = Field(default_factory=AuthenticationSettings)
-    recovery: RecoverySettings = Field(default_factory=RecoverySettings)
     browser: BrowserSettings = Field(default_factory=BrowserSettings)
+    learn: LearnSettings = Field(default_factory=LearnSettings)
+    recovery: RecoverySettings = Field(default_factory=RecoverySettings)
     #: Tick the application's own required terms-of-service/use and privacy-policy
     #: checkboxes for the owner (fields.accepted_terms); certifications, signatures, background
     #: checks, opt-ins and waivers stay the owner's. Off unless set locally.
