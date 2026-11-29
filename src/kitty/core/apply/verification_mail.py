@@ -601,15 +601,20 @@ def _restore(frame: Frame, account: tuple[str, str], original: str, owned: str) 
     """, original, owned)
 
 
+#: The account a Gmail title names ("Inbox (3) - me@example.com - Gmail").
+_TITLE_ACCOUNT = re.compile(r" - ([^\s@]+@[^\s@]+) - ")
+
+
 def _signed_in_as(bidi: Bidi, node: dict, mailbox: str) -> bool:
-    """Whether a Gmail tab shows `mailbox`. Gmail titles name the account
-    ("Inbox - me@x.com - Gmail"); a profile with several Google accounts may show another
-    inbox in u/0 (whichever account signed in first)."""
+    """False when a Gmail tab's title names another account than `mailbox`: a profile with
+    several Google accounts may show another inbox in u/0 (whichever signed in first). A title
+    naming no account is judged by its messages, as before."""
     try:
         title = Frame(bidi, node["context"], node.get("url", "")).call("() => document.title", timeout=5)
     except BidiError:
         return False
-    return isinstance(title, str) and f" - {mailbox} - " in title.casefold()
+    named = _TITLE_ACCOUNT.search(title) if isinstance(title, str) else None
+    return named is None or named.group(1).casefold() == mailbox.casefold()
 
 
 def _mailbox_candidates(bidi: Bidi, request: MailRequest,
@@ -622,7 +627,8 @@ def _mailbox_candidates(bidi: Bidi, request: MailRequest,
         # Reuse the profile's signed-in session, not another browser's cookies.
         # Keep the tab available for the next run or a normal manual sign-in.
         tab = open_tab(bidi, background=True)
-        tab.goto(_MAIL_ORIGIN + "/mail/?authuser=" + quote(mailbox, safe="@"))  # that account, not u/0
+        # authuser picks the recipient's account over the u/0 index (whichever signed in first).
+        tab.goto(_MAIL_ORIGIN + "/mail/u/0/?authuser=" + quote(mailbox, safe="@"))
         deadline = time.monotonic() + _WAIT_SECONDS
         while True:
             _checkpoint(request, checkpoint)

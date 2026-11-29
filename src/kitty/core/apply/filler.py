@@ -1683,7 +1683,8 @@ def _fill_all(
                 restartable = firefox is not None and not restarted
                 try:
                     retained = successor or _retained_tab(bidi, job)
-                    tab = retained or open_tab(bidi, background=background, window=bidi.own_windows)
+                    tab = retained or open_tab(bidi, background=background,
+                                               window=getattr(bidi, "own_windows", False))
                 except ConnectionLost:
                     # Lost between two jobs: every filled tab was released, but the
                     # session is orphaned and no new one can start until a restart.

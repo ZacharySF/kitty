@@ -258,10 +258,7 @@ _POST = frozenset({"POST"})
 # posts a violation report for every script and XHR. Cloudflare's reporting service is not an
 # employer endpoint: its payload never goes out, and dropping it never stops a fill.
 # https://developers.cloudflare.com/client-side-security/reference/settings/
-_CLOUDFLARE_CSP_REPORT = Rule("cloudflare.csp_report", origin=re.compile(r"^https://csp-reporting\.cloudflare\.com$"),
-                              methods=_POST, path=re.compile(r"^/cdn-cgi/script_monitor/report/?$"))
-#: Reports every family drops quietly.
-_BACKGROUND_REPORTS = (_CLOUDFLARE_CSP_REPORT,)
+_CSP_REPORT_ORIGIN = "https://csp-reporting.cloudflare.com"
 # Ashby pages send Datadog Real User Monitoring beacons (POST browser-intake-datadoghq.com
 # /api/v2/rum and /api/v2/replay, seen 2026-11-24 on Ramp's posting); as `ashby.unlisted` the
 # first one stopped the fill. Only that host and those paths, dropped quietly.
@@ -414,11 +411,15 @@ def policy(event: Mapping | Request, family: str | Profile, tokens: Iterable[Tok
     if denied is not None:
         return decided(FAIL, denied.id)
     looks_like_submit = _GENERIC.matches(request)
-    reported = first((*_BACKGROUND_REPORTS, *profile.reports))
+    if request.method == "POST" and request.origin == _CSP_REPORT_ORIGIN \
+            and request.path == "/cdn-cgi/script_monitor/report":
+        reported = "cloudflare.csp_report"                  # every family
+    else:
+        reported = next((rule.id for rule in profile.reports if rule.matches(request)), None)
     if reported is not None and not request.navigation and not looks_like_submit:
         # Telemetry the page sends to a third-party reporting host never reaches the employer:
         # its payload is never let out, but a dropped beacon is no reason to stop the fill.
-        return Decision(FAIL, reported.id, request.method, request.path, stop_fill=False)
+        return Decision(FAIL, reported, request.method, request.path, stop_fill=False)
     if profile.deny_non_get_on_review and review:
         return decided(FAIL, f"{profile.family}.review")
 
