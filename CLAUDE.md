@@ -28,10 +28,13 @@ The private checkpoint records progress, not new authorization.
   only generic `.example` configuration and clearly synthetic fixtures.
 - Respect robots.txt, rate limits and access restrictions. An error, capped query
   or blocked source is not a healthy empty result. Bounded-search absence cannot
-  close a posting. Never bypass authentication to expand discovery. The one
-  owner-approved robots exception is the `linkedin` source: off by default,
-  signed-out guest pages only, its own headless Firefox profile, capped and paced,
-  and any challenge, block or sign-in wall stays an error. Add no others.
+  close a posting. Never bypass authentication to expand discovery. Two
+  owner-approved exceptions exist, both off by default; add no others. The
+  `linkedin` source breaks the robots rule: signed-out guest pages only, its own
+  headless Firefox profile, capped and paced, and any challenge, block or sign-in
+  wall stays an error. The `instagram_stories` source signs in: on a burner
+  account's Instaloader session file (never a password, never the owner's
+  account), watched accounts only, paced, and a refused session stops the run.
 - Optional paid triage requires explicit cost estimation/approval and a hard cap.
   Redact contact details before sending resume text. The `kitty resumes` improver
   stays local and deterministic. Resume Workshop cloud help (Rika edits and company

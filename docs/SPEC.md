@@ -41,6 +41,7 @@ Stage 1: done.
   * Workday (fragile): POST https://<tenant>.<wdN>.myworkdayjobs.com/wday/cxs/<tenant>/<site>/jobs with JSON {"appliedFacets":{}, "limit":20, "offset":0, "searchText":"intern"}; paginate by offset; details via GET .../job/<externalPath>. Always send searchText (Workday paginates to at most 2,000 results and returns empty pages past that; limit maxes at 20 and larger values return HTTP 400; only the first page carries total, later pages return 0). 1-2 s between requests. Respect robots.txt.
   * JobSpy (python-jobspy): Indeed, Google, ZipRecruiter, Glassdoor. LinkedIn off by default. Conservative results_wanted, our own delay between calls, cache. Indeed allows only one of hours_old / job_type+is_remote / easy_apply per search; Google needs a google_search_term written like a Google Jobs query.
   * LinkedIn (`linkedin`, off by default): see the addendum entry; JobSpy's LinkedIn site stays off.
+  * Instagram stories (`instagram_stories`, off by default): see the addendum entry.
   * USAJOBS: GET https://data.usajobs.gov/api/search with headers Host: data.usajobs.gov, User-Agent: <configured email>, Authorization-Key: <key from .env>. Focus on internships / Pathways / student programs.
   * Hacker News "Who is hiring" monthly threads via the HN Algolia API.
   * Manual import: paste URL or JD text (for Handshake and other portals with no API).
@@ -563,3 +564,18 @@ Stage 1: done.
   is `rate_limited`, a sign-in wall/redirect is an error, both stop the run with what was
   read kept (partial). Searches never close postings. Checks: `uv run pytest
   tests/test_discovery_linkedin.py`.
+- 2026-11-28: `instagram_stories` discovery source, the one owner-approved exception to
+  "never sign in to expand discovery". Off by default; runs when enabled or named for
+  tracks listing it. Reads the live stories of `options.accounts` on a burner account's
+  Instaloader session file (`session_user`, `session_file`), never a password and never
+  the owner's account, through the app API (`api/v1/users/web_profile_info/`,
+  `api/v1/feed/reels_media/?reel_ids=<id>`, login checked with
+  `api/v1/accounts/current_user/`), paced >= 2 s. Claude (`options.provider` anthropic or
+  openrouter, default triage.yaml's; `options.model`, default Haiku 5.5) reads each frame
+  once into openings (company, role, location, season, printed
+  URL, details) under a JSON schema; the link sticker (unwrapped from l.instagram.com)
+  is the application URL. `data/instagram-stories.json` keeps account ids and each
+  story's openings until it expires; `max_reads` caps frames read per run. A session
+  Instagram refuses (logged out, checkpoint, rate limit) or a failed read stops the run
+  with what was read kept (partial); one account's failure is that account's. Stories
+  never close postings. Checks: `uv run pytest tests/test_discovery_instagram_stories.py`.

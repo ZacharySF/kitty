@@ -37,6 +37,7 @@ from kitty.core.discovery.employers import EmployersAdapter, LocalEmployersAdapt
 from kitty.core.discovery.hackernews import HackerNewsAdapter
 from kitty.core.discovery.hiringcafe import HiringCafeAdapter
 from kitty.core.discovery.http import PoliteHttp
+from kitty.core.discovery.instagram_stories import InstagramStoriesAdapter
 from kitty.core.discovery.jobspy_source import JobSpyAdapter
 from kitty.core.discovery.linkedin import LinkedInAdapter
 from kitty.core.discovery.repos import (
@@ -83,6 +84,7 @@ ADAPTERS = {
     "starbucks": StarbucksAdapter,
     "hiringcafe": HiringCafeAdapter,
     "linkedin": LinkedInAdapter,
+    "instagram_stories": InstagramStoriesAdapter,
     "jobspy": JobSpyAdapter,
 }
 

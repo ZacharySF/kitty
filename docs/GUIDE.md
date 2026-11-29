@@ -2747,6 +2747,31 @@ Additional channels:
   internship term keeps only internship titles. Search pages are samples: a posting
   missing from one never closes a job, and a run whose last page was full reports
   `capped`. A page with text but no job cards (a layout change) fails that search.
+- `instagram_stories` (**off by default**): the live stories of the Instagram
+  accounts in `options.accounts` (e.g. `zero2sudo`), for creators who post openings
+  to stories first. Stories exist only for signed-in viewers and Instagram's terms
+  forbid automated collection, so this is an explicit, owner-approved exception: it
+  signs in as a **burner** account, never yours, and Instagram may ban it. Make the
+  burner on Instagram, run `instaloader --login BURNER` once (it asks for the password
+  and any two-factor code, then writes `~/.config/instaloader/session-BURNER`), and set
+  `options.session_user: BURNER` (and `session_file` if you moved the file; a relative
+  path is under `data/`). kitty reads that file, never a password; when Instagram
+  signs the session out, the run stops with the command to run again. Requests use
+  Instagram's app API, at least `min_interval_seconds` (2) apart; stories are not
+  marked seen. Claude reads each story frame once (a video's cover image) and lists
+  the openings it announces: company, role, location, season, any printed URL;
+  frames about anything else give nothing. It goes through `options.provider`
+  (`anthropic` or `openrouter`; default: `triage.yaml`'s) with that provider's key and
+  `options.model` (default `claude-haiku-5-5`, or `anthropic/claude-haiku-5.5` on
+  OpenRouter; well under a cent a frame), at most
+  `max_reads` (40) frames a run; the rest wait for the next run. A link sticker is
+  the application URL; without one the posting links to the story. What each story
+  held is kept in `data/instagram-stories.json` until the story expires, so later
+  runs cost nothing for it. Stories last 24 hours: run it at least daily (it is not
+  in the web's free-source list because reading frames costs money; use
+  `kitty discover --source instagram_stories` or the schedule). Add
+  `instagram_stories` to a track's `sources`. A story missing from a run never
+  closes a job.
 
 Brave search is **off even if a key is present**. To opt in, set the `BRAVE` key
 (`kitty keys set BRAVE`, or `BRAVE_SEARCH_API_KEY` in the gitignored `.env`) and set
