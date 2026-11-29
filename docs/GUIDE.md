@@ -2725,6 +2725,53 @@ Additional channels:
   graduate-only degree requirements are dropped like Simplify's, and a stated security
   clearance becomes an eligibility note. Malformed postings make a source partial
   (or failed if none are usable), not a healthy empty result.
+- `linkedin` (**off by default**): LinkedIn's signed-out job search, newest first.
+  LinkedIn's robots.txt disallows all automated access and its user agreement forbids
+  scraping, so this is an explicit, owner-approved exception to rika!'s robots rule:
+  enable it in `sources.yaml` (or run it once with `kitty discover --source linkedin`)
+  and add `linkedin` to a track's `sources`. Each search is a track term in each of
+  `options.locations` (default `United States`; a track's `near` rule searches its city
+  within the radius), at most `max_searches` (6, up to 40) per run, round-robin across
+  tracks. `posted_within_seconds` is LinkedIn's `f_TPR=r<seconds>` freshness filter:
+  `3600` = the last hour, `86400` = the last day (default `10800`, three hours). Results
+  come newest first, `max_pages` pages of 10 each (3, up to 10), then up to
+  `max_details` posting pages (20, up to 100) for the description, employment type,
+  seniority and whether LinkedIn sends applicants off-site. Every page load is at least
+  `min_interval_seconds` (8, never under 5) after the last. Pages load in headless
+  Firefox with its own profile (`data/linkedin-firefox`), never signed in and never the
+  form filler's or your everyday profile. Plain HTTP gets LinkedIn's 429 cookie check;
+  the browser clears it by itself or the run stops (`rate_limited`), and a redirect to a
+  sign-in wall stops it as an error. No challenge is solved and nothing is retried.
+  Postings link to `linkedin.com/jobs/view/<id>`; signed-out pages hide the employer's
+  own apply link, so `apply_url` stays empty. LinkedIn matches keywords loosely, so an
+  internship term keeps only internship titles. Search pages are samples: a posting
+  missing from one never closes a job, and a run whose last page was full reports
+  `capped`. A page with text but no job cards (a layout change) fails that search.
+- `instagram_stories` (**off by default**): the live stories of the Instagram
+  accounts in `options.accounts` (e.g. `zero2sudo`), for creators who post openings
+  to stories first. Stories exist only for signed-in viewers and Instagram's terms
+  forbid automated collection, so this is an explicit, owner-approved exception: it
+  signs in as a **burner** account, never yours, and Instagram may ban it. Make the
+  burner on Instagram, run `instaloader --login BURNER` once (it asks for the password
+  and any two-factor code, then writes `~/.config/instaloader/session-BURNER`), and set
+  `options.session_user: BURNER` (and `session_file` if you moved the file; a relative
+  path is under `data/`). kitty reads that file, never a password; when Instagram
+  signs the session out, the run stops with the command to run again. Requests use
+  Instagram's app API, at least `min_interval_seconds` (2) apart; stories are not
+  marked seen. Claude reads each story frame once (a video's cover image) and lists
+  the openings it announces: company, role, location, season, any printed URL;
+  frames about anything else give nothing. It goes through `options.provider`
+  (`anthropic` or `openrouter`; default: `triage.yaml`'s) with that provider's key and
+  `options.model` (default `claude-haiku-5-5`, or `anthropic/claude-haiku-5.5` on
+  OpenRouter; well under a cent a frame), at most
+  `max_reads` (40) frames a run; the rest wait for the next run. A link sticker is
+  the application URL; without one the posting links to the story. What each story
+  held is kept in `data/instagram-stories.json` until the story expires, so later
+  runs cost nothing for it. Stories last 24 hours: run it at least daily (it is not
+  in the web's free-source list because reading frames costs money; use
+  `kitty discover --source instagram_stories` or the schedule). Add
+  `instagram_stories` to a track's `sources`. A story missing from a run never
+  closes a job.
 
 Brave search is **off even if a key is present**. To opt in, set the `BRAVE` key
 (`kitty keys set BRAVE`, or `BRAVE_SEARCH_API_KEY` in the gitignored `.env`) and set
