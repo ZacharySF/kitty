@@ -335,8 +335,10 @@ def run_now(conn: sqlite3.Connection, config: Config, plan: TriagePlan, client: 
             result.errors.append(f"{job.id} {job.company_name}: {exc}")
             continue
         with transaction(conn):
-            _cache(conn, job.id, config.triage.model, plan.hashes[job.id], answer, usage, cost)
-            result.applied += _use_answer(conn, config, plan, job, answer, result)
+            # Only a usable answer is cached: a bad one cached would count as done forever.
+            if _use_answer(conn, config, plan, job, answer, result):
+                result.applied += 1
+                _cache(conn, job.id, config.triage.model, plan.hashes[job.id], answer, usage, cost)
     sources_core.finish_run(conn, result.run_id, stats=result.stats())
     return result
 
