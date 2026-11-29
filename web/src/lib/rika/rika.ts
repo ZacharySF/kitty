@@ -383,6 +383,7 @@ const SUGGESTIONS: Record<string, readonly string[]> = {
   goal: ["How am I doing on this goal?", "Break this goal into steps"],
   brain_node: ["What's connected to this?", "Summarize this"],
   quick_note: ["Turn this into a task", "File this note in the right place"],
+  sheet: ["Summarize this sheet", "What patterns show up here?", "Add a row for today"],
 };
 export function focusSuggestions(kind: string | null | undefined): readonly string[] {
   return (kind && SUGGESTIONS[kind]) || [];

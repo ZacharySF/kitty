@@ -4,6 +4,7 @@
   import { onBlockChange } from "./live";
   import TagEditor from "./TagEditor.svelte";
   import { MODE_LABELS, SOURCE_LABELS, linkAll, listTags, removeTag, tagPage, type TagMode, type TagPageData } from "./tags";
+  import { sheetHref } from "./sheets";
 
   let { tagId, onopen }: { tagId: string; onopen: (page: number, blockId: string) => void } = $props();
   let data = $state<TagPageData | null>(null);
@@ -85,6 +86,8 @@
       <div class="item">
         {#if item.number !== null && item.page_type === "page"}
           <button class="open" onclick={() => onopen(item.number!, item.id)}><strong>{item.title || "Untitled page"}</strong><span>{item.text}</span></button>
+        {:else if item.number !== null && item.page_type === "sheet"}
+          <button class="open" onclick={() => (location.hash = sheetHref(item.number!))}><strong>{item.title}</strong><span>{item.text}</span></button>
         {:else}
           <p class="open"><strong>{item.title}</strong><span>{item.text}</span></p>
         {/if}

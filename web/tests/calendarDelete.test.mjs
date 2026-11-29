@@ -40,8 +40,8 @@ test('Keyboard shortcuts lists the calendar delete keys only with the calendar',
   const rows = (enabled) => shortcutsFor(enabled).find((group) => group.title === 'Calendar')?.shortcuts ?? [];
   assert.ok(rows(['workspace']).some(([keys, what]) => keys === 'Delete / Backspace' && /delete/i.test(what)));
   assert.deepEqual(rows(['applyai']), []);
-  // No other group claims the same keys.
+  // No other group claims the same keys (Sheets uses them only on its grid's active cell, to clear it).
   const claimed = shortcutsFor(['workspace', 'applyai', 'brain', 'voice']).filter((group) =>
     group.shortcuts.some(([keys]) => /\b(Delete|Backspace)\b/.test(keys)));
-  assert.deepEqual(claimed.map((group) => group.title), ['Calendar']);
+  assert.deepEqual(claimed.map((group) => group.title), ['Calendar', 'Sheets']);
 });
