@@ -610,3 +610,18 @@ Stage 1: done.
   header detection, number/date inference) and formula-safe CSV / text-only XLSX export
   (`kitty.core.sheet_files`, `kitty.web_sheets`). Checks: `uv run pytest tests/test_sheets.py
   tests/test_sheet_files.py tests/test_sheet_tools.py tests/test_sheets_parity.py`.
+- 2026-11-29: Classes on notes, Study → Notes and note chords. A note page and a quick note
+  may belong to a class (a `study_subjects` row): the root block's `subject_id` property,
+  set through block `set` operations so op-log replay keeps it; readers LEFT JOIN
+  `study_subjects`, so a deleted class reads as none (no trigger rewrites blocks). Migration
+  068 adds the index. APIs (Rust front and Python core alike, with parity tests):
+  `POST /api/notes/pages {subject_id}`, `POST /api/notes/pages/<n>/organize {subject_id}`
+  (null clears), `GET /api/notes?subject_id=<id>|none`, `POST /api/quick-notes/create|save
+  {subject_id}` and `GET /api/quick-notes?subject_id=<id>|none`; an unknown class is a 404,
+  a malformed one a 400. Study gains a Notes tab: pages, quick notes and sheets filtered by
+  class (All, No class or one class) with a quick-note field that files under the selected
+  class. Chords (`web/src/lib/noteChords.ts`): Ctrl+Space opens Study → Math on home only and
+  search elsewhere; Ctrl/⌘+K is search everywhere; Ctrl+N makes a note page (tagged with
+  Study's selected class while Study is open) and opens it; Ctrl+Shift+N opens a quick-note
+  capture dialog with a class picker and "Open in its own window", or the floating window
+  directly when "Quick notes open in their own window" is on (remembered per browser).

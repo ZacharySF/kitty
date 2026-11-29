@@ -13,6 +13,7 @@ use crate::blocks::doc::{is_outline, Block, PageDoc};
 use crate::blocks::store;
 use crate::ported::{db, fail, internal, py, time, Done};
 use crate::search::{docs, query};
+use crate::study::classes;
 
 type Row = Map<String, Value>;
 
@@ -109,13 +110,19 @@ pub(crate) fn page_from_doc(doc: &PageDoc) -> Done<Value> {
         "document": document, "search_text": search.join("\n"), "viewport": or("viewport", json!({"x": 0, "y": 0, "zoom": 1})),
         "revision": or("revision", json!(1)), "viewport_revision": or("viewport_revision", json!(1)), "created_at": root.created_at,
         "updated_at": root.updated_at, "favorite": or("favorite", json!(0)), "last_opened": or("last_opened", Value::Null),
-        "position": or("position", json!(0)),
+        "position": or("position", json!(0)), "subject_id": or("subject_id", Value::Null),
     }))
 }
 
-/// `notes.page`.
+/// `notes.page`: a deleted class reads as none.
 pub fn page(conn: &Connection, number: i64) -> Done<Value> {
-    page_from_doc(&page_doc(conn, number)?)
+    let mut result = page_from_doc(&page_doc(conn, number)?)?;
+    if let Some(class) = result["subject_id"].as_i64() {
+        if !db::exists(conn, "SELECT 1 FROM study_subjects WHERE id=?", [class])? {
+            result["subject_id"] = Value::Null;
+        }
+    }
+    Ok(result)
 }
 
 fn page_count(conn: &Connection) -> Done<i64> {
@@ -125,8 +132,9 @@ fn page_count(conn: &Connection) -> Done<i64> {
 const MAX_LISTED: usize = 500;
 
 /// `notes.listing`: folders, notebooks and up to 500 pages (`truncated` when there are more).
-pub fn listing(conn: &Connection, search: &str) -> Done<Value> {
+pub fn listing(conn: &Connection, search: &str, subject: Option<&str>) -> Done<Value> {
     let search = text(&Value::String(search.to_owned()), 300, "Text")?.to_owned();
+    let wanted = classes::filter(subject)?;
     let mut params: Vec<Value> = Vec::new();
     let mut filter = "1";
     if !py::strip(&search).is_empty() {
@@ -137,10 +145,18 @@ pub fn listing(conn: &Connection, search: &str) -> Done<Value> {
         matches.sort();
         params = vec![serde_json::to_string(&matches).map_err(|_| internal())?.into(), pattern.clone().into(), pattern.clone().into(), pattern.into()];
     }
+    let filter = match wanted.map(classes::condition) {
+        None => filter.to_owned(),
+        Some((condition, param)) => {
+            params.extend(param.map(Value::from));
+            format!("({filter}) AND {condition}")
+        }
+    };
     params.push(((MAX_LISTED + 1) as i64).into());
     let bound = params.iter().map(db::bind).collect::<Done<Vec<_>>>()?;
-    let rows = db::rows(conn, &format!("SELECT p.id,p.notebook_id,p.title,p.revision,p.updated_at,p.favorite,p.last_opened,p.position FROM note_page_index p \
-                                        JOIN note_notebooks n ON p.notebook_id=n.id WHERE {filter} \
+    let rows = db::rows(conn, &format!("SELECT p.id,p.notebook_id,p.title,p.revision,p.updated_at,p.favorite,p.last_opened,p.position,s.id AS subject_id \
+                                        FROM note_page_index p JOIN note_notebooks n ON p.notebook_id=n.id JOIN blocks b ON b.id=p.block_id \
+                                        LEFT JOIN study_subjects s ON s.id=json_extract(b.properties,'$.subject_id') WHERE {filter} \
                                         ORDER BY p.position,p.updated_at DESC,p.id LIMIT ?"), rusqlite::params_from_iter(bound))?;
     let mut prefs = db::row(conn, "SELECT allow_ai,retention_days,revision FROM note_preferences WHERE id=1", [])?.ok_or_else(internal)?;
     let allow = prefs.get("allow_ai").is_some_and(py::truthy);
@@ -310,7 +326,7 @@ fn number_of(value: &Value) -> Done<i64> {
 }
 
 /// `notes.create_page`.
-pub fn create_page(conn: &Connection, notebook_id: &Value, title: &Value, extra: Option<Map<String, Value>>) -> Done<Value> {
+pub fn create_page(conn: &Connection, notebook_id: &Value, title: &Value, extra: Option<Map<String, Value>>, subject: Option<&Value>) -> Done<Value> {
     let nid = integer(notebook_id, 1, MAX_INTEGER)?;
     let title = text(title, 200, "Text")?;
     if py::strip(title).is_empty() {
@@ -322,6 +338,10 @@ pub fn create_page(conn: &Connection, notebook_id: &Value, title: &Value, extra:
         }
         if page_count(conn)? >= MAX_PAGES {
             return Err(bad("Page limit reached"));
+        }
+        let mut extra = extra;
+        if let Some(class) = classes::class_id(conn, subject.unwrap_or(&Value::Null))? {
+            extra.get_or_insert_with(Map::new).insert("subject_id".into(), class.into());
         }
         let (number, ops) = new_page_ops(conn, nid, title, None, None, extra)?;
         apply(conn, ops, None)?;
@@ -419,7 +439,7 @@ pub fn resolve_page(conn: &Connection, title: &Value, notebook_id: &Value) -> Do
         } else {
             notebook_id.clone()
         };
-        create_page(conn, &notebook, &Value::String(title.clone()), None)
+        create_page(conn, &notebook, &Value::String(title.clone()), None, None)
     })
 }
 
@@ -475,19 +495,22 @@ pub fn daily_page(conn: &Connection, date: &Value) -> Done<Value> {
         };
         let mut extra = Map::new();
         extra.insert("daily".into(), date.clone());
-        create_page(conn, &notebook, &date, Some(extra))
+        create_page(conn, &notebook, &date, Some(extra), None)
     })
 }
 
 /// `notes.organize_page`: favourite and last visit (view state, not edits).
 pub fn organize_page(conn: &Connection, number: i64, body: &Map<String, Value>) -> Done<Value> {
-    body_keys(body, &["favorite", "visited"], &[])?;
-    if body.values().any(|value| !value.is_boolean()) {
+    body_keys(body, &["favorite", "visited", "subject_id"], &[])?;
+    if body.iter().any(|(key, value)| key != "subject_id" && !value.is_boolean()) {
         return Err(bad("Page flags must be boolean"));
     }
     within(conn, true, || {
         let row = root_block(conn, "page", number, "Page not found")?;
         let mut changes = Map::new();
+        if let Some(subject) = body.get("subject_id") {
+            changes.insert("subject_id".into(), classes::class_id(conn, subject)?.into());
+        }
         if let Some(Value::Bool(favorite)) = body.get("favorite") {
             changes.insert("favorite".into(), i64::from(*favorite).into());
         }

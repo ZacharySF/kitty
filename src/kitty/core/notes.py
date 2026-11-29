@@ -229,11 +229,37 @@ def page_from_doc(doc: blocks.OrderedPageDoc) -> dict:
     return {"id": props["number"], "notebook_id": props.get("notebook_id"), "title": root.text, "document": document,
             "search_text": search, "viewport": props.get("viewport", DEFAULT_VIEWPORT), "revision": props.get("revision", 1),
             "viewport_revision": props.get("viewport_revision", 1), "created_at": root.created_at, "updated_at": root.updated_at,
-            "favorite": props.get("favorite", 0), "last_opened": props.get("last_opened"), "position": props.get("position", 0)}
+            "favorite": props.get("favorite", 0), "last_opened": props.get("last_opened"), "position": props.get("position", 0),
+            "subject_id": props.get("subject_id")}
 
 
 def page(conn: sqlite3.Connection, page_id: int) -> dict:
-    return page_from_doc(page_doc(conn, page_id))
+    result = page_from_doc(page_doc(conn, page_id))
+    if result["subject_id"] is not None and not conn.execute("SELECT 1 FROM study_subjects WHERE id=?", (result["subject_id"],)).fetchone():
+        result["subject_id"] = None
+    return result
+
+
+def subject(conn: sqlite3.Connection, value: Any) -> int | None:
+    """A page's class: an existing study subject ID, or None."""
+    if value is None:
+        return None
+    if type(value) is not int or not 1 <= value <= 2**53 - 1:
+        raise NotesError("Expected a class ID")
+    if not conn.execute("SELECT 1 FROM study_subjects WHERE id=?", (value,)).fetchone():
+        raise NotesError("Class not found", 404)
+    return value
+
+
+def subject_filter(value: Any) -> int | str | None:
+    """``?subject_id=``: a class ID, ``none`` for pages without a live class, or absent."""
+    if value is None or value == "none":
+        return value
+    if isinstance(value, str) and value.isascii() and value.isdigit() and value[0] != "0" and len(value) <= 16:
+        value = int(value)
+    if type(value) is not int or not 1 <= value <= 2**53 - 1:
+        raise NotesError("Class filter must be a class ID or none")
+    return value
 
 
 def page_texts(conn: sqlite3.Connection, block_ids: list[str]) -> dict[str, tuple[list[tuple[bool, str]], list[str]]]:
@@ -269,22 +295,28 @@ def page_count(conn: sqlite3.Connection) -> int:
 MAX_LISTED = 500
 
 
-def listing(conn: sqlite3.Connection, search: str = "") -> dict:
+def listing(conn: sqlite3.Connection, search: str = "", subject_id: Any = None) -> dict:
     """Folders, notebooks and up to ``MAX_LISTED`` pages (``truncated`` when there are more).
 
     `search` keeps pages whose title or text matches in the search index (every word as
     a prefix, or the whole text as a substring from three characters on), or whose
-    notebook's title, subject or project contains it.
+    notebook's title, subject or project contains it. `subject_id` keeps one class's pages
+    (``none``: pages without a live class).
     """
-    search = text(search, 300)
+    search, wanted = text(search, 300), subject_filter(subject_id)
     where, params = "1", []
     if search.strip():
         pattern = "%" + search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
         where = ("p.block_id IN (SELECT value FROM json_each(?)) OR n.title LIKE ? ESCAPE '\\' "
                  "OR n.subject LIKE ? ESCAPE '\\' OR n.project LIKE ? ESCAPE '\\'")
         params = [json.dumps(sorted(search_index.page_matches(conn, search))), pattern, pattern, pattern]
-    rows = conn.execute("SELECT p.id,p.notebook_id,p.title,p.revision,p.updated_at,p.favorite,p.last_opened,p.position FROM note_page_index p "
-                        f"JOIN note_notebooks n ON p.notebook_id=n.id WHERE {where} "
+    if wanted is not None:
+        where = f"({where}) AND " + ("s.id IS NULL" if wanted == "none" else "s.id=?")
+        params += [] if wanted == "none" else [wanted]
+    rows = conn.execute("SELECT p.id,p.notebook_id,p.title,p.revision,p.updated_at,p.favorite,p.last_opened,p.position,s.id AS subject_id "
+                        "FROM note_page_index p JOIN note_notebooks n ON p.notebook_id=n.id JOIN blocks b ON b.id=p.block_id "
+                        "LEFT JOIN study_subjects s ON s.id=json_extract(b.properties,'$.subject_id') "
+                        f"WHERE {where} "
                         "ORDER BY p.position,p.updated_at DESC,p.id LIMIT ?", (*params, MAX_LISTED + 1)).fetchall()
     prefs = dict(conn.execute("SELECT allow_ai,retention_days,revision FROM note_preferences WHERE id=1").fetchone())
     prefs["allow_ai"] = bool(prefs["allow_ai"])
@@ -401,7 +433,8 @@ def new_page_ops(conn: sqlite3.Connection, notebook_id: int, title: str, *, docu
     return number, ops + convert.insert_ops(convert.canvas_specs(page_id, document))
 
 
-def create_page(conn: sqlite3.Connection, notebook_id: Any, title: Any = "Untitled page", *, extra: dict | None = None) -> dict:
+def create_page(conn: sqlite3.Connection, notebook_id: Any, title: Any = "Untitled page", *, extra: dict | None = None,
+                subject_id: Any = None) -> dict:
     nid, title = integer(notebook_id), text(title, 200)
     if not title.strip():
         raise NotesError("Page title is required")
@@ -410,6 +443,8 @@ def create_page(conn: sqlite3.Connection, notebook_id: Any, title: Any = "Untitl
             raise NotesError("Notebook not found", 404)
         if page_count(conn) >= MAX_PAGES:
             raise NotesError("Page limit reached")
+        if (klass := subject(conn, subject_id)) is not None:
+            extra = {**(extra or {}), "subject_id": klass}
         number, ops = new_page_ops(conn, nid, title, extra=extra)
         apply(conn, ops)
     return page(conn, number)
@@ -500,13 +535,13 @@ def daily_page(conn, date=None):
 
 
 def organize_page(conn, page_id, body):
-    keys(body, {"favorite", "visited"})
-    for value in body.values():
-        if type(value) is not bool:
+    keys(body, {"favorite", "visited", "subject_id"})
+    for key, value in body.items():
+        if key != "subject_id" and type(value) is not bool:
             raise NotesError("Page flags must be boolean")
     with transaction(conn, immediate=True):
         root = root_block(conn, "page", page_id, "Page not found")
-        changes = {}
+        changes = {"subject_id": subject(conn, body["subject_id"])} if "subject_id" in body else {}
         if "favorite" in body:
             changes["favorite"] = int(body["favorite"])
         if body.get("visited"):

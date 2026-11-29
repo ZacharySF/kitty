@@ -1,13 +1,15 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import QuickNoteCard from "./lib/QuickNoteCard.svelte";
-  import { getQuickNote, noteTitle, type QuickNote } from "./lib/quickNotes";
+  import { getQuickNote, noteTitle, takeWindowClass, type QuickNote } from "./lib/quickNotes";
   import { onBlockChange } from "./lib/live";
 
   const match = /^#quick-note\/([1-9][0-9]{0,15})$/.exec(window.location.hash);
   let note = $state<QuickNote | null>(null);
   let ready = $state(!match);
   let missing = $state(false);
+  // A new note's class, handed over by the window that opened this one.
+  const subjectId = match ? null : takeWindowClass();
 
   // The note this window shows: its route, which the card updates once a new note is saved.
   const shown = () => Number(/^#quick-note\/([1-9][0-9]{0,15})$/.exec(window.location.hash)?.[1] ?? 0);
@@ -31,7 +33,7 @@
 <svelte:head><title>{note ? noteTitle(note.body) : "Quick note"} · rika!</title></svelte:head>
 <main class="quick-note-window">
   {#if ready}
-    <QuickNoteCard {note} variant="window" autofocus />
+    <QuickNoteCard {note} {subjectId} variant="window" autofocus />
     {#if missing}<p class="gone" role="status">That note was deleted — this is a fresh one.</p>{/if}
   {/if}
 </main>

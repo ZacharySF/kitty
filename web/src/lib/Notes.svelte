@@ -17,6 +17,7 @@
   import Icon from "./Icon.svelte";
   import Select from "./ui/Select.svelte";
   import OverflowMenu, { type OverflowItem } from "./ui/OverflowMenu.svelte";
+  import ClassPicker from "./ClassPicker.svelte";
   import FullscreenButton from "./ui/FullscreenButton.svelte";
   import Popover from "./ui/Popover.svelte";
   import EditDrawer from "./ui/EditDrawer.svelte";
@@ -210,7 +211,20 @@
     updated_at?: string;
     document: CanvasDocument;
     viewport: Viewport;
+    subject_id: number | null;
   };
+  /** The open page's class (study subject), set through organize; the page revision it moves is this view's own. */
+  let pageSubject = $state<number | null>(null);
+  async function choosePageClass(next: number | null) {
+    if (!pageId) return;
+    const page = pageId, before = pageRevision;
+    try {
+      const saved = await api<Page>(`/notes/pages/${page}/organize`, { subject_id: next });
+      if (pageId !== page) return;
+      pageSubject = saved.subject_id;
+      editorRevision(before, saved.revision, true);
+    } catch (cause) { error = (cause as Error).message; }
+  }
   type Preferences = {
     allow_ai: boolean;
     retention_days: number;
@@ -657,6 +671,7 @@
       originals=[];
       void api<{originals:typeof originals}>(`/documents/originals?page_id=${id}`).then(result=>{if(pageId===id)originals=result.originals;}).catch(()=>{});
       pageId = page.id;
+      pageSubject = page.subject_id ?? null;
       presentation = "editor";
       schemaFocus = `notebook:${page.notebook_id}`;
       void api(`/notes/pages/${page.id}/organize`,{visited:true}).catch(()=>{});
@@ -1909,6 +1924,7 @@
     <button bind:this={libraryToggle} class="icon-button library-toggle" aria-label="Open library" aria-expanded={libraryOpen} aria-controls={`${pane.id}-notes-library`} title="Library" onclick={() => void openLibrary(!libraryOpen)}><Icon name="menu" size={16}/></button>
     <button class="icon-button" aria-label="New page" title="New page · Ctrl Alt N" disabled={!notebookId||busy||loading} onclick={createPage}><Icon name="plus" size={16}/></button>
     <span class="notes-spacer"></span>
+    {#if pageId}<ClassPicker value={pageSubject} onchange={next => void choosePageClass(next)} />{/if}
     <Select kind="segments" label="Page mode" options={PAGE_MODES} disabled={!pageId}
       bind:value={() => noteMode, (next: string) => void chooseMode(next as NoteMode)} />
     <Popover bind:open={findOpen} label="Find in page" placement="bottom-end" class="notes-find">

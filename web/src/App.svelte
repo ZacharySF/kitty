@@ -9,6 +9,10 @@
   import GettingStarted from "./lib/GettingStarted.svelte";
   import AddJob from "./lib/AddJob.svelte";
   import CommandPalette from "./lib/CommandPalette.svelte";
+  import QuickCapture from "./lib/QuickCapture.svelte";
+  import { newNoteClass, noteChord, quickNoteTarget } from "./lib/noteChords";
+  import { createNotePage, studyClassFilter } from "./lib/noteClasses";
+  import { popOutQuickNote, quickNotesOwnWindow } from "./lib/quickNotes";
   import KeyboardHelp from "./lib/KeyboardHelp.svelte";
   import TabSwitcher from "./lib/TabSwitcher.svelte";
   import TabOverview from "./lib/TabOverview.svelte";
@@ -412,17 +416,39 @@
       void focusGroup("Plan");
     }
   }
-  /** Ctrl + Shift + Space arranges the page; Ctrl + Space opens search. Capture phase: element handlers that act on
-   *  a bare Space never see the chords. Ctrl + K stays, since input methods such as fcitx5 take Ctrl + Space inside text fields. */
+  /** Search, note and quick-note chords (lib/noteChords.ts), in the capture phase so element handlers that act on a
+   *  bare Space or N never see them and the webview never treats them as browser chords (new window, private window).
+   *  Ctrl + K stays search everywhere, since input methods such as fcitx5 take Ctrl + Space inside text fields. */
+  let quickCapture = $state<{ open: (subjectId: number | null) => Promise<void> }>();
   function paletteChord(event: KeyboardEvent) {
-    if (!event.ctrlKey || event.altKey || event.metaKey || event.code !== "Space") return;
-    if (focusContext(event.target as HTMLElement | null) === "terminal") return;
-    if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
+    const action = noteChord(event, view, {
+      terminal: focusContext(event.target as HTMLElement | null) === "terminal",
+      modal: Boolean(document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')),
+    });
+    if (!action) return;
     event.preventDefault();
     event.stopPropagation();
     if (event.repeat) return;
-    if (event.shiftKey) togglePageEdit();
-    else palette = true;
+    if (action === "page-edit") togglePageEdit();
+    else if (action === "palette") palette = true;
+    else if (action === "math") navigate("math");
+    else if (action === "new-note") void newNotePage();
+    else void quickNote();
+  }
+  /** Ctrl + N: a new page, tagged with Study's selected class while Study is open, opened in Notes. */
+  async function newNotePage() {
+    if (!workspace || !viewEnabled("notes", enabled, external)) return;
+    try {
+      const page = await createNotePage(newNoteClass(view, studyClassFilter()));
+      window.location.hash = `#notes/${page}`;
+    } catch (cause) { error = (cause as Error).message; }
+  }
+  /** Ctrl + Shift + N: the capture popover, or the note's own window when that is the remembered default. */
+  async function quickNote() {
+    if (!workspace) return;
+    const subject = newNoteClass(view, studyClassFilter());
+    if (quickNoteTarget(quickNotesOwnWindow()) === "window") popOutQuickNote(undefined, subject);
+    else await quickCapture?.open(subject);
   }
   $effect(() => {
     window.addEventListener("keydown", paletteChord, { capture: true });
@@ -539,9 +565,6 @@
       ["Alt", "Control"].includes(event.key) && !window.getSelection()?.toString() && !event.getModifierState("AltGraph");
     if (planChord) return;
     // Ctrl + X / C / V belong to the clipboard everywhere; groups are in the bar and in search.
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
-      event.preventDefault(); palette = true; return;
-    }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f" && applyai) {
       if (typing && !["inbox", "jobs", "queue", "applications", "favorites"].includes(view)) return;
       event.preventDefault();
@@ -712,6 +735,7 @@
       }}
     />
   </dialog>{/if}
+<QuickCapture bind:this={quickCapture} />
 {#if palette}<CommandPalette
     {enabled}
     onclose={() => (palette = false)}

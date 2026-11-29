@@ -764,6 +764,31 @@ finds cell text), a cell may hold `[[Page]]` links and `((block))` references th
 backlinks, `[[Sheet title]]` in a note links the sheet like a page, the brain shows each
 sheet under its class, and backups count them (*Sheets*).
 
+### Classes and Study → Notes
+
+A note page or quick note can belong to a **class** (a Study subject). Pick it with the
+**Class** list in a page's header, in a quick note's footer, or in a floating note window.
+Deleting a subject leaves its notes without a class.
+
+**Study → Notes** lists the pages, quick notes and sheets of one class. Choose **All**,
+**No class** or a class at the top. The field below adds a quick note to the selected
+class (Enter adds it); **New page** starts a note page in that class.
+
+Keys:
+
+- **Ctrl+N** makes a new note page and opens it. In Study, with a class selected in
+  Study → Notes, the page gets that class.
+- **Ctrl+Shift+N** opens a small quick-note dialog with a class picker. **Save note**
+  (Ctrl+Enter) keeps it; **Open in its own window** moves it to a floating note window.
+  Tick **Quick notes open in their own window** to make Ctrl+Shift+N open that window
+  directly from then on (remembered in this browser or desktop app).
+- **Ctrl+Space** on home opens Study → Math; everywhere else it opens search.
+  Ctrl/⌘+K opens search everywhere.
+
+The chords are ignored inside a terminal or an open dialog. In a plain browser,
+Ctrl+N and Ctrl+Shift+N may be taken by the browser itself (new window, private
+window); the desktop app always passes them to rika!.
+
 ### Local API protection (the UI secret)
 
 rika!'s server listens on `127.0.0.1`, where every web page you visit (through your
@@ -2349,7 +2374,9 @@ confirmed right-click deletion; removing a map node does not delete its source.
 
 **Keyboard:** Ctrl+Alt opens Plan outside editors, selections and dialogs. Ctrl+X,
 Ctrl+C and Ctrl+V are always cut, copy and paste. F1–F10 navigation is removed.
-Ctrl+Space (or Ctrl/⌘K) opens command and job search; Ctrl+J opens or closes Rika's history; `?` shows contextual shortcuts. Arrow keys navigate
+Ctrl+Space opens command and job search (on home it opens Study → Math instead; Ctrl/⌘K
+searches everywhere, home included); Ctrl+N starts a new note page; Ctrl+Shift+N captures a
+quick note (see *Classes and Study → Notes*); Ctrl+J opens or closes Rika's history; `?` shows contextual shortcuts. Arrow keys navigate
 jobs/pipeline; Space marks; Enter opens details. Job actions include `t` tier,
 `k` queue state, `R` resume, `e` notes, `s` status, `u` undo, `d` deadline,
 `n` next action and `o` posting. In Prepare applications, `a` records a submission,
