@@ -104,9 +104,13 @@ def redact(text: str, profile: Profile) -> str:
     out = _PHONE.sub("[phone]", out)
     for secret in (profile.email, profile.phone, profile.linkedin, profile.github, profile.website):
         if secret:
-            bare = re.sub(r"^https?://", "", secret)
-            out = out.replace(secret, "[link]").replace(bare, "[link]")
-    for name in {profile.name, profile.given_name, profile.family_name}:
+            # Resumes print links with or without the scheme, "www." and a trailing
+            # slash, and only the exact stored spelling was removed. Match all of them.
+            core = re.sub(r"^(?:https?://)?(?:www\.)?", "", secret).rstrip("/")
+            out = re.sub(rf"(?:https?://)?(?:www\.)?{re.escape(core)}(?:/(?![\w-]))?", "[link]", out, flags=re.IGNORECASE)
+    # A set's order differs per process, so the redacted resume (and every cached
+    # answer's key) changed from run to run. Fixed order, shortest name first.
+    for name in sorted({profile.name, profile.given_name, profile.family_name} - {None}, key=lambda n: (len(n), n)):
         if name and len(name) > 1:
             out = re.sub(rf"\b{re.escape(name)}\b", "[name]", out, flags=re.IGNORECASE)
     return out

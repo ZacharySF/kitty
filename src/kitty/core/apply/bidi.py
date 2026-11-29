@@ -204,8 +204,14 @@ class Bidi:
     every request still held, so a decision that waited could become a send.
     """
 
-    def __init__(self, url: str) -> None:
+    def __init__(self, url: str, headers: dict[str, str] | None = None) -> None:
+        """`headers` go on every WebSocket handshake; foxpaw's broker takes its token as
+        `Authorization: Bearer`, which keeps it out of URLs (and so out of error messages)."""
         self.url = url
+        self._headers = headers
+        #: True on a session to your own browser (shared mode): each fill has a window of its
+        #: own there (`open_tab(window=True)`), and a tab alone in its window is never activated.
+        self.own_windows = False
         self._session_ended = False
         self._session_end_acknowledged = False
         self._secrets: tuple[str, ...] = ()
@@ -224,6 +230,7 @@ class Bidi:
             # spans many calls, so a `with` block does not fit)
             self._ws: ClientConnection = connect(
                 url, max_size=None, open_timeout=5, legacy=True, logger=_TRANSPORT_LOGGER,
+                additional_headers=self._headers,
             )
         except (OSError, WebSocketException) as exc:
             raise BidiError(f"cannot reach Firefox at {url}: {exc}") from exc
@@ -602,7 +609,7 @@ class Bidi:
                 self.command("session.end", {}, timeout=5)
                 self._session_end_acknowledged = True
             with connect(
-                self.url, max_size=None, open_timeout=5, legacy=True,
+                self.url, max_size=None, open_timeout=5, legacy=True, additional_headers=self._headers,
                 logger=_TRANSPORT_LOGGER,
             ) as probe:
                 status = self._exchange(probe, "session.status", {}, timeout=5)
@@ -885,7 +892,17 @@ class Tab:
         return self.frames()[0]
 
     def activate(self) -> None:
-        """Bring this tab to the front of its window."""
+        """Bring this tab to the front of its window.
+
+        On a shared browser, a tab alone in its window (a fill's own) is in front already, and
+        activating would focus that window and blur other fills' pages: a dropdown that closes
+        on blur then loses its pick (probe, 2026-11-23: 3 of 16 picks lost with two windows
+        activating, none alone; unfocused windows took every input)."""
+        if self.bidi.own_windows:
+            tree = self.bidi.command("browsingContext.getTree", {"maxDepth": 0})["contexts"]
+            window = next((node.get("clientWindow") for node in tree if node["context"] == self.context), None)
+            if window is not None and sum(node.get("clientWindow") == window for node in tree) == 1:
+                return
         self.bidi.command("browsingContext.activate", {"context": self.context})
 
     def close(self) -> None:
@@ -1118,8 +1135,29 @@ class Tab:
         return guard is not None and guard.armed
 
 
-def open_tab(bidi: Bidi, *, background: bool = False) -> Tab:
+def open_tab(bidi: Bidi, *, background: bool = False, window: bool = False) -> Tab:
     """A new tab in Firefox's window: in front, unless `background` (autofill runs
-    while I work in another window, so its tabs must not take the screen)."""
-    reply = bidi.command("browsingContext.create", {"type": "tab", "background": background})
-    return Tab(bidi, reply["context"])
+    while I work in another window, so its tabs must not take the screen).
+
+    `window`: a window of its own instead, so fills run side by side (Firefox drops dropdown
+    input in background tabs, and a fill keeps its tab in front). Zen refuses BiDi window
+    creation ("openWindow() not supported in Zen"), but a popup a page opens is a real window:
+    a blank background tab opens one (noopener) and is closed after. The popup is the one
+    whose `originalOpener` is that tab, since other fills open theirs at the same time."""
+    if not window:
+        reply = bidi.command("browsingContext.create", {"type": "tab", "background": background})
+        return Tab(bidi, reply["context"])
+    opener = bidi.command("browsingContext.create", {"type": "tab", "background": True})["context"]
+    try:
+        bidi.command("script.evaluate", {     # '' (not about:blank): no load the fill's navigation would abort
+            "expression": "void window.open('', '_blank', 'popup,noopener')",
+            "target": {"context": opener}, "awaitPromise": False, "userActivation": True})
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            for node in bidi.command("browsingContext.getTree", {"maxDepth": 0})["contexts"]:
+                if node.get("originalOpener") == opener:
+                    return Tab(bidi, node["context"])
+            time.sleep(0.1)
+        raise BidiError("the browser opened no window for this fill (are popups blocked?)")
+    finally:
+        bidi.command("browsingContext.close", {"context": opener})

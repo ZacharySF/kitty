@@ -123,6 +123,9 @@ def _job(space, index: int, url: str | None = None):
     ("blocked", "consent: review the visible consent dialog yourself.", None, "human_boundary", "consent"),
     ("blocked", "consent: credential fields are prepared; review the account checkbox or choices.", None,
      "human_boundary", "consent_account"),
+    ("partial", "consent: the application's own consent, terms or attestation controls stay yours: "
+     "Terms and Conditions. Tick them yourself if you accept, then continue.", None,
+     "human_boundary", "consent_application"),
     ("blocked", "unsupported: required custom controls need manual completion. Review any fields already filled.",
      None, "unsupported_controls", "custom_controls"),
     ("blocked", "login: authentication did not advance; continue manually (no automatic retry).", None,

@@ -187,9 +187,13 @@ def _apply_restart_firefox() -> None:
 
     workspace = _open()
     try:
-        settings = workspace.settings
+        settings, shared = workspace.settings, workspace.config.apply.browser.mode == "shared"
     finally:
         workspace.close()
+    if shared:
+        from kitty.core.apply.shared_browser import RESTART_REFUSED
+        error_console.print(f"[red]{escape(RESTART_REFUSED)}[/red]")
+        raise typer.Exit(code=1)
     try:
         port = restart_own_firefox(settings)
     except BrowserError as exc:

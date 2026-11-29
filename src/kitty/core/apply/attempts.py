@@ -52,6 +52,10 @@ OUTCOMES = ("ready", "needs_owner", "unsupported", "failed", "closed")
 PROVENANCE = ("profile", "saved_answer", "confirmed_rule", "resume_derived", "ai_draft",
               "consent_ruling", "account")
 
+#: Note prefix for a step whose only required blanks are the application's own consent,
+#: terms or attestation controls (never ticked by kitty).
+CONSENT_CONTROLS = "consent: the application's own consent, terms or attestation controls stay yours: "
+
 #: The closed cause vocabulary: cause -> (outcome, label).
 CAUSES: dict[str, tuple[str, str]] = {
     "ready": ("ready", "Ready for your Submit"),
@@ -70,6 +74,9 @@ CAUSES: dict[str, tuple[str, str]] = {
     "account_cap": ("needs_owner", "Daily account cap reached"),
     "keyring_locked": ("needs_owner", "OS keyring locked"),
     "consent": ("needs_owner", "Consent dialog"),
+    # A form step whose only required blanks are consent/terms/attestation
+    # controls (GlobalFoundries Workday "Terms and Conditions", 2026-11-21).
+    "consent_application": ("needs_owner", "Application consent, terms or attestation"),
     "missing_answer": ("needs_owner", "Missing answer"),
     # History only: retained tabs now upload and put back what the parser changed.
     "upload_deferred": ("needs_owner", "Resume upload deferred on a retained tab"),
@@ -138,6 +145,7 @@ _RULES: tuple[tuple[str, re.Pattern[str]], ...] = tuple((cause, re.compile(patte
     ("login_no_advance", r"^login: .*(did not advance|account-stage limit|cannot repeat an account submission"
                          r"|remained on|separate sign-in step)"),
     ("login_unsupported", r"^login:"),
+    ("consent_application", "^" + re.escape(CONSENT_CONTROLS.casefold())),
     ("consent_account", r"^consent: .*(account|credential|terms|agreements)"),
     ("consent", r"^consent:"),
     ("loading", r"^loading:"),

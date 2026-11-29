@@ -601,14 +601,28 @@ def _restore(frame: Frame, account: tuple[str, str], original: str, owned: str) 
     """, original, owned)
 
 
+def _signed_in_as(bidi: Bidi, node: dict, mailbox: str) -> bool:
+    """Whether a Gmail tab shows `mailbox`. Gmail titles name the account
+    ("Inbox - me@x.com - Gmail"); a profile with several Google accounts may show another
+    inbox in u/0 (whichever account signed in first)."""
+    try:
+        title = Frame(bidi, node["context"], node.get("url", "")).call("() => document.title", timeout=5)
+    except BidiError:
+        return False
+    return isinstance(title, str) and f" - {mailbox} - " in title.casefold()
+
+
 def _mailbox_candidates(bidi: Bidi, request: MailRequest,
                         checkpoint: Callable[[], None] | None):
+    # Only the recipient's own mailbox; Gmail delivers a plus-alias to its base address.
+    local, _, domain = _address(request.recipient).partition("@")
+    mailbox = f"{local.split('+', 1)[0]}@{domain}"
     nodes = bidi.command("browsingContext.getTree", {}).get("contexts", [])
-    if not any(_account_url(node.get("url", "")) for node in nodes):
+    if not any(_account_url(node.get("url", "")) and _signed_in_as(bidi, node, mailbox) for node in nodes):
         # Reuse the profile's signed-in session, not another browser's cookies.
         # Keep the tab available for the next run or a normal manual sign-in.
         tab = open_tab(bidi, background=True)
-        tab.goto(_MAIL_ORIGIN + "/mail/u/0/")
+        tab.goto(_MAIL_ORIGIN + "/mail/?authuser=" + quote(mailbox, safe="@"))  # that account, not u/0
         deadline = time.monotonic() + _WAIT_SECONDS
         while True:
             _checkpoint(request, checkpoint)
@@ -637,7 +651,7 @@ def _mailbox_candidates(bidi: Bidi, request: MailRequest,
     for node in nodes:
         _checkpoint(request, checkpoint)
         account = _account_url(node.get("url", ""))
-        if account is None:
+        if account is None or not _signed_in_as(bidi, node, mailbox):
             continue
         frame = Frame(bidi, node["context"], node["url"])
         surface = _surface(frame, account)

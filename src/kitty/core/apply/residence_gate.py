@@ -177,7 +177,11 @@ def submit_profile_bootstrap(page: Tab, config: Config, *, allow_terms: bool) ->
             return False
         if not _choose_country_and_ack(page, country, allow_terms) or _country_state(page).get("otherBoxes"):
             return False
-        target = page.main.node(_PROFILE_JS, "submit")
+        # Choosing the residence country empties Eightfold's phone country code
+        # for a few seconds while the form re-renders; one immediate check always failed.
+        settle_by = time.monotonic() + 10
+        while (target := page.main.node(_PROFILE_JS, "submit")) is None and time.monotonic() < settle_by:
+            time.sleep(0.5)
         if target is None:
             return False
         page.main.click(target, intent=PROFILE_GATE)

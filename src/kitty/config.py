@@ -439,6 +439,8 @@ _UNRESOLVED_PERMISSION_PLACE = re.compile(
     r"this (?:country|location|position|role|job)\b|"
     r"(?:the )?country (?:of employment|of application|where|in which)\b|"
     r"the (?:job|work) location\b|"
+    # "in the position's country" (GlobalFoundries) is the job's country, not a named place.
+    r"the (?:position|role|job) s? ?country\b|"
     r"which (?:you are applying|(?:this|the) (?:position|role|job))\b"
     r")\w+"
 )
@@ -829,6 +831,20 @@ class RecoverySettings(_Base):
     _model_grant: dict[str, Any] | None = PrivateAttr(default=None)
 
 
+class BrowserSettings(_Base):
+    """Which browser fills application forms."""
+
+    #: `dedicated`: kitty's own Firefox and profile (default). `shared`: your running Firefox or
+    #: Zen, in your own signed-in profile, reached through foxpaw's broker
+    #: (github.com/nunera/foxpaw), which holds the browser's one remote-control session and gives
+    #: every client its own; each fill gets a window of its own, so several run at once.
+    mode: Literal["dedicated", "shared"] = "dedicated"
+    #: shared: the WebDriver BiDi port your browser listens on (`--remote-debugging-port`).
+    port: int = Field(default=9222, ge=1, le=65535, strict=True)
+    #: shared: the foxpaw command (`foxpaw ensure` starts the broker when it isn't running).
+    foxpaw: str = "foxpaw"
+
+
 class ApplyFile(_Base):
     """config/apply.yaml - the Stage 4 daily-flow settings (reminders and the digest)."""
 
@@ -848,6 +864,11 @@ class ApplyFile(_Base):
     #: Login and account creation remain off unless explicitly approved locally.
     authentication: AuthenticationSettings = Field(default_factory=AuthenticationSettings)
     recovery: RecoverySettings = Field(default_factory=RecoverySettings)
+    browser: BrowserSettings = Field(default_factory=BrowserSettings)
+    #: Tick the application's own required terms-of-service/use and privacy-policy
+    #: checkboxes for the owner (fields.accepted_terms); certifications, signatures, background
+    #: checks, opt-ins and waivers stay the owner's. Off unless set locally.
+    accept_application_terms: StrictBool = False
 
     @field_validator("followup_days")
     @classmethod
