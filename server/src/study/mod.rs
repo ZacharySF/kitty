@@ -5,6 +5,7 @@
 //! `POST /api/study/settings` stays with the Python worker: it edits the build file.
 //! `kitty.core.study` stays for Rika's tools and the build projection.
 
+pub mod classes;
 mod stats;
 
 use std::sync::LazyLock;

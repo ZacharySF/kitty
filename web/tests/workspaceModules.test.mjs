@@ -89,3 +89,11 @@ test('Math and LearnHarness are their own modules, and a view whose pack is miss
   assert.equal(missingPack('math',[]),null);
   assert.equal(missingPack('notes',['math']),null);
 });
+
+test('keyboard help lists the note chords and Ctrl + Space on home', () => {
+  const navigate=(enabled)=>shortcutsFor(enabled).find(group=>group.title==='Navigate').shortcuts.map(([keys])=>keys);
+  assert.ok(navigate(['workspace']).includes('Ctrl + N'));
+  assert.ok(navigate(['workspace']).includes('Ctrl + Shift + N'));
+  assert.ok(!navigate(['applyai']).includes('Ctrl + N'), 'note chords need the workspace module');
+  assert.ok(navigate([]).includes('Ctrl + Space on home'));
+});
