@@ -41,3 +41,26 @@ recovery:
   max_job_seconds: 300
   max_model_requests: 4
   max_cost_usd: 0.10
+
+# Which browser fills forms. dedicated (default): kitty's own Firefox and profile.
+# shared: your running Firefox or Zen, in your own signed-in profile, reached through foxpaw's
+# broker (github.com/nunera/foxpaw); start the browser with --remote-debugging-port=<port>.
+# Each fill gets a window of its own, so `kitty apply learn` fills several at once.
+browser:
+  mode: dedicated
+  port: 9222
+  foxpaw: foxpaw
+
+# True: the application's own required terms-of-service/use and privacy-policy checkboxes are
+# ticked for you, and each tick is recorded with its attempt. Certifications, signatures,
+# background/credit/drug checks, opt-ins and waivers always stay yours.
+accept_application_terms: false
+
+# `kitty apply learn` (from a git checkout of kitty): after each stop an agent teaches the
+# filler, merged only through the full test suite. Stops on sites fewer than reach_to_teach
+# open jobs use are finished by hand in their window instead (no code, no Submit).
+learn:
+  teacher: omp
+  model: sonnet
+  max_minutes: 45
+  reach_to_teach: 3
