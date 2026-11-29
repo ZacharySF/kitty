@@ -112,3 +112,14 @@ def test_an_unusable_answer_is_not_cached_so_the_job_is_asked_again(space):
     result = run_now(space.conn, space.config, plan, claude)
     assert result.applied == 0 and result.errors
     assert len(plan_triage(space.conn, space.config, space.settings).to_send) == 3
+
+
+def test_ranking_guidance_reaches_the_prompt_and_changes_the_cache_key(space):
+    from kitty.core.triage.run import input_hash
+
+    before = plan_triage(space.conn, space.config, space.settings)
+    guided = replace(space.config, triage=space.config.triage.model_copy(
+        update={"guidance": "Rank robotics above web work."}))
+    after = plan_triage(space.conn, guided, space.settings)
+    assert "Rank robotics above web work." in after.system and "Rank robotics" not in before.system
+    assert input_hash(guided, after.system, "job") != input_hash(space.config, before.system, "job")

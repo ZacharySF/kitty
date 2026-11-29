@@ -646,6 +646,9 @@ class TriageFile(_Base):
     #: Two passes for `--now` runs: `first_pass.model` ranks everything cheaply, then `model`
     #: re-ranks the shortlist with full descriptions, all within `max_cost_usd_per_run`.
     first_pass: FirstPass | None = None
+    #: Your own ranking preferences, in plain words ("Rank hardware and robotics above web work"),
+    #: added to the ranking rules. Part of every request's cache key: editing it re-ranks jobs.
+    guidance: str = ""
 
 
 # --------------------------------------------------------------------- apply

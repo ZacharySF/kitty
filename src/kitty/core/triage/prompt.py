@@ -155,7 +155,11 @@ def system_prompt(config: Config, resumes: list[ResumeText]) -> str:
         text = "\n".join(redact(line, profile) for line in lines)
         blocks.append(f'<resume labels="{", ".join(labels)}" tracks="{", ".join(sent_by)}">\n'
                       f"Description: {' / '.join(descriptions) or '-'}\n{text}\n</resume>")
-    return "\n\n".join([_RULES, me, "Tracks:\n" + "\n".join(tracks), "\n\n".join(blocks)])
+    guidance = config.triage.guidance.strip()
+    parts = [_RULES, me, "Tracks:\n" + "\n".join(tracks), "\n\n".join(blocks)]
+    if guidance:
+        parts.insert(1, "The applicant's own ranking preferences (they follow the rules above):\n" + guidance)
+    return "\n\n".join(parts)
 
 
 def user_prompt(job: Job, config: Config, *, company_priority: int, company_notes: str | None) -> str:
