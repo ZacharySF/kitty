@@ -506,3 +506,19 @@ def test_only_the_uppermost_authentication_results_header_counts():
         f"From: {SENDER}\r\nTo: {RECIPIENT}\r\n\r\n"
     )
     assert not verification_mail.gmail_authenticated(headers["authentication-results"], SENDER)
+
+
+@pytest.mark.parametrize("title,used", [
+    ("Inbox (3) - me@example.com - Gmail", True),
+    ("Inbox (3) - other@example.com - Gmail", False),   # another signed-in account's inbox (u/0)
+    ("Synthetic mailbox", True),                          # names no account: judged by its messages
+])
+def test_a_gmail_tab_of_another_signed_in_account_is_never_read(monkeypatch, title, used):
+    class Titled:
+        def __init__(self, *args):
+            pass
+
+        def call(self, *args, **kwargs):
+            return title
+    monkeypatch.setattr(verification_mail, "Frame", Titled)
+    assert verification_mail._signed_in_as(None, {"context": "tab"}, "me@example.com") is used

@@ -396,7 +396,7 @@ def rejudge(conn: sqlite3.Connection, tracks: list[Track], *, job_ids: list[int]
     by_name = {t.name: t for t in tracks}
     rows = conn.execute(
         """
-        SELECT j.id, j.title, j.jd_text, j.location, j.country, j.degrees,
+        SELECT j.id, j.title, j.jd_text, j.location, j.country, j.degrees, j.season,
                j.eligibility, j.eligibility_reason, j.queue_state,
                GROUP_CONCAT(jt.track) AS tracks,
                (SELECT json_extract(s.raw_json, '$.eligibility_note')
@@ -420,7 +420,7 @@ def rejudge(conn: sqlite3.Connection, tracks: list[Track], *, job_ids: list[int]
         verdict = evaluate(
             title=row["title"], description=row["jd_text"], location=row["location"],
             country=row["country"], degrees=json.loads(row["degrees"]) if row["degrees"] else None,
-            rules=merge_rules(rules),
+            rules=merge_rules(rules), season=row["season"],
         )
         verdict = _with_eligibility_note(verdict, row["eligibility_note"])
         if (verdict.eligibility, verdict.reason) == (row["eligibility"], row["eligibility_reason"]):
@@ -507,7 +507,7 @@ def store_posting(
     verdict = evaluate(
         title=job.title, description=job.description, location=job.location,
         country=job.country, degrees=job.degrees,
-        rules=merge_rules([by_track[m.track].eligibility_rules for m in matches]),
+        rules=merge_rules([by_track[m.track].eligibility_rules for m in matches]), season=job.season,
     )
     verdict = _with_eligibility_note(verdict, (job.raw or {}).get("eligibility_note"))
 

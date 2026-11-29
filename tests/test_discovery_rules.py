@@ -331,3 +331,55 @@ def test_conditional_evidence_overrides_separate_boost(qualification_rules):
 
 def test_junior_job_title_is_not_a_school_standing_requirement(qualification_rules):
     assert _verdict(qualification_rules, title="Junior Software Intern").eligibility == "ambiguous"
+
+
+# ------------------------------------------------------------------ seasons
+
+SUMMER = EligibilityRules(seasons=["Summer 2027"])
+
+
+def _season(title, description=None, season=None, rules=SUMMER):
+    return evaluate(title=title, description=description, location="Austin, TX", country="US",
+                    degrees=None, rules=rules, season=season).eligibility
+
+
+@pytest.mark.parametrize("title", [
+    "Flight Software Intern (Winter 2027)",
+    "Software Engineering Intern - Full-time Internship (Jan - June 2027)",
+    "Embedded Software Engineering Intern - Winter",
+    "Software Engineering Intern - Product Development Portal - Spring Co-Op",
+])
+def test_a_title_for_another_term_is_dropped(title):
+    assert _season(title) == "ineligible"
+
+
+@pytest.mark.parametrize("title", [
+    "Robotic Software Intern/Co-op (Spring or Summer 2027)",   # names the wanted term too
+    "Java Spring Boot Intern",                                  # bare words are not terms
+    "Fall Detection Firmware Intern",
+])
+def test_summer_and_bare_words_stay(title):
+    assert _season(title) != "ineligible"
+
+
+@pytest.mark.parametrize("description,dropped", [
+    ("This co-op runs January - June 2027, full time.", True),
+    ("Openings for summer or fall 2027 sessions.", False),
+    (None, False),
+])
+def test_an_undated_co_op_is_judged_by_its_description(description, dropped):
+    assert (_season("Embedded Co-op", description) == "ineligible") is dropped
+
+
+def test_a_parsed_season_decides_and_no_seasons_means_any_term():
+    assert _season("Intern", season="Fall 2027") == "ineligible"
+    assert _season("Intern", season="Summer 2027") != "ineligible"
+    assert _season("Intern (Winter 2027)", rules=EligibilityRules()) != "ineligible"
+    fall = EligibilityRules(seasons=["Fall 2027"])
+    assert _season("Intern - Spring 2027", rules=fall) == "ineligible"
+    assert _season("Intern - Fall 2027", rules=fall) != "ineligible"
+
+
+def test_merged_tracks_accept_each_others_seasons():
+    both = merge_rules([SUMMER, EligibilityRules(seasons=["Fall 2027"])])
+    assert _season("Intern", season="Fall 2027", rules=both) != "ineligible"

@@ -25,8 +25,10 @@ def apply(
         help="Job ids to open and fill; `report` for the apply health report; `resolve [JOB_IDS]...` "
              "to check postings are open and resolve redirects; `accounts [grant|revoke FAMILY]` for "
              "the employer account registry and ATS-family grants; `restart-firefox` after a "
-             "restart_firefox handoff.",
-        metavar="[JOB_IDS]... | report | resolve [JOB_IDS]... | accounts [grant|revoke FAMILY] | restart-firefox",
+             "restart_firefox handoff; `learn [JOB_IDS]...` to fill and let an agent teach the filler "
+             "after each stop.",
+        metavar="[JOB_IDS]... | report | resolve [JOB_IDS]... | accounts [grant|revoke FAMILY] | restart-firefox"
+                " | learn [JOB_IDS]...",
     )] = None,
     queued: Annotated[bool, typer.Option("--queued", help="Every queued job you have not applied to.")] = False,
     top: Annotated[Optional[int], typer.Option("--top", help="The N best new/queued jobs you have not applied to.")] = None,
@@ -40,6 +42,10 @@ def apply(
     as_json: Annotated[bool, typer.Option("--json", help="With `report` or `resolve`: machine-readable output.")] = False,
     dry_run: Annotated[bool, typer.Option(
         "--dry-run", help="With `resolve`: report what would change; write nothing.")] = False,
+    agents: Annotated[int, typer.Option(
+        "--agents", help="With `learn`: jobs at once (each fill in its own window in shared-browser mode).",
+    )] = 3,
+    max_lessons: Annotated[int, typer.Option("--max-lessons", help="With `learn`: lessons per job at most.")] = 8,
 ) -> None:
     """Open each job's application form in Firefox and fill it. You review and submit.
 
@@ -67,6 +73,12 @@ def apply(
     profile and where it is stored, never a password) and the ATS-family grants;
     `kitty apply accounts grant workday` (or revoke) is your one-time approval for kitty to
     create, verify, sign in to and reset accounts on that family's tenants (web, CLI, autofill).
+
+    `kitty apply learn` (a developer tool, from a git checkout of kitty) fills each job and, when
+    one stops, lets an agent (config/apply.yaml `learn`) teach the filler: a narrow fix with a
+    test, committed and merged into this checkout only through the full test suite, then a retry.
+    Stops on sites too few open jobs use are finished by hand in their window instead. Facts the
+    agent needs are asked here. Nothing is ever submitted. Evidence: data/learn/<job>/.
     """
     from kitty.core.apply.filler import EligibilityOverride, fill_jobs
     from kitty.core.apply.watch import Watch
@@ -89,6 +101,18 @@ def apply(
             error_console.print("`kitty apply accounts` takes only grant/revoke FAMILY and --json.")
             raise typer.Exit(code=1)
         _apply_accounts(job_ids[1:], as_json)
+        return
+    if job_ids and job_ids[0] == "learn":
+        if headless or no_watch or include_ineligible or dry_run or as_json:
+            error_console.print("`kitty apply learn` takes job ids, --queued, --top, --track, --agents and "
+                                "--max-lessons.")
+            raise typer.Exit(code=1)
+        try:
+            learn_ids = [int(value) for value in job_ids[1:]]
+        except ValueError:
+            error_console.print("Job ids must be whole numbers.")
+            raise typer.Exit(code=1) from None
+        _apply_learn(learn_ids, queued=queued, top=top, track=track, agents=agents, max_lessons=max_lessons)
         return
     resolving = bool(job_ids) and job_ids[0] == "resolve"
     if resolving:
@@ -187,9 +211,13 @@ def _apply_restart_firefox() -> None:
 
     workspace = _open()
     try:
-        settings = workspace.settings
+        settings, shared = workspace.settings, workspace.config.apply.browser.mode == "shared"
     finally:
         workspace.close()
+    if shared:
+        from kitty.core.apply.shared_browser import RESTART_REFUSED
+        error_console.print(f"[red]{escape(RESTART_REFUSED)}[/red]")
+        raise typer.Exit(code=1)
     try:
         port = restart_own_firefox(settings)
     except BrowserError as exc:
@@ -342,6 +370,74 @@ def _apply_resolve(ids: list[int], *, queued: bool, top: int | None, track: str 
     console.print(f"\nChecked {len(results)} posting(s): {summary}. "
                   f"{changed} job(s) {'would change' if dry_run else 'changed'}; nothing submitted.")
 
+
+def _apply_learn(ids: list[int], *, queued: bool, top: int | None, track: str | None,
+                 agents: int, max_lessons: int) -> None:
+    """`kitty apply learn`: fill, and after each stop let the teacher change the filler (kitty.core.apply.learn)."""
+    from kitty.core.apply import learn
+
+    workspace = _open()
+    try:
+        settings, config = workspace.settings, workspace.config
+        if track and config.track(track) is None:
+            error_console.print(f"[red]Unknown track '{track}'. Known: {', '.join(config.track_names)}[/red]")
+            raise typer.Exit(code=1)
+        chosen = list(dict.fromkeys(ids))
+        if queued or top:
+            picked = jobs_core.list_jobs(workspace.conn, jobs_core.JobFilter(
+                order="best", prefer_cities=config.prefer_cities, prefer_remote=config.profile.open_to_remote,
+                queue_states=["queued"] if queued and not top else ["new", "queued"],
+                eligibility=["boosted", "eligible", "ambiguous", "unknown"],
+                not_applied=True, tracks=[track] if track else None, limit=top,
+            ))
+            chosen += [job.id for job in picked if job.id not in chosen]
+    finally:
+        workspace.close()
+    if not chosen:
+        error_console.print("Nothing to learn on: give job ids, --queued or --top N.")
+        raise typer.Exit(code=1)
+    if settings.demo:
+        error_console.print("`kitty apply learn` changes kitty's code; it does not run in the demo workspace.")
+        raise typer.Exit(code=1)
+    try:
+        learn.check_checkout()
+    except learn.LearnError as exc:
+        error_console.print(f"[red]{escape(str(exc))}[/red]")
+        raise typer.Exit(code=1) from None
+    options = config.apply.learn
+    workers = max(1, min(agents, learn.MAX_AGENTS, len(chosen)))
+    if workers > 1 and config.apply.browser.mode != "shared":
+        console.print("kitty's own Firefox allows one remote-control session, so jobs run one at a time "
+                      "(config/apply.yaml browser.mode: shared fills several at once).")
+        workers = 1
+    if not typer.confirm(
+            f"Fill {len(chosen)} job(s) ({workers} at a time) and, after each stop, let {options.teacher} "
+            f"({options.model}) change and commit kitty's code, or finish a one-off site's form by hand; "
+            f"up to {max_lessons} lessons per job? You submit every application yourself", default=True):
+        raise typer.Exit()
+
+    def ask_fact(question: dict) -> str:
+        why = f" ({question['why']})" if question.get("why") else ""
+        console.print(f"\n  [{question['job']}] The teacher needs a fact: {escape(question['question'])}{escape(why)}")
+        if question.get("options"):
+            console.print(f"  choices: {escape(', '.join(map(str, question['options'])))}")
+        return typer.prompt("  your answer (blank to skip)", default="", show_default=False)
+
+    outcomes = learn.learn_many(settings, options, chosen, agents=workers, ask_fact=ask_fact,
+                                say=lambda message: console.print(escape(message)), max_lessons=max_lessons)
+    ready = []
+    for job_id, outcome in outcomes.items():
+        console.print(f"\n[bold][{job_id}] {'done' if outcome.finished else 'stopped'}:[/bold] {escape(outcome.reason)}")
+        for number, lesson in enumerate(outcome.lessons, 1):
+            console.print(f"  lesson {number} · {lesson.verdict} · {escape(lesson.summary)}")
+        if outcome.run_dir:
+            console.print(f"  [dim]evidence and lessons: {outcome.run_dir}[/dim]")
+        if outcome.finished:
+            ready.append(job_id)
+    if ready:
+        console.print(f"\n[bold yellow]Nothing was submitted.[/bold yellow] Ready for you: "
+                      f"{', '.join(map(str, ready))}. Review each tab, finish what stays yours, submit, then "
+                      "[bold]kitty status <id> applied[/bold]")
 
 
 @contextmanager

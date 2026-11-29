@@ -323,6 +323,34 @@ def test_workday_denies_any_non_get_while_the_snapshot_says_review():
     assert policy(event("POST", url), "workday", (), review=False).verdict == CONTINUE
 
 
+CF_CSP_REPORT = "https://csp-reporting.cloudflare.com/cdn-cgi/script_monitor/report?m=opaque-token"
+
+
+@pytest.mark.parametrize("family", ["workday", "greenhouse", "ashby", "custom"])
+@pytest.mark.parametrize("review", [False, True])
+def test_cloudflare_page_shield_csp_reports_are_dropped_without_stopping_the_fill(family, review):
+    # globalfoundries.wd1.myworkdayjobs.com, 2026-11-20: a report-only CSP sends one per script/XHR.
+    decision = policy(event("POST", CF_CSP_REPORT, destination="report"), family, (), review=review)
+    assert decision.verdict == FAIL and decision.rule == "cloudflare.csp_report" and not decision.stop_fill
+
+
+@pytest.mark.parametrize("url", [
+    WORKDAY + "/cdn-cgi/script_monitor/report",
+    "https://csp-reporting.cloudflare.com.example.invalid/cdn-cgi/script_monitor/report",
+    "https://csp-reporting.cloudflare.com/cdn-cgi/script_monitor/submit",
+    "https://csp-reporting.cloudflare.com/cdn-cgi/script_monitor/report/submit",
+])
+def test_only_the_exact_csp_report_endpoint_is_dropped_quietly(url):
+    decision = decide("POST", url, "workday")
+    assert decision.verdict == FAIL and decision.stop_fill             # anything else stops the fill
+
+
+def test_workday_submit_still_fails_while_csp_reports_continue():
+    submit = WORKDAY + "/wday/cxs/acme/External/jobapplications/A1/submit"
+    assert policy(event("POST", submit), "workday", (), review=True).rule == "workday.submit"
+    assert verdict("POST", CF_CSP_REPORT, "workday", navigation=True) == FAIL
+
+
 # ------------------------------------------------------------ §4.5 Greenhouse
 
 
@@ -426,9 +454,60 @@ def test_ashby_denies_submit_operations(operation):
                   allowlist="observe").verdict == FAIL
 
 
-def test_ashby_fails_other_operations():
-    decision = decide("POST", f"{ASHBY}/api/non-user-graphql?op=ApiOrganizationFromHostedJobsPageName", "ashby")
-    assert decision.verdict == FAIL and decision.rule == "ashby.unlisted"
+@pytest.mark.parametrize("operation,rule", [
+    ("ApiOrganizationFromHostedJobsPageName", "ashby.read"),
+    ("ApiSearchSchoolByCanonicalName", "ashby.read"),
+    ("ApiCreateFileUploadHandle", "ashby.file"),
+    ("ApiAutofillApplicationFormWithUploadedResume", "ashby.file"),
+])
+def test_ashby_allows_page_load_read_and_file_operations(operation, rule):
+    decision = decide("POST", f"{ASHBY}/api/non-user-graphql?op={operation}", "ashby")
+    assert decision.verdict == CONTINUE and decision.rule == rule
+
+
+@pytest.mark.parametrize("operation", [
+    "ApiSubmitCandidateTextingConsent", "ApiSubmitApplicationFormAction", "ApiRequestOptIn",
+    "ApiOrganizationFromHostedJobsPageNameSubmit", "ApiRecordCookieConsent",
+])
+def test_ashby_fails_other_operations(operation):
+    decision = decide("POST", f"{ASHBY}/api/non-user-graphql?op={operation}", "ashby")
+    assert decision.verdict == FAIL and decision.rule in {"ashby.unlisted", "ashby.submit"}
+
+
+@pytest.mark.parametrize("path", ["/api/v2/rum", "/api/v2/replay"])
+def test_ashby_datadog_rum_beacons_are_dropped_without_stopping_the_fill(path):
+    decision = decide("POST", f"https://browser-intake-datadoghq.com{path}?ddsource=browser", "ashby")
+    assert decision.verdict == FAIL and decision.rule == "datadog.rum" and not decision.stop_fill
+
+
+@pytest.mark.parametrize("url", [
+    "https://browser-intake-datadoghq.com/api/v2/logs",
+    "https://browser-intake-datadoghq.com.example.invalid/api/v2/rum",
+    "https://browser-intake-datadoghq.com/api/v2/rum/submit",
+    "http://browser-intake-datadoghq.com/api/v2/rum",
+])
+def test_only_the_exact_datadog_rum_endpoint_is_dropped_quietly(url):
+    decision = decide("POST", url, "ashby")
+    assert decision.verdict == FAIL and decision.stop_fill
+
+
+S3_UPLOAD = "https://ashbyhq-infra-prd-main-app-uploaded-files-us-east-1.s3.us-east-1.amazonaws.com"
+
+
+def test_ashby_lets_the_resume_upload_to_its_s3_bucket_through():
+    decision = decide("POST", S3_UPLOAD + "/", "ashby")
+    assert decision.verdict == CONTINUE and decision.rule == "ashby.upload"
+
+
+@pytest.mark.parametrize("method,url", [
+    ("POST", "https://other-bucket.s3.us-east-1.amazonaws.com/"),
+    ("POST", "https://ashbyhq-infra-prd-main-app-uploaded-files-us-east-1.s3.us-east-1.amazonaws.com.example.invalid/"),
+    ("POST", S3_UPLOAD + "/submit"),
+    ("POST", "http://ashbyhq-infra-prd-main-app-uploaded-files-us-east-1.s3.us-east-1.amazonaws.com/"),
+    ("PUT", S3_UPLOAD + "/"),
+])
+def test_ashby_upload_allowance_is_only_its_bucket_post_to_root(method, url):
+    assert verdict(method, url, "ashby") == FAIL
 
 
 def test_ashby_allowed_operations_only_on_ashby_graphql():

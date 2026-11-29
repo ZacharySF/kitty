@@ -336,6 +336,10 @@ class EligibilityRules(_Base):
     #: Drop postings whose listed hourly pay tops out below this; when set, a listed
     #: rate at or above it makes the posting eligible. Unlisted pay changes nothing.
     min_hourly_pay: float | None = Field(default=None, ge=0)
+    #: The terms this track looks for ("Summer 2027"). A posting for another term is dropped: its
+    #: parsed season, or, when none was parsed, a title naming another term ("Winter 2027",
+    #: "Spring Co-Op"; for summer targets also a stretch like "Jan - June"). Empty: any term.
+    seasons: list[str] = Field(default_factory=list)
 
 
 class Track(_Base):
@@ -439,6 +443,8 @@ _UNRESOLVED_PERMISSION_PLACE = re.compile(
     r"this (?:country|location|position|role|job)\b|"
     r"(?:the )?country (?:of employment|of application|where|in which)\b|"
     r"the (?:job|work) location\b|"
+    # "in the position's country" (GlobalFoundries) is the job's country, not a named place.
+    r"the (?:position|role|job) s? ?country\b|"
     r"which (?:you are applying|(?:this|the) (?:position|role|job))\b"
     r")\w+"
 )
@@ -600,10 +606,28 @@ class Prices(_Base):
     batch_discount: float = Field(default=0.5, ge=0, le=1)   # Batch API price multiplier
 
 
+class FirstPass(_Base):
+    """An optional cheaper ranking pass before `model` (config/triage.yaml `first_pass`)."""
+
+    #: Ranks every job first, `jobs_per_request` at a time; each answer carries its job id and
+    #: must pass the same check as a single answer (a missing or bad one leaves the job waiting).
+    model: str
+    jobs_per_request: int = Field(default=25, ge=1, le=50)
+    #: Re-ranked by `model` with full descriptions: jobs this pass put in tier A, and tier B at
+    #: companies of at least this priority.
+    shortlist_priority: int = Field(default=2, ge=0)
+    #: This model's prices; unset, the triage `prices` apply (an upper bound for a cheaper model).
+    prices: Prices | None = None
+
+
 class TriageFile(_Base):
     """config/triage.yaml - the Stage 3 LLM triage settings."""
 
-    provider: Literal["anthropic", "openrouter"] = "anthropic"
+    #: anthropic: your API key (kitty keys set ANTHROPIC). openrouter: kitty's OpenRouter runner.
+    #: omp: Claude through OMP's auth gateway with your Claude subscription login (--now only;
+    #: against Anthropic's terms for third-party apps, so at your own account's risk; see
+    #: kitty.core.triage.omp).
+    provider: Literal["anthropic", "openrouter", "omp"] = "anthropic"
     model: str = "claude-sonnet-5-5"
     effort: Literal["low", "medium", "high"] = "low"
     #: A run stops (or a batch is trimmed) before its cost could pass this.
@@ -619,6 +643,12 @@ class TriageFile(_Base):
     openrouter_max_output_price: float = Field(default=10.0, ge=0, allow_inf_nan=False)
     #: Optional UTC-day ceiling shared by all OpenRouter runs in this workspace.
     openrouter_daily_budget_usd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    #: Two passes for `--now` runs: `first_pass.model` ranks everything cheaply, then `model`
+    #: re-ranks the shortlist with full descriptions, all within `max_cost_usd_per_run`.
+    first_pass: FirstPass | None = None
+    #: Your own ranking preferences, in plain words ("Rank hardware and robotics above web work"),
+    #: added to the ranking rules. Part of every request's cache key: editing it re-ranks jobs.
+    guidance: str = ""
 
 
 # --------------------------------------------------------------------- apply
@@ -829,6 +859,35 @@ class RecoverySettings(_Base):
     _model_grant: dict[str, Any] | None = PrivateAttr(default=None)
 
 
+class BrowserSettings(_Base):
+    """Which browser fills application forms."""
+
+    #: `dedicated`: kitty's own Firefox and profile (default). `shared`: your running Firefox or
+    #: Zen, in your own signed-in profile, reached through foxpaw's broker
+    #: (github.com/nunera/foxpaw), which holds the browser's one remote-control session and gives
+    #: every client its own; each fill gets a window of its own, so several run at once.
+    mode: Literal["dedicated", "shared"] = "dedicated"
+    #: shared: the WebDriver BiDi port your browser listens on (`--remote-debugging-port`).
+    port: int = Field(default=9222, ge=1, le=65535, strict=True)
+    #: shared: the foxpaw command (`foxpaw ensure` starts the broker when it isn't running).
+    foxpaw: str = "foxpaw"
+
+
+class LearnSettings(_Base):
+    """`kitty apply learn`: after each stop, an agent teaches the filler (a developer tool: its
+    lessons are commits to this kitty checkout, merged only through the full test suite)."""
+
+    #: The teacher's command: omp or an omp-compatible agent CLI, run non-interactively (`-p`).
+    teacher: str = "omp"
+    model: str = "sonnet"
+    #: Each lesson stops after this long.
+    max_minutes: int = Field(default=45, ge=5, le=240)
+    #: A code lesson pays off only when its code runs again: a site-behaviour stop on a page whose
+    #: code fewer open jobs than this use (its ATS family's, or its site's when the family is
+    #: unknown) is finished by hand in its window instead. Missing facts are always taught.
+    reach_to_teach: int = Field(default=3, ge=1)
+
+
 class ApplyFile(_Base):
     """config/apply.yaml - the Stage 4 daily-flow settings (reminders and the digest)."""
 
@@ -847,7 +906,13 @@ class ApplyFile(_Base):
     autofill_pause_seconds: float = Field(default=15.0, ge=2)
     #: Login and account creation remain off unless explicitly approved locally.
     authentication: AuthenticationSettings = Field(default_factory=AuthenticationSettings)
+    browser: BrowserSettings = Field(default_factory=BrowserSettings)
+    learn: LearnSettings = Field(default_factory=LearnSettings)
     recovery: RecoverySettings = Field(default_factory=RecoverySettings)
+    #: Tick the application's own required terms-of-service/use and privacy-policy
+    #: checkboxes for the owner (fields.accepted_terms); certifications, signatures, background
+    #: checks, opt-ins and waivers stay the owner's. Off unless set locally.
+    accept_application_terms: StrictBool = False
 
     @field_validator("followup_days")
     @classmethod

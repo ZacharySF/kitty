@@ -628,6 +628,9 @@ def post(app, conn, path: str, body: dict) -> dict | None:
         # session still held die unsent) and starts it without restoring tabs.
         _keys(body, {"confirmed"})
         _confirm(app, body)
+        if app.config.apply.browser.mode == "shared":
+            from kitty.core.apply.shared_browser import RESTART_REFUSED
+            raise _error(409, RESTART_REFUSED)
         return app.automation.restart_firefox()
     if path == "/api/questions/refresh":
         _keys(body, set())

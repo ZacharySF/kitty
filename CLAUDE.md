@@ -23,6 +23,11 @@ The private checkpoint records progress, not new authorization.
   handoffs require explicit authorization for the matching account and employer;
   without it, leave verification to the user. This is not general mailbox or MFA
   authorization. Never bypass site access controls or submit a job application.
+- The application's own required terms-of-service/use and privacy-policy checkboxes are
+  ticked only when the owner sets `accept_application_terms` in `config/apply.yaml`
+  (`fields.accepted_terms`, recorded as `consent_ruling:terms`). Certifications of
+  truthfulness, signatures, background/credit/drug-check authorizations, marketing/SMS/
+  talent-community opt-ins and waivers always stay human; never widen that classifier.
 - Keep runtime configuration, watchlists, resumes, browser profiles, mail, cached
   responses, discovered jobs, application history and secrets out of Git. Publish
   only generic `.example` configuration and clearly synthetic fixtures.
@@ -62,6 +67,13 @@ The private checkpoint records progress, not new authorization.
   Retained forms preserve manual values and attachments; unknown layouts stop.
 - The filler uses dedicated local Firefox/WebDriver BiDi, not everyday-browser
   cookies. The local remote-control port grants powerful access; isolate its profile.
+  The one exception is the owner's explicit `browser: {mode: shared}` in
+  `config/apply.yaml`: their own running browser, reached through foxpaw's broker, a
+  window per fill; kitty never starts, kills or restarts a browser it did not start.
+- `kitty apply learn` is a developer tool: an agent's lessons are commits to the running
+  checkout, merged only after the full suite passes, never touching the loop's own files
+  (`core/apply/learn.py`, `teacher.md`, `tests/test_learn.py`). Teachers follow these
+  rules (`core/apply/teacher.md`); a lesson never submits, invents facts or ticks consent.
 - Job-status Gmail sync uses only the read-only OAuth token (`data/gmail_token.json`,
   gmail.readonly) and proposes status changes; explicit confirmation is required.
   Rika's email drafts use a separate opt-in token (`data/gmail_compose_token.json`,
