@@ -209,10 +209,11 @@ def _feed(answers, sleeps):
 
 def test_instagram_requests_are_paced_and_reach_the_app_api():
     sleeps: list[float] = []
-    feed = _feed([{"data": {"user": {"id": "7"}}}, {"reels": {"7": {"items": [_item("1")]}}}], sleeps)
+    feed = _feed([{"user": {"pk": 7}}, {"reels": {"7": {"items": [_item("1")]}}}], sleeps)
     assert feed.account_id("examplecareers") == "7"
     assert [item["pk"] for item in feed.stories("7")] == ["1"]
-    assert [path for path, _ in feed._context.calls] == [stories.PROFILE, stories.STORIES]
+    assert [path for path, _ in feed._context.calls] == [
+        "api/v1/users/examplecareers/usernameinfo/", stories.STORIES]
     assert feed._context.calls[1][1] == {"reel_ids": "7"}
     assert sleeps and all(wait > 0 for wait in sleeps)
 

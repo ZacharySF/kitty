@@ -568,7 +568,7 @@ Stage 1: done.
   "never sign in to expand discovery". Off by default; runs when enabled or named for
   tracks listing it. Reads the live stories of `options.accounts` on a burner account's
   Instaloader session file (`session_user`, `session_file`), never a password and never
-  the owner's account, through the app API (`api/v1/users/web_profile_info/`,
+  the owner's account, through the app API (`api/v1/users/<name>/usernameinfo/`,
   `api/v1/feed/reels_media/?reel_ids=<id>`, login checked with
   `api/v1/accounts/current_user/`), paced >= 2 s. Claude (`options.provider` anthropic or
   openrouter, default triage.yaml's; `options.model`, default Haiku 5.5) reads each frame

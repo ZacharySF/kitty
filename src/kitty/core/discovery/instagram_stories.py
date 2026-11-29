@@ -52,7 +52,8 @@ NAME = "instagram_stories"
 #: Seconds between Instagram requests, at least (sources.yaml may ask for more).
 MIN_INTERVAL = 2.0
 REQUEST_TIMEOUT = 30
-PROFILE = "api/v1/users/web_profile_info/"
+#: The app API's username lookup (the website's web_profile_info answers the app host with 429).
+PROFILE = "api/v1/users/{username}/usernameinfo/"
 STORIES = "api/v1/feed/reels_media/"
 CURRENT_USER = "api/v1/accounts/current_user/"
 STORY_URL = "https://www.instagram.com/stories/{account}/{pk}/"
@@ -153,10 +154,10 @@ class InstaloaderFeed:
         return self._context
 
     def account_id(self, username: str) -> str:
-        user = (self._call(PROFILE, {"username": username}).get("data") or {}).get("user") or {}
-        if not user.get("id"):
+        user = self._call(PROFILE.format(username=username), {}).get("user") or {}
+        if not user.get("pk"):
             raise AccountProblem(f"Instagram has no account named {username}")
-        return str(user["id"])
+        return str(user["pk"])
 
     def stories(self, account_id: str) -> list[dict]:
         return story_items(self._call(STORIES, {"reel_ids": account_id}), account_id)
@@ -170,7 +171,7 @@ def _classify(exc: Exception) -> Exception:
         return StopRun(f"Instagram refused the session ({kind}): run `instaloader --login` again later")
     cause: BaseException | None = exc
     while cause is not None:
-        if type(cause).__name__ == "TooManyRequestsException":
+        if type(cause).__name__ == "TooManyRequestsException" or "429 Too Many Requests" in str(cause):
             return StopRun("Instagram rate-limited the session; try again in a few hours")
         cause = cause.__cause__
     if kind == "QueryReturnedNotFoundException":
