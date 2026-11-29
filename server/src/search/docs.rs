@@ -27,10 +27,11 @@ pub struct Doc {
     pub flags: i64,
 }
 
-/// `TEXT_TYPES`: the outline/editor types, canvas text boxes and stickies, and document chunks.
+/// `TEXT_TYPES`: the outline/editor types, canvas text boxes and stickies, document chunks and
+/// sheet rows.
 pub const TEXT_TYPES: &[&str] = &[
     "bulleted_list", "callout", "code", "divider", "heading", "heading_1", "heading_2", "heading_3", "list",
-    "numbered_list", "page_link", "quote", "sticky", "text", "text_box", "to_do", "toggle",
+    "numbered_list", "page_link", "quote", "sheet_row", "sticky", "text", "text_box", "to_do", "toggle",
 ];
 /// `calendar.APPLYAI_SOURCES`, and the flag bit a calendar copy of them carries.
 const APPLYAI_SOURCES: &[&str] = &["job", "application", "status", "reminder"];
@@ -134,7 +135,7 @@ pub fn block_doc(block: &BlockRow) -> Result<Option<Doc>> {
     };
     if block.parent_id.is_none() {
         return Ok(match block.kind.as_str() {
-            "page" | "document" => Some(doc(block.text.clone(), String::new(), head(&block.text, 200).to_owned())),
+            "page" | "document" | "sheet" => Some(doc(block.text.clone(), String::new(), head(&block.text, 200).to_owned())),
             "quick_note" => Some(doc(String::new(), block.text.clone(), quick_title(&block.text).to_owned())),
             "tag" => {
                 let mut found = Vec::new();

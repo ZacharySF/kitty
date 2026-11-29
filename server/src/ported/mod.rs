@@ -85,6 +85,7 @@ pub struct Group {
 static GROUPS: &[&Group] = &[
     &crate::calendar::GROUP,
     &crate::quick_notes::GROUP,
+    &crate::sheets::GROUP,
     &crate::goals::GROUP,
     &crate::study::GROUP,
     &crate::flashcards::GROUP,

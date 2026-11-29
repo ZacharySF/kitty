@@ -40,6 +40,7 @@ const KINDS: &[(&str, &str, &str, &str)] = &[
     ("note_page", "d.kind='block' AND r.type='page'", "notes", "workspace"),
     ("document", "d.kind='block' AND r.type='document'", "documents", "workspace"),
     ("quick_note", "d.kind='block' AND r.type='quick_note'", "quick-notes", "workspace"),
+    ("sheet", "d.kind='block' AND r.type='sheet'", "sheets", "workspace"),
     ("tag", "d.kind='block' AND r.type='tag'", "settings", "workspace"),
     ("study_subject", "d.kind='study_subject'", "study", "workspace"),
     ("study_project", "d.kind='study_project'", "study", "workspace"),
@@ -216,6 +217,7 @@ pub fn search(conn: &Connection, text: &str, limit: i64, kinds: Option<&[String]
                         Some("page") => "note_page",
                         Some("document") => "document",
                         Some("quick_note") => "quick_note",
+                        Some("sheet") => "sheet",
                         Some("tag") => "tag",
                         _ => return Err(Error::Failed(docs::Failure::Data("a block document outside a known root"))),
                     };
@@ -284,9 +286,9 @@ pub fn search(conn: &Connection, text: &str, limit: i64, kinds: Option<&[String]
     })
 }
 
-const BLOCK_WHERE: &str = "d.kind='block' AND r.deleted_at IS NULL AND r.type IN ('page','document','quick_note')";
+const BLOCK_WHERE: &str = "d.kind='block' AND r.deleted_at IS NULL AND r.type IN ('page','document','quick_note','sheet')";
 
-/// `search.block_hits`: ranked blocks of note pages, documents and quick notes, one hit per block.
+/// `search.block_hits`: ranked blocks of note pages, documents, quick notes and sheets, one hit per block.
 pub fn block_hits(conn: &Connection, text: &str, limit: i64) -> std::result::Result<Value, Error> {
     check_text(text)?;
     check_limit(limit)?;
