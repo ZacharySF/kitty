@@ -118,3 +118,15 @@ def test_kitty_never_restarts_your_own_browser(monkeypatch):
     monkeypatch.setattr(browser, "restart_own_firefox", lambda *_: pytest.fail("must not restart"))
     result = CliRunner().invoke(cli.app, ["apply", "restart-firefox"])
     assert result.exit_code == 1 and "never restarts your own browser" in " ".join(result.output.split())
+
+
+def test_the_automation_check_runs_in_a_blank_tab_of_its_own_and_closes_it():
+    class Leased(Browser):
+        def command(self, method, params, **_):
+            if method == "script.evaluate":
+                assert params["target"]["context"] == "opener"      # never someone else's tab
+                return {"result": {"type": "boolean", "value": False}}
+            return super().command(method, params)
+    browser = Leased()
+    assert shared_browser.automation_hidden(browser) is True
+    assert [tab["context"] for tab in browser.tabs] == ["your-tab"]

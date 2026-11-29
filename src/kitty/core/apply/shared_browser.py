@@ -75,8 +75,13 @@ def connect(shared: SharedBrowser) -> Bidi:
 
 
 def automation_hidden(bidi: Bidi) -> bool:
-    """True when pages see navigator.webdriver === false (a shared browser is never switched)."""
-    context = bidi.command("browsingContext.getTree", {"maxDepth": 0})["contexts"][0]["context"]
-    reply = bidi.command("script.evaluate", {"expression": "navigator.webdriver",
-                                             "target": {"context": context}, "awaitPromise": False})
+    """True when pages see navigator.webdriver === false (a shared browser is never switched).
+    Checked in a blank background tab of kitty's own: the owner's tabs, and tabs another
+    agent's broker session holds, are never touched."""
+    context = bidi.command("browsingContext.create", {"type": "tab", "background": True})["context"]
+    try:
+        reply = bidi.command("script.evaluate", {"expression": "navigator.webdriver",
+                                                 "target": {"context": context}, "awaitPromise": False})
+    finally:
+        bidi.command("browsingContext.close", {"context": context})
     return reply.get("result", {}).get("value") is False

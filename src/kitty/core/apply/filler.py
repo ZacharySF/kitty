@@ -1385,7 +1385,9 @@ def fill_job(
             written=written, hashes=hashes,
         )
         report.capture = capture
-    with transaction(conn):
+    # Read, compare, write: reserve the writer first, so two fills finishing together wait
+    # (busy_timeout) instead of SQLite failing one of them at once to avoid a deadlock.
+    with transaction(conn, immediate=True):
         questions_core.refresh_answered_flags(conn, config)
     if job.fill_context_id and not resume_tab:
         restart = "Previous tab unavailable; restarted known fields. Manual values are not restored."
