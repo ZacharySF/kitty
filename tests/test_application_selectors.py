@@ -260,6 +260,56 @@ def test_workday_button_cannot_mutate_to_submit(page):
     assert _js(page, "() => window.submitted") == 0
 
 
+def _workday_questionnaire(page):
+    # Markup observed on globalfoundries.wd1.myworkdayjobs.com "Application Questions" (2026-11-21):
+    # the click opens a <ul role=listbox aria-required=true> under <body> and focuses it.
+    _load(page, '''
+      <div data-automation-id="formField-q1" data-fkit-id="primaryQuestionnaire--q1">
+        <fieldset><legend><div data-automation-id="richText"><p><b>Are you 18 years of age or older?</b>
+          <abbr title="required" class="requiredAsterisk">*</abbr></p></div></legend>
+        <div><button aria-haspopup="listbox" type="button" value="" aria-label=" Select One Required" name="q1"
+          id="primaryQuestionnaire--q1">Select One</button><input type="text" hidden value=""></div></fieldset>
+      </div>
+    ''', '''
+      const button=document.querySelector('#primaryQuestionnaire--q1');
+      button.onclick=() => {
+        const list=document.createElement('ul');list.id='q1-options';list.tabIndex=-1;
+        list.setAttribute('role','listbox');list.setAttribute('aria-required','true');
+        list.innerHTML='<li role="option" aria-disabled="true" aria-selected="true">Select One</li>' +
+          '<li role="option" data-value="yes">Yes</li><li role="option" data-value="no">No</li>';
+        document.body.append(list);button.setAttribute('aria-controls',list.id);button.setAttribute('aria-expanded','true');
+        list.focus();
+        for (const option of list.children) option.onclick=e => {
+          window.trusted.push(e.isTrusted);if(!e.isTrusted||!option.dataset.value)return;
+          button.value=option.dataset.value;button.nextElementSibling.value=button.value;
+          button.textContent=option.textContent;button.removeAttribute('aria-expanded');
+          button.removeAttribute('aria-controls');list.remove();
+        };
+      };
+    ''', native_form=False)
+
+
+def test_workday_questionnaire_list_that_takes_focus_commits_and_is_a_field(page):
+    from kitty.core.apply.preflight import inspect_page
+
+    _workday_questionnaire(page)
+    field = next(f for f in read_fields([page.main]) if f.element_id == "primaryQuestionnaire--q1")
+    assert field.kind == "combobox" and field.label == "Are you 18 years of age or older?"
+    assert field.required and field.blank
+    state = inspect_page(page)
+    assert state.has_fields and not state.unsupported_required
+    _js(page, "() => document.querySelector('#primaryQuestionnaire--q1').click()")
+    assert not inspect_page(page).unsupported_required          # its own open popup is not unsupported
+    _js(page, """() => { document.querySelector('#q1-options').remove();
+      const button = document.querySelector('#primaryQuestionnaire--q1');
+      button.removeAttribute('aria-expanded'); button.removeAttribute('aria-controls'); }""")
+    assert pick_from_list(page.main, field.key, ("Yes",), location=False)
+    assert not next(f for f in read_fields([page.main]) if f.element_id == field.element_id).blank
+    assert _js(page, "() => document.querySelector('#primaryQuestionnaire--q1').value") == "yes"
+    assert _js(page, "() => window.trusted") == [True]
+    assert _js(page, "() => window.submitted") == 0
+
+
 @pytest.mark.parametrize("selected", [False, True])
 def test_workday_phone_prompt_reads_receipt_not_search_text(page, space, selected):
     receipt = '''<ul data-automation-id="selectedItemList" role="listbox" data-uxi-multiselect-id="phone-owner">
@@ -1532,3 +1582,79 @@ def test_text_receipt_accepts_native_line_endings_and_phone_formatting(page):
     assert fill_text(page.main, fields['phone'].key, '5551234567')
     assert _js(page, '() => document.querySelector(\"#phone\").value') == '(555) 123-4567'
     assert _js(page, '() => window.submitted') == 0
+
+
+def _workday_attachment(item=""):
+    return '''<div data-automation-id="formField-" data-fkit-id="resumeAttachments--attachments">
+      <label id="label52"><span>Upload a file (5MB max)<abbr aria-hidden="true">*</abbr></span></label>
+      <div data-automation-id="attachments-FileUpload" aria-labelledby="label52">
+        <div data-automation-id="file-upload-drop-zone">Drop files here
+          <button type="button" data-automation-id="select-files">Select files</button></div>
+        <input data-automation-id="file-upload-input-ref" type="file" multiple>
+        <div>''' + item + '''</div>
+      </div></div>'''
+
+
+def _workday_item(name="resume.pdf", *, done=True, delete=""):
+    return ('<div data-automation-id="file-upload-item">'
+            f'<div data-automation-id="file-upload-item-name">{name}</div>' +
+            ('<div data-automation-id="file-upload-successful">Successfully Uploaded!</div>' if done else '') +
+            f'<button type="button" data-automation-id="delete-file" {delete}>Delete</button></div>')
+
+
+@pytest.mark.parametrize(("item", "blank"), [
+    ("", True),
+    (_workday_item(), False),
+    (_workday_item() + _workday_item("cover.pdf"), False),
+    (_workday_item(done=False), True),
+    (_workday_item() + _workday_item("cover.pdf", done=False), True),
+    (_workday_item(name=""), True),
+    (_workday_item(delete="disabled"), True),
+    (_workday_item() + '<div role="progressbar">Uploading</div>', True),
+])
+def test_workday_accepted_attachment_list_fills_cleared_file_input(page, item, blank):
+    _load(page, _workday_attachment(item))
+    field = next(f for f in read_fields([page.main]) if f.kind == "file")
+    assert field.required and field.blank is blank and not field.refused
+    assert _js(page, "() => window.submitted") == 0
+
+
+def _ashby_location(page):
+    """Ashby's location autocomplete (Notion, 2026-11-24): an input whose typed text stays after
+    blur; the suggestions are role=option divs in a floating listbox; a pick is only the value."""
+    _load(page, '''
+      <div class="ashby-application-form-field-entry">
+        <label for="_systemfield_location" class="ashby-application-form-question-title">Current Location</label>
+        <input class="ashby-application-form-input-autocomplete" id="_systemfield_location" role="combobox"
+          aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-required="true" value="">
+        <div id="results" role="listbox" hidden></div>
+      </div>
+    ''', '''
+      const box=document.querySelector('#_systemfield_location'), list=document.querySelector('#results');
+      const names=['Mansfield, Nottinghamshire, England, United Kingdom','Mansfield, Texas, United States'];
+      box.oninput=() => {
+        list.innerHTML=names.map((n,i) => `<div role="option" id="o${i}" aria-selected="false">${n}</div>`).join('');
+        list.hidden=false; box.setAttribute('aria-expanded','true'); box.setAttribute('aria-controls','results');
+        for (const o of list.children) o.onclick=e => {
+          window.trusted.push(e.isTrusted); if (!e.isTrusted) return;
+          box.value=o.textContent; list.hidden=true; box.setAttribute('aria-expanded','false');
+        };
+      };
+    ''')
+    return next(f for f in read_fields([page.main]) if f.element_id == "_systemfield_location")
+
+
+def test_ashby_autocomplete_pick_commits_but_typed_text_does_not(page):
+    from kitty.core.apply.page import _SUGGESTIONS_JS
+
+    field = _ashby_location(page)
+    assert field.kind == "combobox" and field.blank
+    fill_text(page.main, field.key, "Mansfield")          # typed text alone is no value
+    assert page.main.call(_SUGGESTIONS_JS, field.key, 0, "selected") == []
+    assert pick_from_search(page.main, field.key, "Mansfield", ("Mansfield, TX",), location=True)
+    assert page.main.call(_SUGGESTIONS_JS, field.key, 0, "selected") == ["Mansfield, Texas, United States"]
+    assert not next(f for f in read_fields([page.main]) if f.key == field.key).blank
+    _js(page, "() => { const b=document.querySelector('#_systemfield_location'); b.value='Mans'; }")
+    assert page.main.call(_SUGGESTIONS_JS, field.key, 0, "selected") == []
+    assert _js(page, "() => window.trusted") == [True]
+    assert _js(page, "() => window.submitted") == 0

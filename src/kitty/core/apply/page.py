@@ -85,7 +85,13 @@ e => {
       Array.from(node.parentElement?.children || []).filter(sibling =>
         sibling.matches('input[type=text]') && sibling.value === node.value).length === 1;
   };
-  if (closest(e, ':disabled, [disabled], [readonly], [aria-disabled=true], [aria-readonly=true], [inert]')) return false;
+  const locked = ':disabled, [disabled], [readonly], [aria-disabled=true], [aria-readonly=true], [inert]';
+  // HTML's readonly does not apply to radios and checkboxes (they stay clickable);
+  // Eightfold sets it on editable, required ones. Real locks (disabled, aria-readonly, inert,
+  // a locked ancestor) still refuse them.
+  const readonlyChoice = e.matches('input[type=radio][readonly], input[type=checkbox][readonly]') &&
+    !e.matches(':disabled, [disabled], [aria-disabled=true], [aria-readonly=true], [inert]');
+  if (readonlyChoice ? closest(e.assignedSlot || e.parentElement || e.getRootNode()?.host, locked) : closest(e, locked)) return false;
   const actions = 'button, a[href], input[type=submit], input[type=image], input[type=reset], [role=button], [role=link]';
   // Lever wraps its resume input in a non-navigating <a href="#"> trigger; set_files
   // never activates that ancestor, so it is not an action barrier for file inputs.
@@ -93,8 +99,12 @@ e => {
     node.matches('a[href="#"]:not([target]):not([download])');
   // Oracle renders some choice questions as type=button pills (fastapply notes):
   // a pill only selects its own option, like an ARIA radio button.
-  const pill = node => node.matches('button[type=button].cx-select-pill-section') &&
-    !!closest(node, '.cx-select-pills-container');
+  // Ashby's yes/no questions are two formless buttons with the same role.
+  // A form-owned one could submit, so it stays an action barrier.
+  const pill = node => (node.matches('button[type=button].cx-select-pill-section') &&
+    !!closest(node, '.cx-select-pills-container')) ||
+    (node.matches('button.ashby-application-form-input-yesno-option[data-option]') && !node.form &&
+     !!closest(node, '.ashby-application-form-input-yesno'));
   for (let node = e; node; node = node.assignedSlot || node.parentElement || node.getRootNode()?.host) {
     if (node.matches?.(actions) && !fileTrigger(node) && !(node === e && (listButton(e) || pill(e) || e.matches('button[type=button][role=checkbox], button[type=button][role=radio], button[type=button][role=combobox], input[type=button][role=checkbox], input[type=button][role=radio]'))))
       return false;
@@ -148,9 +158,12 @@ _DOM_HELPERS_JS = (
     }
     return hit;
   };
-  // An Oracle pill's selected state lives in its class (or aria-pressed/selected).
-  const pillOf = e => e?.matches?.('button[type=button].cx-select-pill-section') &&
-    closest(e, '.cx-select-pills-container') ? e : null;
+  // An Oracle pill's selected state lives in its class (or aria-pressed/selected);
+  // an Ashby yes/no button's in aria-pressed.
+  const pillGroupOf = e => closest(e, '.cx-select-pills-container, .ashby-application-form-input-yesno');
+  const pillOf = e => (e?.matches?.('button[type=button].cx-select-pill-section') ||
+      (e?.matches?.('button.ashby-application-form-input-yesno-option[data-option]') && !e.form)) &&
+    pillGroupOf(e) ? e : null;
   const ariaChecked = e => pillOf(e)
     ? e.classList.contains('cx-select-pill-section--selected') || ['aria-pressed', 'aria-selected', 'aria-checked']
       .some(name => e.getAttribute(name) === 'true')
@@ -233,6 +246,31 @@ input => {""" + _DOM_HELPERS_JS + r"""
 }
 """
 
+# Workday (GlobalFoundries wd1, My Experience, 2026-11-21) clears its
+# file input after an upload and lists the file as a file-upload-item with
+# "Successfully Uploaded!" and a Delete button; the required "Resume/CV" field
+# read blank and stopped the fill. Only every listed file accepted counts.
+_WORKDAY_ATTACHED_JS = r"""
+input => {""" + _DOM_HELPERS_JS + r"""
+  const visible = e => !!e && !!e.getClientRects().length &&
+    getComputedStyle(e).visibility !== 'hidden' && getComputedStyle(e).display !== 'none';
+  if (!input.matches('input[type=file][data-automation-id=file-upload-input-ref]') || !fieldSafe(input)) return false;
+  const box = closest(input, '[data-automation-id=attachments-FileUpload]');
+  if (!box || queryAll('input[type=file]', box).length !== 1 ||
+      closest(box, '[aria-invalid=true], [aria-busy=true]') ||
+      queryAll('[role=progressbar], [aria-busy=true], [aria-invalid=true]', box).some(visible)) return false;
+  const items = queryAll('[data-automation-id=file-upload-item]', box);
+  return items.length > 0 && items.every(item => {
+    const done = queryAll('[data-automation-id=file-upload-successful]', item);
+    const names = queryAll('[data-automation-id=file-upload-item-name]', item);
+    const deletes = queryAll('button[type=button][data-automation-id=delete-file]', item);
+    return done.length === 1 && visible(done[0]) && names.length === 1 && visible(names[0]) &&
+      !!names[0].textContent.trim() && deletes.length === 1 && visible(deletes[0]) &&
+      !deletes[0].disabled && deletes[0].getAttribute('aria-disabled') !== 'true';
+  });
+}
+"""
+
 #: ARIA choices and labelled value-backed list buttons extend the native allowlist.
 #: A button without type=button, a link, or a field nested in either is never a choice.
 #: Other non-editable comboboxes need an owned list with explicit selection state.
@@ -240,10 +278,10 @@ _CUSTOM_CONTROL_JS = r"""
 e => {""" + _DOM_HELPERS_JS + r"""
   if (!e || e.matches('input:not([type=button]), textarea, select') ||
       queryAll('input, textarea, select, button, a[href], [role=button], [role=link]', e).some(other => other !== e)) return '';
-  // Oracle pills (no role): one choice each; a multi-select container says so.
+  // Oracle pills and Ashby yes/no buttons (no role): one choice each; a multi-select container says so.
   if (pillOf(e) && !e.hasAttribute('role'))
     return !fieldSafe(e) ? '' :
-      closest(e, '.cx-select-pills-container').getAttribute('aria-multiselectable') === 'true' ? 'checkbox' : 'radio';
+      pillGroupOf(e).getAttribute('aria-multiselectable') === 'true' ? 'checkbox' : 'radio';
   const buttonList = e.matches('button[type=button][aria-haspopup=listbox]') &&
     !!closest(e, '[data-automation-id^="formField-"][data-fkit-id]');
   const role = buttonList ? 'combobox' : e.getAttribute('role');
@@ -464,6 +502,25 @@ box => {""" + _DOM_HELPERS_JS + r"""
     return committed && value === committed.value && box.getAttribute('aria-invalid') !== 'true'
       ? [committed.text] : [];
   }
+  // Eightfold's select (input.select-module_select-input… role=combobox) shows its
+  // committed option as its own value; typed text reverts once focus leaves (observed on
+  // globalfoundries.eightfold.ai, 2026-11-20), so an unfocused, closed box holds a real choice.
+  if (box.matches('input[role=combobox]') && /\bselect-module_select-input__/.test(String(box.className)) &&
+      closest(box, '[class*="select-module_select-wrapper"]')) {
+    let active = document.activeElement;
+    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+    const value = (box.value || '').replace(/\s+/g, ' ').trim();
+    return value && active !== box && box.getAttribute('aria-expanded') !== 'true' ? [value] : [];
+  }
+  // Ashby's autocomplete (see the receipt in _SUGGESTIONS_JS 'commit'): only a value
+  // still equal to the suggestion we clicked, with the list closed, is committed; typed text is not.
+  if (box.matches('input.ashby-application-form-input-autocomplete[role=combobox]')) {
+    const value = (box.value || '').replace(/\s+/g, ' ').trim();
+    const receipt = globalThis.kittyCommittedCombos?.get(box);
+    return receipt?.ashby && value && value === receipt.value && fieldSafe(box) &&
+      box.getAttribute('aria-expanded') !== 'true' && box.getAttribute('aria-invalid') !== 'true'
+      ? [receipt.text] : [];
+  }
   if (!box.matches('input:not([type=button]), textarea') && box.getAttribute('role') === 'combobox') {
     const id = box.getAttribute('aria-controls') || box.getAttribute('aria-owns');
     const list = reference(box, id);
@@ -581,8 +638,11 @@ _READ_FIELDS_JS = r"""
     }
     return null;
   };
+  // A required mark drawn by CSS (Ashby paints `*` in the label's ::after) is not text.
+  const cssMarked = node => ['::after', '::before'].some(part =>
+    /^["']\s*[*✱]\s*["']$/.test(getComputedStyle(node, part).content));
   const looksRequired = node => !!node && (
-    /[*✱]\s*$/.test(textOf(node)) ||
+    /[*✱]\s*$/.test(textOf(node)) || cssMarked(node) ||
     [...node.classList].some(name => /^(?:is[-_])?required$|(?:__|[_-])required(?:-mark|-indicator)?$/i.test(name)) ||
     queryAll('[class*=required]', node).some(marker =>
       /[*✱]/.test(textOf(marker)) || /required/i.test(marker.getAttribute('aria-label') || '')));
@@ -591,11 +651,13 @@ _READ_FIELDS_JS = r"""
   const uploadGroupFor = (""" + _UPLOAD_GROUP_JS + r""");
   const customKind = (""" + _CUSTOM_CONTROL_JS + r""");
   const retainedResume = (""" + _RETAINED_RESUME_JS + r""");
+  const workdayAttached = (""" + _WORKDAY_ATTACHED_JS + r""");
+  const retained = el => retainedResume(el) || workdayAttached(el);
   const noHidden = """ + _NO_HIDDEN_JS + r""";
   const rows = [];
   for (const el of queryAll(
       'input, textarea, select, [role=checkbox], [role=radio], [role=combobox], button[type=button][aria-haspopup=listbox], ' +
-      'button.cx-select-pill-section')) {
+      'button.cx-select-pill-section, button.ashby-application-form-input-yesno-option')) {
     if (!fieldSafe(el)) continue;
     const tag = el.tagName.toLowerCase();
     const custom = customKind(el);
@@ -609,7 +671,7 @@ _READ_FIELDS_JS = r"""
       // File inputs are usually hidden behind an "Attach" control: the host check
       // decides. A blank one in a region without layout (an inactive step) is not
       // part of the shown form; an attached one stays as upload evidence.
-      if (!rendered(el) && !rendered(parentOf(el)) && !(el.files && el.files.length) && !retainedResume(el)) continue;
+      if (!rendered(el) && !rendered(parentOf(el)) && !(el.files && el.files.length) && !retained(el)) continue;
     } else if (choice) {
       if (el.matches(':disabled') || el.getAttribute('aria-disabled') === 'true') continue;
       if (custom && !rendered(el)) continue;
@@ -624,7 +686,11 @@ _READ_FIELDS_JS = r"""
       if (el.disabled || el.readOnly || el.getAttribute('aria-disabled') === 'true') continue;
     }
     const key = keyOf(el);
-    const question = questionEl(el);
+    // Ashby's yes/no widget keeps a hidden checkbox beside its buttons, so the nearest
+    // heading search stops early; the field entry's question title names it.
+    const question = questionEl(el) || (pillOf(el)
+      ? closest(el, '.ashby-application-form-field-entry')?.querySelector('.ashby-application-form-question-title') || null
+      : null);
     const uploadGroup = type === 'file' ? uploadGroupFor(el) : null;
     // Eightfold's post-signup "Profile Bootstrapping": one file input beside
     // its "Enter information" (manual) alternative is the resume upload.
@@ -634,7 +700,7 @@ _READ_FIELDS_JS = r"""
       closest(el, 'oc-resume-upload, [data-test="resume-upload"], [data-test="resume-upload-container"]'));
     const uploadLabel = uploadGroup ? ownLabel(uploadGroup) : '';
     const own = ownLabel(el);
-    const group = choice ? (pillOf(el) ? closest(el, '.cx-select-pills-container') :
+    const group = choice ? (pillOf(el) ? pillGroupOf(el) :
       closest(el, '[role=group], [role=radiogroup], fieldset')) : null;
     const groupLabel = group ? ownLabel(group) : '';
     let kind = tag === 'textarea' ? 'textarea' : tag === 'select' ? 'select' : 'text';
@@ -662,7 +728,7 @@ _READ_FIELDS_JS = r"""
       : (own || (question ? textOf(question) : '')));
     let blank = !el.value;
     if (choice) blank = custom ? !ariaChecked(el) : !el.checked;
-    if (type === 'file') blank = !(el.files && el.files.length) && !retainedResume(el);
+    if (type === 'file') blank = !(el.files && el.files.length) && !retained(el);
     if (kind === 'combobox') blank = comboValues(el).length === 0;
     const uncommitted = kind === 'combobox' && !!el.value && comboValues(el).length === 0 &&
       (!!multiselectOf(el) || el.matches('input.cx-select-input[aria-haspopup=grid]'));
@@ -1346,6 +1412,17 @@ _SUGGESTIONS_JS = (r"""
           box.getAttribute('aria-expanded') === 'false' && box.getAttribute('aria-invalid') !== 'true')
         (globalThis.kittyCommittedCombos ??= new WeakMap()).set(box, {value, text: attempt.text, date});
     }
+    // Ashby's location autocomplete (input.ashby-application-form-input-autocomplete,
+    // Notion, 2026-11-24) keeps typed text after blur and shows a picked suggestion as plain input
+    // value (no receipt element, no hidden input), so the value alone proves nothing. Only a click
+    // on the exact suggestion, ending with the list closed and the value equal to it, mints a receipt.
+    if (expected && box?.matches?.('input.ashby-application-form-input-autocomplete[role=combobox]') && fieldSafe(box)) {
+      const value = (box.value || '').replace(/\s+/g, ' ').trim();
+      const text = String(expected).replace(/\s+/g, ' ').trim();
+      if (value && value === text && box.getAttribute('aria-expanded') !== 'true' &&
+          box.getAttribute('aria-invalid') !== 'true')
+        (globalThis.kittyCommittedCombos ??= new WeakMap()).set(box, {value, text, ashby: true});
+    }
     return (""" + _COMBO_VALUES_JS + r""")(box);
   }
   if (want === 'selected') return (""" + _COMBO_VALUES_JS + r""")(box);
@@ -1442,12 +1519,14 @@ _SUGGESTIONS_JS = (r"""
   if (want === 'node') return option;
   if (want === 'click') {
     const role = option.getAttribute('role'), tag = option.tagName.toLowerCase();
+    // An Eightfold list button (listButton: type=button role=option in the box's
+    // listbox) ignores a WebDriver pointer click; its own in-page activation commits it.
     if ((role !== 'option' && !(oracleGrid && role === 'gridcell') && !option.classList.contains('__CLASS__')) ||
-        ['button', 'input', 'a'].includes(tag)) return false;
+        (['button', 'input', 'a'].includes(tag) && !(tag === 'button' && listButton(option)))) return false;
     // the events a mouse click sends: Lever picks a place on mousedown, react-select on click
     const kittyActivate = (""" + ACTIVATE_JS + r""");
     for (const type of ['mousedown', 'mouseup', 'click'])
-      if (fieldSafe(box) && fieldSafe(option) && !hasActions(option))
+      if (fieldSafe(box) && (fieldSafe(option) || listButton(option)) && !hasActions(option))
         kittyActivate(option, 'field', () => option.dispatchEvent(new MouseEvent(type, {bubbles: true, composed: true, cancelable: true, button: 0})));
     return true;
   }
@@ -1873,10 +1952,29 @@ def pick_from_list(
     if frame.call(_REACHABLE_JS, key):
         frame.click(_node(frame, key), intent=FIELD)
     _guard(frame, key, custom=("combobox",))
-    frame.press("ArrowDown", intent=FIELD, into=_node(frame, key))  # open keyboard-only lists
+    if not frame.call(_LIST_FOCUSED_JS, key):
+        frame.press("ArrowDown", intent=FIELD, into=_node(frame, key))  # open keyboard-only lists
     options = _wait_for_options(frame, key, seconds=0.8)
     return _click_match(frame, key, options, candidates, location=location, prefix=False,
                         graduation=graduation, pick_source=pick_source)
+
+
+# A Workday list button's click opens its popup and moves the focus into that
+# <ul role=listbox> (under <body>, named by the button's aria-controls); ArrowDown on the button
+# was then refused ("the focus is not on the field") and every questionnaire answer stayed
+# blank (globalfoundries.wd1.myworkdayjobs.com "Application Questions", 2026-11-21). The list
+# is already open there, so no key is needed.
+_LIST_FOCUSED_JS = r"""
+(key) => {""" + _DOM_HELPERS_JS + r"""
+  const box = globalThis.kittyByKey.get(key);
+  if (!box?.matches('button[type=button][aria-haspopup=listbox][aria-expanded=true]') || !fieldSafe(box) ||
+      !closest(box, '[data-automation-id^="formField-"][data-fkit-id]')) return false;
+  const list = reference(box, box.getAttribute('aria-controls'));
+  let active = document.activeElement;
+  while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+  return list?.getAttribute('role') === 'listbox' && !!active && contains(list, active);
+}
+"""
 
 
 #: react-select's own commit condition (Select.tsx; guard.listCommitReady): an
@@ -1979,7 +2077,11 @@ def _click_match(
     try:
         keyed = _commit_by_keys(frame, key, len(options), options[index])
         if keyed is None:                # not a react-select under its commit condition
-            if found["reachable"]:
+            if found.get("ownedButton"):
+                # Eightfold's option buttons ignore a WebDriver pointer click
+                # (observed on globalfoundries.eightfold.ai, 2026-11-20); in-page activation commits.
+                frame.call(_SUGGESTIONS_JS, key, index, "click", options[index])
+            elif found["reachable"]:
                 frame.click(option, intent=FIELD)
             else:
                 frame.call(_SUGGESTIONS_JS, key, index, "click", options[index])
@@ -1989,7 +2091,7 @@ def _click_match(
     if keyed is False:                   # the list changed under the keys: commit nothing
         frame.call(_DISCARD_QUERY_JS, key, preserve_query)
         return False
-    frame.call(_SUGGESTIONS_JS, key, 0, "commit")
+    frame.call(_SUGGESTIONS_JS, key, 0, "commit", options[index])
     frame.call("(key) => globalThis.kittyByKey.get(key).blur()", key)
     deadline = time.monotonic() + 0.8
     while time.monotonic() < deadline:

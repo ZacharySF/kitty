@@ -33,6 +33,34 @@ MANUAL_CONSENT = re.compile(
     r"einverstanden|einwilligung|datenschutzerklärung)\b", re.I,
 )
 
+# The owner's standing authorization (2026-11-28) covers the application's own
+# required terms of service/use and privacy acknowledgements. Everything else MANUAL_CONSENT
+# catches stays the owner's: any mention of the excluded matters below keeps the whole control
+# manual, however much terms wording surrounds it.
+APPLICATION_TERMS = re.compile(
+    r"\b(?:terms (?:and conditions|of use|of service)|privacy (?:policy|notice|statement)|"
+    r"data (?:processing|protection|privacy) (?:policy|notice|statement|terms)|"
+    r"processing of (?:my )?personal (?:data|information)|datenschutzerklärung)\b", re.I,
+)
+OWNER_ONLY_CONSENT = re.compile(
+    r"\b(?:certif\w*|attest\w*|signature|e-?sign\w*|sign(?:ed|ing)? (?:below|here)|"
+    r"true,? (?:and|,) (?:accurate|correct|complete)|accurate and complete|complete and accurate|"
+    r"background (?:check|investigation|screening)|consumer report|credit (?:check|report|history)|"
+    r"drug (?:test|screen)\w*|marketing|newsletter|promotional|sms|text messages?|"
+    r"talent (?:community|network|pool)|opt[- ]?in|future (?:opportunities|roles|positions|openings)|"
+    r"waive\w*|arbitration agreement|third[- ]part(?:y|ies))\b", re.I,
+)
+
+
+def accepted_terms(field: FormField) -> bool:
+    """A required, single checkbox that only accepts the application's terms of service/use or
+    privacy policy: ticked for the owner when config/apply.yaml `accept_application_terms` is on."""
+    if field.kind != "checkbox" or len(field.options) != 1 or not field.required or field.refused:
+        return False
+    text = f"{field.label} {field.options[0]}"
+    return bool(APPLICATION_TERMS.search(text)) and not OWNER_ONLY_CONSENT.search(text)
+
+
 #: Demographic / EEO questions: only answers.yaml may fill these.
 _DEMOGRAPHIC = re.compile(
     r"\b(gender|sex|race|racial|ethnicity|ethnic|hispanic|latino|latinx|veteran|"
@@ -399,10 +427,11 @@ def _school_names(profile: Profile) -> tuple[str, ...]:
 
 
 #: Spellings forms use for the same degree. Only the degree I wrote is ever chosen.
+#: Notion's Ashby "Degree Type" offers "Undergraduate/Bachelors".
 _DEGREE_SPELLINGS = {
-    "bs": ("Bachelor of Science", "Bachelor's", "Bachelor's Degree", "Bachelors", "BS", "B.S."),
-    "ba": ("Bachelor of Arts", "Bachelor's", "Bachelor's Degree", "Bachelors", "BA", "B.A."),
-    "bachelor": ("Bachelor's", "Bachelor's Degree", "Bachelors"),
+    "bs": ("Bachelor of Science", "Bachelor's", "Bachelor's Degree", "Bachelors", "Undergraduate/Bachelors", "BS", "B.S."),
+    "ba": ("Bachelor of Arts", "Bachelor's", "Bachelor's Degree", "Bachelors", "Undergraduate/Bachelors", "BA", "B.A."),
+    "bachelor": ("Bachelor's", "Bachelor's Degree", "Bachelors", "Undergraduate/Bachelors"),
 }
 
 
@@ -692,6 +721,10 @@ def plan_for(
     """
     if field.kind in ("file", "unsupported") or not field.label and not field.name:
         return None
+    if config.apply.accept_application_terms and accepted_terms(field):
+        # The owner's terms-of-service authorization (see APPLICATION_TERMS).
+        return Plan(clean_label(field.label)[:60] or "terms", ("Yes",), from_answers=True,
+                    source="consent_ruling:terms")
     entry = lookup_answer(
         config, field.label, company=company, tracks=tracks,
         jurisdiction=jurisdiction, options=field.options,

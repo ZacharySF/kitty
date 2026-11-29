@@ -3395,6 +3395,59 @@ for an hour. Nothing is clicked, signed in or submitted.
   input. The previous tab is restored only when it remains in the same browser
   window and the user has not selected another tab during preparation.
 
+### Filling in my own browser (shared mode)
+
+By default rika! fills in its own Firefox. With `browser: {mode: shared}` in
+`config/apply.yaml`, it fills in my running Firefox or Zen instead, in my own signed-in
+profile, through [foxpaw](https://github.com/nunera/foxpaw)'s broker: the browser allows
+one remote-control session, and the broker gives every client (each kitty process, an agent's
+browser tool) a session of its own. Start the browser with
+`--remote-debugging-port=9222` (`browser.port`) and have `foxpaw` on PATH (`browser.foxpaw`);
+`foxpaw ensure` starts the broker when it isn't running.
+
+- Each job fills in a window of its own, so several fills run side by side. A tab alone in
+  its window is never activated: activating would focus that window and blur the other
+  fills' pages, and a dropdown that closes on blur would lose its pick.
+- A request held by one fill's submit guard goes only to that fill; when a client leaves,
+  its held requests fail rather than go out.
+- Pages see my real profile and cookies: that is the point, and the risk. kitty never starts,
+  kills or restarts this browser; `kitty apply restart-firefox` refuses in shared mode.
+
+### Terms of service
+
+With `accept_application_terms: true` in `config/apply.yaml`, the filler ticks the
+application's own required terms-of-service/use and privacy-policy checkboxes for me (a single
+required box naming the terms or privacy policy). Each tick is recorded with the attempt
+(provenance `consent_ruling:terms`). A box that also certifies my answers, signs, authorizes a
+background, credit or drug check, opts me in to marketing, texts or a talent pool, keeps my data
+for future roles, or waives a right is never ticked: it stays a `consent:` handoff. Model
+recovery never touches consent.
+
+### Teaching the filler (`kitty apply learn`)
+
+```bash
+uv run kitty apply learn 1 2 3 --agents 3   # these jobs, three at a time (shared mode)
+uv run kitty apply learn --top 5            # the five best new jobs
+```
+
+A developer tool, run from a git checkout of kitty with no uncommitted code. Each job fills in
+a fresh process; when it stops, an agent (`learn.teacher` in `config/apply.yaml`, `omp -p` with
+Claude by default) reads the evidence (the report, a trace of every page check, the live page)
+and teaches the filler: the narrowest fix, with a test, committed in a git worktree of its own
+(`data/learn/worktrees/<job>`, branch `learn/<job>`). Lessons reach my branch one at a time,
+rebased, through the full test suite, then fast-forwarded; a conflict or a failure drops just
+that lesson. Then the job is filled again, up to `--max-lessons` times.
+
+- A stop on a site fewer than `learn.reach_to_teach` open jobs use (its ATS family's, or its
+  own domain's when kitty doesn't know the family) isn't worth code: the agent fills that page
+  by hand from my profile and answers, presses nothing that navigates or submits, and the job
+  ends there. Missing facts are always taught, since an answer helps every job.
+- Facts only I have are asked in the terminal, one at a time, labeled with the job.
+- Stops only I can handle (a CAPTCHA, a closed posting, my own clicks, account decisions) end
+  the job without a lesson. Ctrl-C stops every job at its next step.
+- kitty's own Firefox allows one session, so jobs run one at a time there; shared mode fills
+  several at once. Evidence and lessons: `data/learn/<job>/<run>/`. Nothing is ever submitted.
+
 ## Triage (Stage 3, optional Anthropic or OpenRouter API)
 
 ```bash
@@ -3458,6 +3511,26 @@ same on demand. Part-time jobs (triage_depth `rules`) keep that tier; on other
 tracks `triage` replaces it with the model's. A tier I set by hand is never
 overwritten. My name, email, phone and profile links are removed from resume
 text before it is sent.
+
+**Through OMP** (`provider: omp`): the Claude requests go through OMP's auth gateway
+(`omp auth-gateway stdio`) with my Claude subscription login, so kitty holds no key. `--now`
+only, sharing Anthropic's cached answers. Using a subscription login outside Claude Code is
+against Anthropic's terms for third-party apps: it is off by default, at my own account's risk.
+
+**Two passes** (`first_pass` in `config/triage.yaml`): a cheaper model ranks every waiting job,
+`jobs_per_request` at a time (each answer carries its job id and must pass the same check as a
+single answer; a missing one leaves the job waiting). Then the shortlist (jobs it put in tier A,
+and tier B at companies of priority `shortlist_priority` or more) gets its full descriptions
+fetched and is re-ranked by `model` one by one. Both passes share `max_cost_usd_per_run`.
+
+**My preferences** (`guidance` in `config/triage.yaml`): plain words added after the ranking
+rules ("Rank hardware and robotics above web work"). They are part of every request's cache
+key, so editing them re-ranks jobs on the next run.
+
+**Seasons** (`seasons` in a track's `eligibility_rules`, e.g. `[Summer 2027]`): a posting for
+another term is not eligible: its parsed season, or a title naming another term ("Winter
+2027", "Spring Co-Op", for summer also "Jan - June"). An undated co-op is judged by its
+description; "Spring Boot" is not a term.
 
 ## Replies from Gmail (Stage 6)
 

@@ -165,6 +165,6 @@ def refresh_if_changed(conn: sqlite3.Connection, config: Config) -> bool:
         return False
     from kitty.db.connection import transaction
 
-    with transaction(conn):
+    with transaction(conn, immediate=True):          # read, compare, write: reserve the writer first
         refresh_answered_flags(conn, config)
     return True

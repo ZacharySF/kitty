@@ -507,6 +507,68 @@ def test_oracle_pill_buttons_are_one_choice_question(page, space):  # noqa: F811
     _quiet(page)
 
 
+# ------------------------------------------------------------ Ashby yes/no buttons
+
+#: Ashby (Notion, 2026-11-24): the required mark is the label's CSS ::after, and a
+#: yes/no question is two formless buttons over a hidden checkbox. Inserted outside
+#: the fixture's <form>, as on jobs.ashbyhq.com.
+_ASHBY_STYLE = "<style>.ashby-req::after{content:'*'}.ashby-application-form-input-yesno input{display:none}</style>"
+_ASHBY_YESNO = '''
+  const entry = document.createElement('div');
+  entry.className = 'ashby-application-form-field-entry';
+  entry.innerHTML = `<label class="ashby-application-form-question-title ashby-req" for="auth">Are you authorized
+    to work lawfully in the United States?</label><div class="ashby-application-form-input-yesno">
+    <button class="ashby-application-form-input-yesno-option" aria-pressed="false" data-option="yes">Yes</button>
+    <button class="ashby-application-form-input-yesno-option" aria-pressed="false" data-option="no">No</button>
+    <input type="checkbox" tabindex="-1" name="auth"></div>`;
+  (document.querySelector(%s) || document.body).%s(entry);
+  window.yesno = [];
+  for (const option of entry.querySelectorAll('button')) option.addEventListener('click', e => {
+    window.yesno.push([option.textContent, e.isTrusted]); if (!e.isTrusted) return;
+    for (const other of entry.querySelectorAll('button')) other.setAttribute('aria-pressed', String(other === option));
+  });'''
+
+
+def test_ashby_yes_no_buttons_are_one_required_choice_question(page, space):  # noqa: F811
+    _serve(page, _ASHBY_STYLE, _ASHBY_YESNO % ("null", "prepend"))
+    label = "Are you authorized to work lawfully in the United States?"
+    field = _field(page, label=label)
+    assert field.kind == "radio" and field.options == ("Yes", "No") and field.required and field.blank
+    config = _with_answers(space, AnswerEntry(question=label, answer="Yes"))
+    assert _apply_plan([page.main], field, plan_for(field, config))
+    assert _js(page, "() => window.yesno") == [["Yes", True]]
+    assert not _field(page, label=label).blank
+    _quiet(page)
+
+
+def test_form_owned_yes_no_buttons_stay_submit_controls(page, space):  # noqa: F811
+    # Inside a form the buttons could submit it: never a choice, only a reported question.
+    _serve(page, _ASHBY_STYLE, _ASHBY_YESNO % ("'form'", "prepend"))
+    label = "Are you authorized to work lawfully in the United States?"
+    fields = [f for f in read_fields(form_frames(page)) if f.label == label]
+    assert [f.kind for f in fields] == ["unsupported"]
+    _quiet(page)
+
+
+def test_select_all_answer_ticks_each_named_option_or_none(page, space):  # noqa: F811
+    question = "What type of engineering role are you interested in?"
+    _serve(page, _ASHBY_STYLE + f'''
+      <fieldset><legend class="ashby-req">{question}</legend>
+        <label><input type="checkbox" name="role" value="product">Product</label>
+        <label><input type="checkbox" name="role" value="infra">Infra</label>
+        <label><input type="checkbox" name="role" value="ai">AI</label></fieldset>''')
+    field = _field(page, label=question)
+    assert field.required, "a CSS-drawn * marks the question required"
+    unknown = _with_answers(space, AnswerEntry(question=question, answer="Product; Robotics"))
+    assert not _apply_plan([page.main], field, plan_for(field, unknown))
+    assert _js(page, "() => [...document.querySelectorAll('[name=role]')].filter(b => b.checked).length") == 0
+    config = _with_answers(space, AnswerEntry(question=question, answer="Product; AI"))
+    assert _apply_plan([page.main], field, plan_for(field, config))
+    assert _js(page, "() => [...document.querySelectorAll('[name=role]')].filter(b => b.checked).map(b => b.value)") == \
+        ["product", "ai"]
+    _quiet(page)
+
+
 # ------------------------------------------------------------ branching re-read
 
 BRANCHES = {

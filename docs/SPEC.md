@@ -579,3 +579,18 @@ Stage 1: done.
   Instagram refuses (logged out, checkpoint, rate limit) or a failed read stops the run
   with what was read kept (partial); one account's failure is that account's. Stories
   never close postings. Checks: `uv run pytest tests/test_discovery_instagram_stories.py`.
+- 2026-11-28: The standalone apply CLI folded back in. Filler fixes from live runs (Workday
+  uploaded-file lists, questionnaire list buttons and consent-only steps as
+  `consent_application`; an Eightfold guard profile, profile-import wait, option buttons and
+  readonly radios; Ashby CSS-required marks, yes/no buttons, multi-select answers, location
+  commit and named GraphQL operations). Telemetry to a third-party reporting host (Cloudflare
+  CSP for every family, Datadog RUM for Ashby) is dropped without stopping the fill. Owner
+  opt-ins in `config/apply.yaml`, all off by default: `accept_application_terms` (required
+  terms-of-service/privacy boxes only), `browser: {mode: shared}` (the owner's own browser
+  through foxpaw's broker, a window per fill) and `learn` (`kitty apply learn`: an agent's
+  tested lessons merged through the full suite; one-off sites finished by hand). Triage:
+  per-track `eligibility_rules.seasons`, an optional cheaper `first_pass` with a re-ranked
+  shortlist, owner `guidance`, `provider: omp` (subscription login, against Anthropic's terms
+  for third-party apps, at the owner's risk) and only usable answers cached. Checks:
+  `uv run pytest tests/test_learn.py tests/test_shared_browser.py tests/test_triage_passes.py
+  tests/test_triage_omp.py tests/test_apply_terms.py tests/test_apply_guard.py`.

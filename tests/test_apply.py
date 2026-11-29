@@ -1095,6 +1095,9 @@ def test_school_and_degree_pick_my_campus_and_spelling(space):
     levels = ("High School", "Associate's Degree", "Bachelor of Science", "Master's Degree")
     plan = plan_for(_field("Degree", kind="select", options=levels), config)
     assert match_option(plan.candidates, levels) == 2
+    ashby = ("Undergraduate/Bachelors", "Master's", "PhD", "MBA")  # Notion's Ashby "Degree Type"
+    plan = plan_for(_field("Degree Type", kind="checkbox", options=ashby), config)
+    assert match_option(plan.candidates, ashby) == 0
 
 
 def test_form_urls_point_at_the_application_form(space):
@@ -1273,6 +1276,57 @@ def test_preflight_reports_actual_gate_without_filling(space, page, markup, bloc
     stored = jobs_core.get_job(space.conn, job.id)
     assert stored.fill_ready_at is None
     assert bool(stored.is_active) == (not blocker.startswith("closed:"))
+
+
+def test_step_with_only_consent_left_hands_it_over_without_asking_or_ticking(space, page):
+    # GlobalFoundries Workday (2026-11-21): a required "Terms and Conditions" checkbox was
+    # the only blank; it was logged as a missing answer kitty can never apply.
+    from kitty.core.apply import attempts
+
+    job = _job(space, "unanswered")
+    page.goto(job.url)
+    _js(page, """() => { document.querySelector('form').innerHTML = `
+        <label>First name <input name="first_name" required></label>
+        <fieldset><legend>Terms and Conditions*</legend>
+          <label><input type="checkbox" name="terms" required>By submitting, you declare that you have
+            read, understood, and accepted the terms in this policy</label></fieldset>
+        <button type="submit">Submit application</button>`; }""")
+    report = fill_job(page, space.conn, space.settings, space.config, job, resume_tab=True)
+
+    assert _value(page, "[name=first_name]") == space.config.profile.given_name
+    assert _js(page, "() => document.querySelector('[name=terms]').checked") is False
+    assert report.status == "partial" and report.unanswered
+    assert report.note.startswith(attempts.CONSENT_CONTROLS)
+    assert all(label in report.note for label in report.unanswered)
+    assert attempts.classify(report.status, report.note, report.error, report.cause) == "consent_application"
+    assert not _logged(space) & set(report.unanswered)
+    _assert_nothing_submitted(page)
+
+
+def test_authorized_terms_are_ticked_and_a_certification_beside_them_stays_the_owners(space, page):
+    # The owner's standing authorization (2026-11-28): the application's own terms box is
+    # ticked for him; a certification of his answers never is.
+    from kitty.core.apply import attempts
+
+    space.config = replace(space.config, apply=space.config.apply.model_copy(
+        update={"accept_application_terms": True}))
+    job = _job(space, "unanswered")
+    page.goto(job.url)
+    _js(page, """() => { document.querySelector('form').innerHTML = `
+        <label>First name <input name="first_name" required></label>
+        <fieldset><legend>Terms and Conditions*</legend>
+          <label><input type="checkbox" name="terms" required>By submitting, you declare that you have
+            read, understood, and accepted the terms in this policy</label></fieldset>
+        <label><input type="checkbox" name="certify" required>I certify that my answers are true and
+          complete</label>
+        <button type="submit">Submit application</button>`; }""")
+    report = fill_job(page, space.conn, space.settings, space.config, job, resume_tab=True)
+
+    assert _js(page, "() => document.querySelector('[name=terms]').checked") is True
+    assert _js(page, "() => document.querySelector('[name=certify]').checked") is False
+    assert report.note.startswith(attempts.CONSENT_CONTROLS) and "certify" in report.note
+    assert "Terms and Conditions" not in report.note
+    _assert_nothing_submitted(page)
 
 
 def test_closed_posting_does_not_follow_similar_jobs_or_profile_entry(space, page):

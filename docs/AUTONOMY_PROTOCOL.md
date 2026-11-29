@@ -77,6 +77,16 @@ link to `/careers/apply?pid=<same id>`. Lever nests the resume input in an
 `<a href="#">` trigger. iCIMS `/login` email entry is an account step, not an
 unsupported page. Count a case ready only at a verified review boundary.
 
+Owner opt-ins in `config/apply.yaml` that change this chart, none on by default:
+`accept_application_terms` lets the filler's own code (never the recovery model) tick the
+application's required terms-of-service/use or privacy-policy checkbox, recorded as
+`consent_ruling:terms`; any box that also certifies answers, signs, authorizes a background,
+credit or drug check, opts in to marketing or a talent pool, or waives a right stays a
+handoff. `browser: {mode: shared}` fills in the owner's own running browser through foxpaw's
+broker, a window per fill; kitty never restarts that browser. `kitty apply learn` turns a stop
+into a tested code lesson, or on a site too few open jobs use, a hand-filled page that stops
+before any navigation; neither ever submits.
+
 ## 3. Applicant facts and reusable answers
 
 ```mermaid
