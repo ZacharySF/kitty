@@ -111,9 +111,10 @@ def _resumes(conn: sqlite3.Connection, settings: Settings, config: Config) -> li
 
 def input_hash(config: Config, system: str, user: str) -> str:
     """Identifies one exact request: same hash, same answer, no need to ask again."""
-    # Preserve existing Anthropic cache identities; isolate requests to other providers.
+    # Preserve existing Anthropic cache identities; isolate requests to other providers. OMP is
+    # only another way to reach the same Claude model, so it shares Anthropic's answers.
     identity = [PROMPT_VERSION, config.triage.model, config.triage.effort, system, user]
-    if config.triage.provider != "anthropic":
+    if config.triage.provider not in ("anthropic", "omp"):
         identity.insert(0, config.triage.provider)
     payload = json.dumps(identity)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
@@ -436,8 +437,13 @@ def collect_batches(conn: sqlite3.Connection, config: Config, settings: Settings
     return collected
 
 
-def make_client(settings: Settings) -> Client:
-    """The real Anthropic client; the key comes from kitty Keys (ANTHROPIC)."""
+def make_client(settings: Settings, provider: str = "anthropic") -> Client:
+    """The Anthropic client: with the key from kitty Keys (ANTHROPIC), or for `provider: omp`
+    through OMP's auth gateway (kitty.core.triage.omp)."""
+    if provider == "omp":
+        from kitty.core.triage import omp
+
+        return omp.client(settings.data_dir / "omp-gateway.log")
     try:
         key = keys.read(settings, "ANTHROPIC")
     except keys.KeysError as exc:

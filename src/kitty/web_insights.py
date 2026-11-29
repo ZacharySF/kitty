@@ -195,6 +195,8 @@ def post(app, conn, path, body):
         if not isinstance(mode, str) or mode not in {"now", "batch", "rules", "collect"}:
             raise APIError(400, "Unknown triage mode")
         config = copy.deepcopy(app.config)
+        if config.triage.provider == "omp" and mode in {"batch", "collect"}:
+            raise APIError(400, "OMP triage runs now only: batches need provider anthropic")
         if mode != "rules":
             _external(app)
         estimate_record = None
@@ -227,7 +229,7 @@ def post(app, conn, path, body):
                         if app._insights_plans.pop(token, None) is None:
                             return {"status": "stale", "error": "Estimate was superseded. No paid call was made; estimate again."}
                     config.triage.max_cost_usd_per_run = cap
-                    client = triage.make_client(app.settings) if plan.to_send else None
+                    client = triage.make_client(app.settings, config.triage.provider) if plan.to_send else None
                     result = _triage_result((triage.run_now if mode == "now" else triage.submit_batch)(own, config, plan, client))
                 own.commit()
                 return result

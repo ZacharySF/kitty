@@ -27,7 +27,7 @@ def commands(*, with_triage: bool, provider: str = "anthropic") -> list[str]:
     uv = shutil.which("uv") or "uv"
     steps = [f"{uv} run kitty discover"]
     if with_triage:
-        if provider == "openrouter":
+        if provider in ("openrouter", "omp"):
             steps.append(f"{uv} run kitty triage --now --yes")
         elif provider == "anthropic":
             steps += [f"{uv} run kitty triage --collect", f"{uv} run kitty triage --batch --yes"]

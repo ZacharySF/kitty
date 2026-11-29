@@ -44,8 +44,10 @@ def triage(
             console.print(f"Rules tiers set or updated on {apply_rules_tiers(workspace.conn, config)} job(s).")
             return
         provider = config.triage.provider
-        if provider == "openrouter" and (batch or collect):
-            error_console.print("OpenRouter triage supports --now only; --batch and --collect require provider: anthropic.")
+        now_only = provider in ("openrouter", "omp")          # neither runs Message Batches
+        if now_only and (batch or collect):
+            error_console.print(f"{'OpenRouter' if provider == 'openrouter' else 'OMP'} triage supports --now only; "
+                                "--batch and --collect require provider: anthropic.")
             raise typer.Exit(code=1)
         if collect:
             if not triage_core.pending_batches(workspace.conn):
@@ -67,7 +69,7 @@ def triage(
             estimates = [("now", openrouter.plan_estimate(plan, config))]
         else:
             estimates = [(label, triage_core.plan_estimate(plan, config, batch=is_batch))
-                         for label, is_batch in (("now", False), ("batch", True))]
+                         for label, is_batch in (("now", False), ("batch", True)) if not (is_batch and now_only)]
         for label, estimate in estimates:
             console.print(f"  {label:<6} about {estimate.input_tokens:,} input + {estimate.output_tokens:,} output "
                           f"tokens, at most [bold]${estimate.usd:.2f}[/bold]")
@@ -75,15 +77,16 @@ def triage(
                       f"a run stops at the ${cap:.2f} cap in config/triage.yaml.[/dim]")
         for label, pending in triage_core.pending_batches(workspace.conn):
             action = ("switch provider to anthropic, then kitty triage --collect"
-                      if provider == "openrouter" else "kitty triage --collect")
+                      if now_only else "kitty triage --collect")
             console.print(f"  [yellow]batch {pending['batch_id']} is still waiting: {action}[/yellow]")
         if not (now or batch):
-            console.print("Run it with --now." if provider == "openrouter" else "Run it with --now or --batch.")
+            console.print("Run it with --now." if now_only else "Run it with --now or --batch.")
             return
         if not plan.to_send and not plan.cached and not plan.rules:
             console.print("Nothing to triage.")
             return
-        client = triage_core.make_client(settings) if plan.to_send and provider == "anthropic" else None
+        client = (triage_core.make_client(settings, provider)
+                  if plan.to_send and provider in ("anthropic", "omp") else None)
         if plan.to_send and not yes and not typer.confirm(f"Spend up to ${cap:.2f}?"):
             raise typer.Exit()
         if provider == "openrouter":

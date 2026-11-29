@@ -605,7 +605,11 @@ class Prices(_Base):
 class TriageFile(_Base):
     """config/triage.yaml - the Stage 3 LLM triage settings."""
 
-    provider: Literal["anthropic", "openrouter"] = "anthropic"
+    #: anthropic: your API key (kitty keys set ANTHROPIC). openrouter: kitty's OpenRouter runner.
+    #: omp: Claude through OMP's auth gateway with your Claude subscription login (--now only;
+    #: against Anthropic's terms for third-party apps, so at your own account's risk; see
+    #: kitty.core.triage.omp).
+    provider: Literal["anthropic", "openrouter", "omp"] = "anthropic"
     model: str = "claude-sonnet-5-5"
     effort: Literal["low", "medium", "high"] = "low"
     #: A run stops (or a batch is trimmed) before its cost could pass this.
