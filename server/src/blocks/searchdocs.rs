@@ -44,7 +44,7 @@ pub fn block_doc(block: &Block) -> Done<Option<Doc>> {
     };
     if block.parent_id.is_none() {
         return Ok(match block.kind.as_str() {
-            "page" | "document" => Some(doc(block.text.clone(), String::new(), head(&block.text, 200).to_owned())),
+            "page" | "document" | "sheet" => Some(doc(block.text.clone(), String::new(), head(&block.text, 200).to_owned())),
             "quick_note" => Some(doc(String::new(), block.text.clone(), quick_title(&block.text).to_owned())),
             "tag" => Some(doc(block.text.clone(), terms(block)?.join("\n"), head(&block.text, 200).to_owned())),
             _ => None,

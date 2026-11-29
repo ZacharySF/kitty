@@ -18,6 +18,7 @@ export const navigation = [
   { id: "flashcards", label: "Flashcards", icon: "flashcards", module: "workspace" },
   { id: "notes", label: "Notes & canvas", icon: "notes", module: "workspace" },
   { id: "quick-notes", label: "Quick notes", icon: "quick-notes", module: "workspace" },
+  { id: "sheets", label: "Sheets", icon: "sheets", module: "workspace" },
   { id: "documents", label: "Documents & PDF", icon: "notes", module: "workspace" },
   { id: "schema", label: "Mind maps", icon: "schema", module: "workspace" },
   { id: "ai", label: "AI settings", icon: "ai", module: null },
@@ -155,7 +156,7 @@ export const navigationGroups: { label: string; shortcut: string; tone: string; 
       "questions",
     ],
   },
-  { label: "Study", shortcut: "", tone: "var(--c3)", views: ["study", "math", "learnharness", "flashcards", "notes", "quick-notes", "schema", "documents"] },
+  { label: "Study", shortcut: "", tone: "var(--c3)", views: ["study", "math", "learnharness", "flashcards", "notes", "quick-notes", "sheets", "schema", "documents"] },
   { label: "Settings", shortcut: "", tone: "var(--c6)", views: ["settings", "ai"] },
 ];
 /** The header group a view belongs to; an add-on view's `group` names it. */
@@ -209,6 +210,7 @@ export const navigationRelations: [View, View][] = [
   ["flashcards", "notes"],
   ["notes", "schema"],
   ["notes", "quick-notes"],
+  ["study", "sheets"],
   ["notes", "documents"],
   ["schema", "jobs"],
   ["jobs", "inbox"],
@@ -322,6 +324,17 @@ const shortcutGroups: ShortcutGroup[] = [
       ["n", "Quick-add a card to the deck in view; Ctrl + Space → New card does it from any page"],
       ["Tab / Enter in the add row", "Move to the back / save and start the next card"],
       ["Enter / Ctrl + Enter · Esc", "Save the quick-add card · close it"],
+    ],
+  },
+  {
+    title: "Sheets",
+    module: "workspace",
+    shortcuts: [
+      ["↑ ↓ ← → / Home / End", "Move between cells"],
+      ["Tab / Shift + Tab", "Next / previous cell, wrapping between rows"],
+      ["Enter / F2 · type", "Edit the cell · replace it with what you type"],
+      ["Enter / Tab · Esc while editing", "Save and move down / right · cancel the edit"],
+      ["Delete / Backspace", "Clear the cell"],
     ],
   },
   {

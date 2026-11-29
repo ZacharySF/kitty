@@ -38,9 +38,10 @@ RELATED_LIMIT = 12
 RECORD_CHARS = 8000
 TOTAL_CHARS = 4_000_000
 SNIPPET = 140
-VIEWS = {'note_page': 'notes', 'study_subject': 'study', 'study_project': 'study', 'study_task': 'study',
-         'calendar_event': 'calendar', 'calendar_task': 'calendar', 'job': 'jobs', 'flashcard_deck': 'flashcards'}
-NAMES = {'note_page': 'note page', 'study_subject': 'study subject', 'study_project': 'study project',
+VIEWS = {'note_page': 'notes', 'sheet': 'sheets', 'study_subject': 'study', 'study_project': 'study',
+         'study_task': 'study', 'calendar_event': 'calendar', 'calendar_task': 'calendar', 'job': 'jobs',
+         'flashcard_deck': 'flashcards'}
+NAMES = {'note_page': 'note page', 'sheet': 'sheet', 'study_subject': 'study subject', 'study_project': 'study project',
          'study_task': 'study task', 'calendar_event': 'calendar event', 'calendar_task': 'calendar task',
          'job': 'job', 'flashcard_deck': 'flashcard deck'}
 ORDER = list(VIEWS)
@@ -138,6 +139,9 @@ _KIND_SQL = {
     'note_page': [(None, ",CAST(json_extract(r.properties,'$.number') AS INTEGER) AS number,r.text AS root_title",
                    'JOIN blocks r ON r.id=d.page_id', "d.kind='block' AND r.type='page' AND r.parent_id IS NULL",
                    'r.updated_at DESC,number DESC,d.id')],
+    'sheet': [(None, ",CAST(json_extract(r.properties,'$.number') AS INTEGER) AS number,r.text AS root_title",
+               'JOIN blocks r ON r.id=d.page_id', "d.kind='block' AND r.type='sheet' AND r.parent_id IS NULL",
+               'r.updated_at DESC,number DESC,d.id')],
     'study_subject': [(None, '', '', "d.kind='study_subject'", 'CAST(d.ref AS INTEGER) DESC')],
     'study_project': [(None, '', '', "d.kind='study_project'", 'CAST(d.ref AS INTEGER) DESC')],
     'study_task': [(None, '', '', "d.kind='study_task'", 'CAST(d.ref AS INTEGER) DESC')],
@@ -153,7 +157,7 @@ _KIND_SQL = {
 
 def _record(kind, row):
     """``(id, title, text)`` of the record a candidate document belongs to."""
-    if kind == 'note_page':
+    if kind in ('note_page', 'sheet'):
         return row['number'], row['root_title'], row['title'] or row['body']
     if row['kind'] == 'flashcard_note':
         return int(row['page_id']), row['deck'], row['title']
@@ -186,6 +190,7 @@ def _kinds(applyai):
 #: Per backlink kind: the documents it counts (a note page counts once, by its title document).
 _COUNT_SQL = {kind: (sql[0][2], sql[0][3]) for kind, sql in _KIND_SQL.items()}
 _COUNT_SQL['note_page'] = ('JOIN blocks r ON r.id=d.page_id', "d.kind='block' AND r.type='page' AND d.ref=d.page_id")
+_COUNT_SQL['sheet'] = ('JOIN blocks r ON r.id=d.page_id', "d.kind='block' AND r.type='sheet' AND d.ref=d.page_id")
 _COUNT_SQL['flashcard_deck'] = ('', "d.kind IN ('flashcard_deck','flashcard_note')")
 
 

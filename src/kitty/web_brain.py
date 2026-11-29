@@ -51,6 +51,7 @@ SECTIONS = {
     "flashcards": ("Flashcards", "Study", "workspace"),
     "notes": ("Notes", "Study", "workspace"),
     "quick-notes": ("Quick notes", "Study", "workspace"),
+    "sheets": ("Sheets", "Study", "workspace"),
     "schema": ("Mind maps", "Study", "workspace"),
     "documents": ("Documents", "Study", "workspace"),
     "jobs": ("Jobs", "Job search", "applyai"),
@@ -102,7 +103,7 @@ RECORDS = (
 )
 #: Block root type -> (section, record type, label word).
 BLOCK_ROOTS = {"page": ("notes", "page", "page"), "document": ("documents", "document", "document"),
-               "quick_note": ("quick-notes", "note", "quick note")}
+               "quick_note": ("quick-notes", "note", "quick note"), "sheet": ("sheets", "sheet", "sheet")}
 #: Record types whose labels are generic rather than a title.
 UNTITLED = {("quick-notes", "note"), ("notes", "block"), ("study", "session")}
 ENTITY_WORDS = {("quick-notes", "note"): "quick note", ("flashcards", "note"): "card note",
@@ -167,11 +168,13 @@ def _table_exists(conn, name) -> bool:
 def _block_records(conn, active):
     """Block backend records: roots keep the numbers the Notes API addresses them by."""
     rows = _rows(conn, """SELECT b.id, b.type, b.parent_id, b.page_id, b.text, b.created_at,
-        json_extract(b.properties, '$.number'), json_extract(b.properties, '$.notebook_id'), r.type
+        json_extract(b.properties, '$.number'), json_extract(b.properties, '$.notebook_id'), r.type, s.id
         FROM blocks b LEFT JOIN blocks r ON r.id = b.page_id
+        LEFT JOIN study_subjects s ON b.parent_id IS NULL AND b.type = 'sheet'
+            AND s.id = json_extract(b.properties, '$.subject_id')
         WHERE b.deleted_at IS NULL AND r.deleted_at IS NULL ORDER BY b.page_id, b.parent_id IS NOT NULL, b.order_key""")
     node_ids, roots = {}, {}
-    for ident, kind, parent, _, _, _, number, _, root_type in rows:
+    for ident, kind, parent, _, _, _, number, _, root_type, _ in rows:
         if parent is None:
             section, record, _ = BLOCK_ROOTS.get(kind, ("notes", kind, kind))
             roots[ident] = section, record
@@ -190,7 +193,7 @@ def _block_records(conn, active):
         live.update(settled)
         pending = [ident for ident in pending if ident not in live]
     records = []
-    for ident, kind, parent, _, text, created, number, notebook, root_type in rows:
+    for ident, kind, parent, _, text, created, number, notebook, root_type, subject in rows:
         if ident not in live:
             continue
         node_id = node_ids[ident]
@@ -199,7 +202,8 @@ def _block_records(conn, active):
             continue
         if parent is None:
             label = "Quick note" if kind == "quick_note" else text
-            parent_id = f"notes.notebook:{notebook}" if notebook is not None and kind == "page" else None
+            parent_id = (f"notes.notebook:{notebook}" if notebook is not None and kind == "page"
+                         else f"study.subject:{subject}" if subject is not None and "study" in active else None)
         else:
             label = kind.replace("_", " ").capitalize() + " block"
             parent_id = node_ids[parent]

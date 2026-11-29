@@ -25,6 +25,7 @@ VIEWS: dict[str, str | None] = {
     "today": None, "ai": None, "settings": None, "goals": None, "rika": None, "brain": "brain", "math": "math",
     "calendar": "workspace", "opportunities": "workspace", "study": "workspace", "learnharness": "learnharness",
     "flashcards": "workspace", "notes": "workspace", "quick-notes": "workspace", "documents": "workspace",
+    "sheets": "workspace",
     "schema": "workspace",
     "herdr": "terminal", "tern": "terminal", "agent-skills": "terminal",
     "career": "applyai", "inbox": "applyai", "queue": "applyai", "jobs": "applyai", "pipeline": "applyai",
@@ -42,7 +43,8 @@ VIEW_ALIASES = {
     "jobs": "jobs", "applications": "pipeline", "career": "career", "career overview": "career",
     "documents": "documents", "pdf": "documents", "goal": "goals",
     "resume workshop": "workshop", "resume editor": "workshop", "maths": "math", "mathematics": "math",
-    "math practice": "math", "rika chat": "rika", "chat": "rika",
+    "math practice": "math", "rika chat": "rika", "chat": "rika", "spreadsheets": "sheets", "spreadsheet": "sheets",
+    "sheet": "sheets", "tricks log": "sheets",
 }
 #: Canvas defaults of a new sticky note, matching the Notes view's (web/src/lib/Notes.svelte).
 STICKY = {"color": "#e7dfef", "fill": "#fff2a8", "width": 3, "w": 240, "h": 180, "fontSize": 20}

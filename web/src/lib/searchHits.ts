@@ -21,6 +21,7 @@ const KINDS: Record<string, { label: string; icon: string }> = {
   note_page: { label: "Note", icon: "notes" },
   document: { label: "Document", icon: "notes" },
   quick_note: { label: "Quick note", icon: "quick-notes" },
+  sheet: { label: "Sheet", icon: "sheets" },
   tag: { label: "Tag", icon: "favorites" },
   study_subject: { label: "Subject", icon: "study" },
   study_project: { label: "Project", icon: "study" },
@@ -65,6 +66,7 @@ export function hitTarget(hit: SearchHit):
   | { view: View; storage?: [string, string] } {
   if (hit.kind === "job") return { job: Number(hit.id) };
   if (hit.kind === "note_page") return { hash: `#notes/${hit.id}` };
+  if (hit.kind === "sheet") return { hash: `#sheets/${hit.id}` };
   if (hit.kind === "tag") return { hash: "#settings/tags" };
   if (hit.kind === "flashcard_note") return { view: "flashcards", storage: ["kitty.flashcards.open-note", String(hit.id)] };
   return { view: hit.view };

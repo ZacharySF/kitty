@@ -41,8 +41,8 @@ from kitty.core.blocks.crdt import LOCAL_KEYS, LoroPageDoc, canonical
 from kitty.core.blocks.pagedoc import Block, is_edit_key
 from kitty.db.connection import transaction
 
-#: Root types the Notes, Documents and Quick notes APIs address by number.
-NUMBERED = frozenset({"page", "document", "quick_note"})
+#: Root types the Notes, Documents, Quick notes and Sheets APIs address by number.
+NUMBERED = frozenset({"page", "document", "quick_note", "sheet"})
 #: Root types filed in a notebook.
 FILED = frozenset({"page", "document"})
 DEFAULT_NOTEBOOK = "Notes"

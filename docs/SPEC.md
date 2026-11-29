@@ -594,3 +594,19 @@ Stage 1: done.
   for third-party apps, at the owner's risk) and only usable answers cached. Checks:
   `uv run pytest tests/test_learn.py tests/test_shared_browser.py tests/test_triage_passes.py
   tests/test_triage_omp.py tests/test_apply_terms.py tests/test_apply_guard.py`.
+- 2026-11-29: Sheets (Study → Sheets). A sheet is a `sheet` root block (title as its text;
+  `number`, `revision`, ordered typed `columns`, optional `subject_id` and `template` as
+  properties) with one `sheet_row` child block per row (`cells` keyed by column id; the
+  row's text is its cells joined, so search, `[[links]]`, `((references))`, History and
+  Trash treat rows as blocks). No new tables and no migration: rows ride the op log, the
+  CRDT, the live push and the search projection like any block. Column types are text,
+  number and date (`YYYY-MM-DD`); every write is revision-checked (409 on a stale
+  revision). A deleted class leaves its sheets unassigned (readers ignore a dangling
+  `subject_id`). Templates are built in (`tricks`: Tricks & patterns log, Date logged
+  defaults to today). The Quant tricks log is an explicit, idempotent action (Sheets
+  view, Rika `set_up_quant_log`), never a migration. rika-server answers the reads and
+  writes (`server/src/sheets`, reference `kitty.core.sheets`, parity in
+  `tests/test_sheets_parity.py`); the worker keeps CSV/XLSX import (preview then confirm,
+  header detection, number/date inference) and formula-safe CSV / text-only XLSX export
+  (`kitty.core.sheet_files`, `kitty.web_sheets`). Checks: `uv run pytest tests/test_sheets.py
+  tests/test_sheet_files.py tests/test_sheet_tools.py tests/test_sheets_parity.py`.

@@ -28,6 +28,7 @@ export const ICONS: Record<string, IconDef> = {
   flashcards: { path: "M7 3h14v14H7ZM3 7v14h14M10 8h8M10 12h5", accents: [[17.9, 13.9, 2.9]] },
   notes: { path: "M4 3h16v18H4ZM8 7h8M8 11h8M8 15h4", accents: [[15.8, 16.4, 3]] },
   "quick-notes": { path: "M5 4h14v11l-5 5H5ZM14 20v-5h5M8 9h8M8 13h4", accents: [[18.6, 4.6, 2.6]] },
+  sheets: { path: "M3 4h18v16H3ZM3 9h18M3 14.5h18M9 4v16", accents: [[15.6, 17.3, 2.4]] },
   schema: { path: "M3 16h4v4H3ZM17 16h4v4h-4ZM12 9.6V12M5 16v-4h14v4", accents: [[12, 5.6, 3.9]] },
   ai: { path: "M5 7h14v13H5ZM8 11h.01M16 11h.01M8 16h8M2 10v6M22 10v6", accents: [[12, 3.6, 2.6]] },
   terminal: { path: "M3 4h18v16H3Zm4 5 3 3-3 3", accents: [[15.6, 14.8, 3]] },

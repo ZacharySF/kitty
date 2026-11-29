@@ -727,6 +727,43 @@ compositor key binding can summon a note, e.g. in niri:
 `Mod+N { spawn "kitty-workspace" "--quick-note"; }`. Note windows have no title
 bar; move them with the compositor (niri: `Mod`+drag).
 
+### Sheets
+
+**Study → Sheets** holds small typed spreadsheets: a class's problem log, grades, a
+reading list. Each sheet has a title, an optional class (a Study subject; the list
+filters by class) and ordered columns typed **text**, **number** or **date**
+(`YYYY-MM-DD`). Every change saves at once and is checked against the sheet's revision:
+an edit from a stale window is refused with *changed in another window* and a reload,
+never written over someone else's edit. Deleting a sheet moves it to Trash.
+
+The grid is keyboard first: arrows move the active cell, `Enter` edits and commits
+(moving down), `Esc` cancels, `Tab` / `Shift+Tab` move to the next / previous cell and
+typing starts an edit. Add rows and columns from the grid; a column's menu renames it,
+changes its type (every filled cell must convert, or the change is refused with a
+count), moves it, deletes it, or for a date column makes new rows default to today.
+Clicking a header sorts the view by that column (the stored order does not change).
+
+**Templates** start a sheet with ready columns. The built-in *Tricks & patterns log*
+has Problem number, Problem set, Date logged (today on every new row), Trick and Other
+notes. **Set up Quant tricks log** makes sure a *Quant* class exists and holds a
+*Tricks & patterns* sheet from that template; running it again changes nothing. Rika
+can do the same (`set_up_quant_log`), and list, read, create sheets and add rows by
+column name (cells reach the model only when the notes privacy setting allows AI).
+
+**Import** a `.csv` (at most 2 MiB) or `.xlsx` (at most 5 MiB; the first worksheet or a
+chosen one) into a new sheet: the preview shows the detected header row and each
+column's inferred type (number when every filled cell is a number, date when every one
+is a date such as `2026-09-14`, `9/14/2026` or `14.09.2026`), lets you rename or retype
+columns, then **Import** creates the sheet. At most 5000 rows and 50 columns; cells over
+4000 characters are cut with a warning; workbook formulas are read as their saved values
+and never run. **Export** writes CSV (cells starting with `= + - @` get a leading quote, as
+`kitty export` does) or XLSX (text cells are stored as text, never as formulas).
+
+Sheets are blocks: the title and every row's cells are in the search index (`Ctrl+K`
+finds cell text), a cell may hold `[[Page]]` links and `((block))` references that show in
+backlinks, `[[Sheet title]]` in a note links the sheet like a page, the brain shows each
+sheet under its class, and backups count them (*Sheets*).
+
 ### Local API protection (the UI secret)
 
 rika!'s server listens on `127.0.0.1`, where every web page you visit (through your
@@ -3622,7 +3659,7 @@ The same server reads and writes my notes as blocks (`kitty.core.block_api`):
 
 | Tool | What it does |
 |---|---|
-| `list_pages(query?, kind?, limit?)` | note pages, documents and quick notes, newest edit first |
+| `list_pages(query?, kind?, limit?)` | note pages, documents, quick notes and sheets, newest edit first |
 | `get_page(page)` | one page as a block tree: `id`, `type`, `text`, `props`, `tags`, `order`, `children`, `cite` |
 | `search_blocks(query, limit?)` | full-text index (as Ctrl Space), one hit per block, matches in `**bold**` |
 | `get_backlinks(target)` | `((references))`, `[[links]]`, unlinked title mentions, tagged blocks |
@@ -3647,13 +3684,14 @@ live in every open rika! window, and attaches *always* tags and updates the sear
 index. Writes return `seq` and the page's `revision`; pass the `revision` from your last
 read and a page edited since is refused (409) instead of overwritten. Only note pages
 are written, only with text blocks: documents keep their Markdown editor, quick notes
-their own (`quick_note` only creates one) and canvas elements the canvas. The tools read
+their own (`quick_note` only creates one), sheets their grid (read here, rows as `sheet_row`
+blocks) and canvas elements the canvas. The tools read
 and write blocks only, never jobs, applications, the profile, answers or resumes.
 
 The same functions are on the command line and over HTTP:
 
 ```bash
-kitty notes ls [TITLE] [--kind page|document|quick_note] [--json]
+kitty notes ls [TITLE] [--kind page|document|quick_note|sheet] [--json]
 kitty notes show <PAGE> [--json]           # outline; --json is get_page
 kitty notes search "<text>" [--json]
 kitty notes new "<title>" [TEXT...] [--notebook <title>] [--json]

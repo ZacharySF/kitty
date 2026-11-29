@@ -151,6 +151,7 @@ def registry() -> dict[str, Tool]:
         outward,
         plan_tools,
         resume_tools,
+        sheet_tools,
         study_tools,
         sync_tools,
         workspace_tools,
@@ -158,7 +159,7 @@ def registry() -> dict[str, Tool]:
 
     tools = [*workspace_tools.TOOLS, *outward.TOOLS, *goal_tools.TOOLS, *mail_tools.TOOLS, *memory_tools.TOOLS,
              *sync_tools.TOOLS, *resume_tools.TOOLS, *study_tools.TOOLS, *plan_tools.TOOLS, *career_tools.TOOLS,
-             *learning_tools.TOOLS]
+             *learning_tools.TOOLS, *sheet_tools.TOOLS]
     found = {tool.name: tool for tool in tools}
     if len(found) != len(tools):
         raise RuntimeError("Duplicate Rika tool name")
