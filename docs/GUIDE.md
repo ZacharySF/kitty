@@ -549,7 +549,9 @@ workspace and built-asset directory. The refresh button and command palette relo
 configuration from disk; saves in My profile reload it automatically.
 
 The first-run welcome offers **Continue locally** or an optional Google identity
-connection, followed by a skippable guided tour of workspace panels, modules,
+connection, then asks what you will use rika! for (which modules to turn on), then
+**Pick a home**: a gallery of home templates (below) with Rika's suggestion first, **Use**
+or **Keep this home**, and then a skippable guided tour of workspace panels, modules,
 home, quick notes, Study and Rika. Completion is
 remembered per workspace. Reopen either flow in **Settings → Account** (**Connect
 Google** or **Take the tour**; **Setup guide** links to the Google setup document).
@@ -1933,13 +1935,66 @@ the arrow keys), or **Remove** it. A bar at the bottom of the window holds the r
 **Widgets** lists the ones not on home (press one to add it, or drag it to its place), then
 the colours, **Hide Rika** (or **Show Rika**) and **Done**. Two thin splitters set the
 widths: one between the two widget columns and one beside Rika's column (drag them, or
-focus one and use the arrow keys; a double-click resets it). Rika's column has a handle
-of its own: drag it and Rika lands in the third of home it is held over (left of the
-widgets, where it starts, between the two widget columns, or right of them), or focus the
-handle and press Left or Right. The middle needs two widget columns side by side; in a
-narrower window a Rika kept in the middle stands on the left. **Done** saves the
-arrangement, the widths and Rika's side to the build (`ui.home`, the side as
-`ui.home.rika_side`).
+focus one and use the arrow keys; a double-click resets it). Rika moves three ways: the
+**Rika** list in the bar (**Left**, **Middle**, **Right**, **Top**, **Floating**), dragging
+anywhere on Rika's dimmed column (labelled places show while it is held, **Top** a band
+along home's top; it lands on the one under the pointer), or its handle with Left or Right.
+The middle needs two widget columns side by side; in a narrower window a Rika kept in the
+middle stands on the left. **Top** puts Rika full width above the widgets, short and wide
+with the field under its latest message. **Floating** makes Rika a window over the widgets: drag it by
+its title bar, or focus its handle and use the arrow keys (16 px a press); it stays inside
+home, Escape leaves it open, and its place is kept as `ui.home.rika_float` (`x,y,w,h` in
+pixels). On a phone both stack above the widgets like the others. **Opens on**
+(**Widgets** or **Chat**) picks how home starts; with Chat, **Chat** beside it holds the
+chat start's **Look**, what happens **After first message** and how to reach the
+**Widgets**. **Done** saves the arrangement, the widths, Rika's side and the start to the
+build (`ui.home`; the side as `ui.home.rika_side`, the start as `ui.home.start`, the chat
+choices as `ui.home.chat_look`, `ui.home.chat_after` and `ui.home.chat_widgets`).
+
+**Opens on Chat** shows Rika alone. Its look: **Centred** (one question as the page title,
+**What do you want to do?** or the chat template's own, such as **What do you want to
+learn?**, a large field and a few things to ask), **Field at the foot** (a greeting near the
+top, the field pinned at the bottom and the prompts as small cards above it), **With a
+rail** (centred, with Today and Up next in a thin rail at the right in a wide window),
+**Prompt cards** (the question over four cards, each with a line of what it does) or
+**Command line** (one `rika ›` line in mono; ↑ ↓ choose a prompt, Enter asks it). After the
+first message the conversation **Stay**s in that column with the field at its foot, home
+turns to its **Widgets** with Rika's panel carrying the conversation, or the widgets join
+as a **Rail** at the right. The widgets come in with the **Widgets** button at the top right
+(**Button**), sit **Below** the question for the page to scroll to, or come and go with
+**Alt + W** (also **Home widgets** in Ctrl Space); edit mode always shows them.
+
+**Templates** set the whole home at once: widgets, colours, Rika's side and width (or
+Rika in the drawer only) and how home opens. There are 41 in six groups: Chat (Ask Rika,
+Learn with Rika, Career chat, Build chat, Plan chat, Writing chat), Study, Career, Build,
+Plan and Focus. Pick one in the first run, from **Other templates** in Rika's offer, or with
+**Home templates** in Ctrl Space; each card draws the home it makes. Using one keeps
+Undo and offers to turn on the modules it needs. The build keeps the last one as
+`ui.home.template`.
+
+The template gallery (Pick a home and the **Home templates** dialog) has four views,
+remembered as `ui.home.template_view`: **Grid** of cards; **List**, names by group beside one
+big preview with the modules it uses, where Rika stands and its own **Use** (↑ ↓ and typing
+a name choose, Enter uses); **Carousel**, one big preview with its neighbours peeking (← →
+move, Enter uses); and **Help me pick**, three questions (what you mostly do, where Rika
+sits, opens on widgets or chat) that point to one template, with **Use** and **See others**
+(the grid on that group); no template puts Rika on **Top** or **Floating**, so those answers
+use the best template with Rika moved there. **Search templates** narrows every view by name, line or group
+(Escape clears it), and the **Featured** pill shows eight picks. The ⋯ **Preview style**
+menu draws templates as **Wireframe** (widgets by title), **Blocks** (no words) or **Names
+only**, kept as `ui.home.template_preview`.
+
+**Modes** are named homes, each started from a template: Student (the Student template)
+and Work (Career) at first. **Ctrl+Shift+M** shows the modes as a strip of their homes in
+miniature with the next one centred; press M again (or →, ←) to move along, let go of Ctrl,
+press Enter or wait a moment to switch, and Esc to stay. It works from any page; away from
+home the page stays and home is ready when you go back. The mode chip in the top bar (left of
+the tab switcher) lists the modes to switch between, **Add mode** (a name and a template),
+and each mode's ⋯ menu: **Rename**, **Change template** and **Remove**; Ctrl Space offers
+"Switch to … mode" and "Add mode". Each mode keeps its own home: edits (edit mode's Done) and
+a template used from Rika's offer belong to the mode in use, and leaving a mode keeps them in
+it, so switching never loses a hand-made home. The build keeps them as `ui.modes` (the mode
+in use's home is `ui.home`; the Brain/2D look is shared by every mode).
 
 Loading shows a small turning brain made of points with a line that names what is
 loading; there are no placeholder rows. The Brain itself stays still while you work
@@ -2396,8 +2451,9 @@ jobs/pipeline; Space marks; Enter opens details. Job actions include `t` tier,
 Shift+F opens the reviewed autofill plan for marked, opened or focused jobs.
 Letter shortcuts pause while typing or using dialogs. Ctrl/⌘W closes the active
 workspace tab using the same unsaved-edit confirmation as its close button; the
-last tab returns to a fresh home tab. Ctrl/⌘T opens a new tab. Native browser
-print and reload shortcuts are not intercepted.
+last tab returns to a fresh home tab. Ctrl/⌘T opens a new tab. Ctrl/⌘+Shift+M rotates
+through your modes (see *Modes* above). Native browser print and reload shortcuts are not
+intercepted.
 
 **Panel fullscreen:** press **Ctrl+F** anywhere, even while typing, or F outside
 text editing, to fill the rika! window with the focused view or graph. Click a

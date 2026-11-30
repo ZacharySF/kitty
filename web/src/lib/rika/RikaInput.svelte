@@ -148,6 +148,7 @@
   .rika-compose {
     container: rika-compose / inline-size;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
   }
@@ -175,12 +176,16 @@
   .chips {
     flex: none;
     display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     gap: 4px;
     min-width: 0;
+    max-width: 100%;
   }
   .chip {
     flex: none;
     display: flex;
+    min-width: 0;
   }
   .chip :global(.select-trigger) {
     min-width: 0;
@@ -211,8 +216,9 @@
   .rika-field.working {
     border-color: var(--accent);
   }
-  /* Outranks the app's shared field styles: the field box is the label, not the input. */
-  :global(:root body) .rika-field input {
+  /* Outranks the app's shared field styles (styles.css fills every input; Svelte's own scoping adds no
+   * weight past the first class): the field box is the one surface, the input has no fill, edge or shadow. */
+  :global(:root body) .rika-compose .rika-field input[aria-label] {
     flex: 1;
     min-width: 0;
     height: 100%;
@@ -240,12 +246,18 @@
       height: auto;
       padding: 0 6px 6px 14px;
     }
-    :global(:root body) .rika-field input {
+    :global(:root body) .rika-compose .rika-field input[aria-label] {
       flex-basis: calc(100% - 26px);
       height: 42px;
     }
     .chips {
       margin-left: auto;
+    }
+  }
+  /* On a phone the field takes the whole line, its chips inside it; Brain dump goes under it. */
+  @media (max-width: 599.98px) {
+    .rika-field {
+      flex-basis: 100%;
     }
   }
 </style>

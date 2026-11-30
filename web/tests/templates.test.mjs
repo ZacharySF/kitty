@@ -9,7 +9,7 @@ import { DEFAULT_BUILD, deepMerge } from '../src/lib/buildCore.ts';
 import { HOME_WIDGETS, RIKA_LIMITS, RIKA_SIDES, columnShares, placeWidget, resolveHome, rikaShare, savedHome, spareWidgets, splitWidths } from '../src/lib/home/layout.ts';
 import { TONES } from '../src/lib/home/tones.ts';
 import {
-  HOME_STARTS, TEMPLATES, TEMPLATE_GROUPS, USES, arrangement, chatStart, missingLine, missingModules, suggestTemplate, suggestionLine, templatesIn, wantedModules,
+  CHAT_AFTER, CHAT_LOOKS, CHAT_WIDGETS, HOME_STARTS, TEMPLATES, TEMPLATE_GROUPS, USES, arrangement, chatChoices, chatStart, missingLine, missingModules, suggestTemplate, suggestionLine, templatesIn, wantedModules,
 } from '../src/lib/home/templates.ts';
 
 const registry = JSON.parse(readFileSync(new URL('../../src/kitty/modules.json', import.meta.url), 'utf8'));
@@ -61,7 +61,7 @@ test('a template puts Rika somewhere home can draw it: a known side, a share wit
     if (item.home.rika_side === 'middle') assert.equal(item.home.columns.length, 2, `${item.id} puts Rika between columns it does not have`);
     assert.equal(typeof item.home.panel, 'boolean');
   }
-  for (const side of RIKA_SIDES) assert.ok(TEMPLATES.filter((item) => item.home.start === 'widgets' && item.home.rika_side === side).length >= 5, `few templates put Rika on the ${side}`);
+  for (const side of ['left', 'middle', 'right']) assert.ok(TEMPLATES.filter((item) => item.home.start === 'widgets' && item.home.rika_side === side).length >= 5, `few templates put Rika on the ${side}`);
   assert.ok(TEMPLATES.some((item) => !item.home.panel), 'one template leaves Rika to the drawer');
 });
 
@@ -76,8 +76,18 @@ test('chat templates open home on one question and a few things to ask; the plai
     assert.match(item.ask, /^[A-Z][^?]{4,40}\?$/, `${item.id} asks one short question`);
     assert.ok(item.prompts.length >= 3 && item.prompts.length <= 4, `${item.id} offers 3 or 4 prompts`);
     for (const prompt of item.prompts) assert.ok(prompt.split(/\s+/).length <= 6, `${item.id}: "${prompt}" is long`);
+    // The cards look (D) draws each prompt with one muted line of what it does.
+    assert.equal(item.hints?.length, item.prompts.length, `${item.id} has a line for each prompt`);
+    for (const hint of item.hints) {
+      const words = hint.split(/\s+/).length;
+      assert.ok(words >= 3 && words <= 8, `${item.id}: "${hint}" is ${words} words`);
+      assert.doesNotMatch(hint, /[!→]|\.\s*$/, `${item.id}: "${hint}" is a fragment`);
+    }
+    assert.ok(CHAT_LOOKS.includes(item.home.chat_look ?? 'centred'), `${item.id}'s look`);
   }
-  for (const item of TEMPLATES.filter((entry) => entry.home.start === 'widgets')) assert.deepEqual([item.ask, item.prompts], [undefined, []], `${item.id} is not a chat start`);
+  for (const item of TEMPLATES.filter((entry) => entry.home.start === 'widgets')) assert.deepEqual([item.ask, item.prompts, item.hints], [undefined, [], undefined], `${item.id} is not a chat start`);
+  // Every look is shown by at least one chat template, so the library demonstrates them.
+  assert.deepEqual([...new Set(chats.map((item) => item.home.chat_look ?? 'centred'))].sort(), [...CHAT_LOOKS].sort());
 });
 
 test('template colours use the theme\'s tones on widgets the template places', () => {
@@ -93,8 +103,31 @@ test('template colours use the theme\'s tones on widgets the template places', (
 });
 
 test('a chat start asks its own template\'s question; any other saved template asks what you want to do', () => {
-  assert.deepEqual(chatStart('learn-chat'), { ask: 'What do you want to learn?', prompts: template('learn-chat').prompts });
-  for (const saved of ['', 'planner', 'from-a-newer-rika']) assert.deepEqual(chatStart(saved), { ask: 'What do you want to do?', prompts: template('rika-chat').prompts });
+  assert.deepEqual(chatStart('learn-chat'), { ask: 'What do you want to learn?', prompts: template('learn-chat').prompts, hints: template('learn-chat').hints });
+  for (const saved of ['', 'planner', 'from-a-newer-rika']) assert.deepEqual(chatStart(saved), { ask: 'What do you want to do?', prompts: template('rika-chat').prompts, hints: template('rika-chat').hints });
+});
+
+test('a chat start\'s look, what follows the first message and the way to the widgets: known values, unknown ones are the first', () => {
+  assert.deepEqual(CHAT_LOOKS, ['centred', 'composer', 'rail', 'cards', 'command']);
+  assert.deepEqual(CHAT_AFTER, ['stay', 'widgets', 'rail']);
+  assert.deepEqual(CHAT_WIDGETS, ['button', 'below', 'key']);
+  for (const [key, values] of [['chat_look', CHAT_LOOKS], ['chat_after', CHAT_AFTER], ['chat_widgets', CHAT_WIDGETS]]) {
+    assert.deepEqual([home[key].enum, home[key].default, DEFAULT_BUILD.ui.home[key]], [values, values[0], values[0]], `${key} in the schema and the defaults`);
+  }
+  assert.deepEqual(chatChoices({ chat_look: 'cards', chat_after: 'rail', chat_widgets: 'key' }), { look: 'cards', after: 'rail', widgets: 'key' });
+  assert.deepEqual(chatChoices({ chat_look: 'hologram', chat_after: 7 }), { look: 'centred', after: 'stay', widgets: 'button' });
+  assert.deepEqual(chatChoices({}), { look: 'centred', after: 'stay', widgets: 'button' });
+});
+
+test('the schema keeps a floating Rika\'s place and accepts every side', () => {
+  assert.deepEqual(home.rika_side.enum, [...RIKA_SIDES]);
+  assert.deepEqual([home.rika_float.default, DEFAULT_BUILD.ui.home.rika_float], ['', '']);
+  const place = new RegExp(home.rika_float.pattern);
+  for (const good of ['', '120,64,420,560', '0,0,280,240']) assert.match(good, place);
+  // The Rust reader's patterns have no alternation: the schema keeps out anything but digits and commas, and the
+  // reader (home/layout.ts floatBox) takes any other shape as no place at all.
+  for (const bad of ['a,b,c,d', '-1,0,400,500', '99999,99999,99999,99999,1']) assert.doesNotMatch(bad, place);
+  assert.ok(!/[|()]/.test(home.rika_float.pattern), 'a pattern the Rust reader compiles');
 });
 
 test('library widgets wait until they are added: they never join home by themselves, and are not written as hidden', () => {
@@ -202,7 +235,7 @@ test('applying a template arranges home, places Rika, sets the start and colours
     assert.deepEqual(Object.keys(patch.ui), ['home']);
     assert.deepEqual(patch.ui.home, {
       columns: item.home.columns, hidden: item.home.panel ? item.home.hidden : [...item.home.hidden, 'rika'], widths: [1, 1], heights: [],
-      rika: item.home.rika, rika_side: item.home.rika_side, start: item.home.start, tones: item.home.tones, template: item.id, template_offered: true,
+      rika: item.home.rika, rika_side: item.home.rika_side, start: item.home.start, chat_look: item.home.chat_look ?? 'centred', tones: item.home.tones, template: item.id, template_offered: true,
     });
     assert.notEqual(patch.ui.home.columns, item.home.columns, 'the patch shares the template\'s arrays');
     assert.notEqual(patch.ui.home.tones, item.home.tones, 'the patch shares the template\'s arrays');

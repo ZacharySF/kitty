@@ -190,10 +190,16 @@
             "hidden": {"type": "array", "maxItems": 24, "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$"}, "description": "Widgets taken off home.", "default": []},
             "widths": {"type": "array", "maxItems": 3, "items": {"type": "number", "minimum": 0.5, "maximum": 1.5}, "description": "Each widget column's share of the room, column by column (1 is an even share).", "default": [1, 1]},
             "rika": {"type": "number", "minimum": 0, "maximum": 0.45, "description": "Rika's share of home's width; 0 keeps the usual width.", "default": 0},
-            "rika_side": {"enum": ["left", "middle", "right"], "description": "Where Rika's panel stands on home: left of the widgets, between the two widget columns, or right of them.", "default": "left"},
+            "rika_side": {"enum": ["left", "middle", "right", "top", "floating"], "description": "Where Rika's panel stands on home: left of the widgets, between the two widget columns, right of them, full width above them, or in a window floating over home.", "default": "left"},
+            "rika_float": {"type": "string", "pattern": "^[0-9,]{0,23}$", "description": "A floating Rika's window as x,y,width,height in pixels from home's top left (kept inside home); empty, or any other shape, puts it at the top right.", "default": ""},
             "start": {"enum": ["widgets", "chat"], "description": "How home opens: its widgets beside Rika, or Rika alone asking one question (a Chat template).", "default": "widgets"},
-            "template": {"type": "string", "pattern": "^$|^[a-z][a-z0-9-]{0,39}$", "description": "The home template last used (a chat start asks its question); empty until one is used.", "default": ""},
+            "chat_look": {"enum": ["centred", "composer", "rail", "cards", "command"], "description": "A chat start's look: the question centred over the field; the field pinned at the foot under small prompt cards; centred with a rail of Today and Up next; the question over four prompt cards; or one command line with its prompts as a list.", "default": "centred"},
+            "chat_after": {"enum": ["stay", "widgets", "rail"], "description": "After a chat start's first message: the conversation stays alone; home turns to its widgets with Rika's panel carrying it; or the widgets join as a rail.", "default": "stay"},
+            "chat_widgets": {"enum": ["button", "below", "key"], "description": "How a chat start reaches its widgets: the Widgets button, the board below the question, or Alt + W.", "default": "button"},
+            "template": {"type": "string", "pattern": "^[a-z0-9-]{0,40}$", "description": "The home template last used (a chat start asks its question); empty until one is used.", "default": ""},
             "template_offered": {"type": "boolean", "description": "Rika has offered a home template once.", "default": false},
+            "template_view": {"enum": ["grid", "list", "carousel", "pick"], "description": "How the template gallery shows the library: a grid of cards, names beside one big preview, a carousel, or three questions that pick one.", "default": "grid"},
+            "template_preview": {"enum": ["wireframe", "blocks", "names"], "description": "How the template gallery draws a template: widgets by title, the same blocks without words, or its name and line only.", "default": "wireframe"},
             "tones": {"type": "array", "maxItems": 32, "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}:[a-z][a-z0-9-]{0,19}$"}, "description": "Colour-coded widgets, each as widget:tone (a tone this rika! does not know is kept and not drawn).", "default": []},
             "heights": {"type": "array", "maxItems": 32, "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}:[0-9]{2,4}$"}, "description": "Widgets given a height by hand, each as widget:pixels; the others are as tall as their content.", "default": []}
           }
@@ -304,6 +310,31 @@
           "description": "How Rika's conversation is drawn.",
           "properties": {
             "text": {"enum": ["normal", "large"], "default": "normal"}
+          }
+        },
+        "modes": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Modes: named homes (Student, Work, …), each started from a home template; Ctrl+Shift+M rotates through them. The current mode's home is `ui.home`; a mode keeps its own home in `home` while another is current.",
+          "properties": {
+            "list": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "name", "template"],
+                "properties": {
+                  "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$"},
+                  "name": {"type": "string", "maxLength": 24},
+                  "template": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$", "description": "The home template the mode starts from (a template this rika! does not know starts from the default home)."},
+                  "home": {"$ref": "#/properties/ui/properties/home"}
+                }
+              },
+              "description": "The modes in the order Ctrl+Shift+M visits them; an id seen twice is ignored, and none means the defaults.",
+              "default": [{"id": "student", "name": "Student", "template": "student"}, {"id": "work", "name": "Work", "template": "job-search"}]
+            },
+            "current": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$", "description": "The mode in use (an id not in the list means the first).", "default": "student"}
           }
         }
       }

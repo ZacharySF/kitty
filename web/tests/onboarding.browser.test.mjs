@@ -15,6 +15,7 @@ import { chromium } from "playwright-core";
 import { routeBuild } from "./buildRoutes.mjs";
 import { routeModules } from "./moduleRoutes.mjs";
 import { startHarness, startKitty } from "./kittyServer.js";
+import { TEMPLATES, arrangement } from "../src/lib/home/templates.ts";
 
 const GUIDE = "https://github.com/ZacharySF/kitty/blob/main/docs/GOOGLE_ONBOARDING.md";
 const SHOTS = process.env.ONBOARDING_SHOTS;
@@ -41,10 +42,11 @@ after(async () => {
  * A first-run profile: the account answers `account()` (mutable through the returned state),
  * Google sign-in is answered by `google` and onboarding saves land in `saved`. `modules` is the
  * picker's own state (moduleRoutes.mjs), returned as `picker`; `onboarding` starts the account
- * further along (after the first run's restart).
+ * further along (after the first run's restart, or done), `home` seeds the build's `ui.home`,
+ * and `posts` collects every preference the page saves.
  */
-async function open({ configured = false, identity = null, theme, google = {}, modules = {}, onboarding = {} } = {}) {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: SHOTS ? 2 : 1 });
+async function open({ configured = false, identity = null, theme, google = {}, modules = {}, onboarding = {}, home, viewport = { width: 1440, height: 900 } } = {}) {
+  const context = await browser.newContext({ viewport, deviceScaleFactor: SHOTS ? 2 : 1 });
   await kitty.authorize(context);
   const state = { configured, identity, onboarding: { welcome_completed: false, tutorial_completed: false, ...onboarding } };
   const picker = await routeModules(context, kitty, modules);
@@ -64,24 +66,49 @@ async function open({ configured = false, identity = null, theme, google = {}, m
     return route.fulfill(answer);
   });
   // The 2D look keeps the home behind the card cheap to draw in a software-rendered browser.
-  await routeBuild(context, { ...(theme ? { theme: { base: theme } } : {}), ui: { graph: { look: "2d" } } });
+  await routeBuild(context, { ...(theme ? { theme: { base: theme } } : {}), ui: { graph: { look: "2d" }, ...(home ? { home } : {}) } });
+  const posts = [];
+  await context.route("**/api/build/preferences", (route) => {
+    posts.push(route.request().postDataJSON());
+    return route.fallback();
+  });
   if (SHOTS) context.setDefaultTimeout(180_000);
   const page = await context.newPage();
   const problems = [];
   page.on("pageerror", (error) => problems.push(error.message));
   await page.goto(new URL("#today", base).href);
   const card = page.locator("dialog.onboarding");
-  await card.waitFor();
-  return { page, card, context, saved, calls, problems, state, picker };
+  if (state.onboarding.welcome_completed && state.onboarding.tutorial_completed) await page.getByRole("region", { name: "Home widgets" }).waitFor();
+  else await card.waitFor();
+  return { page, card, context, saved, calls, problems, state, picker, posts };
 }
 
-/** The picker step with nothing to change: Continue goes straight on to the tour offer. */
+/** The picker step with nothing to change: Continue goes on to Pick a home, Keep this home to the tour offer. */
 async function pastModules(card) {
   await card.getByRole("heading", { name: "What will you use rika! for?" }).waitFor();
   await card.getByRole("button", { name: "Continue", exact: true }).click();
+  await card.getByRole("heading", { name: "Pick a home" }).waitFor();
+  await card.getByRole("button", { name: "Keep this home" }).click();
   await card.getByRole("heading", { name: "Take a quick tour?" }).waitFor();
 }
+/** Start locally, keep the modules, and land on Pick a home. */
+async function toPickAHome(card) {
+  await card.getByRole("button", { name: "Start locally" }).click();
+  await card.getByRole("heading", { name: "What will you use rika! for?" }).waitFor();
+  await card.getByRole("button", { name: "Continue", exact: true }).click();
+  await card.getByRole("heading", { name: "Pick a home" }).waitFor();
+}
 const moduleRows = (card) => card.locator("[data-module]").evaluateAll((rows) => rows.map((row) => row.dataset.module));
+const gallery = (scope) => scope.getByRole("radiogroup", { name: "Templates" });
+const cardNames = (scope) => gallery(scope).getByRole("radio").evaluateAll((cards) => cards.map((card) => card.querySelector(":scope > .name").textContent));
+/** How many cards stand side by side in the gallery's first row. */
+const galleryColumns = (scope) => gallery(scope).getByRole("radio").evaluateAll((cards) => cards.filter((card) => Math.abs(card.getBoundingClientRect().top - cards[0].getBoundingClientRect().top) < 2).length);
+/** Ctrl K, then its "Home templates". */
+async function paletteTemplates(page) {
+  await page.keyboard.press("Control+k");
+  await page.getByRole("dialog").locator("input").first().fill("home templates");
+  await page.getByRole("dialog").getByText("Home templates").first().click();
+}
 
 async function shot(page, name) {
   if (!SHOTS) return;
@@ -362,10 +389,470 @@ test("the question preselects modules, the list shows the chosen ones with sizes
   await context.close();
 });
 
-test("after the restart the welcome reopens at the tour offer", async () => {
-  const { card, problems, context } = await open({ onboarding: { welcome_completed: true } });
+test("after the restart the welcome reopens at Pick a home, or at the tour offer once the home was offered", async () => {
+  {
+    const { card, problems, context } = await open({ onboarding: { welcome_completed: true } });
+    await card.getByRole("heading", { name: "Pick a home" }).waitFor();
+    assert.equal(await card.getByRole("heading", { name: "What will you use rika! for?" }).count(), 0);
+    await card.getByRole("button", { name: "Keep this home" }).click();
+    await card.getByRole("heading", { name: "Take a quick tour?" }).waitFor();
+    assert.deepEqual(problems, []);
+    await context.close();
+  }
+  const { card, problems, context } = await open({ onboarding: { welcome_completed: true }, home: { template_offered: true } });
   await card.getByRole("heading", { name: "Take a quick tour?" }).waitFor();
-  assert.equal(await card.getByRole("heading", { name: "What will you use rika! for?" }).count(), 0);
+  assert.equal(await card.getByRole("heading", { name: "Pick a home" }).count(), 0);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("Pick a home: the suggested template leads, a group chip filters, arrows choose and Enter uses it", async () => {
+  const { page, card, posts, problems, context } = await open();
+  await toPickAHome(card);
+  // Only Workspace is on, so Rika suggests Minimal: first, marked and chosen.
+  const names = await cardNames(card);
+  assert.equal(names.length, TEMPLATES.length);
+  assert.equal(names[0], "Minimal");
+  const minimal = gallery(card).getByRole("radio", { name: "Minimal" });
+  assert.equal(await minimal.getAttribute("aria-checked"), "true");
+  assert.match(await minimal.textContent(), /Suggested/);
+  await card.getByRole("button", { name: "Use Minimal" }).waitFor();
+  assert.ok((await galleryColumns(card)) >= 3, "the wide card shows three or more cards a row");
+  await shot(page, "pick-a-home");
+
+  const chips = card.getByRole("group", { name: "Template groups" });
+  assert.equal(await chips.getByRole("button", { name: "All", exact: true }).getAttribute("aria-pressed"), "true");
+  await chips.getByRole("button", { name: "Chat", exact: true }).click();
+  assert.equal(await chips.getByRole("button", { name: "Chat", exact: true }).getAttribute("aria-pressed"), "true");
+  assert.deepEqual(await cardNames(card), TEMPLATES.filter((item) => item.group === "chat").map((item) => item.name));
+  assert.equal((await cardNames(card)).length, 6);
+  // Minimal is not in Chat: the first card is chosen instead, and the button follows.
+  await card.getByRole("button", { name: "Use Ask Rika" }).waitFor();
+
+  // Keyboard: Tab from the last chip enters the grid on the chosen card (one tab stop); arrows choose; Enter uses.
+  assert.equal(await gallery(card).locator('[role="radio"][tabindex="0"]').count(), 1);
+  await chips.getByRole("button", { name: "Focus", exact: true }).focus();
+  await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(() => document.activeElement?.querySelector(":scope > .name")?.textContent), "Ask Rika");
+  await page.keyboard.press("ArrowRight");
+  const learn = gallery(card).getByRole("radio", { name: "Learn with Rika" });
+  assert.equal(await learn.getAttribute("aria-checked"), "true");
+  assert.ok(await learn.evaluate((node) => node === document.activeElement));
+  await card.getByRole("button", { name: "Use Learn with Rika" }).waitFor();
+  await page.keyboard.press("Enter");
+  await card.getByRole("heading", { name: "Take a quick tour?" }).waitFor();
+  const learnChat = TEMPLATES.find((item) => item.id === "learn-chat");
+  assert.deepEqual(posts, [arrangement(learnChat)]);
+  assert.equal(posts[0].ui.home.start, "chat");
+  assert.equal(posts[0].ui.home.template, "learn-chat");
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("Pick a home: Use names the chosen template; Keep this home only marks the offer made", async () => {
+  {
+    const { card, posts, problems, context } = await open();
+    await toPickAHome(card);
+    await card.getByRole("group", { name: "Template groups" }).getByRole("button", { name: "Chat", exact: true }).click();
+    await gallery(card).getByRole("radio", { name: "Learn with Rika" }).click();
+    await card.getByRole("button", { name: "Use Learn with Rika" }).click();
+    await card.getByRole("heading", { name: "Take a quick tour?" }).waitFor();
+    assert.deepEqual(posts.map((post) => [post.ui.home.start, post.ui.home.template]), [["chat", "learn-chat"]]);
+    assert.deepEqual(problems, []);
+    await context.close();
+  }
+  const { card, posts, problems, context } = await open();
+  await card.getByRole("button", { name: "Start locally" }).click();
+  await pastModules(card);
+  assert.deepEqual(posts, [{ ui: { home: { template_offered: true } } }]);
+  await card.getByRole("button", { name: "Show me around" }).waitFor();
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("Pick a home says what failed when the home cannot be saved, and stays", async () => {
+  const { card, context, problems } = await open();
+  await context.route("**/api/build/preferences", (route) => route.fulfill({ status: 500, json: { detail: "disk full" } }));
+  await toPickAHome(card);
+  await card.getByRole("button", { name: "Use Minimal" }).click();
+  await card.getByRole("alert").filter({ hasText: "Could not save Minimal as your home" }).waitFor();
+  await card.getByRole("heading", { name: "Pick a home" }).waitFor();
+  await card.getByRole("button", { name: "Keep this home" }).click();
+  await card.getByRole("alert").filter({ hasText: "Could not save this home" }).waitFor();
+  assert.equal(await card.getByRole("heading", { name: "Take a quick tour?" }).count(), 0);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("Pick a home at 390px: two cards a row and no sideways scroll", async () => {
+  const { page, card, problems, context } = await open({ viewport: { width: 390, height: 844 } });
+  await toPickAHome(card);
+  assert.equal(await galleryColumns(card), 2);
+  const sideways = await card.evaluate((node) => [node, ...node.querySelectorAll("*")].filter((child) => child.scrollWidth > child.clientWidth + 1 && ["auto", "scroll"].includes(getComputedStyle(child).overflowX)).map((child) => child.className));
+  assert.deepEqual(sideways, [], "something in the card scrolls sideways");
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  await shot(page, "pick-a-home-390");
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+// The gallery's views (TemplateGallery.svelte, home/templatePick.ts): Grid, List, Carousel and Help me pick.
+const views = (scope) => scope.getByRole("group", { name: "Template view" });
+const viewPosts = (posts) => posts.filter((post) => post.ui?.home?.template_view).map((post) => post.ui.home.template_view);
+const template = (id) => TEMPLATES.find((item) => item.id === id);
+/** Elements in `scope` that scroll sideways, by class. */
+const sidewaysIn = (scope) => scope.evaluate((node) => [node, ...node.querySelectorAll("*")].filter((child) => child.scrollWidth > child.clientWidth + 1 && ["auto", "scroll"].includes(getComputedStyle(child).overflowX)).map((child) => child.className));
+
+test("List view: names by group beside one big preview; arrows, type-ahead and Enter use, and the view is remembered", async () => {
+  const { page, card, posts, problems, context } = await open();
+  await toPickAHome(card);
+  await views(card).getByRole("button", { name: "List", exact: true }).click();
+  assert.deepEqual(viewPosts(posts), ["list"]);
+  const names = card.getByRole("listbox", { name: "Templates" });
+  await names.waitFor();
+  assert.deepEqual(await names.getByRole("group").evaluateAll((groups) => groups.map((group) => group.getAttribute("aria-labelledby") && document.getElementById(group.getAttribute("aria-labelledby")).textContent)),
+    ["Chat", "Study", "Career", "Build", "Plan", "Focus"]);
+  assert.equal(await names.getByRole("option").count(), TEMPLATES.length);
+  assert.equal(await names.getByRole("option", { selected: true }).textContent(), "Minimal");
+  // The big preview names it, what it uses and where Rika stands; the gallery's own Use replaces the card's.
+  const big = card.locator(".big");
+  assert.equal(await big.locator(".preview").count(), 1);
+  assert.match(await big.textContent(), /Minimal.*Today and a quick note, nothing else.*Uses Workspace.*Rika on the left/s);
+  assert.equal(await card.getByRole("button", { name: "Use Minimal" }).count(), 1);
+  await card.getByRole("button", { name: "Keep this home" }).waitFor();
+  await shot(page, "pick-a-home-list");
+
+  await names.focus();
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await names.getByRole("option", { selected: true }).textContent(), "Planner");
+  assert.match(await big.textContent(), /Planner/);
+  await page.keyboard.press("z");
+  assert.equal(await names.getByRole("option", { selected: true }).textContent(), "Zen");
+  assert.match(await big.textContent(), /Rika in the drawer/);
+  await page.keyboard.press("Enter");
+  await card.getByRole("heading", { name: "Take a quick tour?" }).waitFor();
+  assert.deepEqual(posts.at(-1), arrangement(template("zen")));
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("Carousel view: one big preview with its neighbours peeking; arrows move round, Enter uses", async () => {
+  const { page, card, posts, problems, context } = await open({ home: { template_view: "carousel" } });
+  await toPickAHome(card);
+  const strip = gallery(card);
+  const centred = () => strip.getByRole("radio", { checked: true }).getAttribute("aria-label");
+  assert.equal(await centred(), "Minimal");
+  await card.getByText(`1 of ${TEMPLATES.length}`).waitFor();
+  // The middle card and one each side show; the rest are out of sight.
+  const seen = await strip.getByRole("radio").evaluateAll((cards) => cards.filter((node) => getComputedStyle(node).visibility === "visible").length);
+  assert.equal(seen, 3);
+  await shot(page, "pick-a-home-carousel");
+  assert.ok(parseFloat(await strip.getByRole("radio", { checked: true }).evaluate((node) => getComputedStyle(node).transitionDuration)) > 0.05, "with full motion the cards slide");
+
+  await strip.getByRole("radio", { checked: true }).focus();
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await centred(), "Student");
+  assert.ok(await strip.getByRole("radio", { name: "Student" }).evaluate((node) => node === document.activeElement));
+  await card.getByText(`2 of ${TEMPLATES.length}`).waitFor();
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
+  assert.equal(await centred(), TEMPLATES.at(-1).name, "Left from the first wraps to the last");
+  await card.getByRole("button", { name: "Use " + TEMPLATES.at(-1).name }).waitFor();
+  await page.keyboard.press("Enter");
+  await card.getByRole("heading", { name: "Take a quick tour?" }).waitFor();
+  assert.deepEqual(posts, [arrangement(TEMPLATES.at(-1))]);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("Carousel view stands still under reduced motion", async () => {
+  const { card, problems, context } = await open({ home: { template_view: "carousel" } });
+  await card.page().emulateMedia({ reducedMotion: "reduce" });
+  await toPickAHome(card);
+  const durations = await gallery(card).getByRole("radio").evaluateAll((cards) => [...new Set(cards.map((node) => getComputedStyle(node).transitionDuration))]);
+  // The app's reduced-motion rule leaves at most a 1ms transition: nothing visibly slides.
+  assert.ok(durations.every((value) => value.split(",").every((part) => parseFloat(part) <= 0.001)), `the cards still slide: ${durations}`);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("Help me pick: three answers point to one template; Use posts its arrangement, See others opens its group", async () => {
+  const { page, card, posts, problems, context } = await open();
+  await toPickAHome(card);
+  await views(card).getByRole("button", { name: "Help me pick", exact: true }).click();
+  assert.equal(await card.getByRole("group", { name: "Template groups" }).count(), 0, "the questions replace the group pills");
+  // The answers start from Rika's suggestion: Minimal is Plan, Rika on the left, widgets.
+  await card.getByRole("button", { name: "Use Minimal" }).waitFor();
+  assert.equal(await card.getByRole("button", { name: /^Use / }).count(), 1, "one Use: the suggestion's");
+  await card.getByRole("combobox", { name: "What do you mostly do?" }).click();
+  await page.getByRole("option", { name: "Study", exact: true }).click();
+  await card.getByRole("button", { name: "Use Student" }).waitFor();
+  const sit = async (label) => {
+    await card.getByRole("combobox", { name: "Where should Rika sit?" }).click();
+    await page.getByRole("option", { name: label, exact: true }).click();
+  };
+  await card.getByRole("combobox", { name: "Where should Rika sit?" }).click();
+  assert.deepEqual((await page.getByRole("option").allTextContents()).map((text) => text.replace("✓", "").trim()), ["Left", "Middle", "Right", "Top", "Floating"]);
+  await page.getByRole("option", { name: "Right", exact: true }).click();
+  await card.getByRole("button", { name: "Use Exam week" }).waitFor();
+  await card.getByRole("group", { name: "Open on" }).getByRole("button", { name: "Chat" }).click();
+  await sit("Left");
+  await card.getByRole("button", { name: "Use Learn with Rika" }).waitFor();
+  await shot(page, "pick-a-home-help-me-pick");
+  await card.getByRole("button", { name: "Use Learn with Rika" }).click();
+  await card.getByRole("heading", { name: "Take a quick tour?" }).waitFor();
+  assert.deepEqual(viewPosts(posts), ["pick"]);
+  assert.deepEqual(posts.at(-1), arrangement(template("learn-chat")));
+  assert.deepEqual(problems, []);
+  await context.close();
+
+  {
+    const { card, posts, problems, context } = await open({ home: { template_view: "pick" } });
+    await toPickAHome(card);
+    await card.getByRole("combobox", { name: "What do you mostly do?" }).click();
+    await card.page().getByRole("option", { name: "Build", exact: true }).click();
+    await card.getByRole("button", { name: "Use Builder" }).waitFor();
+    await card.getByRole("button", { name: "See others" }).click();
+    const chips = card.getByRole("group", { name: "Template groups" });
+    assert.equal(await chips.getByRole("button", { name: "Build", exact: true }).getAttribute("aria-pressed"), "true");
+    assert.deepEqual(await cardNames(card), TEMPLATES.filter((item) => item.group === "build").map((item) => item.name));
+    assert.equal(await views(card).getByRole("button", { name: "Grid" }).getAttribute("aria-pressed"), "true");
+    assert.deepEqual(viewPosts(posts), ["grid"]);
+    assert.deepEqual(problems, []);
+    await context.close();
+  }
+
+  {
+    // No template stands Rika on top or floating: the best one by group and start is used with Rika moved there.
+    const { page, card, posts, problems, context } = await open({ home: { template_view: "pick" } });
+    await toPickAHome(card);
+    await card.getByRole("combobox", { name: "What do you mostly do?" }).click();
+    await page.getByRole("option", { name: "Focus", exact: true }).click();
+    await card.getByRole("combobox", { name: "Where should Rika sit?" }).click();
+    await page.getByRole("option", { name: "Top", exact: true }).click();
+    await card.getByRole("button", { name: "Use Deep work" }).waitFor();
+    assert.equal(await card.locator(".answer .preview").getAttribute("data-side"), "top", "the answer's picture puts Rika on top");
+    await card.getByRole("button", { name: "Use Deep work" }).click();
+    await card.getByRole("heading", { name: "Take a quick tour?" }).waitFor();
+    const expected = arrangement(template("deep-work"));
+    expected.ui.home.rika_side = "top";
+    assert.deepEqual(posts.at(-1), expected);
+    assert.deepEqual(problems, []);
+    await context.close();
+  }
+});
+
+test("Search narrows every view by name, about or group; Escape in it clears it and keeps the card open", async () => {
+  const { page, card, problems, context } = await open();
+  await toPickAHome(card);
+  const search = card.getByRole("searchbox", { name: "Search templates" });
+  await search.fill("flashcards");
+  assert.deepEqual(await cardNames(card), ["Exam week", "Memorising"]);
+  await card.getByRole("button", { name: "Use Exam week" }).waitFor();
+  await card.getByRole("group", { name: "Template groups" }).getByRole("button", { name: "Focus", exact: true }).click();
+  await card.getByRole("status").filter({ hasText: "No templates match “flashcards”." }).waitFor();
+  await card.getByRole("group", { name: "Template groups" }).getByRole("button", { name: "All", exact: true }).click();
+  await search.fill("career");
+  assert.deepEqual(await cardNames(card), TEMPLATES.filter((item) => item.group === "career" || /career/i.test(item.name + item.about)).map((item) => item.name));
+
+  await views(card).getByRole("button", { name: "List", exact: true }).click();
+  await search.fill("zen");
+  assert.deepEqual(await card.getByRole("listbox", { name: "Templates" }).getByRole("option").allTextContents(), ["Zen"]);
+  await views(card).getByRole("button", { name: "Carousel", exact: true }).click();
+  assert.deepEqual(await gallery(card).getByRole("radio").evaluateAll((cards) => cards.map((node) => node.getAttribute("aria-label"))), ["Zen"]);
+  await search.fill("pairing");
+  await views(card).getByRole("button", { name: "Help me pick", exact: true }).click();
+  await card.getByRole("button", { name: "Use Pairing" }).waitFor();
+
+  await search.focus();
+  await page.keyboard.press("Escape");
+  assert.equal(await search.inputValue(), "");
+  await card.getByRole("heading", { name: "Pick a home" }).waitFor();
+  assert.ok(await card.evaluate((node) => node.open), "Escape cleared the search and left the card open");
+  await card.getByRole("button", { name: "Use Minimal" }).waitFor();
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("Featured shows the eight hand-picked templates; Names only and Blocks change how they are drawn", async () => {
+  const { page, card, posts, problems, context } = await open();
+  await toPickAHome(card);
+  await card.getByRole("group", { name: "Template groups" }).getByRole("button", { name: "Featured", exact: true }).click();
+  assert.deepEqual(await cardNames(card), ["Ask Rika", "Learn with Rika", "Student", "Career", "Builder", "Planner", "Deep work", "Zen"]);
+  assert.equal(await gallery(card).locator(".preview").count(), 8);
+  assert.ok(await gallery(card).locator(".preview .widget").first().evaluate((node) => node.textContent.trim().length > 0), "wireframes name their widgets");
+
+  await card.getByRole("button", { name: "Preview style" }).click();
+  await page.getByRole("menuitemradio", { name: "Blocks" }).click();
+  assert.equal(await gallery(card).locator(".preview.plain").count(), 8);
+  assert.deepEqual(await gallery(card).locator(".preview .widget, .preview .name, .preview .ask").evaluateAll((nodes) => nodes.map((node) => node.textContent.trim()).filter(Boolean)), [], "blocks carry no words");
+  await shot(page, "pick-a-home-blocks");
+
+  await card.getByRole("button", { name: "Preview style" }).click();
+  assert.equal(await page.getByRole("menuitemradio", { name: "Blocks" }).getAttribute("aria-checked"), "true");
+  await page.getByRole("menuitemradio", { name: "Names only" }).click();
+  assert.equal(await card.locator(".preview").count(), 0, "names only draws no pictures");
+  assert.equal(await gallery(card).getByRole("radio").count(), 8);
+  for (const view of ["List", "Carousel", "Help me pick"]) {
+    await views(card).getByRole("button", { name: view, exact: true }).click();
+    assert.equal(await card.locator(".preview").count(), 0, `${view} draws no pictures with names only`);
+  }
+  await shot(page, "pick-a-home-names");
+  assert.deepEqual(posts.filter((post) => post.ui?.home?.template_preview).map((post) => post.ui.home.template_preview), ["blocks", "names"]);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("the keyboard alone searches, switches to List, chooses and uses a template", async () => {
+  const { page, card, posts, problems, context } = await open();
+  await toPickAHome(card);
+  await card.getByRole("searchbox", { name: "Search templates" }).focus();
+  await page.keyboard.type("deep");
+  await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Grid");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Space");
+  await card.getByRole("listbox", { name: "Templates" }).waitFor();
+  let stops = 0;
+  while (stops++ < 20 && (await page.evaluate(() => document.activeElement?.getAttribute("role"))) !== "listbox") await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("role")), "listbox", "Tab reaches the names");
+  assert.equal(await card.getByRole("option", { selected: true }).textContent(), "Deep work");
+  await page.keyboard.press("Enter");
+  await card.getByRole("heading", { name: "Take a quick tour?" }).waitFor();
+  assert.deepEqual(posts.at(-1), arrangement(template("deep-work")));
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("every gallery view fits 390px with no sideways scroll", async () => {
+  const { page, card, problems, context } = await open({ viewport: { width: 390, height: 844 } });
+  await toPickAHome(card);
+  for (const view of ["Grid", "List", "Carousel", "Help me pick"]) {
+    await views(card).getByRole("button", { name: view, exact: true }).click();
+    assert.deepEqual(await views(card).getByRole("button", { pressed: true }).allTextContents(), [view]);
+    assert.deepEqual(await sidewaysIn(card), [], `${view}: something in the card scrolls sideways`);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${view}: the page scrolls sideways`);
+    const wider = await card.evaluate((node) => [...node.querySelectorAll(".bar, .split, .quiz, .caption, .groups")].filter((child) => child.getBoundingClientRect().right > node.getBoundingClientRect().right + 1).map((child) => child.className));
+    assert.deepEqual(wider, [], `${view}: a row is wider than the card`);
+    await shot(page, `pick-a-home-390-${view.toLowerCase().replaceAll(" ", "-")}`);
+  }
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("the library dialog remembers the view: List draws its own Use, which arranges home", async () => {
+  const { page, posts, problems, context } = await open({ onboarding: { welcome_completed: true, tutorial_completed: true }, home: { template_view: "list" }, viewport: { width: 1568, height: 942 } });
+  await page.getByRole("region", { name: "Home template" }).getByRole("button", { name: "Other templates" }).click();
+  const library = page.getByRole("dialog", { name: "Home templates" });
+  await library.waitFor();
+  const names = library.getByRole("listbox", { name: "Templates" });
+  await names.getByRole("option", { name: "Calm" }).click();
+  assert.equal(await library.getByRole("button", { name: /^Use / }).count(), 1, "no second Use in the footer");
+  // The big preview fits the dialog, so Use is in sight without scrolling.
+  const fit = await library.evaluate((dialog) => {
+    const box = dialog.getBoundingClientRect();
+    const preview = dialog.querySelector(".big .preview").getBoundingClientRect();
+    const use = [...dialog.querySelectorAll("button")].find((node) => node.textContent.startsWith("Use ")).getBoundingClientRect();
+    return { scrolls: dialog.scrollHeight > dialog.clientHeight + 1, preview: preview.bottom <= box.bottom, use: use.bottom <= Math.min(box.bottom, innerHeight) };
+  });
+  assert.deepEqual(fit, { scrolls: false, preview: true, use: true });
+  // One surface: the names and the preview are not boxes in the dialog's box; a hairline divides them.
+  const boxes = await library.evaluate((dialog) => [dialog.querySelector('[role="listbox"]'), dialog.querySelector(".big .preview")].map((node) => {
+    const style = getComputedStyle(node);
+    return [style.borderTopWidth, style.boxShadow];
+  }));
+  assert.deepEqual(boxes, [["0px", "none"], ["0px", "none"]]);
+  assert.equal(await library.locator(".big").evaluate((node) => getComputedStyle(node).borderLeftWidth), "1px");
+  await shot(page, "template-library-list");
+  await library.getByRole("button", { name: "Use Calm" }).click();
+  await library.waitFor({ state: "hidden" });
+  assert.deepEqual(posts, [arrangement(template("calm"))]);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("every chat template's miniature shows its whole question, at 1568px and 390px", async () => {
+  const { page, problems, context } = await open({ onboarding: { welcome_completed: true, tutorial_completed: true }, viewport: { width: 1568, height: 942 } });
+  await page.getByRole("region", { name: "Home template" }).getByRole("button", { name: "Other templates" }).click();
+  const library = page.getByRole("dialog", { name: "Home templates" });
+  await library.waitFor();
+  const chats = TEMPLATES.filter((item) => item.home.start === "chat");
+  for (const width of [1568, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 942 });
+    await library.getByRole("group", { name: "Template groups" }).getByRole("button", { name: "Chat", exact: true }).click();
+    const questions = await gallery(library).locator('.preview[data-start="chat"]').evaluateAll((previews) => previews.map((preview) => {
+      const box = preview.getBoundingClientRect();
+      const ask = preview.querySelector(".ask");
+      const line = ask.getBoundingClientRect();
+      // The prompts in sight are whole pills inside the picture (at least one), never half a row.
+      const row = preview.querySelector(".prompts").getBoundingClientRect();
+      const pills = [...preview.querySelectorAll(".prompt > span")].map((pill) => pill.getBoundingClientRect()).filter((pill) => pill.width && pill.left < row.right - 1);
+      const prompts = pills.length > 0 && pills.every((pill) => pill.top >= Math.max(box.top, row.top) - 0.5 && pill.bottom <= Math.min(box.bottom - 1, row.bottom) + 0.5 && pill.right <= row.right + 0.5);
+      return { ask: ask.textContent, inside: line.top >= box.top && line.bottom <= box.bottom && line.left >= box.left && line.right <= box.right, cut: ask.scrollWidth > ask.clientWidth + 1 || ask.scrollHeight > ask.clientHeight + 1, prompts };
+    }));
+    assert.deepEqual(questions, chats.map((item) => ({ ask: item.ask, inside: true, cut: false, prompts: true })), `a question or prompt is cut at ${width}px`);
+  }
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("Other templates opens the library dialog; Escape closes it and focus returns", async () => {
+  const { page, problems, context } = await open({ onboarding: { welcome_completed: true, tutorial_completed: true } });
+  const offer = page.getByRole("region", { name: "Home template" });
+  const other = offer.getByRole("button", { name: "Other templates" });
+  await other.click();
+  const library = page.getByRole("dialog", { name: "Home templates" });
+  await library.waitFor();
+  assert.equal((await cardNames(library)).length, TEMPLATES.length);
+  await library.getByRole("group", { name: "Template groups" }).getByRole("button", { name: "Chat", exact: true }).click();
+  assert.equal((await cardNames(library)).length, 6);
+  await shot(page, "template-library");
+  await page.keyboard.press("Escape");
+  await library.waitFor({ state: "hidden" });
+  assert.ok(await other.evaluate((node) => node === document.activeElement), "focus is back on Other templates");
+
+  // Using one keeps the offer's applied line, with Undo and Done.
+  await other.click();
+  await library.waitFor();
+  await library.getByRole("radio", { name: "Career", exact: true }).dblclick();
+  await library.waitFor({ state: "hidden" });
+  await offer.getByText("Career is arranged.").waitFor();
+  await offer.getByRole("button", { name: "Undo" }).waitFor();
+  await offer.getByRole("button", { name: "Done" }).waitFor();
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("Ctrl K Home templates opens the same library after the offer; Escape closes it and focus returns", async () => {
+  const { page, posts, problems, context } = await open({ onboarding: { welcome_completed: true, tutorial_completed: true }, home: { template_offered: true } });
+  assert.equal(await page.getByRole("region", { name: "Home template" }).count(), 0);
+  // The widgets' first loads redraw their controls; pick one once they have settled.
+  await page.waitForLoadState("networkidle");
+  // Something on home has focus before Ctrl K (a widget control: Rika's panel redraws while the
+  // library is open); it has it again after the library closes.
+  const before = await page.evaluate(() => {
+    const target = document.querySelector('[data-tutorial="home"] [aria-label="Home widgets"] :is(button, a[href])');
+    target.dataset.before = "";
+    target.focus();
+    return target.textContent;
+  });
+  await paletteTemplates(page);
+  const library = page.getByRole("dialog", { name: "Home templates" });
+  await library.waitFor();
+  assert.ok(await library.evaluate((node) => node.contains(document.activeElement)), "focus moved into the library");
+  await page.keyboard.press("Escape");
+  await library.waitFor({ state: "hidden" });
+  assert.equal(await page.evaluate(() => document.querySelector("dialog[open]")), null);
+  // The dialog's close event, which hands focus back, comes a task after it hides.
+  const back = await page.waitForFunction(() => document.activeElement?.hasAttribute("data-before"), null, { timeout: 3000 }).then(() => true, () => false);
+  assert.ok(back, `focus is back on ${before}`);
+  assert.deepEqual(posts, [], "Escape saved nothing");
+
+  await paletteTemplates(page);
+  await library.waitFor();
+  await library.getByRole("button", { name: /^Use / }).click();
+  await library.waitFor({ state: "hidden" });
+  assert.equal(posts.length, 1);
   assert.deepEqual(problems, []);
   await context.close();
 });
@@ -383,7 +870,7 @@ test("in a browser the card says to restart, and Continue goes on to the tour of
   assert.deepEqual(saved, [{ welcome_completed: true }]);
   await shot(page, "picker-restart-by-hand");
   await card.getByRole("button", { name: "Continue", exact: true }).click();
-  await card.getByRole("heading", { name: "Take a quick tour?" }).waitFor();
+  await card.getByRole("heading", { name: "Pick a home" }).waitFor();
   assert.deepEqual(problems, []);
   await context.close();
 });

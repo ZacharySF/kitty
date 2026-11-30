@@ -1,5 +1,6 @@
 import type { ExternalView, ModuleId } from "./api";
 import { ICONS } from "./icons.ts";
+import { MODE_CHORD } from "./home/modes.ts";
 
 /** `module` is the owner; core views (null) are always available. */
 export const navigation = [
@@ -251,6 +252,7 @@ const shortcutGroups: ShortcutGroup[] = [
       ["Ctrl + O", "Every open tab as a card: arrows or 1–9 to pick, Enter to open, Esc to stay"],
       ["Ctrl + T / Ctrl + W", "New tab / close tab"],
       ["Ctrl + Y", "Slide through your themes live: Ctrl + Y again for the next, Enter keeps, Esc undoes (redo while typing)"],
+      [MODE_CHORD.label, "Rotate through your modes: again for the next, let go of Ctrl to switch, Esc stays"],
       ["Ctrl + ← / →", "Previous / next group in the top bar (Brain, Plan, Rika, Career, Study)"],
       ["← / →", "Previous / next tab of the page you are on (outside text, lists, the canvas and Track's cards)"],
       ["Settings, Theme, Notifications", "Search, or the tab switcher's menu"],
@@ -260,6 +262,7 @@ const shortcutGroups: ShortcutGroup[] = [
       ],
       ["?", "Show keyboard help"],
       ["/ on home", "Ask Rika"],
+      ["Alt + W on a chat home", "Bring in or hide the widgets"],
       ["Ctrl + J", "Ask Rika: the field on home, the drawer elsewhere (anywhere but a terminal)"],
       ["Ctrl + R", "Rika beside the page you are on; Ctrl + R again or Escape closes her"],
       ["Enter in Rika's field", "Ask Rika; away from home the reply lands as a toast"],

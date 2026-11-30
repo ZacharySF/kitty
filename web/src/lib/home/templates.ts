@@ -14,6 +14,26 @@ import { HOME_WIDGETS, type HomeLayout, type HomeWidgetId, type RikaSide } from 
 export const HOME_STARTS = ["widgets", "chat"] as const;
 export type HomeStart = (typeof HOME_STARTS)[number];
 
+/**
+ * A chat start's look (`ui.home.chat_look`): the question centred over one large field; a greeting with the field pinned
+ * at the page's foot and small prompt cards over it; centred with a thin rail of Today and Up next; the question over a
+ * 2×2 of prompt cards, each with a line of what it does; or one command line with its prompts as a list (↑↓, Enter).
+ */
+export const CHAT_LOOKS = ["centred", "composer", "rail", "cards", "command"] as const;
+export type ChatLook = (typeof CHAT_LOOKS)[number];
+/** After the first message (`ui.home.chat_after`): the conversation stays alone; home turns to its widgets with Rika's panel carrying it; or the widgets join as a narrow rail. */
+export const CHAT_AFTER = ["stay", "widgets", "rail"] as const;
+export type ChatAfter = (typeof CHAT_AFTER)[number];
+/** The way to the widgets from a chat start (`ui.home.chat_widgets`): the Widgets button, the board below the question, or Alt + W. */
+export const CHAT_WIDGETS = ["button", "below", "key"] as const;
+export type ChatWidgets = (typeof CHAT_WIDGETS)[number];
+
+const known = <T extends string>(values: readonly T[], saved: unknown): T => values.find((value) => value === saved) ?? values[0];
+/** The saved chat choices; a value this build does not know is the first (today's). */
+export function chatChoices(home: { chat_look?: unknown; chat_after?: unknown; chat_widgets?: unknown }): { look: ChatLook; after: ChatAfter; widgets: ChatWidgets } {
+  return { look: known(CHAT_LOOKS, home.chat_look), after: known(CHAT_AFTER, home.chat_after), widgets: known(CHAT_WIDGETS, home.chat_widgets) };
+}
+
 export const TEMPLATE_GROUPS = [
   { id: "chat", label: "Chat" },
   { id: "study", label: "Study" },
@@ -37,6 +57,8 @@ export interface Template {
   ask?: string;
   /** A chat start's things to ask, under its field; none for the others. */
   prompts: string[];
+  /** What each prompt does, a muted line under it on the cards look; only a chat start has them. */
+  hints?: string[];
   modules: ModuleId[];
   home: {
     columns: HomeWidgetId[][];
@@ -47,6 +69,8 @@ export interface Template {
     /** Rika's panel on home; off, Rika stays in the drawer (Ctrl + J). */
     panel: boolean;
     start: HomeStart;
+    /** A chat start's look; none is the centred one. */
+    chat_look?: ChatLook;
     /** Colour-coded widgets, `widget:tone` (home/tones.ts). */
     tones: string[];
   };
@@ -54,16 +78,16 @@ export interface Template {
 
 type Spec = {
   id: TemplateId; name: string; group: TemplateGroup; about: string; modules: ModuleId[]; columns: HomeWidgetId[][];
-  side?: RikaSide; rika?: number; panel?: boolean; tones?: string[]; use?: string; ask?: string; prompts?: string[];
+  side?: RikaSide; rika?: number; panel?: boolean; tones?: string[]; use?: string; ask?: string; prompts?: string[]; hints?: string[]; look?: ChatLook;
 };
 
 /** Hidden is every widget that would otherwise join home by itself and is not placed. */
-function template({ id, name, group, about, modules, columns, side = "left", rika = 0, panel = true, tones = [], use, ask, prompts = [] }: Spec): Template {
+function template({ id, name, group, about, modules, columns, side = "left", rika = 0, panel = true, tones = [], use, ask, prompts = [], hints, look }: Spec): Template {
   const placed = new Set<string>(columns.flat());
   const hidden = HOME_WIDGETS.filter((widget) => !("library" in widget) && !placed.has(widget.id)).map((widget) => widget.id);
   return {
-    id, name, group, about, ...(use ? { use } : {}), ...(ask ? { ask } : {}), prompts, modules,
-    home: { columns, hidden, rika_side: side, rika, panel, start: ask ? "chat" : "widgets", tones },
+    id, name, group, about, ...(use ? { use } : {}), ...(ask ? { ask } : {}), prompts, ...(hints ? { hints } : {}), modules,
+    home: { columns, hidden, rika_side: side, rika, panel, start: ask ? "chat" : "widgets", ...(look ? { chat_look: look } : {}), tones },
   };
 }
 
@@ -81,25 +105,31 @@ export const TEMPLATES: Template[] = [
   template({ id: "minimal", name: "Minimal", group: "plan", about: "Today and a quick note, nothing else", use: "Notes and a calendar",
     modules: ["workspace"], columns: [["agenda", "note"]] }),
 
-  // Chat: home opens on one question to Rika.
+  // Chat: home opens on one question to Rika, each look shown by one of them.
   template({ id: "rika-chat", name: "Ask Rika", group: "chat", about: "One question to Rika; nothing else on home",
     modules: ["workspace"], columns: [["agenda", "note"], ["next"]],
-    ask: "What do you want to do?", prompts: ["Plan my day", "What is due this week?", "Summarise my inbox"] }),
-  template({ id: "learn-chat", name: "Learn with Rika", group: "chat", about: "Start from a topic; Rika builds the lesson",
+    ask: "What do you want to do?", prompts: ["Plan my day", "What is due this week?", "Summarise my inbox", "Quiz me on chapter 4"],
+    hints: ["Orders today's tasks around your classes", "Deadlines from every module, soonest first", "Three lines per thread worth answering", "Ten questions, harder as you go"] }),
+  template({ id: "learn-chat", name: "Learn with Rika", group: "chat", about: "Start from a topic; Rika builds the lesson", look: "cards",
     modules: ["workspace", "math"], columns: [["next", "focus"], ["cards"]],
-    ask: "What do you want to learn?", prompts: ["Teach me eigenvalues", "Quiz me on chapter 7", "Flashcards from my notes"] }),
+    ask: "What do you want to learn?", prompts: ["Teach me eigenvalues", "Quiz me on chapter 7", "Flashcards from my notes", "Explain my last mistake"],
+    hints: ["A short lesson with worked examples", "Ten questions, harder as you go", "Cards from what you wrote this week", "Where the last answer went wrong"] }),
   template({ id: "career-chat", name: "Career chat", group: "chat", about: "Jobs, applications and interviews, asked in words",
     modules: ["applyai", "workspace"], columns: [["pipeline", "next"], ["agenda"]],
-    ask: "What job are you after?", prompts: ["Find quant internships", "Prep me for an interview", "Which applications need me?"] }),
-  template({ id: "build-chat", name: "Build chat", group: "chat", about: "Describe the task and an agent picks it up",
+    ask: "What job are you after?", prompts: ["Find quant internships", "Prep me for an interview", "Which applications need me?", "Draft a follow-up email"],
+    hints: ["Open roles that match your profile", "Likely questions with your own stories", "Applications waiting on you, oldest first", "A short note to a recruiter"] }),
+  template({ id: "build-chat", name: "Build chat", group: "chat", about: "Describe the task and an agent picks it up", look: "command",
     modules: ["terminal", "workspace"], columns: [["agents", "session"], ["note"]],
-    ask: "What are we building?", prompts: ["Start an agent on a bug", "Review my last session", "Plan this feature"] }),
-  template({ id: "plan-chat", name: "Plan chat", group: "chat", about: "Talk the day through before you see it",
+    ask: "What are we building?", prompts: ["Start an agent on a bug", "Review my last session", "Plan this feature", "Explain this error"],
+    hints: ["An agent reproduces and fixes it", "What changed and what is left", "Steps, files and risks first", "What it means and what to try"] }),
+  template({ id: "plan-chat", name: "Plan chat", group: "chat", about: "Talk the day through before you see it", look: "rail",
     modules: ["workspace"], columns: [["agenda", "week"], ["next"]],
-    ask: "What is on your plate today?", prompts: ["Plan my week", "Move my 3pm", "Add a gym session"] }),
-  template({ id: "write-chat", name: "Writing chat", group: "chat", about: "Draft with Rika, your notes close by",
+    ask: "What is on your plate today?", prompts: ["Plan my week", "Move my 3pm", "Add a gym session", "What can wait?"],
+    hints: ["Your week laid out around fixed events", "Finds the next free hour", "A slot that fits today", "Tasks that can move without harm"] }),
+  template({ id: "write-chat", name: "Writing chat", group: "chat", about: "Draft with Rika, your notes close by", look: "composer",
     modules: ["workspace"], columns: [["note"], ["goals"]],
-    ask: "What are you writing?", prompts: ["Outline an essay", "Tighten this paragraph", "Turn notes into a draft"] }),
+    ask: "What are you writing?", prompts: ["Outline an essay", "Tighten this paragraph", "Turn notes into a draft", "Suggest a title"],
+    hints: ["Sections and the point of each", "Shorter, same meaning, your voice", "A first draft from your notes", "Five options in your tone"] }),
 
   // Study.
   template({ id: "exam-week", name: "Exam week", group: "study", about: "The week, flashcards and a timer, colour-coded", side: "right",
@@ -183,12 +213,12 @@ export function templatesIn(group: TemplateGroup): Template[] {
 }
 
 /**
- * What a chat start asks: the saved template's question and prompts, or (a template that is
+ * What a chat start asks: the saved template's question, prompts and their lines, or (a template that is
  * not a chat one, none, or one this build does not know) Ask Rika's "What do you want to do?".
  */
-export function chatStart(saved: string): { ask: string; prompts: string[] } {
+export function chatStart(saved: string): { ask: string; prompts: string[]; hints: string[] } {
   const found = TEMPLATES.find((item) => item.id === saved && item.ask) ?? TEMPLATES.find((item) => item.id === "rika-chat")!;
-  return { ask: found.ask!, prompts: [...found.prompts] };
+  return { ask: found.ask!, prompts: [...found.prompts], hints: [...(found.hints ?? [])] };
 }
 
 /** The modules the pressed answers want, each once. */
@@ -235,21 +265,21 @@ export function missingLine(labels: string[]): string {
 
 /** The build's home as a template writes it: everything `arrangement` sets. */
 export type TemplateHome = HomeLayout & {
-  widths: number[]; heights: string[]; rika: number; rika_side: RikaSide; start: HomeStart; tones: string[]; template: TemplateId; template_offered: true;
+  widths: number[]; heights: string[]; rika: number; rika_side: RikaSide; start: HomeStart; chat_look: ChatLook; tones: string[]; template: TemplateId; template_offered: true;
 };
 
 /**
  * What applying writes to the build: the arrangement, Rika's place (off home is "rika" among
- * the hidden), the start and colours, even shares and no hand-set heights, which template it
+ * the hidden), the start, its look and colours, even shares and no hand-set heights, which template it
  * was (a chat start's question), and that the offer was made.
  */
 export function arrangement(template: Template): { ui: { home: TemplateHome } } {
-  const { columns, hidden, panel, rika, rika_side, start, tones } = template.home;
+  const { columns, hidden, panel, rika, rika_side, start, chat_look = "centred", tones } = template.home;
   return {
     ui: {
       home: {
         columns: columns.map((column) => [...column]), hidden: panel ? [...hidden] : [...hidden, "rika"], widths: [1, 1], heights: [],
-        rika, rika_side, start, tones: [...tones], template: template.id, template_offered: true,
+        rika, rika_side, start, chat_look, tones: [...tones], template: template.id, template_offered: true,
       },
     },
   };
