@@ -14,6 +14,7 @@
   import Select, { type SelectOption } from "./ui/Select.svelte";
   import Popover from "./ui/Popover.svelte";
   import EditDrawer from "./ui/EditDrawer.svelte";
+  import OverflowMenu from "./ui/OverflowMenu.svelte";
   import AskRika from "./rika/AskRika.svelte";
   import { COLUMNS, fitLabel, nextSort, readColumns, sortJobs, writeColumns, type ColumnKey, type JobFit, type SortKey, type Sort } from "./jobs/table";
   let {
@@ -634,15 +635,15 @@
           <button type="button" class="pill" disabled={scraping} title="Look for new jobs on your job sources now" onclick={scrape}>{scraping ? "Scraping…" : "Scrape"}</button>
         {/if}
         {#if view !== "jobs" && view !== "inbox" && !marked.length}
-          <PostingAvailability jobIds={jobs.map(job => job.id)} label="Check they are still open" demo={workspace?.demo ?? true} oncomplete={checkedAvailability} />
+          <PostingAvailability jobIds={jobs.map(job => job.id)} label="Check if still open" demo={workspace?.demo ?? true} oncomplete={checkedAvailability} />
         {/if}
         <AskRika />
-        <button type="button" class="text-button" title="Prepare another group or check Firefox progress" onclick={() => (preparationOpen = true)}>Progress</button>
         {#if view === "queue" && !marked.length}
           <button type="button" class="pill" disabled={busy || loading || (selected === null && !rows[cursor])} onclick={prepareSelected}
             title="Fills the form and stops before submitting: you send it">Fill in the form <kbd>Shift+F</kbd></button>
         {/if}
         <button type="button" class="pill primary page-action" onclick={onadd}><Icon name="plus" size={14} />Add a job link</button>
+        <OverflowMenu label="More job actions" items={[{ label: "Preparation progress", icon: "queue", onselect: () => (preparationOpen = true) }]} />
       </div>
     </header>
     {#if view === "jobs"}

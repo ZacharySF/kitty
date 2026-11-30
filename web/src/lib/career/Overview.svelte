@@ -75,7 +75,6 @@
       <p class="muted">{dateLine}</p>
     </div>
     <div class="head-tools">
-      <AskRika prompt="What should I focus on in my job search this week?" />
       <button type="button" class="button primary" onclick={onadd}><Icon name="plus" size={14} />Add a job link</button>
     </div>
   </header>
