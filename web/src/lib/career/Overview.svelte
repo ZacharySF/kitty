@@ -525,8 +525,13 @@
     .remembers {
       grid-column: auto;
     }
-    .remembers {
+    .remembers,
+    .tile-head,
+    .rows li {
       flex-wrap: wrap;
+    }
+    .proposal {
+      padding-left: 44px;
     }
   }
 </style>
