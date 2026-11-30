@@ -69,6 +69,9 @@ DEFAULTS = {"max_reads": 40, "max_output_tokens": 1500}
 #: omp reads through OMP's auth gateway with its sign-in (kitty.core.triage.omp), so it needs no key.
 MODELS = {"anthropic": "claude-haiku-5-5", "openrouter": "anthropic/claude-haiku-5.5", "omp": "claude-haiku-5-5"}
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+#: Input tokens one read costs at most: Claude scales a frame to about 1.15 megapixels (about
+#: 1,600 tokens), plus the instructions and the note.
+MAX_INPUT_TOKENS_PER_READ = 2500
 _USERNAME = re.compile(r"^[A-Za-z0-9._]{1,30}$")
 
 
@@ -454,6 +457,28 @@ def read_options(options: dict, settings: Settings | None) -> dict:
             raise ValueError(f"{key} must be a whole number between 1 and 5000")
         values[key] = value
     return values
+
+
+def cost_bound(options: dict, settings: Settings | None, triage_provider: str) -> tuple[str, float] | None:
+    """(model, dollars): a run at its most expensive, every one of `max_reads` frames read with the
+    whole output allowance, at the model's list price ($0 on omp, which reads on your Claude
+    sign-in). None when the options are invalid or the price table does not know the model (then
+    the web app cannot offer the run)."""
+    from kitty.core import agent_usage
+
+    try:
+        values = read_options(options, settings)
+    except ValueError:
+        return None
+    provider = values["provider"] or triage_provider
+    if provider not in MODELS:
+        return None
+    model = values["model"] or MODELS[provider]
+    if provider == "omp":
+        return model, 0.0
+    per_read = agent_usage.cost(model.replace(".", "-"), input=MAX_INPUT_TOKENS_PER_READ,
+                                output=values["max_output_tokens"])
+    return None if per_read is None else (model, per_read * values["max_reads"])
 
 
 def to_jobs(story: Story, openings: list[Opening], observed_at: str) -> list[NormalizedJob]:

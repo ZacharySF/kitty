@@ -83,21 +83,35 @@ def _fingerprint(plan, config):
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
 
+def _paid_bound(app, name: str) -> tuple[str, float] | None:
+    """(model, dollars) for a source that spends money per run under a hard bound, run only when
+    named and approved (instagram_stories reads story frames); None for every other source."""
+    source = app.config.sources.sources.get(name)
+    if name != "instagram_stories" or source is None:
+        return None
+    from kitty.core.discovery.instagram_stories import cost_bound
+    return cost_bound(source.options, app.settings, app.config.triage.provider)
+
+
 def get(app, conn, path, query):
     from kitty.web_server import APIError, FREE_SOURCES
     if path == "/api/sources":
         _keys(query, {})
+        items = sources.list_sources(conn)
+        bounds = {item.name: _paid_bound(app, item.name) for item in items}
         return {"sources": [{
                     "name": item.name, "enabled": bool(item.enabled), "kind": item.kind,
                     "fragile": bool(item.fragile), "last_success": item.last_success_at,
                     "status": item.last_status or "never run", "last_run": item.last_run_at,
                     "jobs_seen": item.last_count,
                     "configured": item.name in app.config.sources.sources,
-                    "runnable": item.name in FREE_SOURCES and item.name in ADAPTERS,
+                    "runnable": item.name in ADAPTERS and (item.name in FREE_SOURCES or bounds[item.name] is not None),
+                    "paid": {"model": bounds[item.name][0], "max_usd": round(bounds[item.name][1], 4)}
+                            if bounds[item.name] else None,
                     "error": "Source did not complete. " + " ".join(
                         sources.recovery_actions(item.last_status, item.last_error).values())
                         if item.last_error else None,
-                } for item in sources.list_sources(conn)],
+                } for item in items],
                 "discovery": {"running": bool(app.discovery.get("running")),
                               "error": "Discovery did not complete." if app.discovery.get("error") else None,
                               "result": app.discovery.get("result")}}
@@ -250,7 +264,8 @@ def post(app, conn, path, body):
         return _task(app, "triage", run_triage)
     match = re.fullmatch(r"/api/sources/([A-Za-z0-9_-]+)/(run|toggle)", path)
     if match or path == "/api/sources/run":
-        _keys(body, {"confirm", "enabled"} if match and match[2] == "toggle" else {"confirm"})
+        allowed = {"confirm", "enabled"} if match and match[2] == "toggle" else {"confirm", "approve_usd"}
+        _keys(body, allowed)
         _confirm(body)
         name = match[1] if match else None
         if name is not None and name not in app.config.sources.sources:
@@ -260,9 +275,16 @@ def post(app, conn, path, body):
             return set_source_enabled(app, name, body.get("enabled"))
         _external(app)
         config = copy.deepcopy(app.config)
+        paid = _paid_bound(app, name) if name else None
+        if paid is not None:
+            approved = body.get("approve_usd")
+            if isinstance(approved, bool) or not isinstance(approved, (int, float)) or approved < round(paid[1], 4):
+                raise APIError(400, f"Approve this run's maximum of ${paid[1]:.4f} first; nothing was read")
+        elif "approve_usd" in body:
+            raise APIError(400, "This source costs nothing to run")
         selected = [source_name for source_name, item in config.sources.sources.items()
-                    if item.enabled and source_name in FREE_SOURCES and source_name in ADAPTERS
-                    and (name is None or source_name == name)]
+                    if item.enabled and source_name in ADAPTERS and (name is None or source_name == name)
+                    and (source_name in FREE_SOURCES or paid is not None)]
         if not selected:
             raise APIError(400, "Enable a supported free source first")
         def discover():

@@ -280,3 +280,28 @@ def test_report_summary_tells_the_week_and_month_from_recorded_history(app, work
     # The undone offer is not counted; the OA is the week's one reply.
     assert summary["week"] == {"start": "2026-11-02", "applied": 3, "replies": 1, "advanced": 1, "offers": 0}
     assert summary["month"] == {"start": "2026-11-01", "applied": 3, "replies": 1, "advanced": 1, "offers": 0, "previous_applied": 2}
+
+
+def test_stories_run_from_the_web_only_alone_and_with_their_maximum_approved(app, workspace, monkeypatch):
+    from kitty.core.discovery.pipeline import DiscoverResult, SourceTally
+    from kitty.web_server import FREE_SOURCES
+
+    source = app.config.sources.sources["instagram_stories"]
+    object.__setattr__(source, "enabled", True)
+    object.__setattr__(source, "options", {"accounts": ["examplecareers"], "session_user": "burner_example"})
+    object.__setattr__(app.config.triage, "provider", "anthropic")
+    assert web._paid_bound(app, "instagram_stories") == ("claude-haiku-5-5", pytest.approx(0.04))
+    selected = []
+    monkeypatch.setattr(web, "run_discover", lambda settings, config, *, only: selected.append(only) or
+                        DiscoverResult(1, "2026-01-01", {name: SourceTally(status="ok") for name in only}))
+    path = "/api/sources/instagram_stories/run"
+    for body in ({"confirm": True}, {"confirm": True, "approve_usd": 0.01}):
+        with pytest.raises(APIError, match="Approve this run's maximum"):
+            web.post(app, workspace.conn, path, body)
+
+    web.post(app, workspace.conn, path, {"confirm": True, "approve_usd": 0.04})
+    app.tasks.work()
+    web.post(app, workspace.conn, "/api/sources/run", {"confirm": True})    # everything: free sources only
+    app.tasks.work()
+    assert selected[0] == ["instagram_stories"]
+    assert "instagram_stories" not in selected[1] and set(selected[1]) <= FREE_SOURCES
