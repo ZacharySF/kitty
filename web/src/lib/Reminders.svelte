@@ -522,5 +522,20 @@
     .reminders-body {
       padding: 16px;
     }
+    /* The title gets the row's width; Open job and the actions drop beneath it, always shown (no hover on touch). */
+    .row {
+      flex-wrap: wrap;
+    }
+    .body {
+      flex-basis: calc(100% - 38px);
+    }
+    .open-job {
+      margin-left: 38px;
+    }
+    .acts {
+      margin-left: auto;
+      opacity: 1;
+      transform: none;
+    }
   }
 </style>
