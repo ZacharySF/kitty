@@ -66,21 +66,27 @@ def post(app, conn, path, body):
         identifier, operation = match.groups()
         if operation == 'cancel':
             return {'batch': batches.cancel(conn, identifier)}
-        batch = batches.get(conn, identifier)
-        if batch['status'] != 'queued':
-            raise store.WorkshopError('This batch is already running or finished', 409)
-        if not ai.get_settings(conn)['enabled']:
-            raise store.WorkshopError('Enable hosted editing and review its privacy notice first', 403)
-
-        def work():
-            try:
-                with closing(connect(app.settings.db_path)) as own:
-                    return {'batch': batches.run(app, own, identifier)}
-            except store.WorkshopError as exc:
-                raise _error(exc) from None
-            finally:
-                app.mutated()
-
-        return {'task': app.tasks.start('workshop-batch-' + identifier, work)}
+        return {'task': run_in_background(app, conn, identifier)}
     except store.WorkshopError as exc:
         raise _error(exc) from None
+
+
+def run_in_background(app, conn, identifier):
+    """Start a queued batch on its own connection; the task record is returned at once.
+    Raises WorkshopError while the batch is not queued or hosted editing is off."""
+    batch = batches.get(conn, identifier)
+    if batch['status'] != 'queued':
+        raise store.WorkshopError('This batch is already running or finished', 409)
+    if not ai.get_settings(conn)['enabled']:
+        raise store.WorkshopError('Enable hosted editing and review its privacy notice first', 403)
+
+    def work():
+        try:
+            with closing(connect(app.settings.db_path)) as own:
+                return {'batch': batches.run(app, own, identifier)}
+        except store.WorkshopError as exc:
+            raise _error(exc) from None
+        finally:
+            app.mutated()
+
+    return app.tasks.start('workshop-batch-' + identifier, work)
