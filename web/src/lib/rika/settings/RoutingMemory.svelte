@@ -43,23 +43,18 @@
 
 <Panel title="Routing memory" aria-label="Routing memory">
   <div class="rows">
-    <div class="set-row head">
-      <span class="set-desc">What Rika learned about your requests: the cheapest tier and shortest tool path that worked for each kind. Stays on this machine.</span>
-      <figure class="trend">
-        <figcaption>Avg cost per request · 14 days</figcaption>
-        <svg viewBox="0 0 200 48" preserveAspectRatio="none" role="img" aria-label={trendLabel}>
-          <line x1="0" y1="46" x2="200" y2="46" class="floor" />
-          {#if line}<path d={line} class="spark" />{/if}
-        </svg>
-        <span class="num">{range ? `${usd(range.from)} → ${usd(range.to)}` : "No requests yet"}</span>
-      </figure>
-    </div>
     {#if memory}
       {@const today = memory.summary}
       <div class="set-row today" role="status">
         <span class="set-label">Today</span>
-        <span class="set-desc num">
-          {today.today_requests} request{today.today_requests === 1 ? "" : "s"} · {compactTokens(today.today_tokens)} tokens · {usd(today.today_cost_usd)} · cache hits {Math.round(today.cached_share * 100)}%
+        <span class="set-desc num" title={`${compactTokens(today.today_tokens)} tokens, ${Math.round(today.cached_share * 100)}% cache hits`}
+          >{today.today_requests} request{today.today_requests === 1 ? "" : "s"}, {usd(today.today_cost_usd)}</span>
+        <span class="set-end">
+          <svg class="trend" viewBox="0 0 200 48" preserveAspectRatio="none" role="img" aria-label={trendLabel}>
+            <title>{trendLabel}</title>
+            <line x1="0" y1="46" x2="200" y2="46" class="floor" />
+            {#if line}<path d={line} class="spark" />{/if}
+          </svg>
         </span>
       </div>
       {#if memory.routes.length}
@@ -74,10 +69,9 @@
                   <td title={route.example ? `For example: “${route.example}”` : undefined}>{route.label}</td>
                   <td>
                     <span class="chips">
-                      <span class="rika-chip" data-tier={route.tier}>{route.tier}</span>
+                      <span class="rika-chip" data-tier={route.tier} title={route.escalations ? `Escalated ${route.escalations}×` : undefined}>{route.tier}</span>
                       {#if route.shortcut?.active}<span class="rika-chip shortcut" data-tier="direct" title={`Runs with no model: ${route.shortcut.template} · used ${route.shortcut.uses} time${route.shortcut.uses === 1 ? "" : "s"}`}>Shortcut</span>{/if}
                     </span>
-                    {#if route.escalations}<small>escalated {route.escalations}×</small>{/if}
                   </td>
                   <td><code>{route.path.length ? route.path.join(" → ") : "—"}</code></td>
                   <td class="n">{route.uses}</td>
@@ -94,7 +88,7 @@
       {:else}
         <div class="set-row empty">
           <EmptyState level={3} title="Nothing learned yet">
-            <p>As you ask Rika things, each kind of request appears here with the cheapest tier and tool path that worked.</p>
+            <p>Each kind of request you ask Rika appears here.</p>
           </EmptyState>
         </div>
       {/if}
@@ -106,25 +100,10 @@
 </Panel>
 
 <style>
-  .head {
-    align-items: start;
-    padding-top: 10px;
-    padding-bottom: 10px;
-  }
   .trend {
-    display: grid;
-    flex-shrink: 0;
-    gap: 3px;
-    width: 220px;
-    margin: 0 0 0 auto;
-  }
-  figcaption {
-    color: var(--muted);
-    font: 600 var(--fs-label) var(--font-ui);
-  }
-  .trend svg {
-    width: 100%;
-    height: 40px;
+    display: block;
+    width: 120px;
+    height: 24px;
   }
   .floor {
     stroke: var(--hairline);
@@ -181,12 +160,6 @@
     flex-wrap: wrap;
     gap: 4px;
   }
-  td small {
-    display: block;
-    margin-top: 2px;
-    color: var(--muted);
-    font-size: 10.5px;
-  }
   td code {
     color: var(--muted);
     font: 11px var(--font-ui);
@@ -241,14 +214,6 @@
   @media (prefers-reduced-motion: reduce) {
     .forget {
       transition: none;
-    }
-  }
-  @container (max-width: 640px) {
-    .head {
-      flex-wrap: wrap;
-    }
-    .trend {
-      margin-left: 0;
     }
   }
 </style>

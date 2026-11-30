@@ -225,11 +225,11 @@ test("Routing memory: the 14-day cost trend, today's totals, one row per kind of
   const { page, backend, problems, context } = await open("settings/rika-routing");
   const memory = region(page, "Routing memory");
   await memory.getByRole("table").waitFor();
-  await memory.getByText("Avg cost per request · 14 days").waitFor();
   assert.match(await memory.getByRole("img").getAttribute("aria-label"), /from \$0\.0061 to \$0\.0019 over 14 days/);
   assert.equal(await memory.locator("path.spark").count(), 1);
-  await memory.getByText("$0.0061 → $0.0019").waitFor();
-  await memory.getByText("64 requests · 18k tokens · $0.031 · cache hits 78%").waitFor();
+  const today = memory.getByRole("status").filter({ hasText: "Today" });
+  await today.getByText("64 requests, $0.031").waitFor();
+  assert.equal(await today.getByText("64 requests, $0.031").getAttribute("title"), "18k tokens, 78% cache hits");
   assert.deepEqual((await memory.locator("thead th").allInnerTexts()).map((text) => text.trim()), ["Kind of request", "Tier", "Tool path", "Uses", "Avg tokens", "Avg cost", "Forget"]);
   const rows = memory.locator("tbody tr");
   assert.equal(await rows.count(), 3);
@@ -239,7 +239,7 @@ test("Routing memory: the 14-day cost trend, today's totals, one row per kind of
   assert.equal(await move.locator('[data-tier="direct"]', { hasText: /shortcut/i }).count(), 1, "the shortcut has no badge");
   assert.match(await move.locator(".shortcut").getAttribute("title"), /move \{event\} to \{time\} · used 12 times/);
   assert.match(await move.innerText(), /\$0\b/);
-  assert.match(await rows.filter({ hasText: "Plan a day" }).innerText(), /escalated 2×/);
+  assert.equal(await rows.filter({ hasText: "Plan a day" }).locator(".rika-chip").first().getAttribute("title"), "Escalated 2×");
   // Forget appears on hover or focus and drops the row.
   const forget = card.getByRole("button", { name: "Forget Add a flashcard" });
   await card.hover();

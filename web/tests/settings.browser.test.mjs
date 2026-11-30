@@ -368,8 +368,8 @@ describe("settings pages", () => {
     const card = routing.locator("tbody tr").filter({ hasText: "Add card" }).first();
     await card.waitFor();
     assert.equal(await card.locator(".shortcut").count(), 1, "the demo's shortcut has no badge");
-    assert.match(await routing.innerText(), /Avg cost per request · 14 days/);
-    assert.match(await routing.innerText(), /cache hits \d+%/);
+    assert.match(await routing.getByRole("img").getAttribute("aria-label"), /over 14 days|No requests in the last 14 days/);
+    assert.match(await routing.getByRole("status").filter({ hasText: "Today" }).locator("[title]").getAttribute("title"), /\d+% cache hits/);
 
     await index(page).getByRole("link", { name: "Email", exact: true }).click();
     const email = region(page, "Email");
