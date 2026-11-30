@@ -226,7 +226,7 @@ describe("settings index", () => {
 });
 
 describe("settings pages", () => {
-  test("Modules: one switch and one description per module; Save and Discard follow the selection", async () => {
+  test("Modules: one switch and one description per module; Save and Discard appear with a change", async () => {
     const { page, problems, context } = await open("settings/modules");
     const modules = region(page, "Modules");
     await modules.getByRole("switch").first().waitFor();
@@ -241,7 +241,7 @@ describe("settings pages", () => {
     assert.doesNotMatch(text, /Not active now|Active now/, "the running state still prints as a sentence per row");
     const save = modules.getByRole("button", { name: "Save", exact: true });
     const discard = modules.getByRole("button", { name: /^Discard/ });
-    assert.equal(await save.isDisabled(), true);
+    assert.equal(await save.count(), 0, "Save shows with nothing to save");
     const toggle = modules.getByRole("switch", { name: available.at(-1).label, exact: true });
     const before = await toggle.getAttribute("aria-checked");
     await toggle.click();
@@ -252,7 +252,7 @@ describe("settings pages", () => {
     assert.equal(await modules.getByText("Unsaved selection.").count(), 0);
     await discard.click();
     assert.equal(await toggle.getAttribute("aria-checked"), before);
-    assert.equal(await save.isDisabled(), true);
+    assert.equal(await save.count(), 0, "Save stays after Discard");
     assert.deepEqual(problems, []);
     await context.close();
   });
