@@ -126,6 +126,7 @@
   .set-row.empty {
     display: block;
     overflow-x: auto;
+    position: relative;
     padding-top: 4px;
     padding-bottom: 4px;
   }
