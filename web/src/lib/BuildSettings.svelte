@@ -161,7 +161,7 @@
   {#if fileProblems.length}
     <div class="problem" role="alert">
       <strong>The build file has an error; the last good build stays applied.</strong>
-      <ul>{#each fileProblems as problem}<li>Line {problem.line}, column {problem.column}: {problem.message}</li>{/each}</ul>
+      <ul>{#each fileProblems as problem, index (index)}<li>Line {problem.line}, column {problem.column}: {problem.message}</li>{/each}</ul>
     </div>
   {/if}
   <div class="rows">
@@ -196,12 +196,12 @@
       {#if incoming.error}
         <div class="problem" role="alert">
           <strong>{incoming.error}</strong>
-          {#if incoming.problems.length}<ul>{#each incoming.problems as problem}<li>Line {problem.line}: {problem.message}</li>{/each}</ul>{/if}
+          {#if incoming.problems.length}<ul>{#each incoming.problems as problem, index (index)}<li>Line {problem.line}: {problem.message}</li>{/each}</ul>{/if}
         </div>
       {:else if !incoming.preview}
         <p class="muted" role="status">Comparing with your build…</p>
       {:else}
-        {#each incoming.preview.warnings as warning}<p class="muted">{warning}</p>{/each}
+        {#each incoming.preview.warnings as warning, index (index)}<p class="muted">{warning}</p>{/each}
         {#if incoming.preview.changes.length}
           <table class="diff">
             <thead><tr><th scope="col">Setting</th><th scope="col">Now → after install</th><th scope="col"><span class="sr-only">Notes</span></th></tr></thead>
@@ -237,7 +237,7 @@
   {/if}
   {#if held.length}
     <div class="muted" role="status">Kept as they were (privacy or cost):
-      <ul>{#each held as change}<li><code>{change.path}</code>: stays {describeValue(change.path, change.before)}</li>{/each}</ul>
+      <ul>{#each held as change (change.path)}<li><code>{change.path}</code>: stays {describeValue(change.path, change.before)}</li>{/each}</ul>
     </div>
   {/if}
   {#if notice}<p class="muted" role="status">{notice}</p>{/if}
