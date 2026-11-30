@@ -127,8 +127,11 @@
 </section>
 
 <style>
-  /* One column, as wide as a comfortable line, centred in home; a rail, when there is one, at the right. */
+  /* One column, as wide as a comfortable line, centred in home; a rail, when there is one, at the right.
+     Once the conversation shows it scrolls as the whole chat: its scroller spans the room and only
+     what it holds keeps to the column, so the wheel works anywhere and the bar sits at the edge. */
   .chat-start {
+    --chat-column: 46rem;
     box-sizing: border-box;
     width: 100%;
     min-width: 0;
@@ -144,12 +147,22 @@
   .main {
     box-sizing: border-box;
     width: 100%;
-    max-width: 46rem;
+    max-width: var(--chat-column);
     min-width: 0;
     min-height: 0;
     margin-inline: auto;
     display: flex;
     flex-direction: column;
+  }
+  .chat-start:not(.fresh) .main {
+    max-width: none;
+  }
+  .chat-start:not(.fresh) .main > :not(.scroll),
+  .scroll > :global(*) {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: var(--chat-column);
+    margin-inline: auto;
   }
   /* The question sits a little above the middle. */
   .fresh .main {
@@ -181,7 +194,7 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-    padding: 4px 4px 0 0;
+    padding-top: 4px;
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
