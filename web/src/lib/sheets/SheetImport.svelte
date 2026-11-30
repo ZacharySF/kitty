@@ -3,7 +3,7 @@
   import Icon from "../Icon.svelte";
   import Select, { type SelectOption } from "../ui/Select.svelte";
   import {
-    COLUMN_TYPES, MAX_TITLE, TYPE_LABELS, cellText, confirmImport, importFormat, importSizeError, importTitle, previewImport, toBase64,
+    COLUMN_TYPES, MAX_TITLE, TYPE_LABELS, cellText, confirmImport, decodeCsv, importFormat, importSizeError, importTitle, previewImport, toBase64,
     type ImportPreview, type ImportSource, type Sheet, type SheetColumnType,
   } from "../sheets";
 
@@ -58,7 +58,8 @@
     }
     busy = true;
     try {
-      const data = format === "csv" ? await file.text() : toBase64(new Uint8Array(await file.arrayBuffer()));
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const data = format === "csv" ? decodeCsv(bytes) : toBase64(bytes);
       source = { format, data };
       title = importTitle(file.name);
       await load({});
@@ -116,7 +117,7 @@
       <span>File</span>
       <input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         aria-describedby={`${id}-limits`} disabled={busy} onchange={pick} />
-      <small id={`${id}-limits`}>CSV up to 2 MiB, XLSX up to 5 MiB.</small>
+      <small id={`${id}-limits`}>UTF-8 CSV up to 2 MiB, XLSX up to 5 MiB.</small>
     </label>
     {#if error}<p class="problem" role="alert">{error}</p>{/if}
 

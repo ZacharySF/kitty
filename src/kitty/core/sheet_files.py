@@ -2,7 +2,9 @@
 
 Import reads a CSV text or an XLSX workbook (its first worksheet or a chosen one) into a
 table, detects a header row, infers each column's type (``number`` when every filled cell
-is a number, ``date`` when every filled cell is a date, else ``text``) and either shows the
+is a number, ``date`` when every filled cell is a date, else ``text``). Zero-padded IDs,
+explicit leading plus signs and date-time text stay text unless a type is explicitly chosen.
+It either shows the
 first rows (`preview`, which writes nothing) or creates a new sheet (`import_sheet`) with
 the same typing, optionally overridden per column. Workbooks are read with the standard
 library only: the package is a ZIP of XML parts, every part's size is capped before it is
@@ -314,6 +316,14 @@ def _infer(values: list[Any]) -> str:
     filled = [value for value in values if not _blank(value)]
     if not filled:
         return "text"
+    # Inference must not discard meaningful spelling or the time of day. Explicit
+    # column overrides still use the permissive conversion functions below.
+    for value in filled:
+        if isinstance(value, str):
+            text = value.strip()
+            if (text.startswith("+") or _ISO_TIME.fullmatch(text)
+                    or (re.match(r"-?0[0-9]", text) and _as_number(value) is not None)):
+                return "text"
     if all(_as_number(value) is not None for value in filled):
         return "number"
     day_first = _day_first(filled)

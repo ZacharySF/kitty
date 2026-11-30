@@ -56,11 +56,13 @@ export function takeWindowClass(): number | null {
   } catch { return null; }
 }
 
-/** Settings: "Quick notes open in their own window" (Ctrl + Shift + N skips the popover). */
+/** Capture and the Quick notes board share this reversible, per-browser window preference. */
 const OWN_WINDOW_KEY = "kitty.quick-notes.own-window";
+export const QUICK_NOTES_PREFERENCE_EVENT = "kitty-quick-notes-preference";
 export function quickNotesOwnWindow(): boolean {
   try { return localStorage.getItem(OWN_WINDOW_KEY) === "1"; } catch { return false; }
 }
 export function setQuickNotesOwnWindow(on: boolean) {
   try { localStorage.setItem(OWN_WINDOW_KEY, on ? "1" : "0"); } catch { /* Applies until reload. */ }
+  window.dispatchEvent(new Event(QUICK_NOTES_PREFERENCE_EVENT));
 }

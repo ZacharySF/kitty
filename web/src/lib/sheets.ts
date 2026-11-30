@@ -156,6 +156,14 @@ export function importSizeError(format: ImportFormat, bytes: number): string | n
     ? "CSV files can be at most 2 MiB. Split the file and import each part."
     : "XLSX files can be at most 5 MiB. Remove unused worksheets or save it as CSV.";
 }
+/** Decode CSV without silently replacing invalid bytes or guessing an encoding. */
+export function decodeCsv(bytes: Uint8Array): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error("CSV files must use UTF-8 encoding. Save or export the file as UTF-8 CSV and try again.");
+  }
+}
 /** Base64 of file bytes (an .xlsx travels as text in the JSON body). */
 export function toBase64(bytes: Uint8Array): string {
   let binary = "";
@@ -236,6 +244,28 @@ export function parseCell(column: Pick<SheetColumn, "name" | "type">, input: str
   const number = NUMBER.test(text) ? Number(text) : NaN;
   if (!Number.isFinite(number)) return { error: `${column.name} must be a number` };
   return { value: Object.is(number, -0) ? 0 : number };
+}
+
+/** Cell drafts a failed or refused save could not store, by `row:column`, kept until saved or discarded. */
+export type UnsavedEdits = Record<string, { row: string; column: string; draft: string }>;
+/** Which kept drafts can still be saved on `sheet` as now read, and which cannot (and why). */
+export function retryPlan(unsaved: UnsavedEdits, sheet: Pick<Sheet, "columns" | "rows">): {
+  apply: { key: string; row: string; column: string; value: SheetCell | null }[];
+  stuck: { key: string; draft: string; reason: string }[];
+} {
+  const apply: { key: string; row: string; column: string; value: SheetCell | null }[] = [];
+  const stuck: { key: string; draft: string; reason: string }[] = [];
+  for (const [key, edit] of Object.entries(unsaved)) {
+    const column = sheet.columns.find(item => item.id === edit.column);
+    if (!sheet.rows.some(item => item.id === edit.row)) stuck.push({ key, draft: edit.draft, reason: "Its row was deleted" });
+    else if (!column) stuck.push({ key, draft: edit.draft, reason: "Its column was deleted" });
+    else {
+      const parsed = parseCell(column, edit.draft);
+      if ("error" in parsed) stuck.push({ key, draft: edit.draft, reason: parsed.error });
+      else apply.push({ key, row: edit.row, column: edit.column, value: parsed.value });
+    }
+  }
+  return { apply, stuck };
 }
 
 // ------------------------------------------------------------------------- sorting

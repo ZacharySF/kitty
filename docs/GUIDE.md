@@ -781,9 +781,11 @@ Keys:
 - **Ctrl+Shift+N** opens a small quick-note dialog with a class picker. **Save note**
   (Ctrl+Enter) keeps it; **Open in its own window** moves it to a floating note window.
   Tick **Quick notes open in their own window** to make Ctrl+Shift+N open that window
-  directly from then on (remembered in this browser or desktop app).
-- **Ctrl+Space** on home opens Study → Math; everywhere else it opens search.
-  Ctrl/⌘+K opens search everywhere.
+  directly from then on (remembered in this browser or desktop app). The same checkbox
+  on **Study → Quick notes** lets you turn this off again and return to the dialog.
+  Like Ctrl+N, this shortcut is inactive when the Workspace module is off.
+- **Ctrl+Space** on home opens Study → Math when the Math module is enabled; with Math
+  off, or from any other page, it opens search. Ctrl/⌘+K opens search everywhere.
 
 The chords are ignored inside a terminal or an open dialog. In a plain browser,
 Ctrl+N and Ctrl+Shift+N may be taken by the browser itself (new window, private

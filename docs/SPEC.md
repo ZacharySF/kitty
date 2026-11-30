@@ -608,13 +608,19 @@ Stage 1: done.
   writes (`server/src/sheets`, reference `kitty.core.sheets`, parity in
   `tests/test_sheets_parity.py`); the worker keeps CSV/XLSX import (preview then confirm,
   header detection, number/date inference) and formula-safe CSV / text-only XLSX export
-  (`kitty.core.sheet_files`, `kitty.web_sheets`). Checks: `uv run pytest tests/test_sheets.py
+  (`kitty.core.sheet_files`, `kitty.web_sheets`). Import inference keeps zero-padded
+  numeric identifiers, leading-plus values and date-time strings as text; explicit
+  column type choices still convert them. Browser CSV import accepts UTF-8 only and
+  rejects invalid byte sequences with an encoding error rather than replacing text
+  or guessing a charset. Checks: `uv run pytest tests/test_sheets.py
   tests/test_sheet_files.py tests/test_sheet_tools.py tests/test_sheets_parity.py`.
 - 2026-11-29: Classes on notes, Study → Notes and note chords. A note page and a quick note
   may belong to a class (a `study_subjects` row): the root block's `subject_id` property,
   set through block `set` operations so op-log replay keeps it; readers LEFT JOIN
   `study_subjects`, so a deleted class reads as none (no trigger rewrites blocks). Migration
-  068 adds the index. APIs (Rust front and Python core alike, with parity tests):
+  067 adds the index without assigning classes or changing existing note content; legacy
+  quick notes serialize with `subject_id: null` and appear in the No class filter.
+  APIs (Rust front and Python core alike, with parity tests):
   `POST /api/notes/pages {subject_id}`, `POST /api/notes/pages/<n>/organize {subject_id}`
   (null clears), `GET /api/notes?subject_id=<id>|none`, `POST /api/quick-notes/create|save
   {subject_id}` and `GET /api/quick-notes?subject_id=<id>|none`; an unknown class is a 404,

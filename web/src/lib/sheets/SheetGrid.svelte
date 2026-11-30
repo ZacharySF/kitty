@@ -13,8 +13,8 @@
   import {
     COLUMN_TYPES, MAX_COLUMNS, MAX_NAME, MAX_TITLE, TYPE_LABELS,
     addColumn, addRow, cellText, deleteColumn, deleteRow, deleteSheet, exportSheet, getSheet, gridKey, moveCell, moveColumn, moveRow,
-    nextSort, parseCell, saveColumn, saveRow, saveSheet, sortRows,
-    type CellPos, type GridMove, type Sheet, type SheetCell, type SheetColumn, type SheetColumnType, type SortState,
+    nextSort, parseCell, retryPlan, saveColumn, saveRow, saveSheet, sortRows,
+    type CellPos, type GridMove, type Sheet, type SheetCell, type SheetColumn, type SheetColumnType, type SortState, type UnsavedEdits,
   } from "../sheets";
 
   /**
@@ -38,6 +38,9 @@
   let editing = $state<{ row: string; column: string; draft: string } | null>(null);
   /** What a cell shows while its save is in flight, by `row:column`. */
   let saving = $state<Record<string, string>>({});
+  /** Typed values a failed or refused save could not store, kept (and shown) until saved again or discarded. */
+  let unsaved = $state<UnsavedEdits>({});
+  const unsavedCount = $derived(Object.keys(unsaved).length);
   let cellError = $state("");
   let failure = $state("");
   let conflict = $state(false);
@@ -65,7 +68,10 @@
 
   useFocus(() => ({ kind: "sheet", id: sheet.id, title: sheet.title, detail: sheet.subject ?? undefined }));
   $effect(() => {
-    pane.setStatus(failure ? { state: "failed", detail: failure } : pending > 0 ? { state: "unsaved", detail: "Saving…" } : { state: "saved" });
+    pane.setStatus(failure ? { state: "failed", detail: failure }
+      : pending > 0 ? { state: "unsaved", detail: "Saving…" }
+      : unsavedCount ? { state: "unsaved", detail: `${unsavedCount} unsaved ${unsavedCount === 1 ? "edit" : "edits"}` }
+      : { state: "saved" });
     return () => pane.setStatus(null);
   });
   $effect(() => {
@@ -130,7 +136,8 @@
   function startEdit(text?: string) {
     const column = sheet.columns[cell.col];
     if (!activeRow || !column) return;
-    editing = { row: activeRow.id, column: column.id, draft: text ?? cellText(activeRow.cells[column.id]) };
+    const kept = unsaved[key(activeRow.id, column.id)]?.draft;
+    editing = { row: activeRow.id, column: column.id, draft: text ?? kept ?? cellText(activeRow.cells[column.id]) };
     cellError = "";
     void focusActive(true);
   }
@@ -159,12 +166,36 @@
     cellError = "";
     if (move) go(move);
     const before: SheetCell | null = row.cells[column.id] ?? null;
-    if (parsed.value === before) return;
     const shown = key(row.id, column.id);
+    if (parsed.value === before) return forget(shown);
     saving = { ...saving, [shown]: cellText(parsed.value) };
-    await change(current => saveRow(current, row.id, { [column.id]: parsed.value }));
+    const saved = await change(current => saveRow(current, row.id, { [column.id]: parsed.value }));
     const { [shown]: _, ...rest } = saving;
     saving = rest;
+    if (saved) forget(shown);
+    else unsaved = { ...unsaved, [shown]: { row: row.id, column: column.id, draft: target.draft } };
+  }
+
+  function forget(shown: string) {
+    if (!(shown in unsaved)) return;
+    const { [shown]: _, ...rest } = unsaved;
+    unsaved = rest;
+  }
+
+  /** Saves the kept drafts against the sheet as now read; ones that no longer fit stay, with the reason. */
+  async function retryUnsaved() {
+    const plan = retryPlan(unsaved, sheet);
+    for (const edit of plan.apply) {
+      if (await change(current => saveRow(current, edit.row, { [edit.column]: edit.value }))) forget(edit.key);
+    }
+    if (plan.stuck.length && !conflict)
+      failure = `${plan.stuck.length} unsaved ${plan.stuck.length === 1 ? "edit" : "edits"} could not be saved: ${plan.stuck.map(item => `“${item.draft}” (${item.reason})`).join(", ")}`;
+  }
+
+  function discardUnsaved() {
+    if (!window.confirm(`Discard ${unsavedCount} unsaved ${unsavedCount === 1 ? "edit" : "edits"}?`)) return;
+    unsaved = {};
+    failure = "";
   }
 
   function cancel() {
@@ -392,10 +423,18 @@
   {#if conflict}
     <p class="error-banner" role="alert">
       This sheet changed in another window. Reload it before editing.
+      {#if unsavedCount}Your {unsavedCount} unsaved {unsavedCount === 1 ? "edit is" : "edits are"} kept; save {unsavedCount === 1 ? "it" : "them"} again after reloading.{/if}
       <button type="button" class="button" onclick={() => void reload()}>Reload</button>
     </p>
   {:else if failure}
     <p class="error-banner" role="alert">{failure} <button type="button" class="button" onclick={() => (failure = "")}>Dismiss</button></p>
+  {/if}
+  {#if unsavedCount && !conflict}
+    <p class="error-banner" role="status">
+      {unsavedCount} unsaved {unsavedCount === 1 ? "edit" : "edits"} (marked in the grid).
+      <button type="button" class="button" disabled={pending > 0} onclick={() => void retryUnsaved()}>Save again</button>
+      <button type="button" class="button" onclick={discardUnsaved}>Discard</button>
+    </p>
   {/if}
 
   <div class="grid-scroll" bind:this={grid}>
@@ -438,8 +477,10 @@
             {#each sheet.columns as column, colIndex (column.id)}
               {@const isActive = rowIndex === cell.row && colIndex === cell.col}
               {@const isEditing = isActive && editing?.row === row.id && editing.column === column.id}
-              {@const shown = saving[key(row.id, column.id)] ?? cellText(row.cells[column.id])}
-              <td class:number={column.type === "number"} class:active={isActive} class:editing={isEditing}
+              {@const kept = unsaved[key(row.id, column.id)]}
+              {@const shown = saving[key(row.id, column.id)] ?? kept?.draft ?? cellText(row.cells[column.id])}
+              <td class:number={column.type === "number"} class:active={isActive} class:editing={isEditing} class:unsaved={Boolean(kept)}
+                title={kept ? "Not saved" : undefined}
                 aria-selected={isActive} onclick={() => { if (!isActive) { active = { row: rowIndex, col: colIndex }; void focusActive(); } }}
                 ondblclick={() => isActive && !isEditing && startEdit()}>
                 {#if isEditing && editing && column.type === "date"}
@@ -684,6 +725,12 @@
   }
   td.editing {
     background: var(--surface-raised);
+  }
+  td.unsaved {
+    box-shadow: inset 3px 0 0 var(--warning);
+  }
+  td.unsaved.active {
+    box-shadow: inset 0 0 0 2px var(--accent), inset 5px 0 0 var(--warning);
   }
   td input[aria-invalid="true"] {
     color: var(--error);

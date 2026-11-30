@@ -424,6 +424,7 @@
     const action = noteChord(event, view, {
       terminal: focusContext(event.target as HTMLElement | null) === "terminal",
       modal: Boolean(document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')),
+      mathEnabled: viewEnabled("math", enabled, external),
     });
     if (!action) return;
     event.preventDefault();
@@ -446,8 +447,10 @@
   /** Ctrl + Shift + N: the capture popover, or the note's own window when that is the remembered default. */
   async function quickNote() {
     if (!workspace) return;
+    const target = quickNoteTarget(quickNotesOwnWindow(), viewEnabled("quick-notes", enabled, external));
+    if (!target) return;
     const subject = newNoteClass(view, studyClassFilter());
-    if (quickNoteTarget(quickNotesOwnWindow()) === "window") popOutQuickNote(undefined, subject);
+    if (target === "window") popOutQuickNote(undefined, subject);
     else await quickCapture?.open(subject);
   }
   $effect(() => {

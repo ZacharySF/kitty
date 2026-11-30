@@ -3,8 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  IMPORT_LIMITS, cellText, exportName, exportPath, filterSheets, gridKey, importFormat, importRequest, importSizeError, importTitle,
-  moveCell, nextSort, numberText, parseCell, sheetFromHash, sheetHref, sheetRequests, sheetsQuery, sortRows, toBase64,
+  IMPORT_LIMITS, cellText, decodeCsv, exportName, exportPath, filterSheets, gridKey, importFormat, importRequest, importSizeError, importTitle,
+  moveCell, nextSort, numberText, parseCell, retryPlan, sheetFromHash, sheetHref, sheetRequests, sheetsQuery, sortRows, toBase64,
 } from '../src/lib/sheets.ts';
 import { hitIcon, hitLabel, hitTarget } from '../src/lib/searchHits.ts';
 import { navigation, navigationGroups, navigationRelations, viewFromHash } from '../src/lib/workspace.ts';
@@ -133,6 +133,26 @@ test('typed input parses like the server: text as typed, numbers with thousands 
   assert.deepEqual(parseCell(day, '29/02/2024'), { error: 'Day must be a date (YYYY-MM-DD)' });
 });
 
+test('drafts a failed save kept are retried against the reloaded sheet; ones that no longer fit are reported, not dropped', () => {
+  const unsaved = {
+    'a:cname': { row: 'a', column: 'cname', draft: 'renamed' },
+    'b:cscore': { row: 'b', column: 'cscore', draft: '12' },
+    'gone:cname': { row: 'gone', column: 'cname', draft: 'orphan' },
+    'a:cgone': { row: 'a', column: 'cgone', draft: 'lost column' },
+    'b:cday': { row: 'b', column: 'cday', draft: 'not a day' },
+  };
+  const plan = retryPlan(unsaved, { columns, rows });
+  assert.deepEqual(plan.apply, [
+    { key: 'a:cname', row: 'a', column: 'cname', value: 'renamed' },
+    { key: 'b:cscore', row: 'b', column: 'cscore', value: 12 },
+  ]);
+  assert.deepEqual(plan.stuck, [
+    { key: 'gone:cname', draft: 'orphan', reason: 'Its row was deleted' },
+    { key: 'a:cgone', draft: 'lost column', reason: 'Its column was deleted' },
+    { key: 'b:cday', draft: 'not a day', reason: 'Day must be a date (YYYY-MM-DD)' },
+  ]);
+});
+
 test('cells display as the server writes them: integers plainly, decimals positionally, never exponents', () => {
   assert.equal(numberText(42), '42');
   assert.equal(numberText(-0.5), '-0.5');
@@ -206,6 +226,20 @@ test('imports: the file decides the format, the limits are checked before upload
   assert.deepEqual(importRequest(source, { sheet: 'Log', header: false }), { format: 'xlsx', data: 'UEsDBP8=', sheet: 'Log', header: false });
   assert.deepEqual(importRequest({ format: 'csv', data: 'a,b\n1,2' }, { header: true, title: 'Grades', subjectId: null, columns: [{ name: 'a', type: 'text' }, { name: 'b', type: 'number' }] }),
     { format: 'csv', data: 'a,b\n1,2', header: true, title: 'Grades', subject_id: null, columns: [{ name: 'a', type: 'text' }, { name: 'b', type: 'number' }] });
+});
+
+test('CSV decoding preserves UTF-8 text and refuses unsupported encodings rather than replacing bytes', () => {
+  const text = 'Name,Note\nZoë,東京 �\n';
+  const bytes = new TextEncoder().encode(text);
+  assert.equal(decodeCsv(bytes), text);
+  assert.equal(decodeCsv(new Uint8Array([0xef, 0xbb, 0xbf, ...bytes])), text);
+  for (const invalid of [
+    [0x4e, 0x0a, 0xe9], // Windows-1252, not UTF-8.
+    [0xff, 0xfe, 0x4e, 0x00], // UTF-16 with BOM.
+    [0xe2, 0x82], // Truncated UTF-8 sequence.
+  ]) {
+    assert.throws(() => decodeCsv(new Uint8Array(invalid)), /CSV files must use UTF-8 encoding/);
+  }
 });
 
 test('exports download from the worker route under the sheet title', () => {

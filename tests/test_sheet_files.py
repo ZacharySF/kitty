@@ -56,6 +56,37 @@ def test_csv_preview_detects_the_header_and_infers_number_and_date_columns(works
     assert preview["total_rows"] == 3 and preview["skipped"] == 1
 
 
+@pytest.mark.parametrize("values", [
+    ["00123", "456"],
+    ["0", "00"],
+    ["+441234567890", "12345"],
+    ["2026-09-14T13:45:12Z", "2026-09-15"],
+    ["2026-09-14 13:45:12", "2026-09-15T00:00:00+02:00"],
+])
+def test_import_inference_preserves_identifier_and_timestamp_text(workspace, values):
+    body = {"format": "csv", "data": "Value\n" + "\n".join(values) + "\n"}
+    preview = sheet_files.preview(body)
+    assert preview["columns"] == [{"name": "Value", "type": "text"}]
+    assert preview["rows"] == [[value] for value in values]
+    made = sheet_files.import_sheet(workspace.conn, body)
+    column = made["columns"][0]
+    assert column["type"] == "text"
+    assert [row["cells"][column["id"]] for row in made["rows"]] == values
+
+
+@pytest.mark.parametrize("value, kind, expected", [
+    ("00123", "number", 123),
+    ("+441234567890", "number", 441234567890),
+    ("2026-09-14T13:45:12Z", "date", "2026-09-14"),
+])
+def test_explicit_import_types_still_convert_preserved_text(workspace, value, kind, expected):
+    made = sheet_files.import_sheet(workspace.conn, {
+        "format": "csv", "data": f"Value\n{value}\n",
+        "columns": [{"name": "Value", "type": kind}],
+    })
+    assert made["rows"][0]["cells"] == {made["columns"][0]["id"]: expected}
+
+
 def test_csv_without_a_header_names_columns_and_semicolons_are_sniffed(workspace):
     preview = sheet_files.preview({"format": "csv", "data": "4;2026-01-02\n5;2026-01-03\n"})
     assert preview["header"] is False
