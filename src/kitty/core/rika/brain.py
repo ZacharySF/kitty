@@ -162,12 +162,14 @@ def _omp_catalog() -> list[dict]:
     now = time.monotonic()
     if _omp_cache is not None and _omp_cache[0] == program and now - _omp_cache[1] < OMP_CATALOG_TTL:
         return _omp_cache[2]
-    found = _read_omp_catalog(program)
+    found = read_omp_catalog(program)
     _omp_cache = (program, now, found)
     return found
 
 
-def _read_omp_catalog(program: str) -> list[dict]:
+def read_omp_catalog(program: str) -> list[dict]:
+    """`program`'s ``omp models --json`` as ``{"id", "label", "thinking"}`` entries: the models
+    omp lists as available to it; empty when it fails. Reads omp's catalog, sends no model request."""
     try:
         finished = subprocess.run([program, "models", "--json"], capture_output=True, text=True,
                                   timeout=OMP_CATALOG_TIMEOUT, check=False)

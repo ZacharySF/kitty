@@ -66,7 +66,8 @@ IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 SESSION_PROBLEMS = ("feedback_required", "checkpoint_required", "login_required", "challenge_required")
 DEFAULTS = {"max_reads": 40, "max_output_tokens": 1500}
 #: The frame reader's model when sources.yaml names none, per provider (triage.yaml's by default).
-MODELS = {"anthropic": "claude-haiku-5-5", "openrouter": "anthropic/claude-haiku-5.5"}
+#: omp reads through OMP's auth gateway with its sign-in (kitty.core.triage.omp), so it needs no key.
+MODELS = {"anthropic": "claude-haiku-5-5", "openrouter": "anthropic/claude-haiku-5.5", "omp": "claude-haiku-5-5"}
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 _USERNAME = re.compile(r"^[A-Za-z0-9._]{1,30}$")
 
@@ -490,8 +491,13 @@ class InstagramStoriesAdapter:
             return self.reader
         provider = options["provider"] or self.ctx.config.triage.provider
         if provider not in MODELS:
-            raise StopRun(f"Story frames are read through anthropic or openrouter, not {provider}")
+            raise StopRun(f"Story frames are read through {', '.join(MODELS)}, not {provider}")
         model = options["model"] or MODELS[provider]
+        if provider == "omp":
+            from kitty.core.triage import omp
+
+            return ClaudeFrameReader(omp.client(self.ctx.settings.data_dir / "omp-gateway.log"), model,
+                                     options["max_output_tokens"])
         name = "ANTHROPIC" if provider == "anthropic" else "OPENROUTER"
         try:
             key = keys.read(self.ctx.settings, name)

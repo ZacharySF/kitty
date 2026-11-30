@@ -1,6 +1,8 @@
 """instagram_stories against synthetic app-API answers and a fake frame reader; no network."""
 
 import json
+import sys
+import textwrap
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -13,6 +15,7 @@ from kitty.core.discovery.instagram_stories import (
     AccountProblem, InstagramStoriesAdapter, InstaloaderFeed, Opening, StopRun, story_items,
 )
 from kitty.core.discovery.pipeline import run_discover
+from kitty.core.triage import omp as triage_omp
 
 NOW = datetime(2026, 11, 28, 18, 0, tzinfo=timezone.utc)
 TAKEN = int((NOW - timedelta(hours=2)).timestamp())
@@ -283,3 +286,66 @@ def test_the_reader_follows_triage_provider_and_names_the_missing_key(workspace,
     result = InstagramStoriesAdapter(ctx, feed=FakeFeed({"examplecareers": [_item("1")]}),
                                      fetch_image=_fetch, clock=lambda: NOW).fetch(None)
     assert result.status == "error" and "kitty keys set OPENROUTER" in result.error
+
+
+def test_omp_is_a_provider_and_an_unknown_one_names_it():
+    assert stories.read_options(OPTIONS | {"provider": "omp"}, None)["provider"] == "omp"
+    with pytest.raises(ValueError, match="omp"):
+        stories.read_options(OPTIONS | {"provider": "gemini"}, None)
+
+
+@pytest.fixture
+def no_gateway(monkeypatch):
+    monkeypatch.setattr(triage_omp, "_GATEWAY", None)
+    yield
+    if triage_omp._GATEWAY is not None:
+        triage_omp._GATEWAY.close()
+
+
+@pytest.mark.parametrize("chosen", ["triage", "options"])
+def test_on_omp_frames_go_through_omps_gateway_with_no_key(workspace, monkeypatch, no_gateway, chosen):
+    monkeypatch.setattr(stories.keys, "read", lambda settings, name: pytest.fail(f"read the {name} key"))
+    options = OPTIONS
+    if chosen == "triage":
+        object.__setattr__(workspace.config.triage, "provider", "omp")     # stories follow triage.yaml
+    else:
+        object.__setattr__(workspace.config.triage, "provider", "openrouter")
+        options = OPTIONS | {"provider": "omp"}
+    adapter = InstagramStoriesAdapter(_ctx(workspace, options), feed=FakeFeed({}), fetch_image=_fetch)
+    reader = adapter._reader(stories.read_options(options, workspace.settings))
+    assert isinstance(reader, stories.ClaudeFrameReader) and reader.model == "claude-haiku-5-5"
+    assert isinstance(reader.client, triage_omp.ClaudeClient)
+    assert reader.client.messages._gateway.log_path == workspace.settings.data_dir / "omp-gateway.log"
+
+
+# A stand-in for `omp auth-gateway stdio` that answers the frame reader's forced tool call.
+FAKE_GATEWAY = textwrap.dedent("""
+    import json, sys
+    print(json.dumps({"ready": True}), flush=True)
+    for line in sys.stdin:
+        request = json.loads(line)
+        with open(sys.argv[1], "a") as seen:
+            seen.write(json.dumps(request) + "\\n")
+        opening = {"company": "Example Co", "role": "SWE Intern", "location": None, "season": "Summer 2027",
+                   "url": None, "details": None}
+        print(json.dumps({"id": request["id"], "status": 200, "body": {"content": [
+            {"type": "text", "text": "Reading the frame."},
+            {"type": "tool_use", "name": "answer", "input": {"openings": [opening]}}], "usage": {}}}), flush=True)
+""")
+
+
+def test_the_frame_reaches_omps_gateway_as_the_same_image_block(tmp_path, monkeypatch, no_gateway):
+    script, seen = tmp_path / "gateway.py", tmp_path / "seen.jsonl"
+    script.write_text(FAKE_GATEWAY)
+    monkeypatch.setattr(triage_omp, "COMMAND", [sys.executable, str(script), str(seen)])
+    reader = stories.ClaudeFrameReader(triage_omp.client(tmp_path / "omp-gateway.log"), "claude-haiku-5-5", 900)
+    found = reader.read(b"\x89PNG", "image/png", stories.parse_story(_item("9"), "examplecareers"))
+
+    assert found == [Opening("Example Co", "SWE Intern", season="Summer 2027")]
+    [request] = [json.loads(line) for line in seen.read_text().splitlines()]
+    body = request["body"]
+    assert request["path"] == "/v1/messages" and body["model"] == "anthropic/claude-haiku-5-5"
+    image, note = body["messages"][0]["content"]
+    assert image == {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw=="}}
+    assert note["type"] == "text" and body["system"] == stories.SYSTEM
+    assert body["tools"][0]["input_schema"] == stories.SCHEMA and body["tool_choice"]["name"] == "answer"

@@ -121,7 +121,7 @@ sources:
       accounts:
       - zero2sudo
       session_user: your_burner  # `instaloader --login your_burner` writes ~/.config/instaloader/session-your_burner
-      # provider: openrouter  # anthropic or openrouter (default: triage.yaml's), with that key
+      # provider: openrouter  # anthropic or openrouter (with that key), or omp (your omp sign-in, no key); default: triage.yaml's
       # model: anthropic/claude-haiku-5.5  # default: Haiku 5.5 on the provider; reads each frame once
       max_reads: 40
   usajobs:

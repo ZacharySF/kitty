@@ -259,12 +259,14 @@ class ModelBudget:
     Input is conservatively reserved at one token per serialized UTF-8 byte plus
     framing. An error, refused response or cancelled request still spends its
     reservation. No ledger is implicitly created or reset by an agent.
+    ``max_usd=None`` is a ledger without a dollar ceiling, for requests billed by
+    omp's sign-in (:class:`OmpPlanner`): the request and token caps still hold.
     """
 
     max_requests: int
     max_input_tokens: int
     max_output_tokens: int
-    max_usd: Decimal
+    max_usd: Decimal | None
     input_price_per_million: Decimal
     output_price_per_million: Decimal
     _usage: _Reservations = field(default_factory=_Reservations, init=False, repr=False, compare=False)
@@ -274,6 +276,8 @@ class ModelBudget:
         for name in ("max_requests", "max_input_tokens", "max_output_tokens"):
             _count(getattr(self, name), name)
         for name in ("max_usd", "input_price_per_million", "output_price_per_million"):
+            if name == "max_usd" and self.max_usd is None:
+                continue
             try:
                 value = Decimal(str(getattr(self, name)))
             except (InvalidOperation, ValueError):
@@ -303,7 +307,7 @@ class ModelBudget:
                     or usage.requests + 1 > self.max_requests
                     or usage.input_tokens + input_tokens > self.max_input_tokens
                     or usage.output_tokens + output_tokens > self.max_output_tokens
-                    or total_cost > self.max_usd):
+                    or (self.max_usd is not None and total_cost > self.max_usd)):
                 return False
             usage.requests += 1
             usage.input_tokens += input_tokens
@@ -343,22 +347,32 @@ _ACTION_REASONS = {
 }
 
 
-class OpenRouterPlanner:
-    """Opt-in, function-tool planner; not a browser controller or credential reader."""
+class _ToolPlanner:
+    """Opt-in, function-tool planner; not a browser controller or credential reader.
 
-    def __init__(self, *, endpoint: str, api_key: str, model: str, approved: bool,
-                 budget: ModelBudget, max_output_tokens: int = 128, timeout: float = 10):
+    Subclasses say whether they may send (:meth:`_ready`), what routing the request
+    carries (:meth:`_routing`) and how it is sent (:meth:`_send`)."""
+
+    def __init__(self, *, model: str, approved: bool, budget: ModelBudget,
+                 max_output_tokens: int = 128, timeout: float = 10):
         _count(max_output_tokens, "model output limit")
         _seconds(timeout, "model timeout", positive=True)
         if not 1 <= max_output_tokens <= 4096:
             raise ValueError("Invalid model output limit")
-        self.endpoint = endpoint
-        self.api_key = api_key
         self.model = model
         self.approved = approved is True
         self.budget = budget
         self.max_output_tokens = max_output_tokens
         self.timeout = timeout
+
+    def _ready(self) -> bool:
+        raise NotImplementedError
+
+    def _routing(self) -> dict:
+        raise NotImplementedError
+
+    def _send(self, params: dict) -> object:
+        raise NotImplementedError
 
     def plan(self, observation: Observation, allowed_actions: tuple[Action, ...],
              wait_seconds: float) -> Decision:
@@ -366,13 +380,9 @@ class OpenRouterPlanner:
             raise PlannerUnavailable(Reason.REMOTE_DISABLED)
         if observation.blocker not in _RECOVERABLE:
             return Decision(Action.HANDOFF, Reason.BOUNDARY)
-        if not self.approved or not isinstance(self.api_key, str) or not self.api_key.strip():
+        if not self.approved or not self._ready():
             raise PlannerUnavailable(Reason.REMOTE_DISABLED)
-        # A reviewed endpoint must use HTTPS. Never follow redirects with the key.
         try:
-            url = httpx.URL(self.endpoint)
-            if url.scheme != "https" or not url.host or url.userinfo or url.fragment:
-                raise ValueError
             if not isinstance(self.model, str) or not self.model.strip() or len(self.model) > 200:
                 raise ValueError
             actions = tuple(dict.fromkeys(allowed_actions))
@@ -381,7 +391,7 @@ class OpenRouterPlanner:
             _seconds(wait_seconds, "wait")
             if wait_seconds > 30:
                 raise ValueError
-        except (TypeError, ValueError, httpx.InvalidURL):
+        except (TypeError, ValueError):
             raise PlannerUnavailable(Reason.REMOTE_DISABLED) from None
         tools = []
         for action in actions:
@@ -398,22 +408,13 @@ class OpenRouterPlanner:
                 {"role": "system", "content": _SYSTEM},
                 {"role": "user", "content": json.dumps(observation.structural(), sort_keys=True)},
             ], "tools": tools, "tool_choice": "required", "parallel_tool_calls": False,
-            "max_tokens": self.max_output_tokens, "stream": False,
-            "provider": {"data_collection": "deny", "require_parameters": True,
-                         "allow_fallbacks": False, "max_price": {
-                             "prompt": float(self.budget.input_price_per_million),
-                             "completion": float(self.budget.output_price_per_million),
-                             "request": 0}},  # text only: no image cap, see web_ai._ceilings
+            "max_tokens": self.max_output_tokens, "stream": False, **self._routing(),
         }
         input_bound = len(json.dumps(params, ensure_ascii=False).encode("utf-8")) + 1024
         if not self.budget.reserve(input_bound, self.max_output_tokens):
             raise PlannerUnavailable(Reason.REMOTE_BUDGET)
         try:
-            with httpx.Client(timeout=self.timeout, follow_redirects=False, trust_env=False) as client:
-                response = client.post(self.endpoint, json=params,
-                                       headers={"Authorization": f"Bearer {self.api_key}"})
-                response.raise_for_status()
-                data = response.json()
+            data = self._send(params)
         except Exception:
             # Remote response bodies, URLs, headers and exceptions never leave here.
             raise PlannerUnavailable(Reason.REMOTE_ERROR) from None
@@ -468,6 +469,64 @@ class OpenRouterPlanner:
             return Decision(action, _ACTION_REASONS[action], wait_seconds if action == Action.WAIT else 0)
         except (KeyError, IndexError, TypeError, ValueError, AttributeError, OverflowError):
             raise PlannerUnavailable(Reason.REMOTE_MALFORMED) from None
+
+
+class OpenRouterPlanner(_ToolPlanner):
+    """The planner on OpenRouter under the reviewed key, model and price ceilings."""
+
+    def __init__(self, *, endpoint: str, api_key: str, model: str, approved: bool,
+                 budget: ModelBudget, max_output_tokens: int = 128, timeout: float = 10):
+        super().__init__(model=model, approved=approved, budget=budget,
+                         max_output_tokens=max_output_tokens, timeout=timeout)
+        self.endpoint = endpoint
+        self.api_key = api_key
+
+    def _ready(self) -> bool:
+        # A reviewed endpoint must use HTTPS. Never follow redirects with the key.
+        if not isinstance(self.api_key, str) or not self.api_key.strip():
+            return False
+        try:
+            url = httpx.URL(self.endpoint)
+        except (TypeError, httpx.InvalidURL):
+            return False
+        return url.scheme == "https" and bool(url.host) and not url.userinfo and not url.fragment
+
+    def _routing(self) -> dict:
+        return {"provider": {"data_collection": "deny", "require_parameters": True,
+                             "allow_fallbacks": False, "max_price": {
+                                 "prompt": float(self.budget.input_price_per_million),
+                                 "completion": float(self.budget.output_price_per_million),
+                                 "request": 0}}}  # text only: no image cap, see web_ai._ceilings
+
+    def _send(self, params: dict) -> object:
+        with httpx.Client(timeout=self.timeout, follow_redirects=False, trust_env=False) as client:
+            response = client.post(self.endpoint, json=params,
+                                   headers={"Authorization": f"Bearer {self.api_key}"})
+            response.raise_for_status()
+            return response.json()
+
+
+class OmpPlanner(_ToolPlanner):
+    """The planner through omp's sign-in (``omp auth-gateway stdio``, kitty.core.rika.omp):
+    no key, endpoint or price routing, so its budget has no dollar ceiling (``max_usd=None``)
+    and caps requests and tokens. The gateway does not force a tool call, so Claude may put a
+    sentence before its one call; that sentence is dropped unread and the call is checked
+    exactly as OpenRouter's."""
+
+    def _ready(self) -> bool:
+        return True
+
+    def _routing(self) -> dict:
+        return {}
+
+    def _send(self, params: dict) -> object:
+        from kitty.core.rika import omp
+
+        data = omp.complete(params, timeout=self.timeout)
+        for choice in data.get("choices") or []:
+            if isinstance(choice, dict) and isinstance(choice.get("message"), dict):
+                choice["message"]["content"] = None
+        return data
 
 
 class RecoveryAgent:

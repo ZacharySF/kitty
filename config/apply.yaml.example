@@ -31,8 +31,11 @@ authentication:
     max_wait_seconds: 60
     max_age_seconds: 600
 
-# Model assistance is separately approved for each reviewed web run. It reuses
-# the model, prices and shared daily budget in AI settings; no automatic paid calls.
+# Model assistance is separately approved for each reviewed web run. It follows Rika's brain
+# (Settings → AI → Rika's brain): on OpenRouter it reuses the model, prices and shared daily
+# budget in AI settings, within max_cost_usd; on omp it runs on the brain's standard-tier
+# model through omp's sign-in (no key; max_cost_usd does not apply, max_model_requests does).
+# No automatic paid calls.
 recovery:
   enabled: true
   max_actions: 6
