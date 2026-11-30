@@ -68,5 +68,5 @@ learn:
   max_minutes: 45
   reach_to_teach: 3
   # In the web app, a preparation run's stops a lesson can fix start teaching by themselves
-  # (otherwise each gets a "Teach kitty" button). Teaching spends teacher time and commits code.
-  auto: false
+  # (Prepare applications -> Learning has the switch). Teaching spends teacher time and commits code.
+  auto: true

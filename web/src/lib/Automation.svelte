@@ -300,6 +300,21 @@
     auto: boolean;
     browser_mode: string;
     teacher: string;
+    /** learn.auto on kitty's Firefox: stops queued until preparation (and its watching) ends. */
+    waiting: number[];
+    /** Why teaching cannot start right now (no teacher command, uncommitted code), or null. */
+    blocked: string | null;
+    /** Lessons whose code reached the checkout, across every run. */
+    learned: number;
+    history: {
+      job_id: number;
+      company: string;
+      title: string;
+      at: string | null;
+      finished: boolean;
+      reason: string;
+      lessons: { verdict: string; summary: string; learned: boolean }[];
+    }[];
     error: string | null;
   };
   let learning = $state<Learning | null>(null);
@@ -388,6 +403,22 @@
     } finally {
       busy = false;
     }
+  }
+  async function setAuto(enabled: boolean) {
+    busy = true;
+    error = "";
+    try {
+      await api("/learn/auto", { enabled });
+      await refreshLearning();
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : "Unable to save the learning setting";
+      await refreshLearning();
+    } finally {
+      busy = false;
+    }
+  }
+  function shortDate(at: string | null) {
+    return at ? new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
   }
   export async function reviewSelected() {
     await inspect("selected");
@@ -507,13 +538,6 @@
         eligibility.
       </p>
     {/if}
-    {#if !compact && stopIds.length}<button
-        class="button"
-        title="Jobs whose last fill stopped where a lesson can help"
-        onclick={() => askTeach(stopIds)}
-        disabled={busy || learning?.running}
-        >Teach kitty on {stopIds.length} {stopIds.length === 1 ? "stop" : "stops"}</button
-      >{/if}
     {#if !compact}<label class="limit"
         >Maximum jobs this time <input
           type="number"
@@ -649,9 +673,37 @@
         recorded.
       </p>{/each}
   {/if}
-  {#if confirmingTeach || learning?.jobs.length || learning?.error}
+  {#if learning && (!compact || confirmingTeach || learning.jobs.length || learning.error || learning.waiting.length)}
     <section class="learning" aria-labelledby="learning-title">
-      <h4 id="learning-title">Teaching kitty</h4>
+      <div class="row learning-head">
+        <h4 id="learning-title">Learning</h4>
+        <span class="muted">{learning.learned} {learning.learned === 1 ? "lesson" : "lessons"} learned</span>
+        {#if !compact}<label class="auto" title="After a fill run, teach kitty about the stops a lesson can fix"
+            ><input
+              type="checkbox"
+              checked={learning.auto}
+              disabled={busy || demo}
+              onchange={(event) => void setAuto(event.currentTarget.checked)}
+            /> Learn automatically</label
+          >{/if}
+      </div>
+      {#if learning.blocked}<p class="warning">Can't teach: {learning.blocked}</p>{/if}
+      {#if learning.waiting.length}<div class="row">
+          <p>
+            {learning.waiting.length} {learning.waiting.length === 1 ? "stop waits" : "stops wait"} for preparation
+            to stop.
+          </p>
+          <button class="button" onclick={stop} disabled={busy || status?.phase === "stopping"}
+            >Stop watching and teach now</button
+          >
+        </div>{/if}
+      {#if !compact && stopIds.length && !learning.running && !confirmingTeach}<button
+          class="button"
+          title="Jobs whose last fill stopped where a lesson can help"
+          onclick={() => askTeach(stopIds)}
+          disabled={busy}
+          >Teach kitty on {stopIds.length} {stopIds.length === 1 ? "stop" : "stops"}</button
+        >{/if}
       {#if confirmingTeach}
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
         <div
@@ -711,6 +763,31 @@
           disabled={busy || learning.phase === "stopping"}>Stop teaching</button
         >{/if}
       {#if learning?.error}<p class="error-banner" role="alert">{learning.error}</p>{/if}
+      {#if !compact}
+        <details class="history" open={learning.history.length > 0 && learning.history.length <= 5}>
+          <summary>What kitty learned</summary>
+          {#if !learning.history.length}<p class="muted">No lessons yet. Kitty learns when a fill stops.</p>{/if}
+          <ul class="reports">
+            {#each learning.history as run (`${run.job_id}:${run.at}`)}<li>
+                <strong>#{run.job_id} · {run.company || "Removed job"} — {run.title}</strong>
+                <span class="badge"
+                  >{run.lessons.some((lesson) => lesson.learned)
+                    ? "Learned"
+                    : run.finished
+                      ? "Ready for review"
+                      : "Stopped"}</span
+                >
+                <span class="muted">{shortDate(run.at)}</span>
+                {#each run.lessons.filter((lesson) => lesson.summary) as lesson, index (index)}<p
+                    class:muted={!lesson.learned}
+                  >
+                    {lesson.summary}
+                  </p>{/each}
+                {#if !run.lessons.length && run.reason}<p class="muted">{run.reason}</p>{/if}
+              </li>{/each}
+          </ul>
+        </details>
+      {/if}
     </section>
   {/if}
   <p class="muted safety">
@@ -979,7 +1056,16 @@
     padding-top: 0.8rem;
   }
   .learning h4 {
-    margin: 0 0 0.4rem;
+    margin: 0;
+  }
+  .learning-head .auto {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-left: auto;
+  }
+  .history {
+    margin-top: 0.6rem;
   }
   .learning > .row {
     margin-bottom: 0.6rem;

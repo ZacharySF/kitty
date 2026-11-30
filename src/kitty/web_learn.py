@@ -10,17 +10,26 @@ The teacher's questions (facts only you have) wait here for your answer; a blank
 within QUESTION_WAIT, skips it. Kitty's dedicated Firefox takes one session at a time, so in that
 mode learning and preparation never run together, and an automatic start waits for the run to end.
 
-    GET  /api/learn/status -> {running, phase, jobs, questions, stops, auto, browser_mode, teacher, error}
+    GET  /api/learn/status -> {running, phase, jobs, questions, waiting, stops, auto, browser_mode,
+                               teacher, blocked, learned, history, error}
     POST /api/learn/start  {job_ids, confirmed: true} -> status
     POST /api/learn/answer {id, answer} -> status
     POST /api/learn/stop   {} -> status
+    POST /api/learn/auto   {enabled} -> {auto}: apply.yaml learn.auto
+
+`history` is what kitty has learned: the newest runs under data/learn (each job's lessons and how
+it ended); `learned` counts every lesson whose code reached the checkout. `blocked` says why
+teaching cannot start right now (the demo, no teacher command, not a clean git checkout).
 """
 from __future__ import annotations
 
 import copy
+import json
 import logging
 import re
+import shutil
 import threading
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -36,6 +45,12 @@ _TAGGED = re.compile(r"\[(\d+)\] (.*)", re.S)
 _LESSON = re.compile(r"lesson (\d+): the teacher is (finishing|teaching)")
 #: learn's attempt result line: "<status> · <cause>[ · <detail>]".
 _RESULT = re.compile(r"(\w+) · (\w+)(?: · (.*))?", re.S)
+#: Runs shown in the history, newest first.
+HISTORY = 20
+#: Seconds a blocker check (git, PATH) is reused across status polls.
+BLOCKER_TTL = 10.0
+#: How a run ends when its last lesson never reached the checkout.
+_DROPPED = ("the lesson was dropped", "the lesson left uncommitted", "finish mode changes no code")
 
 
 def _error(status: int, message: str):
@@ -62,6 +77,7 @@ class LearnController:
         self._stopping = threading.Event()
         self._answers: dict[str, tuple[threading.Event, list[str]]] = {}
         self._waiting: list[int] = []          # learn.auto in dedicated mode: after the run ends
+        self._blocker: tuple[float, str | None] | None = None
         self._state: dict[str, Any] = {"running": False, "phase": "idle", "jobs": {}, "questions": [],
                                        "error": None, "started_at": None, "finished_at": None}
 
@@ -73,8 +89,28 @@ class LearnController:
     def snapshot(self) -> dict:
         with self._lock:
             state = copy.deepcopy(self._state)
+            state["waiting"] = list(self._waiting)
         state["jobs"] = list(state["jobs"].values())
         return state
+
+    def blocker(self) -> str | None:
+        """Why teaching cannot start right now, or None (checked at most every BLOCKER_TTL)."""
+        now = time.monotonic()
+        if self._blocker is not None and now - self._blocker[0] < BLOCKER_TTL:
+            return self._blocker[1]
+        problem = None
+        teacher = (self.app.config.apply.learn.teacher.split() or [""])[0]
+        if self.app.settings.demo:
+            problem = "The demo never teaches"
+        elif not shutil.which(teacher):
+            problem = f"{teacher or 'The teacher'} isn't installed: install it or set learn.teacher in apply.yaml"
+        else:
+            try:
+                learn.check_checkout()
+            except learn.LearnError as exc:
+                problem = str(exc)[:1].upper() + str(exc)[1:]
+        self._blocker = (now, problem)
+        return problem
 
     def start(self, job_ids: list[int], labels: dict[int, tuple[str, str]]) -> dict:
         settings, config = self.app.settings, copy.deepcopy(self.app.config)
@@ -260,17 +296,56 @@ def stop(app) -> None:
         learning.close()
 
 
+def history(settings, conn) -> tuple[list[dict], int]:
+    """The newest learning runs (HISTORY) and how many lessons reached the checkout in all runs."""
+    runs: list[tuple[str, int, dict]] = []
+    learned = 0
+    for path in (settings.data_dir / "learn").glob("*/*/outcome.json"):
+        job, stamp = path.parent.parent.name, path.parent.name
+        if not job.isdigit():
+            continue
+        try:
+            outcome = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        reason = str(outcome.get("reason") or "")
+        lessons = [item for item in outcome.get("lessons") or [] if isinstance(item, dict)]
+        rows = []
+        for index, lesson in enumerate(lessons):
+            dropped = index == len(lessons) - 1 and reason.startswith(_DROPPED)
+            kept = bool(lesson.get("changes")) and not dropped
+            learned += kept
+            rows.append({"verdict": str(lesson.get("verdict") or ""), "summary": str(lesson.get("summary") or "")[:400],
+                         "learned": kept})
+        runs.append((stamp, int(job), {"finished": bool(outcome.get("finished")), "reason": reason[:400],
+                                       "lessons": rows}))
+    runs.sort(key=lambda run: run[0], reverse=True)
+    newest = runs[:HISTORY]
+    labels = _labels_in(conn, sorted({job for _, job, _ in newest}))
+    return [{"job_id": job, "company": labels.get(job, ("", ""))[0], "title": labels.get(job, ("", ""))[1],
+             "at": _when(stamp), **entry} for stamp, job, entry in newest], learned
+
+
+def _when(stamp: str) -> str | None:
+    try:
+        return datetime.strptime(stamp, "%Y%m%dT%H%M%S%fZ").replace(tzinfo=timezone.utc).isoformat()
+    except ValueError:
+        return None
+
+
 def get(app, conn, path: str, query: dict) -> dict | None:
     if path != "/api/learn/status":
         return None
     _keys(query, set())
     options = app.config.apply.learn
     found = learn.stops(conn)
+    runs, learned = history(app.settings, conn)
     return {**app.learning.snapshot(),
             "stops": {str(job_id): {"cause": cause, "label": attempts.CAUSES.get(cause, ("", cause))[1]}
                       for job_id, cause in found.items()},
             "auto": options.auto, "browser_mode": app.config.apply.browser.mode,
-            "teacher": f"{options.teacher} ({options.model})"}
+            "teacher": f"{options.teacher} ({options.model})", "blocked": app.learning.blocker(),
+            "learned": learned, "history": runs}
 
 
 def post(app, conn, path: str, body: dict) -> dict | None:
@@ -298,4 +373,16 @@ def post(app, conn, path: str, body: dict) -> dict | None:
     if path == "/api/learn/stop":
         _keys(body, set())
         return app.learning.stop()
+    if path == "/api/learn/auto":
+        _keys(body, {"enabled"})
+        if type(body.get("enabled")) is not bool:
+            raise _error(400, "enabled must be true or false")
+        if app.settings.demo:
+            raise _error(403, "The demo never teaches")
+        from kitty.web_profile import _document, _parse, _save
+        doc = _document(app, "apply")
+        data = _parse(doc["text"])
+        data.setdefault("learn", {})["auto"] = body["enabled"]
+        _save(app, "apply", data, doc["version"])
+        return {"auto": app.config.apply.learn.auto}
     return None

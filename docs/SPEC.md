@@ -663,3 +663,13 @@ Stage 1: done.
   the default. Checks: `uv run pytest tests/test_discovery_instagram_stories.py
   tests/test_triage_omp.py tests/test_web_ai.py tests/test_application_recovery.py
   tests/test_doctor_and_stats.py`.
+- 2026-11-29: Learning is visible and on by default. `learn.auto` defaults to true (a preparation
+  run's teachable stops are taught without asking; on kitty's own Firefox after the run ends).
+  Prepare applications always shows a Learning section: lessons learned (`learned`: lessons with
+  code changes whose run did not drop them), the newest 20 runs from `data/learn/<job>/<run>/
+  outcome.json` (`history`), stops waiting for preparation to end (`waiting`, with Stop watching
+  and teach now), the reason teaching cannot start (`blocked`: the demo, `learn.teacher` not on
+  PATH, or `learn.check_checkout`; cached 10 s) and the Learn automatically switch
+  (`POST /api/learn/auto {enabled}`, saved to `config/apply.yaml` through the profile editor's
+  versioned save). The demo seeds one finished lesson. Checks: `uv run pytest
+  tests/test_web_learn.py`.

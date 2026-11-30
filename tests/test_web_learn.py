@@ -79,7 +79,7 @@ def test_only_stops_a_lesson_can_fix_are_offered(app, workspace):
     status = web_learn.get(app, conn, "/api/learn/status", {})
 
     assert status["stops"] == {str(custom): {"cause": "custom_controls", "label": "Unsupported custom controls"}}
-    assert status["running"] is False and status["auto"] is False
+    assert status["running"] is False and status["auto"] is True          # learns by itself unless switched off
 
 
 def test_teaching_runs_learn_and_reports_each_job(app, workspace, fake_learning):
@@ -181,12 +181,14 @@ def test_auto_waits_for_dedicated_preparation_to_end(app, workspace, monkeypatch
     _attempt(workspace.conn, stopped, "unsupported", "custom_controls")
     _attempt(workspace.conn, ready, "ready", "ready")
 
+    object.__setattr__(app.config.apply.learn, "auto", False)
     app.automation.on_filled([_report(stopped), _report(ready, "ready")])
-    assert started == []                                                 # learn.auto is off by default
+    assert started == []                                                 # switched off
 
-    object.__setattr__(app.config.apply.learn, "auto", True)
+    object.__setattr__(app.config.apply.learn, "auto", True)             # the default
     app.automation.on_filled([_report(stopped), _report(ready, "ready")])
     assert started == []                                                 # dedicated: the run still holds Firefox
+    assert app.learning.snapshot()["waiting"] == [stopped]               # shown, with "Stop watching and teach now"
     app.automation.on_finished()
     assert started == [[stopped]]
 
@@ -232,3 +234,55 @@ def test_progress_reads_as_cause_labels_not_raw_ids(app, workspace, fake_learnin
     assert job["state"] == "filling" and job["line"] == "Unsupported custom controls: Availability date"
     release.set()
     _wait(app.learning)
+
+
+def _outcome(settings, job_id: int, stamp: str, outcome: dict) -> None:
+    run = settings.data_dir / "learn" / str(job_id) / stamp
+    run.mkdir(parents=True)
+    (run / "outcome.json").write_text(__import__("json").dumps(outcome))
+
+
+def test_status_shows_what_kitty_learned_newest_first(app, workspace):
+    first, second = _job(workspace.conn, 1), _job(workspace.conn, 2)
+    _outcome(app.settings, first, "20261128T100000000000Z", {"finished": True, "reason": "ready", "lessons": [
+        {"verdict": "retry", "summary": "Fill Workday's availability date picker", "changes": ["filler.py"]}]})
+    _outcome(app.settings, second, "20261129T100000000000Z", {"finished": False, "reason": "the lesson was dropped: "
+        "the full suite failed", "lessons": [
+        {"verdict": "retry", "summary": "Ashby location commit", "changes": ["filler.py"]},
+        {"verdict": "retry", "summary": "Broke the suite", "changes": ["guard.py"]}]})
+    (app.settings.data_dir / "learn" / "worktrees" / "7").mkdir(parents=True)      # not a run
+
+    status = web_learn.get(app, workspace.conn, "/api/learn/status", {})
+
+    assert status["learned"] == 2                                       # the dropped last lesson never landed
+    assert [run["job_id"] for run in status["history"]] == [second, first]
+    assert status["history"][0]["company"] == "Synthetic 2" and status["history"][0]["at"].startswith("2026-11-29")
+    assert [lesson["learned"] for lesson in status["history"][0]["lessons"]] == [True, False]
+
+
+def test_status_says_why_teaching_cannot_start(app, workspace, monkeypatch):
+    monkeypatch.setattr(web_learn.shutil, "which", lambda name: None)
+    assert "omp isn't installed" in web_learn.get(app, workspace.conn, "/api/learn/status", {})["blocked"]
+
+    app.learning._blocker = None
+    monkeypatch.setattr(web_learn.shutil, "which", lambda name: "/usr/bin/omp")
+    def dirty():
+        raise learn.LearnError("commit or stash your code changes first: lessons merge into this checkout's branch")
+    monkeypatch.setattr(learn, "check_checkout", dirty)
+    assert web_learn.get(app, workspace.conn, "/api/learn/status", {})["blocked"].startswith("Commit or stash")
+
+
+def test_the_switch_saves_learn_auto_in_apply_yaml(workspace, tmp_path, monkeypatch):
+    from kitty.config import load_config
+    from kitty.web_server import WebApplication
+
+    monkeypatch.setattr(learn, "check_checkout", lambda: None)
+    site = WebApplication(workspace.settings, workspace.config, tmp_path, ui_session="ui-test")
+    try:
+        assert site.config.apply.learn.auto is True                    # on by default
+        assert web_learn.post(site, workspace.conn, "/api/learn/auto", {"enabled": False}) == {"auto": False}
+        assert load_config(workspace.settings.config_dir).apply.learn.auto is False
+        with pytest.raises(APIError):
+            web_learn.post(site, workspace.conn, "/api/learn/auto", {"enabled": "no"})
+    finally:
+        site.close()
