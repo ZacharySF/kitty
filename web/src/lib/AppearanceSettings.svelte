@@ -97,7 +97,7 @@
 </Panel>
 
 <style>
-  .presets {
+  .field.presets {
     margin-bottom: 14px;
   }
   .preset {
