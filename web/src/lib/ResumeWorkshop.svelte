@@ -8,6 +8,8 @@
   import { useFocus } from './rika/focus.svelte';
   import RikaRemembers from './rika/RikaRemembers.svelte';
   import { takeTailorJob, type TailorJob } from './workshopHandoff';
+  import OverflowMenu from './ui/OverflowMenu.svelte';
+  import StatusDot from './ui/StatusDot.svelte';
   let { onview }: { onview: (view: 'resumes' | 'rika') => void } = $props();
   let index = $state<WorkshopIndex | null>(null), doc = $state<WorkshopDoc | null>(null);
   let source = $state(''), title = $state(''), assets = $state<Record<string,string>>({}), revisions = $state<Revision[]>([]);
@@ -33,7 +35,6 @@
   let tailorMode = $state<'one' | 'many'>('one');
   const lineCount = $derived(source.split('\n').length);
   const gutterText = $derived(Array.from({length: lineCount}, (_, i) => i + 1).join('\n'));
-  const confirmedFacts = $derived(facts.filter(f => f.confirmed).length);
   const engines = $derived(index?.capabilities.engines || []);
   const atsTotal = $derived(atsResult?.report ? atsResult.report.findings.length : 0);
   const atsScore = $derived(atsTotal ? (atsResult!.report!.counts.pass / atsTotal) : 0);
@@ -41,8 +42,8 @@
   const tabs = $derived<{id: Tab; label: string; count?: number | string}[]>([
     {id: 'check', label: 'Check', count: atsResult?.report ? `${atsResult.report.counts.pass}/${atsTotal}` : undefined},
     {id: 'tailor', label: 'Tailor', count: pendingProposals || undefined},
-    {id: 'facts', label: 'Facts', count: confirmedFacts || undefined},
-    {id: 'history', label: 'History', count: revisions.length || undefined},
+    {id: 'facts', label: 'Facts'},
+    {id: 'history', label: 'History'},
   ]);
   const issues = $derived((atsResult?.report?.findings || []).filter(f => f.level !== 'pass'));
   const passes = $derived((atsResult?.report?.findings || []).filter(f => f.level === 'pass'));
@@ -126,14 +127,14 @@
       if (assetOnly) { for (const file of payload) assets = {...assets,[file.name]:file.data}; changed(); return; }
       if ((dirty && !await save()) || dirty) return;
       const result = await taskResult<{documents:WorkshopDoc[];warnings:string[]}>(await api('/workshop/import', {files:payload}), lifetime.signal);
-      await refresh(); if (result.documents[0]) await open(result.documents[0].id); notice = (result.warnings || []).join('\n') || 'Import completed. Review reconstructed content and layout.';
+      await refresh(); if (result.documents[0]) await open(result.documents[0].id); notice = (result.warnings || []).join('\n') || 'Imported. Check the layout.';
     });
   }
   function drop(event: DragEvent) { event.preventDefault(); dragging = false; const files = Array.from(event.dataTransfer?.files || []); if (files.length && !busy) void importList(files); }
   function chooseAsset(name: string) { selectedAsset = name; try { assetText = decodeText(assets[name]); } catch { assetText = ''; error = 'Binary asset: download or replace this file rather than editing it as text.'; selectedAsset = ''; } }
   function downloadDraft() { const url = URL.createObjectURL(new Blob([JSON.stringify({title,source,assets},null,2)],{type:'application/json'})); const link = document.createElement('a'); link.href = url; link.download = 'workshop-unsaved-draft.json'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
   async function restore(revision: number) { if (!doc || dirty || saving) throw new Error('Save or reconcile your draft before restoring.'); const result = await api<{document:WorkshopDoc}>(`/workshop/${doc.id}/restore`, {revision,base_revision:doc.revision}); adopt(result.document); revisions = (await workshop.get(doc.id)).revisions; await compile(); }
-  async function exportPDF() { if (!await save() || !doc || dirty) return; const result = await api<{resume_id:number}>(`/workshop/${doc.id}/export`, {revision:doc.revision,label:title,job_id:jobId ? Number(jobId) : undefined,confirm:true}); notice = `Registered resume #${result.resume_id}. No application was created.`; await downloadApi(`/workshop/${doc.id}/pdf?revision=${doc.revision}`, `${title}.pdf`); }
+  async function exportPDF() { if (!await save() || !doc || dirty) return; const result = await api<{resume_id:number}>(`/workshop/${doc.id}/export`, {revision:doc.revision,label:title,job_id:jobId ? Number(jobId) : undefined,confirm:true}); notice = `Added to Resume files as #${result.resume_id}.`; await downloadApi(`/workshop/${doc.id}/pdf?revision=${doc.revision}`, `${title}.pdf`); }
   async function saveSettings() { settings = (await api<{settings:Settings}>('/workshop-ai/settings', {enabled:settings.enabled,model_id:settings.model_id,max_cost_usd:String(settings.max_cost_usd),confirm:true})).settings; preview = null; }
   async function saveFact() { await api('/workshop-ai/facts', {text:factText,source:factSource,confirmed:factConfirmed,...(editingFact ? {id:editingFact.id,revision:editingFact.revision} : {})}); editingFact = null; factText = ''; factSource = ''; factConfirmed = false; preview = null; await loadAI(); }
   async function fetchResearch() { research = (await taskResult<{research:Research}>(await api('/workshop-ai/research', {company,role,job_id:jobId ? Number(jobId) : undefined,urls:urls.split('\n').map(s=>s.trim()).filter(Boolean),confirm:true}),lifetime.signal)).research; preview = null; }
@@ -147,7 +148,7 @@
     void taskResult(started, lifetime.signal).then(async () => {
       if (lifetime.signal.aborted) return;
       batches = await workshop.batches(); await refresh();
-      notice = 'Batch finished. Inspect each result; successful drafts still require review.';
+      notice = 'Batch finished. Review each draft.';
     }).catch(cause => { if (!lifetime.signal.aborted) error = message(cause); })
       .finally(() => { activeBatches = activeBatches.filter(value => value !== id); });
   }
@@ -185,9 +186,9 @@
 <section class="workshop" aria-label="Resume Workshop" data-open={!!doc && !starting}>
   <header class="top">
     <h1>Resume Workshop</h1>
-    <span class="privacy" data-on={settings.enabled} title={settings.enabled ? 'Rika may send previewed, contact-redacted requests you confirm.' : 'Nothing leaves this computer.'}><i aria-hidden="true"></i>{settings.enabled ? 'Cloud help on' : 'Stays on this computer'}</span>
+    <span class="privacy" data-on={settings.enabled} title={settings.enabled ? 'Rika may send previewed, contact-redacted requests you confirm.' : 'Nothing leaves this computer.'}><i aria-hidden="true"></i>{settings.enabled ? 'Cloud help on' : 'Local only'}</span>
     <AskRika push />
-    <button class="button ghost" onclick={() => onview('resumes')}>Existing resumes library</button>
+    <OverflowMenu label="More workshop actions" items={[{ label: 'Resume files', icon: 'resumes', onselect: () => onview('resumes') }]} />
   </header>
   {#if error}<p class="message error" role="alert">{error}</p>{/if}
   {#if notice}<p class="message" role="status">{notice}</p>{/if}
@@ -221,7 +222,7 @@
           </button></li>
         {/each}
       </ul>
-      {#if !loading && !masters.length && !variants.length}<p class="quiet">Your resumes will appear here.</p>{/if}
+      {#if !loading && !masters.length && !variants.length}<p class="quiet">No resumes yet.</p>{/if}
       <details class="engines">
         <summary><i data-ok={engineReady > 0} aria-hidden="true"></i>{engineReady} of {engines.length} compilers ready</summary>
         <ul>{#each engines as engine (engine.id)}<li data-ready={engine.available}><strong>{engine.label}</strong><small>{engine.available ? 'Ready' : engine.reason || 'Not installed'}</small></li>{/each}</ul>
@@ -230,10 +231,7 @@
 
     {#if !doc || starting}
       <div class="gallery">
-        <div class="gallery-head">
-          <h2>Start a resume</h2>
-          <p>Pick a layout. You edit the source on the left and see the PDF on the right.</p>
-        </div>
+        <h2>Start a resume</h2>
         <div class="templates" role="radiogroup" aria-label="Template" tabindex="-1" onkeydown={event => roving(event, '[role="radio"]')}>
           {#each index?.templates || [] as item (item.id)}
             <button class="template" role="radio" aria-checked={template === item.id} tabindex={template === item.id ? 0 : -1} onclick={() => template = item.id}>
@@ -244,7 +242,7 @@
                 <s></s><u></u>
               </span>
               <span class="template-name"><strong>{item.label.replace(/ \((LaTeX|Typst|HTML)\)$/, '')}</strong><span class="tag" data-format={item.format}>{item.format === 'latex' ? 'LaTeX' : item.format === 'typst' ? 'Typst' : 'HTML'}</span></span>
-              <small>{ready(item.format) ? item.description : 'Needs a compiler — see the list on the left'}</small>
+              <small>{ready(item.format) ? item.description : 'Needs a compiler'}</small>
             </button>
           {/each}
         </div>
@@ -254,7 +252,7 @@
         </div>
         <label class="drop" data-over={dragging} ondragover={event => { event.preventDefault(); dragging = true; }} ondragleave={() => dragging = false} ondrop={drop}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" /></svg>
-          <span><strong>Or import a resume you have</strong><small>LaTeX, Typst, HTML, Overleaf ZIP, PDF or DOCX — drop it here or click to browse</small></span>
+          <span><strong>Import a resume</strong><small>LaTeX, Typst, HTML, ZIP, PDF or DOCX</small></span>
           <input class="sr-only" type="file" multiple accept=".html,.htm,.typ,.tex,.zip,.pdf,.docx,.md,.json,.txt,.css,.png,.jpg,.jpeg,.svg,.woff,.woff2,.ttf,.otf" disabled={busy} onchange={event => importFiles(event)} />
         </label>
       </div>
@@ -262,18 +260,17 @@
       <div class="desk">
         <div class="toolbar">
           <span class="badge" data-format={doc.format}>{FORMAT[doc.format]}</span>
-          <div class="title-block">
+          <div class="title-block" title={`${doc.kind === 'tailored' ? [doc.company, doc.role].filter(Boolean).join(', ') || 'Tailored version' : 'Master'}, revision ${doc.revision}, ${doc.engine}`}>
             <label class="title-field"><span class="sr-only">Resume title</span><input bind:value={title} oninput={changed} disabled={busy} /></label>
-            <small>{doc.kind === 'tailored' ? [doc.company, doc.role].filter(Boolean).join(' · ') || 'Tailored version' : 'Master'} · revision {doc.revision} · {doc.engine}</small>
           </div>
-          <span class="save-state" role="status" data-state={saving ? 'saving' : dirty ? 'dirty' : 'saved'}><i aria-hidden="true"></i>{saving ? 'Saving…' : dirty ? 'Unsaved changes' : 'All changes saved'}</span>
+          <span class="save-state" role="status"><StatusDot state={saving || dirty ? 'unsaved' : 'saved'} detail={saving ? 'Saving…' : ''} /></span>
           {#if dirty && !saving}<button class="button ghost" disabled={conflict} onclick={() => save()}>Save now</button>{/if}
-          <button class="button primary" disabled={busy || saving || conflict} onclick={() => act(exportPDF)}>Export PDF and register</button>
+          <button class="button primary" title="Downloads the PDF and adds it to Resume files" disabled={busy || saving || conflict} onclick={() => act(exportPDF)}>Export PDF</button>
         </div>
-        {#if conflict}<div class="message error conflict"><span>This resume changed in another window.</span><button class="button" onclick={downloadDraft}>Download preserved draft</button><button class="button" disabled={busy} onclick={() => act(async () => { if (!doc) return; const result = await workshop.get(doc.id); adopt(result.document); revisions = result.revisions; await compile(); })}>Discard draft and reload server version</button></div>{/if}
+        {#if conflict}<div class="message error conflict"><span>This resume changed in another window.</span><button class="button" onclick={downloadDraft}>Download draft</button><button class="button" disabled={busy} onclick={() => act(async () => { if (!doc) return; const result = await workshop.get(doc.id); adopt(result.document); revisions = result.revisions; await compile(); })}>Discard draft and reload</button></div>{/if}
         <div class="split">
           <div class="pane editor">
-            <div class="pane-head"><label for="resume-source">Resume source</label><span class="file">{doc.entrypoint}</span><small class="push">{lineCount} lines</small></div>
+            <div class="pane-head"><label for="resume-source">Source</label><span class="file">{doc.entrypoint}</span></div>
             <div class="code">
               <pre class="gutter" aria-hidden="true" bind:this={gutter}>{gutterText}</pre>
               <textarea id="resume-source" class="source" spellcheck="false" bind:value={source} oninput={changed} onscroll={event => { if (gutter) gutter.scrollTop = event.currentTarget.scrollTop; }} disabled={busy}></textarea>
@@ -282,19 +279,18 @@
           <section class="pane preview" aria-label="Compiled preview" data-compiling={compiling}>
             <div class="pane-head">
               <h2>Preview</h2>
-              {#if compiling}<span class="state busy" role="status"><i aria-hidden="true"></i>Compiling saved revision…</span>
+              {#if compiling}<span class="state busy" role="status"><i aria-hidden="true"></i>Compiling…</span>
               {:else if compileError}<span class="state bad">Didn't compile</span>
-              {:else if stale}<span class="state warn">Out of date</span>
+              {:else if stale}<span class="state warn" title={`Showing revision ${compiled?.revision}; save to update`}>Out of date</span>
               {:else if compiled}<span class="state ok">{compiled.pages} page{compiled.pages === 1 ? '' : 's'}</span>{/if}
-              {#if atsResult?.report}<button class="score push" title="Open the ATS check" onclick={() => tab = 'check'}>ATS {atsResult.report.counts.pass}/{atsTotal}</button>{/if}
-              <button class="button ghost icon" class:push={!atsResult?.report} title="Compile saved revision" aria-label="Compile saved revision" disabled={busy || saving || dirty || compiling} onclick={() => act(compile)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" /></svg></button>
+              <button class="button ghost icon push" title="Compile saved revision" aria-label="Compile saved revision" disabled={busy || saving || dirty || compiling} onclick={() => act(compile)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" /></svg></button>
             </div>
             <div class="progress" aria-hidden="true"></div>
             <div class="paper">
-              {#if compileError}<pre class="compile-error" role="alert">{compileError}</pre>{:else if stale}<p class="note warn">Showing revision {compiled?.revision}; your newest edits appear after the next save.</p>{/if}
+              {#if compileError}<pre class="compile-error" role="alert">{compileError}</pre>{/if}
               {#each images as image, i (image)}<img class="page" style="--i: {i}" src={image} alt={`Resume PDF page ${i+1}`} />{:else}
                 {#if !compileError}<div class="blank" aria-hidden="true"></div>{/if}
-                <p class="quiet center">No successful preview yet. Source editing remains available offline.</p>
+                <p class="quiet center">No preview yet.</p>
               {/each}
             </div>
           </section>
@@ -316,7 +312,7 @@
                   <section class="ats" aria-label="ATS check">
                     <div class="verdict">
                       <svg class="ring" viewBox="0 0 64 64" aria-hidden="true" style="--score: {atsScore}"><circle class="track" cx="32" cy="32" r="27" /><circle class="value" cx="32" cy="32" r="27" pathLength="100" /></svg>
-                      <div><strong>{report.counts.pass} of {atsTotal} checks pass</strong><small>How a resume parser reads revision {atsResult.revision}</small></div>
+                      <div><strong>{report.counts.pass} of {atsTotal} checks pass</strong></div>
                     </div>
                     {#if issues.length}
                       <h3>To review</h3>
@@ -336,7 +332,7 @@
                       <h3>Against {terms.company} — {terms.title}</h3>
                       {#if terms.error}<p class="quiet">{terms.error}</p>{:else}
                         <div class="chips">{#each terms.found as term}<span class="chip found">{term}</span>{/each}{#each terms.missing as term}<span class="chip missing" title="Asked for, not found">{term}</span>{/each}</div>
-                        <p class="quiet">Outlined terms are missing. Add one only where it is true for you.</p>
+                        <p class="quiet">Outlined terms are missing. Add only what is true.</p>
                       {/if}
                     {/if}
                     {#if compiled}
@@ -345,11 +341,11 @@
                         <pre>{compiled.checks.extracted_text}</pre>
                       </details>
                     {/if}
-                    <p class="quiet fine">{report.note}</p>
+                    {#if report.note}<p class="quiet fine">{report.note}</p>{/if}
                   </section>
                 {/key}
               {:else}
-                <p class="quiet center pad">{compiling ? 'Checking after this compile…' : 'The check runs after each successful compile.'}</p>
+                <p class="quiet center pad">{compiling ? 'Checking…' : 'Runs after each compile.'}</p>
               {/if}
 
             {:else if tab === 'tailor'}
@@ -358,7 +354,7 @@
                 <button role="radio" aria-checked={tailorMode === 'one'} onclick={() => tailorMode = 'one'}>This resume</button>
                 <button role="radio" aria-checked={tailorMode === 'many'} onclick={() => tailorMode = 'many'}>Many jobs at once</button>
               </div>
-              {#if !settings.enabled}<p class="note">Rika's edits need cloud help. <button class="link" onclick={() => tab = 'facts'}>Turn it on in Facts</button>. Manual editing never needs it.</p>{/if}
+              {#if !settings.enabled}<p class="note">Rika's edits need cloud help. <button class="link" onclick={() => tab = 'facts'}>Turn it on</button></p>{/if}
               {#if tailorMode === 'one'}
                 <div class="group">
                   <label>Company<input bind:value={company} oninput={() => { research = null; preview = null; }} /></label>
@@ -371,11 +367,10 @@
                   <label class="check"><input type="checkbox" bind:checked={researchEnabled} onchange={() => preview = null} /> Use public research on the company</label>
                   {#if researchEnabled}
                     <label>Company or posting URLs, one per line<textarea bind:value={urls}></textarea></label>
-                    <button class="button" disabled={busy || !settings.enabled || !company} onclick={() => act(fetchResearch)}>Fetch cited public research</button>
+                    <button class="button" disabled={busy || !settings.enabled || !company} onclick={() => act(fetchResearch)}>Fetch research</button>
                     {#if research}<div class="card"><h3>{research.company} · {research.status}</h3>{#each research.findings as finding}<p>{finding.text} <a href={finding.url} target="_blank" rel="noreferrer">Source</a></p>{/each}{#each research.warnings as warning}<p class="quiet">{warning}</p>{/each}</div>{/if}
                   {/if}
-                  <button class="button primary" disabled={busy || !settings.enabled || !instruction.trim() || conflict} onclick={() => act(prepare)}>Preview redacted request and maximum cost</button>
-                  <p class="quiet">You see exactly what would be sent, and its cost limit, before anything goes out.</p>
+                  <button class="button primary" title="Shows exactly what would be sent, and its cost limit" disabled={busy || !settings.enabled || !instruction.trim() || conflict} onclick={() => act(prepare)}>Preview request and cost</button>
                 </div>
                 {#if preview}<div class="card pop"><h3>Outgoing request</h3><p class="quiet">{preview.model_id} · at most ${preview.maximum_cost_usd} · expires {preview.expires_at}</p><pre>{typeof preview.redacted_payload === 'string' ? preview.redacted_payload : JSON.stringify(preview.redacted_payload,null,2)}</pre><button class="button primary" disabled={busy || dirty} onclick={() => act(runAI)}>Confirm and send this payload</button></div>{/if}
                 {#each proposals as proposal (proposal.id)}
@@ -384,27 +379,27 @@
                     {#each proposal.warnings || [] as warning}<p class="note">{warning}</p>{/each}
                     {#each proposal.hunks as hunk}
                       <div class="hunk">
-                        <label class="check"><input type="checkbox" value={hunk.id} bind:group={accepted} disabled={proposal.status !== 'pending'} /> Approve this exact edit</label>
+                        <label class="check"><input type="checkbox" value={hunk.id} bind:group={accepted} disabled={proposal.status !== 'pending'} /> Approve this edit</label>
                         <pre class="del">{hunk.find}</pre><pre class="ins">{hunk.replace}</pre>
                         <p class="quiet">{hunk.reason} · facts {hunk.fact_ids.join(', ')}{(hunk.flags || []).length ? ` · check: ${hunk.flags.join(', ')}` : ''}</p>
                       </div>
                     {/each}
-                    {#if proposal.status === 'pending'}<div class="row"><button class="button primary" disabled={busy || dirty || !proposal.hunks.some(h=>accepted.includes(h.id))} onclick={() => act(() => review(proposal))}>Apply selected exact edits</button><button class="button ghost" disabled={busy || dirty} onclick={() => act(() => review(proposal,true))}>Reject proposal</button></div>{/if}
+                    {#if proposal.status === 'pending'}<div class="row"><button class="button primary" disabled={busy || dirty || !proposal.hunks.some(h=>accepted.includes(h.id))} onclick={() => act(() => review(proposal))}>Apply selected edits</button><button class="button ghost" disabled={busy || dirty} onclick={() => act(() => review(proposal,true))}>Reject proposal</button></div>{/if}
                   </article>
                 {/each}
               {:else}
-                <p class="quiet">Rika drafts one tailored copy of this master per job. Creating the batch costs nothing; running it stays under your total limit, and every draft waits for your review.</p>
+                <p class="quiet">One draft per job, each waits for your review.</p>
                 <div class="jobs">{#each batches.jobs as job (job.id)}<label class="check job"><input type="checkbox" value={job.id} bind:group={selectedJobs} /><span><strong>{job.company}</strong><small>{job.title}</small></span></label>{:else}<p class="quiet">No ApplyAI jobs yet.</p>{/each}</div>
                 <label>Maximum total batch cost (USD)<input bind:value={batchCap} inputmode="decimal" /></label>
-                <div class="row"><button class="button primary" disabled={busy || doc.kind !== 'master' || !selectedJobs.length} onclick={() => act(createBatch)}>Create capped batch</button><button class="button ghost" disabled={busy} onclick={() => act(async () => { batches = await workshop.batches(); })}>Refresh batches and outcomes</button></div>
+                <div class="row"><button class="button primary" disabled={busy || doc.kind !== 'master' || !selectedJobs.length} onclick={() => act(createBatch)}>Create batch</button><button class="button ghost" disabled={busy} onclick={() => act(async () => { batches = await workshop.batches(); })}>Refresh</button></div>
                 {#each batches.batches as batch (batch.id)}
                   <article class="card">
                     <h3>Batch · {batch.items.length} job{batch.items.length === 1 ? '' : 's'}<span class="state" data-status={batch.status}>{batch.status}</span></h3>
                     <p class="quiet">Limit ${batch.max_cost_usd} · reserved at most ${batch.reserved_usd} · research {batch.research ? 'on' : 'off'}</p>
-                    <ul class="lines">{#each batch.items as item}<li><span>{item.company} — {item.role} <span class="state" data-status={item.status}>{item.status}</span>{item.error ? ` ${item.error}` : ''}</span>{#if item.doc_id}<button class="button ghost" disabled={busy} onclick={() => act(() => open(item.doc_id!))}>Open result and review</button>{/if}</li>{/each}</ul>
+                    <ul class="lines">{#each batch.items as item}<li><span>{item.company} — {item.role} <span class="state" data-status={item.status}>{item.status}</span>{item.error ? ` ${item.error}` : ''}</span>{#if item.doc_id}<button class="button ghost" disabled={busy} onclick={() => act(() => open(item.doc_id!))}>Review</button>{/if}</li>{/each}</ul>
                     <div class="row">
-                      <button class="button primary" disabled={busy || !settings.enabled || batch.status !== 'queued' || activeBatches.includes(batch.id)} onclick={() => act(() => runBatch(batch.id))}>Confirm and run capped batch</button>
-                      <button class="button ghost" disabled={['cancelled','done'].includes(batch.status)} onclick={() => act(async () => { await api(`/workshop-batches/${batch.id}/cancel`,{confirm:true}); batches = await workshop.batches(); })}>Cancel remaining work</button>
+                      <button class="button primary" disabled={busy || !settings.enabled || batch.status !== 'queued' || activeBatches.includes(batch.id)} onclick={() => act(() => runBatch(batch.id))}>Run capped batch</button>
+                      <button class="button ghost" disabled={['cancelled','done'].includes(batch.status)} onclick={() => act(async () => { await api(`/workshop-batches/${batch.id}/cancel`,{confirm:true}); batches = await workshop.batches(); })}>Cancel remaining</button>
                     </div>
                   </article>
                 {/each}
@@ -414,37 +409,35 @@
               <div class="card cloud" data-on={settings.enabled}>
                 <label class="check strong"><input type="checkbox" bind:checked={settings.enabled} /> I opt in to external research and hosted model requests</label>
                 <div class="pair"><label>Model ID<input bind:value={settings.model_id} /></label><label>Max per request (USD)<input inputmode="decimal" bind:value={settings.max_cost_usd} /></label></div>
-                <button class="button" disabled={busy} onclick={() => act(saveSettings)}>Confirm privacy settings</button>
+                <button class="button" disabled={busy} onclick={() => act(saveSettings)}>Save cloud settings</button>
                 <details><summary>What leaves this computer</summary><p class="quiet">Hosted editing sends the payload you preview through OpenRouter to your selected model provider. Contact redaction does not anonymize work history. Public research sends company/role names and public URLs, never resume text.</p></details>
               </div>
-              <h3>Confirmed facts</h3>
-              <p class="quiet">Rika only writes what is backed by a fact you confirmed. A posting asking for a skill never counts as having it.</p>
-              <ul class="lines facts">{#each facts as fact (fact.id)}<li data-confirmed={fact.confirmed}><span><i aria-hidden="true"></i>{fact.text}{#if fact.source}<small>{fact.source}</small>{/if}</span><button class="button ghost" onclick={() => { editingFact = fact; factText = fact.text; factSource = fact.source; factConfirmed = fact.confirmed; }}>Edit fact</button></li>{/each}</ul>
+              <h3 title="Rika only writes what a confirmed fact backs. A posting asking for a skill never counts as having it.">Confirmed facts</h3>
+              <ul class="lines facts">{#each facts as fact (fact.id)}<li data-confirmed={fact.confirmed}><span><i aria-hidden="true"></i>{fact.text}{#if fact.source}<small>{fact.source}</small>{/if}</span><button class="button ghost" aria-label={`Edit fact: ${fact.text}`} onclick={() => { editingFact = fact; factText = fact.text; factSource = fact.source; factConfirmed = fact.confirmed; }}>Edit</button></li>{/each}</ul>
               <div class="group">
-                <label>Fact text<textarea bind:value={factText} placeholder="Led the migration of 40 services to Kubernetes"></textarea></label>
-                <label>Fact evidence source<input bind:value={factSource} placeholder="Performance review, 2025" /></label>
+                <label>Fact<textarea bind:value={factText} placeholder="Led the migration of 40 services to Kubernetes"></textarea></label>
+                <label>Source<input bind:value={factSource} placeholder="Performance review, 2025" /></label>
                 <label class="check"><input type="checkbox" bind:checked={factConfirmed} /> I confirm this fact is true</label>
-                <div class="row"><button class="button" disabled={busy || !factText.trim()} onclick={() => act(saveFact)}>{editingFact ? 'Update fact' : 'Add fact'}</button>{#if editingFact}<button class="button ghost" onclick={() => { editingFact = null; factText = ''; factSource = ''; factConfirmed = false; }}>Cancel fact edit</button>{/if}</div>
+                <div class="row"><button class="button" disabled={busy || !factText.trim()} onclick={() => act(saveFact)}>{editingFact ? 'Update fact' : 'Add fact'}</button>{#if editingFact}<button class="button ghost" onclick={() => { editingFact = null; factText = ''; factSource = ''; factConfirmed = false; }}>Cancel</button>{/if}</div>
               </div>
               {#if preferences.length}<details><summary>What Rika learned from your reviews</summary><pre>{JSON.stringify(preferences,null,2)}</pre></details>{/if}
 
             {:else if tab === 'history'}
-              <ol class="timeline">{#each revisions as revision (revision.revision)}<li><i aria-hidden="true"></i><span><strong>Revision {revision.revision}</strong><small>{revision.note} · {revision.author}</small></span><button class="button ghost" disabled={dirty || busy || saving || revision.revision === doc.revision} onclick={() => act(() => restore(revision.revision))}>Restore revision {revision.revision}</button></li>{/each}</ol>
+              <ol class="timeline">{#each revisions as revision (revision.revision)}<li><i aria-hidden="true"></i><span><strong>Revision {revision.revision}</strong><small>{revision.note} · {revision.author}</small></span><button class="button ghost" aria-label={`Restore revision ${revision.revision}`} disabled={dirty || busy || saving || revision.revision === doc.revision} onclick={() => act(() => restore(revision.revision))}>Restore</button></li>{/each}</ol>
               <h3>Project files</h3>
               <ul class="lines">{#each Object.keys(assets) as name (name)}<li><span class="file">{name}</span><span class="row tight"><button class="button ghost" onclick={() => chooseAsset(name)}>Edit</button><button class="button ghost" aria-label={`Remove asset ${name}`} onclick={() => { const next = {...assets}; delete next[name]; assets = next; selectedAsset = ''; changed(); }}>Remove</button></span></li>{/each}</ul>
               {#if selectedAsset}<label>{selectedAsset}<textarea class="asset" bind:value={assetText} oninput={() => { assets = {...assets,[selectedAsset]:encodeText(assetText)}; changed(); }}></textarea></label>{/if}
-              <label class="button ghost file-button">Add or replace project files<input class="sr-only" type="file" multiple onchange={event => importFiles(event,true)} /></label>
+              <label class="button ghost file-button">Add files<input class="sr-only" type="file" multiple onchange={event => importFiles(event,true)} /></label>
               <div class="row">
-                <button class="button ghost" disabled={busy || dirty} onclick={() => act(() => downloadApi(`/workshop/${doc!.id}/source?revision=${doc!.revision}`,`${title}.zip`))}>Download source archive</button>
-                <button class="button ghost" onclick={downloadDraft}>Download draft backup</button>
+                <button class="button ghost" disabled={busy || dirty} onclick={() => act(() => downloadApi(`/workshop/${doc!.id}/source?revision=${doc!.revision}`,`${title}.zip`))}>Download source</button>
+                <button class="button ghost" onclick={downloadDraft}>Download draft</button>
               </div>
-              <h3>How exported versions did</h3>
+              <h3 title={batches.insights.notice}>Results by version</h3>
               {#if batches.insights.resumes.length}
                 <table><thead><tr><th>Version</th><th title="Applications">Sent</th><th title="Responses">Replies</th><th title="Interview or later">Interviews</th><th>Offers</th></tr></thead>
                   <tbody>{#each batches.insights.resumes as row}<tr><td>{row.title}<small>rev {row.revision}</small></td><td>{row.applications}</td><td>{row.responses}</td><td>{row.advanced}</td><td>{row.outcomes.offer ?? 0}</td></tr>{/each}</tbody></table>
-                <p class="quiet fine">{batches.insights.notice}</p>
-              {:else}<p class="quiet">Export a version and apply with it in ApplyAI to see replies here.</p>{/if}
-              <button class="button danger" disabled={dirty || busy} onclick={() => act(async () => { await api(`/workshop/${doc!.id}/archive`,{confirm:true}); doc = null; starting = true; ++compileToken; images.forEach(URL.revokeObjectURL); images = []; await refresh(); })}>Archive this document</button>
+              {:else}<p class="quiet">No applications sent with these versions yet.</p>{/if}
+              <button class="button danger" disabled={dirty || busy} onclick={() => act(async () => { await api(`/workshop/${doc!.id}/archive`,{confirm:true}); doc = null; starting = true; ++compileToken; images.forEach(URL.revokeObjectURL); images = []; await refresh(); })}>Archive resume</button>
             {/if}
           </div>
         {/key}
@@ -528,7 +521,6 @@
 
   /* Template gallery */
   .gallery { overflow: auto; padding: 28px 32px; display: grid; align-content: start; gap: 22px; }
-  .gallery-head p { color: var(--muted); margin-top: 4px; font-size: var(--fs-control); }
   .templates { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 14px; }
   .template { display: grid; gap: 8px; align-content: start; padding: 0; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
   .template small { color: var(--muted); font-size: 11.5px; line-height: 1.4; }
@@ -585,12 +577,9 @@
   .desk { display: flex; flex-direction: column; overflow: hidden; }
   .toolbar { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
   .title-block { flex: 1; min-width: 200px; }
-  .title-block small { display: block; color: var(--muted); font-size: 11px; padding-left: 6px; }
   .title-field input { margin: 0; height: 26px; padding: 0 6px; font-size: 15px; font-weight: 650; background: transparent; border-color: transparent; }
   .title-field input:hover, .title-field input:focus { background: var(--soft); border-color: var(--line); }
-  .save-state { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11.5px; white-space: nowrap; }
-  .save-state i { width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
-  .save-state[data-state=dirty] i { background: var(--warning); } .save-state[data-state=saving] i { background: var(--accent); }
+  .save-state { display: inline-flex; align-items: center; }
   .split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
   .editor { border-right: 1px solid var(--line); }
@@ -608,8 +597,6 @@
   .state.bad, .state[data-status=failed], .state[data-status=rejected], .state[data-status=cancelled] { color: var(--error); background: color-mix(in srgb, var(--error) 12%, transparent); }
   .state.busy, .state[data-status=running] { color: var(--ink); }
   h3 .state { margin-left: auto; text-transform: capitalize; letter-spacing: 0; }
-  .score { height: 24px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--ink); font-size: 11px; font-weight: 650; cursor: pointer; }
-  .score:hover { background: var(--soft); }
   .progress { height: 2px; flex: none; }
   .paper { flex: 1; min-height: 0; overflow: auto; padding: 22px; display: grid; align-content: start; justify-items: center; gap: 18px; background: color-mix(in srgb, var(--canvas) 70%, transparent); }
   .page { display: block; width: 100%; max-width: 620px; height: auto; background: white; border-radius: 2px; box-shadow: 0 0 0 1px rgb(0 0 0 / 20%), 0 22px 44px -20px rgb(0 0 0 / 80%); }
@@ -657,7 +644,7 @@
 
   /* ATS check */
   .verdict { display: flex; align-items: center; gap: 14px; padding: 4px 2px 6px; }
-  .verdict strong { display: block; font-size: 15px; } .verdict small { color: var(--muted); font-size: var(--fs-label); }
+  .verdict strong { display: block; font-size: 15px; }
   .ring { flex: none; width: 52px; height: 52px; transform: rotate(-90deg); }
   .ring circle { fill: none; stroke-width: 7; }
   .ring .track { stroke: var(--soft); }
@@ -705,8 +692,7 @@
     :global(:root[data-anim="on"]:not([data-motion="reduced"])) .template[aria-checked=true] .thumb { transform: translateY(-4px) scale(1.01); }
     :global(:root[data-anim="on"]:not([data-motion="reduced"])) .page { animation: ws-page 600ms var(--ease) backwards; animation-delay: calc(var(--i, 0) * 90ms); }
     :global(:root[data-anim="on"]:not([data-motion="reduced"])) .preview[data-compiling=true] .progress { background: linear-gradient(90deg, transparent, var(--ink), transparent) 0 0 / 35% 100% no-repeat; animation: ws-sweep 1.2s var(--ease) infinite; }
-    :global(:root[data-anim="on"]:not([data-motion="reduced"])) .state.busy i, :global(:root[data-anim="on"]:not([data-motion="reduced"])) .save-state[data-state=saving] i { animation: ws-pulse 900ms ease-in-out infinite; }
-    :global(:root[data-anim="on"]:not([data-motion="reduced"])) .save-state[data-state=saved] i { animation: ws-pop 500ms var(--spring); }
+    :global(:root[data-anim="on"]:not([data-motion="reduced"])) .state.busy i { animation: ws-pulse 900ms ease-in-out infinite; }
     :global(:root[data-anim="on"]:not([data-motion="reduced"])) .panel-body { animation: ws-panel 320ms var(--ease); }
     :global(:root[data-anim="on"]:not([data-motion="reduced"])) .ring .value { animation: ws-ring 1000ms var(--ease) 100ms backwards; }
     :global(:root[data-anim="on"]:not([data-motion="reduced"])) .findings li { animation: ws-in 420ms var(--ease) backwards; animation-delay: calc(160ms + var(--i, 0) * 50ms); }
@@ -717,7 +703,6 @@
   @keyframes ws-page { from { opacity: 0; transform: translateY(16px) scale(0.98); } }
   @keyframes ws-ring { from { stroke-dashoffset: 100; } }
   @keyframes ws-pulse { 50% { opacity: 0.3; } }
-  @keyframes ws-pop { 0% { transform: scale(0.2); } 60% { transform: scale(1.5); } }
   @keyframes ws-sweep { from { background-position: -35% 0; } to { background-position: 135% 0; } }
 
   @media (max-width: 1320px) {
