@@ -1,0 +1,91 @@
+/* The lab page's own chrome. The mocks inside it use the app's classes and tokens. */
+
+/* The app's root is one window-high pane that scrolls inside; the lab is a long page. */
+:root {
+  height: auto;
+  min-height: 100%;
+  background-attachment: fixed;
+}
+.lab {
+  max-width: 1568px;
+  margin: 0 auto;
+  padding: 0 32px 96px;
+  color: var(--ink);
+}
+.lab-head {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: grid;
+  gap: 10px;
+  margin: 0 -32px;
+  padding: 14px 32px 12px;
+  border-bottom: 1px solid var(--hairline);
+  background: color-mix(in srgb, var(--solid-void, var(--canvas)) 92%, transparent);
+  backdrop-filter: var(--glass);
+}
+.lab-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 24px;
+}
+.lab-title h1 {
+  margin: 0;
+  font: 400 var(--fs-title) / 1.15 var(--font-title);
+}
+.lab .theme {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.lab .theme .eyebrow {
+  color: var(--muted);
+}
+.lab-head nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin-left: -10px;
+}
+.lab-head nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: var(--control-h);
+  padding: 0 10px;
+  border-radius: var(--r-control);
+  color: var(--muted);
+  font-size: var(--fs-control);
+  font-weight: 500;
+  text-decoration: none;
+}
+.lab-head nav a:hover {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.lab .n {
+  color: var(--subtle);
+  font-variant-numeric: tabular-nums;
+}
+.lab-section {
+  scroll-margin-top: 112px;
+  padding-top: 36px;
+}
+.lab-section > h2 {
+  margin: 0 0 14px;
+  font: 600 22px / 1.2 var(--font-ui);
+  letter-spacing: -0.01em;
+}
+@media (max-width: 640px) {
+  .lab {
+    padding: 0 14px 64px;
+  }
+  .lab-head {
+    position: static;
+    margin: 0 -14px;
+    padding: 12px 14px;
+  }
+}
