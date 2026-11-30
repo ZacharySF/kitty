@@ -157,7 +157,7 @@
       ]} />
     </span>
   {/snippet}
-  <input bind:this={fileInput} class="sr-only" type="file" accept=".json,application/json" aria-label="Import a build file" tabindex="-1" onchange={fromFile} />
+  <input bind:this={fileInput} hidden type="file" accept=".json,application/json" aria-label="Import a build file" onchange={fromFile} />
   {#if fileProblems.length}
     <div class="problem" role="alert">
       <strong>The build file has an error; the last good build stays applied.</strong>

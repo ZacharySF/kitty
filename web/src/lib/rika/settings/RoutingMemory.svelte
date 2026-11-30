@@ -125,6 +125,7 @@
   .set-row.table,
   .set-row.empty {
     display: block;
+    overflow-x: auto;
     padding-top: 4px;
     padding-bottom: 4px;
   }

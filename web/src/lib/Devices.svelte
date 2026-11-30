@@ -143,7 +143,7 @@
       </li>
 
       <li class="set-row section"><span class="set-label">Pair a device</span></li>
-      <li class="set-row" role="group" aria-label="Show a code">
+      <li><div class="set-row" role="group" aria-label="Show a code">
         {#if devices.pairing}
           {@const shown = devices.pairing}
           {#if shown.paired}
@@ -163,7 +163,7 @@
           <span class="set-label" title="Shows a code for five minutes that the other device enters">Code</span>
           <span class="set-end"><Button size="sm" disabled={busy} onclick={() => run(showPairingCode)}>Show a code</Button></span>
         {/if}
-      </li>
+      </div></li>
       <li>
         <form aria-label="Enter a code" onsubmit={(event) => { event.preventDefault(); void pair(); }}>
           {#if nearby.length}

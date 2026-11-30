@@ -314,6 +314,7 @@
   .group > .set-row.table,
   .group > .set-row.empty {
     display: block;
+    overflow-x: auto;
     padding-top: 4px;
     padding-bottom: 8px;
   }
