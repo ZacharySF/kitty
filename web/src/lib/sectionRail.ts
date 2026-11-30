@@ -13,7 +13,7 @@ export const RAIL_SECTIONS = ["Plan", "Study"] as const;
 /** Home (the Rika button's) and the Brain (its own top-bar button, full-bleed) stand on no rail. */
 const OFF_RAIL: Partial<Record<string, true>> = { today: true, brain: true };
 /** Pages whose canvas wants the width: their rail starts as a strip of icons (Career's Resume Workshop too). */
-const WIDE_EDITORS: Partial<Record<string, true>> = { notes: true, sheets: true, schema: true, documents: true, math: true, learnharness: true, workshop: true };
+const WIDE_EDITORS: Partial<Record<string, true>> = { notes: true, sheets: true, schema: true, documents: true, math: true, learnharness: true, aspire: true, workshop: true };
 
 /**
  * Plan's or Study's rail for `view`: its group's enabled pages, add-ons included, in the

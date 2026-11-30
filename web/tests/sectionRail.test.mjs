@@ -17,6 +17,7 @@ test('Plan\'s rail is the Plan group\'s pages in their order, without home and t
   // Derived, not listed: a view added to the Plan group (Aspire after Goals) joins the rail.
   assert.deepEqual(rail.places.map(item=>item.view),plan.filter(view=>view!=='today'&&view!=='brain'));
   assert.equal(labels(rail)[0],label('goals'));
+  assert.equal(labels(rail)[1],'Aspire','Aspire stands right after Goals');
   assert.ok(!labels(rail).includes('Home')&&!labels(rail).includes('Brain'),labels(rail).join());
   for(const item of rail.places) assert.equal(item.icon,navigation.find(nav=>nav.id===item.view).icon,item.view);
   // Every Plan page sees the same rail.
@@ -55,7 +56,7 @@ test('every Plan page keeps its rail even with the optional modules off',()=>{
 });
 
 test('wide editors start folded to icons; ordinary pages show the full rail',()=>{
-  for(const view of ['notes','sheets','schema','documents','math','learnharness']) assert.equal(startsFolded(view),true,view);
+  for(const view of ['notes','sheets','schema','documents','math','learnharness','aspire']) assert.equal(startsFolded(view),true,view);
   for(const view of ['calendar','goals','study','flashcards','quick-notes','tern']) assert.equal(startsFolded(view),false,view);
   assert.equal(startsFolded('workshop'),true,'Career\'s Resume Workshop still folds its rail');
 });
