@@ -402,6 +402,7 @@ KINDS = {
     "note_page": ("d.kind='block' AND r.type='page'", "notes", "workspace"),
     "document": ("d.kind='block' AND r.type='document'", "documents", "workspace"),
     "quick_note": ("d.kind='block' AND r.type='quick_note'", "quick-notes", "workspace"),
+    "sheet": ("d.kind='block' AND r.type='sheet'", "sheets", "workspace"),
     "tag": ("d.kind='block' AND r.type='tag'", "settings", "workspace"),
     "study_subject": ("d.kind='study_subject'", "study", "workspace"),
     "study_project": ("d.kind='study_project'", "study", "workspace"),
@@ -434,7 +435,8 @@ def kind_filter(kinds: Iterable[str] | None = None, modules: Iterable[str] = MOD
 def _record_of(row) -> tuple[str, str, str | int, str]:
     """``(kind, key, id, title)`` of the record a document belongs to."""
     if row["kind"] == "block":
-        kind = {"page": "note_page", "document": "document", "quick_note": "quick_note", "tag": "tag"}[row["root_type"]]
+        kind = {"page": "note_page", "document": "document", "quick_note": "quick_note", "sheet": "sheet",
+                "tag": "tag"}[row["root_type"]]
         ident = row["page_id"] if kind == "tag" else row["number"]
         title = row["root_title"].strip().split("\n", 1)[0][:200] if kind == "quick_note" else row["root_title"][:200]
         return kind, f"block:{row['page_id']}", ident, title
@@ -513,7 +515,7 @@ def page_matches(conn: sqlite3.Connection, text: str) -> set[str]:
 
 
 #: Block search covers the blocks of these roots (tags are names, not content).
-_BLOCK_WHERE = "d.kind='block' AND r.deleted_at IS NULL AND r.type IN ('page','document','quick_note')"
+_BLOCK_WHERE = "d.kind='block' AND r.deleted_at IS NULL AND r.type IN ('page','document','quick_note','sheet')"
 _BLOCK_HITS = """SELECT d.id,d.ref,d.page_id,d.type,r.type AS root_type,r.text AS root_title,
     CAST(json_extract(r.properties,'$.number') AS INTEGER) AS number,{rank} AS score
     FROM {table} JOIN search_docs d ON d.id={table}.rowid JOIN blocks r ON r.id=d.page_id

@@ -383,7 +383,8 @@ def scenario(call, base):
     do(PREFIX + "/memory", q="Enzymes lower")
     do(PREFIX + "/memory", q="café STRASSE çafé")
     do(PREFIX + "/memory", q="grace tomorrow")
-    do(PREFIX + "/memory", q="thing pages")
+    # Search the seeded action summaries, not tool names sampled by registry sort order.
+    do(PREFIX + "/memory", q="Did thing")
     do(PREFIX + "/memory", q=" ".join(f"w{index}" for index in range(20)))
     do(PREFIX + "/memory", q="x" * 300)
     do(PREFIX + "/memory", expect=400, q="x" * 301)

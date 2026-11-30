@@ -90,6 +90,18 @@ def test_block_backed_writes_are_left_to_op_log(app, workspace):
     assert conn.execute("SELECT COUNT(*) FROM op_log").fetchone()[0] - before >= 3
 
 
+def test_sheet_imports_use_block_history_without_record_events(app, workspace):
+    conn = workspace.conn
+    body = {"format": "csv", "data": "Problem,Score\nP1,5\n", "header": True}
+    before = record_events.op_log_mark(conn)
+    app.mutate(conn, "/api/sheets/import/preview", body)
+    assert record_events.op_log_mark(conn) == before
+    assert events(conn) == []
+    app.mutate(conn, "/api/sheets/import", {**body, "title": "Problem log"})
+    assert record_events.op_log_mark(conn) > before
+    assert events(conn) == []
+
+
 def test_edits_and_deletes_resolve_the_entity_from_path_result_or_body(app, workspace):
     # Routes rika-server answers and records (the parity tests): their rules are still the reference.
     assert record_events.classify("/api/notes/notebooks", {"title": "Words"}, {"id": 3, "title": "Words"}) == ("notes", "notebook", "3", "create")
@@ -150,6 +162,7 @@ def test_every_route_prefix_is_classified():
     for path in ("/api/reload", "/api/modules", "/api/account/onboarding", "/api/ai/settings",
                  "/api/notes/preferences", "/api/notes/pages/3/viewport",
                  "/api/study/timer", "/api/calendar/google/sync",
-                 "/api/opportunities/settings", "/api/opportunities/discover", "/api/terminal/session"):
+                 "/api/opportunities/settings", "/api/opportunities/discover", "/api/terminal/session",
+                 "/api/sheets/import/preview", "/api/sheets/quant"):
         assert record_events.classify(path, {}, {"id": 1}) is None, path
     assert record_events.classify("/api/documents/import", {}, {"task": "a" * 32}) is None

@@ -100,8 +100,8 @@ class Reference:
             notes.keys(query, set())
             return notes.tags_summary(conn)
         if path == "/api/notes":
-            notes.keys(query, {"search"})
-            return notes.listing(conn, query.get("search", ""))
+            notes.keys(query, {"search", "subject_id"})
+            return notes.listing(conn, query.get("search", ""), query.get("subject_id"))
         for suffix in ("/export", ""):
             number = _number(path, "/api/notes/pages/", suffix)
             if number is not None:
@@ -154,8 +154,8 @@ class Reference:
             folder = {"folder_id": body["folder_id"]} if "folder_id" in body else {}
             return notes.save_notebook(conn, number, body["revision"], body["title"], body["subject"], body["project"], **folder)
         if path == "/api/notes/pages":
-            notes.keys(body, {"notebook_id", "title"}, {"notebook_id"})
-            return notes.create_page(conn, body["notebook_id"], body.get("title", "Untitled page"))
+            notes.keys(body, {"notebook_id", "title", "subject_id"}, {"notebook_id"})
+            return notes.create_page(conn, body["notebook_id"], body.get("title", "Untitled page"), subject_id=body.get("subject_id"))
         for suffix in ("/viewport", "/delete", ""):
             number = _number(path, "/api/notes/pages/", suffix)
             if number is None:
@@ -303,11 +303,12 @@ def seed(conn, base, data_dir, root, monkeypatch):
             element("img", "image", attachment=kept[0]["id"]),
         ]), "Drawing page")
         notes.save_viewport(conn, drawing["id"], 1, {"x": 5, "y": -3.5, "zoom": 1.25})
+        klass = conn.execute("INSERT INTO study_subjects(name) VALUES ('Optics')").lastrowid
         conn.commit()
     return {"first": first, "second": second, "leaf": leaf, "folder": folder, "child": child, "book": book, "other": other,
             "always": always["id"], "suggest": suggest["id"], "unicode": unicode_tag["id"], "drawing": drawing["id"],
             "drawing_revision": saved["revision"], "old": old[0]["id"], "kept": kept[0]["id"], "recent": recent[0]["id"],
-            "linked": linked["blocks"][0]["id"]}
+            "linked": linked["blocks"][0]["id"], "klass": klass}
 
 
 def scenario(call, seeded, base, modules=MODULE_IDS):
@@ -427,6 +428,16 @@ def scenario(call, seeded, base, modules=MODULE_IDS):
     for body, status in (({"notebook_id": 999999}, 404), ({"notebook_id": "1"}, 400), ({"notebook_id": book_id, "title": ""}, 400),
                          ({"title": "x"}, 400), ({"notebook_id": book_id, "title": "x" * 201}, 400)):
         do("/api/notes/pages", body, expect=status)
+    klass = seeded["klass"]
+    do("/api/notes/pages", {"notebook_id": book_id, "title": "Class canvas", "subject_id": klass})
+    for body, status in (({"notebook_id": book_id, "subject_id": 999999}, 404), ({"notebook_id": book_id, "subject_id": "1"}, 400),
+                         ({"notebook_id": book_id, "subject_id": 0}, 400)):
+        do("/api/notes/pages", body, expect=status)
+    do("/api/notes", subject_id=str(klass))
+    do("/api/notes", subject_id="none")
+    do("/api/notes", search="canvas", subject_id=str(klass))
+    for bad in ("x", "0", "01", "-1", ""):
+        do("/api/notes", expect=400, subject_id=bad)
     fresh = created["id"] if allowed else 999
     document = canvas([
         element("s1", "pen", points=[[0, 0, 0.5], [10, 10, 1]]),
@@ -516,6 +527,10 @@ def scenario(call, seeded, base, modules=MODULE_IDS):
     for body in ({"favorite": True, "visited": True}, {"favorite": False}, {"visited": False}, {}):
         do(f"{page_path}/organize", body)
     for body, status in (({"favorite": 1}, 400), ({"pinned": True}, 400)):
+        do(f"{page_path}/organize", body, expect=status)
+    do(f"{page_path}/organize", {"subject_id": klass})
+    do(f"{page_path}/organize", {"subject_id": None, "favorite": True})
+    for body, status in (({"subject_id": 999999}, 404), ({"subject_id": "1"}, 400), ({"subject_id": True}, 400)):
         do(f"{page_path}/organize", body, expect=status)
     do("/api/notes/pages/999999/organize", {"favorite": True}, expect=404)
     do("/api/notes/pages/9999999999999999/organize", {"pinned": True}, expect=400)

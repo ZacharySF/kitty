@@ -20,8 +20,9 @@ pub const PER_TERM: usize = 24;
 const EDGE_LABEL: &str = "mentioned in";
 
 /// `VIEWS` in its order (`ORDER`): each kind, the view that opens it and its `NAMES` entry.
-pub const KINDS: [(&str, &str, &str); 8] = [
+pub const KINDS: [(&str, &str, &str); 9] = [
     ("note_page", "notes", "note page"),
+    ("sheet", "sheets", "sheet"),
     ("study_subject", "study", "study subject"),
     ("study_project", "study", "study project"),
     ("study_task", "study", "study task"),
@@ -61,6 +62,9 @@ fn specs(kind: &str) -> &'static [Spec] {
     const NOTE_PAGE: &[Spec] = &[Spec { column: None, extra: ",CAST(json_extract(r.properties,'$.number') AS INTEGER) AS number,r.text AS root_title",
         join: "JOIN blocks r ON r.id=d.page_id", filter: "d.kind='block' AND r.type='page' AND r.parent_id IS NULL",
         order: "r.updated_at DESC,number DESC,d.id" }];
+    const SHEET: &[Spec] = &[Spec { column: None, extra: ",CAST(json_extract(r.properties,'$.number') AS INTEGER) AS number,r.text AS root_title",
+        join: "JOIN blocks r ON r.id=d.page_id", filter: "d.kind='block' AND r.type='sheet' AND r.parent_id IS NULL",
+        order: "r.updated_at DESC,number DESC,d.id" }];
     const SUBJECT: &[Spec] = &[plain("d.kind='study_subject'", "", "CAST(d.ref AS INTEGER) DESC")];
     const PROJECT: &[Spec] = &[plain("d.kind='study_project'", "", "CAST(d.ref AS INTEGER) DESC")];
     const TASK: &[Spec] = &[plain("d.kind='study_task'", "", "CAST(d.ref AS INTEGER) DESC")];
@@ -73,6 +77,7 @@ fn specs(kind: &str) -> &'static [Spec] {
     const JOB: &[Spec] = &[plain("d.kind='job'", "", "CAST(d.ref AS INTEGER) DESC")];
     match kind {
         "note_page" => NOTE_PAGE,
+        "sheet" => SHEET,
         "study_subject" => SUBJECT,
         "study_project" => PROJECT,
         "study_task" => TASK,
@@ -87,6 +92,7 @@ fn specs(kind: &str) -> &'static [Spec] {
 fn count_sql(kind: &str) -> (&'static str, &'static str) {
     match kind {
         "note_page" => ("JOIN blocks r ON r.id=d.page_id", "d.kind='block' AND r.type='page' AND d.ref=d.page_id"),
+        "sheet" => ("JOIN blocks r ON r.id=d.page_id", "d.kind='block' AND r.type='sheet' AND d.ref=d.page_id"),
         "flashcard_deck" => ("", "d.kind IN ('flashcard_deck','flashcard_note')"),
         other => {
             let spec = &specs(other)[0];
@@ -109,7 +115,7 @@ fn int(text: &str) -> Done<Value> {
 fn record(kind: &str, row: &Row) -> Done<(Value, Option<String>, String)> {
     let title: String = row.get("title")?;
     let body: String = row.get("body")?;
-    if kind == "note_page" {
+    if kind == "note_page" || kind == "sheet" {
         let number: Option<i64> = row.get("number")?;
         return Ok((json!(number), row.get("root_title")?, if title.is_empty() { body } else { title }));
     }

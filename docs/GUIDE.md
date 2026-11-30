@@ -727,6 +727,70 @@ compositor key binding can summon a note, e.g. in niri:
 `Mod+N { spawn "kitty-workspace" "--quick-note"; }`. Note windows have no title
 bar; move them with the compositor (niri: `Mod`+drag).
 
+### Sheets
+
+**Study → Sheets** holds small typed spreadsheets: a class's problem log, grades, a
+reading list. Each sheet has a title, an optional class (a Study subject; the list
+filters by class) and ordered columns typed **text**, **number** or **date**
+(`YYYY-MM-DD`). Every change saves at once and is checked against the sheet's revision:
+an edit from a stale window is refused with *changed in another window* and a reload,
+never written over someone else's edit. Deleting a sheet moves it to Trash.
+
+The grid is keyboard first: arrows move the active cell, `Enter` edits and commits
+(moving down), `Esc` cancels, `Tab` / `Shift+Tab` move to the next / previous cell and
+typing starts an edit. Add rows and columns from the grid; a column's menu renames it,
+changes its type (every filled cell must convert, or the change is refused with a
+count), moves it, deletes it, or for a date column makes new rows default to today.
+Clicking a header sorts the view by that column (the stored order does not change).
+
+**Templates** start a sheet with ready columns. The built-in *Tricks & patterns log*
+has Problem number, Problem set, Date logged (today on every new row), Trick and Other
+notes. **Set up Quant tricks log** makes sure a *Quant* class exists and holds a
+*Tricks & patterns* sheet from that template; running it again changes nothing. Rika
+can do the same (`set_up_quant_log`), and list, read, create sheets and add rows by
+column name (cells reach the model only when the notes privacy setting allows AI).
+
+**Import** a `.csv` (at most 2 MiB) or `.xlsx` (at most 5 MiB; the first worksheet or a
+chosen one) into a new sheet: the preview shows the detected header row and each
+column's inferred type (number when every filled cell is a number, date when every one
+is a date such as `2026-09-14`, `9/14/2026` or `14.09.2026`), lets you rename or retype
+columns, then **Import** creates the sheet. At most 5000 rows and 50 columns; cells over
+4000 characters are cut with a warning; workbook formulas are read as their saved values
+and never run. **Export** writes CSV (cells starting with `= + - @` get a leading quote, as
+`kitty export` does) or XLSX (text cells are stored as text, never as formulas).
+
+Sheets are blocks: the title and every row's cells are in the search index (`Ctrl+K`
+finds cell text), a cell may hold `[[Page]]` links and `((block))` references that show in
+backlinks, `[[Sheet title]]` in a note links the sheet like a page, the brain shows each
+sheet under its class, and backups count them (*Sheets*).
+
+### Classes and Study → Notes
+
+A note page or quick note can belong to a **class** (a Study subject). Pick it with the
+**Class** list in a page's header, in a quick note's footer, or in a floating note window.
+Deleting a subject leaves its notes without a class.
+
+**Study → Notes** lists the pages, quick notes and sheets of one class. Choose **All**,
+**No class** or a class at the top. The field below adds a quick note to the selected
+class (Enter adds it); **New page** starts a note page in that class.
+
+Keys:
+
+- **Ctrl+N** makes a new note page and opens it. In Study, with a class selected in
+  Study → Notes, the page gets that class.
+- **Ctrl+Shift+N** opens a small quick-note dialog with a class picker. **Save note**
+  (Ctrl+Enter) keeps it; **Open in its own window** moves it to a floating note window.
+  Tick **Quick notes open in their own window** to make Ctrl+Shift+N open that window
+  directly from then on (remembered in this browser or desktop app). The same checkbox
+  on **Study → Quick notes** lets you turn this off again and return to the dialog.
+  Like Ctrl+N, this shortcut is inactive when the Workspace module is off.
+- **Ctrl+Space** on home opens Study → Math when the Math module is enabled; with Math
+  off, or from any other page, it opens search. Ctrl/⌘+K opens search everywhere.
+
+The chords are ignored inside a terminal or an open dialog. In a plain browser,
+Ctrl+N and Ctrl+Shift+N may be taken by the browser itself (new window, private
+window); the desktop app always passes them to rika!.
+
 ### Local API protection (the UI secret)
 
 rika!'s server listens on `127.0.0.1`, where every web page you visit (through your
@@ -2312,7 +2376,9 @@ confirmed right-click deletion; removing a map node does not delete its source.
 
 **Keyboard:** Ctrl+Alt opens Plan outside editors, selections and dialogs. Ctrl+X,
 Ctrl+C and Ctrl+V are always cut, copy and paste. F1–F10 navigation is removed.
-Ctrl+Space (or Ctrl/⌘K) opens command and job search; Ctrl+J opens or closes Rika's history; `?` shows contextual shortcuts. Arrow keys navigate
+Ctrl+Space opens command and job search (on home it opens Study → Math instead; Ctrl/⌘K
+searches everywhere, home included); Ctrl+N starts a new note page; Ctrl+Shift+N captures a
+quick note (see *Classes and Study → Notes*); Ctrl+J opens or closes Rika's history; `?` shows contextual shortcuts. Arrow keys navigate
 jobs/pipeline; Space marks; Enter opens details. Job actions include `t` tier,
 `k` queue state, `R` resume, `e` notes, `s` status, `u` undo, `d` deadline,
 `n` next action and `o` posting. In Prepare applications, `a` records a submission,
@@ -3622,7 +3688,7 @@ The same server reads and writes my notes as blocks (`kitty.core.block_api`):
 
 | Tool | What it does |
 |---|---|
-| `list_pages(query?, kind?, limit?)` | note pages, documents and quick notes, newest edit first |
+| `list_pages(query?, kind?, limit?)` | note pages, documents, quick notes and sheets, newest edit first |
 | `get_page(page)` | one page as a block tree: `id`, `type`, `text`, `props`, `tags`, `order`, `children`, `cite` |
 | `search_blocks(query, limit?)` | full-text index (as Ctrl Space), one hit per block, matches in `**bold**` |
 | `get_backlinks(target)` | `((references))`, `[[links]]`, unlinked title mentions, tagged blocks |
@@ -3647,13 +3713,14 @@ live in every open rika! window, and attaches *always* tags and updates the sear
 index. Writes return `seq` and the page's `revision`; pass the `revision` from your last
 read and a page edited since is refused (409) instead of overwritten. Only note pages
 are written, only with text blocks: documents keep their Markdown editor, quick notes
-their own (`quick_note` only creates one) and canvas elements the canvas. The tools read
+their own (`quick_note` only creates one), sheets their grid (read here, rows as `sheet_row`
+blocks) and canvas elements the canvas. The tools read
 and write blocks only, never jobs, applications, the profile, answers or resumes.
 
 The same functions are on the command line and over HTTP:
 
 ```bash
-kitty notes ls [TITLE] [--kind page|document|quick_note] [--json]
+kitty notes ls [TITLE] [--kind page|document|quick_note|sheet] [--json]
 kitty notes show <PAGE> [--json]           # outline; --json is get_page
 kitty notes search "<text>" [--json]
 kitty notes new "<title>" [TEXT...] [--notebook <title>] [--json]

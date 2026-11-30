@@ -594,3 +594,40 @@ Stage 1: done.
   for third-party apps, at the owner's risk) and only usable answers cached. Checks:
   `uv run pytest tests/test_learn.py tests/test_shared_browser.py tests/test_triage_passes.py
   tests/test_triage_omp.py tests/test_apply_terms.py tests/test_apply_guard.py`.
+- 2026-11-29: Sheets (Study → Sheets). A sheet is a `sheet` root block (title as its text;
+  `number`, `revision`, ordered typed `columns`, optional `subject_id` and `template` as
+  properties) with one `sheet_row` child block per row (`cells` keyed by column id; the
+  row's text is its cells joined, so search, `[[links]]`, `((references))`, History and
+  Trash treat rows as blocks). No new tables and no migration: rows ride the op log, the
+  CRDT, the live push and the search projection like any block. Column types are text,
+  number and date (`YYYY-MM-DD`); every write is revision-checked (409 on a stale
+  revision). A deleted class leaves its sheets unassigned (readers ignore a dangling
+  `subject_id`). Templates are built in (`tricks`: Tricks & patterns log, Date logged
+  defaults to today). The Quant tricks log is an explicit, idempotent action (Sheets
+  view, Rika `set_up_quant_log`), never a migration. rika-server answers the reads and
+  writes (`server/src/sheets`, reference `kitty.core.sheets`, parity in
+  `tests/test_sheets_parity.py`); the worker keeps CSV/XLSX import (preview then confirm,
+  header detection, number/date inference) and formula-safe CSV / text-only XLSX export
+  (`kitty.core.sheet_files`, `kitty.web_sheets`). Import inference keeps zero-padded
+  numeric identifiers, leading-plus values and date-time strings as text; explicit
+  column type choices still convert them. Browser CSV import accepts UTF-8 only and
+  rejects invalid byte sequences with an encoding error rather than replacing text
+  or guessing a charset. Checks: `uv run pytest tests/test_sheets.py
+  tests/test_sheet_files.py tests/test_sheet_tools.py tests/test_sheets_parity.py`.
+- 2026-11-29: Classes on notes, Study → Notes and note chords. A note page and a quick note
+  may belong to a class (a `study_subjects` row): the root block's `subject_id` property,
+  set through block `set` operations so op-log replay keeps it; readers LEFT JOIN
+  `study_subjects`, so a deleted class reads as none (no trigger rewrites blocks). Migration
+  067 adds the index without assigning classes or changing existing note content; legacy
+  quick notes serialize with `subject_id: null` and appear in the No class filter.
+  APIs (Rust front and Python core alike, with parity tests):
+  `POST /api/notes/pages {subject_id}`, `POST /api/notes/pages/<n>/organize {subject_id}`
+  (null clears), `GET /api/notes?subject_id=<id>|none`, `POST /api/quick-notes/create|save
+  {subject_id}` and `GET /api/quick-notes?subject_id=<id>|none`; an unknown class is a 404,
+  a malformed one a 400. Study gains a Notes tab: pages, quick notes and sheets filtered by
+  class (All, No class or one class) with a quick-note field that files under the selected
+  class. Chords (`web/src/lib/noteChords.ts`): Ctrl+Space opens Study → Math on home only and
+  search elsewhere; Ctrl/⌘+K is search everywhere; Ctrl+N makes a note page (tagged with
+  Study's selected class while Study is open) and opens it; Ctrl+Shift+N opens a quick-note
+  capture dialog with a class picker and "Open in its own window", or the floating window
+  directly when "Quick notes open in their own window" is on (remembered per browser).

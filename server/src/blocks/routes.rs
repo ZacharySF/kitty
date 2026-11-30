@@ -1,6 +1,6 @@
 //! The block routes (`kitty.web_blocks` `get`/`post` in Python): pages, history and Trash,
 //! agent sessions, pinned citations and the block API's reads and writes. A page is
-//! `page=<block id>` or `type=page|document|quick_note&number=<n>`.
+//! `page=<block id>` or `type=page|document|quick_note|sheet&number=<n>`.
 //!
 //! ```text
 //! GET  /api/blocks/page?<page>                    what the block editor loads (root, live blocks,
@@ -13,7 +13,7 @@
 //! GET  /api/blocks/citations?cites=<id@seq,...>    pinned citations: changed since, then/now, diff
 //! GET  /api/blocks/trash                           blocks in Trash, newest first
 //! POST /api/blocks/trash/restore    {"id"}
-//! GET  /api/blocks/pages?q=&kind=&limit=           note pages, documents and quick notes
+//! GET  /api/blocks/pages?q=&kind=&limit=           note pages, documents, quick notes and sheets
 //! GET  /api/blocks/search?q=&limit=                blocks matching in the full-text index
 //! GET  /api/blocks/backlinks?id=<block|page>       references, [[links]], mentions, tagged blocks
 //! POST /api/blocks/pages/create  {title, notebook?, blocks?}
@@ -40,7 +40,7 @@ pub static GROUP: Group = Group { owns, module: Some("workspace"), answer };
 const PREFIX: &str = "/api/blocks/";
 const GETS: [&str; 9] = ["page", "history", "history/preview", "sessions", "citations", "trash", "pages", "search", "backlinks"];
 const POSTS: [&str; 9] = ["history/restore", "sessions/undo", "trash/restore", "pages/create", "insert", "update", "move", "delete", "inbox"];
-const ROOT_TYPES: [&str; 3] = ["page", "document", "quick_note"];
+const ROOT_TYPES: [&str; 4] = ["page", "document", "quick_note", "sheet"];
 const PLACE: [&str; 5] = ["page", "parent", "after", "before", "revision"];
 /// `block_api.MAX_LIST`.
 const MAX_LIST: i64 = 200;
@@ -115,7 +115,7 @@ fn page(conn: &Connection, values: &(impl Values + ?Sized)) -> Done<String> {
         _ => None,
     };
     let (Some(kind), Some(number)) = (kind, number) else {
-        return Err(refuse("Name the page as page=<block id> or type=page|document|quick_note with its number"));
+        return Err(refuse(format!("Name the page as page=<block id> or type={} with its number", ROOT_TYPES.join("|"))));
     };
     db::row(conn, "SELECT id FROM blocks WHERE type=? AND parent_id IS NULL AND json_extract(properties,'$.number')=?", rusqlite::params![kind, number])?
         .and_then(|row| row.get("id").and_then(Value::as_str).map(str::to_owned))

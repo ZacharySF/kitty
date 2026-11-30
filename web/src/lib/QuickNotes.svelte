@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import EmptyState from "./EmptyState.svelte";
   import QuickNoteCard from "./QuickNoteCard.svelte";
-  import { listQuickNotes, noteTitle, popOutQuickNote, type QuickNote } from "./quickNotes";
+  import { listQuickNotes, noteTitle, popOutQuickNote, quickNotesOwnWindow, setQuickNotesOwnWindow, QUICK_NOTES_PREFERENCE_EVENT, type QuickNote } from "./quickNotes";
   import { onBlockChange } from "./live";
   import AskRika from "./rika/AskRika.svelte";
   import { useFocus } from "./rika/focus.svelte";
@@ -12,6 +12,7 @@
   let query = $state("");
   let loading = $state(true);
   let error = $state("");
+  let ownWindow = $state(quickNotesOwnWindow());
   let nextDraft = 1;
 
   const owned = $derived(new Set(drafts.map(draft => draft.id).filter((id): id is number => id !== null)));
@@ -54,11 +55,19 @@
 
   onMount(() => {
     void refresh();
+    const preference = () => { ownWindow = quickNotesOwnWindow(); };
+    window.addEventListener(QUICK_NOTES_PREFERENCE_EVENT, preference);
+    window.addEventListener("storage", preference);
     // Pop-out windows save independently; their edits arrive live (and on focus as a fallback).
     const focus = () => void refresh();
     window.addEventListener("focus", focus);
     const stopLive = onBlockChange(change => { if (!change || change.root?.type === "quick_note") void refresh(); });
-    return () => { window.removeEventListener("focus", focus); stopLive(); };
+    return () => {
+      window.removeEventListener("focus", focus);
+      window.removeEventListener(QUICK_NOTES_PREFERENCE_EVENT, preference);
+      window.removeEventListener("storage", preference);
+      stopLive();
+    };
   });
 </script>
 
@@ -67,6 +76,10 @@
     <div>
       <h1 id="quick-notes-title">Quick notes</h1>
       <p class="lede">Notes save as you type. Pop one out to float it over other windows.</p>
+      <label class="remember">
+        <input type="checkbox" checked={ownWindow} onchange={event => setQuickNotesOwnWindow(event.currentTarget.checked)} />
+        Quick notes open in their own window
+      </label>
     </div>
     <div class="actions">
       <label class="search">
@@ -106,6 +119,7 @@
   .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; flex-wrap: wrap; }
   .head h1 { margin: 4px 0 6px; }
   .lede { margin: 0; color: var(--muted); max-width: 60ch; }
+  .remember { display: flex; gap: 8px; align-items: center; margin-top: 10px; font: var(--fs-label) var(--font-ui); color: var(--muted); }
   .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .search input { min-width: 220px; border-radius: 999px; padding: 8px 14px; font-size: 13px; }
   .board {

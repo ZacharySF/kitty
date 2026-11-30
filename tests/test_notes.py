@@ -370,3 +370,40 @@ def test_additive_folder_migration_preserves_existing_notebook_and_ink():
         assert moved["folder_id"] == folder["id"]
     finally:
         conn.close()
+
+
+def test_pages_carry_an_optional_class_listed_and_filtered(workspace):
+    conn = workspace.conn
+    algebra = conn.execute("INSERT INTO study_subjects(name) VALUES ('Algebra')").lastrowid
+    conn.commit()
+    book = notes.create_notebook(conn, "Class book")
+    tagged = notes.create_page(conn, book["id"], "Lecture 1", subject_id=algebra)
+    plain = notes.create_page(conn, book["id"], "Shopping")
+    assert tagged["subject_id"] == algebra and plain["subject_id"] is None
+    assert [p["id"] for p in notes.listing(conn, subject_id=algebra)["pages"]] == [tagged["id"]]
+    assert plain["id"] in [p["id"] for p in notes.listing(conn, subject_id="none")["pages"]]
+    assert tagged["id"] not in [p["id"] for p in notes.listing(conn, subject_id="none")["pages"]]
+    moved = notes.organize_page(conn, plain["id"], {"subject_id": algebra})
+    assert moved["subject_id"] == algebra and moved["title"] == "Shopping"
+    assert notes.organize_page(conn, plain["id"], {"subject_id": None})["subject_id"] is None
+    with pytest.raises(notes.NotesError) as missing:
+        notes.organize_page(conn, plain["id"], {"subject_id": 999})
+    assert missing.value.status == 404
+    with pytest.raises(notes.NotesError):
+        notes.listing(conn, subject_id="maths")
+    conn.execute("DELETE FROM study_subjects WHERE id=?", (algebra,))
+    conn.commit()
+    assert notes.page(conn, tagged["id"])["subject_id"] is None
+
+
+def test_front_creates_tags_and_filters_pages_by_class(workspace, front):
+    conn = workspace.conn
+    algebra = conn.execute("INSERT INTO study_subjects(name) VALUES ('Algebra')").lastrowid
+    conn.commit()
+    book = front("/api/notes/notebooks", {"title": "Book"})
+    created = front("/api/notes/pages", {"notebook_id": book["id"], "title": "L1", "subject_id": algebra})
+    assert created["subject_id"] == algebra
+    other = front("/api/notes/pages", {"notebook_id": book["id"], "title": "Other"})
+    assert [p["id"] for p in front(f"/api/notes?subject_id={algebra}")["pages"]] == [created["id"]]
+    assert [p["id"] for p in front("/api/notes?subject_id=none")["pages"]] == [other["id"]]
+    assert front(f"/api/notes/pages/{other['id']}/organize", {"subject_id": algebra})["subject_id"] == algebra

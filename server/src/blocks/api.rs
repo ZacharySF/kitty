@@ -12,7 +12,7 @@ use crate::search::{docs, query, text::{casefold, decimal_value, is_decimal, str
 use super::{actor::Actor, doc::{self, refuse}, store, text};
 
 type Row = Map<String, Value>;
-const ROOT_TYPES: [&str; 3] = ["page", "document", "quick_note"];
+const ROOT_TYPES: [&str; 4] = ["page", "document", "quick_note", "sheet"];
 const WRITE_TYPES: [&str; 12] = ["bulleted_list", "callout", "code", "divider", "heading_1", "heading_2", "heading_3", "numbered_list", "quote", "text", "to_do", "toggle"];
 const MAX_LIST: usize = 200;
 
@@ -83,7 +83,7 @@ fn summary(row: &Row, notebooks: &HashMap<i64, Value>) -> Done<Value> {
 
 pub fn list_pages(conn: &Connection, query: &str, kind: Option<&str>, limit: i64) -> Done<Value> {
     if query.chars().count() > 200 { return Err(refuse("The title filter is at most 200 characters")); }
-    if kind.is_some_and(|k| !ROOT_TYPES.contains(&k)) { return Err(refuse("Page kind is one of: page, document, quick_note")); }
+    if kind.is_some_and(|k| !ROOT_TYPES.contains(&k)) { return Err(refuse(format!("Page kind is one of: {}", ROOT_TYPES.join(", ")))); }
     if !(1..=200).contains(&limit) { return Err(refuse("Limit must be 1-200")); }
     let wanted = casefold(strip(query));
     let (seq, books, rows) = transaction(conn, false, || {
@@ -156,7 +156,8 @@ fn listed(conn: &Connection, sql: &str, params: impl rusqlite::Params, seq: i64)
     Ok(json!({"blocks": blocks, "count": ids.len(), "truncated": ids.len() > MAX_LIST}))
 }
 fn live_source(column: &str) -> String {
-    format!("JOIN blocks s ON s.id={column} AND s.deleted_at IS NULL JOIN blocks sp ON sp.id=s.page_id AND sp.deleted_at IS NULL AND sp.type IN ('page','document','quick_note')")
+    let kinds = ROOT_TYPES.map(|kind| format!("'{kind}'")).join(",");
+    format!("JOIN blocks s ON s.id={column} AND s.deleted_at IS NULL JOIN blocks sp ON sp.id=s.page_id AND sp.deleted_at IS NULL AND sp.type IN ({kinds})")
 }
 pub fn backlinks(conn: &Connection, target: &str) -> Done<Value> {
     transaction(conn, false, || {
@@ -173,7 +174,7 @@ pub fn backlinks(conn: &Connection, target: &str) -> Done<Value> {
             live_source("r.source_id"), if is_root { " IN (SELECT id FROM blocks WHERE page_id=? AND deleted_at IS NULL)" } else { "=?" });
         result["references"] = listed(conn, &refs, params![id, if is_root { id } else { "" }], seq)?;
         let value = string(&row, "text")?;
-        if is_root && row["type"] == "page" && !strip(value).is_empty() {
+        if is_root && (row["type"] == "page" || row["type"] == "sheet") && !strip(value).is_empty() {
             let sql = format!("SELECT t.block_id FROM block_topics t {} WHERE t.kind='page' AND t.topic=? ORDER BY s.updated_at DESC, s.id", live_source("t.block_id"));
             result["links"] = listed(conn, &sql, [casefold(strip(value))], seq)?;
             let candidates: Vec<String> = searched(query::phrase_blocks(conn, value))?.into_iter().filter(|(_, page)| page != id).map(|(bid, _)| bid).collect();

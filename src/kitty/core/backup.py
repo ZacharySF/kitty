@@ -68,6 +68,7 @@ COUNTS = (
     ("Note pages", "SELECT count(*) FROM blocks WHERE type='page' AND parent_id IS NULL AND deleted_at IS NULL"),
     ("Documents", "SELECT count(*) FROM blocks WHERE type='document' AND parent_id IS NULL AND deleted_at IS NULL"),
     ("Quick notes", "SELECT count(*) FROM blocks WHERE type='quick_note' AND parent_id IS NULL AND deleted_at IS NULL"),
+    ("Sheets", "SELECT count(*) FROM blocks WHERE type='sheet' AND parent_id IS NULL AND deleted_at IS NULL"),
     ("Note attachments", "SELECT count(*) FROM note_attachments"),
     ("Document originals", "SELECT count(*) FROM document_originals"),
     ("Calendar events", "SELECT count(*) FROM calendar_events WHERE deleted=0"),
