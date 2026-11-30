@@ -2613,19 +2613,24 @@ nix develop 'path:./desktop#host-toolchain' --offline --command \
 # To keep using an existing workspace, add: --workspace /absolute/path/to/workspace
 ```
 
-The installer copies the built app and its `kitty-herdr` and `rika-server` sidecars to
+The installer copies the built app and its `rika-server` and `kitty-workshop` sidecars to
 `$XDG_DATA_HOME/kitty/application/bin` (default `~/.local/share/kitty/application`)
 and the backend directory to `application/libexec/kitty-workspace/kitty-web`, the
 same layout as the `.deb`; a reinstall keeps the replaced backend beside it as
-`kitty-web.previous` and removes the flat files of earlier installations. It
+`kitty-web.previous` and removes the flat files of earlier installations. The web
+packs' files (the Brain, Themes, Animations) go back into the installed website from
+this build's own archives in `desktop/.build/packs`: a pack downloaded from the
+release names that release's hashed chunks, which a source build of the same
+version does not import, so the Brain would otherwise show "Brain isn't installed".
+A missing archive stops the install before anything is replaced. It
 installs the icon and **rika!** application-menu entry, and creates
 `$XDG_BIN_HOME/kitty-workspace` (default `~/.local/bin/kitty-workspace`).
 It captures only runtime library/schema/media settings from the build environment,
 not secrets, and does not depend on the repository at launch. Keep those Nix
 runtime store paths available. The launcher does not run `nix develop` or need an
 open terminal. The installer never copies over or deletes workspace files.
-`--binary`, `--backend` (the backend directory), `--herdr`, `--server`, and `--icon`
-can select explicit build artifacts.
+`--binary`, `--backend` (the backend directory), `--server`, `--workshop`, `--packs`
+(the pack archives and their `packs.json`) and `--icon` can select explicit build artifacts.
 Alternatively, `--appimage /absolute/path/to/downloaded.AppImage` installs a
 published AppImage rather than loose binaries. Its writable installed location
 remains fixed across signed replacements, with an adjacent `.previous` recovery
