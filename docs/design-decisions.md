@@ -88,3 +88,8 @@
 - Ctrl + R and Ask Rika float Rika in the bottom-right corner over the page; docking beside the page is the person's choice (Dock to the side), and each opening floats again.
 - Rika's page lists its sections in a Career-style left rail instead of a tab bar above the page.
 - Rika's field is one box in every theme: the words take no fill of their own, and a theme's focus ornament wraps the whole field (`data-focus-box`) and follows it as the layout moves.
+
+## Home, tabs and the focus clock (30 Nov 2026)
+- The top bar's Rika button opens home, keeps the theme's accent colour, and is current on home and Rika's page. Her full page opens from the expand icon in home's Rika title row or search; the floating panel keeps its Dock/Close controls.
+- The rika! logo is the single tab-menu trigger, with a count badge only when multiple tabs are open. The menu and all existing tab shortcuts retain their actions; there is no second trigger at the bar's right.
+- The study timer stays visible as a clock icon at rest, with Start focus and Open Study in its popover. Running and paused sessions retain the ring, remaining time and controls; alerts retain their attention dot. The clock glyph has quarter ticks and hands turning around a blossom.

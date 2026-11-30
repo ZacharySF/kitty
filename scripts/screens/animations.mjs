@@ -36,13 +36,13 @@ const strip = async (title, act, count = 8, gap = 130) => {
   await page.waitForTimeout(3800);
 };
 const bar = page.locator(".workbench-top");
-// First a lap at real speed for the video, then the same moves slowed to a seventh for the strips.
+// First a lap at real speed for the video, then the same moves slowed to a seventh for the strips (Rika's button is home).
+const home = () => bar.getByRole("button", { name: "Rika", exact: true }).click();
 for (const name of ["Plan", "Job search", "Study", "Rika"]) { await bar.getByRole("button", { name, exact: true }).click(); await page.waitForTimeout(1500); }
-await page.locator("a.wordmark").click(); await page.waitForTimeout(1600);
 await go("jobs", 1700);
 for (const name of ["Saved", "Apply", "Track", "Find"]) { await page.locator(".jobs-nav").getByRole("button", { name, exact: true }).click(); await page.waitForTimeout(1300); }
 await page.keyboard.press("Control+Space"); await page.waitForTimeout(1100); await page.keyboard.press("Escape"); await page.waitForTimeout(500);
-await page.locator("a.wordmark").click(); await page.waitForTimeout(1600);
+await home(); await page.waitForTimeout(1600);
 { const b = await page.locator(".board .slot").first().boundingBox(); await page.mouse.move(b.x + 20, b.y + 20); await page.mouse.move(b.x + b.width - 30, b.y + b.height - 20, { steps: 25 }); await page.mouse.move(b.x + 60, b.y + 30, { steps: 25 }); }
 await page.waitForTimeout(600);
 const cdp = await context.newCDPSession(page);
@@ -51,7 +51,7 @@ await cdp.send("Animation.setPlaybackRate", { playbackRate: 0.14 });
 await strip("Home → Plan: the page slides in from the right, the old one leaves left", () => bar.getByRole("button", { name: "Plan", exact: true }).click());
 await strip("Plan → Job search: the marker slides along the bar", () => bar.getByRole("button", { name: "Job search", exact: true }).click());
 await strip("Job search → Study: back the other way", () => bar.getByRole("button", { name: "Study", exact: true }).click());
-await strip("Going home: the page steps back", () => page.locator("a.wordmark").click());
+await strip("Going home: the page steps back", home);
 await strip("Opening from a widget: the page grows out of where you pressed", async () => { await page.locator(".board .slot").nth(1).locator("a, button").first().click({ force: true }).catch(() => {}); });
 await go("jobs", 1800);
 const steps = page.locator(".jobs-nav");

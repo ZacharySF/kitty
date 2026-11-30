@@ -622,6 +622,10 @@ and opening it marks the brief seen.
 When Rika opens a page ("open calendar"), the workspace tab navigates there; when an
 agent has no Tern window to focus, its card opens the herdr view.
 
+**Home and Rika's page.** The accent-coloured **Rika** button in the top bar opens
+home and is marked current on home and on Rika's page. **Open Rika's page**, the
+expand icon in home’s Rika title row, opens her full page; search also finds it.
+
 **Rika over any page.** **Ctrl+R** (from anywhere but a terminal) opens Rika's panel
 floating in the bottom-right corner, over the page, which keeps its width. **Dock to the
 side** stands her on the right of the page, which narrows beside her; **Float** puts her
@@ -1930,7 +1934,11 @@ to Settings → Modules. Ctrl Space also finds every section.
 its buttons (Start, Pause, or Resume and Stop) and a bezel of sixty ticks that go out
 clockwise as the phase runs.
 It is the same timer as Study's and the top bar's, so starting it in one place starts it in
-all. **Agent session** shows one coding-agent session's usage (see Agent usage under
+all. The top bar always shows a clock when the study timer is available: an icon at rest,
+the ring and remaining time while running or paused, and a dot when an alert needs
+attention. Press it for controls and alerts; at rest it offers **Start focus** and
+**Open Study**.
+**Agent session** shows one coding-agent session's usage (see Agent usage under
 the Terminal module); it appears once usage is on for an agent.
 
 **Edit** under the widgets (or **Edit home** in Ctrl Space, or Ctrl+Shift+Space) unlocks
@@ -2402,8 +2410,12 @@ jobs/pipeline; Space marks; Enter opens details. Job actions include `t` tier,
 Shift+F opens the reviewed autofill plan for marked, opened or focused jobs.
 Letter shortcuts pause while typing or using dialogs. Ctrl/⌘W closes the active
 workspace tab using the same unsaved-edit confirmation as its close button; the
-last tab returns to a fresh home tab. Ctrl/⌘T opens a new tab. Native browser
-print and reload shortcuts are not intercepted.
+last tab returns to a fresh home tab. Ctrl/⌘T opens a new tab.
+The **rika! logo** opens the tab menu: switch, close or create a tab, or open Settings,
+Notifications and Keyboard shortcuts. A small count appears with more than one tab.
+Ctrl+Tab / Ctrl+Shift+Tab (also Ctrl+PageDown / Ctrl+PageUp) switch tabs; Ctrl/⌘O shows
+the tab overview. Ctrl+← / Ctrl+→ step through top-bar groups outside text fields.
+Native browser print is not intercepted; Ctrl/⌘R opens Rika as described above.
 
 **Panel fullscreen:** press **Ctrl+F** anywhere, even while typing, or F outside
 text editing, to fill the rika! window with the focused view or graph. Click a
