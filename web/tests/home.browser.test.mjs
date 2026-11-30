@@ -691,6 +691,31 @@ describe("a chat start", () => {
     assert.ok(scroll <= client, `the page is ${scroll}px wide in a ${client}px window`);
     await context.close();
   });
+
+  test("a long conversation scrolls as the whole chat, not as a box in its column", async () => {
+    const LONG = {
+      "/rika/history*": {
+        items: Array.from({ length: 12 }, (_, index) => [
+          { kind: "message", id: index * 2 + 1, role: "user", text: `Question ${index + 1} about the week`, created_at: `2026-11-02T11:${String(index).padStart(2, "0")}:00Z` },
+          { kind: "message", id: index * 2 + 2, role: "rika", text: `Answer ${index + 1}: three things are due, the first on Tuesday.`, tier: "standard", status: "done", reply_to: index * 2 + 1, created_at: `2026-11-02T11:${String(index).padStart(2, "0")}:04Z` },
+        ]).flat(),
+        has_more: false, next_before: null,
+      },
+    };
+    const { page, problems, context } = await open({ home: { ...HOME, start: "chat", template: "learn-chat" }, routes: LONG, ready: (page) => page.getByText("Answer 12: three things are due").first() });
+    const chat = page.getByRole("region", { name: "Rika" });
+    const [start, said, field] = await Promise.all([chat.boundingBox(), chat.getByRole("region", { name: "Conversation" }).boundingBox(), chat.locator(".foot").boundingBox()]);
+    const scroller = await chat.locator(".scroll").evaluate((node) => { const { left, right } = node.getBoundingClientRect(); return { left, right, scrolls: node.scrollHeight > node.clientHeight + 1, top: node.scrollTop }; });
+    assert.ok(scroller.scrolls, "the synthetic conversation is long enough to scroll");
+    assert.ok(scroller.left <= start.x + 1 && scroller.right >= start.x + start.width - 1, `the scroller ${JSON.stringify(scroller)} is narrower than the chat ${JSON.stringify(start)}`);
+    assert.ok(said.width <= 46 * 16 + 1 && Math.abs(said.x - field.x) <= 2 && Math.abs(said.width - field.width) <= 2, `the conversation ${JSON.stringify(said)} leaves the field's column ${JSON.stringify(field)}`);
+    // The wheel over the empty margin left of the column scrolls the conversation.
+    await page.mouse.move(start.x + 20, start.y + start.height / 2);
+    await page.mouse.wheel(0, -400);
+    await page.waitForFunction((top) => document.querySelector('[aria-label="Rika"] .scroll').scrollTop < top - 100, scroller.top);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
 });
 
 describe("a chat start's look, what follows the first message and the way to the widgets", () => {
