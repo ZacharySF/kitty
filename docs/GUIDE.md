@@ -622,10 +622,13 @@ and opening it marks the brief seen.
 When Rika opens a page ("open calendar"), the workspace tab navigates there; when an
 agent has no Tern window to focus, its card opens the herdr view.
 
-**Rika beside any page.** **Ctrl+R** (from anywhere but a terminal) opens Rika's panel
-on the right of the page you are on, and the page narrows beside it; Ctrl+R again,
-**Escape** or **Close** puts it away. Pages with Rika's panel already on them (home, the
-Rika page) focus her field instead. Every module also has an **Ask Rika** button in its
+**Rika over any page.** **Ctrl+R** (from anywhere but a terminal) opens Rika's panel
+floating in the bottom-right corner, over the page, which keeps its width. **Dock to the
+side** stands her on the right of the page, which narrows beside her; **Float** puts her
+back in the corner. Each Ctrl+R opens her floating again. Ctrl+R again, **Escape** or
+**Close** puts her away. Pages with Rika's panel already on them (home, the
+Rika page) focus her field instead. The Rika page lists Chat, Agents, Customise, Memory,
+Email, Routing, Voice and Usage in a left rail, as Career lists its pages. Every module also has an **Ask Rika** button in its
 header row that opens the same panel. **Rika knows what you are looking at.** Each
 request you send says which view is open and, when the page has one open, which item:
 the note page, calendar week or event, deck, study subject, math topic, job or

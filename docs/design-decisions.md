@@ -83,3 +83,8 @@
 
 ## Top bar order (23 Nov 2026)
 - Rika and Study swap places: the top bar reads Brain, Plan, Rika, Career, Study. Ctrl + ← / → steps through them in that order.
+
+## Rika over the page (30 Nov 2026)
+- Ctrl + R and Ask Rika float Rika in the bottom-right corner over the page; docking beside the page is the person's choice (Dock to the side), and each opening floats again.
+- Rika's page lists its sections in a Career-style left rail instead of a tab bar above the page.
+- Rika's field is one box in every theme: the words take no fill of their own, and a theme's focus ornament wraps the whole field (`data-focus-box`) and follows it as the layout moves.
