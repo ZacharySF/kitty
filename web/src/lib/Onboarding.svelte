@@ -2,8 +2,13 @@
   import { onMount, tick, untrack } from "svelte";
   import { Button } from "@nunera/bracket";
   import { api, type Bootstrap, type ModulesState } from "./api";
+  import { buildStore, setPreferences } from "./build.svelte";
+  import TemplateGallery from "./home/TemplateGallery.svelte";
+  import { OWN_USE } from "./home/templatePick";
+  import { TEMPLATES, arrangement, suggestTemplate, type Template } from "./home/templates";
   import ModulePicker from "./ModulePicker.svelte";
   import { moduleStore } from "./modulePicker.svelte";
+  import { activeModules } from "./modules.svelte";
   import { tutorialSteps, type AccountState } from "./onboarding";
   import type { View } from "./workspace";
   import { currentTheme, THEME_EVENT } from "./themes";
@@ -16,8 +21,12 @@
   let { workspace, onview }: { workspace: Bootstrap | null; onview: (view: View) => void } = $props();
   let account = $state<AccountState | null>(null);
   let mode = $state<"welcome" | "tour" | "finish" | null>(null);
-  // The welcome card's steps: account, the module picker, its restart, then the tour offer.
-  let welcomeStep = $state<"account" | "modules" | "restart" | "tour">("account");
+  // The welcome card's steps: account, the module picker, its restart, the home template, then the tour offer.
+  let welcomeStep = $state<"account" | "modules" | "restart" | "home" | "tour">("account");
+  /** The template chosen on Pick a home; Rika's suggestion until another is chosen. */
+  let picked = $state("");
+  const suggested = $derived(suggestTemplate({ enabled: moduleStore.modules?.configured ?? activeModules.enabled }));
+  const chosen = $derived(TEMPLATES.find((item) => item.id === picked) ?? suggested);
   /** The desktop app could not be asked to restart (a plain browser): the card says to. */
   let restartByHand = $state(false);
   let stepIndex = $state(0);
@@ -103,8 +112,8 @@
     try {
       account = await api<AccountState>("/account");
       if (!account.onboarding.welcome_completed) mode = "welcome";
-      // The first run's restart lands here: the welcome is done, the tour is still on offer.
-      else if (!account.onboarding.tutorial_completed) { welcomeStep = "tour"; mode = "welcome"; }
+      // The first run's restart lands here: the welcome is done, the home and the tour are still on offer.
+      else if (!account.onboarding.tutorial_completed) { if (buildStore.build.ui.home.template_offered) welcomeStep = "tour"; else pickHome(); mode = "welcome"; }
     } catch (cause) { error = `Could not load the welcome guide: ${(cause as Error).message}`; }
   }
   onMount(() => {
@@ -173,16 +182,33 @@
     await cancelConnection();
     welcomeStep = "modules"; error = "";
   }
-  /** The picker saved: a changed selection restarts rika! by itself, else on to the tour offer. */
+  /** The picker saved: a changed selection restarts rika! by itself, else on to Pick a home. */
   async function afterModules(state: ModulesState) {
     error = "";
-    if (!state.restart_required) { welcomeStep = "tour"; return; }
+    if (!state.restart_required) { pickHome(); return; }
     try {
       await save({ welcome_completed: true });
       restartByHand = false;
       welcomeStep = "restart";
       restartByHand = !(await moduleStore.restart());
     } catch (cause) { error = (cause as Error).message; }
+  }
+  function pickHome() {
+    picked = suggested.id;
+    welcomeStep = "home";
+  }
+  /** Using a template arranges home (its modules stay as chosen); keeping the home only ends the offer. */
+  async function useTemplate(template: Template) {
+    busy = true; error = "";
+    if (await setPreferences(arrangement(template))) welcomeStep = "tour";
+    else error = `Could not save ${template.name} as your home. Try again.`;
+    busy = false;
+  }
+  async function keepHome() {
+    busy = true; error = "";
+    if (buildStore.build.ui.home.template_offered || (await setPreferences({ ui: { home: { template_offered: true } } }))) welcomeStep = "tour";
+    else error = "Could not save this home. Try again.";
+    busy = false;
   }
   function startTour() {
     originalView = (window.location.hash.slice(1).split("/")[0] || "today") as View;
@@ -212,7 +238,8 @@
 </script>
 
 {#if error && !mode}<button class="guide-retry" onclick={() => { error = ""; void load(); }}>{error} Retry the welcome guide.</button>{/if}
-<dialog bind:this={dialog} class:tour={mode === "tour"} class:wide={mode === "welcome" && welcomeStep === "modules"} class="onboarding" aria-labelledby="onboarding-title"
+<dialog bind:this={dialog} class:tour={mode === "tour"} class:wide={mode === "welcome" && (welcomeStep === "modules" || welcomeStep === "home")}
+  class:gallery={mode === "welcome" && welcomeStep === "home"} class="onboarding" aria-labelledby="onboarding-title"
   oncancel={(event) => { event.preventDefault(); if (!moduleStore.busy) void finish(); }}>
   {#if mode === "tour"}
     {#if rect}<div class="spotlight" aria-hidden="true" style={`left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px`}></div>{:else}<div class="tour-shade"></div>{/if}
@@ -235,7 +262,7 @@
   {:else if mode}
     <div class="welcome">
       <div class="welcome-tools"><Button size="sm" variant="ghost" disabled={busy || moduleStore.busy} onclick={finish} aria-label="Skip onboarding">Skip</Button></div>
-      {#if mode === "finish" || welcomeStep !== "modules"}<img class="brain" src={`/art/brain-${scheme}.webp`} alt="" width="760" height="652" />{/if}
+      {#if mode === "finish" || (welcomeStep !== "modules" && welcomeStep !== "home")}<img class="brain" src={`/art/brain-${scheme}.webp`} alt="" width="760" height="652" />{/if}
       <div class="welcome-body">
         {#if mode === "finish"}
           <h1 id="onboarding-title">You're set</h1>
@@ -265,10 +292,17 @@
         {:else if welcomeStep === "restart"}
           {#if restartByHand}
             <h1 id="onboarding-title">Restart rika! to finish</h1>
-            <Button variant="solid" intent="primary" size="lg" full onclick={() => (welcomeStep = "tour")}>Continue</Button>
+            <Button variant="solid" intent="primary" size="lg" full onclick={pickHome}>Continue</Button>
           {:else}
             <h1 id="onboarding-title" role="status">Restarting rika!…</h1>
           {/if}
+        {:else if welcomeStep === "home"}
+          <h1 id="onboarding-title">Pick a home</h1>
+          <TemplateGallery bind:selected={picked} suggested={suggested.id} disabled={busy} onuse={useTemplate} />
+          <div class="home-actions">
+            <Button variant="ghost" size="lg" disabled={busy} onclick={keepHome}>Keep this home</Button>
+            {#if !OWN_USE.includes(buildStore.build.ui.home.template_view)}<Button variant="solid" intent="primary" size="lg" disabled={busy} onclick={() => useTemplate(chosen)}>Use {chosen.name}</Button>{/if}
+          </div>
         {:else}
           <h1 id="onboarding-title">Take a quick tour?</h1>
           <Button variant="solid" intent="primary" size="lg" full disabled={busy} onclick={beginTour}>Show me around</Button>
@@ -283,6 +317,8 @@
 <style>
   :global(:root body) .onboarding { color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 0; width: min(420px, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 24px); overflow: auto; box-shadow: var(--overlay-shadow); }
   :global(:root body) .onboarding.wide { width: min(560px, calc(100vw - 24px)); }
+  :global(:root body) .onboarding.gallery { width: min(760px, calc(100vw - 24px)); }
+  .home-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 6px; }
   .wide .welcome-body { padding-top: 8px; }
   .wide h1, .wide .note { text-align: left; }
   .wide .note { margin-bottom: 6px; }

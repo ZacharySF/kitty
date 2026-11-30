@@ -42,7 +42,11 @@ export const ICONS: Record<string, IconDef> = {
   resumes: { path: "M14 2H5v20h14V7Zm0 0v5h5M8 12h8M8 16h8", accents: [[16.6, 4.4, 2.3]] },
   sources: { path: "M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0", accents: [[12, 12, 4]] },
   inbox: { path: "M4 3h16l2 13v5H2v-5Zm-2 13h6l2 3h4l2-3h6", accents: [[12, 9, 3]] },
-  settings: { path: "M4 7h.6M11.4 7H20M4 17h8.6M19.4 17H20", accents: [[8, 7, 3.2], [16, 17, 3.2]] },
+  // A six-tooth gear whose hub is the blossom.
+  settings: {
+    path: "M9.57 5.33L10 2.61A9.6 9.6 0 0 1 14 2.61L14.43 5.33A7.1 7.1 0 0 1 16.56 6.56L19.13 5.58A9.6 9.6 0 0 1 21.13 9.03L18.99 10.77A7.1 7.1 0 0 1 18.99 13.23L21.13 14.97A9.6 9.6 0 0 1 19.13 18.42L16.56 17.44A7.1 7.1 0 0 1 14.43 18.67L14 21.39A9.6 9.6 0 0 1 10 21.39L9.57 18.67A7.1 7.1 0 0 1 7.44 17.44L4.87 18.42A9.6 9.6 0 0 1 2.87 14.97L5.01 13.23A7.1 7.1 0 0 1 5.01 10.77L2.87 9.03A9.6 9.6 0 0 1 4.87 5.58L7.44 6.56A7.1 7.1 0 0 1 9.57 5.33Z",
+    accents: [[12, 12, 3.8]],
+  },
   reports: { path: "M4 3v18h17M8 16v-4M13 16V7M18 16v-5", accents: [[18, 6.2, 2.6]] },
   mail: { path: "M3 5h18v14H3Zm0 0 9 8 9-8", accents: [[18.4, 16.2, 2.5]] },
   questions: { path: "M8 8a4 4 0 1 1 7 3c-2 1-3 2-3 4", accents: [[12, 19.2, 2.4]] },
@@ -51,6 +55,17 @@ export const ICONS: Record<string, IconDef> = {
   close: plain("m6 6 12 12M6 18 18 6"),
   refresh: plain("M20 7v5h-5M4 17v-5h5M5.2 7a8 8 0 0 1 13.2-2L20 8M4 16l1.6 3A8 8 0 0 0 19 17"),
   check: plain("m5 12 4 4L19 6"),
+  // Search fields and Find buttons: an open lens with a glint, unlike the Jobs view's blossom-filled one.
+  search: plain("M11 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13ZM15.8 15.8 20 20M8 9a3.4 3.4 0 0 1 3-2"),
+  // Rika's page rail (RikaPage.svelte).
+  chat: plain("M4 5h16v11H10l-6 4Z"),
+  voice: plain("M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3ZM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6"),
+  memory: plain("M3 4h18v4H3ZM5 8v12h14V8M10 12h4"),
+  routing: plain("M4 12h5l5-6h6M17 3l3 3-3 3M9 12l5 6h6M17 15l3 3-3 3"),
+  customise: plain("M4 7h9M17 7h3M4 17h3M11 17h9M15 5a2 2 0 1 1 0 4 2 2 0 0 1 0-4ZM9 15a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z"),
+  // Rika's floating panel: dock it to the side, or float it back in the corner (RikaDock.svelte).
+  "dock-side": plain("M3 4h18v16H3ZM14 4v16"),
+  float: plain("M3 4h18v16H3ZM12 12.5h6v4.5h-6Z"),
   clock: plain("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 7.5V12l3 2"),
   timer: plain("M12 6a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15ZM12 10v3.5M9.5 3h5M18.2 7.3l1.3-1.3"),
   pulse: plain("M3 12h4l2.5-6 4 12 2.5-6H21"),

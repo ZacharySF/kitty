@@ -1,18 +1,23 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
   import { cubicOut } from "svelte/easing";
   import { prefersReducedMotion } from "./appearance";
+  import ChatStart from "./home/ChatStart.svelte";
   import HomeWidget from "./home/HomeWidget.svelte";
   import WidgetMenu from "./home/WidgetMenu.svelte";
   import type { Bootstrap } from "./api";
   import { buildStore, setPreferences } from "./build.svelte";
-  import { HEIGHT_LIMITS, HOME_WIDGETS, MAX_COLUMNS, RIKA_LIMITS, WIDTH_LIMITS, columnShares, isSmall, nextRikaSide, placeWidget, resolveHome, rikaShare, rikaSide, rikaSideAt, savedHome, snapHeight, spareWidgets, splitWidths, widgetHeight, withHeight, type HomeWidgetId, type RikaSide } from "./home/layout";
-  import { homeEditor, templatePicker } from "./home/templatePicker.svelte";
+  import { FLOAT_LIMITS, HEIGHT_LIMITS, HOME_WIDGETS, MAX_COLUMNS, RIKA_LIMITS, TOP_ZONE, WIDTH_LIMITS, chatRail, columnShares, floatBox, floatValue, isSmall, moveFloat, nextRikaSide, placeWidget, resolveHome, rikaShare, rikaSide, rikaSideAt, savedHome, snapHeight, spareWidgets, splitWidths, widgetHeight, withHeight, type HomeWidgetId, type RikaSide } from "./home/layout";
+  import { homeBoard, homeEditor, templatePicker } from "./home/templatePicker.svelte";
+  import { chatChoices, chatStart, type ChatAfter, type ChatLook, type ChatWidgets, type HomeStart } from "./home/templates";
   import { TONES, toneColor, withTone } from "./home/tones";
   import TemplateSuggestion from "./home/TemplateSuggestion.svelte";
   import { activeModules } from "./modules.svelte";
   import RikaPanel from "./rika/RikaPanel.svelte";
   import { rika } from "./rika/session.svelte";
+  import Popover from "./ui/Popover.svelte";
+  import Select from "./ui/Select.svelte";
   import type { View } from "./workspace";
   import { useWorkspaceContext } from "./workspaceContext.svelte";
 
@@ -27,12 +32,20 @@
    * move it with the arrow keys; drag its bottom edge (or Shift + Up/Down on the handle) to
    * set its height, double-click the edge for its own height back; Remove it, or bring one
    * in from the Widgets menu of the bar at the bottom (press it, or drag it to its place).
-   * The bar also holds the colours, Hide Rika and Done, which saves the arrangement. In edit
+   * The bar also holds the colours, where Rika stands (Left, Middle, Right, Top, Floating), what home opens on
+   * (with a chat start's choices under Chat), Hide Rika and Done, which saves the arrangement. In edit
    * mode a splitter between the two columns, and one beside Rika's column, sets how the
    * width is shared (drag, arrow keys, Shift + Left/Right on a handle, double-click to reset),
-   * and Rika's own handle moves its column between the two widget columns or to their right
-   * (and back to the left, where it starts): it lands in the third of home it is dragged
-   * over (or Left/Right on the handle), and `ui.home.rika_side` keeps it.
+   * and Rika's column (held anywhere, or by its handle) moves between the two widget columns, to their right
+   * or above them (and back to the left, where it starts): while it is held, labelled drop zones show the
+   * thirds of home under a band along its top, it lands in the one it is let go over (or Left/Right on the handle), and
+   * `ui.home.rika_side` keeps it. On top Rika is a short, wide band, the field under its latest message; floating, it is a
+   * window over the board that drags by its title bar or moves 16px an arrow key on its handle, kept inside
+   * home, its place `ui.home.rika_float`. A phone stacks both like the others. A home that opens on Rika
+   * (`ui.home.start: "chat"`, home/ChatStart.svelte) shows her alone in the look `ui.home.chat_look` picks;
+   * after the first message the conversation stays alone, gives way to the board (Rika's panel carries it)
+   * or takes the widgets in as a rail (`ui.home.chat_after`); the board comes in for the session from the
+   * Widgets button or Alt + W, or sits below the question (`ui.home.chat_widgets`). Edit mode always shows the board.
    */
   let { revision, counts, onview }: { revision: number; counts?: Bootstrap["counts"]; onview: (view: View) => unknown } = $props();
   const pane = useWorkspaceContext();
@@ -55,11 +68,113 @@
   let draftSide = $state<RikaSide | null>(null);
   const side = $derived(rikaSide(draftSide ?? buildStore.build.ui.home.rika_side, columns.length));
   /** How many widget columns stand side by side right now: two only in a window wide enough for both. */
-  const across = () => (columns.length >= 2 && window.matchMedia("(min-width: 1200px)").matches ? 2 : 1);
+  const wideWindow = new MediaQuery("min-width: 1200px");
+  const across = () => (columns.length >= 2 && wideWindow.current ? 2 : 1);
   /** The side Rika is drawn on: a middle without two columns side by side is the left. */
   const drawn = () => rikaSide(side, across());
+  /** Phone widths stack Rika over the widgets, wherever it stands. */
+  const phone = new MediaQuery("max-width: 599.98px");
+  /** Home's size: a floating Rika's window stays inside it. */
+  let roomWidth = $state(0);
+  let roomHeight = $state(0);
+  const room = $derived({ width: roomWidth || FLOAT_LIMITS.width, height: roomHeight || FLOAT_LIMITS.height });
+  /** A floating Rika's window while it is dragged (the build's `ui.home.rika_float` otherwise). */
+  let floatDraft = $state<string | null>(null);
+  const floatAt = $derived(floatBox(floatDraft ?? buildStore.build.ui.home.rika_float, room));
+  const floating = $derived(side === "floating" && !phone.current);
+  let floatHold: { dx: number; dy: number; pointer: number } | null = null;
+  function keepFloat(value: string) {
+    floatDraft = null;
+    void setPreferences({ ui: { home: { rika_float: value } } });
+  }
+  /** The window's title bar (or its handle) held: the window follows the pointer, inside home. */
+  function holdFloat(event: PointerEvent) {
+    const target = event.target as HTMLElement;
+    if (!floating || event.button !== 0 || !home) return;
+    if (!target.closest('[data-handle="rika-float"]') && (!target.closest(".home-widget > header") || target.closest("button, input, [role='combobox']"))) return;
+    event.preventDefault();
+    const box = home.getBoundingClientRect();
+    floatHold = { dx: event.clientX - box.left - floatAt.x, dy: event.clientY - box.top - floatAt.y, pointer: event.pointerId };
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+  }
+  function moveHeld(event: PointerEvent) {
+    if (!floatHold || event.pointerId !== floatHold.pointer || !home) return;
+    const box = home.getBoundingClientRect();
+    const at = floatAt;
+    floatDraft = floatValue(moveFloat(at, event.clientX - box.left - floatHold.dx - at.x, event.clientY - box.top - floatHold.dy - at.y, room));
+  }
+  function dropFloat(event: PointerEvent) {
+    if (!floatHold || event.pointerId !== floatHold.pointer) return;
+    floatHold = null;
+    if (floatDraft !== null) keepFloat(floatDraft);
+  }
+  /** Arrow keys on the window's handle: 16px that way, inside home. */
+  function nudgeFloat(event: KeyboardEvent) {
+    const steps: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    const step = steps[event.key];
+    if (!step) return;
+    event.preventDefault();
+    keepFloat(floatValue(moveFloat(floatAt, step[0] * FLOAT_LIMITS.step, step[1] * FLOAT_LIMITS.step, room)));
+  }
+  /** The edit bar's Rika control: a side picked there, said on the bar's status line. */
+  function placeRika(value: string) {
+    draftSide = rikaSide(value, 2);
+    said = `Rika: ${draftSide}`;
+  }
   /** Rika's panel can leave home too: "rika" among the build's hidden widgets. The drawer still opens with Ctrl + J. */
   let draftPanel = $state<boolean | null>(null);
+  const panel = $derived(draftPanel ?? !buildStore.build.ui.home.hidden.includes("rika"));
+  /** What home opens on: its widgets, or Rika alone (the saved `ui.home.start`; the bar's choice while editing). */
+  let draftStart = $state<HomeStart | null>(null);
+  const savedStart = $derived<HomeStart>(buildStore.build.ui.home.start === "chat" ? "chat" : "widgets");
+  /** A chat start's look, what follows its first message and the way to its widgets (the bar's Chat choices while editing). */
+  let draftChat = $state<{ look: ChatLook; after: ChatAfter; widgets: ChatWidgets } | null>(null);
+  const chat = $derived(draftChat ?? chatChoices(buildStore.build.ui.home));
+  function pickChat(next: { chat_look?: string; chat_after?: string; chat_widgets?: string }, words: string) {
+    draftChat = chatChoices({ chat_look: chat.look, chat_after: chat.after, chat_widgets: chat.widgets, ...next });
+    said = words;
+  }
+  const LOOKS: { value: ChatLook; label: string }[] = [
+    { value: "centred", label: "Centred" }, { value: "composer", label: "Field at the foot" }, { value: "rail", label: "With a rail" },
+    { value: "cards", label: "Prompt cards" }, { value: "command", label: "Command line" },
+  ];
+  const AFTERS: { value: ChatAfter; label: string }[] = [{ value: "stay", label: "Stay" }, { value: "widgets", label: "Widgets" }, { value: "rail", label: "Rail" }];
+  const WAYS: { value: ChatWidgets; label: string }[] = [{ value: "button", label: "Button" }, { value: "below", label: "Below" }, { value: "key", label: "Alt + W" }];
+  /** Nothing said to Rika yet: no conversation, brain dump transcript or Agents cards to show. */
+  const fresh = $derived(!rika.entries.length && !(rika.listening && rika.voice.mode === "dump") && rika.drawer.section !== "agents");
+  const opensChat = $derived(!editing && savedStart === "chat");
+  /** After the first message, a chat start that gives way to the board (with Rika's panel to carry the conversation). */
+  const handedOver = $derived(opensChat && chat.after === "widgets" && !fresh && panel);
+  /** Rika alone: until the board is brought in (never with the board below the question) or the first message hands over. */
+  const chatting = $derived(opensChat && !handedOver && (chat.widgets === "below" || !homeBoard.shown));
+  /** The Widgets button at the top right: a chat start that reaches its board by button, until the first message hands over. */
+  const toggled = $derived(opensChat && chat.widgets === "button" && !handedOver);
+  const asked = $derived(chatStart(buildStore.build.ui.home.template ?? ""));
+  /** A chat start's rail: the board's widgets once the first message brings them in, else Today and Up next on the rail look. */
+  const railJoins = $derived(chat.after === "rail" && !fresh);
+  const railWidgets = $derived<HomeWidgetId[]>(railJoins ? columns.flat() : chat.look === "rail" ? chatRail(enabled) : []);
+  // The field the reader was in goes when Rika alone gives way to the board, or comes back: the one now shown takes the focus.
+  let wasChatting: boolean | null = null;
+  $effect(() => {
+    const now = chatting;
+    if (wasChatting === null || wasChatting === now || !pane.active) {
+      wasChatting = now;
+      return;
+    }
+    wasChatting = now;
+    void tick().then(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      home?.querySelector<HTMLElement>('[aria-label="Ask Rika"]')?.focus();
+    });
+  });
+  /** Alt + W on a chat start brings the board in or takes it out (not with the board below the question). */
+  function boardKey(event: KeyboardEvent) {
+    if (!pane.active || !opensChat || handedOver || chat.widgets === "below") return;
+    if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || (event.code !== "KeyW" && event.key.toLowerCase() !== "w")) return;
+    if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
+    event.preventDefault();
+    if (!event.repeat) homeBoard.shown = !homeBoard.shown;
+  }
   /** Colour-coding: a tone dragged from the palette onto a widget, or picked there and then pressed onto one. */
   let draftTones = $state<string[] | null>(null);
   const tones = $derived(draftTones ?? buildStore.build.ui.home.tones);
@@ -72,7 +187,6 @@
   }
   /** Colour-coded widgets make the board a grid of panes: one gutter both ways, every column ending on the same line. */
   const paned = $derived(columns.some((column) => column.some((id) => toneColor(tones, id))));
-  const panel = $derived(draftPanel ?? !buildStore.build.ui.home.hidden.includes("rika"));
   let board = $state<HTMLElement>();
   let home = $state<HTMLElement>();
   /** Which splitter the pointer holds. */
@@ -82,6 +196,8 @@
   const heights = $derived(draftHeights ?? buildStore.build.ui.home.heights ?? []);
   /** What edit mode last did, for screen readers (the bar's status line). */
   let said = $state("");
+  /** The edit bar's height: home keeps that much room (and the gap under the bar) free at its foot. */
+  let barHeight = $state(0);
   /** Widgets glide to new places after a move (never when edit mode opens or a size changes), unless motion is reduced. */
   let moving = false;
   const glide = (_node: Element, { from, to }: { from: DOMRect; to: DOMRect }) => {
@@ -146,8 +262,9 @@
     const next = savedHome($state.snapshot(draft) ?? [], $state.snapshot(buildStore.build.ui.home), enabled);
     const sized = { widths: draftWidths ? $state.snapshot(draftWidths) : $state.snapshot(buildStore.build.ui.home.widths), rika: draftRika ?? buildStore.build.ui.home.rika };
     const hidden = [...next.hidden.filter((id) => id !== "rika"), ...(panel ? [] : ["rika"])];
-    const placed = { rika_side: draftSide ?? buildStore.build.ui.home.rika_side };
-    if (!(await setPreferences({ ui: { home: { ...next, hidden, ...sized, ...placed, tones: $state.snapshot(tones), heights: $state.snapshot(heights) } } }))) {
+    const placed = { rika_side: draftSide ?? buildStore.build.ui.home.rika_side, start: draftStart ?? savedStart };
+    const talk = draftChat ? { chat_look: draftChat.look, chat_after: draftChat.after, chat_widgets: draftChat.widgets } : {};
+    if (!(await setPreferences({ ui: { home: { ...next, hidden, ...sized, ...placed, ...talk, tones: $state.snapshot(tones), heights: $state.snapshot(heights) } } }))) {
       failure = "Could not save the arrangement.";
       return;
     }
@@ -157,6 +274,10 @@
     said = "";
     draftRika = null;
     draftSide = null;
+    // A start (or its choices) just chosen shows itself.
+    if (draftStart || draftChat) homeBoard.shown = false;
+    draftStart = null;
+    draftChat = null;
     draftPanel = null;
     draftTones = null;
     toneInHand = null;
@@ -220,8 +341,11 @@
     return true;
   }
 
-  /** A widget (or Rika's column) held by its handle: a preview rides under the pointer and its place opens where it would land. */
+  /** A widget (or Rika's column) held by its handle (Rika's anywhere): a preview rides under the pointer and its place opens where it would land. */
   let carrying = $state<{ id: HomeWidgetId | "rika"; x: number; y: number; pointer: number } | null>(null);
+  /** Rika's drop zones while its column is held: a band along home's top, under it the thirds of home, or its halves without a middle. */
+  const SIDE_LABELS: Record<RikaSide, string> = { left: "Left", middle: "Middle", right: "Right", top: "Top", floating: "Floating" };
+  const zones = $derived<RikaSide[]>(carrying?.id !== "rika" ? [] : across() < 2 ? ["top", "left", "right"] : ["top", "left", "middle", "right"]);
   function carry(event: PointerEvent, id: HomeWidgetId | "rika") {
     if (!draft || event.button !== 0) return;
     event.preventDefault();
@@ -256,9 +380,9 @@
     carrying = { ...carrying, x: event.clientX, y: event.clientY };
     const held = carrying.id;
     if (held === "rika") {
-      // Rika lands in the third of home the pointer is over.
+      // Rika lands on top over the band along home's top, else in the third of home the pointer is over.
       const box = home?.getBoundingClientRect();
-      if (box) draftSide = rikaSideAt((event.clientX - box.left) / box.width, across());
+      if (box) draftSide = rikaSideAt((event.clientX - box.left) / box.width, across(), (event.clientY - box.top) / box.height);
       return;
     }
     const hits = document.elementsFromPoint(event.clientX, event.clientY);
@@ -329,27 +453,47 @@
   }
 </script>
 
-<!-- While editing Rika keeps its column, dimmed and still like a widget's content, under its own handle.
-     With the panel off home, the template offer (the palette's Templates) still shows in it. -->
+<svelte:window onkeydown={boardKey} />
+
+<!-- A floating Rika's handle, at the right of its title row: the arrow keys move the window. -->
+{#snippet floatHandle()}
+  <button type="button" class="handle" data-handle="rika-float" aria-label="Move Rika: drag the title bar, or use the arrow keys" title="Drag, or use the arrow keys" onkeydown={nudgeFloat}>
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M5 3.5h.01M5 8h.01M5 12.5h.01M11 3.5h.01M11 8h.01M11 12.5h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+  </button>
+{/snippet}
+
+<!-- A chat start's rail: Today and Up next, or the board's widgets once the first message brings them in. -->
+{#snippet chatRailWidgets()}
+  {#each railWidgets as widget (widget)}
+    <HomeWidget {widget} idPrefix={`${homeId}-rail`} {revision} {onview} />
+  {/each}
+{/snippet}
+
+<!-- While editing Rika keeps its column, dimmed and still like a widget's content, under its own handle;
+     the whole column drags. With the panel off home, the template offer (the palette's Templates) still shows in it. -->
 {#snippet rikaColumn()}
   {#if panel || templatePicker.open}
-    <div class="rika-column" class:editing>
+    <!-- The keyboard way is the handle's arrow keys, or the bar's Rika control. -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="rika-column" class:editing class:held={carrying?.id === "rika"} class:floating
+      style:left={floating ? `${floatAt.x}px` : null} style:top={floating ? `${floatAt.y}px` : null}
+      style:width={floating ? `${floatAt.w}px` : null} style:height={floating ? `${floatAt.h}px` : null}
+      onpointerdown={(event) => (editing ? carry(event, "rika") : holdFloat(event))} onpointermove={moveHeld} onpointerup={dropFloat} onpointercancel={dropFloat}>
       {#if editing}
         <div class="tools">
-          <button type="button" class="handle" data-handle="rika" aria-label="Move Rika: drag, or use the arrow keys"
-            onkeydown={nudgeRika} onpointerdown={(event) => carry(event, "rika")}>
+          <button type="button" class="handle" data-handle="rika" aria-label="Move Rika: drag, or use the arrow keys" onkeydown={nudgeRika}>
             <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M5 3.5h.01M5 8h.01M5 12.5h.01M11 3.5h.01M11 8h.01M11 12.5h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
           </button>
         </div>
       {/if}
       <div class="rika-slot" inert={editing}>
-        <RikaPanel id={`${homeId}-rika`} active={pane.active}>
+        <RikaPanel id={`${homeId}-rika`} active={pane.active} tail={floating && !editing ? floatHandle : undefined}>
           {#snippet lead()}<TemplateSuggestion {counts} />{/snippet}
         </RikaPanel>
       </div>
     </div>
-    {#if editing}
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions -->
+    {#if editing && side !== "top" && side !== "floating"}
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
       <div class="splitter rika" role="separator" aria-orientation="vertical" aria-label="Width of Rika's column" tabindex="0"
         aria-valuemin={RIKA_LIMITS.min * 100} aria-valuemax={RIKA_LIMITS.max * 100} aria-valuenow={Math.round((rikaWidth || 0.3) * 100)}
         onpointerdown={(event) => grab(event, "rika")} onpointermove={size} onpointerup={() => (sizing = null)} onpointercancel={() => (sizing = null)}
@@ -358,11 +502,7 @@
   {/if}
 {/snippet}
 
-<div class="home" class:paned class:solo={!panel && !templatePicker.open} data-tutorial="home" data-rika={side} bind:this={home}
-  style:--rika-column={rikaWidth ? `${Math.round(rikaWidth * 100)}%` : null} style:--rika-inline={rikaWidth ? `${Math.round(rikaWidth * 100)}cqi` : null}
-  style:--home-columns={columns.length === 2 ? `minmax(0, ${shares[0]}fr) var(--rika-column) minmax(0, ${shares[1]}fr)` : null}>
-  <!-- Unless it is on the right Rika comes first in the page too, so Tab follows what is seen. -->
-  {#if side !== "right"}{@render rikaColumn()}{/if}
+{#snippet boardRegion()}
   <div class="board" class:editing class:paned class:sized={columns.length === 2} bind:this={board} role="region" aria-label="Home widgets"
     style:--board-columns={columns.length === 2 ? `minmax(0, ${shares[0]}fr) minmax(0, ${shares[1]}fr)` : null}>
     {#each columns as column, index (index)}
@@ -402,7 +542,7 @@
           </div>
         {/each}
         {#if editing && index === 0 && columns.length === 2}
-          <!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions -->
+          <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
           <div class="splitter" role="separator" aria-orientation="vertical" aria-label="Width of the two widget columns" tabindex="0"
             aria-valuemin={WIDTH_LIMITS.min * 50} aria-valuemax={WIDTH_LIMITS.max * 50} aria-valuenow={Math.round(shares[0] * 50)}
             onpointerdown={(event) => grab(event, "columns")} onpointermove={size} onpointerup={() => (sizing = null)} onpointercancel={() => (sizing = null)}
@@ -418,9 +558,30 @@
       <p class="quiet">Modules are off. <button type="button" class="text-button" onclick={openModuleSettings}>Turn some on</button></p>
     {/if}
   </div>
-  {#if side === "right"}{@render rikaColumn()}{/if}
+{/snippet}
+
+<div class="home" class:paned class:editing class:solo={!panel && !templatePicker.open} class:chat={chatting} class:below={chatting && chat.widgets === "below"} class:opens-chat={toggled}
+  data-tutorial="home" data-rika={side} bind:this={home} bind:clientWidth={roomWidth} bind:clientHeight={roomHeight}
+  style:--rika-column={rikaWidth ? `${Math.round(rikaWidth * 100)}%` : null} style:--rika-inline={rikaWidth ? `${Math.round(rikaWidth * 100)}cqi` : null}
+  style:--home-columns={columns.length === 2 ? `minmax(0, ${shares[0]}fr) var(--rika-column) minmax(0, ${shares[1]}fr)` : null}
+  style:--edit-room={editing && barHeight ? `${barHeight + 38}px` : null}>
+  {#if toggled}
+    <button type="button" class="text-button widgets-toggle" aria-pressed={homeBoard.shown} title="Alt + W" onclick={() => (homeBoard.shown = !homeBoard.shown)}>Widgets</button>
+  {/if}
+  {#if chatting}
+    <ChatStart active={pane.active} ask={asked.ask} prompts={asked.prompts} hints={asked.hints} look={chat.look} {fresh}
+      rail={railWidgets.length ? chatRailWidgets : undefined} railLabel={railJoins ? "Widgets" : "Today and up next"} joins={railJoins}>
+      {#snippet lead()}<TemplateSuggestion {counts} />{/snippet}
+    </ChatStart>
+    {#if chat.widgets === "below"}{@render boardRegion()}{/if}
+  {:else}
+    <!-- Unless it is on the right Rika comes first in the page too, so Tab follows what is seen. -->
+    {#if side !== "right"}{@render rikaColumn()}{/if}
+    {@render boardRegion()}
+    {#if side === "right"}{@render rikaColumn()}{/if}
+  {/if}
   {#if editing}
-    <div class="edit-bar" role="toolbar" aria-label="Home editing">
+    <div class="edit-bar" role="toolbar" aria-label="Home editing" bind:offsetHeight={barHeight}>
       <span class="count">Editing home</span>
       <span class="sr-only" role="status">{said}</span>
       <i class="rule"></i>
@@ -434,9 +595,44 @@
             onclick={() => (toneInHand = toneInHand === tone.id ? null : tone.id)}></button>
         {/each}
       </div>
+      <i class="rule"></i>
+      <span class="bar-label" aria-hidden="true">Rika</span>
+      <Select kind="list" label="Rika" value={drawn()} onchange={placeRika}
+        options={[{ value: "left", label: "Left" }, { value: "middle", label: "Middle", disabled: across() < 2, hint: across() < 2 ? "Needs two columns" : undefined },
+          { value: "right", label: "Right" }, { value: "top", label: "Top" }, { value: "floating", label: "Floating" }]} />
+      <span class="bar-label" aria-hidden="true">Opens on</span>
+      <Select kind="segments" label="Opens on" value={draftStart ?? savedStart}
+        onchange={(value) => { draftStart = value === "chat" ? "chat" : "widgets"; said = `Opens on: ${value === "chat" ? "Chat" : "Widgets"}`; }}
+        options={[{ value: "widgets", label: "Widgets" }, { value: "chat", label: "Chat" }]} />
+      {#if (draftStart ?? savedStart) === "chat"}
+        <Popover label="Chat start" placement="top-start">
+          {#snippet trigger(props)}
+            <button type="button" class="text-button chat-choices" aria-label="Chat start" title="How the chat start looks and leads to the widgets" {...props}>Chat<span class="chev" aria-hidden="true"></span></button>
+          {/snippet}
+          <div class="choices">
+            <span class="choice-label" aria-hidden="true">Look</span>
+            <Select kind="list" label="Look" value={chat.look} options={LOOKS}
+              onchange={(value) => pickChat({ chat_look: value }, `Look: ${LOOKS.find((item) => item.value === value)?.label}`)} />
+            <span class="choice-label" aria-hidden="true">After first message</span>
+            <Select kind="segments" label="After first message" value={chat.after} options={AFTERS}
+              onchange={(value) => pickChat({ chat_after: value }, `After first message: ${AFTERS.find((item) => item.value === value)?.label}`)} />
+            <span class="choice-label" aria-hidden="true">Widgets</span>
+            <Select kind="segments" label="Widgets" value={chat.widgets} options={WAYS}
+              onchange={(value) => pickChat({ chat_widgets: value }, `Widgets: ${WAYS.find((item) => item.value === value)?.label}`)} />
+          </div>
+        </Popover>
+      {/if}
+      <i class="rule"></i>
       <button type="button" class="text-button" onclick={() => (draftPanel = !panel)}>{panel ? "Hide Rika" : "Show Rika"}</button>
       {#if failure}<span class="failure" role="alert">{failure}</span>{/if}
       <button type="button" class="pill primary" onclick={done}>Done</button>
+    </div>
+  {/if}
+  {#if zones.length}
+    <div class="drop-zones" aria-hidden="true" style:--zones={zones.length - 1} style:--top-zone={`${TOP_ZONE * 100}%`}>
+      {#each zones as place (place)}
+        <div class="zone" class:top={place === "top"} data-drop-zone={place} data-over={String(drawn() === place)}><span>{SIDE_LABELS[place]}</span></div>
+      {/each}
     </div>
   {/if}
   {#if carrying}
@@ -582,9 +778,9 @@
     }
   }
   /* Edit mode: each widget gains a handle row and stops taking clicks; a dashed rule marks a free column.
-     The last widgets scroll clear of the bar. */
-  .board.editing {
-    padding-bottom: 96px;
+     Home stops above the bar (its height, its distance from the window's foot and a gap), so it covers no widget. */
+  .home.editing {
+    padding-bottom: var(--edit-room, 96px);
   }
   .board.editing .column {
     min-height: 120px;
@@ -839,6 +1035,208 @@
     }
     .board {
       overflow: visible;
+    }
+  }
+  /* A home that opens on Rika: Widgets at its top right, the board's and Rika's top line under
+     it; while Rika is alone she takes the whole width (home/ChatStart.svelte centres her). */
+  .home.opens-chat {
+    padding-top: calc(12px + var(--control-h) + 8px);
+  }
+  .home.chat[data-rika] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .widgets-toggle {
+    position: absolute;
+    top: 12px;
+    right: 26px;
+    z-index: 2;
+  }
+  .widgets-toggle[aria-pressed="true"] {
+    color: var(--ink);
+  }
+  /* Rika on top: a short, wide band above the widgets, which keep their columns under it. */
+  @media (min-width: 600px) {
+    .home[data-rika="top"]:not(.solo):not(.chat) {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: clamp(220px, 34vh, 360px) minmax(0, 1fr);
+      row-gap: 28px;
+    }
+    .home[data-rika="top"]:not(.solo) .rika-column {
+      grid-column: 1;
+      grid-row: 1;
+    }
+    .home[data-rika="top"]:not(.solo) .board {
+      grid-column: 1;
+      grid-row: 2;
+    }
+    /* Floating: the board takes the whole width; Rika is a window over it. */
+    .home[data-rika="floating"]:not(.solo):not(.chat) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .home[data-rika="floating"]:not(.solo) .board {
+      grid-column: 1;
+    }
+  }
+  /* Out of the grid's tracks, so its place counts from home's own top left. */
+  .rika-column.floating {
+    position: absolute;
+    z-index: 20;
+    grid-area: auto;
+    box-sizing: border-box;
+    padding: 4px 16px 0;
+    border: 1px solid var(--border);
+    border-radius: var(--r-menu);
+    background: var(--surface-raised);
+    box-shadow: var(--overlay-shadow);
+  }
+  .rika-column.floating:not(.editing) :global(.home-widget > header) {
+    cursor: grab;
+    touch-action: none;
+  }
+  /* The board below the question (`chat_widgets: below`): home scrolls, the question fills its first screen. */
+  .home.below {
+    display: block;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--hairline) transparent;
+  }
+  /* The question's screen stops short of home's foot, so the board's first line peeks under it. */
+  .home.below > :global(.chat-start) {
+    height: calc(100% - 7rem);
+  }
+  .home.below .board {
+    margin-top: 12px;
+    padding: 24px 4px 28px 0;
+    border-top: 1px solid var(--hairline);
+    overflow: visible;
+  }
+  /* The bar's Chat: a popover of the chat start's three choices, a label before each. */
+  .chat-choices {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .chat-choices .chev {
+    width: 6px;
+    height: 6px;
+    margin-top: 3px;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    rotate: 225deg;
+  }
+  .choices {
+    display: grid;
+    grid-template-columns: auto auto;
+    align-items: center;
+    gap: 10px 14px;
+    padding: 14px 16px;
+  }
+  .choice-label {
+    color: var(--ink);
+    font: 600 var(--fs-control) var(--font-ui);
+    white-space: nowrap;
+  }
+  @media (max-width: 599.98px) {
+    .choices {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 6px;
+    }
+  }
+  /* Edit mode: Rika's column drags from anywhere on it. */
+  .rika-column.editing {
+    cursor: grab;
+    touch-action: none;
+  }
+  .rika-column.held {
+    cursor: grabbing;
+  }
+  /* While Rika is held: where it can land, the place under the pointer lit. Only opacity moves. */
+  .drop-zones {
+    position: absolute;
+    inset: 12px 0 0;
+    z-index: 40;
+    display: grid;
+    grid-template-columns: repeat(var(--zones), minmax(0, 1fr));
+    grid-template-rows: var(--top-zone) minmax(0, 1fr);
+    row-gap: 12px;
+    padding-bottom: var(--edit-room, 96px);
+    pointer-events: none;
+    animation: zones-in var(--motion-ms, 120ms) ease-out both;
+  }
+  .zone {
+    position: relative;
+    display: grid;
+    place-items: center;
+    margin: 0 6px;
+    border: 1px dashed var(--border);
+    border-radius: 22px;
+  }
+  .zone.top {
+    grid-column: 1 / -1;
+  }
+  .zone::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    opacity: 0;
+    transition: opacity var(--motion-ms, 120ms) var(--motion-ease, ease);
+  }
+  .zone[data-over="true"] {
+    border: 1px solid var(--accent);
+  }
+  .zone[data-over="true"]::before {
+    opacity: 1;
+  }
+  .zone span {
+    position: relative;
+    padding: 6px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-control);
+    background: var(--surface-raised);
+    color: var(--muted);
+    font: 600 var(--fs-control) var(--font-ui);
+  }
+  .zone[data-over="true"] span {
+    color: var(--ink);
+  }
+  @keyframes zones-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .drop-zones {
+      animation: none;
+    }
+    .zone::before {
+      transition: none;
+    }
+  }
+  :global(:root[data-motion="reduced"]) .drop-zones {
+    animation: none;
+  }
+  :global(:root[data-motion="reduced"]) .zone::before {
+    transition: none;
+  }
+  .bar-label {
+    color: var(--muted);
+    font-weight: 600;
+  }
+  /* The bar's Rika and Opens on controls widen it: below a wide window it wraps onto a second line, still centred. */
+  @media (max-width: 1279.98px) {
+    .edit-bar {
+      left: 16px;
+      right: 16px;
+      width: fit-content;
+      margin-inline: auto;
+      flex-wrap: wrap;
+      justify-content: center;
+      row-gap: 6px;
+      border-radius: 24px;
+      transform: none;
     }
   }
 </style>

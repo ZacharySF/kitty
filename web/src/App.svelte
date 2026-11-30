@@ -43,6 +43,11 @@
   import { onAskRika, setFocusView } from "./lib/rika/focus.svelte";
   import RikaDock from "./lib/rika/RikaDock.svelte";
   import { templatePicker } from "./lib/home/templatePicker.svelte";
+  import { isModeChord } from "./lib/home/modes";
+  import { modeUi, useMode } from "./lib/home/modes.svelte";
+  import ModeChip from "./lib/home/ModeChip.svelte";
+  import ModeDialog from "./lib/home/ModeDialog.svelte";
+  import ModeSwitcher from "./lib/home/ModeSwitcher.svelte";
   import { goalHash } from "./lib/goals/goals";
   import PageEdit from "./lib/pageEdit/PageEdit.svelte";
   import PageWidgets from "./lib/pageEdit/PageWidgets.svelte";
@@ -457,21 +462,22 @@
     window.addEventListener("keydown", paletteChord, { capture: true });
     return () => window.removeEventListener("keydown", paletteChord, { capture: true });
   });
-  /** Ctrl + R (Cmd + R): Rika beside the page (rika/RikaDock.svelte), never a reload. Home (with its Rika
-   *  column) and the Rika page already show her: there it focuses her field and the dock stays out of the way. */
-  let rikaDock = $state(false);
+  /** Ctrl + R (Cmd + R): Rika floating over the page (rika/RikaDock.svelte), never a reload; she docks beside the
+   *  page only when asked, and each opening floats again. Home (with its Rika column) and the Rika page already
+   *  show her: there it focuses her field and the panel stays out of the way. */
+  let rikaDock = $state<"" | "float" | "dock">("");
   let dockReturn: HTMLElement | null = null;
   const ownRika = $derived(view === "rika" ||
     (view === "today" && (!buildStore.build.ui.home.hidden.includes("rika") || templatePicker.open)));
-  const dockShown = $derived(Boolean(workspace) && rikaDock && !ownRika);
+  const dockShown = $derived(Boolean(workspace) && rikaDock !== "" && !ownRika);
   async function openDock() {
     dockReturn = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
-    rikaDock = true;
+    rikaDock = "float";
     await tick();
     rika.showDrawer();
   }
   async function closeDock() {
-    rikaDock = false;
+    rikaDock = "";
     const back = dockReturn;
     dockReturn = null;
     await tick();
@@ -532,6 +538,20 @@
   $effect(() => {
     window.addEventListener("keydown", tabKeys, { capture: true });
     return () => window.removeEventListener("keydown", tabKeys, { capture: true });
+  });
+  /** Ctrl + Shift + M (home/modes.ts MODE_CHORD): the mode switcher, from anywhere, text fields and terminals too
+   *  (no field or shell gives it a meaning); once it is open, the switcher takes the chord itself. */
+  function modeKeys(event: KeyboardEvent) {
+    if (!isModeChord(event) || !workspace || document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.repeat) return;
+    tabBar?.close(false);
+    modeUi.switcher = true;
+  }
+  $effect(() => {
+    window.addEventListener("keydown", modeKeys, { capture: true });
+    return () => window.removeEventListener("keydown", modeKeys, { capture: true });
   });
   /** The active item of a bar of buttons: a page's tabs or the top bar's groups. */
   const ACTIVE_ITEM = '[aria-current="page"], [aria-pressed="true"], [aria-selected="true"]';
@@ -636,6 +656,7 @@
     </nav>
     <div class="bar-end">
       {#if studyTools}<StudyFocusBar {revision} demo={workspace?.demo ?? true} />{/if}
+      {#if workspace}<ModeChip />{/if}
       <TabSwitcher bind:this={tabBar} tabs={tabLabels} {activeId} extras={menuExtras} onselect={selectTab} onclose={closeTab} onnew={newTab} />
       <button
         class="system-command"
@@ -643,7 +664,7 @@
         onclick={() => (palette = true)}
         aria-label={applyai ? "Search pages, jobs and commands" : "Search pages and commands"}
         title="Search · Ctrl Space"
-        ><Icon name="jobs" size={18} /></button>
+        ><Icon name="search" size={18} /></button>
       <button
         class="system-command"
         onclick={() => openSettings()}
@@ -701,7 +722,7 @@
 </div>
 {#if notifySources}<NotificationToasts onopen={openNotice} /><NotificationCenter onopen={openNotice} />{/if}
 {#if workspace}<Rika onnavigate={next => { if (isView(next) && next !== view) navigate(next); }} />{/if}
-{#if dockShown}<RikaDock onclose={() => void closeDock()} />{/if}
+{#if dockShown}<RikaDock docked={rikaDock === "dock"} ondock={(docked) => (rikaDock = docked ? "dock" : "float")} onclose={() => void closeDock()} />{/if}
 {#if overview}
   <TabOverview tabs={tabLabels} {activeId} onclose={() => (overview = false)}
     onselect={(id) => { overview = false; void selectTab(id); }} />
@@ -712,6 +733,10 @@
     onkeep={(id) => { carousel = false; previewLook(null); void setTheme(id as Parameters<typeof setTheme>[0]); }}
     oncancel={() => { carousel = false; previewLook(null); }} />
 {/if}
+{#if modeUi.switcher}
+  <ModeSwitcher onchoose={(id) => { modeUi.switcher = false; void useMode(id); }} oncancel={() => (modeUi.switcher = false)} />
+{/if}
+{#if modeUi.dialog}<ModeDialog request={modeUi.dialog} onclose={() => (modeUi.dialog = null)} />{/if}
 {#if buildStore.editorOpen}<BuildEditor onclose={() => (buildStore.editorOpen = false)} />{/if}
 <PageEdit {view} tab={activeId} bind:editing={pageEditing} />
 {#if workspace}<Onboarding {workspace} onview={next => { if (next !== view) navigate(next); }} />{/if}

@@ -114,8 +114,11 @@ export function rikaShare(fraction: number): number {
   return Number(snap(fraction, RIKA_LIMITS).toFixed(2));
 }
 
-/** Where Rika's panel stands on home (the build's `ui.home.rika_side`): left of the widgets unless moved; the middle is between the two widget columns. */
-export const RIKA_SIDES = ["left", "middle", "right"] as const;
+/**
+ * Where Rika's panel stands on home (the build's `ui.home.rika_side`): left of the widgets unless moved; the middle is between the two widget columns;
+ * on top, full width above them; floating, a window over home that moves (its place the build's `ui.home.rika_float`).
+ */
+export const RIKA_SIDES = ["left", "middle", "right", "top", "floating"] as const;
 export type RikaSide = (typeof RIKA_SIDES)[number];
 
 /** The side to draw with `columns` widget columns side by side: a middle without two of them, or a side this build does not know, is the left. */
@@ -124,17 +127,66 @@ export function rikaSide(saved: unknown, columns: number): RikaSide {
   return side === "middle" && columns < 2 ? "left" : side;
 }
 
-/** Where a dragged Rika lands: the third of home the pointer is over (`fraction` of home's width), or the half with fewer than two columns. */
-export function rikaSideAt(fraction: number, columns: number): RikaSide {
+/** The share of home's height, from its top, where a dragged Rika lands on top. */
+export const TOP_ZONE = 0.22;
+
+/**
+ * Where a dragged Rika lands: on top over the band along home's top (`down`, a fraction of home's height), else the third
+ * of home the pointer is over (`fraction` of home's width), or the half with fewer than two columns.
+ */
+export function rikaSideAt(fraction: number, columns: number, down = 1): RikaSide {
+  if (down < TOP_ZONE) return "top";
   if (columns < 2) return fraction < 0.5 ? "left" : "right";
   return fraction <= 1 / 3 ? "left" : fraction < 2 / 3 ? "middle" : "right";
 }
 
-/** One arrow key on Rika's handle: the next place to the left (-1) or right (1), stopping at the ends. */
+/**
+ * One arrow key on Rika's handle: the next place to the left (-1) or right (1), stopping at the ends. The keys keep to
+ * the columns' row: from the top or a floating window they go to that end of it.
+ */
 export function nextRikaSide(side: RikaSide, direction: -1 | 1, columns: number): RikaSide {
-  const places = RIKA_SIDES.filter((item) => item !== "middle" || columns >= 2);
+  const places = RIKA_SIDES.filter((item) => item === "left" || item === "right" || (item === "middle" && columns >= 2));
   const at = places.indexOf(rikaSide(side, columns));
+  if (at < 0) return direction < 0 ? "left" : "right";
   return places[Math.min(places.length - 1, Math.max(0, at + direction))];
+}
+
+/**
+ * A floating Rika's window: its usual size, the least it shrinks to, how far it keeps from home's edges when it first
+ * opens, and one arrow key's move, in pixels.
+ */
+export const FLOAT_LIMITS = { width: 400, height: 540, minWidth: 300, minHeight: 280, margin: 24, step: 16 };
+export type FloatBox = { x: number; y: number; w: number; h: number };
+type Room = { width: number; height: number };
+
+/** `box` inside `room`: no larger than it, no edge past its edges. */
+function within({ x, y, w, h }: FloatBox, room: Room): FloatBox {
+  const width = Math.min(Math.max(w, FLOAT_LIMITS.minWidth), room.width);
+  const height = Math.min(Math.max(h, FLOAT_LIMITS.minHeight), room.height);
+  return { x: Math.min(Math.max(0, x), room.width - width), y: Math.min(Math.max(0, y), room.height - height), w: width, h: height };
+}
+
+/** The window's place in `room` (home's box) from the saved `x,y,w,h` (pixels from home's top left); none, or a malformed one, is home's top right. */
+export function floatBox(saved: unknown, room: Room): FloatBox {
+  const parts = typeof saved === "string" && /^\d+,\d+,\d+,\d+$/.test(saved) ? saved.split(",").map(Number) : null;
+  if (parts) return within({ x: parts[0], y: parts[1], w: parts[2], h: parts[3] }, room);
+  const { width, height, margin } = FLOAT_LIMITS;
+  return within({ x: room.width - width - margin, y: margin, w: width, h: height }, room);
+}
+
+/** The window moved by `dx`, `dy`, still inside `room`. */
+export function moveFloat(box: FloatBox, dx: number, dy: number, room: Room): FloatBox {
+  return within({ ...box, x: box.x + dx, y: box.y + dy }, room);
+}
+
+/** What the build keeps for `box`: `x,y,w,h` in whole pixels. */
+export function floatValue(box: FloatBox): string {
+  return [box.x, box.y, box.w, box.h].map((value) => Math.max(0, Math.round(value))).join(",");
+}
+
+/** A chat start's rail (look C): Today and Up next, each while one of its modules is on. */
+export function chatRail(enabled: readonly string[]): HomeWidgetId[] {
+  return (["agenda", "next"] as const).filter((id) => drawable(HOME_WIDGETS.find((widget) => widget.id === id)!, enabled));
 }
 
 /**

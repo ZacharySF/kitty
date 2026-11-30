@@ -155,7 +155,7 @@
         >
       {/snippet}
       <label class="find">
-        <Icon name="jobs" size={13} />
+        <Icon name="search" size={13} />
         <input
           bind:this={find}
           bind:value={query}

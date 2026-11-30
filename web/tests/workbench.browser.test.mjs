@@ -3140,14 +3140,15 @@ describe("Track: funnel strip over a kanban board", () => {
     };
   };
   const LABELS = ["Applied", "Assessment", "Interview", "Offer"];
-  /** What the strip shows: each stage's count and "N here now", the rates, and the closed split. */
+  /** What the strip shows: each stage's count (its tooltip adds "N here now"), the rates, and the closed split (zeros left out). */
   const strip = async (page) => {
     const funnel = page.getByRole("region", { name: "Search funnel" });
     const step = (label) => funnel.getByRole("group", { name: label, exact: true });
+    const split = await step("Closed").locator("small").textContent();
     return {
       reached: await Promise.all(LABELS.map(async (label) => Number(await step(label).locator("strong").textContent()))),
-      now: await Promise.all(LABELS.map(async (label) => Number((await step(label).locator("small").textContent()).match(/\d+/)[0]))),
-      closed: (await step("Closed").locator("small").textContent()).match(/\d+/g).map(Number),
+      now: await Promise.all(LABELS.map(async (label) => Number((await step(label).locator("strong").getAttribute("title")).match(/(\d+) here now/)[1]))),
+      closed: ["rejected", "no response", "withdrawn"].map((word) => Number(split.match(new RegExp(`(\\d+) ${word}`))?.[1] ?? 0)),
       rates: await funnel.getByRole("note").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label"))),
     };
   };

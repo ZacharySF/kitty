@@ -5,6 +5,8 @@
   import { useWorkspaceContext } from "./workspaceContext.svelte";
   import AskRika from "./rika/AskRika.svelte";
   import { useFocus } from "./rika/focus.svelte";
+  import OverflowMenu from "./ui/OverflowMenu.svelte";
+  import StatusDot from "./ui/StatusDot.svelte";
   const pane = useWorkspaceContext();
 
   let { demo = false, onresume }: { demo?: boolean; onresume?: () => void } =
@@ -148,14 +150,13 @@
       confirm: true,
     };
     ask(
-      "Save these details for future application forms? Confirm only facts you have verified. Blank fields stay blank; eligibility and other settings will not change.",
+      "Save these details for future applications? Only confirm verified facts.",
       async () => {
         basics = await api<Basics>("/profile/basics", payload);
         basicsDraft = { ...basics.fields };
         if (section === "profile" && !yamlDirty) await loadDocument("profile");
         await refreshData();
-        notice =
-          "Your details are saved. Next, upload a resume PDF in My resumes.";
+        notice = "Details saved.";
       },
     );
   }
@@ -215,7 +216,7 @@
     };
     if (basicsDirty || yamlDirty)
       ask(
-        "Discard unsaved profile details and configuration edits, then reload? Your unsaved answer text will be kept.",
+        "Discard unsaved details and configuration edits, then reload?",
         action,
       );
     else void run(action);
@@ -243,14 +244,13 @@
       confirm: true,
     };
     ask(
-      "Save this configuration? Only use facts and answers you have personally verified. This affects future discovery and form filling; it never submits an application.",
+      "Save this configuration? It affects future discovery and form filling.",
       async () => {
         document = await api<Document>("/profile/config", payload);
         editor = document.text;
         await refreshData();
         if (section === "profile" && !basicsDirty) await loadBasics();
-        notice =
-          "Configuration saved and reloaded. Existing chosen resumes and application history are unchanged.";
+        notice = "Configuration saved.";
       },
     );
   }
@@ -258,7 +258,7 @@
   function saveAnswer() {
     const payload = { question, answer, version: answerVersion, confirm: true };
     ask(
-      "Save exactly your written answer for use on matching application questions? No answer is generated or inferred. Review company/track scope in the answers editor when needed.",
+      "Save this exact answer for matching application questions?",
       async () => {
         const saved = await api<Document>("/profile/answer", payload);
         answerVersion = saved.version;
@@ -269,8 +269,7 @@
           editor = saved.text;
         }
         await refreshData();
-        notice =
-          "Your answer was saved. Unknown questions still remain unanswered.";
+        notice = "Answer saved.";
       },
     );
   }
@@ -306,7 +305,7 @@
       confirm: true,
     };
     ask(
-      "Import these historical applications exactly as previewed? This records confirmed historical application/status events; it does not apply to jobs. Invalid rows and already-present applications are skipped.",
+      "Import these applications exactly as previewed? Invalid and existing rows are skipped.",
       async () => {
         const result = await api<{
           stats: Record<string, number>;
@@ -329,11 +328,11 @@
     const action = async () => {
       const result = await api<{ text: string }>("/profile/schedule", payload);
       scheduleOutput = result.text;
-      notice = "Schedule generated only. Nothing has been installed or run.";
+      notice = "Schedule generated. Nothing was installed.";
     };
     if (withTriage)
       ask(
-        `This output enables unattended paid triage when you install it, currently capped at $${data?.triage_cap ?? 0} per run, not per day. Repeated runs can incur repeated charges. Generate this paid schedule?`,
+        `Paid triage runs unattended: up to $${data?.triage_cap ?? 0} every run. Generate?`,
         action,
       );
     else void run(action);
@@ -341,7 +340,7 @@
 
   function sendNotification() {
     ask(
-      "Send today's job-search summary to your locally configured notification provider? Only the digest summary is sent, not your resumes or screening answers.",
+      "Send today's digest to your notifier? Resumes and answers aren't sent.",
       async () => {
         const result = await api<{ task: TaskRecord }>("/profile/notify", {
           confirm: true,
@@ -411,16 +410,13 @@
 >
   <header class="panel-heading">
     <div>
-      <h2 id={`${pane.id}-profile-title`}>My profile</h2>
+      <h2 id={`${pane.id}-profile-title`}>Profile</h2>
     </div>
     <AskRika push />
-    <button class="button" onclick={refresh} disabled={busy}
-      >Refresh <kbd>r</kbd></button
-    >
+    <OverflowMenu label="More profile actions" items={[{ label: "Refresh", kbd: "r", disabled: busy, onselect: refresh }]} />
   </header>
   {#if error}<p class="error-banner" role="alert">{error}</p>{/if}
   {#if notice}<p class="success-note" role="status">{notice}</p>{/if}
-  {#if busy}<p class="muted" role="status">Working…</p>{/if}
 
   {#if data}
     <div class="setup-layout">
@@ -448,10 +444,7 @@
               </label>
             {/each}
           </div>
-          {#if section === "profile" && yamlDirty}<p class="muted">
-              You also have unsaved advanced profile edits. Save those first, or
-              use Refresh to discard edits before saving basic details.
-            </p>{/if}
+          {#if section === "profile" && yamlDirty}<p class="muted">Save or discard your YAML edits first.</p>{/if}
           <div class="actions">
             <button
               class="button primary"
@@ -461,7 +454,7 @@
                 (section === "profile" && yamlDirty)}
               >Save</button
             >
-            {#if basicsDirty}<span class="muted">Unsaved</span>{/if}
+            {#if basicsDirty}<StatusDot state="unsaved" />{/if}
           </div>
         </form>
       </section>
@@ -471,32 +464,22 @@
             >Upload resume PDF <kbd>n</kbd></button
           >{/if}
         <details>
-          <summary>Advanced: job categories & resume defaults</summary>
-          <p class="muted">
-            Job categories (called “tracks” in configuration) group your
-            searches. Each can have a weekly target and preferred resume.
-          </p>
+          <summary>Tracks</summary>
           <ul class="track-list">
             {#each data.tracks as track}<li>
                 <strong>{track.name}</strong><span
                   >{track.weekly_target} / week</span
-                ><span>Configured resume: {track.default_resume || "none"}</span
+                ><span>Resume: {track.default_resume || "none"}</span
                 >
               </li>{/each}
           </ul>
-          <p class="muted">
-            Edit targets, search terms, locations, eligibility and resume labels
-            in the advanced tracks configuration. Approved resume versions take
-            precedence; manage those in My resumes.
-          </p>
         </details>
       </section>
     </div>
 
     <details class="subpanel" bind:open={configOpen}>
-      <summary>Advanced: configuration editor <kbd>e</kbd></summary>
+      <summary>Configuration (YAML) <kbd>e</kbd></summary>
       <div class="section-heading">
-        <h3 id={`${pane.id}-config-title`}>Edit configuration (YAML)</h3>
         <label
           >Section <select
             value={section}
@@ -508,20 +491,13 @@
           ></label
         >
       </div>
-      <p class="muted">
-        Named configuration only; no arbitrary files, passwords, tokens or
-        authentication settings. Source options are restricted to public
-        settings. Changes are validated and saved atomically; stale edits are
-        rejected.
-      </p>
-      {#if document}<p class="muted">{document.notice}</p>{/if}
       <form
         onsubmit={(event) => {
           event.preventDefault();
           saveConfig();
         }}
       >
-        <label for={`${pane.id}-profile-yaml`}>{section}.yaml</label>
+        <label for={`${pane.id}-profile-yaml`} title={document?.notice}>{section}.yaml</label>
         <textarea
           id={`${pane.id}-profile-yaml`}
           class="code-editor"
@@ -539,40 +515,24 @@
             disabled={busy ||
               !document ||
               editor === document.text ||
-              (section === "profile" && basicsDirty)}>Review & save</button
-          ><span class="muted"
-            >{document && editor !== document.text
-              ? "Unsaved changes"
-              : "No unsaved changes"}</span
-          >
+              (section === "profile" && basicsDirty)}>Save</button
+          >{#if document && editor !== document.text}<StatusDot state="unsaved" />{/if}
         </div>
-        {#if section === "profile" && basicsDirty}<p class="muted">
-            Save your basic details before editing the same profile in YAML.
-            Your basic details remain intact when opening or closing this
-            section.
-          </p>{/if}
+        {#if section === "profile" && basicsDirty}<p class="muted">Save your basic details first.</p>{/if}
       </form>
     </details>
 
     <details class="subpanel" bind:open={answersOpen}>
-      <summary
-        >Your application answers <kbd>w</kbd> · {data.answers_count} saved</summary
-      >
-      <h3 id={`${pane.id}-answers-title`}>Save answers in your own words</h3>
-      <p class="muted">
-        Save answers to questions applications ask repeatedly. Unknown questions
-        stay unanswered. For matching rules and company-specific answers, open
-        “answers” in the advanced configuration editor.
-      </p>
+      <summary>Application answers <kbd>w</kbd></summary>
       {#if data.questions.length}<label
-          >Observed unanswered question<select
+          >Unanswered question<select
             value=""
             onchange={(event) => {
               question = event.currentTarget.value;
             }}
-            ><option value="">Choose a question or write one below</option
+            ><option value="">Choose a question</option
             >{#each data.questions as item}<option value={item.text}
-                >{item.text} ({item.times_seen} observations)</option
+                >{item.text} ({item.times_seen}×)</option
               >{/each}</select
           ></label
         >{/if}
@@ -591,7 +551,7 @@
           /></label
         >
         <label
-          >Your exact answer<textarea
+          >Answer<textarea
             bind:this={answerField}
             bind:value={answer}
             required
@@ -604,29 +564,23 @@
           class="button primary"
           type="submit"
           disabled={busy || !answer.trim() || !question.trim()}
-          >Review & save my answer</button
+          >Save answer</button
         >
       </form>
     </details>
 
     <details class="subpanel">
-      <summary>Advanced: check setup & diagnose problems</summary>
-      <div class="section-heading">
-        <h3 id={`${pane.id}-doctor-title`}>Local setup checks</h3>
-        <button
-          class="button"
-          disabled={busy}
-          onclick={() =>
-            run(async () => {
-              checks = (await api<{ checks: Check[] }>("/profile/doctor"))
-                .checks;
-            })}>Run local checks</button
-        >
-      </div>
-      <p class="muted">
-        Checks config, schema, resume files, track defaults and recorded source
-        health. No network requests; credentials are presence/missing only.
-      </p>
+      <summary>Setup checks</summary>
+      <button
+        class="button"
+        disabled={busy}
+        title="Local only: no network requests"
+        onclick={() =>
+          run(async () => {
+            checks = (await api<{ checks: Check[] }>("/profile/doctor"))
+              .checks;
+          })}>Run checks</button
+      >
       {#if checks}<ul class="checks">
           {#each checks as check}<li>
               <span class:failed={!check.ok} class="badge"
@@ -642,15 +596,7 @@
     </details>
 
     <details class="subpanel">
-      <summary>Advanced: import past applications from CSV</summary>
-      <h3 id={`${pane.id}-import-title`}>Import historical applications</h3>
-      <p class="muted">
-        Preview a UTF-8 CSV before recording anything. Standard columns:
-        company, title, url, location, status, applied_at, track, resume, notes.
-        Missing status means applied; missing application date means import
-        time. Existing applications are not overwritten. Unknown resume labels
-        import without an attached resume.
-      </p>
+      <summary>Import applications (CSV)</summary>
       <label
         >CSV file (45 KB maximum)<input
           type="file"
@@ -668,17 +614,13 @@
             previewPayload = null;
           }}
           rows="5"
+          placeholder="company,title,url,location,status,applied_at,track,resume,notes"
           disabled={busy}
         ></textarea></label
       >
       <details>
         <summary>Custom column mapping</summary>
-        <p class="muted">
-          JSON object mapping a standard field to your exact column heading, for
-          example {`{"company":"Employer"}`}. Unmapped fields use recognized
-          aliases.
-        </p>
-        <label
+        <label title={'Map a field to your column heading, e.g. {"company":"Employer"}'}
           >Column mapping JSON<textarea
             class="code-editor"
             bind:value={mappingText}
@@ -698,9 +640,8 @@
       >
       {#if preview}
         <p>
-          {preview.counts.create} new jobs · {preview.counts.update} existing jobs
-          gaining applications · {preview.counts.skip} already present · {preview
-            .counts.problems} invalid rows skipped
+          {preview.counts.create} new jobs · {preview.counts.update} updated · {preview.counts.skip} already present · {preview
+            .counts.problems} invalid
         </p>
         <p class="muted">
           Mapping: {Object.entries(preview.mapping)
@@ -737,19 +678,13 @@
           class="button primary"
           onclick={confirmImport}
           disabled={busy || !(preview.counts.create + preview.counts.update)}
-          >Review & confirm import</button
+          >Import</button
         >
       {/if}
     </details>
 
     <details class="subpanel">
-      <summary>Advanced: schedule job searches</summary>
-      <h3 id={`${pane.id}-schedule-title`}>Discovery schedule</h3>
-      <p class="muted">
-        Generate the same timer output as the CLI. Nothing is installed or
-        executed here. Every scheduled run also sends today's digest if your
-        local notifier is configured.
-      </p>
+      <summary>Schedule searches</summary>
       <form
         onsubmit={(event) => {
           event.preventDefault();
@@ -775,7 +710,7 @@
           unattended paid triage (current cap ${data.triage_cap} per run)</label
         >
         <button class="button" type="submit" disabled={busy}
-          >Generate schedule output</button
+          >Generate schedule</button
         >
       </form>
       {#if scheduleOutput}<label
@@ -789,19 +724,15 @@
     </details>
 
     <details class="subpanel">
-      <summary>Advanced: send a daily notification</summary>
-      <h3 id={`${pane.id}-notify-title`}>Daily digest notification</h3>
-      <p class="muted">
-        Provider: {data.notifier || "not configured"}. Secrets stay in your
-        local environment and are never shown here.
-      </p>
+      <summary>Daily notification</summary>
+      <p class="muted">Provider: {data.notifier || "not configured"}</p>
       <button
         class="button"
         onclick={sendNotification}
         disabled={busy ||
           demo ||
           !data.notifier ||
-          notifyTask?.status === "running"}>Review & send today's digest</button
+          notifyTask?.status === "running"}>Send today's digest</button
       >
       <TaskStatus
         task={notifyTask}

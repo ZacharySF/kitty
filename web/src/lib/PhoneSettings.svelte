@@ -29,6 +29,7 @@
   let name = $state("iPhone");
   let allow = $state("inbox");
   let setup = $state<State["setup"] | null>(null);
+  const uid = $props.id();
 
   async function run(path: string, body?: object) {
     if (busy) return;
@@ -50,59 +51,68 @@
 </script>
 
 <Panel title="Phone" aria-label="Phone">
-  <div class="phone">
-    <p class="muted">An iPhone can add to rika! with a Siri shortcut (“Hey Siri, add to Rika”) while it is on the same network as this computer. Nothing is installed on the phone.</p>
-    {#if phone}
-      <Select label="Where phones reach rika!" kind="segments" value={phone.network} disabled={busy}
-        options={[{ value: "off", label: "Off" }, { value: "wifi", label: "This Wi-Fi", hint: phone.addresses.wifi ?? undefined }, { value: "tailscale", label: "Tailscale", hint: phone.addresses.tailscale ?? undefined }]}
-        onchange={(network) => run("/phone/network", { network })} />
-      {#if phone.error}<p role="alert">{phone.error}</p>{/if}
+  {#if phone}
+    <ul class="rows">
+      <li class="set-row">
+        <span class="set-label" title="An iPhone adds to rika! with a Siri shortcut on the same network. Nothing is installed on the phone.">Reach from</span>
+        <span class="set-end">
+          <Select label="Where phones reach rika!" kind="segments" value={phone.network} disabled={busy}
+            options={[{ value: "off", label: "Off" }, { value: "wifi", label: "This Wi-Fi" }, { value: "tailscale", label: "Tailscale" }]}
+            onchange={(network) => run("/phone/network", { network })} />
+        </span>
+      </li>
       {#if phone.listening}
-        <p class="muted">Listening at <code>{phone.address}</code>. If phones cannot reach it, allow port {phone.port} in this computer's firewall.{#if phone.network === "wifi"}{" "}On Wi-Fi a phone's token travels unencrypted; Tailscale is the safer choice.{/if}</p>
+        <li class="set-row">
+          <span class="set-label" title={`If phones cannot reach it, allow port ${phone.port} in this computer's firewall.`}>Address</span>
+          <code class="set-desc">{phone.address}</code>
+        </li>
       {/if}
-      {#if phone.phones.length}
-        <ul class="rows">
-          {#each phone.phones as item (item.id)}
-            <li class="row">
-              <span class="who"><strong>{item.name}</strong><small>{can(item.scopes)} · last used {when(item.last_used_at)}</small></span>
-              <Button size="sm" disabled={busy} onclick={() => remove(item)}>Remove</Button>
-            </li>
-          {/each}
-        </ul>
-      {/if}
+      {#each phone.phones as item (item.id)}
+        <li class="set-row" title={`Last used ${when(item.last_used_at)}`}>
+          <span class="set-label">{item.name}</span>
+          <span class="set-desc">{can(item.scopes)}</span>
+          <span class="set-end"><Button size="sm" disabled={busy} onclick={() => remove(item)}>Remove</Button></span>
+        </li>
+      {/each}
       {#if setup}
-        <div class="setup" role="status">
-          <p>On the phone, open this address in Safari within five minutes:</p>
-          <p class="address">{setup.url}</p>
-          <p class="muted">It shows the phone's token once, to paste into the shortcut. The steps for the shortcut are in the guide under Phone.</p>
-          <button type="button" class="text-button" onclick={() => (setup = null)}>Done</button>
-        </div>
+        <li class="set-row setup" role="status">
+          <span class="set-label" title="It shows the phone's token once, to paste into the shortcut. The guide under Phone has the steps.">Open in Safari</span>
+          <span class="set-desc address">{setup.url}</span>
+          <span class="set-end"><Button size="sm" variant="ghost" onclick={() => (setup = null)}>Done</Button></span>
+        </li>
       {:else if adding}
-        <form class="add" onsubmit={(event) => { event.preventDefault(); void run("/phone/devices", { name, scopes: ALLOWS.find((item) => item.value === allow)!.scopes }); }}>
-          <label>Name <input type="text" bind:value={name} maxlength="80" required /></label>
-          <Select label="What this phone may do" kind="segments" value={allow} options={ALLOWS.map(({ value, label }) => ({ value, label }))} onchange={(value) => (allow = value)} />
-          <span class="actions"><Button size="sm" intent="primary" type="submit" disabled={busy}>Add phone</Button><button type="button" class="text-button" onclick={() => (adding = false)}>Cancel</button></span>
-        </form>
+        <li class="add">
+          <form onsubmit={(event) => { event.preventDefault(); void run("/phone/devices", { name, scopes: ALLOWS.find((item) => item.value === allow)!.scopes }); }}>
+            <div class="set-row">
+              <label class="set-label" for={`${uid}-name`}>Name</label>
+              <span class="set-end"><input id={`${uid}-name`} type="text" bind:value={name} maxlength="80" required /></span>
+            </div>
+            <div class="set-row">
+              <span class="set-label">Allow</span>
+              <span class="set-end"><Select label="What this phone may do" kind="segments" value={allow} options={ALLOWS.map(({ value, label }) => ({ value, label }))} onchange={(value) => (allow = value)} /></span>
+            </div>
+            <div class="set-row">
+              <span class="set-end">
+                <Button size="sm" variant="ghost" onclick={() => (adding = false)}>Cancel</Button>
+                <Button size="sm" intent="primary" type="submit" disabled={busy}>Add phone</Button>
+              </span>
+            </div>
+          </form>
+        </li>
       {:else if phone.listening}
-        <span><Button size="sm" onclick={() => (adding = true)}>Add a phone</Button></span>
+        <li class="set-row"><span class="set-end"><Button size="sm" onclick={() => (adding = true)}>Add a phone</Button></span></li>
       {/if}
-    {:else if !error}<p class="muted" role="status">Loading phone settings…</p>{/if}
-    {#if error}<p role="alert">{error}</p>{/if}
-  </div>
+    </ul>
+    {#if phone.listening && phone.network === "wifi"}<p class="set-note">Wi-Fi sends the phone's token unencrypted; Tailscale is safer.</p>{/if}
+    {#if phone.error}<p class="set-note" role="alert">{phone.error}</p>{/if}
+  {:else if !error}<p class="set-note" role="status">Loading…</p>{/if}
+  {#if error}<p class="set-note" role="alert">{error}</p>{/if}
 </Panel>
 
 <style>
-  .phone { display: grid; gap: .8rem; justify-items: start; }
-  .phone p { margin: 0; }
-  .muted { color: var(--muted); font-size: 14px; line-height: 1.5; }
-  .rows { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; width: 100%; }
-  .row { display: flex; align-items: center; gap: .75rem; padding: .65rem 0; border-top: 1px solid var(--hairline); }
-  .who { display: grid; gap: .15rem; flex: 1; min-width: 0; }
-  .who small { color: var(--muted); }
-  .setup, .add { display: grid; gap: .6rem; justify-items: start; padding-top: .6rem; border-top: 1px solid var(--hairline); width: 100%; }
-  .address { font-size: 20px; overflow-wrap: anywhere; user-select: all; }
-  .add label { display: grid; gap: .3rem; font-size: 14px; color: var(--muted); }
-  .add input { font: inherit; font-size: 16px; padding: .45rem .6rem; min-width: 16rem; }
-  .actions { display: flex; align-items: center; gap: .9rem; }
-  code { overflow-wrap: anywhere; }
+  ul.rows { list-style: none; }
+  .set-row { flex-wrap: wrap; }
+  code.set-desc { font-size: 12px; overflow-wrap: anywhere; }
+  .address { color: var(--ink); font-size: 16px; overflow-wrap: anywhere; user-select: all; }
+  .add input { width: 14rem; max-width: 100%; height: var(--control-h); font: inherit; padding: 0 8px; }
 </style>

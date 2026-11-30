@@ -205,7 +205,23 @@ def test_a_build_has_exactly_the_documented_sections():
     assert set(document.schema()["properties"]["settings"]["properties"]) == {
         "ai", "notes", "history", "tags", "study", "opportunities", "tern"}
     assert set(document.schema()["properties"]["ui"]["properties"]) == {
-        "graph", "atlas", "notes", "terminal", "appearance", "home", "brain", "notifications", "flashcards", "study", "themes", "icons", "rika", "animations", "pages"}
+        "graph", "atlas", "notes", "terminal", "appearance", "home", "brain", "notifications", "flashcards", "study", "themes", "icons", "rika", "animations", "pages",
+        "modes"}
+
+
+def test_a_mode_keeps_its_own_home_checked_as_home_is():
+    assert document.defaults()["ui"]["modes"] == {"list": [{"id": "student", "name": "Student", "template": "student"},
+                                                           {"id": "work", "name": "Work", "template": "job-search"}], "current": "student"}
+    home = {"columns": [["goals"], ["week"]], "hidden": ["rika"], "rika_side": "right", "start": "chat", "template": "exam-week", "tones": ["goals:c1"]}
+    modes = {"list": [{"id": "student", "name": "Student", "template": "student"},
+                      {"id": "work", "name": "Work", "template": "job-search", "home": home}], "current": "student"}
+    checked = document.check(json.dumps({"schema": 1, "ui": {"modes": modes}}))
+    assert checked.ok and not checked.problems
+    assert checked.build["ui"]["modes"] == modes
+    bad = document.check(json.dumps({"schema": 1, "ui": {"modes": {"list": [
+        {"id": "Work!", "name": "Work", "template": "job-search", "home": {"rika_side": "up"}},
+        {"id": "long", "name": "A name well over twenty-four characters", "template": "student"}]}}}))
+    assert {problem.path for problem in bad.errors} == {"ui.modes.list[0].id", "ui.modes.list[0].home.rika_side", "ui.modes.list[1].name"}
 
 
 def test_export_never_carries_keys_credentials_devices_clients_or_applicant_data(tmp_path):

@@ -17,14 +17,14 @@ test('create, autosave, reopen, export and preserve a conflicting draft', async 
   await page.goto(`${base}#workshop`);
   await page.getByLabel('New resume title').fill('Synthetic workshop resume');
   await page.getByRole('button', { name: 'Create resume', exact: true }).click();
-  const editor = page.getByLabel('Resume source'); await editor.waitFor();
+  const editor = page.locator('#resume-source'); await editor.waitFor();
   const source = '<!doctype html><html><body><h1>Synthetic Applicant</h1><p>Verified synthetic experience.</p></body></html>';
   await editor.fill(source);
-  await page.getByText('All changes saved', { exact: true }).waitFor();
+  await page.locator('.save-dot[data-state="saved"]').waitFor();
   await page.reload(); await page.getByRole('button', { name: /Synthetic workshop resume/ }).first().click();
   assert.equal(await editor.inputValue(), source);
-  await page.getByRole('button', { name: 'Export PDF and register', exact: true }).click();
-  await page.getByText(/Registered resume #/).waitFor({ timeout: 60000 });
+  await page.getByRole('button', { name: 'Export PDF', exact: true }).click();
+  await page.getByText(/Added to Resume files as #/).waitFor({ timeout: 60000 });
   await page.route('**/api/workshop/*', route => route.request().method() === 'POST' && !route.request().url().endsWith('/compile') ? route.fulfill({ status: 409, json: { error: 'Revision conflict' } }) : route.continue());
   const draft = source.replace('Verified', 'Unsaved'); await editor.fill(draft);
   await page.getByText(/Conflict: your draft is preserved/).waitFor();

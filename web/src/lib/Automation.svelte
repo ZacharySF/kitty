@@ -729,55 +729,24 @@
 <dialog bind:this={dialog} aria-label="Review preparation plan">
   <h3>Review your autofill plan</h3>
   {#if plan}
-    <p>
-      {plan.jobs.length}
-      {plan.jobs.length === 1 ? "job" : "jobs"} included · maximum {plan.cap} this
-      time · {plan.known_answers}
-      saved answers
-    </p>
-    <p>
-      Check the jobs and resumes below. rika! fills your saved details and
-      leaves unknown answers blank.
-    </p>
-    {#if demo}<p class="muted">
-        This is a demo: you can review the plan, but no employer pages will
-        open.
-      </p>
+    {#if demo}<p class="muted">Demo: no employer pages will open.</p>
     {:else if !plan.firefox_configured}<p class="error-banner">
-        Firefox is not configured. Install Firefox or set its location in your
-        configuration before starting.
+        Firefox is not configured. Install it or set its location in your configuration.
       </p>{/if}
     <ul class="reports">
       {#each plan.jobs as job (job.id)}<li>
-          <strong>#{job.id} · {job.company} — {job.title}</strong>
-          {#if safeUrl(job.apply_url || job.url)}<p>
-              <a
-                href={safeUrl(job.apply_url || job.url)}
-                target="_blank"
-                rel="noopener noreferrer"
-                >Review destination: {job.apply_url || job.url}</a
-              >
-            </p>{/if}
-          <p>
-            {job.retained_tab
-              ? "Will try your existing application tab"
-              : "Will open a new application tab"} · {label(job.fill_state)}
-          </p>
-          <p>
-            Resume: {job.resume?.label || "None chosen"}{job.resume &&
-            !job.resume.available
+          {#if safeUrl(job.apply_url || job.url)}<a
+              href={safeUrl(job.apply_url || job.url)}
+              title={job.apply_url || job.url}
+              target="_blank"
+              rel="noopener noreferrer"><strong>{job.company} — {job.title}</strong></a
+            >{:else}<strong>{job.company} — {job.title}</strong>{/if}
+          <p class="muted">
+            Resume: {job.resume?.label || "None chosen"}{job.resume && !job.resume.available
               ? " — unavailable or changed"
               : ""}
           </p>
-          {#if job.blocker}<p class="muted">
-              Previous blocker: {job.blocker}
-            </p>{/if}{#each job.warnings as warning}<p class="warning">
-              {warning}
-            </p>{/each}
-          <details>
-            <summary>Application website details</summary>
-            <p>Form provider: {job.ats}</p>
-          </details>
+          {#each job.warnings as warning}<p class="warning">{warning}</p>{/each}
         </li>{/each}
     </ul>
     {#if plan.left.length}<details>
@@ -789,87 +758,27 @@
             </li>{/each}
         </ul>
       </details>{/if}
-    <details>
-      <summary>How this plan is protected</summary>
-      <p class="muted">{plan.note}</p>
-    </details>
-    <label class="check"
-      ><input
-        type="checkbox"
-        bind:checked={watching}
-        disabled={plan.watch_hours <= 0}
-      />
-      Record my application when a supported confirmation page appears after I submit.
-      Watch for up to {plan.watch_hours} hours.</label
-    >
-    {#if plan.accept_terms}<p class="muted">
-        Kitty ticks required terms-of-service and privacy boxes for you.
+    <label class="check">
+      <input type="checkbox" bind:checked={watching} disabled={plan.watch_hours <= 0} />
+      Record the application after I submit
+    </label>
+    <label class="check" title={plan.authentication.approved_origins.join("\n")}>
+      <input type="checkbox" bind:checked={allowAuth} disabled={busy ||
+        !(plan.authentication.mode === "google" ? plan.authentication.google_available : plan.authentication.credentials_available) ||
+        !plan.authentication.approved_origins.length} />
+      {plan.authentication.mode === "google"
+        ? `Sign in with Google (${plan.authentication.google_email})`
+        : "Sign in or create accounts with my saved credentials"}
+    </label>
+    {#if plan.authentication.mode !== "google" && plan.authentication.credential_problem}<p class="warning">
+        {plan.authentication.credential_problem}
       </p>{/if}
-    <div class="auth">
-      <h4>Account access</h4>
-      {#if plan.authentication.mode === "google"}
-        <p>Reuse the signed-in Google account <strong>{plan.authentication.google_email}</strong>. Google passwords and permission screens stay manual.</p>
-      {:else}
-        <p>rika! detects sign-in or account creation and uses your saved email and password. No account-type selection is needed.</p>
-        {#if plan.authentication.credential_problem}<p class="warning">{plan.authentication.credential_problem}</p>{/if}
-      {/if}
-      <details>
-        <summary>Approved account destinations</summary>
-        <ul>{#each plan.authentication.approved_origins as origin}<li><code>{origin}</code></li>{:else}<li>No eligible HTTPS destination.</li>{/each}</ul>
-        {#if plan.authentication.manual_account_origins?.length}
-          <p class="muted">These accounts stay manual; existing signed-in sessions can be reused:</p>
-          <ul>{#each plan.authentication.manual_account_origins as origin}<li><code>{origin}</code></li>{/each}</ul>
-        {/if}
-        {#if plan.authentication.email_verification?.enabled}
-          <p class="muted">Scoped Gmail verification:</p>
-          <ul>{#each plan.authentication.email_verification.scopes as scope}
-            <li><code>{scope.origin}</code> · <code>{scope.sender_email}</code></li>
-          {/each}</ul>
-        {/if}
-      </details>
-      <label class="check">
-        <input type="checkbox" bind:checked={allowAuth} disabled={busy ||
-          !(plan.authentication.mode === "google" ? plan.authentication.google_available : plan.authentication.credentials_available) ||
-          !plan.authentication.approved_origins.length} />
-        {plan.authentication.mode === "google" ? "Use the reviewed signed-in Google account" : "Sign in or create required employer accounts with my saved credentials"}
-      </label>
-      <p class="muted">Only reviewed HTTPS destinations receive credentials.
-        {#if plan.authentication.allow_account_terms || plan.authentication.allow_account_creation}
-          Required routine account terms are included.
-        {/if}
-        {#if plan.authentication.email_verification?.enabled}
-          Fresh matching employer emails may be read in your signed-in Gmail session. Codes and mail are not sent to AI.
-          Other consent, CAPTCHA, non-email security checks and final submission stay manual.
-        {:else}
-          Other consent, CAPTCHA, MFA, email verification and final submission stay manual.
-        {/if}
-      </p>
-    </div>
-    {#if plan.recovery}
-      <div class="auth">
-        <h4>Stall recovery</h4>
-        <p class="muted">{plan.recovery.enabled
-          ? `Local fixer · up to ${plan.recovery.max_actions} actions / ${plan.recovery.max_seconds}s. No credentials or submissions are replayed.`
-          : "Automatic recovery is disabled."}</p>
-        <label class="check">
-          <input type="checkbox" bind:checked={allowRecoveryAI} disabled={busy || !plan.recovery.ai_available} />
-          Allow model-assisted recovery{plan.recovery.model ? ` · ${plan.recovery.model}` : ""}
-          · {plan.recovery.provider === "omp"
-            ? `up to ${plan.recovery.max_requests} requests through omp's sign-in for this entire batch`
-            : `$${plan.recovery.maximum_cost_usd.toFixed(2)} maximum for this entire batch`}
-        </label>
-        {#if plan.recovery.problem}<p class="muted">{plan.recovery.problem}</p>{/if}
-        <details><summary>Recovery permissions</summary>
-          <p class="muted">{plan.recovery.privacy_notice}</p>
-          <p class="muted">Inspect fresh field state, wait for loading, restore the owned tab’s focus, recommit an exact saved invalid value, retry supported blank fields, or reload a proven pristine page. Ineffective strategies are not repeated on unchanged evidence. Unknown facts and security checks are handed back to you.</p>
-        </details>
-      </div>
-    {/if}
-    <p>
-      Continuing opens these employer pages and may upload the resumes listed
-      above. Review every filled form in Firefox, then press Submit yourself.
-      Changes to this plan require another review.
-    </p>
+    {#if plan.recovery}<label class="check" title={plan.recovery.problem || plan.recovery.privacy_notice}>
+        <input type="checkbox" bind:checked={allowRecoveryAI} disabled={busy || !plan.recovery.ai_available} />
+        Let AI unstick a stalled form{plan.recovery.provider === "omp"
+          ? ""
+          : ` · $${plan.recovery.maximum_cost_usd.toFixed(2)} max`}
+      </label>{/if}
     <div class="row">
       <button bind:this={cancel} class="button" onclick={() => dialog.close()}
         >Cancel</button
@@ -961,14 +870,6 @@
     gap: 0.5rem;
     align-items: start;
     margin: 1rem 0;
-  }
-  .auth {
-    border: 1px solid var(--warning);
-    padding: 0.7rem;
-    border-radius: 0.5rem;
-  }
-  .auth code {
-    overflow-wrap: anywhere;
   }
   .observed {
     color: var(--success);

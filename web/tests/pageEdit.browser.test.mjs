@@ -362,7 +362,8 @@ describe("Page edit mode", () => {
     assert.ok((await home.boundingBox()).y > VIEWPORT.height - 120, "the bar is not at the bottom");
 
     // A row dragged out of the menu lands in the column it is dropped on.
-    await home.getByRole("button", { name: "Widgets", exact: true }).click();
+    // The Widgets menu's trigger (Opens on has a Widgets segment too).
+    await home.locator('button[aria-haspopup="menu"]', { hasText: "Widgets" }).click();
     const menu = home.getByRole("menu", { name: "Widgets" });
     await menu.waitFor();
     const clock = board.locator('section[aria-labelledby$="-clock"]');
@@ -370,7 +371,7 @@ describe("Page edit mode", () => {
     await menu.getByRole("menuitem", { name: "Clock" }).dragTo(board.locator(".column").first(), { targetPosition: { x: 60, y: 30 } });
     await board.locator(".column").first().locator('section[aria-labelledby$="-clock"]').waitFor();
     await menu.waitFor({ state: "detached" });
-    await home.getByRole("button", { name: "Widgets", exact: true }).click();
+    await home.locator('button[aria-haspopup="menu"]', { hasText: "Widgets" }).click();
     assert.equal((await menu.getByRole("menuitem").allInnerTexts()).includes("Clock"), false, "a widget on home is still in the menu");
     await page.keyboard.press("Escape");
     await menu.waitFor({ state: "detached" });
