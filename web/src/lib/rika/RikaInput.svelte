@@ -127,10 +127,10 @@
 <svelte:window onkeyup={keyup} />
 <div class="rika-compose">
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="rika-field" class:working={rika.streaming || listening} data-streaming={String(rika.streaming)}
+  <div class="rika-field" data-focus-box class:working={rika.streaming || listening} data-streaming={String(rika.streaming)}
     data-listening={listening ? rika.voice.mode : undefined} onclick={(event) => { if (event.target === event.currentTarget) input?.focus(); }}>
     <RikaMark size={16} active={rika.streaming || listening} />
-    <input bind:this={input} bind:value placeholder={heard} aria-label="Ask Rika" aria-busy={listening} spellcheck="false" autocomplete="off" onkeydown={keydown} />
+    <input bind:this={input} class="words" bind:value placeholder={heard} aria-label="Ask Rika" aria-busy={listening} spellcheck="false" autocomplete="off" onkeydown={keydown} />
     {#if current}<span class="chips">
       <span class="chip model" class:auto={!current.model} title="Which model Rika answers with: Auto picks the tier's model for each request">
         <Select kind={models.length > 8 ? "search" : "list"} label="Model" value={current.model} options={models} onchange={setModel} />
@@ -216,9 +216,10 @@
   .rika-field.working {
     border-color: var(--accent);
   }
-  /* Outranks the app's shared field styles (styles.css fills every input; Svelte's own scoping adds no
-   * weight past the first class): the field box is the one surface, the input has no fill, edge or shadow. */
-  :global(:root body) .rika-compose .rika-field input[aria-label] {
+  /* Outranks the app's shared field styles (styles.css gives every field a fill, one class
+     stronger than a scoped `.rika-field input`): the field box is the label, not the input,
+     so the words never sit in a second box. */
+  :global(:root body) .rika-field input.words:not([class*="br-"]) {
     flex: 1;
     min-width: 0;
     height: 100%;
@@ -246,7 +247,7 @@
       height: auto;
       padding: 0 6px 6px 14px;
     }
-    :global(:root body) .rika-compose .rika-field input[aria-label] {
+    :global(:root body) .rika-field input.words:not([class*="br-"]) {
       flex-basis: calc(100% - 26px);
       height: 42px;
     }

@@ -624,10 +624,13 @@ and opening it marks the brief seen.
 When Rika opens a page ("open calendar"), the workspace tab navigates there; when an
 agent has no Tern window to focus, its card opens the herdr view.
 
-**Rika beside any page.** **Ctrl+R** (from anywhere but a terminal) opens Rika's panel
-on the right of the page you are on, and the page narrows beside it; Ctrl+R again,
-**Escape** or **Close** puts it away. Pages with Rika's panel already on them (home, the
-Rika page) focus her field instead. Every module also has an **Ask Rika** button in its
+**Rika over any page.** **Ctrl+R** (from anywhere but a terminal) opens Rika's panel
+floating in the bottom-right corner, over the page, which keeps its width. **Dock to the
+side** stands her on the right of the page, which narrows beside her; **Float** puts her
+back in the corner. Each Ctrl+R opens her floating again. Ctrl+R again, **Escape** or
+**Close** puts her away. Pages with Rika's panel already on them (home, the
+Rika page) focus her field instead. The Rika page lists Chat, Agents, Customise, Memory,
+Email, Routing, Voice and Usage in a left rail, as Career lists its pages. Every module also has an **Ask Rika** button in its
 header row that opens the same panel. **Rika knows what you are looking at.** Each
 request you send says which view is open and, when the page has one open, which item:
 the note page, calendar week or event, deck, study subject, math topic, job or
@@ -1489,7 +1492,10 @@ PDF are saved. These checks describe saved data, not application readiness.
    preparation, recording a submission or status, your notes and the job settings.
    The job's keys (e, R, a, t, k, d, n) open the Application tab at their field.
 3. **Select jobs → press Shift+F:** marked jobs (otherwise the opened or focused job) go
-   straight to the reviewed autofill plan. Approved preparation opens Firefox and
+   straight to the reviewed autofill plan: each job with its resume and warnings, then
+   three checkboxes (record the application after you submit, sign in with saved
+   credentials, let AI unstick a stalled form); hover a checkbox for its approved sites
+   or privacy notice. Approved preparation opens Firefox and
    fills known fields. Check each form and submit it yourself; rika! never submits.
 
 **Notes** opens today's dated note, reusing the same page on subsequent visits.
@@ -2594,6 +2600,14 @@ installer and announced version against the signing key embedded in the app.
 The website receives no updater permissions. Downloading leaves your workspace
 available; installation waits for accepted work, saves, and restarts automatically.
 
+A copy built from source (`scripts/build-desktop.sh`, installed with
+`scripts/install-desktop.py`) is not a signed package and is usually newer than the
+public release, so it never offers the downloads page. **Check for updates** names the
+commit it was built from, asks GitHub how many commits `main` has gained since, and
+offers **See what's new** (GitHub's comparison page); it updates by being rebuilt and
+reinstalled from the checkout. Offline, or for a commit never pushed, it says it could
+not compare.
+
 Debian-package updates require administrator authentication through your desktop's
 PolicyKit authentication agent, and the new package's dependencies must already be
 satisfiable. If package installation reports missing dependencies, open the new
@@ -2669,19 +2683,24 @@ nix develop 'path:./desktop#host-toolchain' --offline --command \
 # To keep using an existing workspace, add: --workspace /absolute/path/to/workspace
 ```
 
-The installer copies the built app and its `kitty-herdr` and `rika-server` sidecars to
+The installer copies the built app and its `rika-server` and `kitty-workshop` sidecars to
 `$XDG_DATA_HOME/kitty/application/bin` (default `~/.local/share/kitty/application`)
 and the backend directory to `application/libexec/kitty-workspace/kitty-web`, the
 same layout as the `.deb`; a reinstall keeps the replaced backend beside it as
-`kitty-web.previous` and removes the flat files of earlier installations. It
+`kitty-web.previous` and removes the flat files of earlier installations. The web
+packs' files (the Brain, Themes, Animations) go back into the installed website from
+this build's own archives in `desktop/.build/packs`: a pack downloaded from the
+release names that release's hashed chunks, which a source build of the same
+version does not import, so the Brain would otherwise show "Brain isn't installed".
+A missing archive stops the install before anything is replaced. It
 installs the icon and **rika!** application-menu entry, and creates
 `$XDG_BIN_HOME/kitty-workspace` (default `~/.local/bin/kitty-workspace`).
 It captures only runtime library/schema/media settings from the build environment,
 not secrets, and does not depend on the repository at launch. Keep those Nix
 runtime store paths available. The launcher does not run `nix develop` or need an
 open terminal. The installer never copies over or deletes workspace files.
-`--binary`, `--backend` (the backend directory), `--herdr`, `--server`, and `--icon`
-can select explicit build artifacts.
+`--binary`, `--backend` (the backend directory), `--server`, `--workshop`, `--packs`
+(the pack archives and their `packs.json`) and `--icon` can select explicit build artifacts.
 Alternatively, `--appimage /absolute/path/to/downloaded.AppImage` installs a
 published AppImage rather than loose binaries. Its writable installed location
 remains fixed across signed replacements, with an adjacent `.previous` recovery

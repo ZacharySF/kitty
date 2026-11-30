@@ -84,6 +84,11 @@
 ## Top bar order (23 Nov 2026)
 - Rika and Study swap places: the top bar reads Brain, Plan, Rika, Career, Study. Ctrl + ← / → steps through them in that order.
 
+## Rika over the page (30 Nov 2026)
+- Ctrl + R and Ask Rika float Rika in the bottom-right corner over the page; docking beside the page is the person's choice (Dock to the side), and each opening floats again.
+- Rika's page lists its sections in a Career-style left rail instead of a tab bar above the page.
+- Rika's field is one box in every theme: the words take no fill of their own, and a theme's focus ornament wraps the whole field (`data-focus-box`) and follows it as the layout moves.
+
 ## Templates, chat start and Rika's place (30 Nov 2026)
 - Owner asked for many more templates, a "What do you want to do?" chat start like rika-learn's Learn page, and Rika easy to move left/right in edit mode. Built as the lab's shipped options (lab: branch `design/rika-template-lab`, `web/lab.html`, questions q1–q9); the other letters stay open for the owner.
 - 41 templates in six groups (Chat, Study, Career, Build, Plan, Focus). A template sets widgets, tones, Rika's side and share, whether Rika's panel is on home, and `ui.home.start`.

@@ -216,7 +216,7 @@
   }}
 >
   <div class="field">
-    <Icon name="jobs" size={20} />
+    <Icon name="search" size={20} />
     <input
       bind:this={searchField}
       bind:value={query}

@@ -4,19 +4,24 @@
   import RikaPanel from "./RikaPanel.svelte";
 
   /**
-   * Rika beside any page (Ctrl + R, owned by App.svelte): home's own Rika panel, docked on the
-   * right below the top bar at the width Rika's column has on home. The page narrows beside it
-   * (it publishes --rika-dock-space, which styles.css takes off main), so nothing hides under it.
+   * Rika over any page (Ctrl + R, owned by App.svelte): home's own Rika panel. It opens
+   * floating in the bottom-right corner, over the page, which keeps its width. "Dock to the
+   * side" (`docked`, by `ondock`) stands it on the right below the top bar at the width Rika's
+   * column has on home, and the page narrows beside it (it publishes --rika-dock-space, which
+   * styles.css takes off main). One component in both places, so a draft survives the switch.
    * While it shows, it stands in for the drawer and the reply toasts, as home's panel does.
    * Escape inside it, Close or Ctrl + R again closes it (`onclose`).
    */
-  let { onclose }: { onclose: () => void } = $props();
+  let { docked, ondock, onclose }: { docked: boolean; ondock: (docked: boolean) => void; onclose: () => void } = $props();
   // Home's column: `ui.home.rika` of home's content box (main less home's 26px sides, at most 1560px), or its default.
   const share = $derived(buildStore.build.ui.home.rika);
-  const width = $derived(share
-    ? `calc((min(100vw - 32px - var(--build-editor-space, 0px), 1560px) - 52px) * ${share})`
-    : "clamp(340px, 30vw, 460px)");
+  const width = $derived(!docked
+    ? "clamp(340px, 28vw, 420px)"
+    : share
+      ? `calc((min(100vw - 32px - var(--build-editor-space, 0px), 1560px) - 52px) * ${share})`
+      : "clamp(340px, 30vw, 460px)");
   $effect(() => {
+    if (!docked) return;
     // Home's 48px gap between the page and Rika; main's own 26px side padding is part of it.
     document.documentElement.style.setProperty("--rika-dock-space", `calc(${width} + 48px)`);
     return () => document.documentElement.style.removeProperty("--rika-dock-space");
@@ -29,17 +34,25 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<aside class="rika-dock" aria-label="Rika side panel" style:width onkeydown={keydown}>
+<aside class="rika-dock" class:floating={!docked} aria-label={docked ? "Rika side panel" : "Rika floating panel"} style:width onkeydown={keydown}>
   <RikaPanel id="rika-dock" active>
-    {#snippet tail()}<button type="button" class="icon-button" aria-label="Close Rika" title="Close · Ctrl R or Escape" onclick={onclose}>
-        <Icon name="close" size={16} />
-      </button>{/snippet}
+    {#snippet tail()}<span class="controls">
+        {#if docked}<button type="button" class="icon-button" aria-label="Float" title="Float in the corner" onclick={() => ondock(false)}>
+            <Icon name="float" size={16} />
+          </button>
+        {:else}<button type="button" class="icon-button" aria-label="Dock to the side" title="Dock to the side" onclick={() => ondock(true)}>
+            <Icon name="dock-side" size={16} />
+          </button>{/if}
+        <button type="button" class="icon-button" aria-label="Close Rika" title="Close · Ctrl R or Escape" onclick={onclose}>
+          <Icon name="close" size={16} />
+        </button>
+      </span>{/snippet}
   </RikaPanel>
 </aside>
 
 <style>
-  /* Where home's Rika column stands: home's 12px top and the workbench's 10px gap below the
-     bar, the workbench's 16px and home's 26px sides, the workbench's 10px foot. */
+  /* Docked: where home's Rika column stands. Home's 12px top and the workbench's 10px gap below
+     the bar, the workbench's 16px and home's 26px sides, the workbench's 10px foot. */
   .rika-dock {
     position: fixed;
     top: calc(var(--workbench-top, 0px) + 22px);
@@ -49,11 +62,26 @@
     display: flex;
     flex-direction: column;
   }
+  /* Floating: a card in the bottom-right corner, over the page. */
+  .rika-dock.floating {
+    top: auto;
+    right: calc(var(--build-editor-space, 0px) + 20px);
+    bottom: 20px;
+    height: min(560px, calc(100dvh - var(--workbench-top, 0px) - 40px));
+    box-sizing: border-box;
+    padding: 6px 14px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-panel, 16px);
+    background: var(--solid-panel, var(--surface-raised));
+    box-shadow: var(--overlay-shadow, 0 18px 44px color-mix(in srgb, #000 30%, transparent));
+  }
   .rika-dock :global(.rika-panel) {
     width: 100%;
   }
-  .rika-dock .icon-button {
+  .controls {
+    display: flex;
     align-self: center;
+    gap: 2px;
   }
   /* Phone widths: no room beside the page, so Rika covers it on the theme's raised surface. */
   @media (max-width: 599.98px) {

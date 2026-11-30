@@ -84,3 +84,9 @@
   opacity: 0.55;
   cursor: default;
 }
+/* On a phone a row that does not fit wraps its control under the label instead of running off. */
+@media (max-width: 520px) {
+  :root .settings-rows .set-row {
+    flex-wrap: wrap;
+  }
+}

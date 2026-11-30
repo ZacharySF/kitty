@@ -462,21 +462,22 @@
     window.addEventListener("keydown", paletteChord, { capture: true });
     return () => window.removeEventListener("keydown", paletteChord, { capture: true });
   });
-  /** Ctrl + R (Cmd + R): Rika beside the page (rika/RikaDock.svelte), never a reload. Home (with its Rika
-   *  column) and the Rika page already show her: there it focuses her field and the dock stays out of the way. */
-  let rikaDock = $state(false);
+  /** Ctrl + R (Cmd + R): Rika floating over the page (rika/RikaDock.svelte), never a reload; she docks beside the
+   *  page only when asked, and each opening floats again. Home (with its Rika column) and the Rika page already
+   *  show her: there it focuses her field and the panel stays out of the way. */
+  let rikaDock = $state<"" | "float" | "dock">("");
   let dockReturn: HTMLElement | null = null;
   const ownRika = $derived(view === "rika" ||
     (view === "today" && (!buildStore.build.ui.home.hidden.includes("rika") || templatePicker.open)));
-  const dockShown = $derived(Boolean(workspace) && rikaDock && !ownRika);
+  const dockShown = $derived(Boolean(workspace) && rikaDock !== "" && !ownRika);
   async function openDock() {
     dockReturn = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
-    rikaDock = true;
+    rikaDock = "float";
     await tick();
     rika.showDrawer();
   }
   async function closeDock() {
-    rikaDock = false;
+    rikaDock = "";
     const back = dockReturn;
     dockReturn = null;
     await tick();
@@ -663,7 +664,7 @@
         onclick={() => (palette = true)}
         aria-label={applyai ? "Search pages, jobs and commands" : "Search pages and commands"}
         title="Search · Ctrl Space"
-        ><Icon name="jobs" size={18} /></button>
+        ><Icon name="search" size={18} /></button>
       <button
         class="system-command"
         onclick={() => openSettings()}
@@ -721,7 +722,7 @@
 </div>
 {#if notifySources}<NotificationToasts onopen={openNotice} /><NotificationCenter onopen={openNotice} />{/if}
 {#if workspace}<Rika onnavigate={next => { if (isView(next) && next !== view) navigate(next); }} />{/if}
-{#if dockShown}<RikaDock onclose={() => void closeDock()} />{/if}
+{#if dockShown}<RikaDock docked={rikaDock === "dock"} ondock={(docked) => (rikaDock = docked ? "dock" : "float")} onclose={() => void closeDock()} />{/if}
 {#if overview}
   <TabOverview tabs={tabLabels} {activeId} onclose={() => (overview = false)}
     onselect={(id) => { overview = false; void selectTab(id); }} />

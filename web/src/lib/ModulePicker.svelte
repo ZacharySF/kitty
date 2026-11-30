@@ -119,9 +119,8 @@
                 <span class="size" title={`${pack.label} downloads when you ${question ? "continue" : "save"}`}>{megabytes(pack.size)}</span>
               {:else if pack.state === "unavailable"}
                 <span class="quiet" title={store.packs?.index.error}>Not available</span>
-              {:else if pack.state === "installed" && !question}
-                <Button size="sm" variant="ghost" disabled={store.busy || on || saved}
-                  title={on || saved ? `Turn ${item.label} off and save before removing it` : `Frees ${megabytes(pack.installed_size)}`}
+              {:else if pack.state === "installed" && !question && !on && !saved}
+                <Button size="sm" variant="ghost" disabled={store.busy} title={`Frees ${megabytes(pack.installed_size)}`}
                   aria-label={`Remove ${pack.label} download`} onclick={() => store.remove(pack.id)}>Remove</Button>
               {/if}
             {/each}
@@ -172,6 +171,8 @@
         {#if store.desktop && !store.restarting}<Button size="sm" onclick={() => store.restart()}>Restart now</Button>{/if}
       </div>
     {/if}
+    <!-- Settings shows Save only once there is something to save or download. -->
+    {#if question || dirty || total.downloads.length || store.busy || store.progress}
     <div class="foot">
       <span class="total" role="status">
         {#if store.progress}Downloading {megabytes(store.progress.received)} of {megabytes(store.progress.total)}
@@ -187,6 +188,7 @@
         {/if}
       </span>
     </div>
+    {/if}
   {:else if !store.error}<p class="note" role="status">Loading modules…</p>{/if}
   {#if store.error}<p class="note" role="alert">{store.error}</p>{/if}
 </div>
