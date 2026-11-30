@@ -120,7 +120,11 @@ def get(app, conn, path, query):
                 "watchlist": [{"name": item.name, "tracks": item.tracks} for item in app.config.watchlist.companies]}
     if path == "/api/triage":
         _keys(query, {})
+        first_pass = app.config.triage.first_pass
         return {"model": app.config.triage.model, "cap_usd": app.config.triage.max_cost_usd_per_run,
+                "provider": app.config.triage.provider,
+                "first_pass": first_pass.model if first_pass and app.config.triage.provider != "openrouter" else None,
+                "batches": app.config.triage.provider == "anthropic",
                 "tracks": app.config.track_names,
                 "pending": [{"run_id": run_id, "batch_id": item["batch_id"], "sent": item.get("sent", 0),
                              "estimate_usd": item.get("estimate_usd", 0)}

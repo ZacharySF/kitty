@@ -73,6 +73,27 @@ _OPEN_JOBS = """SELECT COALESCE(j.fill_url, j.apply_url, j.url) FROM jobs j
   WHERE j.is_active = 1 AND j.closed_at IS NULL AND j.tier IN ('A', 'B')
     AND COALESCE(j.eligibility, '') != 'ineligible'
     AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.job_id = j.id)"""
+#: Stops a lesson cannot fix, beyond HUMAN_CAUSES: your own steps (sign-in, consent, email
+#: verification), flows kitty hands to you on purpose, hidden traps it must never fill, and
+#: transient stops a plain retry answers. Teaching starts only on the other stops.
+NOT_TEACHABLE = HUMAN_CAUSES | frozenset({
+    "ready", "verification", "login_manual", "consent", "consent_account", "account_exists",
+    "unsupported_flow", "hidden_target_refused", "stopped", "tab_closed", "site_error",
+    "browser_connection", "evidence_save", "upload_deferred",
+})
+_LATEST_STOPS = """SELECT a.job_id, a.cause FROM apply_attempts a JOIN jobs j ON j.id = a.job_id
+  WHERE a.id = (SELECT MAX(b.id) FROM apply_attempts b WHERE b.job_id = a.job_id)
+    AND a.outcome IN ('needs_owner', 'unsupported', 'failed')
+    AND j.is_active = 1 AND j.closed_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM applications p WHERE p.job_id = j.id)"""
+
+
+def stops(conn: sqlite3.Connection) -> dict[int, str]:
+    """Open, unapplied jobs whose latest fill stopped where a lesson can help: job id -> cause.
+
+    Learning is for these only. A job that fills to ready never reaches the teacher, and a lesson is
+    code, so the next job on a site kitty has learned fills without one."""
+    return {job_id: cause for job_id, cause in conn.execute(_LATEST_STOPS) if cause not in NOT_TEACHABLE}
 
 
 class LearnError(RuntimeError):
@@ -571,13 +592,16 @@ def check_checkout() -> None:
 
 def learn_many(settings: Settings, options: LearnSettings, job_ids: list[int], *, agents: int,
                ask_fact: Callable[[dict], str], say: Callable[[str], None],
-               learn_one: Callable[..., Outcome] = learn, **extra) -> dict[int, Outcome]:
+               learn_one: Callable[..., Outcome] = learn, stopping: threading.Event | None = None,
+               **extra) -> dict[int, Outcome]:
     """Run jobs with at most `agents` (capped by MAX_AGENTS) at once; a job whose fill stopped
-    teaches while the others fill or teach. Ctrl-C stops the run: running attempts and teachers get
-    it too (same terminal), and no job starts another attempt or lesson. A second Ctrl-C quits."""
+    teaches while the others fill or teach. Ctrl-C (or setting `stopping`) stops the run: running
+    attempts and teachers get Ctrl-C too (same terminal), and no job starts another attempt or
+    lesson. A second Ctrl-C quits."""
     job_ids = list(dict.fromkeys(job_ids))      # one worker (and worktree) per job
     workers = max(1, min(agents, MAX_AGENTS, len(job_ids)))
-    printing, asking, stopping = threading.Lock(), threading.Lock(), threading.Event()
+    printing, asking = threading.Lock(), threading.Lock()
+    stopping = stopping or threading.Event()
 
     def one(job_id: int) -> Outcome:
         if stopping.is_set():

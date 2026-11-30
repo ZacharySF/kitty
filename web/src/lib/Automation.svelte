@@ -69,6 +69,8 @@
     watch_hours: number;
     firefox_configured: boolean;
     known_answers: number;
+    /** apply.yaml accept_application_terms: required terms-of-service/privacy boxes only. */
+    accept_terms: boolean;
     authentication: {
       enabled: boolean;
       allow_account_creation: boolean;
@@ -153,8 +155,10 @@
       if (
         next.observed.length !== observedCount ||
         (previousRunning && !next.running) || reportStamp !== previousReports
-      )
+      ) {
         onchanged?.();
+        void refreshLearning();
+      }
       observedCount = next.observed.length;
       previousRunning = next.running;
       previousReports = reportStamp;
@@ -174,11 +178,15 @@
   $effect(() => {
     if (!pane.active) {
       clearTimeout(timer);
+      clearTimeout(learnTimer);
       allowAuth = false;
       allowRecoveryAI = false;
       plan = null;
       if (dialog?.open) dialog.close();
-    } else if (mounted) void refresh();
+    } else if (mounted) {
+      void refresh();
+      void refreshLearning();
+    }
   });
   async function inspect(
     mode: "selected" | "queue" | "queued" | "top" | "favorites",
@@ -271,7 +279,115 @@
     }
   }
   function restartItem(report: Report) {
-    return (report.note || "").startsWith("restart_firefox:");
+    return learning?.browser_mode !== "shared" && (report.note || "").startsWith("restart_firefox:");
+  }
+  type LearnJob = {
+    job_id: number;
+    company: string;
+    title: string;
+    state: string;
+    line: string;
+    reason: string | null;
+    lessons: number;
+  };
+  type Learning = {
+    running: boolean;
+    phase: string;
+    jobs: LearnJob[];
+    questions: { id: string; job_id: number; question: string; why: string | null; options: string[] }[];
+    /** Jobs whose latest fill stopped where a lesson can help (kitty.core.apply.learn.stops). */
+    stops: Record<string, { cause: string; label: string }>;
+    auto: boolean;
+    browser_mode: string;
+    teacher: string;
+    error: string | null;
+  };
+  let learning = $state<Learning | null>(null);
+  let confirmingTeach = $state<number[] | null>(null);
+  let teachConfirm = $state<HTMLButtonElement>();
+  let teachCancel = $state<HTMLButtonElement>();
+  let teachOpener: HTMLElement | null = null;
+  let answers = $state<Record<string, string>>({});
+  let learnTimer: ReturnType<typeof setTimeout> | undefined;
+  const learnLabels: Record<string, string> = {
+    waiting: "Waiting",
+    filling: "Filling again",
+    teaching: "Teaching",
+    finishing: "Finishing by hand",
+    ready: "Ready for review",
+    stopped: "Stopped",
+  };
+  const stopIds = $derived(
+    Object.keys(learning?.stops ?? {}).map(Number).slice(0, 50),
+  );
+  function stopFor(id: number) {
+    return learning?.stops[String(id)] ?? null;
+  }
+  async function refreshLearning() {
+    if (!pane.active) return;
+    try {
+      const next = await api<Learning>("/learn/status");
+      if (!mounted) return;
+      if (learning?.running && !next.running) onchanged?.();
+      learning = next;
+      clearTimeout(learnTimer);
+      if (next.running && pane.active)
+        learnTimer = setTimeout(() => void refreshLearning(), 3000);
+    } catch {
+      /* Teaching is optional; preparation errors are reported by refresh(). */
+    }
+  }
+  async function askTeach(ids: number[]) {
+    teachOpener = document.activeElement as HTMLElement | null;
+    confirmingTeach = ids;
+    await tick();
+    (teachConfirm?.disabled ? teachCancel : teachConfirm)?.focus();
+  }
+  function cancelTeach() {
+    confirmingTeach = null;
+    teachOpener?.focus();
+  }
+  async function teach() {
+    if (demo || busy || !confirmingTeach) return;
+    busy = true;
+    error = "";
+    try {
+      learning = {
+        ...(learning as Learning),
+        ...(await api<Learning>("/learn/start", { job_ids: confirmingTeach, confirmed: true })),
+      };
+      confirmingTeach = null;
+      await refreshLearning();
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : "Unable to start teaching";
+    } finally {
+      busy = false;
+    }
+  }
+  async function sendAnswer(id: string) {
+    busy = true;
+    error = "";
+    try {
+      await api("/learn/answer", { id, answer: answers[id] ?? "" });
+      delete answers[id];
+      await refreshLearning();
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : "Unable to send the answer";
+    } finally {
+      busy = false;
+    }
+  }
+  async function stopLearning() {
+    busy = true;
+    error = "";
+    try {
+      await api("/learn/stop", {});
+      await refreshLearning();
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : "Unable to stop teaching";
+    } finally {
+      busy = false;
+    }
   }
   export async function reviewSelected() {
     await inspect("selected");
@@ -311,9 +427,11 @@
   }
   onMount(() => {
     mounted = true;
+    void refreshLearning();
     return () => {
       mounted = false;
       clearTimeout(timer);
+      clearTimeout(learnTimer);
     };
   });
 </script>
@@ -345,6 +463,13 @@
         >{:else}<p class="muted">
           Select jobs with the checkboxes, or choose a group below.
         </p>{/if}
+      {#if compact && jobIds.length === 1 && stopFor(jobIds[0]) &&
+        !status?.reports.some((report) => report.job_id === jobIds[0])}<button
+          class="button"
+          title={`Last stop: ${stopFor(jobIds[0])?.label}`}
+          onclick={() => askTeach([jobIds[0]])}
+          disabled={busy || learning?.running}>Teach kitty</button
+        >{/if}
       {#if status?.running}<button
           class="button"
           onclick={stop}
@@ -382,6 +507,13 @@
         eligibility.
       </p>
     {/if}
+    {#if !compact && stopIds.length}<button
+        class="button"
+        title="Jobs whose last fill stopped where a lesson can help"
+        onclick={() => askTeach(stopIds)}
+        disabled={busy || learning?.running}
+        >Teach kitty on {stopIds.length} {stopIds.length === 1 ? "stop" : "stops"}</button
+      >{/if}
     {#if !compact}<label class="limit"
         >Maximum jobs this time <input
           type="number"
@@ -502,6 +634,12 @@
                   disabled={busy || (status.running && status.phase !== "watching")}>
                   Continue filling
                 </button>
+                {#if stopFor(report.job_id)}<button
+                    class="button"
+                    title={`Last stop: ${stopFor(report.job_id)?.label}`}
+                    onclick={() => askTeach([report.job_id])}
+                    disabled={busy || learning?.running}>Teach kitty</button
+                  >{/if}
               {/if}
             </li>{/each}
         </ul>
@@ -510,6 +648,70 @@
         Observed confirmation: {item.label}. Application and follow-ups
         recorded.
       </p>{/each}
+  {/if}
+  {#if confirmingTeach || learning?.jobs.length || learning?.error}
+    <section class="learning" aria-labelledby="learning-title">
+      <h4 id="learning-title">Teaching kitty</h4>
+      {#if confirmingTeach}
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+        <div
+          class="row"
+          role="group"
+          aria-label="Confirm teaching"
+          onkeydown={(event) => {
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              cancelTeach();
+            }
+          }}
+        >
+          <p>Fills again. If it stops, {learning?.teacher || "the teacher"} changes kitty's code.</p>
+          <button bind:this={teachConfirm} class="button primary" onclick={teach} disabled={busy || demo}
+            >Start teaching</button
+          >
+          <button bind:this={teachCancel} class="button" onclick={cancelTeach} disabled={busy}>Cancel</button>
+        </div>
+      {/if}
+      {#if learning?.jobs.length}
+        <ul class="reports" aria-live="polite">
+          {#each learning.jobs as job (job.job_id)}<li>
+              <strong>#{job.job_id} · {job.company} — {job.title}</strong>
+              <span class="badge">{learnLabels[job.state] ?? job.state}</span>
+              {#if job.reason || job.line}<p class="muted">{job.reason || job.line}</p>{/if}
+              {#each learning.questions.filter((item) => item.job_id === job.job_id) as question (question.id)}
+                <form
+                  class="question"
+                  onsubmit={(event) => {
+                    event.preventDefault();
+                    void sendAnswer(question.id);
+                  }}
+                >
+                  <label for={`answer-${question.id}`}>{question.question}</label>
+                  <div class="row answer">
+                    <input
+                      id={`answer-${question.id}`}
+                      class="grow"
+                      type="text"
+                      maxlength="2000"
+                      autocomplete="off"
+                      title={[question.why, question.options.length ? `Choices: ${question.options.join(", ")}` : ""]
+                        .filter(Boolean).join(". ")}
+                      bind:value={answers[question.id]}
+                    />
+                    <button class="button primary" disabled={busy}>Send answer</button>
+                  </div>
+                </form>
+              {/each}
+            </li>{/each}
+        </ul>
+      {/if}
+      {#if learning?.running}<button
+          class="button"
+          onclick={stopLearning}
+          disabled={busy || learning.phase === "stopping"}>Stop teaching</button
+        >{/if}
+      {#if learning?.error}<p class="error-banner" role="alert">{learning.error}</p>{/if}
+    </section>
   {/if}
   <p class="muted safety">
     You review consent, security checks and final submission. Leaving this
@@ -600,6 +802,9 @@
       Record my application when a supported confirmation page appears after I submit.
       Watch for up to {plan.watch_hours} hours.</label
     >
+    {#if plan.accept_terms}<p class="muted">
+        Kitty ticks required terms-of-service and privacy boxes for you.
+      </p>{/if}
     <div class="auth">
       <h4>Account access</h4>
       {#if plan.authentication.mode === "google"}
@@ -767,6 +972,32 @@
   }
   .observed {
     color: var(--success);
+  }
+  .learning {
+    margin: 1rem 0 0.8rem;
+    border-top: 1px solid var(--hairline);
+    padding-top: 0.8rem;
+  }
+  .learning h4 {
+    margin: 0 0 0.4rem;
+  }
+  .learning > .row {
+    margin-bottom: 0.6rem;
+  }
+  .question {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.35rem;
+    margin: 0.5rem 0;
+  }
+  .answer input {
+    flex: 1 1 12rem;
+    min-width: 0;
+    padding: 0.4rem;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--ink);
+    border-radius: 0.4rem;
   }
   .warning {
     color: var(--warning);

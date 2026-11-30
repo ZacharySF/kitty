@@ -155,7 +155,8 @@ ROUTE_PACKS: tuple[tuple[str, str], ...] = (
 #: The live channel starts first and the build second: other extensions read both.
 EXTENSIONS: tuple[tuple[str | None, str], ...] = (
     (None, "web_live"), (None, "web_build"),
-    ("applyai", "web_jobs"), ("applyai", "web_career"), ("applyai", "web_automation"), ("applyai", "web_resumes"),
+    ("applyai", "web_jobs"), ("applyai", "web_career"), ("applyai", "web_automation"), ("applyai", "web_learn"),
+    ("applyai", "web_resumes"),
     ("applyai", "web_workshop"), ("applyai", "web_workshop_ai"), ("applyai", "web_workshop_batches"),
     ("applyai", "web_profile"), ("applyai", "web_insights"), ("applyai", "web_apply_accounts"),
     ("workspace", "web_calendar"), ("workspace", "web_opportunities"), ("workspace", "web_study"),
