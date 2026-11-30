@@ -88,3 +88,8 @@
 - Ctrl + R and Ask Rika float Rika in the bottom-right corner over the page; docking beside the page is the person's choice (Dock to the side), and each opening floats again.
 - Rika's page lists its sections in a Career-style left rail instead of a tab bar above the page.
 - Rika's field is one box in every theme: the words take no fill of their own, and a theme's focus ornament wraps the whole field (`data-focus-box`) and follows it as the layout moves.
+
+## Aspire (30 Nov 2026)
+- Plan gets Aspire (after Goals), a place to drop what you want to do some day before it is forgotten. A thought is a top-level block of one well-known note page (`properties.aspire`, titled and filed "Aspire", made by the first capture as the Inbox page is) rather than a store of its own, so links, tags, references, backlinks, search, History and Trash work on it unchanged. `kitty.core.aspire` adds only the capture, the edit and the map read (`/api/aspire`, answered by the Python worker through the front's fallthrough; no Rust route).
+- The page is a node map drawn by the shared 2D renderer. Two renderer options came with it: `accent` nodes (a size larger, in the theme's accent: the thoughts) and `allLinks` (every link drawn at rest, since a thought's links all cross groups). The list beside the map holds the same nodes and names what each links, for the keyboard and screen readers.
+- The capture field never loses text: it is kept in local storage until saved, a failed save leaves it, and text typed while a save is in flight stays for the next thought.

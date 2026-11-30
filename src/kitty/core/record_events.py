@@ -51,7 +51,7 @@ NON_CONTENT_PREFIXES = frozenset({
     "bootstrap", "career",
     # The block backend's own routes (history restore, Trash, tag records) are block
     # transactions: op_log is their history. Mirror frames live in memory only.
-    "blocks", "tags", "mirror",
+    "blocks", "tags", "mirror", "aspire",
     # Sheets (including imports) always use block transactions; previews and idempotent
     # setup calls write nothing, so no sheet route needs a separate record event.
     "sheets",
