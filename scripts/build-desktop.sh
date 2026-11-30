@@ -53,4 +53,9 @@ if [ -e /etc/NIXOS ] && [ -z "${KITTY_BUNDLES:-}" ]; then
   # Nix spreads it across many store paths, so NixOS builds the .deb only.
   bundles=deb
 fi
+# The commit this build is made from: a source-built copy names it under Check for updates
+# and compares it with main (desktop/src/updates.rs).
+if commit="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)"; then
+  export KITTY_SOURCE_COMMIT="$commit"
+fi
 "$ROOT/web/node_modules/.bin/tauri" build --bundles "$bundles" "$@" -- --locked
