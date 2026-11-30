@@ -487,8 +487,8 @@
   .note.warn { border-color: color-mix(in srgb, var(--warning) 40%, transparent); background: color-mix(in srgb, var(--warning) 8%, transparent); margin: 0; }
 
   /* ── Top line */
-  .top { display: flex; align-items: center; gap: 12px; }
-  .privacy { display: inline-flex; align-items: center; gap: 7px; height: 24px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); font-size: 11.5px; }
+  .top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+  .privacy { display: inline-flex; align-items: center; gap: 7px; height: 24px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); font-size: 11.5px; white-space: nowrap; }
   .privacy i { width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
   .privacy[data-on=true] i { background: var(--warning); }
 

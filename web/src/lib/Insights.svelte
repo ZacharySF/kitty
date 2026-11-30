@@ -119,6 +119,11 @@
     mail: "Email updates",
     triage: "Rank jobs",
   };
+  /** An ISO time as "Nov 30, 3:15 PM"; anything unparsable as it came. */
+  const when = (iso: string) => {
+    const date = new Date(iso);
+    return Number.isNaN(date.getTime()) ? iso : date.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  };
 
   async function load() {
     loading = true;
@@ -376,7 +381,7 @@
       </form>
       {#if lastFinderRun}<details>
           <summary
-            >Last run: {lastFinderRun.started_at} · {lastFinderRun.proposed}
+            >Last run {when(lastFinderRun.started_at)} · {lastFinderRun.proposed}
             proposed</summary
           >
           <ul>
@@ -546,7 +551,7 @@
           >
         </form>
         {#if mail.last_check}<p class="muted" title={`${mail.last_check.status} · ${mail.last_check.fetched} new messages · ${mail.last_check.proposed} proposals`}>
-            Checked {mail.last_check.started_at}
+            Checked {when(mail.last_check.started_at)}
           </p>
           {#if mail.last_check.error}<p class="error-banner">
               {mail.last_check.error}
@@ -561,7 +566,7 @@
               <p>
                 <span class="badge">{proposal.current_status}</span> →
                 <span class="badge">{proposal.to_status}</span>
-                · {proposal.occurred_at}
+                · {when(proposal.occurred_at)}
               </p>
               <blockquote>
                 {proposal.evidence ?? "No evidence recorded."}
