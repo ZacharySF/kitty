@@ -355,7 +355,7 @@
               target="_blank"
               rel="noopener noreferrer"
               onclick={followApiLink}>Open PDF</a
-            >{:else}<span class="badge">PDF missing or identity changed</span
+            >{:else}<span class="badge" title="The PDF is missing or changed since it was added">PDF missing</span
             >{/if}
         </li>{/each}
     </ul>
@@ -411,7 +411,7 @@
                             event.preventDefault();
                             onopenjob(term.example_job_id);
                           }
-                        }}>Inspect example posting #{term.example_job_id}</a
+                        }}>Open posting</a
                       >
                     {/if}
                   </blockquote>

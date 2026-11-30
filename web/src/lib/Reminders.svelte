@@ -245,7 +245,7 @@
                     {:else}
                       <strong>{reminder.label}</strong>
                       <small
-                        ><i style:background={KIND_TONE[reminder.kind] ?? "var(--violet)"}></i>{reminder.kind} ·
+                        ><i role="img" aria-label={reminder.kind} title={reminder.kind} style:background={KIND_TONE[reminder.kind] ?? "var(--violet)"}></i>
                         <span class="due" class:late={group.late}>{dateLabel(reminder.due_at)}</span
                         >{#if reminder.note && reminder.note !== reminder.label}<span> · {reminder.note}</span>{/if}</small
                       >

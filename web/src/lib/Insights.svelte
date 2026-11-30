@@ -114,9 +114,9 @@
   } | null>(null);
   const running = $derived(busy || task?.status === "running");
   const titles = {
-    finder: "Company finder",
-    reports: "Response reports",
-    mail: "Gmail",
+    finder: "Find companies",
+    reports: "Reports",
+    mail: "Email updates",
     triage: "Rank jobs",
   };
 

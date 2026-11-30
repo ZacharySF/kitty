@@ -234,7 +234,7 @@
         <h2>Start a resume</h2>
         <div class="templates" role="radiogroup" aria-label="Template" tabindex="-1" onkeydown={event => roving(event, '[role="radio"]')}>
           {#each index?.templates || [] as item (item.id)}
-            <button class="template" role="radio" aria-checked={template === item.id} tabindex={template === item.id ? 0 : -1} onclick={() => template = item.id}>
+            <button class="template" role="radio" aria-checked={template === item.id} tabindex={template === item.id ? 0 : -1} title={ready(item.format) ? undefined : 'Needs a compiler'} onclick={() => template = item.id}>
               <span class="thumb" data-look={item.id} aria-hidden="true">
                 <b></b><i></i>
                 <s></s><u></u><u></u>
@@ -242,7 +242,7 @@
                 <s></s><u></u>
               </span>
               <span class="template-name"><strong>{item.label.replace(/ \((LaTeX|Typst|HTML)\)$/, '')}</strong><span class="tag" data-format={item.format}>{item.format === 'latex' ? 'LaTeX' : item.format === 'typst' ? 'Typst' : 'HTML'}</span></span>
-              <small>{ready(item.format) ? item.description : 'Needs a compiler'}</small>
+              {#if ready(item.format)}<small>{item.description}</small>{:else}<span class="sr-only">Needs a compiler</span>{/if}
             </button>
           {/each}
         </div>
