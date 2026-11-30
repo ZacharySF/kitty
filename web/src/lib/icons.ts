@@ -57,6 +57,15 @@ export const ICONS: Record<string, IconDef> = {
   check: plain("m5 12 4 4L19 6"),
   // Search fields and Find buttons: an open lens with a glint, unlike the Jobs view's blossom-filled one.
   search: plain("M11 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13ZM15.8 15.8 20 20M8 9a3.4 3.4 0 0 1 3-2"),
+  // Rika's page rail (RikaPage.svelte).
+  chat: plain("M4 5h16v11H10l-6 4Z"),
+  voice: plain("M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3ZM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6"),
+  memory: plain("M3 4h18v4H3ZM5 8v12h14V8M10 12h4"),
+  routing: plain("M4 12h5l5-6h6M17 3l3 3-3 3M9 12l5 6h6M17 15l3 3-3 3"),
+  customise: plain("M4 7h9M17 7h3M4 17h3M11 17h9M15 5a2 2 0 1 1 0 4 2 2 0 0 1 0-4ZM9 15a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z"),
+  // Rika's floating panel: dock it to the side, or float it back in the corner (RikaDock.svelte).
+  "dock-side": plain("M3 4h18v16H3ZM14 4v16"),
+  float: plain("M3 4h18v16H3ZM12 12.5h6v4.5h-6Z"),
   clock: plain("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 7.5V12l3 2"),
   timer: plain("M12 6a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15ZM12 10v3.5M9.5 3h5M18.2 7.3l1.3-1.3"),
   pulse: plain("M3 12h4l2.5-6 4 12 2.5-6H21"),
