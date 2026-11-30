@@ -29,9 +29,11 @@ rika-server (server/src/insights).
 from __future__ import annotations
 
 import copy
+import logging
 import sqlite3
 import threading
 from dataclasses import asdict, dataclass
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from types import SimpleNamespace
@@ -131,6 +133,9 @@ class AutomationController:
         self._watch: Watch | None = None
         self._tabs: list[WatchedTab] = []
         self._closed = False
+        #: Set by web_learn: called with a run's fill reports, then once the run has ended.
+        self.on_filled: Callable[[list], None] | None = None
+        self.on_finished: Callable[[], None] | None = None
         self._state: dict[str, Any] = {
             "running": False, "phase": "idle", "job_ids": [], "reports": [],
             "observed": [], "error": None, "started_at": None, "finished_at": None,
@@ -255,6 +260,7 @@ class AutomationController:
             # no-watch runs; stop before its observation loop starts.
             if not observe:
                 watch.stop.set()
+            self._hook(self.on_filled, reports)
         try:
             filler.fill_jobs(self.settings, config, ids, watch=watch, progress=self._progress,
                              on_filled=filled, on_report=self._filled, background=background,
@@ -269,6 +275,15 @@ class AutomationController:
             with self._lock:
                 phase = "failed" if self._state["error"] else "stopped" if self._state["phase"] == "stopping" else "completed"
                 self._state.update(running=False, phase=phase, finished_at=_stamp(), watched_count=0)
+            self._hook(self.on_finished)
+
+    @staticmethod
+    def _hook(hook, *args) -> None:
+        if hook is not None:
+            try:
+                hook(*args)
+            except Exception:  # noqa: BLE001 - a listener never breaks the browser worker
+                logging.getLogger(__name__).exception("automation listener failed")
 
     def stop(self) -> dict:
         with self._lock:
@@ -526,7 +541,8 @@ def propose(app, conn, body: dict) -> dict:
     return {**plan, "effect": {"id": effect.id, "digest": effect.digest, "expires_at": effect.expires_at},
             "demo": app.settings.demo, "watch_hours": ctx.app.config.apply.watch_hours,
             "firefox_configured": bool(app.settings.firefox_path),
-            "known_answers": len(ctx.app.config.answers.answers)}
+            "known_answers": len(ctx.app.config.answers.answers),
+            "accept_terms": ctx.app.config.apply.accept_application_terms}
 
 
 @dataclass(frozen=True)
@@ -604,6 +620,9 @@ def post(app, conn, path: str, body: dict) -> dict | None:
     if path == "/api/automation/start":
         _keys(body, {"effect_id", "digest", "confirmed", *START_OPTIONS})
         _confirm(app, body)
+        learning = getattr(app, "learning", None)
+        if learning is not None and learning.running and app.config.apply.browser.mode != "shared":
+            raise _error(409, "Stop teaching first: kitty's Firefox takes one session at a time")
         for key in START_OPTIONS:
             if key in body and type(body[key]) is not bool:
                 raise _error(400, f"{key} must be a boolean")

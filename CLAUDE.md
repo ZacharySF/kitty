@@ -74,6 +74,8 @@ The private checkpoint records progress, not new authorization.
   checkout, merged only after the full suite passes, never touching the loop's own files
   (`core/apply/learn.py`, `teacher.md`, `tests/test_learn.py`). Teachers follow these
   rules (`core/apply/teacher.md`); a lesson never submits, invents facts or ticks consent.
+  The web app offers it only on stops a lesson can fix (`learn.stops`, `NOT_TEACHABLE`),
+  never in the demo, and never alongside preparation on kitty's own Firefox.
 - Job-status Gmail sync uses only the read-only OAuth token (`data/gmail_token.json`,
   gmail.readonly) and proposes status changes; explicit confirmation is required.
   Rika's email drafts use a separate opt-in token (`data/gmail_compose_token.json`,

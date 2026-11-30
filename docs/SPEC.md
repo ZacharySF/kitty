@@ -566,3 +566,13 @@ Stage 1: done.
   for third-party apps, at the owner's risk) and only usable answers cached. Checks:
   `uv run pytest tests/test_learn.py tests/test_shared_browser.py tests/test_triage_passes.py
   tests/test_triage_omp.py tests/test_apply_terms.py tests/test_apply_guard.py`.
+- 2026-11-29: Teaching from the web app (`web_learn`). `GET /api/learn/status` lists the open,
+  unapplied jobs whose latest `apply_attempts` row stopped where a lesson can help
+  (`learn.stops`: outcome needs_owner/unsupported/failed, cause not in `learn.NOT_TEACHABLE`)
+  plus the running teaching run; `POST /api/learn/start {job_ids, confirmed}` runs
+  `learn.learn_many` on those jobs only (1 to 50; one at a time on kitty's Firefox, three in
+  shared mode), `/answer` answers a teacher's question, `/stop` stops at the next step.
+  Refused in the demo, outside a clean git checkout, and alongside preparation on kitty's own
+  Firefox (both directions). `learn.auto` hands a preparation run's teachable stops to it
+  (shared: when the fills end; dedicated: when the run ends). Checks: `uv run pytest
+  tests/test_web_learn.py tests/test_learn.py tests/test_web_automation.py`.

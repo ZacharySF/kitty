@@ -218,6 +218,19 @@ def seed(conn: sqlite3.Connection, settings: Settings, config: Config) -> dict[s
         for question in _DEMO_QUESTIONS:
             questions_core.log_question(conn, question, job_id=job_ids[0])
 
+        # One fill that stopped where a lesson can help, so "Teach kitty" shows (it never runs in the demo).
+        applied = {row[0] for row in _DEMO_APPLICATIONS}
+        stopped = next((job_ids[i] for i, row in enumerate(_DEMO_JOBS) if row[4] in {"A", "B"} and i not in applied),
+                       None)
+        if stopped is not None:
+            ended = to_iso(reference - timedelta(hours=2))
+            conn.execute(
+                "INSERT INTO apply_attempts (job_id, ats_family, started_at, ended_at, duration_ms, stage, outcome,"
+                " cause, hide_automation) VALUES (?, 'other', ?, ?, 41000, 'page', 'unsupported',"
+                " 'custom_controls', 0)", (stopped, ended, ended))
+            conn.execute("UPDATE jobs SET fill_state = 'blocked', fill_blocker = ? WHERE id = ?",
+                         ("demo: a custom date picker kitty cannot fill yet", stopped))
+
     return {
         "jobs": len(job_ids),
         "applications": len(_DEMO_APPLICATIONS),

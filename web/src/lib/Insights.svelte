@@ -95,6 +95,10 @@
   let mail = $state<Mail | null>(null);
   let days = $state(30);
   let model = $state("");
+  /** triage.yaml first_pass.model: ranks every job before `model` re-ranks the shortlist. */
+  let firstPass = $state<string | null>(null);
+  /** Only provider anthropic sends Message Batches. */
+  let batches = $state(true);
   let configuredCap = $state(0);
   let approvedCap = $state(0);
   let tracks = $state<string[]>([]);
@@ -141,10 +145,14 @@
         const data = await api<{
           model: string;
           cap_usd: number;
+          first_pass: string | null;
+          batches: boolean;
           tracks: string[];
           pending: PendingBatch[];
         }>("/triage");
         model = data.model;
+        firstPass = data.first_pass;
+        batches = data.batches;
         configuredCap = data.cap_usd;
         tracks = data.tracks;
         pending = data.pending;
@@ -622,7 +630,7 @@
         >
         <button class="button primary" disabled={running}>See the price</button>
         <button class="button" type="button" disabled={running} onclick={() => runTriage("rules")}>Sort with free rules</button>
-        <span class="triage-meta" title="AI model and its spending limit">{model || "Loading…"} · up to ${configuredCap.toFixed(2)}</span>
+        <span class="triage-meta" title={firstPass ? "First pass, then the shortlist's model, and the spending limit" : "AI model and its spending limit"}>{firstPass ? `${firstPass}, then ` : ""}{model || "Loading…"} · up to ${configuredCap.toFixed(2)}</span>
       </form>
       {#if estimate}<article class="estimate">
           <h3>Review estimate</h3>
@@ -669,7 +677,7 @@
                 approvedCap <= 0 ||
                 approvedCap > estimate.cap_usd}
               onclick={() => runTriage("now")}>Review & approve now</button
-            ><button
+            >{#if batches}<button
               class="button"
               disabled={demo ||
                 running ||
@@ -677,7 +685,7 @@
                 approvedCap <= 0 ||
                 approvedCap > estimate.cap_usd}
               onclick={() => runTriage("batch")}>Review & approve batch</button
-            >
+            >{/if}
           </div>
         </article>{/if}
       <div class="batches">
