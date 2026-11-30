@@ -6,6 +6,8 @@
   import Home from "./Home.svelte";
   import Rail from "./career/Rail.svelte";
   import { RAIL_VIEWS } from "./career/rail";
+  import SectionRail from "./SectionRail.svelte";
+  import { sectionRail, startsFolded } from "./sectionRail";
   import GraphNavigator from "./GraphNavigator.svelte";
   import PackMissing from "./PackMissing.svelte";
 
@@ -109,14 +111,20 @@
       return await jobBrowser?.handleKey(event) ?? false;
     return false;
   }
-  /** Career's pages stand beside its rail, which stays mounted while you move between them. */
+  /** Career's pages stand beside its rail, Plan's and Study's beside theirs; a rail stays mounted while you move inside its section. */
   const careerPage = $derived(viewEnabled(view, activeModules.enabled, activeModules.views)
     && (RAIL_VIEWS.has(view) || externalViewFor(view, activeModules.views)?.group === "jobs"));
+  const section = $derived(careerPage ? null : sectionRail(view, activeModules.enabled, activeModules.views));
 </script>
 
 {#snippet pending()}<Loader kind="view" label="rika! is waking up…" />{/snippet}
 {#if careerPage}
-  <Rail {view} {revision} compact={view === "workshop"} {onview}>{@render page()}</Rail>
+  <Rail {view} {revision} {onview}>{@render page()}</Rail>
+{:else if section}
+  {#key section.label}
+    <SectionRail label={section.label} groups={[{ label: "", places: section.places }]} current={view} compact={startsFolded(view)}
+      onselect={(item) => onview(item.view)}>{@render page()}</SectionRail>
+  {/key}
 {:else}
   {@render page()}
 {/if}
@@ -145,6 +153,10 @@
   {:else if view === "goals"}
     {#await import("./goals/Goals.svelte")}{@render pending()}{:then { default: Goals }}
       <Goals {revision} {onview} {onopenjob} />
+    {/await}
+  {:else if view === "aspire"}
+    {#await import("./Aspire.svelte")}{@render pending()}{:then { default: Aspire }}
+      <Aspire {revision} />
     {/await}
   {:else if view === "quick-notes"}
     {#await import("./QuickNotes.svelte")}{@render pending()}{:then { default: QuickNotes }}

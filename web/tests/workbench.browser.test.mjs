@@ -427,11 +427,10 @@ describe("flashcard view switcher", () => {
 });
 
 describe("product name", () => {
-  test("the wordmark, home link and document title say rika!; the Kitty theme keeps its name", async () => {
+  test("the wordmark and document title say rika!; the Kitty theme keeps its name", async () => {
     const { page, problems, context } = await open("settings");
     await page.locator(".wordmark .word").waitFor();
     assert.equal((await page.locator(".wordmark .word").textContent())?.trim(), "rika!");
-    assert.equal(await page.locator(".wordmark").getAttribute("aria-label"), "rika! home");
     await page.waitForFunction(() => document.title.endsWith(" · rika!"));
     assert.ok(!/kitty!/i.test(await page.locator("body").innerText()), "kitty! still shows on the page");
     assert.deepEqual(problems, []);
@@ -469,7 +468,7 @@ describe("command palette", () => {
 });
 
 describe("top bar", () => {
-  test("one row: brand left, groups centred without Settings, a tab switcher and a search icon; no tab strip, bell, theme or refresh", async () => {
+  test("one row: the logo (the tab switcher) left, groups centred without Settings, a search icon; no tab strip, bell, theme or refresh", async () => {
     const { page, problems, context } = await open("calendar");
     const bar = page.locator(".system-bar");
     const groups = page.getByRole("navigation", { name: "Workspace groups" });
@@ -478,22 +477,22 @@ describe("top bar", () => {
     assert.equal(await bar.getByRole("button", { name: /Theme|Refresh|^Notifications/ }).count(), 0, "the bar still carries theme, refresh or the bell");
     assert.ok(!/Search anything/.test(await bar.innerText()), "the search button still has words");
     assert.equal(await page.locator('.workbench-top [role="tab"], .workbench-top [role="tablist"]').count(), 0, "a tab strip is still drawn");
-    const boxes = await page.evaluate(() => [".wordmark", ".workspace-groups", ".tab-trigger", ".system-command"]
+    const boxes = await page.evaluate(() => [".wordmark", ".workspace-groups", ".system-command"]
       .map((selector) => document.querySelector(selector).getBoundingClientRect().toJSON()));
     const middles = boxes.map((box) => box.top + box.height / 2);
     assert.ok(Math.max(...middles) - Math.min(...middles) <= 2, `the bar is not one row: ${middles}`);
     const centre = boxes[1].left + boxes[1].width / 2;
     assert.ok(Math.abs(centre - DEFAULT.width / 2) <= 24, `the groups are not centred (${centre})`);
-    const trigger = page.getByRole("button", { name: "1 open tab" });
+    const trigger = page.getByRole("button", { name: "Tabs", exact: true });
     await page.keyboard.press("Control+t");
-    await page.getByRole("button", { name: "2 open tabs" }).click();
+    await page.getByRole("button", { name: "Tabs, 2 open" }).click();
     const list = page.getByRole("dialog", { name: "Open tabs" });
     await list.waitFor();
     assert.deepEqual((await list.locator(".tab-name").allTextContents()), ["Calendar", "Home"]);
     assert.equal(await list.locator('.tab-row[aria-current="page"] .tab-name').textContent(), "Home");
     await list.locator(".tab-pick").first().click();
     await page.waitForFunction(() => location.hash === "#calendar");
-    await page.getByRole("button", { name: "2 open tabs" }).click();
+    await page.getByRole("button", { name: "Tabs, 2 open" }).click();
     await list.getByRole("button", { name: "Close Home tab" }).click();
     // The list stays open after a close, so more tabs can go in one visit.
     await trigger.waitFor();
@@ -563,6 +562,32 @@ describe("loaders", () => {
 });
 
 describe("study timer", () => {
+  test("idle, the bar shows only a clock icon whose popover starts a focus or opens Study; running, it shows the ring and the time", async () => {
+    const { page, problems, context } = await open("calendar");
+    const top = page.locator(".system-bar .bar-end").getByRole("button", { name: /^Study timer/ });
+    await top.waitFor();
+    assert.equal((await top.innerText()).trim(), "", "the idle timer carries words");
+    assert.equal(await top.locator("svg").count(), 1, "the idle timer is not one icon");
+    assert.equal(await top.locator(".timer-ring").count(), 0, "the idle timer draws a ring");
+    assert.equal((await top.boundingBox()).height, 32);
+    await top.click();
+    const panel = page.getByRole("group", { name: "Study timer controls" });
+    await panel.getByRole("button", { name: "Open Study" }).click();
+    await page.waitForFunction(() => location.hash === "#study");
+    await panel.waitFor({ state: "detached" });
+    await top.click();
+    await panel.getByRole("button", { name: "Start focus" }).click();
+    await page.waitForFunction(() => /\d\d:\d\d/.test(document.querySelector('.system-bar [aria-label^="Study timer"]')?.textContent ?? ""));
+    assert.equal(await top.locator(".timer-ring").count(), 1, "the running timer has no ring");
+    assert.ok(!/Study/.test(await top.innerText()), "the running timer carries the word Study");
+    // Stop puts it back to the icon (after its confirmation).
+    page.once("dialog", (dialog) => void dialog.accept());
+    if (!(await panel.isVisible())) await top.click();
+    await panel.getByRole("button", { name: "Stop", exact: true }).click();
+    await page.waitForFunction(() => !/\d\d:\d\d/.test(document.querySelector('.system-bar [aria-label^="Study timer"]')?.textContent ?? "x"));
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
   test("a running session shows as a ring in the Study card and in the top bar, whose popover pauses it", async () => {
     const { page, problems, context } = await open("study");
     await page.getByRole("button", { name: /Start session/ }).first().click();
@@ -1327,8 +1352,8 @@ describe("home dashboard", () => {
     const drawer = page.getByRole("dialog", { name: "Rika" });
     await drawer.getByText("add a task Water the plants").waitFor();
     assert.ok(await drawer.getByRole("textbox", { name: "Ask Rika" }).evaluate((node) => node === document.activeElement), "the drawer's field is not focused");
-    // Back home the drawer gives way to the panel.
-    await page.getByRole("link", { name: "rika! home" }).click();
+    // Back home (the bar's Rika button) the drawer gives way to the panel.
+    await page.getByRole("navigation", { name: "Workspace groups" }).getByRole("button", { name: "Rika", exact: true }).click();
     await drawer.waitFor({ state: "detached" });
     assert.deepEqual(problems, []);
     await context.close();
@@ -2233,7 +2258,7 @@ describe("notes pages as app tabs and floating outline", () => {
     assert.equal(await page.locator(".notes-heading").getByRole("button", { name: "New page", exact: true }).count(), 1, "the header has no new page");
     const switcher = page.getByRole("dialog", { name: "Open tabs" });
     const current = await title.inputValue();
-    await page.locator(".tab-trigger").click();
+    await page.getByRole("button", { name: /^Tabs/ }).click();
     assert.deepEqual(await switcher.locator(".tab-name").allTextContents(), [current || "Untitled"], "the tab is not named after its page");
     await page.keyboard.press("Escape");
     // The library is a drawer: hidden at rest, sliding over the page without moving it.
@@ -2257,15 +2282,15 @@ describe("notes pages as app tabs and floating outline", () => {
     await page.keyboard.press("Control+s");
     await toggle.click();
     await library.locator(".page-item", { hasText: current }).first().click({ modifiers: ["Control"] });
-    await page.getByRole("button", { name: "2 open tabs" }).waitFor();
+    await page.getByRole("button", { name: "Tabs, 2 open" }).waitFor();
     await shows(current);
     await page.keyboard.press("Control+Tab");
     await shows("Second page");
     await toggle.click();
     await library.locator(".page-item", { hasText: current }).first().click();
     await shows(current);
-    assert.equal(await page.getByRole("button", { name: "2 open tabs" }).count(), 1, "opening an open page made a second copy");
-    await page.locator(".tab-trigger").click();
+    assert.equal(await page.getByRole("button", { name: "Tabs, 2 open" }).count(), 1, "opening an open page made a second copy");
+    await page.getByRole("button", { name: /^Tabs/ }).click();
     assert.deepEqual(await switcher.locator(".tab-name").allTextContents(), ["Second page", current]);
     assert.equal(await switcher.locator('.tab-row[aria-current="page"] .tab-name').textContent(), current);
     await page.keyboard.press("Escape");
@@ -3931,7 +3956,7 @@ describe("notifications", () => {
     const { page, problems, context } = await open("settings", {
       setup: (context) => mockReminders(context, { calendar: [LECTURE], job: [FOLLOWUP] }),
     });
-    await page.getByRole("button", { name: "1 open tab" }).click();
+    await page.getByRole("button", { name: "Tabs", exact: true }).click();
     const entry = page.getByRole("dialog", { name: "Open tabs" }).getByRole("button", { name: "Notifications 2 unread" });
     await entry.waitFor();
     await entry.click();
@@ -3985,7 +4010,7 @@ describe("notifications", () => {
     assert.match(await until.getAttribute("aria-valuetext"), /^\d\d:\d\d$/);
     assert.match(await from.getAttribute("aria-valuetext"), /^\d\d:\d\d$/);
     // Held: nothing toasts, yet the center lists both as held and unread.
-    await page.getByRole("button", { name: "1 open tab" }).click();
+    await page.getByRole("button", { name: "Tabs", exact: true }).click();
     await page.getByRole("dialog", { name: "Open tabs" }).getByRole("button", { name: "Notifications 2 unread" }).waitFor();
     await page.keyboard.press("Escape");
     assert.equal(await page.locator('[aria-label="New notifications"] > li').count(), 0, "a reminder toasted during quiet hours");

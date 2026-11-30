@@ -5,7 +5,6 @@
   import { activeModules, setActiveModules } from "./lib/modules.svelte";
   import Icon from "./lib/Icon.svelte";
   import { ICONS } from "./lib/icons";
-  import BrandMark from "./lib/BrandMark.svelte";
   import GettingStarted from "./lib/GettingStarted.svelte";
   import AddJob from "./lib/AddJob.svelte";
   import CommandPalette from "./lib/CommandPalette.svelte";
@@ -241,9 +240,16 @@
     if (navigate("settings") && page) window.history.replaceState(window.history.state, "", `#settings/${page}`);
   }
   function openModuleSettings() { openSettings("modules"); }
-  /** Where a group opens: its first page other than home (the brand mark is home). */
-  function groupLanding(group: { views: AnyView[] }) {
+  /** Where a group opens: its first page other than home. Rika's button is home, where her panel stands
+   *  (her own page opens from that panel's title row and from search). */
+  function groupLanding(group: { label: string; views: AnyView[] }) {
+    if (group.label === "Rika") return "today";
     return group.views.find(item => item !== "today") ?? group.views[0];
+  }
+  /** The bar marks Rika on home and on her page; the other groups on their own pages. */
+  function groupCurrent(label: string) {
+    if (label === "Rika") return view === "today" || view === "rika";
+    return sectionGroup === label && view !== "brain" && view !== "today";
   }
   /** A group's shortcut opens it as its header button does; on the Brain it finds the group on the map. */
   function focusGroup(label: string) {
@@ -629,10 +635,8 @@
   <div class="workbench-top" bind:this={topBar}>
   <header class="system-bar" role="group" aria-label="Workspace controls">
     <div class="bar-start">
-      <a class="wordmark" class:current-schema={view === "today"} href="#today" aria-label="rika! home" aria-current={view === "today" ? "page" : undefined} title="Home" onclick={(event) => { event.preventDefault(); navigate("today"); }}>
-        <span class="brand-mark" aria-hidden="true"><BrandMark size={26} /></span>
-        <span class="word">rika<span class="brand-dot">!</span></span>
-      </a>
+      <!-- The logo is the tab switcher; home is the Rika button, where her panel stands. -->
+      <TabSwitcher bind:this={tabBar} tabs={tabLabels} {activeId} extras={menuExtras} onselect={selectTab} onclose={closeTab} onnew={newTab} />
       <!-- Breadcrumb only inside a nested schema (a notebook, a map, a job): the bar names where you are, no more. -->
       {#if schemaNodes.length}<nav class="breadcrumb" aria-label="Schema path">
         <span class="separator" aria-hidden="true">›</span>
@@ -650,14 +654,13 @@
     <nav class="workspace-groups" aria-label="Workspace groups">
       {#if brainView}<button data-tutorial="brain" aria-current={view === "brain" ? "page" : undefined}
         onclick={() => navigate("brain")}><span class="module-icon"><Icon name="atlas" size={17} /></span>Brain</button>{/if}
-      {#each barGroups as group}<button aria-current={sectionGroup === group.label && view !== "brain" && view !== "today" ? "page" : undefined}
-        title={group.shortcut ? `${group.label} (${group.shortcut})` : group.label}
+      {#each barGroups as group}<button class:rika-group={group.label === "Rika"} aria-current={groupCurrent(group.label) ? "page" : undefined}
+        title={group.label === "Rika" ? "Home" : group.shortcut ? `${group.label} (${group.shortcut})` : group.label}
         onclick={() => navigate(groupLanding(group))}><span class="module-icon"><Icon name={GROUP_ICONS[group.label] ?? "atlas"} size={17} /></span>{group.label}</button>{/each}
     </nav>
     <div class="bar-end">
-      {#if studyTools}<StudyFocusBar {revision} demo={workspace?.demo ?? true} />{/if}
+      {#if studyTools}<StudyFocusBar {revision} demo={workspace?.demo ?? true} onstudy={() => navigate("study")} />{/if}
       {#if workspace}<ModeChip />{/if}
-      <TabSwitcher bind:this={tabBar} tabs={tabLabels} {activeId} extras={menuExtras} onselect={selectTab} onclose={closeTab} onnew={newTab} />
       <button
         class="system-command"
         data-notification-anchor

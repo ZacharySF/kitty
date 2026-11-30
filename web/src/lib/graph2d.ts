@@ -60,7 +60,7 @@ export async function mountGraph2D(el: HTMLElement, opts: GraphOptions): Promise
   let intersecting = true;
   let destroyed = false;
   let frame = 0;
-  let ink = "", chrome = "", muted = "", font = "", hue = "";
+  let ink = "", chrome = "", muted = "", font = "", hue = "", accent = "";
   let palette: string[] = [];
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const simulation = forceSimulation<Node>().stop().alphaDecay(0.035);
@@ -80,6 +80,7 @@ export async function mountGraph2D(el: HTMLElement, opts: GraphOptions): Promise
     chrome = hex(style.getPropertyValue("--chrome").trim(), "#0e0c14");
     muted = hex(style.getPropertyValue("--muted").trim(), "#8f86a0");
     hue = hex(style.getPropertyValue("--c1").trim(), ink);
+    accent = hex(style.getPropertyValue("--accent").trim(), hue);
     font = style.getPropertyValue("--br-font-ui").trim() || "sans-serif";
     tint();
     requestDraw();
@@ -91,7 +92,7 @@ export async function mountGraph2D(el: HTMLElement, opts: GraphOptions): Promise
     palette = Array.from({ length: steps }, (_, step) => mixHex(top, bottom, step / (steps - 1)));
     for (const [name, group] of groups) {
       group.color = palette[groupOrder.indexOf(name) % steps];
-      for (const node of group.nodes) node.color = group.color;
+      for (const node of group.nodes) node.color = node.data.accent ? accent : group.color;
     }
   }
   const behavior = zoom<HTMLCanvasElement, unknown>()
@@ -197,12 +198,12 @@ export async function mountGraph2D(el: HTMLElement, opts: GraphOptions): Promise
       if (b.id === focus) neighbors.add(a.id);
     }
     const at = new Map(nodes.map(node => [node.id, transform.apply([node.x!, node.y!])] as const));
-    // Links: straight thin lines. At rest only those inside a group; the focused node shows all of its own.
+    // Links: straight thin lines. At rest only those inside a group (every one with `allLinks`); the focused node shows all of its own.
     ctx.lineCap = "round";
     for (const link of links) {
       const a = link.source as Node, b = link.target as Node;
       const same = a.data.group === b.data.group, touching = !!focus && (a.id === focus || b.id === focus);
-      if (!same && !touching) continue;
+      if (!same && !touching && !opts.allLinks) continue;
       const [ax, ay] = at.get(a.id)!, [bx, by] = at.get(b.id)!;
       // Solid enough to stay a line under compositor upscaling (thin translucent hairlines smear).
       ctx.globalAlpha = touching ? 1 : focus ? 0.16 : 0.62;
@@ -260,7 +261,7 @@ export async function mountGraph2D(el: HTMLElement, opts: GraphOptions): Promise
       return { x: x - r, y: y - r, w: 2 * r, h: 2 * r };
     });
     const placed: Box[] = [];
-    const order = (node: Node) => (node.id === focus ? 0 : neighbors.has(node.id) ? 1 : node.spiked ? 2 : 3);
+    const order = (node: Node) => (node.id === focus ? 0 : neighbors.has(node.id) ? 1 : node.spiked || node.data.accent ? 2 : 3);
     const shown = [...nodes].sort((a, b) => order(a) - order(b) || sizeOf(b) - sizeOf(a)).slice(0, NAMED);
     for (const node of shown) {
       const main = node.id === focus;
@@ -283,7 +284,7 @@ export async function mountGraph2D(el: HTMLElement, opts: GraphOptions): Promise
       // A halo in the page colour keeps the name readable over lines.
       ctx.lineWidth = 5; ctx.strokeStyle = chrome; ctx.globalAlpha = 0.92;
       ctx.strokeText(text, spot.x + w / 2, spot.y + h / 2 + 0.5);
-      ctx.globalAlpha = !focus || main || neighbors.has(node.id) ? 1 : 0.3; ctx.fillStyle = main || (!focus && node.spiked) ? ink : muted;
+      ctx.globalAlpha = !focus || main || neighbors.has(node.id) ? 1 : 0.3; ctx.fillStyle = main || (!focus && (node.spiked || node.data.accent)) ? ink : muted;
       ctx.fillText(text, spot.x + w / 2, spot.y + h / 2 + 0.5);
       ctx.globalAlpha = 1;
     }
@@ -383,7 +384,7 @@ export async function mountGraph2D(el: HTMLElement, opts: GraphOptions): Promise
       for (const link of links) for (const id of [link.source as string, link.target as string]) degree.set(id, (degree.get(id) ?? 0) + 1);
       for (const node of nodes) {
         const count = degree.get(node.id) ?? 0;
-        node.radius = 2.4 + 0.75 * Math.sqrt(Math.min(30, count));
+        node.radius = (node.data.accent ? 3.4 : 2.4) + 0.75 * Math.sqrt(Math.min(30, count));
         node.spiked = count >= HUB_LINKS;
       }
       tint();

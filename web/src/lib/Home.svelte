@@ -5,6 +5,7 @@
   import { prefersReducedMotion } from "./appearance";
   import ChatStart from "./home/ChatStart.svelte";
   import HomeWidget from "./home/HomeWidget.svelte";
+  import Icon from "./Icon.svelte";
   import WidgetMenu from "./home/WidgetMenu.svelte";
   import type { Bootstrap } from "./api";
   import { buildStore, setPreferences } from "./build.svelte";
@@ -487,8 +488,12 @@
         </div>
       {/if}
       <div class="rika-slot" inert={editing}>
-        <RikaPanel id={`${homeId}-rika`} active={pane.active} tail={floating && !editing ? floatHandle : undefined}>
+        <RikaPanel id={`${homeId}-rika`} active={pane.active}>
           {#snippet lead()}<TemplateSuggestion {counts} />{/snippet}
+          <!-- Her own page (Chat, Agents, Customise, Memory…) opens from here, since the bar's Rika button is home;
+               floating on home, the title row is also her drag handle. -->
+          {#snippet tail()}<span class="rika-title-tools">{#if floating && !editing}{@render floatHandle()}{/if}<button type="button" class="icon-button" aria-label="Open Rika's page" title="Open Rika's page"
+              onclick={() => onview("rika")}><Icon name="expand" size={16} /></button></span>{/snippet}
         </RikaPanel>
       </div>
     </div>
@@ -641,6 +646,11 @@
 </div>
 
 <style>
+  .rika-title-tools {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
   /* Fills the room App gives it (zero basis: a widget never sizes the row); the board and
      Rika scroll on their own, so the page itself never does. Side margins match main's. */
   .home {

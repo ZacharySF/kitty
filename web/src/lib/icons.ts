@@ -21,6 +21,8 @@ export const ICONS: Record<string, IconDef> = {
     accents: [[19.6, 4.4, 2.6]],
   },
   goals: { path: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM17.5 12a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0", accents: [[12, 12, 2.8]] },
+  // Aspire: a peak to climb under a blossom in the sky.
+  aspire: { path: "M2 20 9 9l4 6 3-4 6 9Z", accents: [[18, 5.4, 2.8]] },
   calendar: { path: "M4 5h16v16H4ZM4 10h16M8 3v4M16 3v4M8 14h2M14 14h2M8 18h2", accents: [[15, 18, 3]] },
   opportunities: { path: "m12 3 3 6 6 3-6 3-3 6-3-6-6-3 6-3Z", accents: [[19.2, 4.8, 2.8]] },
   study: { path: "M3 4h7l2 2 2-2h7v16h-7l-2 2-2-2H3ZM12 6v16M6 9h3M15 9h3", accents: [[16.5, 15, 3.2]] },
@@ -66,7 +68,12 @@ export const ICONS: Record<string, IconDef> = {
   // Rika's floating panel: dock it to the side, or float it back in the corner (RikaDock.svelte).
   "dock-side": plain("M3 4h18v16H3ZM14 4v16"),
   float: plain("M3 4h18v16H3ZM12 12.5h6v4.5h-6Z"),
-  clock: plain("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 7.5V12l3 2"),
+  // A clock face with its four quarter ticks and the hands at ten past ten, turning on a blossom
+  // (the top bar's study timer at rest, home's Clock, Career's reminders).
+  clock: {
+    path: "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18ZM12 5.4v1.3M18.6 12h-1.3M12 18.6v-1.3M5.4 12h1.3M9.5 10.55 7.75 9.55M14.5 10.55 17.2 9",
+    accents: [[12, 12, 2.4]],
+  },
   timer: plain("M12 6a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15ZM12 10v3.5M9.5 3h5M18.2 7.3l1.3-1.3"),
   pulse: plain("M3 12h4l2.5-6 4 12 2.5-6H21"),
   week: plain("M4 6.5A1.5 1.5 0 0 1 5.5 5h13A1.5 1.5 0 0 1 20 6.5v12a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5ZM4 9.5h16M8 3v4M16 3v4M8 13h.01M12 13h.01M16 13h.01M8 16.5h.01M12 16.5h.01"),

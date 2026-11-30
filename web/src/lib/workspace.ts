@@ -7,6 +7,7 @@ export const navigation = [
   { id: "today", label: "Home", icon: "today", module: null },
   { id: "brain", label: "Brain", icon: "atlas", module: "brain" },
   { id: "goals", label: "Goals", icon: "goals", module: null },
+  { id: "aspire", label: "Aspire", icon: "aspire", module: "workspace" },
   { id: "rika", label: "Rika", icon: "ai", module: null },
   { id: "calendar", label: "Calendar", icon: "calendar", module: "workspace" },
   { id: "opportunities", label: "Opportunities & projects", icon: "opportunities", module: "workspace" },
@@ -128,7 +129,7 @@ export const navigationGroups: { label: string; shortcut: string; tone: string; 
     label: "Plan",
     shortcut: "Ctrl + Alt",
     tone: "var(--c1)",
-    views: ["today", "goals", "brain", "calendar", "opportunities", "herdr", "tern", "agent-skills"],
+    views: ["today", "goals", "aspire", "brain", "calendar", "opportunities", "herdr", "tern", "agent-skills"],
   },
   { label: "Rika", shortcut: "", tone: "var(--c5)", views: ["rika"] },
   {

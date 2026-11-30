@@ -13,8 +13,8 @@
    * shown) it stands in for the drawer and the reply toasts (standIn.svelte.ts): Ctrl + J, Ctrl K and
    * anything that would open the drawer focus its field or switch its section instead. `lead` is home's
    * own line above the conversation (the template offer); `tail` puts controls at the right of its title
-   * row (the side panel's Close, rika/RikaDock.svelte). Above the field: what is open, shared with
-   * her next message, and a few things to ask about it (RikaFocus.svelte).
+   * row (home's Open Rika's page; the floating panel's Dock and Close, rika/RikaDock.svelte). Above the
+   * field: what is open, shared with her next message, and a few things to ask about it (RikaFocus.svelte).
    */
   let { id, active, lead, tail }: { id: string; active: boolean; lead?: Snippet; tail?: Snippet } = $props();
   let field = $state<RikaInput>();

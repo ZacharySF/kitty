@@ -624,6 +624,10 @@ and opening it marks the brief seen.
 When Rika opens a page ("open calendar"), the workspace tab navigates there; when an
 agent has no Tern window to focus, its card opens the herdr view.
 
+**Home and Rika's page.** The accent-coloured **Rika** button in the top bar opens
+home and is marked current on home and on Rika's page. **Open Rika's page**, the
+expand icon in home’s Rika title row, opens her full page; search also finds it.
+
 **Rika over any page.** **Ctrl+R** (from anywhere but a terminal) opens Rika's panel
 floating in the bottom-right corner, over the page, which keeps its width. **Dock to the
 side** stands her on the right of the page, which narrows beside her; **Float** puts her
@@ -1442,6 +1446,18 @@ profile and session, not relaunch or replace an owner's running instance.
 
 ### Start here
 
+**Plan** and **Study** keep their pages in the same left rail as Career. Plan lists
+its enabled pages in navigation order, except Home and the full-bleed Brain, which
+have their own top-bar buttons. Study lists Study, Math, LearnHarness, Flashcards,
+Notes, Quick notes, Sheets, Mind maps and Documents when their modules are on.
+Add-on pages join their section's rail too; the current page has an accent inset.
+On narrow panes the rail folds to a 56px icon strip. Notes, Sheets, Mind maps,
+Documents, Math and LearnHarness start folded even on a wide window. Hover,
+Tab into the strip or press its toggle to open it over the page without moving
+the canvas; Escape folds it. Calendar's title menu and range views, Study's tool
+tabs and Math's modes remain inside their pages. Home, Brain, Settings and Rika
+do not get this rail; Rika keeps its own sections rail.
+
 **Career** keeps its pages on a left rail, each with its live count: **Overview**;
 Find (**New jobs**, **All jobs**, **Queue**, **Saved**); Track (**Applied**, the open
 applications, **Interviews** and **Reminders** due today); You (**Resumes**,
@@ -1933,7 +1949,11 @@ to Settings → Modules. Ctrl Space also finds every section.
 its buttons (Start, Pause, or Resume and Stop) and a bezel of sixty ticks that go out
 clockwise as the phase runs.
 It is the same timer as Study's and the top bar's, so starting it in one place starts it in
-all. **Agent session** shows one coding-agent session's usage (see Agent usage under
+all. The top bar always shows a clock when the study timer is available: an icon at rest,
+the ring and remaining time while running or paused, and a dot when an alert needs
+attention. Press it for controls and alerts; at rest it offers **Start focus** and
+**Open Study**.
+**Agent session** shows one coding-agent session's usage (see Agent usage under
 the Terminal module); it appears once usage is on for an agent.
 
 **Edit** under the widgets (or **Edit home** in Ctrl Space, or Ctrl+Shift+Space) unlocks
@@ -2335,6 +2355,18 @@ its panel on home or its drawer (Ctrl+J), and it does the work through the app's
   calendar tasks and events, jobs, opportunities, study sessions, math topics and
   email with **Link item**. Rika's tools `create_goal`, `link_to_goal` and
   `update_measure` apply at once with Undo.
+- **Aspire**. **Plan → Aspire** holds what you want to do some day. The field at
+  the top (*What do you want to do?*) is always ready: type a thought and Enter saves
+  it; text not yet saved survives a reload or a failed save. Each thought is a block of
+  the **Aspire** note page (notebook *Aspire*, made by the first one), so it links like
+  any note: `[[Page]]` connects a note (or a goal or another thought with that title;
+  any other title becomes a shared topic), `#tag` joins a tag, `((block))` references
+  work both ways, and a goal's **Link item** or a note's link to the thought shows too.
+  The page is a node map: thoughts are the larger points in the accent, notes, goals,
+  tags and topics are the points they link. Clicking a thought opens it to edit
+  (**Save changes**, `Ctrl+Enter`; **Open in Notes** opens the Aspire page); clicking a
+  note or goal opens it, and a tag or topic lights its neighbours. **List** shows the
+  same nodes as a list with what each one links. The demo has a few linked thoughts.
 - **Morning brief and alerts** (design Q15). Once a local day, from 05:00 while
   rika! is open (or at the next launch), Rika sweeps what is new since the last
   brief: jobs, opportunities, email and the next 48 hours of calendar events, and
@@ -2483,8 +2515,12 @@ Shift+F opens the reviewed autofill plan for marked, opened or focused jobs.
 Letter shortcuts pause while typing or using dialogs. Ctrl/⌘W closes the active
 workspace tab using the same unsaved-edit confirmation as its close button; the
 last tab returns to a fresh home tab. Ctrl/⌘T opens a new tab. Ctrl/⌘+Shift+M rotates
-through your modes (see *Modes* above). Native browser print and reload shortcuts are not
-intercepted.
+through your modes (see *Modes* above).
+The **rika! logo** opens the tab menu: switch, close or create a tab, or open Settings,
+Notifications and Keyboard shortcuts. A small count appears with more than one tab.
+Ctrl+Tab / Ctrl+Shift+Tab (also Ctrl+PageDown / Ctrl+PageUp) switch tabs; Ctrl/⌘O shows
+the tab overview. Ctrl+← / Ctrl+→ step through top-bar groups outside text fields.
+Native browser print is not intercepted; Ctrl/⌘R opens Rika as described above.
 
 **Panel fullscreen:** press **Ctrl+F** anywhere, even while typing, or F outside
 text editing, to fill the rika! window with the focused view or graph. Click a

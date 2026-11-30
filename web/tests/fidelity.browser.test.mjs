@@ -167,7 +167,7 @@ describe("shared chrome controls", () => {
     );
     for (const [label, height] of heights) assert.ok(height === 28 || height === 32, `${label} is ${height}px`);
     // Notes reports its save state to its tab in the switcher; nothing prints "Saved locally".
-    await page.locator(".tab-trigger").click();
+    await page.getByRole("button", { name: /^Tabs/ }).click();
     const tab = page.getByRole("dialog", { name: "Open tabs" }).locator('.tab-row[aria-current="page"]');
     const dot = tab.getByRole("img", { name: "Saved" });
     await dot.waitFor();
