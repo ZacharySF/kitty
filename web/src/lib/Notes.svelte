@@ -1929,7 +1929,7 @@
       bind:value={() => noteMode, (next: string) => void chooseMode(next as NoteMode)} />
     <Popover bind:open={findOpen} label="Find in page" placement="bottom-end" class="notes-find">
       {#snippet trigger(props)}
-        <button class="icon-button" aria-label="Find in page" title="Find in page · Ctrl F" disabled={!pageId || noteMode === "map" || presentation !== "editor"} {...props}><Icon name="jobs" size={15}/></button>
+        <button class="icon-button" aria-label="Find in page" title="Find in page · Ctrl F" disabled={!pageId || noteMode === "map" || presentation !== "editor"} {...props}><Icon name="search" size={15}/></button>
       {/snippet}
       <input class="find-field" type="search" aria-label="Find text" placeholder="Find in page…" bind:value={pageFind}
         oninput={() => { findFrom = ""; if (pageFind && noteMode === "canvas") outline = true; }}

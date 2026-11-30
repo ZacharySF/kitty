@@ -180,7 +180,7 @@
     <div class="index">
       <h1>Settings</h1>
       <label class="find">
-        <Icon name="jobs" size={13} />
+        <Icon name="search" size={13} />
         <input type="search" bind:value={query} placeholder="Find a setting" aria-label="Find a setting"
           onkeydown={(event) => { const first = filtered[0]?.items[0]; if (event.key === "Enter" && first) { event.preventDefault(); pick(first); } }} />
       </label>

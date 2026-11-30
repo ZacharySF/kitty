@@ -665,7 +665,7 @@
         }}
       >
         <label class="search-field"
-          ><Icon name="jobs" size={17} /><input
+          ><Icon name="search" size={17} /><input
             bind:this={searchInput}
             bind:value={search}
             oninput={searchChanged}
