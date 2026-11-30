@@ -1,13 +1,15 @@
-// Templates (home/templates.ts) and home's saved arrangement (home/layout.ts): the four
+// Templates (home/templates.ts) and home's saved arrangement (home/layout.ts): the
 // templates agree with the module registry, the build schema and home's widgets; Rika's
-// offer follows what is on; applying one arranges home and names the modules it lacks.
+// offer follows what is on; applying one arranges home (widgets, Rika's place, the chat
+// start, colours) and names the modules it lacks.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DEFAULT_BUILD, deepMerge } from '../src/lib/buildCore.ts';
-import { HOME_WIDGETS, columnShares, placeWidget, resolveHome, rikaShare, savedHome, spareWidgets, splitWidths } from '../src/lib/home/layout.ts';
+import { HOME_WIDGETS, RIKA_LIMITS, RIKA_SIDES, columnShares, placeWidget, resolveHome, rikaShare, savedHome, spareWidgets, splitWidths } from '../src/lib/home/layout.ts';
+import { TONES } from '../src/lib/home/tones.ts';
 import {
-  TEMPLATES, USES, arrangement, missingLine, missingModules, suggestTemplate, suggestionLine, wantedModules,
+  HOME_STARTS, TEMPLATES, TEMPLATE_GROUPS, USES, arrangement, chatStart, missingLine, missingModules, suggestTemplate, suggestionLine, templatesIn, wantedModules,
 } from '../src/lib/home/templates.ts';
 
 const registry = JSON.parse(readFileSync(new URL('../../src/kitty/modules.json', import.meta.url), 'utf8'));
@@ -39,6 +41,62 @@ test('templates ship with unique names, known modules and known widgets; the fir
   }
 });
 
+test('the library is large and every group has several templates, each with a short reason', () => {
+  assert.ok(TEMPLATES.length >= 40, `only ${TEMPLATES.length} templates`);
+  assert.deepEqual(TEMPLATE_GROUPS.map((group) => group.id), ['chat', 'study', 'career', 'build', 'plan', 'focus']);
+  for (const group of TEMPLATE_GROUPS) assert.ok(templatesIn(group.id).length >= 5, `${group.id} has too few templates`);
+  assert.deepEqual(TEMPLATE_GROUPS.flatMap((group) => templatesIn(group.id)).map((item) => item.id).sort(), TEMPLATES.map((item) => item.id).sort(),
+    'every template is in exactly one group');
+  for (const item of TEMPLATES) {
+    const words = item.about.split(/\s+/).length;
+    assert.ok(words >= 3 && words <= 12, `${item.id}'s reason is ${words} words`);
+    assert.doesNotMatch(item.about, /[!→]|\.\s*$/, `${item.id}'s reason is a fragment, no exclamation, arrow or full stop`);
+  }
+});
+
+test('a template puts Rika somewhere home can draw it: a known side, a share within limits, shown or not', () => {
+  for (const item of TEMPLATES) {
+    assert.ok(RIKA_SIDES.includes(item.home.rika_side), `${item.id} puts Rika at ${item.home.rika_side}`);
+    assert.ok(item.home.rika === 0 || (item.home.rika >= RIKA_LIMITS.min && item.home.rika <= RIKA_LIMITS.max), `${item.id}'s Rika share`);
+    if (item.home.rika_side === 'middle') assert.equal(item.home.columns.length, 2, `${item.id} puts Rika between columns it does not have`);
+    assert.equal(typeof item.home.panel, 'boolean');
+  }
+  for (const side of RIKA_SIDES) assert.ok(TEMPLATES.filter((item) => item.home.start === 'widgets' && item.home.rika_side === side).length >= 5, `few templates put Rika on the ${side}`);
+  assert.ok(TEMPLATES.some((item) => !item.home.panel), 'one template leaves Rika to the drawer');
+});
+
+test('chat templates open home on one question and a few things to ask; the plain one asks what you want to do', () => {
+  assert.deepEqual(HOME_STARTS, ['widgets', 'chat']);
+  const chats = TEMPLATES.filter((item) => item.home.start === 'chat');
+  assert.deepEqual(chats.map((item) => item.group), chats.map(() => 'chat'), 'chat templates are the Chat group');
+  assert.equal(template('rika-chat').ask, 'What do you want to do?');
+  assert.equal(template('learn-chat').ask, 'What do you want to learn?');
+  for (const item of chats) {
+    assert.ok(item.home.panel, `${item.id} hides the panel it opens on`);
+    assert.match(item.ask, /^[A-Z][^?]{4,40}\?$/, `${item.id} asks one short question`);
+    assert.ok(item.prompts.length >= 3 && item.prompts.length <= 4, `${item.id} offers 3 or 4 prompts`);
+    for (const prompt of item.prompts) assert.ok(prompt.split(/\s+/).length <= 6, `${item.id}: "${prompt}" is long`);
+  }
+  for (const item of TEMPLATES.filter((entry) => entry.home.start === 'widgets')) assert.deepEqual([item.ask, item.prompts], [undefined, []], `${item.id} is not a chat start`);
+});
+
+test('template colours use the theme\'s tones on widgets the template places', () => {
+  const ids = TONES.map((tone) => tone.id);
+  assert.ok(TEMPLATES.filter((item) => item.home.tones.length).length >= 6, 'few colour-coded templates');
+  for (const item of TEMPLATES) {
+    const placed = item.home.columns.flat();
+    for (const entry of item.home.tones) {
+      const [widget, tone] = entry.split(':');
+      assert.ok(placed.includes(widget) && ids.includes(tone), `${item.id}: ${entry}`);
+    }
+  }
+});
+
+test('a chat start asks its own template\'s question; any other saved template asks what you want to do', () => {
+  assert.deepEqual(chatStart('learn-chat'), { ask: 'What do you want to learn?', prompts: template('learn-chat').prompts });
+  for (const saved of ['', 'planner', 'from-a-newer-rika']) assert.deepEqual(chatStart(saved), { ask: 'What do you want to do?', prompts: template('rika-chat').prompts });
+});
+
 test('library widgets wait until they are added: they never join home by themselves, and are not written as hidden', () => {
   assert.deepEqual(resolveHome({ columns: [['note']], hidden: [] }, ['workspace', 'applyai', 'terminal']).flat().filter((id) => ['goals', 'week', 'cards', 'pipeline', 'clock'].includes(id)), []);
   assert.deepEqual(resolveHome({ columns: [['goals', 'clock'], ['pipeline']], hidden: [] }, []), [['goals', 'clock']], 'core widgets draw with every module off; Applications needs ApplyAI');
@@ -58,11 +116,21 @@ test('the question\'s answers preselect their templates\' modules, each once', (
 test('the build schema accepts every template\'s arrangement and defaults to today\'s home', () => {
   assert.deepEqual(home.columns.default, DEFAULT_BUILD.ui.home.columns);
   assert.deepEqual([home.hidden.default, home.template_offered.default], [DEFAULT_BUILD.ui.home.hidden, DEFAULT_BUILD.ui.home.template_offered]);
+  assert.deepEqual([home.start.enum, home.start.default, DEFAULT_BUILD.ui.home.start], [HOME_STARTS, 'widgets', 'widgets'], 'home starts on its widgets');
+  assert.deepEqual([home.template.default, DEFAULT_BUILD.ui.home.template], ['', ''], 'no template until one is used');
+  const templateId = new RegExp(home.template.pattern);
+  for (const item of TEMPLATES) assert.match(item.id, templateId);
+  const tone = new RegExp(home.tones.items.pattern);
   const id = new RegExp(home.columns.items.items.pattern);
   for (const widget of widgets) assert.match(widget, id);
   for (const item of TEMPLATES) {
-    assert.ok(item.home.columns.length <= home.columns.maxItems);
-    assert.ok(item.home.hidden.length <= home.hidden.maxItems);
+    const { ui: { home: saved } } = arrangement(item);
+    assert.ok(saved.columns.length <= home.columns.maxItems);
+    assert.ok(saved.hidden.length <= home.hidden.maxItems);
+    assert.ok(home.rika_side.enum.includes(saved.rika_side) && home.start.enum.includes(saved.start));
+    assert.ok(saved.rika >= home.rika.minimum && saved.rika <= home.rika.maximum);
+    for (const entry of saved.tones) assert.match(entry, tone);
+    assert.deepEqual(Object.keys(saved).filter((key) => !(key in home)), [], `${item.id} writes a key the schema refuses`);
   }
   assert.deepEqual(resolveHome(DEFAULT_BUILD.ui.home, ['workspace', 'terminal']), [['agenda', 'note', 'focus'], ['next', 'agents', 'session']]);
 });
@@ -127,13 +195,17 @@ test('the offer is one or two short sentences', () => {
   assert.equal(suggestionLine(template('minimal'), { enabled: [] }), 'The Minimal layout puts Today and Quick note first.');
 });
 
-test('applying a template arranges home and marks the offer made; it never touches modules', () => {
+test('applying a template arranges home, places Rika, sets the start and colours, and marks the offer made; it never touches modules', () => {
   for (const item of TEMPLATES) {
     const patch = arrangement(item);
     assert.deepEqual(Object.keys(patch), ['ui']);
     assert.deepEqual(Object.keys(patch.ui), ['home']);
-    assert.deepEqual(patch.ui.home, { columns: item.home.columns, hidden: item.home.hidden, template_offered: true });
+    assert.deepEqual(patch.ui.home, {
+      columns: item.home.columns, hidden: item.home.panel ? item.home.hidden : [...item.home.hidden, 'rika'], widths: [1, 1], heights: [],
+      rika: item.home.rika, rika_side: item.home.rika_side, start: item.home.start, tones: item.home.tones, template: item.id, template_offered: true,
+    });
     assert.notEqual(patch.ui.home.columns, item.home.columns, 'the patch shares the template\'s arrays');
+    assert.notEqual(patch.ui.home.tones, item.home.tones, 'the patch shares the template\'s arrays');
     const build = deepMerge(DEFAULT_BUILD, patch);
     assert.deepEqual(build.modules, DEFAULT_BUILD.modules);
     assert.equal(build.ui.home.look, DEFAULT_BUILD.ui.home.look);
@@ -142,6 +214,10 @@ test('applying a template arranges home and marks the offer made; it never touch
   }
   // Minimal on a workspace with everything on still shows only its two widgets.
   assert.deepEqual(resolveHome(deepMerge(DEFAULT_BUILD, arrangement(template('minimal'))).ui.home, ['applyai', 'workspace', 'terminal']), [['agenda', 'note']]);
+  // A template applied over a hand-sized home starts its own sizes again.
+  const sized = deepMerge(DEFAULT_BUILD, { ui: { home: { widths: [1.3, 0.7], heights: ['note:320'], rika: 0.4, tones: ['note:c2'] } } });
+  const after = deepMerge(sized, arrangement(template('planner'))).ui.home;
+  assert.deepEqual([after.widths, after.heights, after.rika, after.tones], [[1, 1], [], template('planner').home.rika, template('planner').home.tones]);
 });
 
 test('each module a template lacks is offered by name', () => {
