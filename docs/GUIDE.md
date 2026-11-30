@@ -2051,7 +2051,17 @@ its panel on home or its drawer (Ctrl+J), and it does the work through the app's
   default; any omp `--model` selector works there. The reply arrives whole, not word
   by word. If omp is not on `PATH`, Rika says so and sends nothing. The morning
   brief's model check and drafted email replies use the same brain, on their tier's
-  model and the Thinking level below.
+  model and the Thinking level below. The reviewed AI requests (**Review AI request**:
+  summaries, flashcard drafts, mind-map feedback, **Explain my mistake**) and
+  model-assisted application recovery follow the brain too: on omp they run on the
+  standard tier's omp model (Sonnet unless you chose another), need no OpenRouter key
+  or model list, show "Billed by omp's sign-in" instead of a dollar maximum, reserve
+  $0 and stay outside the daily limit; the review, approval and `ai_reviews` record are
+  unchanged, and the privacy notice names omp and the model. Switching the brain
+  between review and send makes the review stale. Recovery on omp is still capped by
+  `max_model_requests`; `max_cost_usd` applies only on OpenRouter. Using a Claude
+  subscription login outside Claude Code is against Anthropic's terms for third-party
+  apps; choosing omp accepts that risk for your own account.
 - **Model and Thinking.** Two quiet chips at the end of Rika's field (on a line of
   their own when the field is narrow) choose, for either brain, the model she
   answers with and how hard she thinks; both are saved in the same file.
@@ -2827,9 +2837,10 @@ Additional channels:
   marked seen. Claude reads each story frame once (a video's cover image) and lists
   the openings it announces: company, role, location, season, any printed URL;
   frames about anything else give nothing. It goes through `options.provider`
-  (`anthropic` or `openrouter`; default: `triage.yaml`'s) with that provider's key and
-  `options.model` (default `claude-haiku-5-5`, or `anthropic/claude-haiku-5.5` on
-  OpenRouter; well under a cent a frame), at most
+  (`anthropic` or `openrouter` with that provider's key, or `omp`: OMP's auth gateway
+  with omp's sign-in, no key; default: `triage.yaml`'s, so with triage on omp the
+  stories follow) and `options.model` (default `claude-haiku-5-5`, or
+  `anthropic/claude-haiku-5.5` on OpenRouter; well under a cent a frame), at most
   `max_reads` (40) frames a run; the rest wait for the next run. A link sticker is
   the application URL; without one the posting links to the story. What each story
   held is kept in `data/instagram-stories.json` until the story expires, so later
@@ -3582,6 +3593,10 @@ text before it is sent.
 (`omp auth-gateway stdio`) with my Claude subscription login, so kitty holds no key. `--now`
 only, sharing Anthropic's cached answers. Using a subscription login outside Claude Code is
 against Anthropic's terms for third-party apps: it is off by default, at my own account's risk.
+The Instagram story reader follows this provider unless its own `options.provider` says
+otherwise. `kitty doctor` checks what the configured provider needs: the `ANTHROPIC` or
+`OPENROUTER` key, or for omp that `omp` (or `$KITTY_OMP`) is installed and lists Claude
+models (`omp models --json`; no model request is sent).
 
 **Two passes** (`first_pass` in `config/triage.yaml`): a cheaper model ranks every waiting job,
 `jobs_per_request` at a time (each answer carries its job id and must pass the same check as a

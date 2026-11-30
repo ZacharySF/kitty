@@ -22,6 +22,9 @@ FAKE_GATEWAY = textwrap.dedent("""
             seen.write(json.dumps(body) + "\\n")
         if body["model"].endswith("refused"):
             answer = {"status": 429, "body": {"error": {"message": "slow down"}}}
+        elif body.get("tool_choice") and body["model"].endswith("garbled"):
+            answer = {"status": 200, "body": {"content": [
+                {"type": "tool_use", "name": "answer", "input": {"__parseError": "x", "__rawJson": "{"}}], "usage": {}}}
         elif body.get("tool_choice"):
             answer = {"status": 200, "body": {"content": [
                 {"type": "tool_use", "name": "answer", "input": {"tier": "A", "job_id": 7}}], "usage": {}}}
@@ -59,6 +62,18 @@ def test_gateway_errors_are_anthropic_errors_triage_already_handles(gateway):
     client, _ = gateway
     with pytest.raises(anthropic.RateLimitError, match="slow down"):
         client.messages.create(model="claude-refused", system=[], messages=[], max_tokens=5)
+
+
+def test_a_garbled_tool_answer_is_asked_again_as_text_also_with_a_plain_string_system(gateway):
+    client, seen = gateway
+    schema = {"type": "object", "properties": {"tier": {"type": "string"}}}
+    answer = client.messages.create(model="claude-garbled", system="read the frame",
+                                    messages=[{"role": "user", "content": "job"}], max_tokens=50,
+                                    output_config={"format": {"type": "json_schema", "schema": schema}})
+    assert answer.content[0].text == "hi"
+    retry = seen()[1]
+    assert "tool_choice" not in retry and retry["system"][0] == {"type": "text", "text": "read the frame"}
+    assert json.dumps(schema) in retry["system"][1]["text"]
 
 
 def test_omp_shares_anthropics_cached_answers_but_openrouter_does_not():

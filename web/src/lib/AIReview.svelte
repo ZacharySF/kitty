@@ -29,9 +29,11 @@
     active?: boolean;
     previewLabel?: string;
   } = $props();
-  /** The reviewed plan; `effect` is its proposed `ai_request` effect, run by digest. */
+  /** The reviewed plan; `effect` is its proposed `ai_request` effect, run by digest.
+   * `provider` follows Rika's brain: an omp request is billed by omp's sign-in (maximum $0). */
   type Review = {
     purpose: string;
+    provider: "openrouter" | "omp";
     model: string;
     text: string;
     system_prompt: string;
@@ -47,6 +49,7 @@
   let error = $state("");
   let output = $state("");
   let cost = $state<number | null>(null);
+  let billedByOmp = $state(false);
   let reviewedRequest = $state("");
   let outputRequest = $state("");
   const requestKey = $derived(JSON.stringify(request ?? mindMap ?? { purpose, text }));
@@ -101,10 +104,11 @@
       approved = false;
       if (task.status === "failed")
         throw new Error(task.error || "AI request failed");
-      const result = task.result as { text: string; cost_usd: number | null };
+      const result = task.result as { text: string; cost_usd: number | null; provider: string };
       output = result.text;
       outputRequest = sentRequest;
       cost = result.cost_usd;
+      billedByOmp = result.provider === "omp";
     } catch (e) {
       error = String(e instanceof Error ? e.message : e);
     } finally {
@@ -129,7 +133,9 @@
     <div class="review-box">
       <strong>{review.model}</strong>
       <p>
-        Maximum token cost: ${review.maximum_cost_usd.toFixed(6)} · {review.max_output_tokens}
+        {review.provider === "omp"
+          ? "Billed by omp's sign-in, outside the daily limit"
+          : `Maximum token cost: $${review.maximum_cost_usd.toFixed(6)}`} · {review.max_output_tokens}
         output tokens
       </p>
       <p class="muted">{review.privacy_notice}</p>
@@ -140,7 +146,7 @@
         <h4>Instructions</h4>
         <pre>{review.system_prompt}</pre>
       </details>
-      <label for={`${controlId}-budget`}
+      {#if review.provider !== "omp"}<label for={`${controlId}-budget`}
         >Request spending limit (USD)<input
           id={`${controlId}-budget`}
           type="number"
@@ -149,10 +155,10 @@
           max={100}
           step="0.01"
         /></label
-      >
+      >{/if}
       <label class="approval" for={`${controlId}-approval`}
         ><input id={`${controlId}-approval`} type="checkbox" bind:checked={approved} /> I approve sending this
-        text and the bounded paid request.</label
+        text{review.provider === "omp" ? " through omp" : " and the bounded paid request"}.</label
       >
       {#if stale}<p role="alert">Selection changed. Review again.</p>{/if}
       <button
@@ -172,9 +178,9 @@
       {/if}
       {#if draft}{@render draft(output)}{:else}<pre class="draft">{output}</pre>{/if}
       <small
-        >Reported cost: {cost === null
-          ? "not provided; maximum remains reserved"
-          : `$${cost.toFixed(6)}`}</small
+        >{billedByOmp
+          ? "Billed by omp's sign-in"
+          : `Reported cost: ${cost === null ? "not provided; maximum remains reserved" : `$${cost.toFixed(6)}`}`}</small
       >{#if onresult}<button class="button" disabled={!active} onclick={() => onresult?.(output)}
           >Use this draft for review</button
         >{/if}<button

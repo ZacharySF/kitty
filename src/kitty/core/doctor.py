@@ -6,9 +6,10 @@ never printed.
 
 from __future__ import annotations
 
+import shutil
 import sqlite3
 
-from kitty.config import CONFIG_FILES, ConfigError, parse_file
+from kitty.config import CONFIG_FILES, ConfigError, TriageFile, parse_file
 from kitty.modules import BUILD_FILE, LEGACY_MODULES_FILE, load_modules
 from kitty.core import keys
 from kitty.core import resumes as resumes_core
@@ -17,11 +18,12 @@ from kitty.db import connect, current_version, latest_version, pending_migration
 from kitty.models import Check
 from kitty.settings import Settings
 
-#: Keys the job tracker uses, with why. None is required to run.
+#: Keys the job tracker uses besides triage's, with why. None is required to run.
 JOB_KEYS: tuple[tuple[str, str], ...] = (
-    ("ANTHROPIC", "needed for LLM triage"),
     ("USAJOBS", "needed only if the usajobs source is enabled"),
 )
+#: The key each key-based triage provider (config/triage.yaml `provider`) sends with.
+TRIAGE_KEYS = {"anthropic": "ANTHROPIC", "openrouter": "OPENROUTER"}
 
 
 def check_config(settings: Settings) -> list[Check]:
@@ -87,11 +89,25 @@ def check_database(settings: Settings) -> list[Check]:
         conn.close()
 
 
+def triage_provider(settings: Settings) -> str | None:
+    """config/triage.yaml's `provider` (the default when the file is missing), or None when
+    the file is invalid (check_config reports that)."""
+    path = settings.config_path("triage.yaml")
+    try:
+        return (parse_file(path, TriageFile) if path.exists() else TriageFile()).provider
+    except ConfigError:
+        return None
+
+
 def check_keys(settings: Settings) -> list[Check]:
-    """Report which keys are set and where (kitty Keys). Values are never printed."""
+    """Report what the configured triage provider needs (its key, or omp's sign-in) and which
+    other keys are set and where (kitty Keys). Values are never printed."""
+    provider = triage_provider(settings)
+    needed = [(TRIAGE_KEYS[provider], f"needed for LLM triage (triage.yaml provider: {provider})")] \
+        if provider in TRIAGE_KEYS else []
     store = keys.for_settings(settings)
-    results: list[Check] = []
-    for name, note in JOB_KEYS:
+    results: list[Check] = [check_omp()] if provider == "omp" else []
+    for name, note in (*needed, *JOB_KEYS):
         try:
             found = store.lookup(name)
         except keys.KeysError as exc:
@@ -106,6 +122,25 @@ def check_keys(settings: Settings) -> list[Check]:
             fix=None if found else f"kitty keys set {name} (or {keys.env_name(name)}= in .env)",
         ))
     return results
+
+
+def check_omp() -> Check:
+    """triage.yaml `provider: omp`: the omp triage starts (kitty.core.triage.omp, $KITTY_OMP)
+    is installed and lists Claude models. Reads `omp models --json`; no model request is sent."""
+    from kitty.core.rika import brain
+    from kitty.core.triage import omp
+
+    note = "needed for LLM triage (triage.yaml provider: omp)"
+    program = shutil.which(omp.COMMAND[0])
+    if program is None:
+        return Check(name="triage/omp", ok=True, warning=True, detail=f"{omp.COMMAND[0]} not found - {note}",
+                     fix="install omp (or set KITTY_OMP to its path), then sign in to Claude with `omp`")
+    claude = [model for model in brain.read_omp_catalog(program) if model["id"].startswith("anthropic/")]
+    if not claude:
+        return Check(name="triage/omp", ok=True, warning=True, detail=f"omp lists no Claude models - {note}",
+                     fix="run `omp` and sign in to your Claude account (/login), then run `kitty doctor` again")
+    return Check(name="triage/omp", ok=True,
+                 detail=f"omp lists {len(claude)} Claude model{'' if len(claude) == 1 else 's'} (signed in)")
 
 
 def check_resumes(conn: sqlite3.Connection) -> list[Check]:

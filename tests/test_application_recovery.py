@@ -8,6 +8,7 @@ from decimal import Decimal
 
 import httpx
 import pytest
+from test_rika_omp import _completion, fake_omp  # noqa: F401 - the scripted omp on PATH
 
 from kitty.core.apply import recovery
 from kitty.core.apply.recovery import (
@@ -559,3 +560,83 @@ def test_remote_replanning_receives_outcomes_but_not_local_state(monkeypatch):
     assert payload["attempts"] == [{"action": "recommit", "result": "no_effect"}]
     assert "PRIVATE-LOCAL-FIELD" not in sent[-1].content.decode()
     assert "recommit" not in {tool["function"]["name"] for tool in request["tools"]}
+
+
+# omp: the same function-tool planner through omp's sign-in ------------------------------------
+
+def omp_budget(**changes):
+    """omp bills its own sign-in: no dollar ceiling, the request and token caps still hold."""
+    return budget(**{"max_usd": None, "input_price_per_million": Decimal(0),
+                     "output_price_per_million": Decimal(0), **changes})
+
+
+def omp_call(*calls, content="I'll run the diagnostic first."):
+    return _completion({"content": content, "refusal": None, "tool_calls": [
+        {"id": f"toolu_{index}", "type": "function", "function": {"name": name, "arguments": "{}"}}
+        for index, name in enumerate(calls)]}, "tool_calls")
+
+
+def test_omp_plans_through_omps_sign_in_and_drops_the_sentence_before_its_one_call(fake_omp, monkeypatch):  # noqa: F811
+    mock_http(monkeypatch, lambda request: pytest.fail("OpenRouter was called"))
+    fake_omp.replies([omp_call("inspect")])
+    ledger = omp_budget()
+    remote = recovery.OmpPlanner(model="anthropic/claude-sonnet-5-5", approved=True, budget=ledger)
+    decision = remote.plan(Observation("sensitive-local-only", required_count=3), (Action.INSPECT, Action.HANDOFF), 1)
+    assert decision == Decision(Action.INSPECT, Reason.DIAGNOSTIC)
+    [sent] = fake_omp.requests
+    body = sent["body"]
+    assert sent["path"] == "/v1/chat/completions" and body["model"] == "anthropic/claude-sonnet-5-5"
+    assert "provider" not in body and body["tool_choice"] == "required" and body["max_tokens"] == 128
+    assert {tool["function"]["name"] for tool in body["tools"]} == {"inspect", "handoff"}
+    assert "sensitive-local-only" not in json.dumps(sent)
+    assert ledger.requests == 1 and ledger.reserved_usd == 0
+
+
+@pytest.mark.parametrize("reply", [
+    omp_call("inspect", "handoff"),                                   # two calls
+    omp_call("reload"),                                               # outside the allowed set
+    _completion({"content": "Inspect it."}, "stop"),                  # prose, no call
+])
+def test_omp_answers_that_are_not_one_allowed_call_are_malformed(fake_omp, reply):  # noqa: F811
+    fake_omp.replies([reply])
+    remote = recovery.OmpPlanner(model="anthropic/claude-sonnet-5-5", approved=True, budget=omp_budget())
+    with pytest.raises(PlannerUnavailable) as raised:
+        remote.plan(Observation("a"), (Action.INSPECT, Action.HANDOFF), 1)
+    assert raised.value.reason == Reason.REMOTE_MALFORMED
+
+
+def test_omp_keeps_the_request_cap_and_the_opt_in_and_fails_closed(fake_omp, monkeypatch, tmp_path):  # noqa: F811
+    with pytest.raises(PlannerUnavailable) as raised:
+        recovery.OmpPlanner(model="anthropic/claude-sonnet-5-5", approved=False, budget=omp_budget()).plan(
+            Observation("a"), (Action.INSPECT,), 1)
+    assert raised.value.reason == Reason.REMOTE_DISABLED and fake_omp.requests == []
+    fake_omp.replies([{"status": 429, "body": {"error": {"message": "The usage limit has been reached"}}}])
+    remote = recovery.OmpPlanner(model="anthropic/claude-sonnet-5-5", approved=True, budget=omp_budget(max_requests=1))
+    for reason in (Reason.REMOTE_ERROR, Reason.REMOTE_BUDGET):
+        with pytest.raises(PlannerUnavailable) as raised:
+            remote.plan(Observation("a"), (Action.INSPECT,), 1)
+        assert raised.value.reason == reason
+    assert len(fake_omp.requests) == 1
+    monkeypatch.setenv("PATH", str(tmp_path / "nothing"))
+    with pytest.raises(PlannerUnavailable) as raised:
+        recovery.OmpPlanner(model="anthropic/claude-sonnet-5-5", approved=True, budget=omp_budget()).plan(
+            Observation("a"), (Action.INSPECT,), 1)
+    assert raised.value.reason == Reason.REMOTE_ERROR
+
+
+@pytest.mark.parametrize("provider", ["omp", "openrouter"])
+def test_the_runtime_builds_the_planner_its_reviewed_grant_names(provider):
+    from types import SimpleNamespace
+
+    from kitty.core.apply import recovery_runtime
+    grant = {"provider": provider, "model": "synthetic/model", "maximum_cost_usd": "0.1", "prompt_price": "0.000001",
+             "completion_price": "0.000002", "key": "synthetic-key", "reservation_id": "r" * 32}
+    if provider == "omp":
+        grant = {"provider": "omp", "model": "anthropic/claude-sonnet-5-5", "maximum_cost_usd": "0", "key": "",
+                 "reservation_id": "r" * 32}
+    config = SimpleNamespace(apply=SimpleNamespace(recovery=SimpleNamespace(
+        enabled=True, max_model_requests=4, _model_grant=grant)))
+    remote, ledger = recovery_runtime.model_planner(config)
+    assert type(remote) is (recovery.OmpPlanner if provider == "omp" else OpenRouterPlanner)
+    assert remote.model == grant["model"] and remote.budget is ledger and ledger.max_requests == 4
+    assert ledger.max_usd == (None if provider == "omp" else Decimal("0.1"))

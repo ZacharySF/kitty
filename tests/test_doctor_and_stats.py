@@ -1,6 +1,12 @@
 """doctor checks, resume registration and the weekly/report numbers."""
 
+import json
+import os
+import stat
+import sys
 from pathlib import Path
+
+import pytest
 
 from kitty.core import applications as applications_core
 from kitty.core import doctor as doctor_core
@@ -30,6 +36,66 @@ def test_doctor_never_prints_a_key_value(workspace, monkeypatch):
     line = next(check for check in checks if check.name == "key/ANTHROPIC")
     assert line.detail == "set (env)"
     assert "secret" not in str(checks)
+
+
+def _triage_provider(workspace, provider):
+    workspace.settings.config_path("triage.yaml").write_text(f"provider: {provider}\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize(("provider", "key", "other"), [("anthropic", "ANTHROPIC", "OPENROUTER"),
+                                                        ("openrouter", "OPENROUTER", "ANTHROPIC")])
+def test_doctor_reports_the_key_the_configured_triage_provider_needs(workspace, monkeypatch, provider, key, other):
+    for name in ("ANTHROPIC_API_KEY", "OPENROUTER_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    _triage_provider(workspace, provider)
+    checks = {check.name: check for check in doctor_core.check_keys(workspace.settings)}
+    assert f"key/{other}" not in checks and "triage/omp" not in checks and "key/USAJOBS" in checks
+    assert checks[f"key/{key}"].warning and f"provider: {provider}" in checks[f"key/{key}"].detail
+    assert f"kitty keys set {key}" in checks[f"key/{key}"].fix
+
+
+#: A stand-in for omp: logs its argv, answers `omp models --json` with models.json next to it.
+FAKE_OMP = """\
+import json, os, sys
+folder = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(folder, "argv.jsonl"), "a") as log:
+    log.write(json.dumps(sys.argv[1:]) + "\\n")
+if sys.argv[1:] == ["models", "--json"]:
+    print(open(os.path.join(folder, "models.json")).read())
+"""
+
+
+@pytest.fixture
+def omp_on_path(tmp_path, monkeypatch):
+    folder = tmp_path / "omp-bin"
+    folder.mkdir()
+    script = folder / "omp"
+    script.write_text(f"#!{sys.executable}\n" + FAKE_OMP)
+    script.chmod(script.stat().st_mode | stat.S_IXUSR)
+    monkeypatch.setenv("PATH", str(folder) + os.pathsep + os.environ.get("PATH", ""))
+    return folder
+
+
+@pytest.mark.parametrize(("listed", "ok"), [(["anthropic/claude-haiku-5-5", "openai-codex/gpt-6"], True),
+                                           (["openai-codex/gpt-6"], False)])
+def test_doctor_checks_omps_claude_sign_in_without_sending_a_request(workspace, omp_on_path, listed, ok):
+    (omp_on_path / "models.json").write_text(json.dumps({"models": [
+        {"selector": selector, "name": selector} for selector in listed]}))
+    _triage_provider(workspace, "omp")
+    checks = {check.name: check for check in doctor_core.check_keys(workspace.settings)}
+    assert "key/ANTHROPIC" not in checks and "key/OPENROUTER" not in checks
+    check = checks["triage/omp"]
+    assert check.ok and check.warning is (not ok)
+    assert ("1 Claude model" in check.detail) if ok else ("sign in" in check.fix)
+    argv = [json.loads(line) for line in (omp_on_path / "argv.jsonl").read_text().splitlines()]
+    assert argv == [["models", "--json"]]                       # never the gateway: nothing is sent
+
+
+def test_doctor_says_how_to_get_omp_when_triage_needs_it(workspace, monkeypatch, tmp_path):
+    monkeypatch.setenv("PATH", str(tmp_path / "nothing"))
+    _triage_provider(workspace, "omp")
+    check = next(check for check in doctor_core.check_keys(workspace.settings) if check.name == "triage/omp")
+    assert check.ok and check.warning and "not found" in check.detail and "install omp" in check.fix
 
 
 def test_resume_registration_hashes_the_file_and_notices_edits(workspace, tmp_path):

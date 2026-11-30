@@ -89,7 +89,7 @@
     };
     recovery?: {
       enabled: boolean; max_actions: number; max_seconds: number; max_job_seconds: number;
-      ai_available: boolean; model: string | null; maximum_cost_usd: number;
+      ai_available: boolean; model: string | null; provider: "openrouter" | "omp"; maximum_cost_usd: number;
       max_requests: number; problem: string | null; privacy_notice: string;
     };
   };
@@ -649,7 +649,9 @@
         <label class="check">
           <input type="checkbox" bind:checked={allowRecoveryAI} disabled={busy || !plan.recovery.ai_available} />
           Allow model-assisted recovery{plan.recovery.model ? ` · ${plan.recovery.model}` : ""}
-          · ${plan.recovery.maximum_cost_usd.toFixed(2)} maximum for this entire batch
+          · {plan.recovery.provider === "omp"
+            ? `up to ${plan.recovery.max_requests} requests through omp's sign-in for this entire batch`
+            : `$${plan.recovery.maximum_cost_usd.toFixed(2)} maximum for this entire batch`}
         </label>
         {#if plan.recovery.problem}<p class="muted">{plan.recovery.problem}</p>{/if}
         <details><summary>Recovery permissions</summary>

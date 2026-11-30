@@ -631,3 +631,25 @@ Stage 1: done.
   Study's selected class while Study is open) and opens it; Ctrl+Shift+N opens a quick-note
   capture dialog with a class picker and "Open in its own window", or the floating window
   directly when "Quick notes open in their own window" is on (remembered per browser).
+- 2026-11-29: Claude through omp for the remaining AI features. The Instagram story frame
+  reader takes `options.provider: omp` (default: triage.yaml's, so it follows triage on omp):
+  `kitty.core.triage.omp`'s Anthropic-shaped gateway client with Haiku 5.5, no key; the base64
+  image block reaches `/v1/messages` unchanged and a plain-string `system` survives the
+  structured-answer retry. Settings → AI's reviewed requests (`kitty.web_ai`, the Python
+  worker sends them; rika-server's `ai.rs` only answers `/api/ai/status` and
+  `/api/ai/settings`) and model-assisted application recovery follow Rika's brain on this
+  computer (`kitty.core.rika.brain`): on omp they go through `kitty.core.rika.omp` on the
+  brain's standard-tier model (OMP_DEFAULTS when empty) with no OpenRouter key, catalog or
+  price. The plan carries `provider`; an omp plan's maximum is $0, its ledger row reserves 0
+  and reports no cost (as Rika's omp turns), it is outside the daily budget, and the review is
+  bound to omp's sign-in instead of the key hash, so switching the brain makes it stale. The
+  privacy notices name omp and the model. Recovery on omp uses `OmpPlanner` (the same strict
+  function-tool check; the gateway does not force a tool call, so any sentence before the one
+  call is dropped) with a `ModelBudget` of `max_usd=None` that still caps requests and tokens;
+  `max_cost_usd` applies only on OpenRouter. `kitty doctor` reports what triage.yaml's
+  provider needs: the `ANTHROPIC` or `OPENROUTER` key, or `triage/omp` (omp installed and
+  listing Claude models in `omp models --json`; no model request). Subscription use outside
+  Claude Code is against Anthropic's terms for third-party apps; omp stays opt-in and never
+  the default. Checks: `uv run pytest tests/test_discovery_instagram_stories.py
+  tests/test_triage_omp.py tests/test_web_ai.py tests/test_application_recovery.py
+  tests/test_doctor_and_stats.py`.
