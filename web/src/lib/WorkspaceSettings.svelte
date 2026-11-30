@@ -22,7 +22,6 @@
   import DesktopSettings from "./DesktopSettings.svelte";
   import QuietHours from "./QuietHours.svelte";
   import AccountSettings from "./AccountSettings.svelte";
-  import ConnectionSettings from "./ConnectionSettings.svelte";
   import ConnectedApps from "./ConnectedApps.svelte";
   import PhoneSettings from "./PhoneSettings.svelte";
   import Keys from "./Keys.svelte";
@@ -77,12 +76,10 @@
       { page: "keys", label: "Keys", icon: "shield", keywords: "api keys openrouter anthropic usajobs brave keyring secret" },
       { page: "devices", label: "Devices", icon: "refresh", keywords: "sync peer pair code tailscale lan other computer" },
     ] },
-    { label: "Careers & AI", items: [
+    { label: "Career", items: [
       ...(activeModules.enabled.includes("applyai") ? [{ view: "profile", label: "Profile & saved answers", icon: "questions", keywords: "resume answers questions personal details" } as Entry] : []),
       { view: "ai", label: "AI & privacy", icon: "ai", keywords: "openrouter key provider budget privacy model" },
-    ] },
-    { label: "Apply", items: [
-      ...(activeModules.enabled.includes("applyai") ? [{ page: "apply-accounts", label: "Accounts", icon: "shield", keywords: "apply employer accounts grants workday oracle eightfold icims sign in create reset password keyring" } as Entry] : []),
+      ...(activeModules.enabled.includes("applyai") ? [{ page: "apply-accounts", label: "Employer accounts", icon: "shield", keywords: "apply employer accounts grants workday oracle eightfold icims sign in create reset password keyring" } as Entry] : []),
     ] },
     { label: "Rika", items: [
       { page: "rika-routing", label: "Routing memory", icon: "reports", keywords: "rika tokens cost cache tier route tool path shortcut forget learned cheaper requests" },
@@ -219,7 +216,6 @@
         <QuietHours />
       {:else if shown === "account"}
         <AccountSettings />
-        <ConnectionSettings />
       {:else if shown === "rika-routing"}
         <RoutingMemory />
       {:else if shown === "rika-email"}
@@ -244,7 +240,7 @@
             {#each Object.keys(PHYSICS_LIMITS) as (keyof GraphPhysics)[] as key (key)}
               <div class="set-row slider">
                 <span class="set-label">
-                  <label for={`${uid}-${key}`}>{labels[key]}</label><i class="info" title={explanations[key]} aria-hidden="true">i</i>
+                  <label for={`${uid}-${key}`} title={explanations[key]}>{labels[key]}</label>
                 </span>
                 <input type="range" id={`${uid}-${key}`} aria-describedby={`${uid}-${key}-help`} min={PHYSICS_LIMITS[key].min} max={PHYSICS_LIMITS[key].max}
                   step={PHYSICS_LIMITS[key].step} value={physics[key]} oninput={(event) => movePhysics(key, Number(event.currentTarget.value))} />
@@ -379,18 +375,6 @@
   }
   .set-row.slider label {
     cursor: pointer;
-  }
-  .info {
-    display: inline-grid;
-    place-items: center;
-    width: 14px;
-    height: 14px;
-    border: 1px solid var(--hairline);
-    border-radius: 999px;
-    color: var(--muted);
-    font: 600 9px/1 var(--font-ui);
-    font-style: normal;
-    cursor: help;
   }
   output {
     color: var(--muted);

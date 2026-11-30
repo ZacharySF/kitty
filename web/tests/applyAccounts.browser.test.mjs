@@ -142,7 +142,7 @@ test("the Keys page warns that account passwords sit in owner-only files and nev
   const { page, problems, context } = await open("settings/keys");
   const panel = page.getByRole("region", { name: "Keys", exact: true });
   await panel.getByRole("alert").filter({ hasText: "employer account passwords are stored in owner-only files" }).waitFor();
-  await panel.getByText("1 employer account password", { exact: false }).waitFor();
+  await panel.locator('[data-account-passwords="1"]').waitFor();
   assert.equal(await panel.locator('[data-key^="APPLY_PW_"]').count(), 0);
   assert.ok(!(await page.content()).includes(PASSWORD));
   assert.deepEqual(problems, []);

@@ -1,7 +1,7 @@
 <script lang="ts">
-  import Popover from "./ui/Popover.svelte";
   import { onMount } from "svelte";
   import { Button, Panel } from "@nunera/bracket";
+  import StatusDot from "./ui/StatusDot.svelte";
   import { CLIENTS_EVENT, decide, kindLabel, loadClients, revoke, scopeLabel, type ClientsState, type PairedClient } from "./clients";
 
   let connected = $state<ClientsState | null>(null);
@@ -36,73 +36,54 @@
     if (!window.confirm(`Revoke ${client.name}? It loses access to rika! at once and has to pair again.`)) return;
     void run(() => revoke(client.id));
   }
-  const when = (value: string | null) => (value ? new Date(value).toLocaleString() : "Never");
+  const when = (value: string | null) => (value ? new Date(value).toLocaleString() : "never");
+  const can = (scopes: string[]) => scopes.map((scope) => scopeLabel([scope])).join(" and ");
+  const about = (item: { kind: string; origin: string | null }) => `${kindLabel(item.kind)}${item.origin ? ` (${item.origin})` : ""}`;
 </script>
 
 <Panel title="Connected apps" aria-label="Connected apps">
-    <div class="connected">
-      <p class="muted">Programs such as the rika! plugin for Tern or the rika! browser extension can capture notes and read titles once you approve them here. Each one gets its own token, limited to what it asked for; revoking it ends its access.</p>
-      {#if connected?.requests.length}
-        <h3>Waiting for your approval</h3>
-        <ul class="rows">
-          {#each connected.requests as request (request.id)}
-            <li class="row request">
-              <span class="who">
-                <strong>{request.name}</strong>
-                <small>{kindLabel(request.kind)}{#if request.origin} · {request.origin}{/if}</small>
-                <small>Wants to {scopeLabel(request.scopes)}</small>
-              </span>
-              <span class="code" aria-label={`Pairing code ${request.code}`}>{request.code}</span>
-              <span class="actions">
-                <Button size="sm" intent="primary" disabled={busy} onclick={() => run(() => decide(request.id, true))}>Approve</Button>
-                <Button size="sm" variant="ghost" disabled={busy} onclick={() => run(() => decide(request.id, false))}>Deny</Button>
-              </span>
-            </li>
-          {/each}
-        </ul>
-        <p class="muted">Approve only if the app shows the same code. Requests you ignore expire after five minutes.</p>
+  {#if connected}
+    {#if connected.requests.length}<p class="set-note">Approve only if the app shows the same code.</p>{/if}
+    <ul class="rows">
+      {#each connected.requests as request (request.id)}
+        <li class="set-row" title={`${about(request)}. Expires after five minutes.`}>
+          <span class="set-label"><StatusDot state="unsaved" detail="Waiting for your approval" />{request.name}</span>
+          <span class="set-desc">Wants to {can(request.scopes)}</span>
+          <span class="set-end">
+            <span class="code" aria-label={`Pairing code ${request.code}`}>{request.code}</span>
+            <Button size="sm" intent="primary" disabled={busy} onclick={() => run(() => decide(request.id, true))}>Approve</Button>
+            <Button size="sm" variant="ghost" disabled={busy} onclick={() => run(() => decide(request.id, false))}>Deny</Button>
+          </span>
+        </li>
+      {/each}
+      {#each connected.clients as client (client.id)}
+        <li class="set-row" title={`Can ${can(client.scopes)}. Connected ${when(client.created_at)}, last used ${when(client.last_used_at)}.`}>
+          <span class="set-label">{client.name}</span>
+          <span class="set-desc">{about(client)}</span>
+          <span class="set-end"><Button size="sm" disabled={busy} onclick={() => remove(client)}>Revoke</Button></span>
+        </li>
+      {:else}
+        {#if !connected.requests.length}<li class="set-row"><span class="set-desc">No connected apps.</span></li>{/if}
+      {/each}
+      {#if connected.address}
+        <li class="set-row">
+          <span class="set-label" title="Apps pair through .private/endpoint.json. A browser extension cannot read files: paste this address into its side panel once.">Extension address</span>
+          <code class="set-desc">{connected.address}</code>
+          <span class="set-end">
+            <Button size="sm" variant="ghost" aria-label="Copy extension address"
+              onclick={() => connected?.address && void navigator.clipboard.writeText(connected.address).catch(() => {})}>Copy</Button>
+          </span>
+        </li>
       {/if}
-      {#if connected}
-        {#if connected.clients.length}
-          <ul class="rows">
-            {#each connected.clients as client (client.id)}
-              <li class="row">
-                <span class="who">
-                  <strong>{client.name}</strong>
-                  <small>{kindLabel(client.kind)}{#if client.origin} · {client.origin}{/if}</small>
-                  <small>Can {scopeLabel(client.scopes)}</small>
-                  <small>Connected {when(client.created_at)} · last used {when(client.last_used_at)}</small>
-                </span>
-                <span class="actions"><Button size="sm" disabled={busy} onclick={() => remove(client)}>Revoke</Button></span>
-              </li>
-            {/each}
-          </ul>
-        {:else}<p class="muted">No connected apps.</p>{/if}
-        {#if connected.address}
-          <p class="muted address">Browser extension: paste <code>{connected.address}</code> into the rika! side panel (an extension cannot read <code>.private/endpoint.json</code>).
-            <Button size="sm" variant="ghost" onclick={() => connected?.address && void navigator.clipboard.writeText(connected.address).catch(() => {})}>Copy address</Button></p>
-        {/if}
-      {:else if !error}<p class="muted" role="status">Loading connected apps…</p>{/if}
-      <Popover label="How apps connect" placement="bottom-start" class="explain">
-        {#snippet trigger(props)}<button type="button" class="text-button" {...props}>How apps connect</button>{/snippet}
-        <p>While rika! runs, it writes its current address to the owner-only <code>.private/endpoint.json</code> in your workspace (never a token). An app reads it, asks to pair and shows a code; you approve here. A browser extension cannot read files, so you paste the address above into it once. Browser extensions connect from their side panel, sidebar or background page, not from scripts inside web pages.</p>
-      </Popover>
-      {#if error}<p role="alert">{error}</p>{/if}
-    </div>
+    </ul>
+  {:else if !error}<p class="set-note" role="status">Loading…</p>{/if}
+  {#if error}<p class="set-note" role="alert">{error}</p>{/if}
 </Panel>
 
 <style>
-  .connected { display: grid; gap: .8rem; }
-  .connected p { margin: 0; }
-  h3 { margin: .25rem 0 0; font-size: .9rem; }
-  .muted { color: var(--muted); font-size: .8rem; line-height: 1.5; }
-  .rows { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
-  .row { display: flex; align-items: center; gap: .75rem; padding: .65rem .75rem; border: 1px solid var(--border-fine, var(--border)); border-radius: 8px; }
-  .request { border-color: var(--warning); }
-  .who { display: grid; gap: .15rem; flex: 1; min-width: 0; }
-  .who small { color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
-  .code { font-family: var(--font-ui); font-size: 1.05rem; letter-spacing: .08em; font-variant-numeric: tabular-nums; }
-  .actions { display: flex; gap: .5rem; flex-wrap: wrap; }
-  :global(.explain) p { margin: 0; max-width: 36rem; font-size: 12px; line-height: 1.7; color: var(--muted); }
-  code { overflow-wrap: anywhere; font-size: 11px; }
+  ul.rows { list-style: none; }
+  .set-row { flex-wrap: wrap; }
+  .set-note:first-child { margin: 0 0 4px; }
+  .code { font-size: 15px; letter-spacing: .08em; font-variant-numeric: tabular-nums; }
+  code.set-desc { font-size: 12px; overflow-wrap: anywhere; }
 </style>
