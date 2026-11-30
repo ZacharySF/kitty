@@ -55,7 +55,6 @@
   const deadlines = $derived(deadlinesThisWeek(today, dashboard?.deadlines ?? [], dashboard?.reminders ?? []));
   const emails = $derived(proposals.length);
   const tip = $derived(suggestion({ today, goal, matches, emails, deadlines }));
-  const waiting = $derived(deadlines.length + emails);
   const newJobs = $derived(careerCounts.value?.new ?? 0);
   const dateLine = $derived(new Date(`${today}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }));
   const RADIUS = 46;
@@ -73,10 +72,9 @@
   <header class="head">
     <div>
       <h1>This week</h1>
-      <p class="muted">{dateLine}{#if !loading}{` · ${waiting === 0 ? "nothing needs you yet" : waiting === 1 ? "one thing needs you" : `${waiting} things need you`}`}{/if}</p>
+      <p class="muted">{dateLine}</p>
     </div>
     <div class="head-tools">
-      <AskRika prompt="What should I focus on in my job search this week?" />
       <button type="button" class="button primary" onclick={onadd}><Icon name="plus" size={14} />Add a job link</button>
     </div>
   </header>
@@ -87,10 +85,9 @@
     {#if error}<p class="error-banner" role="alert">{error}</p>{/if}
     <div class="grid">
       <section class="tile suggestion" aria-label="Rika suggests">
-        <div class="who"><RikaMark size={30} /><div><span class="eyebrow">Rika suggests</span><strong>{tip.title}</strong></div></div>
-        <p>{tip.body}</p>
+        <div class="who"><RikaMark size={30} /><strong>{tip.title}</strong></div>
         <div class="actions">
-          <button type="button" class="button primary" onclick={act}>{tip.action.label}</button>
+          <button type="button" class="button primary" title={tip.body} onclick={act}>{tip.action.label}</button>
           <AskRika prompt={tip.prompt} />
         </div>
       </section>
@@ -98,8 +95,8 @@
       <section class="tile goal" aria-labelledby="career-goal">
         <h2 class="section-head" id="career-goal">This week's goal</h2>
         {#if goal.target === 0}
-          <p class="empty">No weekly goal yet. Give a track a weekly target and your progress shows here.</p>
-          <button type="button" class="text-button" onclick={() => onview("profile")}>Open your profile <Icon name="arrow" size={14} /></button>
+          <p class="empty">No weekly goal yet.</p>
+          <button type="button" class="text-button" onclick={() => onview("profile")}>Set a goal</button>
         {:else}
           <div class="goal-body">
             <svg viewBox="0 0 110 110" width="108" height="108" role="img" aria-label={`${goal.sent} of ${goal.target} applications sent`}>
@@ -112,7 +109,7 @@
               {#each goal.tracks as track (track.name)}
                 <li><span>{track.label}</span><b>{track.sent}/{track.target}</b><span class="bar"><span style:width={`${Math.min(100, (track.sent / track.target) * 100)}%`}></span></span></li>
               {/each}
-              <li class="left">{goal.remaining === 0 ? "Goal met · resets Monday" : `${goal.remaining} to go · resets Monday`}</li>
+              <li class="left" title="Resets Monday">{goal.remaining === 0 ? "Goal met" : `${goal.remaining} to go`}</li>
             </ul>
           </div>
         {/if}
@@ -120,8 +117,8 @@
 
       <section class="tile matches" aria-labelledby="career-matches">
         <div class="tile-head">
-          <h2 class="section-head" id="career-matches">New strong matches{#if matches.length}<span class="count-pill">{matches.length}</span>{/if}</h2>
-          <button type="button" class="text-button" onclick={() => onview("inbox")}>{newJobs ? `All ${countLabel(newJobs)} new jobs` : "New jobs"} <Icon name="arrow" size={14} /></button>
+          <h2 class="section-head" id="career-matches">New strong matches</h2>
+          <button type="button" class="text-button" onclick={() => onview("inbox")}>{newJobs ? `All ${countLabel(newJobs)} new jobs` : "New jobs"}</button>
         </div>
         {#if matches.length}
           <div class="cards">
@@ -129,7 +126,6 @@
               <button type="button" class="match" onclick={() => onopenjob(job.id)}>
                 <span class="match-top">
                   <span class="company-mark" aria-hidden="true">{initials(job.company)}</span>
-                  <span class="badge tier-a">Rank {job.tier}</span>
                   {#if job.deadline_at}<span class="due">Closes {weekday(job.deadline_at.slice(0, 10))} {Number(job.deadline_at.slice(8, 10))}</span>{/if}
                 </span>
                 <strong class="title">{job.title}</strong>
@@ -138,15 +134,15 @@
             {/each}
           </div>
         {:else}
-          <p class="empty">No new Rank A jobs right now. Ranking your new jobs finds the strong ones.</p>
-          <button type="button" class="text-button" onclick={() => onview("triage")}>Rank jobs <Icon name="arrow" size={14} /></button>
+          <p class="empty">No new Rank A jobs.</p>
+          <button type="button" class="text-button" onclick={() => onview("triage")}>Rank jobs</button>
         {/if}
       </section>
 
       <section class="tile deadlines" aria-labelledby="career-deadlines">
         <div class="tile-head">
           <h2 class="section-head" id="career-deadlines">Deadlines this week</h2>
-          <button type="button" class="text-button" onclick={() => onview("reminders")}>Reminders <Icon name="arrow" size={14} /></button>
+          <button type="button" class="text-button" onclick={() => onview("reminders")}>Reminders</button>
         </div>
         {#if deadlines.length}
           <ul class="rows">
@@ -160,14 +156,14 @@
             {/each}
           </ul>
         {:else}
-          <p class="empty">Nothing closes or is due in the next seven days.</p>
+          <p class="empty">Nothing due this week.</p>
         {/if}
       </section>
 
       <section class="tile emails" aria-labelledby="career-emails">
         <div class="tile-head">
-          <h2 class="section-head" id="career-emails">Status emails waiting{#if emails}<span class="count-pill">{emails}</span>{/if}</h2>
-          <button type="button" class="text-button" onclick={() => onview("mail")}>Email updates <Icon name="arrow" size={14} /></button>
+          <h2 class="section-head" id="career-emails">Status emails waiting</h2>
+          <button type="button" class="text-button" onclick={() => onview("mail")}>Email updates</button>
         </div>
         {#if emails}
           <ul class="rows">
@@ -176,13 +172,12 @@
                 <span class="mail-icon"><Icon name="mail" size={16} /></span>
                 <span class="row-main"><b>{mail.company}</b><small>{mail.title}{#if mail.evidence} · “{mail.evidence}”{/if}</small></span>
                 <span class="proposal">Mark as {status(mail.to_status)}</span>
-                <button type="button" class="pill" onclick={() => onview("mail")}>Review</button>
               </li>
             {/each}
           </ul>
-          {#if emails > 4}<p class="more-line">and {emails - 4} more in Email updates</p>{/if}
+          {#if emails > 4}<p class="more-line">+{emails - 4} more</p>{/if}
         {:else}
-          <p class="empty">No status emails waiting. A mail check proposes changes here for you to accept.</p>
+          <p class="empty">No status emails waiting.</p>
         {/if}
       </section>
 
@@ -190,7 +185,7 @@
         <span class="who-small"><RikaMark size={16} />Rika remembers</span>
         <div class="remembers-body">
           <RikaRemembers onopen={() => onview("rika")}>
-            {#snippet empty()}<p class="empty">Nothing yet. Rika learns the skills your saved and queued jobs ask for.</p>{/snippet}
+            {#snippet empty()}<p class="empty">Nothing yet.</p>{/snippet}
           </RikaRemembers>
         </div>
       </section>
@@ -271,23 +266,9 @@
     align-items: center;
     gap: 12px;
   }
-  .who div {
-    display: grid;
-    gap: 3px;
-  }
-  .eyebrow {
-    color: var(--muted);
-    font: 600 var(--fs-label, 11px) / 1.3 var(--font-ui);
-  }
   .who strong {
     font-size: 17px;
     font-weight: 600;
-  }
-  .suggestion p {
-    margin: 0;
-    max-width: 62ch;
-    font-size: 14px;
-    line-height: 1.55;
   }
   .goal-body {
     display: flex;
@@ -371,16 +352,16 @@
     gap: 6px;
     min-width: 0;
     height: auto;
-    padding: 14px;
-    border: 1px solid var(--border);
+    padding: 10px;
+    border: 0;
     border-radius: var(--r-item, 10px);
-    background: var(--surface-raised);
+    background: transparent;
     color: var(--ink);
     text-align: left;
     cursor: pointer;
   }
   .match:hover {
-    border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+    background: var(--wash);
   }
   .match:focus-visible,
   .row:focus-visible {
@@ -508,9 +489,8 @@
     grid-column: span 3;
     align-items: center;
     gap: 14px;
-    padding: 10px 16px;
-    border: 1px dashed var(--border);
-    border-radius: var(--r-panel);
+    padding: 10px 2px 0;
+    border-top: 1px solid var(--hairline, var(--border));
   }
   .who-small {
     display: inline-flex;
@@ -545,8 +525,13 @@
     .remembers {
       grid-column: auto;
     }
-    .remembers {
+    .remembers,
+    .tile-head,
+    .rows li {
       flex-wrap: wrap;
+    }
+    .proposal {
+      padding-left: 44px;
     }
   }
 </style>

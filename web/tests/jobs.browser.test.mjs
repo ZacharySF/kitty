@@ -140,7 +140,7 @@ describe("Career", () => {
     assert.equal(await views.getByRole("button", { name: "List", exact: true }).getAttribute("aria-pressed"), "true");
     await page.getByRole("region", { name: "Job results" }).locator("[data-job-id]").first().waitFor();
 
-    // The page title is an H1 in the text face with its count; Add a job link is the 32px primary, last.
+    // The page title is an H1 in the text face with its count; Add a job link is the 32px primary, last before ⋯.
     const title = page.getByRole("heading", { level: 1, name: /Find jobs/ });
     assert.equal(await title.evaluate((node) => getComputedStyle(node).fontFamily === getComputedStyle(document.body).fontFamily), true, "the title is not in the text face");
     const add = page.getByRole("button", { name: "Add a job link" });
@@ -148,8 +148,8 @@ describe("Career", () => {
     assert.equal(await add.evaluate((node) => {
       const header = node.closest("header");
       const controls = [...header.querySelectorAll("button, a, [role=combobox]")];
-      return controls.at(-1) === node && header.contains(document.querySelector('nav[aria-label="Jobs view"]'));
-    }), true, "Add a job link is not the header's last control");
+      return controls.at(-2) === node && controls.at(-1).classList.contains("overflow-trigger") && header.contains(document.querySelector('nav[aria-label="Jobs view"]'));
+    }), true, "Add a job link is not the header's last control before ⋯");
 
     // The page is part of the app: no filled card behind the list.
     assert.equal(await page.locator("section.opportunities").evaluate((node) => getComputedStyle(node).backgroundColor), "rgba(0, 0, 0, 0)", "the jobs list sits in a filled card");
@@ -351,8 +351,8 @@ describe("Career", () => {
       },
     });
     await page.getByRole("heading", { level: 1, name: "This week" }).waitFor();
-    for (const text of ["No weekly goal yet.", "No new Rank A jobs right now.", "Nothing closes or is due in the next seven days.",
-      "No status emails waiting.", "Nothing yet. Rika learns"])
+    for (const text of ["No weekly goal yet.", "No new Rank A jobs.", "Nothing due this week.",
+      "No status emails waiting.", "Nothing yet."])
       await page.getByText(text).first().waitFor();
     // With nothing waiting, Rika points at the new jobs.
     const suggestion = page.getByRole("region", { name: "Rika suggests" });
@@ -469,7 +469,8 @@ describe("Find jobs", () => {
     assert.ok(await drawer.isVisible(), "Escape in the plan review closed the drawer");
     await drawer.getByRole("button", { name: "Close" }).click();
     await drawer.waitFor({ state: "detached" });
-    await page.getByRole("button", { name: "Progress" }).click();
+    await page.getByRole("button", { name: "More job actions", exact: true }).click();
+    await page.getByRole("menuitem", { name: /Preparation progress/ }).click();
     await drawer.waitFor();
     assert.deepEqual(problems, []);
     await context.close();
