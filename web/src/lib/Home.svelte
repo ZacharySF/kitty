@@ -5,6 +5,7 @@
   import { prefersReducedMotion } from "./appearance";
   import ChatStart from "./home/ChatStart.svelte";
   import HomeWidget from "./home/HomeWidget.svelte";
+  import Icon from "./Icon.svelte";
   import WidgetMenu from "./home/WidgetMenu.svelte";
   import type { Bootstrap } from "./api";
   import { buildStore, setPreferences } from "./build.svelte";
@@ -489,6 +490,9 @@
       <div class="rika-slot" inert={editing}>
         <RikaPanel id={`${homeId}-rika`} active={pane.active} tail={floating && !editing ? floatHandle : undefined}>
           {#snippet lead()}<TemplateSuggestion {counts} />{/snippet}
+          <!-- Her own page (Chat, Agents, Customise, Memory…) opens from here, since the bar's Rika button is home. -->
+          {#snippet tail()}<button type="button" class="icon-button" aria-label="Open Rika's page" title="Open Rika's page"
+              onclick={() => onview("rika")}><Icon name="expand" size={16} /></button>{/snippet}
         </RikaPanel>
       </div>
     </div>

@@ -1515,6 +1515,12 @@ main > :is(.panel, .br-panel, .br-card) {
   background: var(--select-fill, color-mix(in srgb, var(--ink) 12%, transparent));
   color: var(--select-ink, var(--ink));
 }
+/* Rika's button is home: it keeps the theme's accent, current, hovered or not, over any theme's group colours
+   (the `header` keeps this above a theme's `:root[data-theme] body .workspace-groups button[aria-current]`). */
+:root body header.system-bar .workspace-groups button.rika-group,
+:root body header.system-bar .workspace-groups button.rika-group > .module-icon {
+  color: var(--accent);
+}
 :root body kbd {
   border-radius: 6px;
 }

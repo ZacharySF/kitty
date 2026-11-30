@@ -225,7 +225,7 @@ describe("shell: Rika side panel", () => {
     await page.waitForFunction(() => document.activeElement?.closest(".home") && document.activeElement.getAttribute("aria-label") === "Ask Rika");
     assert.equal(await page.evaluate(() => window.__reloadClaimed), true, "Ctrl + R was left to the browser on home");
     assert.equal(await page.getByRole("complementary", { name: /^Rika (side|floating) panel$/ }).count(), 0, "a second Rika docked over home");
-    await page.getByRole("navigation", { name: "Workspace groups" }).getByRole("button", { name: "Rika" }).click();
+    await page.locator(".home").getByRole("button", { name: "Open Rika's page" }).click();
     await page.waitForFunction(() => location.hash === "#rika");
     await page.locator("body").click({ position: { x: 5, y: 5 } });
     await page.keyboard.press("Control+r");
@@ -261,10 +261,113 @@ describe("shell: Rika side panel", () => {
   });
 });
 
+describe("shell: top bar", () => {
+  /** What `var(--accent)` resolves to on this page, as a computed colour. */
+  const accent = (page) => page.evaluate(() => {
+    const probe = Object.assign(document.createElement("span"), { style: "color: var(--accent)" });
+    document.body.append(probe);
+    const colour = getComputedStyle(probe).color;
+    probe.remove();
+    return colour;
+  });
+  const colour = (locator) => locator.evaluate((node) => getComputedStyle(node).color);
+
+  for (const theme of ["kitty", "bloodluxe"]) {
+    test(`the Rika button goes home, current there and on her page, in ${theme}'s accent; her page opens from home's panel`, async () => {
+      const { page, problems, context } = await open("calendar", { theme: { base: theme }, ui: { icons: { on: true } } });
+      const groups = page.getByRole("navigation", { name: "Workspace groups" });
+      const button = groups.getByRole("button", { name: "Rika", exact: true });
+      await page.getByRole("button", { name: "This week", exact: true }).waitFor();
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), theme);
+      const expected = await accent(page);
+      assert.equal(await colour(button), expected, "the Rika button is not in the theme's accent");
+      assert.equal(await colour(button.locator("svg")), expected, "the Rika button's icon is not in the theme's accent");
+      assert.equal(await button.getAttribute("aria-current"), null);
+      await button.click();
+      await page.waitForFunction(() => location.hash === "#today");
+      const panel = page.locator(".home .rika-panel");
+      await panel.waitFor();
+      assert.equal(await button.getAttribute("aria-current"), "page", "the Rika button is not current on home");
+      assert.equal(await groups.locator('[aria-current="page"]').count(), 1, "another group is current on home too");
+      assert.equal(await colour(button), expected, "the current Rika button lost the accent");
+      // Rika's own page opens from her panel's title row and keeps her button current.
+      await panel.getByRole("button", { name: "Open Rika's page" }).click();
+      await page.waitForFunction(() => location.hash === "#rika");
+      await page.getByRole("navigation", { name: "Rika" }).waitFor();
+      assert.equal(await button.getAttribute("aria-current"), "page", "the Rika button is not current on her page");
+      // From her page the button goes home again.
+      await button.click();
+      await page.waitForFunction(() => location.hash === "#today");
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+  }
+
+  test("the floating Rika panel has no Open Rika's page; Ctrl + ← / → still step the groups through home", async () => {
+    const { page, problems, context } = await open("calendar");
+    await page.getByRole("button", { name: "This week", exact: true }).waitFor();
+    await page.locator("body").click({ position: { x: 5, y: 600 } });
+    await page.keyboard.press("Control+r");
+    const floating = page.getByRole("complementary", { name: "Rika floating panel" });
+    await floating.waitFor();
+    assert.equal(await floating.getByRole("button", { name: "Open Rika's page" }).count(), 0, "the floating panel offers Rika's page");
+    await page.keyboard.press("Escape");
+    await floating.waitFor({ state: "detached" });
+    const current = () => page.evaluate(() => document.querySelector('nav[aria-label="Workspace groups"] [aria-current="page"]')?.textContent?.trim());
+    await page.locator("body").click({ position: { x: 5, y: 600 } });
+    await page.keyboard.press("Control+ArrowRight");
+    await page.waitForFunction(() => location.hash === "#today");
+    assert.equal(await current(), "Rika");
+    await page.locator("body").click({ position: { x: 5, y: 600 } });
+    await page.keyboard.press("Control+ArrowRight");
+    await page.waitForFunction(() => location.hash === "#career");
+    await page.keyboard.press("Control+ArrowLeft");
+    await page.waitForFunction(() => location.hash === "#today");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("the rika! logo is the tab switcher: it opens the tab menu, counts the tabs and switches; nothing else on the bar does", async () => {
+    const { page, problems, context } = await open("calendar");
+    const bar = page.getByRole("group", { name: "Workspace controls" });
+    const logo = bar.getByRole("button", { name: /^Tabs/ });
+    await logo.waitFor();
+    assert.equal(await logo.getAttribute("aria-label"), "Tabs");
+    assert.equal((await logo.innerText()).replace(/\s+/g, ""), "rika!", "one tab still shows a count");
+    const lefts = await bar.locator("button, a").evaluateAll((nodes) => nodes.filter((node) => node.getClientRects().length).map((node) => node.getBoundingClientRect().left));
+    assert.equal((await rect(logo)).left, Math.min(...lefts), "the tab switcher is not the logo at the bar's start");
+    assert.equal(await bar.locator(".bar-end").getByRole("button", { name: /tabs?\b/i }).count(), 0, "a tabs button is still on the right");
+    assert.equal(await page.getByRole("link", { name: /home/i }).count(), 0, "the logo is still a home link");
+    await page.keyboard.press("Control+t");
+    await page.waitForFunction(() => location.hash === "#today");
+    await bar.getByRole("button", { name: "Tabs, 2 open" }).waitFor();
+    assert.equal((await logo.locator(".tab-count").innerText()).trim(), "2", "the logo carries no tab count");
+    await logo.click();
+    const list = page.getByRole("dialog", { name: "Open tabs" });
+    await list.waitFor();
+    assert.deepEqual(await list.locator(".tab-name").allTextContents(), ["Calendar", "Home"]);
+    for (const name of ["New tab", /^Settings/, /^Notifications/, /^Keyboard shortcuts/])
+      await list.getByRole("button", { name }).first().waitFor();
+    const [logoBox, listBox] = await Promise.all([rect(logo), rect(list)]);
+    assert.ok(listBox.top >= logoBox.bottom && Math.abs(listBox.left - logoBox.left) <= 12, "the menu does not drop from the logo");
+    await list.getByRole("button", { name: "Calendar", exact: true }).click();
+    await page.waitForFunction(() => location.hash === "#calendar");
+    await list.waitFor({ state: "detached" });
+    // Escape closes the menu and gives focus back to the logo.
+    await logo.click();
+    await list.waitFor();
+    await page.keyboard.press("Escape");
+    await list.waitFor({ state: "detached" });
+    assert.ok(await logo.evaluate((node) => node === document.activeElement), "focus did not return to the logo");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+});
+
 describe("shell: tab and theme keys", () => {
-  /** The open tabs' names in order and which one is active, read from the tab switcher. */
+  /** The open tabs' names in order and which one is active, read from the tab switcher (the logo). */
   async function tabState(page) {
-    await page.locator(".tab-trigger").click();
+    await page.getByRole("button", { name: /^Tabs/ }).click();
     const list = page.getByRole("dialog", { name: "Open tabs" });
     await list.waitFor();
     const names = await list.locator(".tab-name").allTextContents();
@@ -281,7 +384,7 @@ describe("shell: tab and theme keys", () => {
       await page.keyboard.press("Control+t");
       await groups.getByRole("button", { name: group }).click();
     }
-    await page.getByRole("button", { name: "3 open tabs" }).waitFor();
+    await page.getByRole("button", { name: "Tabs, 3 open" }).waitFor();
   }
 
   test("Ctrl + Tab steps to the next tab and Ctrl + Shift + Tab back, wrapping, even from inside an editor", async () => {
