@@ -22,6 +22,7 @@
   import type { Collection, Guide, GuideState, Item, Session, Settings, Workspace } from "./study/types";
   import Select from "./ui/Select.svelte";
   import AskRika from "./rika/AskRika.svelte";
+  import StudyNotes from "./study/StudyNotes.svelte";
   import { useFocus } from "./rika/focus.svelte";
 
   let { revision = 0, demo = false }: { revision?: number; demo?: boolean } =
@@ -37,6 +38,7 @@
     { id: "exams", label: "Exams & plans" },
     { id: "map", label: "Mind map" },
     { id: "tools", label: "Tools" },
+    { id: "notes", label: "Notes" },
   ] as const;
   /** "guide" is the full 14-step guide, reached from the guide drawer, not a tab. */
   type Tab = (typeof TABS)[number]["id"] | "guide";
@@ -576,6 +578,8 @@
           onchange={() => (guideDirty = true)} onnew={resetGuide} />
         <Reflections show="saved" guides={data.guides} subjects={data.subjects} today={data.stats.today} onopen={openGuide} />
       </div>
+    {:else if tab === "notes"}
+      <StudyNotes subjects={data.subjects} />
     {:else if tab === "map"}
       <div class="map-host" use:fill><SchemaMaps {revision} {demo} section="study" /></div>
     {:else if tab === "overview"}

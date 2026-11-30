@@ -39,7 +39,7 @@ def _written(result: dict) -> str:
 @notes_app.command("ls")
 def notes_ls(
     query: Annotated[str, typer.Argument(help="Only titles containing this.")] = "",
-    kind: Annotated[Optional[str], typer.Option("--kind", help="page, document or quick_note.")] = None,
+    kind: Annotated[Optional[str], typer.Option("--kind", help="page, document, quick_note or sheet.")] = None,
     limit: Annotated[int, typer.Option("--limit", min=1, max=200)] = 50,
     as_json: Annotated[bool, _JSON_OPTION] = False,
 ) -> None:

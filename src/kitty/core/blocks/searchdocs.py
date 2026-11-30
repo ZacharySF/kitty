@@ -4,11 +4,11 @@
 (after the projection rows are written), so the full-text index (kitty.core.search)
 never lags the blocks it covers. A document is a pure function of one block:
 
-- a ``page`` or ``document`` root: its title (the root's text);
+- a ``page``, ``document`` or ``sheet`` root: its title (the root's text);
 - a ``quick_note`` root: its body (the root's text);
 - a ``tag`` root: its name as the title, its keywords and aliases as the body;
 - a live text-flow block (``TEXT_TYPES``: outline/editor types, canvas text boxes and
-  stickies, document chunks) with any text: that text as the body.
+  stickies, document chunks, sheet rows) with any text: that text as the body.
 
 Deleted blocks (Trash) have no document; restoring one writes it again.
 """
@@ -21,9 +21,10 @@ from kitty.core.blocks.convert import OUTLINE_TYPES
 from kitty.core.blocks.pagedoc import Block
 
 #: Child blocks whose text is page text: the editor's text-flow types, canvas text boxes and
-#: stickies, and the paragraph-level chunks a document is stored as (convert.split_document).
-TEXT_TYPES = OUTLINE_TYPES | {"text_box", "sticky", "heading", "list"}
-TITLED_ROOTS = frozenset({"page", "document"})
+#: stickies, the paragraph-level chunks a document is stored as (convert.split_document) and
+#: sheet rows (their cells, kitty.core.sheets).
+TEXT_TYPES = OUTLINE_TYPES | {"text_box", "sticky", "heading", "list", "sheet_row"}
+TITLED_ROOTS = frozenset({"page", "document", "sheet"})
 
 
 class Doc(NamedTuple):

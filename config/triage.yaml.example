@@ -33,6 +33,8 @@ openrouter_daily_budget_usd: null
 # provider: omp sends the Claude requests through OMP's auth gateway with your Claude
 # subscription login (no API key; --now only). Using a subscription that way is against
 # Anthropic's terms for third-party apps: off by default, at your own account's risk.
+# The Instagram story reader follows this provider unless sources.yaml names its own;
+# `kitty doctor` checks the provider's key, or that omp is installed and lists Claude models.
 
 # Optional two passes for --now runs: a cheaper model ranks every job, several per request,
 # then `model` re-ranks the shortlist (tier A, or B at companies of priority >= 2) after

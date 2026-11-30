@@ -18,6 +18,7 @@ export const navigation = [
   { id: "flashcards", label: "Flashcards", icon: "flashcards", module: "workspace" },
   { id: "notes", label: "Notes & canvas", icon: "notes", module: "workspace" },
   { id: "quick-notes", label: "Quick notes", icon: "quick-notes", module: "workspace" },
+  { id: "sheets", label: "Sheets", icon: "sheets", module: "workspace" },
   { id: "documents", label: "Documents & PDF", icon: "notes", module: "workspace" },
   { id: "schema", label: "Mind maps", icon: "schema", module: "workspace" },
   { id: "ai", label: "AI settings", icon: "ai", module: null },
@@ -155,7 +156,7 @@ export const navigationGroups: { label: string; shortcut: string; tone: string; 
       "questions",
     ],
   },
-  { label: "Study", shortcut: "", tone: "var(--c3)", views: ["study", "math", "learnharness", "flashcards", "notes", "quick-notes", "schema", "documents"] },
+  { label: "Study", shortcut: "", tone: "var(--c3)", views: ["study", "math", "learnharness", "flashcards", "notes", "quick-notes", "sheets", "schema", "documents"] },
   { label: "Settings", shortcut: "", tone: "var(--c6)", views: ["settings", "ai"] },
 ];
 /** The header group a view belongs to; an add-on view's `group` names it. */
@@ -209,6 +210,7 @@ export const navigationRelations: [View, View][] = [
   ["flashcards", "notes"],
   ["notes", "schema"],
   ["notes", "quick-notes"],
+  ["study", "sheets"],
   ["notes", "documents"],
   ["schema", "jobs"],
   ["jobs", "inbox"],
@@ -241,7 +243,10 @@ const shortcutGroups: ShortcutGroup[] = [
       ["rika!", "Go home"],
       ["Ctrl + Alt", "Plan (outside text editing)"],
       ["Ctrl + Space · Ctrl / ⌘ + K", "Search commands, sections, and jobs"],
+      ["Ctrl + Space on home", "Open Study → Math (Ctrl / ⌘ + K searches from home)"],
       ["Ctrl + Shift + Space", "Edit this page"],
+      ["Ctrl + N", "New note page; in Study it takes the selected class"],
+      ["Ctrl + Shift + N", "Quick note with a class, here or in its own window"],
       ["Ctrl + Tab / Ctrl + Shift + Tab", "Next / previous tab, wrapping (works inside editors too)"],
       ["Ctrl + O", "Every open tab as a card: arrows or 1–9 to pick, Enter to open, Esc to stay"],
       ["Ctrl + T / Ctrl + W", "New tab / close tab"],
@@ -312,7 +317,7 @@ const shortcutGroups: ShortcutGroup[] = [
       ["1–4", "Pick a choice in a multiple-choice sprint or problem"],
       ["Enter", "Check the answer; again for the next problem"],
       ["R", "Restart a finished sprint"],
-      ["Ctrl + Space", "Mental math sprint · Next math lesson, from any page"],
+      ["Ctrl + Space on home", "Open Math; from other pages, search → Mental math sprint · Next math lesson"],
     ],
   },
   {
@@ -322,6 +327,17 @@ const shortcutGroups: ShortcutGroup[] = [
       ["n", "Quick-add a card to the deck in view; Ctrl + Space → New card does it from any page"],
       ["Tab / Enter in the add row", "Move to the back / save and start the next card"],
       ["Enter / Ctrl + Enter · Esc", "Save the quick-add card · close it"],
+    ],
+  },
+  {
+    title: "Sheets",
+    module: "workspace",
+    shortcuts: [
+      ["↑ ↓ ← → / Home / End", "Move between cells"],
+      ["Tab / Shift + Tab", "Next / previous cell, wrapping between rows"],
+      ["Enter / F2 · type", "Edit the cell · replace it with what you type"],
+      ["Enter / Tab · Esc while editing", "Save and move down / right · cancel the edit"],
+      ["Delete / Backspace", "Clear the cell"],
     ],
   },
   {
@@ -441,7 +457,8 @@ export function shortcutsFor(enabled: Enabled, external: Externals = []): Shortc
         ...group,
         shortcuts: group.shortcuts.flatMap(row => {
           if (row[0] === "Ctrl + Alt" && row[1].startsWith("Plan")) return groups.some(item => item.label === "Plan") ? [row] : [];
-          if (row[0].startsWith("Ctrl + Space")) return [[row[0], `Search ${searches}`]];
+          if (row[0] === "Ctrl + Space · Ctrl / ⌘ + K") return [[row[0], `Search ${searches}`]];
+          if (row[0].startsWith("Ctrl + N") || row[0].startsWith("Ctrl + Shift + N")) return enabled.includes("workspace") ? [row] : [];
           if (row[0].startsWith("Calendar /"))
             return [[targets.join(" / "), row[1]]];
           return [row];

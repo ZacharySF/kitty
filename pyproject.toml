@@ -33,6 +33,7 @@ dependencies = [
     "lark>=1.2",
     "antlr4-python3-runtime==4.11.*",
     "faster-whisper>=1.1",
+    "instaloader>=4.16,<5",
 ]
 
 [project.scripts]

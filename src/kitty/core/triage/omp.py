@@ -8,8 +8,9 @@ Off unless config/triage.yaml chooses it. Using a Claude subscription login outs
 is against Anthropic's terms for third-party apps; whoever turns this on accepts that risk for
 their own account. `provider: anthropic` (an API key) is the supported way.
 
-`ClaudeClient` is the slice of `anthropic.Anthropic` that triage calls
-(`client.messages.create(**params)`), so triage runs unchanged on top.
+`ClaudeClient` is the slice of `anthropic.Anthropic` that triage and the Instagram story frame
+reader call (`client.messages.create(**params)`), so both run unchanged on top; content blocks
+(text, base64 images) are passed through as they are.
 """
 from __future__ import annotations
 
@@ -130,7 +131,10 @@ class _Messages:
         else:
             # The model can slip into tool-call markup inside nested fields; the gateway then
             # returns {"__parseError", "__rawJson"} (truncated). Ask once more for plain JSON text.
-            answer = self._send({**body, "system": [*body["system"], {"type": "text", "text":
+            system = body.get("system") or []
+            if isinstance(system, str):                       # Messages takes text or text blocks
+                system = [{"type": "text", "text": system}]
+            answer = self._send({**body, "system": [*system, {"type": "text", "text":
                 "Answer with only one JSON object matching this JSON Schema, and nothing else:\n"
                 + json.dumps(schema)}]})
             text = _json_object("".join(block.get("text", "") for block in answer.get("content", [])

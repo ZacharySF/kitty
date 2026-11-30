@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Button } from '@nunera/bracket';
   import { api } from './api';
+  import { sheetHref } from './sheets';
   type Ref = {kind:string;id:number|string;title:string;snippet:string;shared_terms:string[];score:number;view:string};
   let { text, pageId, onopen, onlink }: { text:string;pageId:number;onopen:(id:number)=>void;onlink:(title:string)=>void } = $props();
   let data = $state<{linked:Ref[];unlinked:Ref[];related:Ref[]}>({linked:[],unlinked:[],related:[]});
@@ -15,6 +16,7 @@
   });
   function open(ref:Ref) {
     if(ref.kind==='note_page')onopen(Number(ref.id));
+    else if(ref.kind==='sheet')location.hash=sheetHref(Number(ref.id));
     else {
       if(ref.kind==='flashcard_note')sessionStorage.setItem('kitty.flashcards.open-note',String(ref.id));
       location.hash='#'+ref.view;

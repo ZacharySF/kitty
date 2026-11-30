@@ -150,6 +150,10 @@
     {#await import("./QuickNotes.svelte")}{@render pending()}{:then { default: QuickNotes }}
       <QuickNotes />
     {/await}
+  {:else if view === "sheets"}
+    {#await import("./Sheets.svelte")}{@render pending()}{:then { default: Sheets }}
+      <Sheets />
+    {/await}
   {:else if view === "learnharness"}
     {#await import("./LearnHarness.svelte")}{@render pending()}{:then { default: LearnHarness }}
       <LearnHarness />

@@ -22,6 +22,7 @@
   import { useWorkspaceContext } from "./workspaceContext.svelte";
   import AskRika from "./rika/AskRika.svelte";
   import { useFocus } from "./rika/focus.svelte";
+  import { sheetHref } from "./sheets";
   const pane = useWorkspaceContext();
   let { revision = 0, demo = false }: { revision?: number; demo?: boolean } =
     $props();
@@ -271,7 +272,7 @@
   function openReference(ref: Reference) {
     if (!pane.active) return;
     if (ref.kind === "note_page") sessionStorage.setItem("kitty.notes.open-page", String(ref.id));
-    location.hash = `#${ref.view}`;
+    location.hash = ref.kind === "sheet" ? sheetHref(Number(ref.id)) : `#${ref.view}`;
     if (ref.kind === "note_page") window.dispatchEvent(new CustomEvent("kitty-open-note", {detail: {page_id: Number(ref.id)}}));
     if (ref.kind === "flashcard_note") {
       deckId = 0;

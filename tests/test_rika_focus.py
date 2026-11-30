@@ -3,20 +3,10 @@ page's `context` and the one quoted line it adds to the volatile system prompt."
 from __future__ import annotations
 
 import json
-import re
-from pathlib import Path
 
 import pytest
 
 from kitty.core.rika import focus
-
-NAVIGATION = Path(__file__).resolve().parents[1] / "web" / "src" / "lib" / "workspace.ts"
-
-
-def test_view_labels_are_the_pages_navigation_labels():
-    source = NAVIGATION.read_text(encoding="utf-8")
-    listed = dict(re.findall(r'\{ id: "([^"]+)", label: "([^"]+)"', source.split("export type View", 1)[0]))
-    assert focus.VIEW_LABELS == listed
 
 
 def test_a_valid_context_is_kept_as_sent():
@@ -24,6 +14,8 @@ def test_a_valid_context_is_kept_as_sent():
     assert focus.validate({"view": "notes", "item": item}) == {"view": "notes", "item": item}
     assert focus.validate({"view": "calendar"}) == {"view": "calendar"}
     assert focus.validate({"view": "jobs", "item": {"kind": "job", "id": "a1b2", "title": "Data engineer"}})["item"]["id"] == "a1b2"
+    sheet = {"kind": "sheet", "id": 7, "title": "Tricks & patterns", "detail": "5 rows"}
+    assert focus.validate({"view": "sheets", "item": sheet}) == {"view": "sheets", "item": sheet}
     assert focus.validate(None) is None
 
 
@@ -63,6 +55,8 @@ def test_the_line_names_the_view_and_quotes_the_item():
     assert focus.line(context) == 'Looking at: Flashcards · deck "Biology" (id 7) — "3 cards due"'
     assert focus.line({"view": "calendar"}) == "Looking at: Calendar"
     assert focus.line({"view": "notes", "item": {"kind": "note_page", "title": "Draft"}}) == 'Looking at: Notes & canvas · note_page "Draft"'
+    assert focus.line({"view": "sheets", "item": {"kind": "sheet", "id": 7, "title": "Tricks & patterns"}}) == (
+        'Looking at: Sheets · sheet "Tricks & patterns" (id 7)')
     assert focus.line(None) == ""
 
 

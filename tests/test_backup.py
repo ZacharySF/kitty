@@ -27,6 +27,7 @@ from kitty.core import (
     jobs,
     notes,
     resumes,
+    sheets,
 )
 from kitty.core.blocks import store as blocks
 from kitty.core.builds import store
@@ -86,6 +87,7 @@ def seeded(workspace, tmp_path_factory):
                                  "timezone": "UTC", "all_day": False})
     calendar.save_task(conn, {"title": "Revise chapter 9"})
     block_api.quick_note(conn, "Buy lab goggles")
+    sheets.create(conn, "Titration log")
     documents.save(conn, {"title": "Essay draft", "content": "# Thesis\n\nEnzymes lower activation energy.",
                           "format": "markdown", "notebook_id": None})
     flashcards.bootstrap(conn)
@@ -224,7 +226,7 @@ def test_preview_counts_and_warnings(seeded, away):
     seen = backup.preview(archive, away / "fresh", live_root=workspace.settings.root)
     counts = seen["counts"]
     assert counts["Note pages"] >= 1 and counts["Note attachments"] == 1 and counts["Document originals"] == 1
-    assert counts["Quick notes"] == 1 and counts["Documents"] == 1
+    assert counts["Quick notes"] == 1 and counts["Documents"] == 1 and counts["Sheets"] == 1
     assert counts["Calendar events"] == 1 and counts["Tasks"] == 1
     assert counts["Flashcards"] == 1 and counts["Flashcard reviews"] == 1
     assert counts["Jobs"] == 1 and counts["Applications"] == 1 and counts["Resumes"] == 2

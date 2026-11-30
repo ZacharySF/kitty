@@ -54,7 +54,7 @@ FREE_SOURCES = frozenset({
     "simplify2027", "nuft2027", "vansh2027", "speedyapply2027", "derec4", "greenhouse",
     "lever", "ashby", "smartrecruiters", "workable", "workday", "employers",
     "local_employers", "usajobs", "research", "yc_internships", "hackernews",
-    "starbucks", "hiringcafe", "jobspy",
+    "starbucks", "hiringcafe", "linkedin", "jobspy",
 })
 STATIC_TYPES = {
     ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
@@ -137,7 +137,7 @@ ROUTE_MODULES: tuple[tuple[str, str], ...] = tuple(sorted((
     *((prefix, "workspace") for prefix in (
         "/api/calendar", "/api/opportunities", "/api/study", "/api/flashcards", "/api/notes",
         "/api/documents", "/api/schema", "/api/backlinks", "/api/ai/preview", "/api/ai/mind-map",
-        "/api/ai/run", "/api/atlas/sections", "/api/quick-notes",
+        "/api/ai/run", "/api/atlas/sections", "/api/quick-notes", "/api/sheets",
         "/api/blocks", "/api/tags", "/api/mirror")),
     ("/api/math", "math"),
     ("/api/extensions/learnharness", "learnharness"),
@@ -160,7 +160,7 @@ EXTENSIONS: tuple[tuple[str | None, str], ...] = (
     ("applyai", "web_workshop"), ("applyai", "web_workshop_ai"), ("applyai", "web_workshop_batches"),
     ("applyai", "web_profile"), ("applyai", "web_insights"), ("applyai", "web_apply_accounts"),
     ("workspace", "web_calendar"), ("workspace", "web_opportunities"), ("workspace", "web_study"),
-    ("workspace", "web_notes"), ("workspace", "web_documents"),
+    ("workspace", "web_notes"), ("workspace", "web_documents"), ("workspace", "web_sheets"),
     ("math", "web_math"),
     (None, "web_ai"), (None, "web_usage"),
     (None, "web_atlas"), ("brain", "web_brain"),

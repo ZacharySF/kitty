@@ -8,7 +8,7 @@
 
   type Item = { id: string; type: string; page_id: string; deleted_at: string; title: string; root: { type: string; number: number | null; title: string } };
   const RETENTION_DAYS = 30;
-  const KINDS: Record<string, string> = { page: "Note page", document: "Document", quick_note: "Quick note" };
+  const KINDS: Record<string, string> = { page: "Note page", document: "Document", quick_note: "Quick note", sheet: "Sheet" };
 
   let { onclose, onopen }: { onclose: () => void; onopen?: (pageNumber: number) => void } = $props();
   let dialog: HTMLDialogElement;

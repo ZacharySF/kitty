@@ -175,7 +175,7 @@ def _prepare_omp(conn: sqlite3.Connection, model_id: str, messages: list[dict], 
         body.update(reasoning_effort=thinking, max_tokens=max(settings["max_output_tokens"], brain.THINKING_MAX_TOKENS))
     if tools:
         body.update(tools=tools, tool_choice="auto")
-    return Call(model_id, body, "", Decimal(0), web_ai._binding(settings, "omp"), provider="omp")
+    return Call(model_id, body, "", Decimal(0), web_ai._binding(settings, web_ai.OMP), provider="omp")
 
 
 def fits_budget(conn: sqlite3.Connection, call: Call) -> bool:

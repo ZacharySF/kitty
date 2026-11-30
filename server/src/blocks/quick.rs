@@ -4,9 +4,10 @@ use rusqlite::Connection;
 use serde_json::{json, Map, Value};
 
 use crate::ported::{db, fail, internal, py, Done};
+use crate::study::classes;
 use super::{actor::Actor, api::{non_null, transaction}, doc::refuse, store};
 
-const SELECT: &str = "SELECT * FROM blocks WHERE type='quick_note' AND parent_id IS NULL AND deleted_at IS NULL";
+use crate::quick_notes::SELECT;
 const TINTS: [&str; 6] = ["rose", "lilac", "sky", "mint", "honey", "frost"];
 type Row = Map<String, Value>;
 
@@ -25,7 +26,7 @@ fn props(row: &Row) -> Done<Row> {
     serde_json::from_str(row.get("properties").and_then(Value::as_str).ok_or_else(internal)?).map_err(|_| internal())
 }
 fn block(conn: &Connection, note: &Value) -> Done<Row> {
-    db::row(conn, &format!("{SELECT} AND json_extract(properties,'$.number')=?"), [id(note)?])?
+    db::row(conn, &format!("{SELECT} AND json_extract(b.properties,'$.number')=?"), [id(note)?])?
         .ok_or_else(|| fail(404, "Quick note not found"))
 }
 fn get(conn: &Connection, note: &Value) -> Done<Value> { crate::quick_notes::note(block(conn, note)?) }
@@ -41,7 +42,7 @@ fn current(conn: &Connection, note: &Value, revision: &Value) -> Done<Row> {
     Ok(row)
 }
 
-pub fn create(conn: &Connection, body_value: Option<&Value>, tint_value: Option<&Value>) -> Done<Value> {
+pub fn create(conn: &Connection, body_value: Option<&Value>, tint_value: Option<&Value>, subject: Option<&Value>) -> Done<Value> {
     let empty = json!(""); let rose = json!("rose");
     let text = body(body_value.unwrap_or(&empty))?;
     let color = tint(tint_value.unwrap_or(&rose))?;
@@ -49,15 +50,18 @@ pub fn create(conn: &Connection, body_value: Option<&Value>, tint_value: Option<
         let mut stmt = conn.prepare("SELECT COALESCE(MAX(json_extract(properties,'$.number')),0)+1 FROM blocks WHERE type='quick_note' AND parent_id IS NULL")?;
         let mut rows = stmt.query([])?;
         let number = db::column(rows.next()?.ok_or_else(internal)?.get_ref(0)?)?;
+        let mut props = json!({"number": number, "tint": color, "pinned": false, "revision": 1});
+        if let Some(class) = classes::class_id(conn, subject.unwrap_or(&Value::Null))? {
+            props["subject_id"] = class.into();
+        }
         let bid = store::uuid4()?;
-        apply(conn, vec![json!({"op": "insert", "id": bid, "type": "quick_note", "parent": null, "text": text,
-            "props": {"number": number, "tint": color, "pinned": false, "revision": 1}})])?;
+        apply(conn, vec![json!({"op": "insert", "id": bid, "type": "quick_note", "parent": null, "text": text, "props": props})])?;
         Ok(number)
     })?;
     get(conn, &number)
 }
 
-pub fn save(conn: &Connection, id: &Value, revision: &Value, body_value: Option<&Value>, tint_value: Option<&Value>, pinned: Option<&Value>) -> Done<Value> {
+pub fn save(conn: &Connection, id: &Value, revision: &Value, body_value: Option<&Value>, tint_value: Option<&Value>, pinned: Option<&Value>, subject: Option<&Value>) -> Done<Value> {
     let text = non_null(body_value).map(body).transpose()?;
     let color = non_null(tint_value).map(tint).transpose()?;
     let pinned = non_null(pinned);
@@ -71,6 +75,7 @@ pub fn save(conn: &Connection, id: &Value, revision: &Value, body_value: Option<
         let mut props = Map::new(); props.insert("revision".into(), next);
         if let Some(color) = color { props.insert("tint".into(), color.into()); }
         if let Some(pinned) = pinned { props.insert("pinned".into(), pinned.clone()); }
+        if let Some(subject) = subject { props.insert("subject_id".into(), classes::class_id(conn, subject)?.into()); }
         let mut ops = Vec::new();
         if let Some(text) = text { if row["text"] != text { ops.push(json!({"op": "text", "id": row["id"], "text": text})); } }
         ops.push(json!({"op": "set", "id": row["id"], "props": props}));

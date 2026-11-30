@@ -181,8 +181,8 @@ fn get(ctx: &Ctx, call: &Call) -> Done<Option<Value>> {
             Ok(Some(library::tags_summary(conn)?))
         }
         PREFIX => {
-            query_keys(call, &["search"], &[])?;
-            Ok(Some(library::listing(conn, call.get("search").unwrap_or(""))?))
+            query_keys(call, &["search", "subject_id"], &[])?;
+            Ok(Some(library::listing(conn, call.get("search").unwrap_or(""), call.get("subject_id"))?))
         }
         _ => Ok(None),
     }
@@ -259,9 +259,9 @@ fn post(ctx: &Ctx, path: &str, body: &Map<String, Value>) -> Done<Option<Value>>
             library::create_notebook(conn, field("title"), body.get("subject").unwrap_or(&empty), body.get("project").unwrap_or(&empty), field("folder_id"))?
         }
         "/api/notes/pages" => {
-            body_keys(body, &["notebook_id", "title"], &["notebook_id"])?;
+            body_keys(body, &["notebook_id", "title", "subject_id"], &["notebook_id"])?;
             let untitled = Value::String("Untitled page".into());
-            library::create_page(conn, field("notebook_id"), body.get("title").unwrap_or(&untitled), None)?
+            library::create_page(conn, field("notebook_id"), body.get("title").unwrap_or(&untitled), None, body.get("subject_id"))?
         }
         "/api/notes/preferences" => {
             body_keys(body, &["revision", "allow_ai", "retention_days"], &["revision", "allow_ai", "retention_days"])?;

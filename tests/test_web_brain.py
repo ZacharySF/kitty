@@ -211,9 +211,34 @@ def test_disabled_modules_are_neither_listed_nor_returned(workspace, tmp_path):
         app.close()
     assert_contract(result)
     sections = {section["id"] for section in result["sections"]}
-    assert sections == {"calendar", "opportunities", "study", "flashcards", "notes", "quick-notes", "schema", "documents"}
+    assert sections == {"calendar", "opportunities", "study", "flashcards", "notes", "quick-notes", "sheets", "schema",
+                        "documents"}
     assert not [node for node in result["nodes"] if node["section"] in {"jobs", "applications", "reminders"}]
     assert web_brain.brain(conn, modules=())["nodes"] == []
+
+
+def test_sheets_are_records_under_their_class_and_their_edits_are_labelled(app, workspace):
+    from kitty.core import sheets
+
+    conn = workspace.conn
+    subject = study_mutation(conn, "/api/study/subjects", {"name": "Quant"})["item"]
+    sheet = sheets.create(conn, "Tricks & patterns", subject_id=subject["id"],
+                          columns=[{"name": "Trick", "type": "text"}])
+    sheets.add_row(conn, sheet["id"], sheet["revision"], {sheet["columns"][0]["id"]: "Private trick text"})
+    loose = sheets.create(conn, "Reading list")
+    result = brain(app, conn)
+    assert_contract(result)
+    nodes = by_id(result)
+    record = nodes[f"sheets.sheet:{sheet['id']}"]
+    assert (record["section"], record["label"], record["parent"]) == ("sheets", "Tricks & patterns",
+                                                                       f"study.subject:{subject['id']}")
+    assert nodes[f"sheets.sheet:{loose['id']}"]["parent"] is None
+    edits = [node for node in result["nodes"] if node["kind"] == "edit" and node["parent"] == record["id"]]
+    assert [edit["label"] for edit in edits] == ["Edited sheet · Tricks & patterns", "Created sheet · Tricks & patterns"]
+    assert "Private trick text" not in json.dumps(result)
+    sections = {section["id"]: section for section in result["sections"]}
+    assert sections["sheets"] == {"id": "sheets", "label": "Sheets", "group": "Study", "records": 3, "edits": 3}
+
 
 
 def test_truncation_keeps_records_before_edits(app, workspace):
