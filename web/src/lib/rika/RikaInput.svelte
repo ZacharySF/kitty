@@ -148,6 +148,7 @@
   .rika-compose {
     container: rika-compose / inline-size;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
   }
@@ -175,12 +176,16 @@
   .chips {
     flex: none;
     display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     gap: 4px;
     min-width: 0;
+    max-width: 100%;
   }
   .chip {
     flex: none;
     display: flex;
+    min-width: 0;
   }
   .chip :global(.select-trigger) {
     min-width: 0;
@@ -248,6 +253,12 @@
     }
     .chips {
       margin-left: auto;
+    }
+  }
+  /* On a phone the field takes the whole line, its chips inside it; Brain dump goes under it. */
+  @media (max-width: 599.98px) {
+    .rika-field {
+      flex-basis: 100%;
     }
   }
 </style>

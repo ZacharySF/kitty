@@ -188,7 +188,7 @@ describe("module packs", () => {
     for (const name of listed) assert.equal(await asset(page, name), 200, `${name} is not served from the pack`);
     await shot(page, "first-run-restart-by-hand");
     await card.getByRole("button", { name: "Continue", exact: true }).click();
-    await card.getByRole("heading", { name: "Take a quick tour?" }).waitFor();
+    await card.getByRole("heading", { name: "Pick a home" }).waitFor();
     assert.deepEqual(problems, []);
     await context.close();
     // Back to the base install for the tests below.
