@@ -636,7 +636,7 @@
     {#if schemaFocus}<button type="button" class="pill ghost" onclick={rootSchema} title="Show every category">All categories</button>{/if}
     <div class="tools">
       <label class="search">
-        <Icon name="jobs" size={14} />
+        <Icon name="search" size={14} />
         <input type="search" aria-label="Search opportunities" placeholder="Search" bind:value={search} oninput={searchChanged}
           onkeydown={(event) => { if (event.key === "Enter") applyFilters(); }} />
       </label>

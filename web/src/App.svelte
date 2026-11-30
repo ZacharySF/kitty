@@ -643,7 +643,7 @@
         onclick={() => (palette = true)}
         aria-label={applyai ? "Search pages, jobs and commands" : "Search pages and commands"}
         title="Search · Ctrl Space"
-        ><Icon name="jobs" size={18} /></button>
+        ><Icon name="search" size={18} /></button>
       <button
         class="system-command"
         onclick={() => openSettings()}
