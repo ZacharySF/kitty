@@ -2,6 +2,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { Button, Panel } from "@nunera/bracket";
+  import Select from "./ui/Select.svelte";
   import TagEditor from "./TagEditor.svelte";
   import { MODE_LABELS, createTag, deleteTag, listTags, parseTerms, setTagMode, type TagMode, type TagsState } from "./tags";
 
@@ -13,6 +14,9 @@
   let name = $state("");
   let keywords = $state("");
   const MODES: TagMode[] = ["suggest", "always"];
+  const MODE_HELP = "When a block mentions a tag's name, alias or keyword. Suggest: underline it faintly; Tab or a click attaches it, Esc ignores it. "
+    + "Always attach: attach it at once, marked automatic; removing it is remembered. Each tag can override this.";
+  const uid = $props.id();
 
   async function refresh() {
     try { tagsState = await listTags(); error = ""; }
@@ -49,59 +53,47 @@
 </script>
 
 <Panel title="Tags" aria-label="Tags">
-    <div class="tags">
-      <p class="muted">When a block mentions a tag's name, alias or keyword, rika! can suggest the tag or attach it. Each tag can override this.</p>
-      {#if tagsState}
-        <fieldset class="modes" disabled={busy}>
-          <legend>When a keyword appears</legend>
-          {#each MODES as mode}
-            <label class="mode">
-              <input type="radio" name="tag-mode" value={mode} checked={tagsState.mode === mode} onchange={() => chooseMode(mode)} />
-              <span><strong>{MODE_LABELS[mode]}</strong>
-                <small>{mode === "suggest" ? "Underline it faintly; Tab or a click attaches the tag, Esc ignores it." : "Attach the tag right away (marked automatic); removing it is remembered."}</small></span>
-            </label>
-          {/each}
-        </fieldset>
-        <form class="new" aria-label="New tag" onsubmit={create}>
-          <input aria-label="New tag name" placeholder="New tag name" bind:value={name} maxlength="100" />
-          <input aria-label="New tag keywords" placeholder="keywords, comma-separated" bind:value={keywords} />
-          <Button size="sm" type="submit" disabled={busy || !name.trim()}>Add tag</Button>
+  {#if tagsState}
+    <ul class="rows">
+      <li class="set-row">
+        <span class="set-label" title={MODE_HELP}>When a keyword appears</span>
+        <span class="set-end">
+          <Select label="When a keyword appears" kind="segments" value={tagsState.mode} disabled={busy}
+            options={MODES.map((mode) => ({ value: mode, label: MODE_LABELS[mode] }))} onchange={(mode) => chooseMode(mode as TagMode)} />
+        </span>
+      </li>
+      <li>
+        <form class="set-row" aria-label="New tag" onsubmit={create}>
+          <label class="set-label" for={`${uid}-name`}>New tag</label>
+          <input id={`${uid}-name`} aria-label="New tag name" placeholder="Name" bind:value={name} maxlength="100" />
+          <input aria-label="New tag keywords" placeholder="Keywords, comma-separated" bind:value={keywords} />
+          <span class="set-end"><Button size="sm" type="submit" disabled={busy || !name.trim()}>Add tag</Button></span>
         </form>
-        <ul class="rows">
-          {#each tagsState.tags as tag (tag.id)}
-            <li class="row">
-              <div class="summary">
-                <button class="name" aria-expanded={open === tag.id} onclick={() => (open = open === tag.id ? null : tag.id)}>#{tag.name}</button>
-                <small>{tag.count} block{tag.count === 1 ? "" : "s"} · {MODE_LABELS[tag.effective_mode]}{tag.mode ? "" : " (setting)"}{tag.keywords.length ? ` · ${tag.keywords.join(", ")}` : ""}</small>
-                <Button size="sm" variant="ghost" disabled={busy} onclick={() => remove(tag.id, tag.name)}>Delete</Button>
-              </div>
-              {#if open === tag.id}
-                <TagEditor {tag} globalMode={tagsState.mode} onsaved={(saved) => { notice = `#${saved.name} saved`; void refresh(); }} />
-              {/if}
-            </li>
-          {:else}<li class="muted">No tags yet. Writing #name in a note also makes a tag you can add keywords to.</li>{/each}
-        </ul>
-      {:else if !error}<p class="muted" role="status">Loading tags…</p>{/if}
-      {#if notice}<p class="muted" role="status">{notice}</p>{/if}
-      {#if error}<p role="alert">{error}</p>{/if}
-    </div>
+      </li>
+      {#each tagsState.tags as tag (tag.id)}
+        <li>
+          <div class="set-row" title={`${tag.count} block${tag.count === 1 ? "" : "s"}. ${MODE_LABELS[tag.effective_mode]}${tag.mode ? "" : " (follows the setting)"}.`}>
+            <span class="set-label"><button type="button" class="name" aria-expanded={open === tag.id} onclick={() => (open = open === tag.id ? null : tag.id)}>#{tag.name}</button></span>
+            <span class="set-desc keywords">{tag.keywords.join(", ")}</span>
+            <span class="set-end"><Button size="sm" variant="ghost" disabled={busy} onclick={() => remove(tag.id, tag.name)}>Delete</Button></span>
+          </div>
+          {#if open === tag.id}
+            <div class="editor"><TagEditor {tag} globalMode={tagsState.mode} onsaved={(saved) => { notice = `#${saved.name} saved`; void refresh(); }} /></div>
+          {/if}
+        </li>
+      {:else}<li class="set-row"><span class="set-desc">No tags yet. Writing #name in a note makes one.</span></li>{/each}
+    </ul>
+  {:else if !error}<p class="set-note" role="status">Loading…</p>{/if}
+  {#if notice}<p class="set-note" role="status">{notice}</p>{/if}
+  {#if error}<p class="set-note bad" role="alert">{error}</p>{/if}
 </Panel>
 
 <style>
-  .tags { display: grid; gap: .75rem; }
-  .muted { color: var(--muted); font-size: .8rem; margin: 0; }
-  .modes { display: grid; gap: .5rem; margin: 0; padding: 0; border: 0; min-width: 0; }
-  legend { font-size: .8rem; color: var(--muted); margin-bottom: .35rem; }
-  .mode { display: flex; align-items: start; gap: .75rem; padding: .6rem .75rem; border: 1px solid var(--border-fine, var(--border)); border-radius: 8px; cursor: pointer; }
-  .mode span { display: grid; gap: .15rem; }
-  .mode small { color: var(--muted); line-height: 1.5; }
-  .mode input { margin-top: .2rem; accent-color: var(--accent); }
-  .new { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
-  .new input { font: inherit; font-size: .85rem; color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: .35rem .55rem; flex: 1; min-width: 160px; }
-  .rows { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
-  .row { border: 1px solid var(--border-fine, var(--border)); border-radius: 8px; padding: .45rem .6rem; display: grid; gap: .5rem; }
-  .summary { display: flex; align-items: center; gap: .6rem; }
-  .summary small { flex: 1; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  ul { list-style: none; }
+  .set-row { flex-wrap: wrap; }
+  input { flex: 1; min-width: 9rem; height: var(--control-h); font: inherit; padding: 0 8px; }
+  .keywords { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
   .name { font: inherit; font-weight: 600; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; }
-  [role=alert] { color: var(--error); margin: 0; }
+  .editor { padding: 0 0 12px; }
+  .bad { color: var(--error); }
 </style>
