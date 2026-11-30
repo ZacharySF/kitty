@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { Button, Panel } from "@nunera/bracket";
   import { api } from "./api";
+  import ConnectionSettings from "./ConnectionSettings.svelte";
   import Icon from "./Icon.svelte";
   import type { AccountState } from "./onboarding";
   const GUIDE = "https://github.com/ZacharySF/kitty/blob/main/docs/GOOGLE_ONBOARDING.md";
@@ -33,19 +34,18 @@
     <div class="set-row">
       <span class="set-label">Google</span>
       {#if account?.identity}
-        <span class="set-desc identity"><span class="dot" aria-hidden="true"></span>Connected as <strong>{account.identity.email}</strong></span>
-      {:else}
-        <span class="set-desc">Optional sign-in. Your data stays local.</span>
+        <span class="set-desc identity"><span class="dot" aria-hidden="true"></span><strong>{account.identity.email}</strong></span>
       {/if}
       <span class="set-end">
         <a class="guide" href={GUIDE} target="_blank" rel="noreferrer">Setup guide<Icon name="external" size={12} /></a>
         {#if account?.identity}
           <Button size="sm" variant="ghost" disabled={busy} onclick={disconnect}>Disconnect</Button>
         {:else}
-          <Button size="sm" onclick={() => open("account")} title={account && !account.configured ? "Google is not configured yet; see the setup guide" : undefined}>Connect Google</Button>
+          <Button size="sm" onclick={() => open("account")} title={account && !account.configured ? "Google is not configured yet; see the setup guide" : "Optional. Your data stays local."}>Connect Google</Button>
         {/if}
       </span>
     </div>
+    <ConnectionSettings />
     <div class="set-row">
       <span class="set-label">Guided tour</span>
       <span class="set-end"><Button size="sm" onclick={() => open("tutorial")}>Take the tour</Button></span>

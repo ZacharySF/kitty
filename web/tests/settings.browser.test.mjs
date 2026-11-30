@@ -18,10 +18,11 @@ const repository = fileURLToPath(new URL("../..", import.meta.url));
 const DEFAULT = { width: 1280, height: 850 };
 const GUIDE = "https://github.com/ZacharySF/kitty/blob/main/docs/GOOGLE_ONBOARDING.md";
 const PAGES = ["Appearance", "Desktop", "Quiet hours", "Build", "Account", "Modules", "Graphs", "Tags", "Backup", "Connected apps", "Agents", "Keys", "Devices"];
-const APPLY_PAGES = ["Accounts"];
+const APPLY_PAGES = ["Employer accounts"];
 const RIKA_PAGES = ["Routing memory", "Email", "Memory"];
-/** The pages' own regions (their components keep their names; Build's is "Build settings"). */
-const REGIONS = [...PAGES, ...APPLY_PAGES, ...RIKA_PAGES, "Build settings"];
+/** A page's own region: its component keeps its name (Build's is "Build settings", Employer accounts' is "Accounts"). */
+const regionOf = (name) => ({ Build: "Build settings", "Employer accounts": "Accounts" })[name] ?? name;
+const REGIONS = [...PAGES, "Accounts", ...RIKA_PAGES, "Build settings"];
 
 let backend;
 let secret;
@@ -126,7 +127,7 @@ const nestedBoxes = (locator) => locator.evaluate((scope) => {
   const boxes = [];
   for (const node of scope.querySelectorAll("*")) {
     // Controls (buttons, fields, switches, segments) and the appearance preview may draw their own chrome.
-    if (node.closest("button, input, select, textarea, label, a, [role=switch], [role=img], [role=slider], [role=group][aria-label='Appearance presets']")) continue;
+    if (node.closest("button, input, select, textarea, label, a, [role=switch], [role=img], [role=slider]")) continue;
     const box = node.getBoundingClientRect();
     if (box.width < 120 || box.height < 40) continue;
     const style = getComputedStyle(node);
@@ -153,7 +154,7 @@ describe("settings index", () => {
       const style = getComputedStyle(node);
       return { text: node.textContent.trim(), family: style.fontFamily, weight: style.fontWeight, transform: style.textTransform, italic: style.fontStyle };
     }));
-    assert.deepEqual(groups.map((group) => group.text), ["General", "Workspace", "Connections", "Careers & AI", "Apply", "Rika"]);
+    assert.deepEqual(groups.map((group) => group.text), ["General", "Workspace", "Connections", "Career", "Rika"]);
     for (const group of groups) {
       assert.match(group.family, /^"?TeX Gyre Heros/, `${group.text} is not in the text face`);
       assert.equal(group.weight, "600");
@@ -277,8 +278,8 @@ describe("settings pages", () => {
       assert.ok(help && help.text.split(" ").length >= 5, `${name} has no description`);
       assert.ok(help.area <= 1 && help.clipped, `${name}'s explanation is visible text (${help.area}px²)`);
       const tip = graphs.locator(`[title="${help.text}"]`);
-      assert.equal(await tip.count(), 1, `${name} has no ⓘ tooltip`);
-      assert.ok((await tip.boundingBox()).width > 0, `${name}'s ⓘ is not shown`);
+      assert.equal(await tip.count(), 1, `${name} has no tooltip`);
+      assert.ok((await tip.boundingBox()).width > 0, `${name}'s tooltip is on nothing shown`);
       // Nothing else draws the explanation.
       const drawn = await graphs.evaluate((scope, text) => [...scope.querySelectorAll("*")].filter((node) =>
         [...node.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && child.textContent.includes(text))
@@ -303,7 +304,7 @@ describe("settings pages", () => {
     await context.close();
   });
 
-  test("Account: Google is one row with the setup guide link, no fold-out; the tour is one row", async () => {
+  test("Account: Google, Microsoft, Slack and the tour are rows of one page, with the setup guide link and no fold-out", async () => {
     const { page, problems, context } = await open("settings/account");
     const account = region(page, "Account");
     await account.getByRole("button", { name: "Connect Google" }).waitFor();
@@ -312,7 +313,8 @@ describe("settings pages", () => {
     assert.equal(await guide.getAttribute("target"), "_blank");
     assert.match(await guide.getAttribute("rel"), /noreferrer/);
     assert.equal(await account.locator("details, summary").count(), 0);
-    await account.getByText("Optional sign-in. Your data stays local.").waitFor();
+    await account.locator(".set-label").filter({ hasText: "Slack" }).waitFor();
+    assert.deepEqual((await account.locator(".set-label").allTextContents()).map((text) => text.trim()), ["Google", "Microsoft", "Slack", "Guided tour"]);
     assert.doesNotMatch(await account.innerText(), /does not sync your data|OAuth|KITTY_GOOGLE/);
     await account.getByRole("button", { name: "Take the tour" }).waitFor();
     assert.deepEqual(problems, []);
@@ -324,7 +326,7 @@ describe("settings pages", () => {
     await index(page).waitFor();
     for (const name of [...PAGES, ...APPLY_PAGES, ...RIKA_PAGES]) {
       await index(page).getByRole("link", { name, exact: true }).click();
-      const label = name === "Build" ? "Build settings" : name;
+      const label = regionOf(name);
       const shown = region(page, label);
       await shown.waitFor();
       await page.waitForTimeout(150);

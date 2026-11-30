@@ -65,13 +65,13 @@
 {/snippet}
 
 <Panel title="Appearance" aria-label="Appearance">
-  <div class="presets" role="group" aria-label="Appearance presets">
-    {#each PRESETS as preset (preset.id)}
-      <button class="preset" aria-pressed={matches(preset)} onclick={() => applyPreset(preset)}>
-        <span class="name">{preset.name}</span>
-        <span class="blurb">{preset.blurb}</span>
-      </button>
-    {/each}
+  <div class="field presets">
+    <span class="legend" id="appearance-presets">Preset</span>
+    <div class="segments" role="group" aria-labelledby="appearance-presets">
+      {#each PRESETS as preset (preset.id)}
+        <button type="button" class="preset" class:on={matches(preset)} aria-pressed={matches(preset)} title={preset.blurb} onclick={() => applyPreset(preset)}>{preset.name}</button>
+      {/each}
+    </div>
   </div>
   <div class="layout">
     <div class="controls">
@@ -85,7 +85,7 @@
       {/each}
       {#if brainOn}
         {@render segments("Home", "appearance-home", HOME_LOOKS, home, (id) => chooseHome(id as HomeLook))}
-        {@render segments("Section graph look", "appearance-look", LOOKS, look, (id) => chooseLook(id as GraphLook))}
+        {@render segments("Graph look", "appearance-look", LOOKS, look, (id) => chooseLook(id as GraphLook))}
       {/if}
       <label class="check wide">
         <input type="checkbox" checked={appearance.motif} onchange={(event) => change({ ...appearance, motif: event.currentTarget.checked })} />
@@ -98,35 +98,24 @@
 
 <style>
   .presets {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
     margin-bottom: 14px;
   }
   .preset {
-    display: grid;
-    gap: 4px;
-    align-content: start;
-    padding: 10px 12px;
-    border: 1px solid var(--hairline);
-    border-radius: 12px;
-    background: color-mix(in srgb, var(--solid-panel) 50%, transparent);
-    color: var(--ink);
-    text-align: left;
-    cursor: pointer;
-    transition: border-color 140ms, background-color 140ms;
-  }
-  .preset[aria-pressed="true"] {
-    border-color: var(--violet);
-    background: color-mix(in srgb, var(--violet) 11%, var(--solid-panel));
-  }
-  .name {
-    font: 600 16px var(--font-ui);
-  }
-  .blurb {
+    padding: 4px 11px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
     color: var(--muted);
-    font-size: 11.5px;
-    line-height: 1.35;
+    font: 500 11px var(--font-ui);
+    cursor: pointer;
+  }
+  .preset.on {
+    background: color-mix(in srgb, var(--ink) 13%, transparent);
+    color: var(--ink);
+  }
+  .preset:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
   .layout {
     display: grid;
@@ -151,7 +140,8 @@
     border: 0;
     min-width: 0;
   }
-  legend {
+  legend,
+  .legend {
     padding: 0;
     margin-bottom: 5px;
     color: var(--muted);
@@ -203,11 +193,6 @@
   }
   @media (max-width: 760px) {
     .layout {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
-  @media (max-width: 520px) {
-    .presets {
       grid-template-columns: minmax(0, 1fr);
     }
   }
