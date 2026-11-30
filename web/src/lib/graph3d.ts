@@ -34,6 +34,8 @@ export type GraphNode = {
   size?: number;
   detail?: string;
   href?: string;
+  /** 2D: drawn a size larger in the theme's accent instead of its group's step, named first: what the map is about. */
+  accent?: boolean;
 };
 export type GraphLink = {
   source: string;
@@ -56,6 +58,8 @@ export type GraphOptions = {
   onDragEnd?: (n: GraphNode, point: { clientX: number; clientY: number }) => void;
   reducedMotion?: boolean;
   active?: boolean;
+  /** 2D: every link shows at rest, not only the links inside a group. */
+  allLinks?: boolean;
 };
 export type GraphPhysics = {
   repulsion: number;

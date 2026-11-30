@@ -2330,6 +2330,18 @@ its panel on home or its drawer (Ctrl+J), and it does the work through the app's
   calendar tasks and events, jobs, opportunities, study sessions, math topics and
   email with **Link item**. Rika's tools `create_goal`, `link_to_goal` and
   `update_measure` apply at once with Undo.
+- **Aspire**. **Plan → Aspire** holds what you want to do some day. The field at
+  the top (*What do you want to do?*) is always ready: type a thought and Enter saves
+  it; text not yet saved survives a reload or a failed save. Each thought is a block of
+  the **Aspire** note page (notebook *Aspire*, made by the first one), so it links like
+  any note: `[[Page]]` connects a note (or a goal or another thought with that title;
+  any other title becomes a shared topic), `#tag` joins a tag, `((block))` references
+  work both ways, and a goal's **Link item** or a note's link to the thought shows too.
+  The page is a node map: thoughts are the larger points in the accent, notes, goals,
+  tags and topics are the points they link. Clicking a thought opens it to edit
+  (**Save changes**, `Ctrl+Enter`; **Open in Notes** opens the Aspire page); clicking a
+  note or goal opens it, and a tag or topic lights its neighbours. **List** shows the
+  same nodes as a list with what each one links. The demo has a few linked thoughts.
 - **Morning brief and alerts** (design Q15). Once a local day, from 05:00 while
   rika! is open (or at the next launch), Rika sweeps what is new since the last
   brief: jobs, opportunities, email and the next 48 hours of calendar events, and

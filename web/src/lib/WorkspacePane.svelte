@@ -154,6 +154,10 @@
     {#await import("./goals/Goals.svelte")}{@render pending()}{:then { default: Goals }}
       <Goals {revision} {onview} {onopenjob} />
     {/await}
+  {:else if view === "aspire"}
+    {#await import("./Aspire.svelte")}{@render pending()}{:then { default: Aspire }}
+      <Aspire {revision} />
+    {/await}
   {:else if view === "quick-notes"}
     {#await import("./QuickNotes.svelte")}{@render pending()}{:then { default: QuickNotes }}
       <QuickNotes />
