@@ -4,7 +4,7 @@
   import { api, type TaskRecord } from "../../api";
   import Select from "../../ui/Select.svelte";
   import "../rika.css";
-  import { holdClock, holdLeft, type RikaDraft } from "../rika";
+  import { holdClock, holdLeft, mailLine, type RikaDraft } from "../rika";
   import { rika } from "../session.svelte";
   import type { MailState } from "./settings";
 
@@ -15,7 +15,6 @@
    * Gmail's API cannot delay or unsend, so the hold happens on this machine.
    */
   const uid = $props.id();
-  const STATUS = { draft: "Draft", scheduled: "Sending", sent: "Sent", cancelled: "Cancelled", discarded: "Discarded", failed: "Failed" } as const;
   let mail = $state<MailState | null>(null);
   let error = $state("");
   let note = $state("");
@@ -96,7 +95,7 @@
     const result = await run("check", () => api<{ new: number; drafts: RikaDraft[]; notes?: string[] }>("/rika/mail/check", {}));
     if (!result) return;
     await refresh();
-    const found = result.new ? `${result.new} new message${result.new === 1 ? "" : "s"} · ${result.drafts.length} draft${result.drafts.length === 1 ? "" : "s"} written` : "No new mail";
+    const found = result.new ? `${result.new} new message${result.new === 1 ? "" : "s"}, ${result.drafts.length} draft${result.drafts.length === 1 ? "" : "s"} written` : "No new mail";
     // Why a reply was not drafted (over today's AI budget, for one).
     note = [found, ...(result.notes ?? [])].join(". ");
   }
@@ -153,11 +152,11 @@
       <div class="set-row">
         <span class="set-label">Gmail</span>
         {#if box.demo}
-          <span class="set-desc"><span class="dot demo" aria-hidden="true"></span>Demo mailbox — nothing is really sent</span>
+          <span class="set-desc" title="Nothing is really sent"><span class="dot demo" aria-hidden="true"></span>Demo mailbox</span>
         {:else if box.connected}
           <span class="set-desc"><span class="dot" aria-hidden="true"></span>{box.account ? "Connected as " : "Connected"}{#if box.account}<strong>{box.account}</strong>{/if}</span>
         {:else}
-          <span class="set-desc">{box.setup || "Not connected. Connect Gmail so Rika can draft replies to your mail."}</span>
+          <span class="set-desc">{box.setup || "Not connected."}</span>
         {/if}
         <span class="set-end">
           {#if !box.demo && !box.connected}
@@ -171,46 +170,42 @@
 
       <div class="set-row section">
         <span class="set-label">Auto-send</span>
-        <span class="set-desc">Off for every kind until you turn it on. Personal mail, questions and anything new always stay drafts.</span>
+        <span class="set-desc">Personal mail, questions and anything new always stay drafts.</span>
       </div>
       {#each mail.kinds as kind (kind.kind)}
         <div class="set-row">
           <button type="button" class="set-switch" role="switch" id={`${uid}-${kind.kind}`} aria-checked={kind.auto} aria-label={`Auto-send ${kind.label}`}
             aria-describedby={`${uid}-${kind.kind}-hint`} disabled={busy === `kind:${kind.kind}`} onclick={() => flip(kind)}><i></i></button>
-          <label class="set-label" for={`${uid}-${kind.kind}`}>{kind.label}</label>
+          <label class="set-label" for={`${uid}-${kind.kind}`} title={`${kind.sent} sent`}>{kind.label}</label>
           <span class="set-desc" id={`${uid}-${kind.kind}-hint`}>{kind.hint}</span>
-          <span class="set-end count">{kind.sent} sent</span>
         </div>
       {/each}
       <div class="set-row">
-        <span class="set-label" id={`${uid}-hold`}>Hold each send</span>
+        <span class="set-label" id={`${uid}-hold`}
+          title={`Gmail's API can't delay or undo a send, so rika! holds each send on this machine for ${hold} s. If rika! closes during the hold, the mail stays a draft.`}
+          >Hold each send</span>
+        <span class="set-desc">After this, Gmail can't unsend it.</span>
         <span class="set-end">
           <Select label="Hold each send" value={String(hold)} options={box.hold_choices.map((seconds) => ({ value: String(seconds), label: `${seconds} s` }))} onchange={setHold} disabled={busy === "hold"} />
         </span>
       </div>
-      <p class="set-note honest">Gmail's API can't delay or undo a send, so rika! holds each send on this machine for {hold} s; after that it can't be unsent. If rika! closes during the hold, the mail stays a draft.</p>
 
       <div class="set-row section">
         <span class="set-label">Drafts</span>
-        <span class="set-desc">{drafts.length ? `${drafts.length} from Rika` : "Nothing yet"}</span>
       </div>
       {#if !drafts.length}
-        <p class="set-note">No drafts. Rika writes one for each message that needs a reply; Check mail now looks for new mail.</p>
+        <p class="set-note">No drafts yet. Rika writes one for each message needing a reply.</p>
       {/if}
       <ul class="drafts" aria-label="Drafts">
         {#each drafts as draft (draft.id)}
           {@const left = holdLeft(draft, now)}
           {@const editable = draft.status === "draft" || draft.status === "cancelled"}
           <li class="draft" data-status={draft.status} aria-label={`Reply to ${draft.to}: ${draft.subject}`}>
-            <header>
-              <span class="to">To <strong>{draft.to}</strong></span>
-              <span class="tag">{draft.auto ? `${draft.reply_kind} · auto-send` : draft.reply_kind}</span>
-              <span class="state">{STATUS[draft.status]}</span>
-            </header>
+            <span class="to" title={mailLine(draft)}>To <strong>{draft.to}</strong></span>
             <strong class="subject">{draft.subject}</strong>
             {#if draft.original}
               <blockquote class="original">
-                <span class="from">{draft.original.sender_email ? `${draft.original.sender} <${draft.original.sender_email}>` : draft.original.sender} · {time(draft.original.received_at)}</span>
+                <span class="from"><span title={draft.original.sender_email || undefined}>{draft.original.sender}</span> <time datetime={draft.original.received_at}>{time(draft.original.received_at)}</time></span>
                 <span>{draft.original.snippet}</span>
               </blockquote>
             {/if}
@@ -224,10 +219,9 @@
               {#if draft.status === "scheduled"}
                 {#if left}
                   <Button size="sm" disabled={busy === `undo:${draft.id}`} onclick={() => act(draft, "undo")}>Undo send · {holdClock(left)}</Button>
-                  <span class="status">Sends in {holdClock(left)}</span>
                 {:else}<span class="status">Sending…</span>{/if}
               {:else if draft.status === "sent"}
-                <span class="status">{draft.sent_at ? `Sent ${time(draft.sent_at)}` : "Sent"} — Gmail can't unsend it</span>
+                <span class="status">{draft.sent_at ? `Sent ${time(draft.sent_at)}` : "Sent"}</span>
               {:else if draft.status === "failed"}
                 <span class="status failed">{draft.error ? `Failed: ${draft.error}` : "Failed"}</span>
               {:else if editable}
@@ -250,7 +244,7 @@
 <dialog bind:this={dialog} class="workspace-dialog auto-ask" aria-labelledby={`${uid}-ask-title`} oncancel={() => (asking = null)}>
   {#if asking}
     <header><h2 id={`${uid}-ask-title`}>Auto-send {asking.label.toLowerCase()}?</h2></header>
-    <p>Rika will send {asking.label.toLowerCase()} replies without asking you first. Each one is held for {hold} s so you can undo it; after that Gmail can't unsend it.</p>
+    <p>Rika sends these replies without asking. You get {hold} s to undo.</p>
     <footer>
       <Button variant="ghost" onclick={closeAsk}>Cancel</Button>
       <Button intent="primary" onclick={confirmAuto}>Turn on</Button>
@@ -275,8 +269,7 @@
     color: var(--ink);
     font-weight: 500;
   }
-  .when,
-  .count {
+  .when {
     color: var(--muted);
     font: 11px var(--font-ui);
     white-space: nowrap;
@@ -284,10 +277,6 @@
   .section .set-label {
     color: var(--muted);
     font: 600 var(--fs-label) var(--font-ui);
-  }
-  .honest {
-    margin: 0 0 8px;
-    line-height: 1.5;
   }
   .drafts {
     display: grid;
@@ -303,42 +292,12 @@
     border-top: 1px solid var(--hairline);
     font-size: 13px;
   }
-  .draft header {
-    display: flex;
-    align-items: baseline;
-    gap: 10px;
-    min-width: 0;
-  }
   .to {
     min-width: 0;
     overflow: hidden;
     color: var(--muted);
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .tag,
-  .state {
-    color: var(--subtle);
-    font: 500 9.5px var(--font-ui);
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    white-space: nowrap;
-  }
-  .state {
-    margin-left: auto;
-    color: var(--tone, var(--accent));
-  }
-  .draft[data-status="scheduled"] {
-    --tone: var(--c3, var(--violet));
-  }
-  .draft[data-status="sent"] {
-    --tone: var(--success);
-  }
-  .draft[data-status="cancelled"] {
-    --tone: var(--subtle);
-  }
-  .draft[data-status="failed"] {
-    --tone: var(--danger);
   }
   .subject {
     font-weight: 600;

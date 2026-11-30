@@ -373,14 +373,14 @@ describe("settings pages", () => {
 
     await index(page).getByRole("link", { name: "Email", exact: true }).click();
     const email = region(page, "Email");
-    await email.getByText("Demo mailbox — nothing is really sent").waitFor();
+    await email.getByText("Demo mailbox", { exact: true }).waitFor();
     for (const name of ["Scheduling", "Confirmations", "Thanks"])
       assert.equal(await email.getByRole("switch", { name: `Auto-send ${name}` }).getAttribute("aria-checked"), "false");
     const maya = email.getByRole("listitem", { name: /Re: Onsite interview: pick a time/ });
     await maya.waitFor();
     assert.match(await maya.innerText(), /Maya Chen/);
     assert.equal(await maya.getByRole("button", { name: "Send", exact: true }).count(), 1);
-    await email.getByText(/Gmail's API can't delay or undo a send/).waitFor();
+    assert.match(await email.getByText("Hold each send", { exact: true }).getAttribute("title"), /Gmail's API can't delay or undo a send/);
 
     await index(page).getByRole("link", { name: "Memory", exact: true }).click();
     const memory = region(page, "Memory");

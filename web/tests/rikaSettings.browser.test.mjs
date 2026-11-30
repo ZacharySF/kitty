@@ -264,7 +264,7 @@ test("Routing memory with nothing learned yet shows its empty state", async () =
 test("Email: the demo mailbox, auto-send off for every kind until you confirm one, and the hold time", async () => {
   const { page, backend, problems, context } = await open("settings/rika-email");
   const email = region(page, "Email");
-  await email.getByText("Demo mailbox — nothing is really sent").waitFor();
+  await email.getByText("Demo mailbox", { exact: true }).waitFor();
   assert.equal(await email.getByRole("button", { name: "Connect" }).count(), 0);
   for (const name of ["Scheduling", "Confirmations", "Thanks"])
     assert.equal(await email.getByRole("switch", { name: `Auto-send ${name}` }).getAttribute("aria-checked"), "false");
@@ -273,7 +273,7 @@ test("Email: the demo mailbox, auto-send off for every kind until you confirm on
   await scheduling.click();
   const ask = page.getByRole("dialog", { name: "Auto-send scheduling?" });
   await ask.waitFor();
-  assert.match(await ask.innerText(), /without asking you first/);
+  assert.match(await ask.innerText(), /without asking/);
   await ask.getByRole("button", { name: "Cancel" }).click();
   await ask.waitFor({ state: "hidden" });
   assert.equal(await scheduling.getAttribute("aria-checked"), "false");
@@ -288,13 +288,14 @@ test("Email: the demo mailbox, auto-send off for every kind until you confirm on
   await until(() => backend.posts.length === 2, "turning auto-send off");
   assert.deepEqual(backend.posts[1].body, { kind: "scheduling", auto: false });
   await page.waitForFunction(() => document.querySelector('[aria-label="Auto-send Scheduling"]')?.getAttribute("aria-checked") === "false");
-  // The hold: honest copy, and the select changes it.
-  await email.getByText("Gmail's API can't delay or undo a send, so rika! holds each send on this machine for 30 s; after that it can't be unsent. If rika! closes during the hold, the mail stays a draft.").waitFor();
+  // The hold: the select changes it, and its tooltip says how long rika! holds each send.
+  const holdLabel = email.getByText("Hold each send", { exact: true });
+  assert.match(await holdLabel.getAttribute("title"), /holds each send on this machine for 30 s/);
   await email.getByRole("combobox", { name: "Hold each send" }).click();
   await page.getByRole("option", { name: "60 s" }).click();
   await until(() => backend.posts.length === 3, "the hold setting");
   assert.deepEqual(backend.posts[2], { path: "/api/rika/mail/settings", body: { hold_seconds: 60 } });
-  await email.getByText(/holds each send on this machine for 60 s/).waitFor();
+  await until(async () => /for 60 s/.test(await holdLabel.getAttribute("title")), "the hold tooltip follows the setting");
   assert.deepEqual(problems, []);
   await context.close();
 });
@@ -307,9 +308,9 @@ test("Email drafts: the original, an editable reply, Send with an Undo-send coun
   const maya = list.getByRole("listitem", { name: /Reply to Maya Chen/ });
   await maya.waitFor();
   assert.match(await maya.innerText(), /Could you share a few windows next Tuesday or Thursday\?/);
-  assert.match(await maya.innerText(), /Maya Chen <maya@example\.test>/);
+  assert.match(await maya.innerText(), /Maya Chen/);
   const jordan = list.getByRole("listitem", { name: /Reply to Jordan Lee/ });
-  assert.match(await jordan.innerText(), /Gmail can't unsend it/);
+  assert.match(await jordan.innerText(), /Sent /);
   assert.equal(await jordan.getByRole("textbox").count(), 0, "a sent reply is still editable");
   // Edit, then leave the field: the reply saves.
   const reply = maya.getByRole("textbox", { name: "Reply to Maya Chen <maya@example.test>" });
@@ -330,7 +331,7 @@ test("Email drafts: the original, an editable reply, Send with an Undo-send coun
   assert.equal(await maya.getByRole("button", { name: "Send", exact: true }).count(), 1);
   // Check mail now writes new drafts and says so.
   await email.getByRole("button", { name: "Check mail now" }).click();
-  await email.getByText("2 new messages · 1 draft written").waitFor();
+  await email.getByText("2 new messages, 1 draft written").waitFor();
   await list.getByRole("listitem", { name: /Reply to Brightside Dental/ }).waitFor();
   // Discard removes a draft from the list.
   await maya.getByRole("button", { name: "Discard" }).click();
@@ -340,13 +341,13 @@ test("Email drafts: the original, an editable reply, Send with an Undo-send coun
   await context.close();
 });
 
-test("Email follows the stream: a held send that goes out turns into Sent — Gmail can't unsend it", async () => {
+test("Email follows the stream: a held send that goes out turns into Sent", async () => {
   const held = draft("d", { status: "scheduled", auto: true, send_after: iso(20_000), updated_at: iso(-1000) });
   const { page, backend, problems, context } = await open("settings/rika-email", { drafts: [held] });
   const item = region(page, "Email").getByRole("listitem", { name: /Reply to Maya Chen/ });
   await item.getByRole("button", { name: /^Undo send · / }).waitFor();
   backend.send({ type: "mail", mail: { ...held, status: "sent", send_after: null, sent_at: iso(), updated_at: iso() } });
-  await item.getByText(/Gmail can't unsend it/).waitFor();
+  await item.getByText(/^Sent /).waitFor();
   assert.equal(await item.getByRole("button", { name: /Undo send/ }).count(), 0);
   assert.deepEqual(problems, []);
   await context.close();
