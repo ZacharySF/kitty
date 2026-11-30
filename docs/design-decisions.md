@@ -103,3 +103,9 @@
 - The top bar's Rika button opens home, keeps the theme's accent colour, and is current on home and Rika's page. Her full page opens from the expand icon in home's Rika title row or search; the floating panel keeps its Dock/Close controls.
 - The rika! logo is the single tab-menu trigger, with a count badge only when multiple tabs are open. The menu and all existing tab shortcuts retain their actions; there is no second trigger at the bar's right.
 - The study timer stays visible as a clock icon at rest, with Start focus and Open Study in its popover. Running and paused sessions retain the ring, remaining time and controls; alerts retain their attention dot. The clock glyph has quarter ticks and hands turning around a blossom.
+
+## Plan and Study rails (30 Nov 2026)
+- Every Plan and Study page stands beside a Career-style left rail of its section's pages (owner choice): one shared rail (`SectionRail.svelte`), Career's with its counts and groups, Plan's and Study's read from `navigationGroups`, so a view added to a group joins its rail.
+- Plan's rail leaves out Home and the Brain, which have their own top-bar buttons; Study's lists only pages whose module is on. Home, the Brain, Settings and Rika's page have no section rail.
+- Wide editors (Notes, Sheets, Mind maps, Documents, Math, LearnHarness) open with the rail folded to icons, as the Resume Workshop does. In-page controls (Calendar's title menu and range bar, Study's tool tabs, Math's modes) stay; no page had a switcher the rail replaces.
+- At phone widths (a pane under 600px) the icon strip lies above the page as one row instead of beside it, so the page keeps the whole width (Study's progress card overflowed beside the 56px strip).

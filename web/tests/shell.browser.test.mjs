@@ -540,3 +540,110 @@ describe("shell: arrow keys", () => {
     await context.close();
   });
 });
+
+describe("shell: Plan and Study rails", () => {
+  /** Each section's pages with the module that owns them (workspace.ts), in the rail's order. */
+  const PLAN = "Plan";
+  const STUDY = [["Study", "workspace"], ["Math", "math"], ["LearnHarness", "learnharness"], ["Flashcards", "workspace"], ["Notes & canvas", "workspace"],
+    ["Quick notes", "workspace"], ["Sheets", "workspace"], ["Mind maps", "workspace"], ["Documents & PDF", "workspace"]];
+  /** The pages of `section` whose module this demo has on. */
+  const expected = async (page, section) => {
+    const enabled = await page.evaluate(async () => (await (await fetch("/api/bootstrap", { headers: { "X-Kitty-Secret": window.__KITTY_UI_SECRET__ } })).json()).modules.enabled);
+    if (section === "Plan") return page.evaluate(async (enabled) => {
+      const { navigationGroups, navigation } = await import("/src/lib/workspace.ts");
+      return navigationGroups.find(group => group.label === "Plan").views
+        .filter(view => view !== "today" && view !== "brain")
+        .map(view => navigation.find(item => item.id === view))
+        .filter(item => item.module === null || enabled.includes(item.module)).map(item => item.label);
+    }, enabled);
+    return section.filter(([, module]) => module === null || enabled.includes(module)).map(([label]) => label);
+  };
+  const labels = (rail) => rail.locator("a.place .label").allInnerTexts();
+  const place = (rail, label) => rail.getByRole("link", { name: label, exact: true });
+  const railWidth = (page, name, test) => page.waitForFunction(([name, wide]) => {
+    const width = document.querySelector(`nav[aria-label="${name}"]`)?.getBoundingClientRect().width ?? 0;
+    return wide ? width >= 220 : width <= 60;
+  }, [name, test === "open"]);
+
+  test("Calendar stands beside Plan's rail: Plan's pages without home or the Brain, Calendar current, Goals one press away", async () => {
+    const { page, problems, context } = await open("calendar");
+    const rail = page.getByRole("navigation", { name: "Plan" });
+    await rail.waitFor();
+    const calendar = page.getByRole("region", { name: "Calendar workspace" });
+    await calendar.waitFor();
+    assert.deepEqual(await labels(rail), await expected(page, PLAN));
+    assert.equal(await place(rail, "Calendar").getAttribute("aria-current"), "page");
+    assert.equal(await rail.locator('[aria-current="page"]').count(), 1, "more than one place is current");
+    // Beside the page, full width (labels showing) on a wide window, as Career's is.
+    const [railBox, pageBox] = [await rail.boundingBox(), await calendar.boundingBox()];
+    assert.ok(railBox.x + railBox.width <= pageBox.x, `the rail overlaps the calendar (${railBox.x + railBox.width} > ${pageBox.x})`);
+    assert.ok(railBox.width >= 180, `the rail is folded on a wide window (${railBox.width}px)`);
+    // The calendar keeps its own Day / Week / Month bar.
+    await page.getByRole("navigation", { name: "Calendar view" }).waitFor();
+
+    await place(rail, "Goals").click();
+    await page.waitForFunction(() => location.hash === "#goals");
+    await page.getByRole("region", { name: "Goals", exact: true }).waitFor();
+    assert.equal(await place(rail, "Goals").getAttribute("aria-current"), "page");
+    assert.equal(await place(rail, "Calendar").getAttribute("aria-current"), null);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("Flashcards stands beside Study's rail of Study's pages, Flashcards current", async () => {
+    const { page, problems, context } = await open("flashcards");
+    const rail = page.getByRole("navigation", { name: "Study" });
+    await rail.waitFor();
+    assert.deepEqual(await labels(rail), await expected(page, STUDY));
+    assert.equal(await place(rail, "Flashcards").getAttribute("aria-current"), "page");
+    assert.ok((await rail.boundingBox()).width >= 180, "the rail is folded on Flashcards");
+    assert.equal(await page.getByRole("navigation", { name: "Plan" }).count(), 0);
+    await place(rail, "Quick notes").click();
+    await page.waitForFunction(() => location.hash === "#quick-notes");
+    assert.equal(await place(rail, "Quick notes").getAttribute("aria-current"), "page");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("Notes opens with Study's rail folded to icons; hover or the toggle opens it over the editor, Escape folds it", async () => {
+    const { page, problems, context } = await open("notes");
+    const rail = page.getByRole("navigation", { name: "Study" });
+    await rail.waitFor();
+    const editor = page.locator(".section-page");
+    await page.locator(".section-page > *").first().waitFor();
+    const folded = await rail.boundingBox();
+    assert.ok(folded.width <= 60, `the rail is not folded on Notes (${folded.width}px)`);
+    const before = (await editor.boundingBox()).x;
+    assert.ok(before >= folded.x + folded.width, "Notes starts beside the strip, not under it");
+    assert.equal(await place(rail, "Notes & canvas").getAttribute("aria-current"), "page");
+    assert.equal(await place(rail, "Notes & canvas").getAttribute("title"), "Notes & canvas", "an icon on the strip names its page in a tooltip");
+
+    await rail.hover();
+    await railWidth(page, "Study", "open");
+    assert.equal((await editor.boundingBox()).x, before, "opening the rail pushed the editor");
+    await page.mouse.move(1200, 700);
+    await railWidth(page, "Study", "folded");
+
+    await rail.getByRole("button", { name: "Open the Study menu" }).click();
+    await page.mouse.move(1200, 700);
+    assert.equal(await rail.getByRole("button", { name: "Close the Study menu" }).getAttribute("aria-expanded"), "true");
+    assert.ok((await rail.boundingBox()).width >= 220);
+    await page.keyboard.press("Escape");
+    await railWidth(page, "Study", "folded");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("home, the Brain, Settings and Rika's page show no section rail", async () => {
+    const { page, problems, context } = await open("today");
+    for (const hash of ["today", "brain", "settings", "rika"]) {
+      await page.evaluate((next) => { location.hash = next; }, hash);
+      await page.waitForFunction((next) => location.hash === `#${next}` && document.querySelector('#main-content [data-kitty-panel="view"]:not([hidden]) > *'), hash);
+      await page.waitForTimeout(300);
+      for (const name of ["Plan", "Study", "Career"]) assert.equal(await page.getByRole("navigation", { name, exact: true }).count(), 0, `${name}'s rail on #${hash}`);
+      assert.equal(await page.locator(".section-shell").count(), 0, `a rail shell on #${hash}`);
+    }
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+});
