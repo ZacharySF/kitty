@@ -461,6 +461,9 @@ describe("Find jobs", () => {
     await drawer.getByRole("region", { name: "Application preparation" }).waitFor();
     const review = page.getByRole("dialog", { name: "Review preparation plan" });
     await review.waitFor();
+    // A one-job plan reads at a glance: the whole review, start button included, fits without scrolling.
+    const { scroll, client } = await review.evaluate((node) => ({ scroll: node.scrollHeight, client: node.clientHeight }));
+    assert.ok(scroll <= client, `the one-job plan review scrolls (${scroll}px of content in ${client}px)`);
     await page.keyboard.press("Escape");
     await review.waitFor({ state: "hidden" });
     assert.ok(await drawer.isVisible(), "Escape in the plan review closed the drawer");

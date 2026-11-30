@@ -1487,7 +1487,10 @@ PDF are saved. These checks describe saved data, not application readiness.
    preparation, recording a submission or status, your notes and the job settings.
    The job's keys (e, R, a, t, k, d, n) open the Application tab at their field.
 3. **Select jobs → press Shift+F:** marked jobs (otherwise the opened or focused job) go
-   straight to the reviewed autofill plan. Approved preparation opens Firefox and
+   straight to the reviewed autofill plan: each job with its resume and warnings, then
+   three checkboxes (record the application after you submit, sign in with saved
+   credentials, let AI unstick a stalled form); hover a checkbox for its approved sites
+   or privacy notice. Approved preparation opens Firefox and
    fills known fields. Check each form and submit it yourself; rika! never submits.
 
 **Notes** opens today's dated note, reusing the same page on subsequent visits.
