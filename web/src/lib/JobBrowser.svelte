@@ -719,7 +719,7 @@
         <span class="count">{marked.length} selected</span>
         {#if total > marked.length}<button type="button" class="text-button" disabled={busy || loading} onclick={selectAll}>All {total.toLocaleString()}</button>{/if}
         <i class="rule"></i>
-        {#if view !== "favorites"}<button type="button" class="pill" disabled={busy || loading} onclick={() => bulk("favorite", true)}>Save</button>{/if}
+        {#if view !== "favorites"}<button type="button" class="pill" disabled={busy || loading} title="Save (*)" onclick={() => bulk("favorite", true)}>Save</button>{/if}
         <Popover label="Change selected jobs" bind:open={bulkOptionsOpen} placement="top-end" class="job-bulk">
           {#snippet trigger(props)}
             <button type="button" class="pill" {...props}>Change</button>
@@ -732,7 +732,6 @@
             }}
           >
             <div class="bulk-row">
-              <button class="button" type="button" disabled={busy} onclick={() => bulk("favorite", true)}>Save <kbd>*</kbd></button>
               <button class="button" type="button" disabled={busy} onclick={() => bulk("favorite", false)}>Remove from saved jobs</button>
             </div>
             <div class="bulk-row">
@@ -758,8 +757,8 @@
     {/if}
     <div bind:this={results} class="job-list" role="region" aria-label="Job results" aria-busy={loading}>
       {#if loading}<Loader label="Loading opportunities…" />{:else if jobs.length === 0}<EmptyState level={3} title="No matches in this view.">
-          <p>Change your filters, add a posting, or discover new jobs from Job sources.</p>
-          {#snippet actions()}<button class="button" onclick={() => onview("sources")}>Open Job sources</button>{/snippet}
+          <p>Change the filters or add a job source.</p>
+          {#snippet actions()}<button class="button" onclick={() => onview("sources")}>Job sources</button>{/snippet}
         </EmptyState>{:else}
         <table class="job-table">
           <thead>
@@ -882,10 +881,8 @@
         </table>
       {/if}
     </div>
-    {#if total > 0}<div class="pagination">
-        <span role="status"
-          >{offset + 1}–{offset + jobs.length} of {total.toLocaleString()} matching · {marked.length} selected across batches</span
-        >
+    {#if total > limit}<div class="pagination">
+        <span role="status">{offset + 1}–{offset + jobs.length} of {total.toLocaleString()}</span>
         <div>
           <button
             class="button"

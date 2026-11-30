@@ -8,6 +8,7 @@
   import { beginDrag } from "./pointerDrag";
   import RikaPanel from "./rika/RikaPanel.svelte";
   import AskRika from "./rika/AskRika.svelte";
+  import OverflowMenu from "./ui/OverflowMenu.svelte";
   import TrackFunnel, { type Closed, type FunnelStage } from "./track/TrackFunnel.svelte";
   import { useWorkspaceContext } from "./workspaceContext.svelte";
   const pane = useWorkspaceContext();
@@ -356,7 +357,7 @@
 <div class="track">
 <section class="panel pipeline" aria-label="Application pipeline">
   <div class="panel-heading">
-    <h2>Track</h2>
+    <h2>Applied</h2>
     <div class="controls">
       {#if moved}<div class="undo-pill" role="status">
           <span
@@ -369,8 +370,10 @@
           ><button class="pill" onclick={undo}>Undo</button>
         </div>{/if}
       <AskRika />
-      <button class="button" onclick={onmail}>Review mail proposals</button>
-      <button class="button" disabled={loading} onclick={() => load()}>Refresh</button>
+      <OverflowMenu label="More pipeline actions" items={[
+        { label: "Review status emails", icon: "mail", kbd: "v", onselect: onmail },
+        { label: "Refresh", kbd: "r", disabled: loading, onselect: () => void load() },
+      ]} />
     </div>
   </div>
   {#if error}<p class="error-banner" role="alert">{error}</p>{/if}
@@ -414,7 +417,6 @@
               data-drop={target}
             >
               {#each columns[ci] as item, ri (item.job_id)}{@render card(item, ci, ri)}{/each}
-              {#if !columns[ci].length}<p class="empty">Nothing here yet</p>{/if}
             </div>
           </div>
         {/each}
@@ -618,15 +620,6 @@
   }
   .col-body.refused {
     opacity: 0.45;
-  }
-  .empty {
-    margin: 0;
-    padding: 14px 6px;
-    border: 1px dashed var(--hairline);
-    border-radius: 10px;
-    color: var(--subtle);
-    font-size: 11.5px;
-    text-align: center;
   }
   /* Q11: company and role, the resume sent and a waiting-email badge; the track is the edge colour. */
   .app-card {

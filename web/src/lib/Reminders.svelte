@@ -4,6 +4,7 @@
   import Loader from "./Loader.svelte";
   import { beginDrag } from "./pointerDrag";
   import AskRika from "./rika/AskRika.svelte";
+  import OverflowMenu from "./ui/OverflowMenu.svelte";
   import { useFocus } from "./rika/focus.svelte";
   let {
     onopenjob,
@@ -171,10 +172,10 @@
 <section class="panel">
   <header class="panel-heading">
     <div>
-      <h2>Reminders & follow-ups</h2>
+      <h2>Reminders</h2>
     </div>
     <AskRika push />
-    <button class="button" disabled={loading} onclick={() => load()}>Refresh</button>
+    <OverflowMenu label="More reminder actions" items={[{ label: "Refresh", disabled: loading, onselect: () => void load() }]} />
   </header>
   <div class="reminders-body">
     {#if error}<p class="error-banner" role="alert">{error}</p>{/if}
@@ -199,13 +200,12 @@
         /></label
       ><button class="button primary" disabled={busy}>Add reminder</button>
     </form>
-    <p class="hint" aria-hidden="true">Hover a reminder for its actions, or swipe it: → snooze a day · ← delete</p>
     {#if loading}<Loader label="Loading reminders…" />{:else}{#each [{ title: "Due now", items: data.due, late: true }, { title: "Coming up", items: data.upcoming, late: false }] as group (group.title)}<section
           class="reminder-group"
         >
-          <h3>{group.title}<span class="badge">{group.items.length}</span></h3>
-          {#if !group.items.length}<p class="muted">Nothing here right now.</p>{/if}
-          <ul class="rows">
+          <h3>{group.title}</h3>
+          {#if !group.items.length}<p class="muted">None.</p>{/if}
+          <ul class="rows" title="Swipe right to snooze a day, left to delete">
             {#each group.items as reminder (reminder.id)}
               {@const dx = swipe?.id === reminder.id ? swipe.dx : 0}
               <li class="sw" class:armed-right={dx > SWIPE} class:armed-left={dx < -SWIPE}>
@@ -293,14 +293,6 @@
     color: var(--muted);
     flex: 1;
     min-width: 180px;
-  }
-  .hint {
-    max-width: none;
-    margin: 0 0 8px;
-    color: var(--subtle);
-    font: 10.5px var(--font-ui);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
   }
   .reminder-group {
     margin-top: 24px;
