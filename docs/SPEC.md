@@ -578,7 +578,11 @@ Stage 1: done.
   story's openings until it expires; `max_reads` caps frames read per run. A session
   Instagram refuses (logged out, checkpoint, rate limit) or a failed read stops the run
   with what was read kept (partial); one account's failure is that account's. Stories
-  never close postings. Checks: `uv run pytest tests/test_discovery_instagram_stories.py`.
+  never close postings. The web app runs it only by name (`POST /api/sources/instagram_stories/run`)
+  with `approve_usd` at least `cost_bound` (max_reads x (2,500 input + max_output_tokens) at
+  agent_prices.json list price; a model the table lacks cannot run from the web); runs of every
+  source stay free-only. Checks: `uv run pytest tests/test_discovery_instagram_stories.py
+  tests/test_web_insights.py`.
 - 2026-11-28: The standalone apply CLI folded back in. Filler fixes from live runs (Workday
   uploaded-file lists, questionnaire list buttons and consent-only steps as
   `consent_application`; an Eightfold guard profile, profile-import wait, option buttons and

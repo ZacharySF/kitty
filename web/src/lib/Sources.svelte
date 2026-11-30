@@ -17,6 +17,8 @@
     last_success: string | null;
     configured: boolean;
     runnable: boolean;
+    /** A paid source's hard maximum for one run (instagram_stories reads story frames). */
+    paid: { model: string; max_usd: number } | null;
   };
   let sources = $state<SourceDetails[]>([]);
   let discovery = $state<Discovery | null>(null);
@@ -102,15 +104,18 @@
   }
   function discover(source?: SourceDetails) {
     if (source && (!source.runnable || !source.enabled)) return;
+    const paid = source?.paid;
     confirm(
       source ? `Run ${source.name}?` : "Discover jobs?",
-      "Fetch explicitly enabled free public sources, respecting source restrictions and rate limits. Paid search is excluded. Partial results remain labeled partial; no applications are submitted.",
+      paid
+        ? `Reads story frames with ${paid.model}, at most $${paid.max_usd.toFixed(2)}, as your burner account.`
+        : "Fetch explicitly enabled free public sources, respecting source restrictions and rate limits. Paid search is excluded. Partial results remain labeled partial; no applications are submitted.",
       () =>
         request(
           source
             ? `/sources/${encodeURIComponent(source.name)}/run`
             : "/sources/run",
-          { confirm: true },
+          paid ? { confirm: true, approve_usd: paid.max_usd } : { confirm: true },
         ),
     );
   }

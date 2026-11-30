@@ -283,3 +283,11 @@ def test_the_reader_follows_triage_provider_and_names_the_missing_key(workspace,
     result = InstagramStoriesAdapter(ctx, feed=FakeFeed({"examplecareers": [_item("1")]}),
                                      fetch_image=_fetch, clock=lambda: NOW).fetch(None)
     assert result.status == "error" and "kitty keys set OPENROUTER" in result.error
+
+
+def test_the_cost_bound_covers_every_read_at_list_price():
+    model, bound = stories.cost_bound(OPTIONS | {"provider": "openrouter", "max_reads": 10}, None, "anthropic")
+    assert model == "anthropic/claude-haiku-5.5"
+    assert bound == pytest.approx(10 * (2500 * 0.1 + 1500 * 0.5) / 1e6)
+    assert stories.cost_bound(OPTIONS | {"model": "unpriced-vision-model"}, None, "anthropic") is None
+    assert stories.cost_bound({"accounts": []}, None, "anthropic") is None
