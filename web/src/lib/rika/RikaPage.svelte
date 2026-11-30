@@ -20,8 +20,9 @@
   import { rika } from "./session.svelte";
 
   /**
-   * Rika's own page: the conversation beside her agents, and everything that is hers to
-   * manage (memory, email, routing, voice, usage) in a left rail, as Career lists its pages.
+   * Rika's own page: the conversation across the whole page (her agents have their own section),
+   * and everything that is hers to manage (memory, email, routing, voice, usage) in a left rail,
+   * as Career lists its pages.
    * While it is on screen it holds the conversation the way home's panel does, so the drawer
    * and reply toasts stay away here and Ctrl + J focuses the field; everywhere else the
    * drawer is unchanged.
@@ -43,7 +44,6 @@
   let field = $state<RikaInput>();
   let spend = $state<{ today: number; cap: number } | null>(null);
   const waiting = $derived(rika.pending.length + rika.pendingPlans.length);
-  const working = $derived(rika.agents.filter((agent) => agent.status !== "done").length);
 
   $effect(() => {
     if (pane.active) return untrack(() => rika.showPanel());
@@ -94,14 +94,8 @@
   <div class="main">
   {#if tab === "chat"}
     <div class="chat">
-      <div class="talk">
-        <div class="scroll"><RikaConversation brief={pane.active} sections={false} /></div>
-        <div class="foot"><RikaInput bind:this={field} /></div>
-      </div>
-      <aside aria-label="Rika's agents">
-        <h3>Agents{#if working}<span class="count">{working} working</span>{/if}</h3>
-        <div class="scroll"><RikaAgents /></div>
-      </aside>
+      <div class="scroll"><RikaConversation brief={pane.active} sections={false} /></div>
+      <div class="foot"><RikaInput bind:this={field} /></div>
     </div>
   {:else if tab === "agents"}
     <div class="column">
@@ -128,12 +122,10 @@
 
 <style>
   .rika-page {
-    /* The window below the top bar: the conversation and the agents scroll inside, the page does not. */
+    /* The window below the top bar: the conversation scrolls inside, the page does not. */
     height: calc(100dvh - 96px);
     min-height: 320px;
-    max-width: 1440px;
-    margin-inline: auto;
-    padding: 8px 24px 20px;
+    padding: 8px 0 20px 24px;
     container: rika-page / inline-size;
   }
   .layout {
@@ -241,36 +233,20 @@
       clip-path: inset(50%);
     }
   }
+  /* The chat scrolls as the whole page right of the rail, so the wheel works anywhere and the bar
+     sits at the window's edge; what it holds and the field keep to one wide, centred column. */
   .chat {
+    --chat-column: 64rem;
     flex: 1 1 auto;
     min-height: 0;
-    display: grid;
-    grid-template-columns: minmax(0, 1.7fr) minmax(260px, 1fr);
-    gap: 32px;
-  }
-  .talk,
-  aside {
     display: flex;
     flex-direction: column;
-    min-width: 0;
-    min-height: 0;
   }
-  aside {
-    padding-left: 32px;
-    border-left: 1px solid var(--hairline);
-  }
-  h3 {
-    display: flex;
-    align-items: baseline;
-    gap: 10px;
-    margin: 0 0 12px;
-    font-size: 17px;
-    font-weight: 500;
-  }
-  .count {
-    color: var(--muted);
-    font-size: 14px;
-    font-weight: 400;
+  .scroll > :global(*) {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: var(--chat-column);
+    margin-inline: auto;
   }
   .scroll {
     flex: 1 1 auto;
@@ -278,7 +254,7 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-    padding-right: 4px;
+    padding-inline: 24px;
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
@@ -286,12 +262,16 @@
   }
   .foot {
     flex: none;
-    padding: 12px 0 2px;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: calc(var(--chat-column) + 48px);
+    margin-inline: auto;
+    padding: 12px 24px 2px;
   }
   .column {
     flex: 1 1 auto;
     min-height: 0;
-    width: min(100%, 820px);
+    width: min(100% - 24px, 820px);
     margin-inline: auto;
     overflow-y: auto;
     scrollbar-width: thin;
@@ -302,13 +282,5 @@
     display: flex;
     gap: 18px;
     margin: 16px 0 0;
-  }
-  @media (max-width: 860px) {
-    .chat {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    aside {
-      display: none;
-    }
   }
 </style>
