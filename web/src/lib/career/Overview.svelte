@@ -7,7 +7,7 @@
   import RikaRemembers from "../rika/RikaRemembers.svelte";
   import type { View } from "../workspace";
   import { careerCounts } from "./counts.svelte";
-  import { countLabel } from "./rail";
+  import { countLabel } from "../sectionRail";
   import {
     deadlinesThisWeek, suggestion, weekGoal, weekday,
     type DueReminder, type Proposal, type WeekTrack,

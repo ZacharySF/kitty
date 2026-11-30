@@ -1439,6 +1439,18 @@ profile and session, not relaunch or replace an owner's running instance.
 
 ### Start here
 
+**Plan** and **Study** keep their pages in the same left rail as Career. Plan lists
+its enabled pages in navigation order, except Home and the full-bleed Brain, which
+have their own top-bar buttons. Study lists Study, Math, LearnHarness, Flashcards,
+Notes, Quick notes, Sheets, Mind maps and Documents when their modules are on.
+Add-on pages join their section's rail too; the current page has an accent inset.
+On narrow panes the rail folds to a 56px icon strip. Notes, Sheets, Mind maps,
+Documents, Math and LearnHarness start folded even on a wide window. Hover,
+Tab into the strip or press its toggle to open it over the page without moving
+the canvas; Escape folds it. Calendar's title menu and range views, Study's tool
+tabs and Math's modes remain inside their pages. Home, Brain, Settings and Rika
+do not get this rail; Rika keeps its own sections rail.
+
 **Career** keeps its pages on a left rail, each with its live count: **Overview**;
 Find (**New jobs**, **All jobs**, **Queue**, **Saved**); Track (**Applied**, the open
 applications, **Interviews** and **Reminders** due today); You (**Resumes**,

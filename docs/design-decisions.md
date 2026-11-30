@@ -88,3 +88,9 @@
 - Ctrl + R and Ask Rika float Rika in the bottom-right corner over the page; docking beside the page is the person's choice (Dock to the side), and each opening floats again.
 - Rika's page lists its sections in a Career-style left rail instead of a tab bar above the page.
 - Rika's field is one box in every theme: the words take no fill of their own, and a theme's focus ornament wraps the whole field (`data-focus-box`) and follows it as the layout moves.
+
+## Plan and Study rails (30 Nov 2026)
+- Every Plan and Study page stands beside a Career-style left rail of its section's pages (owner choice): one shared rail (`SectionRail.svelte`), Career's with its counts and groups, Plan's and Study's read from `navigationGroups`, so a view added to a group joins its rail.
+- Plan's rail leaves out Home and the Brain, which have their own top-bar buttons; Study's lists only pages whose module is on. Home, the Brain, Settings and Rika's page have no section rail.
+- Wide editors (Notes, Sheets, Mind maps, Documents, Math, LearnHarness) open with the rail folded to icons, as the Resume Workshop does. In-page controls (Calendar's title menu and range bar, Study's tool tabs, Math's modes) stay; no page had a switcher the rail replaces.
+- At phone widths (a pane under 600px) the icon strip lies above the page as one row instead of beside it, so the page keeps the whole width (Study's progress card overflowed beside the 56px strip).
