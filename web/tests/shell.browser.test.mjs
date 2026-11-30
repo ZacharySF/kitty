@@ -247,8 +247,8 @@ describe("shell: Rika side panel", () => {
     const railBox = await rail.boundingBox();
     const talk = await page.getByRole("textbox", { name: "Ask Rika" }).boundingBox();
     assert.ok(railBox.x + railBox.width <= talk.x, "the conversation is not beside the rail");
-    const agents = await page.getByRole("complementary", { name: "Rika's agents" }).boundingBox();
-    assert.ok(agents.y - railBox.y < 40, `a bar sits above the page (${Math.round(agents.y - railBox.y)}px)`);
+    const said = await page.getByRole("region", { name: "Conversation" }).boundingBox();
+    assert.ok(said.y - railBox.y < 40, `a bar sits above the page (${Math.round(said.y - railBox.y)}px)`);
     // ← / → still step through the sections.
     await page.locator("body").click({ position: { x: 5, y: 5 } });
     await page.keyboard.press("ArrowRight");
@@ -256,6 +256,33 @@ describe("shell: Rika side panel", () => {
     await rail.getByRole("button", { name: "Email" }).click();
     assert.equal(await rail.getByRole("button", { name: "Email" }).getAttribute("aria-current"), "page");
     await page.getByRole("region", { name: "Email" }).waitFor();
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("the Rika page's chat fills the page right of the rail and scrolls as a whole, in one wide column", async () => {
+    const { page, problems, context } = await open("rika");
+    await context.route("**/api/rika/history*", (route) => route.fulfill({ json: {
+      items: Array.from({ length: 12 }, (_, index) => [
+        { kind: "message", id: index * 2 + 1, role: "user", text: `Question ${index + 1} about the week`, created_at: `2026-11-02T11:${String(index).padStart(2, "0")}:00Z` },
+        { kind: "message", id: index * 2 + 2, role: "rika", text: `Answer ${index + 1}: three things are due, the first on Tuesday.`, tier: "standard", status: "done", reply_to: index * 2 + 1, created_at: `2026-11-02T11:${String(index).padStart(2, "0")}:04Z` },
+      ]).flat(),
+      has_more: false, next_before: null,
+    } }));
+    await page.reload();
+    await page.getByText("Answer 12: three things are due").first().waitFor();
+    const rail = await page.getByRole("navigation", { name: "Rika" }).boundingBox();
+    const [said, field] = await Promise.all([page.getByRole("region", { name: "Conversation" }).boundingBox(), page.locator(".rika-page .foot > *").first().boundingBox()]);
+    const scroller = await page.locator(".rika-page .scroll").evaluate((node) => { const { left, right } = node.getBoundingClientRect(); return { left, right, edge: node.closest(".rika-page").getBoundingClientRect().right, scrolls: node.scrollHeight > node.clientHeight + 1, top: node.scrollTop }; });
+    assert.ok(scroller.scrolls, "the synthetic conversation is long enough to scroll");
+    assert.ok(scroller.left <= rail.x + rail.width + 40 && scroller.right >= scroller.edge - 1, `the scroller ${JSON.stringify(scroller)} does not span from the rail to the page's edge`);
+    const room = scroller.right - scroller.left;
+    assert.ok(said.width >= Math.min(room - 48, 1000) - 2, `the conversation is ${Math.round(said.width)}px wide in ${Math.round(room)}px`);
+    assert.ok(Math.abs(said.x - field.x) <= 2 && Math.abs(said.width - field.width) <= 2, `the field ${JSON.stringify(field)} leaves the conversation's column ${JSON.stringify(said)}`);
+    // The wheel over the margin right of the column scrolls the conversation.
+    await page.mouse.move(scroller.right - 20, VIEWPORT.height / 2);
+    await page.mouse.wheel(0, -400);
+    await page.waitForFunction((top) => document.querySelector(".rika-page .scroll").scrollTop < top - 100, scroller.top);
     assert.deepEqual(problems, []);
     await context.close();
   });

@@ -630,7 +630,8 @@ side** stands her on the right of the page, which narrows beside her; **Float** 
 back in the corner. Each Ctrl+R opens her floating again. Ctrl+R again, **Escape** or
 **Close** puts her away. Pages with Rika's panel already on them (home, the
 Rika page) focus her field instead. The Rika page lists Chat, Agents, Customise, Memory,
-Email, Routing, Voice and Usage in a left rail, as Career lists its pages. Every module also has an **Ask Rika** button in its
+Email, Routing, Voice and Usage in a left rail, as Career lists its pages; its Chat takes the
+whole page right of the rail and scrolls as one, its agents listed under Agents. Every module also has an **Ask Rika** button in its
 header row that opens the same panel. **Rika knows what you are looking at.** Each
 request you send says which view is open and, when the page has one open, which item:
 the note page, calendar week or event, deck, study subject, math topic, job or
