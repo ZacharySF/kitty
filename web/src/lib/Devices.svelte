@@ -1,5 +1,6 @@
 <script lang="ts">
-  import Popover from "./ui/Popover.svelte";
+  import OverflowMenu from "./ui/OverflowMenu.svelte";
+  import StatusDot from "./ui/StatusDot.svelte";
   import { onMount } from "svelte";
   import { Button, Panel } from "@nunera/bracket";
   import {
@@ -99,151 +100,143 @@
     if (!window.confirm(`Unpair ${peer.name}? The two devices stop syncing and have to pair again with a new code. Notes already on either device stay there.`)) return;
     void run(() => unpair(peer.device_id), `${peer.name} unpaired.`);
   }
-  const when = (value: string | null) => (value ? new Date(value).toLocaleString() : "Never");
+  const when = (value: string | null) => (value ? new Date(value).toLocaleString() : "never");
+  function about(peer: Peer) {
+    const where = peer.address ? `Address ${peer.address} (set by you)` : peer.last_address ? `Found at ${peer.last_address}` : "No address yet; found on this network when online";
+    const pending = pendingLabel(peer.pending);
+    return `Last sync ${when(peer.last_sync_at)}, paired ${when(peer.paired_at)}. ${where}.${pending ? ` ${pending}.` : ""}`;
+  }
+  const uid = $props.id();
 </script>
 
 <Panel title="Devices" aria-label="Devices">
-    <div class="devices">
-      <p class="muted">Sync your notes between your own devices. Pair each device once with a short code; after that they find each other on the same network, or at an address you set (for example over Tailscale), and sync directly, end-to-end encrypted. Device sync never goes through a server.</p>
-      <p class="muted">In this version only notes sync. Jobs, applications and the calendar stay on each device.</p>
-      {#if devices}
-        {@const device = devices.device}
-        <h3>This device</h3>
-        <div class="row">
-          <span class="who">
-            {#if editingName}
-              <form class="entry" onsubmit={(event) => { event.preventDefault(); void saveName(); }}>
-                <label>Device name <input aria-label="Device name" autocomplete="off" maxlength={NAME_MAX} bind:value={nameDraft} /></label>
-                <Button size="sm" intent="primary" type="submit" disabled={busy || !deviceName(nameDraft) || deviceName(nameDraft) === device.name}>Save</Button>
-                <Button size="sm" variant="ghost" type="button" onclick={() => { editingName = false; }}>Cancel</Button>
-              </form>
-            {:else}
-              <strong>{device.name}</strong>
-            {/if}
-            <small>Fingerprint <span class="mono">{device.fingerprint}</span></small>
-            <small class={device.listening ? "" : "bad"}>{listenLabel(device)}</small>
-            <small class={device.discovery === "error" ? "bad" : ""}>{discoveryLabel(device)}</small>
-            {#if device.paused}<small class="warn">Sync is paused on this device.</small>{/if}
-          </span>
-          <span class="actions">
-            {#if !editingName}<Button size="sm" disabled={busy} aria-label="Rename this device" onclick={openName}>Rename</Button>{/if}
+  {#if devices}
+    {@const device = devices.device}
+    <ul class="rows">
+      <li class="set-row">
+        {#if editingName}
+          <form class="inline" onsubmit={(event) => { event.preventDefault(); void saveName(); }}>
+            <label class="set-label" for={`${uid}-name`}>This device</label>
+            <input id={`${uid}-name`} aria-label="Device name" autocomplete="off" maxlength={NAME_MAX} bind:value={nameDraft} />
+            <span class="set-end">
+              <Button size="sm" variant="ghost" onclick={() => { editingName = false; }}>Cancel</Button>
+              <Button size="sm" intent="primary" type="submit" disabled={busy || !deviceName(nameDraft) || deviceName(nameDraft) === device.name}>Save</Button>
+            </span>
+          </form>
+        {:else}
+          <span class="set-label">This device</span>
+          <span class="set-desc name">{device.name}{#if device.paused}<StatusDot state="unsaved" detail="Sync is paused on this device" />{/if}</span>
+          <span class="set-end">
+            <Button size="sm" disabled={busy} aria-label="Rename this device" onclick={openName}>Rename</Button>
             <Button size="sm" disabled={busy} aria-pressed={device.paused} onclick={() => run(() => setPaused(!device.paused), device.paused ? "Sync resumed." : "Sync paused.")}>{device.paused ? "Resume sync" : "Pause sync"}</Button>
           </span>
-        </div>
+        {/if}
+      </li>
+      <li class="set-row">
+        <span class="set-label" title="Compare it with the other device's when pairing">Fingerprint</span>
+        <span class="set-desc mono">{device.fingerprint}</span>
+      </li>
+      <li class="set-row">
+        <span class="set-label">Network</span>
+        <span class={["set-desc", { bad: !device.listening }]} title={discoveryLabel(device)}>{listenLabel(device)}</span>
+        {#if device.discovery === "error"}<span class="set-desc bad">{discoveryLabel(device)}</span>{/if}
+      </li>
 
-        <h3>Pair a device</h3>
-        <div class="pair">
-          <div class="pair-side" role="group" aria-label="Show a code">
-            <strong>Show a code</strong>
-            {#if devices.pairing}
-              {@const shown = devices.pairing}
-              {#if shown.paired}
-                <p role="status">Paired with {shown.paired.name}.</p>
-                <span><Button size="sm" disabled={busy} onclick={() => run(cancelPairing)}>Done</Button></span>
-              {:else}
-                <span class="big-code" aria-label={`Pairing code ${shown.code}`}>{shown.code}</span>
-                <small class="muted">{secondsLeft(shown.expires_at, now) > 0 ? `Expires in ${countdown(shown.expires_at, now)}` : "Expired"} · {shown.attempts_left} {shown.attempts_left === 1 ? "try" : "tries"} left</small>
-                <small class="muted">Enter this code on the other device. Compare the fingerprints of both devices if you want to be sure.</small>
-                <span class="actions">
-                  {#if secondsLeft(shown.expires_at, now) === 0}<Button size="sm" disabled={busy} onclick={() => run(showPairingCode)}>New code</Button>{/if}
-                  <Button size="sm" variant="ghost" disabled={busy} aria-label="Cancel pairing code" onclick={() => run(cancelPairing)}>Cancel</Button>
-                </span>
-              {/if}
-            {:else}
-              <small class="muted">Shows a code for five minutes that the other device enters.</small>
-              <span><Button size="sm" disabled={busy} onclick={() => run(showPairingCode)}>Show a code</Button></span>
-            {/if}
-          </div>
-          <form class="pair-side" aria-label="Enter a code" onsubmit={(event) => { event.preventDefault(); void pair(); }}>
-            <strong>Enter a code</strong>
-            {#if nearby.length}
+      <li class="set-row section"><span class="set-label">Pair a device</span></li>
+      <li class="set-row" role="group" aria-label="Show a code">
+        {#if devices.pairing}
+          {@const shown = devices.pairing}
+          {#if shown.paired}
+            <span class="set-label">Code</span>
+            <span class="set-desc" role="status">Paired with {shown.paired.name}.</span>
+            <span class="set-end"><Button size="sm" disabled={busy} onclick={() => run(cancelPairing)}>Done</Button></span>
+          {:else}
+            <span class="set-label">Code</span>
+            <span class="big-code" aria-label={`Pairing code ${shown.code}`} title="Enter it on the other device and compare fingerprints">{shown.code}</span>
+            <span class="set-desc">{secondsLeft(shown.expires_at, now) > 0 ? `Expires in ${countdown(shown.expires_at, now)}` : "Expired"}, {shown.attempts_left} {shown.attempts_left === 1 ? "try" : "tries"} left</span>
+            <span class="set-end">
+              {#if secondsLeft(shown.expires_at, now) === 0}<Button size="sm" disabled={busy} onclick={() => run(showPairingCode)}>New code</Button>{/if}
+              <Button size="sm" variant="ghost" disabled={busy} aria-label="Cancel pairing code" onclick={() => run(cancelPairing)}>Cancel</Button>
+            </span>
+          {/if}
+        {:else}
+          <span class="set-label" title="Shows a code for five minutes that the other device enters">Code</span>
+          <span class="set-end"><Button size="sm" disabled={busy} onclick={() => run(showPairingCode)}>Show a code</Button></span>
+        {/if}
+      </li>
+      <li>
+        <form aria-label="Enter a code" onsubmit={(event) => { event.preventDefault(); void pair(); }}>
+          {#if nearby.length}
+            <div class="set-row">
+              <span class="set-label">Nearby</span>
               <ul class="nearby" aria-label="Devices showing a code">
                 {#each nearby as found (found.device_id)}
-                  <li><Button size="sm" variant={pairAddress === found.address ? "outline" : "ghost"} aria-pressed={pairAddress === found.address} aria-label={`Pair with ${found.name}`} onclick={() => choose(found.address)}>{found.name} <small>{found.address}</small></Button></li>
+                  <li><Button size="sm" variant={pairAddress === found.address ? "outline" : "ghost"} aria-pressed={pairAddress === found.address} aria-label={`Pair with ${found.name}`} title={found.address} onclick={() => choose(found.address)}>{found.name}</Button></li>
                 {/each}
               </ul>
-            {:else}
-              <small class="muted">No device nearby is showing a code. Choose Show a code on the other device, or type its address.</small>
-            {/if}
-            <label>Address <input aria-label="Device address" autocomplete="off" spellcheck="false" placeholder="192.168.1.20 or laptop.tailnet.ts.net" disabled={pairing} bind:value={pairAddress} /></label>
-            <label>Code <input bind:this={codeInput} aria-label="Code shown on the other device" class="mono" autocomplete="off" spellcheck="false" placeholder="ABC-DEF" disabled={pairing} value={pairCode} oninput={(event) => { pairCode = formatCode(event.currentTarget.value); event.currentTarget.value = pairCode; }} /></label>
-            <span><Button size="sm" intent="primary" type="submit" disabled={!canPair}>{pairing ? "Pairing…" : "Pair"}</Button></span>
-            {#if pairing}<small class="muted" role="status">Pairing… this can take a few seconds.</small>{/if}
-            {#if pairNotice}<p role="status">{pairNotice}</p>{/if}
-            {#if pairError}<p role="alert">{pairError}</p>{/if}
-          </form>
-        </div>
+            </div>
+          {/if}
+          <div class="set-row">
+            <label class="set-label" for={`${uid}-address`} title="Choose Show a code on the other device, then type its address or pick it under Nearby">Other device</label>
+            <input id={`${uid}-address`} aria-label="Device address" autocomplete="off" spellcheck="false" placeholder="192.168.1.20 or laptop.tailnet.ts.net" disabled={pairing} bind:value={pairAddress} />
+            <input bind:this={codeInput} aria-label="Code shown on the other device" class="mono code" autocomplete="off" spellcheck="false" placeholder="ABC-DEF" disabled={pairing} value={pairCode} oninput={(event) => { pairCode = formatCode(event.currentTarget.value); event.currentTarget.value = pairCode; }} />
+            <span class="set-end"><Button size="sm" intent="primary" type="submit" disabled={!canPair}>{pairing ? "Pairing…" : "Pair"}</Button></span>
+          </div>
+          {#if pairNotice}<p class="set-note" role="status">{pairNotice}</p>{/if}
+          {#if pairError}<p class="set-note bad" role="alert">{pairError}</p>{/if}
+        </form>
+      </li>
 
-        <h3>Paired devices</h3>
-        {#if devices.peers.length}
-          <ul class="rows">
-            {#each devices.peers as peer (peer.device_id)}
-              <li class="row" data-device={peer.device_id}>
-                <span class="who">
-                  <span class="title"><strong>{peer.name}</strong> <span class={`badge ${statusTone(peer.status)}`} data-status={peer.status}>{statusLabel(peer, now)}</span></span>
-                  <small>Last sync {when(peer.last_sync_at)} · paired {when(peer.paired_at)}</small>
-                  {#if editingAddress === peer.device_id}
-                    <form class="entry" onsubmit={(event) => { event.preventDefault(); void saveAddress(peer, addressDraft); }}>
-                      <label>Address <input aria-label={`Address for ${peer.name}`} autocomplete="off" spellcheck="false" placeholder="192.168.1.20 or laptop.tailnet.ts.net" bind:value={addressDraft} /></label>
-                      <Button size="sm" intent="primary" type="submit" disabled={busy || !addressDraft.trim()}>Save</Button>
-                      {#if peer.address}<Button size="sm" variant="ghost" type="button" disabled={busy} onclick={() => saveAddress(peer, null)}>Find automatically</Button>{/if}
-                      <Button size="sm" variant="ghost" type="button" onclick={() => { editingAddress = null; }}>Cancel</Button>
-                    </form>
-                  {:else if peer.address}
-                    <small>Address {peer.address} (set by you)</small>
-                  {:else if peer.last_address}
-                    <small>Found at {peer.last_address}</small>
-                  {:else}
-                    <small>No address yet; it is found on this network when it is online.</small>
-                  {/if}
-                  {#if peer.pending > 0}<small>{pendingLabel(peer.pending)}</small>{/if}
-                  {#if peer.holds_history}<small class="warn">Unsynced changes are keeping history from being compacted.</small>{/if}
-                </span>
-                <span class="actions">
-                  <Button size="sm" disabled={busy || peer.status === "syncing" || device.paused} aria-label={`Sync ${peer.name} now`} onclick={() => run(() => syncNow(peer.device_id))}>Sync now</Button>
-                  {#if editingAddress !== peer.device_id}<Button size="sm" disabled={busy} aria-label={`Edit address for ${peer.name}`} onclick={() => openAddress(peer)}>Edit address</Button>{/if}
-                  <Button size="sm" variant="ghost" disabled={busy} aria-label={`Unpair ${peer.name}`} onclick={() => remove(peer)}>Unpair</Button>
-                </span>
-              </li>
-            {/each}
-          </ul>
-          <span><Button size="sm" disabled={busy || device.paused} onclick={() => run(() => syncNow())}>Sync all now</Button></span>
-        {:else}<p class="muted">No paired devices yet.</p>{/if}
-      {:else if !error}<p class="muted" role="status">Loading devices…</p>{/if}
-      <Popover label="How device sync works" placement="bottom-start" class="explain">
-        {#snippet trigger(props)}<button type="button" class="text-button" {...props}>How device sync works</button>{/snippet}
-        <p>Pairing happens once per device: the code proves both devices belong to you, and each remembers the other's key. Devices then connect to each other directly, on your local network or over Tailscale, and every connection is end-to-end encrypted. Both devices need rika! running at the same time to sync; changes made offline sync the next time they meet.</p>
-      </Popover>
-      {#if notice}<p role="status">{notice}</p>{/if}
-      {#if error}<p role="alert">{error}</p>{/if}
-    </div>
+      <li class="set-row section">
+        <span class="set-label" title="Paired devices connect directly, end-to-end encrypted, never through a server. Both need rika! running to sync. Only notes sync.">Paired devices</span>
+        {#if devices.peers.length}<span class="set-end"><Button size="sm" disabled={busy || device.paused} onclick={() => run(() => syncNow())}>Sync all now</Button></span>{/if}
+      </li>
+      {#each devices.peers as peer (peer.device_id)}
+        <li data-device={peer.device_id}>
+          <div class="set-row">
+            <span class="set-label" title={about(peer)}>{peer.name}{#if peer.holds_history}<StatusDot state="unsaved" detail="Unsynced changes are keeping history from being compacted." />{/if}</span>
+            <span class={`set-desc ${statusTone(peer.status)}`} data-status={peer.status}>{statusLabel(peer, now)}</span>
+            <span class="set-end">
+              <Button size="sm" disabled={busy || peer.status === "syncing" || device.paused} aria-label={`Sync ${peer.name} now`} onclick={() => run(() => syncNow(peer.device_id))}>Sync now</Button>
+              <OverflowMenu label={`More actions for ${peer.name}`} items={[
+                { label: "Edit address", disabled: busy, onselect: () => openAddress(peer) },
+                { label: "Unpair", danger: true, disabled: busy, onselect: () => remove(peer) },
+              ]} />
+            </span>
+          </div>
+          {#if editingAddress === peer.device_id}
+            <form class="set-row" onsubmit={(event) => { event.preventDefault(); void saveAddress(peer, addressDraft); }}>
+              <label class="set-label" for={`${uid}-${peer.device_id}`}>Address</label>
+              <input id={`${uid}-${peer.device_id}`} aria-label={`Address for ${peer.name}`} autocomplete="off" spellcheck="false" placeholder="192.168.1.20 or laptop.tailnet.ts.net" bind:value={addressDraft} />
+              <span class="set-end">
+                {#if peer.address}<Button size="sm" variant="ghost" disabled={busy} onclick={() => saveAddress(peer, null)}>Find automatically</Button>{/if}
+                <Button size="sm" variant="ghost" onclick={() => { editingAddress = null; }}>Cancel</Button>
+                <Button size="sm" intent="primary" type="submit" disabled={busy || !addressDraft.trim()}>Save</Button>
+              </span>
+            </form>
+          {/if}
+        </li>
+      {:else}
+        <li class="set-row"><span class="set-desc">No paired devices yet.</span></li>
+      {/each}
+    </ul>
+  {:else if !error}<p class="set-note" role="status">Loading…</p>{/if}
+  {#if notice}<p class="set-note" role="status">{notice}</p>{/if}
+  {#if error}<p class="set-note bad" role="alert">{error}</p>{/if}
 </Panel>
 
 <style>
-  .devices { display: grid; gap: .8rem; }
-  .devices p { margin: 0; }
-  h3 { margin: .25rem 0 0; font-size: .9rem; }
-  .muted { color: var(--muted); font-size: .8rem; line-height: 1.5; }
-  .rows { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
-  .row { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; padding: .65rem .75rem; border: 1px solid var(--border-fine, var(--border)); border-radius: 8px; }
-  .who { display: grid; gap: .15rem; flex: 1; min-width: 0; }
-  .who small { color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
-  .who .bad { color: var(--danger, var(--warning)); }
-  .who .warn { color: var(--warning); }
-  .title { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-  .badge { font-size: .72rem; padding: .05rem .45rem; border: 1px solid var(--border-fine, var(--border)); border-radius: 999px; color: var(--muted); }
-  .badge.ok { border-color: var(--success, var(--accent)); color: var(--success, var(--accent)); }
-  .badge.busy { border-color: var(--accent); color: var(--accent); }
-  .badge.bad { border-color: var(--danger, var(--warning)); color: var(--danger, var(--warning)); }
-  .actions { display: flex; gap: .5rem; flex-wrap: wrap; }
-  .entry { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; width: 100%; }
-  .entry label { display: grid; gap: .2rem; font-size: .8rem; flex: 1; min-width: 12rem; }
-  .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: .75rem; }
-  .pair-side { display: grid; align-content: start; gap: .5rem; padding: .65rem .75rem; border: 1px solid var(--border-fine, var(--border)); border-radius: 8px; }
-  .pair-side label { display: grid; gap: .2rem; font-size: .8rem; }
-  .big-code { font-family: var(--font-ui); font-size: 2rem; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
-  .mono { font-family: var(--font-ui); font-variant-numeric: tabular-nums; }
-  .nearby { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .4rem; }
-  .nearby small { color: var(--muted); }
-  :global(.explain) p { margin: 0; max-width: 36rem; font-size: 12px; line-height: 1.7; color: var(--muted); }
+  ul { list-style: none; margin: 0; padding: 0; }
+  .set-row { flex-wrap: wrap; }
+  .inline { display: contents; }
+  .section .set-label { color: var(--muted); font: 600 var(--fs-label) var(--font-ui); }
+  .name { display: inline-flex; align-items: center; gap: 7px; color: var(--ink); }
+  .mono { font-family: var(--font-code); font-variant-numeric: tabular-nums; }
+  .big-code { font-family: var(--font-code); font-size: 20px; letter-spacing: .12em; }
+  .nearby { display: flex; flex-wrap: wrap; gap: 6px; }
+  input { flex: 1; min-width: 10rem; height: var(--control-h); font: inherit; padding: 0 8px; }
+  input.code { flex: 0 1 7rem; min-width: 6rem; }
+  .ok { color: var(--success); }
+  .busy { color: var(--accent); }
+  .bad { color: var(--error); }
 </style>
