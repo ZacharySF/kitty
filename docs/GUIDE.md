@@ -2203,8 +2203,28 @@ its panel on home or its drawer (Ctrl+J), and it does the work through the app's
   skip or star a job as the job list does (with Undo), and compare a posting's skills
   with your resume and confirmed Workshop facts (`match_job_to_resume`, only after you
   allow hosted resume editing). Changing an application's status
-  (`update_application_status`) waits for your approval; Rika never applies, records a
-  submission, fills a form or contacts a company.
+  (`update_application_status`) waits for your approval.
+- **Preparing applications.** Ask Rika to fill application forms ("prepare the ten
+  queued jobs with the nearest deadlines, don't submit"). `plan_applications` shows
+  which jobs can be prepared and why others are left out (already applied, closed, an
+  unsupported site). `prepare_applications` is the job list's Prepare and Start: its
+  approval card lists every job with its resume and form type, the jobs left out, and
+  whether it may sign in to or create accounts with your saved credentials (off unless
+  you ask; the card names each destination). After your tap it proposes and approves
+  the same reviewed preparation the job list does, so the run binds those jobs, resumes,
+  answers and credentials. Firefox fills supported fields and stops before Submit;
+  unknown questions stay blank and model-assisted recovery stays off.
+  `application_preparation_status` reports each form (ready for your review, partial,
+  blocked, the questions left unanswered) and `stop_application_preparation` stops the
+  run with its tabs left open. You submit every application yourself; Rika never
+  submits, records a submission or contacts a company.
+- **Tailoring resumes.** `tailor_resumes` runs one capped Resume Workshop batch for up
+  to 50 jobs from your newest master (or the one you name): a tailored copy per job with
+  fact-checked edits you review in the Workshop. Its card names the master, every job,
+  the model and the total ceiling (the per-request limit times the jobs, at most $100,
+  unless you give one). It needs hosted resume editing on and each job's saved
+  description. `enable_hosted_resume_editing` turns hosted editing on after you approve a
+  card that says what leaves the computer; `resume_tailoring_status` reports the batch.
 - **Career memory.** With ApplyAI on, Rika learns from the postings you save, queue,
   star, apply to or skip (applied and interviews count most, skips count against,
   older activity fades) and from the Resume Workshop edits you accept or reject, all
@@ -2224,6 +2244,10 @@ its panel on home or its drawer (Ctrl+J), and it does the work through the app's
   - starts a worker agent;
   - runs a shell command;
   - sends an email it drafted;
+  - prepares applications in Firefox;
+  - turns on hosted resume editing, tailors resumes in a batch, prepares a resume
+    edit or researches a company;
+  - changes an application's status;
   - makes a model request over today's AI budget.
 
   An approval expires after ten minutes, or when rika! quits.
