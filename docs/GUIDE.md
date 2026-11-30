@@ -2544,6 +2544,14 @@ installer and announced version against the signing key embedded in the app.
 The website receives no updater permissions. Downloading leaves your workspace
 available; installation waits for accepted work, saves, and restarts automatically.
 
+A copy built from source (`scripts/build-desktop.sh`, installed with
+`scripts/install-desktop.py`) is not a signed package and is usually newer than the
+public release, so it never offers the downloads page. **Check for updates** names the
+commit it was built from, asks GitHub how many commits `main` has gained since, and
+offers **See what's new** (GitHub's comparison page); it updates by being rebuilt and
+reinstalled from the checkout. Offline, or for a commit never pushed, it says it could
+not compare.
+
 Debian-package updates require administrator authentication through your desktop's
 PolicyKit authentication agent, and the new package's dependencies must already be
 satisfiable. If package installation reports missing dependencies, open the new
