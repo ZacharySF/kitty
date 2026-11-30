@@ -176,11 +176,7 @@
 
 <dialog bind:this={dialog} aria-label="Confirm public question collection">
   <h3>Read public application questions?</h3>
-  <p>
-    This makes polite, cached requests for the selected queue states and tiers
-    across all tracks. Unsupported or restricted forms are skipped with reasons.
-    No forms are filled or submitted.
-  </p>
+  <p>Reads public forms only. Nothing is filled or submitted.</p>
   <label
     >Maximum jobs <input
       type="number"
