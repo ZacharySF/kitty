@@ -387,7 +387,7 @@ describe("settings pages", () => {
     await memory.getByRole("list", { name: "Preferences" }).getByRole("textbox").first().waitFor();
     await memory.getByRole("searchbox", { name: "Search what Rika knows" }).fill("intern");
     await memory.getByRole("list", { name: "Search results" }).getByRole("listitem").filter({ hasText: /jobs/i }).first().waitFor();
-    await memory.getByText(/Note text stays local|Notes AI sharing is on/).waitFor();
+    assert.match(await memory.getByText("Index", { exact: true }).getAttribute("title"), /Note text stays local|Notes AI sharing is on/);
 
     // A deterministic demo reply reads Direct · its tool · 0 tokens · $0 in the drawer.
     await page.keyboard.press("Control+j");

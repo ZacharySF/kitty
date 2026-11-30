@@ -295,7 +295,7 @@ test("Email: the demo mailbox, auto-send off for every kind until you confirm on
   await page.getByRole("option", { name: "60 s" }).click();
   await until(() => backend.posts.length === 3, "the hold setting");
   assert.deepEqual(backend.posts[2], { path: "/api/rika/mail/settings", body: { hold_seconds: 60 } });
-  await until(async () => /for 60 s/.test(await holdLabel.getAttribute("title")), "the hold tooltip follows the setting");
+  await page.waitForFunction(() => [...document.querySelectorAll("[title]")].some((node) => node.textContent.trim() === "Hold each send" && /for 60 s/.test(node.title)));
   assert.deepEqual(problems, []);
   await context.close();
 });
@@ -375,7 +375,7 @@ test("Memory: a debounced search over the index with source labels, counts per s
   await sources.getByRole("listitem").first().waitFor();
   assert.deepEqual(await sources.getByRole("listitem").allInnerTexts(), ["Pages\n412", "Blocks\n4,812", "Calendar\n1,240", "Email\n38"]);
   await memory.getByText("6,502 items").waitFor();
-  await memory.getByText("Note text stays local: Rika only sends note titles to the model.").waitFor();
+  assert.match(await memory.getByText("Index", { exact: true }).getAttribute("title"), /Note text stays local/);
   const search = memory.getByRole("searchbox", { name: "Search what Rika knows" });
   await search.pressSequentially("study", { delay: 30 });
   const results = memory.getByRole("list", { name: "Search results" });
@@ -393,17 +393,17 @@ test("Memory: a debounced search over the index with source labels, counts per s
 test("Memory: preferences edit in place on Enter or blur, forget with ×, and add from the field", async () => {
   const { page, backend, problems, context } = await open("settings/rika-memory", { notesShared: true });
   const memory = region(page, "Memory");
-  await memory.getByText(/Notes AI sharing is on/).waitFor();
+  assert.match(await memory.getByText("Index", { exact: true }).getAttribute("title"), /Notes AI sharing is on/);
   const prefs = memory.getByRole("list", { name: "Preferences" });
   const first = prefs.getByRole("textbox").first();
   await first.waitFor();
   assert.equal(await first.inputValue(), "Keeps evenings after 9pm free of study blocks");
-  assert.match(await prefs.getByRole("listitem").first().innerText(), /You told Rika/);
+  assert.match(await first.getAttribute("title"), /You told Rika/);
   await first.fill("Keeps evenings after 10pm free of study blocks");
   await first.press("Enter");
   await until(() => backend.posts.length === 1, "the preference save");
   assert.deepEqual(backend.posts[0], { path: "/api/rika/preferences/1", body: { text: "Keeps evenings after 10pm free of study blocks" } });
-  await prefs.getByText(/Edited by you/).waitFor();
+  await page.waitForFunction(() => /Edited by you/.test(document.querySelector('[aria-label="Preferences"] input')?.title ?? ""));
   // Leaving an unchanged field sends nothing.
   await prefs.getByRole("textbox").nth(1).focus();
   await prefs.getByRole("textbox").nth(1).blur();
