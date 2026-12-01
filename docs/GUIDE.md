@@ -1540,21 +1540,38 @@ unnests, `[[Title]]` and `#tags` collect topic mentions, and unlinked title ment
 offer a Link action. Copy a `((block-uuid))` reference or `{{embed:block-uuid}}`
 live embed from a block's tools; its citation count opens referencing contexts
 in the right sidebar. Referenced text follows edits to the original.
-The canvas retains paper templates, ink/fill palettes, layers and handwriting, and
-fills the window.
-A page is the theme's flat background colour with no grid; the pill's **⋯ → Paper**
-adds lines, a grid, dots or Cornell margins when you want them.
-Its tools sit in one floating pill at the bottom of the canvas: select, pen,
-highlighter, eraser, text and sticky, your last five colours as round swatches (**+**
-opens all twelve named colours and a hex field), a stroke-size toggle, undo/redo, and
-**⋯** for the other tools, fill, exact stroke and text size, pen mode, snap, zoom,
-paper, the text outline, **Layers…** (a side drawer) and the file actions (import an
-image or PDF, restore a JSON page, export JSON, SVG or PNG). Click the handle on the
+The canvas is an infinite surface, as in Obsidian Canvas: it fills the page from the
+header to the window's edges with nothing boxing it, and follows the window as it
+resizes. Its background is the theme's flat void colour. New pages start on a dot
+grid that pans and scales with the view and fades when zoomed far out; existing pages
+keep their paper (blank unless you chose one), and the pill's **⋯ → Paper** switches
+between blank, lines, a grid, dots and Cornell margins.
+Ink is smoothed into a filled stroke whose width follows pen pressure, with tapered
+ends; a mouse or a pen without pressure gets its width from speed (slow is fuller),
+and the highlighter is a flat, translucent marker that does not darken where it
+crosses itself. Exports (SVG, PNG) draw the same strokes. A hovering pen shows a ring
+the size of the line it will draw or, with the eraser end, of what it will erase. With
+**Pen only** on (the hand-with-a-slash in the pill) only a pen draws: fingers pan and
+pinch-zoom, and a palm resting while the pen is near is ignored.
+The wheel pans (Shift sideways) and Ctrl+wheel or a trackpad pinch zooms. A slim
+stack at the top right zooms in (**+**), out (**−**), shows the zoom and resets it to
+100% (**0**), and fits the drawing (**Shift+1**). Tools sit in one floating pill at the
+bottom: select, pen, highlighter, eraser, text and sticky (the active one in the
+accent colour; hover for its key), your last five colours as round swatches (**+**
+opens all twelve named colours and a hex field), a stroke-size toggle (the pen,
+highlighter and eraser each keep their own size), Pen only, undo/redo, and **⋯** for
+the other tools, fill, exact stroke and text size, snap, paper, the text outline,
+**Layers…** (a side drawer) and the file actions (import an image or PDF, restore a
+JSON page, export JSON, SVG or PNG). A selection's actions float above the canvas;
+the text outline and AI review open as a panel at its left. Click the handle on the
 pill's bottom edge to tuck it away to a small tab and again to bring it back
-(remembered); tool keys still work while it is tucked. **Canvas fullscreen** puts
-only the canvas and the same pill on the laptop screen, not the whole application.
-Its exit control and Escape restore the workspace.
-Outside text editing, F fullscreens the focused workspace panel instead.
+(remembered); tool keys still work while it is tucked.
+Full screen (⤡ or Ctrl+F) and **⋯ → Canvas fullscreen** give the canvas the whole
+window (Canvas fullscreen asks for the whole screen and, where the desktop host
+refuses, fills the window instead). The header then waits above the top edge as a
+slim strip with the notebook's pages: move the pointer to the top edge, tap there, or
+Tab into it to bring it down. **Exit full screen** at the top right and Escape restore
+the workspace.
 **Map** opens the page's own mind map in the one mind-map editor (below), inside the
 page; a page without one offers **Create map**, which starts it from the page's title.
 

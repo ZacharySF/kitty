@@ -1,7 +1,8 @@
 // Run with Node >=22.6: node --experimental-strip-types --test tests/notesCanvas.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {clone,displayColor,drawingInput,emptyDocument,endpoints,expandGroups,exportSVG,finishGesture,finishStroke,fit,hit,hitTop,lassoSelection,paperPattern,removeElements,renderCanvas,resizeElement,world,zoomAt} from '../src/lib/notesCanvas.ts';
+import {clone,displayColor,drawingInput,emptyDocument,endpoints,expandGroups,exportSVG,finishGesture,finishStroke,fit,hit,hitTop,inkOptions,insidePolygon,lassoSelection,paperPattern,removeElements,renderCanvas,resizeElement,strokeShape,world,zoomAt} from '../src/lib/notesCanvas.ts';
+import {outlinePath,pressureRadius,strokeSamples} from '../src/lib/freehand.ts';
 
 // Kitty's flat void colour (Q68); the canvas paper is whatever the theme's --solid-void is.
 const VOID='#1b151a';
@@ -111,7 +112,7 @@ test('SVG export contains real pressure geometry and escaped text, not executabl
   const doc=document(stroke(),text);
   const svg=await exportSVG(doc,VOID);
   assert.ok(svg.startsWith('<svg '));
-  assert.ok(svg.includes('stroke-width="4"'));
+  assert.ok(svg.includes(`<path d="${outlinePath(strokeShape(stroke()),-100,20)}" fill="${displayColor('#344054')}"/>`),'the pressure outline is not exported');
   assert.ok(svg.includes('&lt;script&gt;'));
   assert.ok(svg.includes('&amp; recall'));
   assert.equal(svg.includes('<script>'),false);
@@ -125,7 +126,7 @@ test('dark ink from earlier notes stays legible on the dark paper while sticky t
   assert.equal(displayColor('#fff2a8'),'#fff2a8');
   const sticky={...rect('sticky',0,0),kind:'sticky',text:'recall',fill:'#fff2a8'};
   const svg=await exportSVG(document(stroke(),sticky),VOID);
-  assert.equal(svg.includes('stroke="#344054" stroke-width="4"'),false);
+  assert.equal(svg.includes('fill="#344054"/>'),false,'dark ink is exported unreadable');
   assert.ok(svg.includes('fill="#344054">'),'sticky text keeps its dark colour on the light sticky');
 });
 
@@ -143,4 +144,123 @@ test('the canvas and its exports are painted in the theme void colour, flat and 
   assert.deepEqual(calls.filter(([name])=>!['setTransform','translate','scale'].includes(name)),[['fillRect',VOID,0,0,400,300]]);
   const svg=await exportSVG(document(stroke()),VOID);
   assert.ok(svg.includes(`fill="${VOID}"`),'the export background is not the theme void');
+});
+
+// Ink: smoothed variable-width strokes (perfect-freehand style), shared by the canvas and SVG export.
+const pen=(points,extra={})=>({id:'ink',kind:'pen',layer:'default',x:0,y:0,w:0,h:0,color:'#e7dfef',fill:'none',width:6,points,...extra});
+const line=(n,step,pressure)=>Array.from({length:n},(_,i)=>[i*step,0,typeof pressure==='function'?pressure(i/(n-1)):pressure]);
+const middle=(samples)=>samples[Math.floor(samples.length/2)].r;
+const recorder=()=>{
+  const calls=[];
+  const ctx=new Proxy({},{get:(target,key)=>key in target?target[key]:(...args)=>calls.push([key,target.globalAlpha??1,...args]),set:(target,key,value)=>{target[key]=value;return true;}});
+  return {calls,canvas:{width:0,height:0,getContext:()=>ctx}};
+};
+
+test('a pen stroke is one closed, smooth outline around its line, traced with curves',()=>{
+  const points=Array.from({length:60},(_,i)=>[i*4,Math.sin(i/6)*30,.3+.5*Math.sin(i/20)]);
+  const e=pen(points);
+  const shape=strokeShape(e);
+  assert.ok(shape.length>points.length*2-2,'the outline does not run down both sides');
+  const path=outlinePath(shape);
+  assert.match(path,/^M[\d.\- ]+(Q[\d.\- ]+)+Z$/,'the outline is not one closed run of quadratic curves');
+  assert.equal(path.match(/Q/g).length,shape.length);
+  for(const p of points.slice(3,-3)) assert.ok(insidePolygon(p,shape),`centre ${p} is outside the outline`);
+  const {calls,canvas}=recorder();
+  globalThis.window??={devicePixelRatio:1};
+  renderCanvas(canvas,document(e),{x:0,y:0,zoom:1},new Map(),[],[],400,300,'#f5e8ee',VOID);
+  const names=calls.map(([name])=>name);
+  assert.ok(names.filter(name=>name==='quadraticCurveTo').length>=shape.length,'the canvas does not trace the curves');
+  assert.equal(names.filter(name=>name==='fill').length,1,'one stroke is not one fill');
+  assert.equal(names.includes('lineTo'),false,'the stroke is still drawn as straight segments');
+});
+
+test('harder pressure draws a wider line and both ends taper to a point',()=>{
+  const light=strokeSamples(line(40,3,.2),inkOptions(pen([])));
+  const heavy=strokeSamples(line(40,3,.9),inkOptions(pen([])));
+  assert.ok(middle(heavy)>middle(light)*1.5,`heavy ${middle(heavy)} is not wider than light ${middle(light)}`);
+  const samples=strokeSamples(line(40,3,.6),inkOptions(pen([])));
+  assert.ok(samples[0].r<middle(samples)*.4,'the start does not taper');
+  assert.ok(samples.at(-1).r<middle(samples)*.4,'the end does not taper');
+  const live=strokeSamples(line(40,3,.6),{...inkOptions(pen([])),finished:false});
+  assert.ok(live.at(-1).r>middle(live)*.8,'a live stroke tapers under the pen before it lifts');
+});
+
+test('a tap draws a round dot sized by its pressure',()=>{
+  const dot=strokeShape(pen([[0,0,.8]]));
+  assert.ok(dot.length>=12);
+  const radii=dot.map(([x,y])=>Math.hypot(x,y));
+  assert.ok(Math.min(...radii)>1 && Math.max(...radii)-Math.min(...radii)<1e-6,'the tap is not a round dot');
+  assert.ok(Math.min(...strokeShape(pen([[0,0,1]])).map(([x,y])=>Math.hypot(x,y)))>Math.min(...strokeShape(pen([[0,0,.1]])).map(([x,y])=>Math.hypot(x,y))));
+  // A dot that slid a pixel or two (the i's dot) keeps its body instead of tapering away.
+  const tick=strokeSamples([[0,0,.6],[1.5,1,.62]],inkOptions(pen([]))).map(s=>s.r);
+  assert.ok(Math.min(...tick)>pressureRadius(6,.6,.6)*.7,`the dot tapered to ${Math.min(...tick)}`);
+  const {calls,canvas}=recorder();
+  renderCanvas(canvas,document(pen([[10,10,.5]])),{x:0,y:0,zoom:1},new Map(),[],[],400,300,'#f5e8ee',VOID);
+  assert.equal(calls.filter(([name])=>name==='fill').length,1,'the dot is not filled');
+});
+
+test('a mouse (constant pressure) gets its width from speed: slow is wider than fast',()=>{
+  const slow=Array.from({length:80},(_,i)=>[i*.8,0,.5]);
+  const fast=Array.from({length:12},(_,i)=>[64+(i+1)*24,0,.5]);
+  const samples=strokeSamples([...slow,...fast],{...inkOptions(pen([])),taper:0});
+  const at=(from,to)=>{const picked=samples.filter(s=>s.x>=from&&s.x<=to);return picked.reduce((sum,s)=>sum+s.r,0)/picked.length;};
+  assert.ok(at(30,60)>at(200,330)*1.3,`slow ${at(30,60)} vs fast ${at(200,330)}`);
+  const radii=samples.map(s=>s.r);
+  assert.ok(Math.max(...radii)-Math.min(...radii)>.5,'mouse ink is still one flat width');
+});
+
+test('a highlighter is flat: one uniform width, translucent, filled once so it never darkens itself',()=>{
+  const points=Array.from({length:50},(_,i)=>[i*3,Math.sin(i/4)*20,.1+.8*(i%7)/7]);
+  const marker=pen(points,{kind:'highlighter',width:16});
+  const radii=strokeSamples(points,inkOptions(marker)).map(s=>s.r);
+  assert.ok(Math.max(...radii)-Math.min(...radii)<1e-9,'the highlighter width varies');
+  assert.equal(radii[0],8);
+  const {calls,canvas}=recorder();
+  renderCanvas(canvas,document(marker),{x:0,y:0,zoom:1},new Map(),[],[],400,300,'#f5e8ee',VOID);
+  const fills=calls.filter(([name])=>name==='fill');
+  assert.equal(fills.length,1,'the highlighter overlaps itself');
+  assert.ok(fills[0][1]<.6,'the highlighter is opaque');
+});
+
+test('SVG export fills the same smooth outline the canvas draws',async()=>{
+  const e={...pen(line(30,4,t=>.2+.7*t)),x:15,y:-8};
+  const svg=await exportSVG(document(e),VOID);
+  assert.ok(svg.includes(`d="${outlinePath(strokeShape(e),e.x,e.y)}"`),'the export does not match the canvas outline');
+  assert.equal(/<path d="M [\d.-]+ [\d.-]+ L/.test(svg),false,'the export still draws straight segments');
+});
+
+test('the dotted paper is an infinite dot grid that pans and scales with the view and fades when zoomed far out',()=>{
+  const dots=(view)=>{const {calls,canvas}=recorder();renderCanvas(canvas,{...emptyDocument(),background:'dotted'},view,new Map(),[],[],400,300,'#f5e8ee',VOID);return calls.filter(([name])=>name==='arc');};
+  const near=dots({x:10,y:5,zoom:1});
+  assert.ok(near.length>150,'no dot grid at 100%');
+  assert.deepEqual(near[0].slice(2,4),[10,5],'the grid does not pan with the view');
+  assert.equal(near[1][3]-near[0][3],25);
+  const twice=dots({x:0,y:0,zoom:2});
+  assert.equal(twice[1][3]-twice[0][3],50,'the grid does not scale with zoom');
+  const far=dots({x:0,y:0,zoom:.3});
+  assert.ok(far.length<near.length*1.5,'zoomed out the grid turns to noise');
+  assert.deepEqual(dots({x:0,y:0,zoom:.08}),[],'the grid still shows when zoomed far out');
+});
+
+test('on a light theme pale ink from a dark page turns dark, while a vivid highlighter keeps its colour',async()=>{
+  const PAPER='#ebeae5';
+  const luminance=hex=>{const [r,g,b]=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4);return .2126*r+.7152*g+.0722*b;};
+  for(const pale of ['#e7dfef','#ffffff','#fff2a8']) assert.ok(luminance(displayColor(pale,PAPER))<luminance(PAPER)-.4,pale);
+  assert.equal(displayColor('#344054',PAPER),'#344054','dark ink already reads on light paper');
+  const marker=pen([[0,0,.5],[40,0,.5]],{kind:'highlighter',color:'#fff2a8',width:16});
+  const svg=await exportSVG(document(pen([[0,0,.5],[40,10,.5]]),marker),PAPER);
+  assert.ok(svg.includes(`fill="${displayColor('#e7dfef',PAPER)}"/>`),'pale ink is exported unreadable on light paper');
+  assert.ok(svg.includes('fill="#fff2a8" fill-opacity'),'the highlighter changed colour');
+  const pale=await exportSVG(document({...marker,color:'#ffffff'}),PAPER);
+  assert.equal(pale.includes('fill="#ffffff" fill-opacity'),false,'a white highlighter vanishes on light paper');
+});
+
+test('a fast stroke with few samples (no coalesced events, as on WebKitGTK) is drawn as a curve, not a polyline',()=>{
+  // Eight samples around a circle of radius 100: a polyline would cut each arc along its chord.
+  const ring=Array.from({length:9},(_,i)=>{const a=i/8*Math.PI*1.5;return [Math.cos(a)*100,Math.sin(a)*100,.5];});
+  const samples=strokeSamples(ring,{...inkOptions(pen([])),streamline:0});
+  assert.ok(samples.length>ring.length*8,'the gaps between samples were not filled in');
+  const between=samples.filter(s=>s.d>40&&s.d<220);
+  const radii=between.map(s=>Math.hypot(s.x,s.y));
+  assert.ok(Math.min(...radii)>97,`the line cuts inside the circle (${Math.min(...radii).toFixed(1)}): straight chords`);
 });
