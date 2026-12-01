@@ -19,6 +19,8 @@
   import EditDrawer from "./ui/EditDrawer.svelte";
   import Select from "./ui/Select.svelte";
   import Popover from "./ui/Popover.svelte";
+  import OverflowMenu, { type OverflowItem } from "./ui/OverflowMenu.svelte";
+  import FullscreenButton from "./ui/FullscreenButton.svelte";
   import ToastStack from "./ui/ToastStack.svelte";
   import CalendarQuickAdd from "./calendar/CalendarQuickAdd.svelte";
   import { wallAt, type QuickKind, type QuickPlan, type QuickSlot } from "./calendar/quickAdd";
@@ -180,6 +182,33 @@
   let suppressClickUntil = 0;
   let taskTrayOpen = $state(true);
   let calendarsOpen = $state(false);
+  /** Escape in the Calendars popover hands focus back to ⋯, the control that opened it. */
+  let calendarsEscaped = false;
+  let moreMenu = $state<HTMLElement>();
+  /**
+   * The side panel (mini month, the picked day, tasks to schedule): ] folds it. Beside a wide grid
+   * it is part of the surface and the choice is remembered; on a narrow one it opens over the grid
+   * for the moment.
+   */
+  const SIDE_KEY = "kitty.calendar.side";
+  const stored = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
+  const remember = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* The state still applies in this session. */ } };
+  let sideOpen = $state(stored(SIDE_KEY) !== "0");
+  let sideOver = $state(false);
+  let surfaceWidth = $state(0);
+  const narrow = $derived(surfaceWidth > 0 && surfaceWidth < 900);
+  const sideShown = $derived(narrow ? sideOver : sideOpen);
+  function toggleSide() {
+    if (narrow) sideOver = !sideOver;
+    else {
+      sideOpen = !sideOpen;
+      remember(SIDE_KEY, sideOpen ? "1" : "0");
+    }
+  }
+  const moreItems = $derived<OverflowItem[]>([
+    { label: "Calendars and time zone", onselect: () => (calendarsOpen = true) },
+    { label: sideShown ? "Hide side panel" : "Show side panel", kbd: "]", onselect: toggleSide },
+  ]);
   /** Q20: the header's quick add; a clicked slot or range prefills its time, else the selected day. */
   let quickOpen = $state(false);
   let quickKind = $state<QuickKind>("event");
@@ -250,13 +279,15 @@
   let days = $derived(Array.from({ length: dayCount }, (_, i) => addDays(firstDay, i)));
   const dateTitle = (day: string, options: Intl.DateTimeFormatOptions) =>
     new Intl.DateTimeFormat(undefined, { ...options, timeZone: "UTC" }).format(dateAt(day));
+  /** Saturday or Sunday: the grid tints their columns. */
+  const weekend = (day: string) => dateAt(day).getUTCDay() % 6 === 0;
   const rangeHeading = $derived(
     view === "month"
       ? dateTitle(anchor, { month: "long", year: "numeric" })
       : view === "year"
         ? anchor.slice(0, 4)
         : view === "day" || view === "plan"
-          ? dateTitle(anchor, { weekday: "long", month: "long", day: "numeric", year: "numeric" })
+          ? dateTitle(anchor, { weekday: "short", month: "long", day: "numeric", year: "numeric" })
           : spanTitle(firstDay, days[days.length - 1]),
   );
   useFocus(() => editor?.id
@@ -511,7 +542,7 @@
     eventDrawer?.focusField();
     return true;
   }
-  /** Single-key shortcuts while focus is inside the calendar: D/W/M/A/Y/P views, J/K step, T today, N add. */
+  /** Single-key shortcuts while focus is inside the calendar: D/W/M/A/Y/P views, J/K step, T today, N add, ] side panel. */
   function calendarKey(event: KeyboardEvent) {
     const target = event.target as HTMLElement;
     if (typeInDrawer(event, target)) return;
@@ -523,6 +554,7 @@
     else if (key === "j") navigate(-1);
     else if (key === "k") navigate(1);
     else if (key === "t") chooseDate(today);
+    else if (key === "]") toggleSide();
     else if (key === "n") {
       event.preventDefault();
       void openQuick(selectedDate);
@@ -1147,6 +1179,7 @@
       calendarEditor = null;
       rangeStart = null;
       pickedEvent = null;
+      sideOver = false;
     }
     deleteKey(e);
     if (
@@ -1169,69 +1202,95 @@
   {#if !locked.has(e.calendar_id)}<EventDelete title={e.title} ondelete={() => void removeEvent(e)} />{/if}
 {/snippet}
 
-<section class="calendar-workspace" class:drawer-open={!!editor} aria-label="Calendar workspace">
-  <!-- One row, like the rest of the app: the title (it opens the calendar's pages), then search; the grid sits on the page under a hairline. -->
-  <header class="toolbar">
-    <h1>
-      <Popover label="Calendar pages" role="menu" focus="none" bind:open={pagesOpen}
-        onopen={(node) => node.querySelector<HTMLElement>('[aria-checked="true"]')?.focus()}>
-        {#snippet trigger(props)}
-          <button type="button" class="title-button" title={`Times in ${tz}`} {...props}>{sectionLabel}</button>
-        {/snippet}
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="pages" onkeydown={pagesKey}>
-          {#each SECTIONS as page (page.id)}
-            <button type="button" role="menuitemradio" tabindex="-1" class="page-item" aria-checked={section === page.id}
-              onclick={() => { pagesOpen = false; showSection(page.id); }}>{page.label}</button>
-          {/each}
-        </div>
-      </Popover>
-    </h1>
-    <div class="header-actions">
-      {#if undoId}{@const id = undoId}<Button size="sm" disabled={pending > 0} onclick={() => undo(id)}>Undo last change</Button>{/if}
-      <label class="calendar-search"><span class="sr-only">Search</span><input type="search" bind:value={search}
-        aria-label="Search" placeholder="Search events, tasks or tags" /></label>
-      <AskRika />
-    </div>
-  </header>
+<!-- The title opens the calendar's pages. -->
+{#snippet title()}
+  <h1>
+    <Popover label="Calendar pages" role="menu" focus="none" bind:open={pagesOpen}
+      onopen={(node) => node.querySelector<HTMLElement>('[aria-checked="true"]')?.focus()}>
+      {#snippet trigger(props)}
+        <button type="button" class="title-button" title={`Times in ${tz}`} {...props}>{sectionLabel}</button>
+      {/snippet}
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="pages" onkeydown={pagesKey}>
+        {#each SECTIONS as page (page.id)}
+          <button type="button" role="menuitemradio" tabindex="-1" class="page-item" aria-checked={section === page.id}
+            onclick={() => { pagesOpen = false; showSection(page.id); }}>{page.label}</button>
+        {/each}
+      </div>
+    </Popover>
+  </h1>
+{/snippet}
+
+<!-- Undo, search and Ask Rika: the end of every calendar page's header row. -->
+{#snippet find(compact: boolean)}
+  {#if undoId}{@const id = undoId}<Button size="sm" disabled={pending > 0} onclick={() => undo(id)}>Undo last change</Button>{/if}
+  <label class="calendar-search"><span class="sr-only">Search</span><input type="search" bind:value={search}
+    aria-label="Search" placeholder={compact ? "Search" : "Search events, tasks or tags"} /></label>
+  <AskRika {compact} />
+{/snippet}
+
+{#snippet messages()}
   {#if error}<div role="alert" class="error">
       {error}<button aria-label="Dismiss error" onclick={() => (error = "")}
         >×</button
       >
     </div>{/if}
   {#if notice}<p role="status" class="notice">{notice}</p>{/if}
+{/snippet}
+
+<section class="calendar-workspace" class:drawer-open={!!editor} aria-label="Calendar workspace"
+  data-fills-window={section === "calendar" ? "" : undefined}>
   {#if dragMessage}<p class="drop-status" role="status">{dragMessage}</p>{/if}
   {#if section === "calendar"}
+    <!-- One surface to the window's right and bottom edges under one header row: the title, the range,
+         ‹ Today ›, the views, search, full screen, New event and ⋯. -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="calendar-layout" bind:this={calendarLayout} tabindex="-1" onkeydown={calendarKey}>
-    <RangeBar heading={rangeHeading} {view} date={anchor}
-      onview={setView} onstep={navigate} ontoday={() => chooseDate(today)} ondate={chooseDate}>
-      {#snippet tools()}
-        <Popover label="Calendars" placement="bottom-end" bind:open={calendarsOpen}>
-          {#snippet trigger(props)}
-            <button type="button" class="quiet-button" {...props}>Calendars</button>
-          {/snippet}
-          <div class="calendars">
-            {#each data.calendars as c (c.id)}
-              <div class="calendar-row" style={`--calendar-color:${calendarColor(c)}`}>
-                <label><input type="checkbox" checked={!!c.visible} onchange={() => toggleCalendar(c)} /><span class="dot"></span>{c.name}</label>
-                <button class="quiet-button" aria-label={`Edit ${c.name}`}
-                  onclick={() => { calendarsOpen = false; calendarEditor = { ...c }; }}>Edit</button>
+    <header class="toolbar">
+      {@render title()}
+      <RangeBar heading={rangeHeading} {view} date={anchor}
+        onview={setView} onstep={navigate} ontoday={() => chooseDate(today)} ondate={chooseDate}>
+        {#snippet tools()}
+          {@render find(true)}
+          <FullscreenButton />
+        {/snippet}
+        {#snippet add()}
+          <CalendarQuickAdd label="New event" shortcut="N" {today} at={quickSlot} bind:kind={quickKind} bind:open={quickOpen} onsave={quickSave} />
+        {/snippet}
+        {#snippet more()}
+          <span class="more" bind:this={moreMenu}>
+            <OverflowMenu label="More calendar actions" items={moreItems} />
+            <!-- Calendars and the time zone open from ⋯ and stand under it. -->
+            <Popover label="Calendars" placement="bottom-end" bind:open={calendarsOpen} onclose={() => {
+              if (calendarsEscaped) moreMenu?.querySelector<HTMLElement>(".overflow-trigger")?.focus();
+              calendarsEscaped = false;
+            }}>
+              {#snippet trigger(props)}
+                <span class="calendars-anchor" aria-hidden="true" {...props}></span>
+              {/snippet}
+              <!-- svelte-ignore a11y_no_static_element_interactions -->
+              <div class="calendars" onkeydown={(event) => { if (event.key === "Escape") calendarsEscaped = true; }}>
+                {#each data.calendars as c (c.id)}
+                  <div class="calendar-row" style={`--calendar-color:${calendarColor(c)}`}>
+                    <label><input type="checkbox" checked={!!c.visible} onchange={() => toggleCalendar(c)} /><span class="dot"></span>{c.name}</label>
+                    <button class="quiet-button" aria-label={`Edit ${c.name}`}
+                      onclick={() => { calendarsOpen = false; calendarEditor = { ...c }; }}>Edit</button>
+                  </div>
+                {/each}
+                <button class="quiet-button" onclick={() => {
+                  calendarsOpen = false;
+                  calendarEditor = { name: "", color: nextSlot(data.calendars.length), subject_id: null, timezone: tz, visible: 1 };
+                }}>New calendar</button>
+                <label class="zone">Time zone<Select kind="timezone" label="Display timezone" bind:value={tz} /></label>
               </div>
-            {/each}
-            <button class="quiet-button" onclick={() => {
-              calendarsOpen = false;
-              calendarEditor = { name: "", color: nextSlot(data.calendars.length), subject_id: null, timezone: tz, visible: 1 };
-            }}>New calendar</button>
-            <label class="zone">Time zone<Select kind="timezone" label="Display timezone" bind:value={tz} /></label>
-          </div>
-        </Popover>
-      {/snippet}
-      {#snippet add()}
-        <CalendarQuickAdd label="New event" shortcut="N" {today} at={quickSlot} bind:kind={quickKind} bind:open={quickOpen} onsave={quickSave} />
-      {/snippet}
-    </RangeBar>
-    <div class="calendar-main">
+            </Popover>
+          </span>
+        {/snippet}
+      </RangeBar>
+    </header>
+    {@render messages()}
+    <div class="calendar-surface" class:narrow class:side-shown={sideShown} bind:clientWidth={surfaceWidth}>
+    <div class="calendar-main" class:scrolls={view === "agenda" || view === "year" || view === "plan"}>
     {#if view === "month"}
       <div class="month-grid" role="grid" aria-label="Month calendar">
         {#each days.slice(0, 7) as day}
@@ -1241,6 +1300,7 @@
             class="day-cell"
             class:selected={day === selectedDate}
             class:today={day === today}
+            class:weekend={weekend(day)}
             aria-label={`${dateTitle(day, { weekday: "long", month: "long", day: "numeric" })}, ${dayEvents.length === 1 ? "1 event" : `${dayEvents.length} events`}`}
             aria-selected={day === selectedDate}
             class:outside={day.slice(0, 7) !== anchor.slice(0, 7)}
@@ -1290,11 +1350,11 @@
       </div>
     {:else if view === "week" || view === "day"}
       <div class="time-scroll" use:scrollToNow role="region" aria-label={view === "week" ? "Week calendar" : "Day calendar"}>
-        <div class="time-grid" style={`--days:${days.length};--slot-height:${SLOT}px`}>
+        <div class="time-grid" class:week={days.length > 1} style={`--days:${days.length};--slot-height:${SLOT}px`}>
           <div class="time-header">
             <div class="time-zone" title={tz}>{zoneShort}</div>
             {#each days as day}
-              <div class="time-heading" class:today={day === today} class:selected={day === selectedDate}>
+              <div class="time-heading" class:today={day === today} class:weekend={weekend(day)} class:selected={day === selectedDate}>
                 <button class="time-date" aria-pressed={day === selectedDate}
                   aria-current={day === today ? "date" : undefined}
                   aria-label={`Select ${dateTitle(day, { weekday: "long", month: "long", day: "numeric" })}`}
@@ -1346,7 +1406,7 @@
             {/if}
           </div>
           {#each days as day}
-            <div class="time-day" class:today={day === today} class:selected={day === selectedDate}
+            <div class="time-day" class:today={day === today} class:weekend={weekend(day)} class:selected={day === selectedDate}
               aria-label={dateTitle(day, { weekday: "long", month: "long", day: "numeric" })} role="group"
               ondragover={(event) => allowDrop(dayDropSlot(day, event), false, event)}
               ondragleave={leaveDrop}
@@ -1464,6 +1524,7 @@
       </div>
     {/if}
     </div>
+    {#if sideShown}
     <aside class="selected-plan" aria-label="Selected date plan">
       <MiniMonth selected={selectedDate} {today} refresh={loadVersion} {loadBusy} onpick={chooseDate} />
       <section class="rail-section" aria-label="Selected day">
@@ -1518,8 +1579,16 @@
         {/if}
       </section>
     </aside>
+    {/if}
     </div>
-  {:else if section === "tasks"}
+    </div>
+  {:else}
+  <header class="toolbar">
+    {@render title()}
+    <div class="header-actions">{@render find(false)}</div>
+  </header>
+  {@render messages()}
+  {#if section === "tasks"}
     <div class="task-columns">
       {#each ["all"] as status}<section
           class="task-column"
@@ -1595,6 +1664,7 @@
           onclick={() => void openQuick(localInput(free.start, false, tz), localInput(free.end, false, tz))}>Schedule here</button
         >
       </div>{/each}
+  {/if}
   {/if}
   <CalendarIntegrations visible={section === "integrations"} active={isActive} {demo} {tz} {anchor} {theme} {paint}
     {run} {load} onerror={(message) => (error = message)} onnotice={(message) => (notice = message)}
@@ -1932,6 +2002,12 @@
     min-width: 0;
     color: var(--ink);
   }
+  /* The calendar page fills the pane (styles.css passes the window's height down to it). */
+  .calendar-workspace[data-fills-window] {
+    flex: 1 1 auto;
+    gap: 0;
+    min-height: 0;
+  }
   h1,
   h2,
   h3,
@@ -2073,7 +2149,7 @@
   }
   .calendar-search {
     flex: 1;
-    min-width: 220px;
+    min-width: min(220px, 100%);
     max-width: 430px;
     font-size: 0.85rem;
   }
@@ -2129,21 +2205,99 @@
     color: var(--muted);
     font-size: 13px;
   }
+  /* The calendar page: one header row, then one surface that runs to the window's right and
+     bottom edges (the workbench drops its margins there for [data-fills-window]). */
   .calendar-layout {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 264px;
-    align-items: start;
-    gap: 16px 28px;
+    --bleed-inset: 26px;
+    --side-width: 288px;
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
   }
   .calendar-layout:focus {
     outline: none;
   }
-  .calendar-layout > :global(.range-bar) {
-    grid-column: 1 / -1;
+  .calendar-layout > .toolbar {
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    padding: 0 var(--bleed-inset) 12px 0;
+    border-bottom: 0;
   }
-  .calendar-main,
+  .calendar-layout > .toolbar > :global(.range-bar) {
+    flex: 1 1 560px;
+  }
+  .calendar-layout .calendar-search {
+    flex: 0 1 140px;
+    min-width: 110px;
+  }
+  .calendar-layout .calendar-search input {
+    height: var(--control-h);
+    padding: 0 10px;
+    border-radius: var(--r-field);
+    font-size: var(--fs-control);
+  }
+  .more {
+    position: relative;
+    display: inline-flex;
+  }
+  .calendars-anchor {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 0;
+    height: 0;
+  }
+  .calendar-layout > .error,
+  .calendar-layout > .notice {
+    margin: 0 var(--bleed-inset) 12px 0;
+  }
+  .calendar-surface {
+    position: relative;
+    display: grid;
+    flex: 1 1 auto;
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 320px;
+    overflow: hidden;
+    border-top: 1px solid var(--hairline);
+    border-left: 1px solid var(--hairline);
+    border-top-left-radius: var(--r-panel);
+    /* The theme's solid page colour: the grid's sticky rows and the event tints sit on it. */
+    background: var(--canvas);
+  }
+  .calendar-surface.side-shown:not(.narrow) {
+    grid-template-columns: minmax(0, 1fr) var(--side-width);
+  }
+  .calendar-main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+  }
+  .calendar-main.scrolls {
+    padding: 4px 24px 24px;
+  }
+  /* The side panel is part of the surface: a hairline apart, scrolling on its own. */
   .selected-plan {
     min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 14px 20px 20px;
+    border-left: 1px solid var(--hairline);
+    scrollbar-width: thin;
+  }
+  /* Beside a narrow grid it opens over the grid's right side instead. */
+  .narrow .selected-plan {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 8;
+    box-sizing: border-box;
+    width: min(var(--side-width), 100%);
+    background: var(--solid-panel, var(--canvas));
+    box-shadow: var(--overlay-shadow, 0 18px 44px color-mix(in srgb, #000 30%, transparent));
   }
   /* The rail is plain sections under hairlines: the mini month, the picked day, the tasks to place. */
   .rail-section {
@@ -2278,15 +2432,15 @@
     display: flex;
     justify-content: space-between;
   }
-  /* Month: seven columns across the whole width, cells split by hairlines. */
+  /* Month: seven columns across the whole surface and six weeks down its height, cells split by hairlines. */
   .month-grid {
     display: grid;
+    flex: 1 0 auto;
     grid-template-columns: repeat(7, minmax(0, 1fr));
-    grid-template-rows: auto repeat(6, minmax(108px, 1fr));
-    min-height: max(420px, calc(100dvh - 232px));
+    grid-template-rows: auto repeat(6, minmax(64px, 1fr));
   }
   .weekday-label {
-    padding: 0 8px 8px;
+    padding: 8px 10px 6px;
     color: var(--muted);
     font-size: 13px;
   }
@@ -2295,12 +2449,20 @@
     flex-direction: column;
     gap: 1px;
     min-width: 0;
+    min-height: 0;
     padding: 6px;
+    overflow: hidden;
     border-top: 1px solid var(--hairline);
     border-left: 1px solid var(--hairline);
   }
   .day-cell:nth-child(7n + 1) {
     border-left: 0;
+  }
+  .day-cell.weekend {
+    background: color-mix(in srgb, var(--ink) 3%, transparent);
+  }
+  .day-cell.today {
+    background: color-mix(in srgb, var(--accent) 7%, transparent);
   }
   /* The empty part of a cell belongs to the cell (drag to pick days); only its buttons take the pointer. */
   .day-top {
@@ -2422,16 +2584,18 @@
   .task-chip:hover {
     background: color-mix(in srgb, var(--task-color, var(--ink)) 18%, var(--canvas));
   }
+  /* The week owns the surface's height and scrolls inside it. */
   .time-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
     overflow: auto;
-    max-height: max(420px, calc(100dvh - 232px));
     overscroll-behavior: contain;
   }
   .time-grid {
-    --time-columns: 60px repeat(var(--days), minmax(110px, 1fr));
+    --time-columns: 60px repeat(var(--days), minmax(90px, 1fr));
     display: grid;
     grid-template-columns: var(--time-columns);
-    min-width: calc(var(--days) * 110px + 60px);
+    min-width: calc(var(--days) * 90px + 60px);
     /* The theme's solid page colour: the sticky header and the event tints sit on the same surface. */
     background: var(--canvas);
   }
@@ -2569,7 +2733,7 @@
   .time-label {
     box-sizing: border-box;
     height: calc(2 * var(--slot-height));
-    color: var(--subtle);
+    color: var(--muted);
     transform: translateY(-0.5em);
   }
   .time-label.hidden {
@@ -2577,8 +2741,11 @@
   }
   .now-time {
     position: absolute;
-    right: 0;
-    color: var(--ink);
+    right: 4px;
+    padding: 3px 5px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--on-accent, var(--canvas));
     font-weight: 600;
     transform: translateY(-50%);
   }
@@ -2587,6 +2754,15 @@
     height: calc(48 * var(--slot-height));
     min-width: 0;
     border-left: 1px solid var(--hairline);
+  }
+  /* In the week, weekends sit back a little and today is tinted with the accent. */
+  .week .time-day.weekend,
+  .week .time-heading.weekend {
+    background: color-mix(in srgb, var(--ink) 3%, transparent);
+  }
+  .week .time-day.today,
+  .week .time-heading.today {
+    background: color-mix(in srgb, var(--accent) 7%, transparent);
   }
   .time-cell {
     box-sizing: border-box;
@@ -2694,13 +2870,13 @@
     background: transparent;
     cursor: ns-resize;
   }
-  /* Now: one line across today with a dot where it starts; its time is in the gutter. */
+  /* Now: one accent line across today's column with a dot where it starts; its time is in the gutter. */
   .now-line {
     position: absolute;
     left: 0;
     right: 0;
     z-index: 3;
-    border-top: 2px solid var(--ink);
+    border-top: 2px solid var(--accent);
     transform: translateY(-1px);
     pointer-events: none;
   }
@@ -2712,7 +2888,7 @@
     width: 10px;
     height: 10px;
     border-radius: 50%;
-    background: var(--ink);
+    background: var(--accent);
   }
   .agenda section {
     display: grid;
@@ -2939,8 +3115,8 @@
     .calendar-workspace.drawer-open {
       padding-right: calc(min(400px, 100vw - 1.5rem) + 0.75rem);
     }
-    /* The drawer stands in for the side rail while it is open. */
-    .drawer-open .calendar-layout {
+    /* The drawer stands in for the side panel while it is open. */
+    .drawer-open .calendar-surface.side-shown:not(.narrow) {
       grid-template-columns: minmax(0, 1fr);
     }
     .drawer-open .selected-plan {
@@ -3059,11 +3235,6 @@
     background: color-mix(in srgb, var(--accent) 18%, transparent);
     color: var(--ink);
   }
-  @media (max-width: 1200px) {
-    .calendar-layout {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
   @media (max-width: 760px) {
     .agenda section {
       grid-template-columns: minmax(0, 1fr);
@@ -3078,8 +3249,12 @@
     .header-actions {
       margin-left: 0;
     }
-    .month-grid {
-      grid-template-rows: auto repeat(6, minmax(72px, 1fr));
+    .calendar-layout {
+      --bleed-inset: 10px;
+    }
+    .calendar-layout .calendar-search {
+      flex-basis: 100px;
+      min-width: 90px;
     }
     .modal-backdrop {
       padding: 0.3rem;

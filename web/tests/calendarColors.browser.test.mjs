@@ -117,7 +117,8 @@ test("an unlinked event picks a palette slot live and saves the slot, or links a
 
 test("a new calendar starts on the next palette slot, never a fixed hex", async () => {
   const { page, problems, context } = await calendar();
-  await page.getByRole("button", { name: "Calendars", exact: true }).click();
+  await page.getByRole("button", { name: "More calendar actions" }).click();
+  await page.getByRole("menu", { name: "More calendar actions" }).getByRole("menuitem", { name: "Calendars and time zone" }).click();
   await page.getByRole("dialog", { name: "Calendars" }).getByRole("button", { name: "New calendar" }).click();
   const dialog = page.getByRole("dialog", { name: "Calendar settings" });
   const swatches = dialog.getByRole("radiogroup", { name: "Colour" });

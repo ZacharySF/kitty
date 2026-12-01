@@ -58,12 +58,12 @@ function nextTuesday() {
   return d;
 }
 
-test("adding lives in one New event button, last in the header row; the three Add task / Add event spots are gone", async () => {
+test("adding lives in one New event button, just before ⋯ at the end of the header row; the three Add task / Add event spots are gone", async () => {
   const { page, problems, context } = await calendar();
   assert.equal(await page.getByRole("button", { name: /^(Add task|Add event|＋ Task)$/ }).count(), 0, "a duplicate add button remains");
   assert.equal(await plus(page).count(), 1);
-  const last = await bar(page).getByRole("button").last().textContent();
-  assert.equal(last.trim(), "New event", "New event is not the header row's last control");
+  const order = await bar(page).getByRole("button").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label") || node.textContent.trim()));
+  assert.deepEqual(order.slice(-2), ["New event", "More calendar actions"], "New event is not the last control before ⋯");
   assert.equal(await plus(page).getAttribute("aria-keyshortcuts"), "N");
   assert.deepEqual(problems, []);
   await context.close();

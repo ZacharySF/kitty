@@ -117,7 +117,7 @@
 <style>
   .section-shell {
     display: grid;
-    grid-template-columns: 196px minmax(0, 1fr);
+    grid-template-columns: 214px minmax(0, 1fr);
     gap: 22px;
     align-items: start;
   }
@@ -128,6 +128,30 @@
   .section-page {
     min-width: 0;
   }
+  /* A page that fills the window (the calendar marks its root data-fills-window) takes the
+     pane's whole height beside the rail and scrolls inside itself. */
+  .section-shell:has(> .section-page > :global([data-fills-window])) {
+    flex: 1 1 auto;
+    grid-template-rows: minmax(0, 1fr);
+    min-height: 0;
+  }
+  .section-shell.phone:has(> .section-page > :global([data-fills-window])) {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .section-shell:has(> .section-page > :global([data-fills-window])) > .section-page {
+    display: flex;
+    flex-direction: column;
+    align-self: stretch;
+    min-height: 0;
+  }
+  /* In panel fullscreen such a page has the window to itself. */
+  :global([data-panel-fullscreen]) > .section-shell:has(> .section-page > :global([data-fills-window])) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  :global([data-panel-fullscreen]) > .section-shell:has(> .section-page > :global([data-fills-window])) > .rail-slot {
+    display: none;
+  }
   .rail-slot {
     position: sticky;
     top: calc(var(--workbench-top, 0px) + 12px);
@@ -136,16 +160,20 @@
   }
   .section-rail {
     display: grid;
+    /* Places shrink to the rail (their labels end in an ellipsis), so it never scrolls sideways. */
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
     box-sizing: border-box;
-    width: 196px;
+    width: 214px;
     max-height: calc(100dvh - var(--workbench-top, 0px) - 24px);
+    overflow-x: hidden;
     overflow-y: auto;
     padding: 2px 0 8px;
     scrollbar-width: thin;
   }
   .group {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 1px;
   }
   .group-label {

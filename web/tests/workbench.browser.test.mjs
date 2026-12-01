@@ -1780,7 +1780,7 @@ describe("calendar redesign", () => {
     await context.close();
   });
 
-  test("one header row above the grid: the range, ‹ Today ›, the views as words, Calendars and New event; D/W/M/A, J/K and T work while the calendar has focus", async () => {
+  test("one header row above the grid: the range, ‹ Today ›, the views as words, New event and ⋯ (Calendars); D/W/M/A, J/K and T work while the calendar has focus", async () => {
     const { page, problems, context } = await open("calendar");
     const week = page.getByRole("region", { name: "Week calendar" });
     await week.waitFor();
@@ -1791,8 +1791,8 @@ describe("calendar redesign", () => {
     assert.ok(box.y + box.height <= grid.y && grid.y - (box.y + box.height) <= 24, `the grid (${grid.y}) does not start right under the header row (${box.y + box.height})`);
     assert.equal(await bar.evaluate((node) => getComputedStyle(node).position), "static");
     assert.deepEqual(await bar.getByRole("navigation", { name: "Calendar view" }).getByRole("button").allTextContents(), ["Day", "Week", "Month", "Agenda", "Year", "Plan"]);
-    const order = await bar.getByRole("button").evaluateAll((nodes) => nodes.map((node) => node.textContent.trim()));
-    assert.deepEqual([order.at(-2), order.at(-1)], ["Calendars", "New event"]);
+    const order = await bar.getByRole("button").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label") || node.textContent.trim()));
+    assert.deepEqual([order.at(-2), order.at(-1)], ["New event", "More calendar actions"]);
     assert.equal(await page.getByText("Calendars & display settings").count(), 0, "the settings disclosure still sits above the grid");
     const views = ["Day", "Week", "Month", "Agenda"];
     for (const name of views) assert.equal(await bar.getByRole("button", { name, exact: true }).getAttribute("aria-keyshortcuts"), name[0]);
@@ -1830,8 +1830,9 @@ describe("calendar redesign", () => {
     // Shortcuts live in tooltips now that the Shortcuts fold-out is gone.
     assert.equal(await bar.getByRole("button", { name: "Day", exact: true }).getAttribute("title"), "Day (D)");
     assert.equal(await bar.getByRole("button", { name: "New event", exact: true }).getAttribute("aria-keyshortcuts"), "N");
-    // Calendars and the display time zone are behind the quiet Calendars button.
-    await bar.getByRole("button", { name: "Calendars", exact: true }).click();
+    // Calendars and the display time zone are behind ⋯, the row's last control.
+    await bar.getByRole("button", { name: "More calendar actions" }).click();
+    await page.getByRole("menu", { name: "More calendar actions" }).getByRole("menuitem", { name: "Calendars and time zone" }).click();
     const calendars = page.getByRole("dialog", { name: "Calendars" });
     await calendars.getByRole("checkbox").first().waitFor();
     await calendars.getByRole("combobox", { name: "Display timezone" }).waitFor();
