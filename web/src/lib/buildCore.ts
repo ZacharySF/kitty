@@ -43,8 +43,9 @@ export type BuildUi = {
   notes: { pen_only: boolean };
   terminal: { coding_agent: "omp" | "claude" | "codex" };
   appearance: AppearancePreference;
-  /** `columns`/`hidden`: home's widgets, `widths`/`rika`: the columns' shares, `rika_side`: where Rika's panel stands and `heights` the widgets' (home/layout.ts); `start`: home opens on its widgets or on Rika alone (home/templates.ts); `template_offered`: Rika made its one offer. */
-  home: { look: "brain" | "2d"; columns: string[][]; hidden: string[]; widths: number[]; rika: number; rika_side: "left" | "middle" | "right" | "top" | "floating"; /** A floating Rika's window, `x,y,w,h` (home/layout.ts). */ rika_float: string; start: "widgets" | "chat"; /** A chat start's look, what follows its first message, the way to its widgets (home/templates.ts). */ chat_look: "centred" | "composer" | "rail" | "cards" | "command"; chat_after: "stay" | "widgets" | "rail"; chat_widgets: "button" | "below" | "key"; /** The template last used (home/templates.ts). */ template: string; template_offered: boolean; /** The template gallery's view and how it draws a template (home/templatePick.ts). */ template_view: "grid" | "list" | "carousel" | "pick"; template_preview: "wireframe" | "blocks" | "names"; /** Colour-coded widgets (home/tones.ts). */ tones: string[]; heights: string[] };
+  /** `columns`/`hidden`: home's widgets, `widths`/`rika`: the columns' shares, `rika_side`: where Rika's panel stands, `heights` and `spans` the widgets' sizes, `density`/`frame`/`corners` home's look (home/layout.ts); `start`: home opens on its widgets or on Rika alone (home/templates.ts); `template_offered`: Rika made its one offer. */
+  home: { look: "brain" | "2d"; columns: string[][]; hidden: string[]; widths: number[]; rika: number; rika_side: "left" | "middle" | "right" | "top" | "floating"; /** A floating Rika's window, `x,y,w,h` (home/layout.ts). */ rika_float: string; start: "widgets" | "chat"; /** A chat start's look, what follows its first message, the way to its widgets (home/templates.ts). */ chat_look: "centred" | "composer" | "rail" | "cards" | "command"; chat_after: "stay" | "widgets" | "rail"; chat_widgets: "button" | "below" | "key"; /** The template last used (home/templates.ts). */ template: string; template_offered: boolean; /** The template gallery's view and how it draws a template (home/templatePick.ts). */ template_view: "grid" | "list" | "carousel" | "pick"; template_preview: "wireframe" | "blocks" | "names"; /** Colour-coded widgets (home/tones.ts). */ tones: string[]; heights: string[];
+    spans: string[]; density: "compact" | "comfortable" | "spacious"; frame: "open" | "panel" | "outline"; corners: "square" | "rounded" | "round" };
   brain: BrainPreference;
   notifications: { quiet: QuietPreference };
   flashcards: { look: "tiles" | "graph" };
@@ -115,7 +116,8 @@ export const DEFAULT_BUILD: Build = {
     notes: { pen_only: false },
     terminal: { coding_agent: "omp" },
     appearance: { title_font: "plain", density: "compact", motion: "full", motif: true, background: "nebula" },
-    home: { look: "brain", columns: [["agenda", "note"], ["next", "agents"]], hidden: [], widths: [1, 1], rika: 0, rika_side: "left", rika_float: "", start: "widgets", chat_look: "centred", chat_after: "stay", chat_widgets: "button", template: "", template_offered: false, template_view: "grid", template_preview: "wireframe", tones: [], heights: [] },
+    home: { look: "brain", columns: [["agenda", "note"], ["next", "agents"]], hidden: [], widths: [1, 1], rika: 0, rika_side: "left", rika_float: "", start: "widgets", chat_look: "centred", chat_after: "stay", chat_widgets: "button", template: "", template_offered: false, template_view: "grid", template_preview: "wireframe", tones: [], heights: [],
+      spans: [], density: "comfortable", frame: "open", corners: "rounded" },
     brain: {
       layout: "anatomy", group_by: "section", labels: "hover", turning: true, speed: 0.5, lines: false,
       scaffold: true, point_size: 1, background: "transparent", colors: { section: {}, group: {}, type: {} },

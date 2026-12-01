@@ -1980,9 +1980,16 @@ the Terminal module); it appears once usage is on for an agent.
 
 **Edit** under the widgets (or **Edit home** in Ctrl Space, or Ctrl+Shift+Space) unlocks
 home: drag a widget by its handle to another place or column (or focus the handle and use
-the arrow keys), or **Remove** it. A bar at the bottom of the window holds the rest:
-**Widgets** lists the ones not on home (press one to add it, or drag it to its place), then
-the colours, **Hide Rika** (or **Show Rika**) and **Done**. Two thin splitters set the
+the arrow keys). Each widget has a small toolbar of its own: its **Colour**, **Half width**
+(two halves next to each other in a column share a row; **Full width** goes back) and
+**Remove**. A bar at the bottom of the window holds the rest: **Widgets** lists the ones
+not on home (press one to add it, or drag it to its place); **Layout** sets **Spacing**
+(Compact, Comfortable, Spacious), **Frames** for widgets without a colour (Open, Panels,
+Outline; a framed widget is a tile like a coloured one) and **Corners** (Square, Rounded,
+Round), and **Reset home** puts back the home a new workspace starts with; then the colours
+(drag one onto a widget), Rika's place, **Opens on**, **Hide Rika** (or **Show Rika**),
+**Undo** and **Redo** (Ctrl Z, Ctrl Shift Z, outside a text field) to step through the
+changes, **Cancel**, which drops them all, and **Done**. Two thin splitters set the
 widths: one between the two widget columns and one beside Rika's column (drag them, or
 focus one and use the arrow keys; a double-click resets it). Rika moves three ways: the
 **Rika** list in the bar (**Left**, **Middle**, **Right**, **Top**, **Floating**), dragging
@@ -1996,9 +2003,12 @@ home, Escape leaves it open, and its place is kept as `ui.home.rika_float` (`x,y
 pixels). On a phone both stack above the widgets like the others. **Opens on**
 (**Widgets** or **Chat**) picks how home starts; with Chat, **Chat** beside it holds the
 chat start's **Look**, what happens **After first message** and how to reach the
-**Widgets**. **Done** saves the arrangement, the widths, Rika's side and the start to the
-build (`ui.home`; the side as `ui.home.rika_side`, the start as `ui.home.start`, the chat
-choices as `ui.home.chat_look`, `ui.home.chat_after` and `ui.home.chat_widgets`).
+**Widgets**. **Done** saves the arrangement, the widths, Rika's side, the start and the look
+to the build (`ui.home`; the side as `ui.home.rika_side`, the start as `ui.home.start`, the chat
+choices as `ui.home.chat_look`, `ui.home.chat_after` and `ui.home.chat_widgets`, widget widths
+as `ui.home.spans`, the look as `ui.home.density`, `frame` and `corners`), so they are the
+current mode's and travel with it when another mode is picked. A template clears the widths
+set by hand, as it does the heights.
 
 **Opens on Chat** shows Rika alone. Its look: **Centred** (one question as the page title,
 **What do you want to do?** or the chat template's own, such as **What do you want to

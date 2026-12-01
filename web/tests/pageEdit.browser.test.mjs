@@ -338,7 +338,7 @@ describe("Page edit mode", () => {
     await context.close();
   });
 
-  test("home's edit mode is a bar at the bottom: the Widgets menu, the colours, Hide Rika and Done; a Clock dragged in stays", async () => {
+  test("home's edit mode is a bar at the bottom: Widgets, Layout, the colours, Rika's place, Opens on, Hide Rika, Undo, Redo, Cancel and Done; a Clock dragged in stays", async () => {
     const { page, problems, context } = await open("today");
     const board = page.getByRole("region", { name: "Home widgets" });
     await board.waitFor();
@@ -350,9 +350,10 @@ describe("Page edit mode", () => {
     assert.equal(await bar(page).count(), 0, "the page editor opened on home");
     assert.match(await home.innerText(), /^Editing home/);
     const names = await home.getByRole("button").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label") || node.textContent.trim()));
-    assert.equal(names[0], "Widgets");
-    assert.equal(names[1], "None");
-    assert.deepEqual(names.slice(-2), ["Hide Rika", "Done"]);
+    assert.deepEqual(names.slice(0, 3), ["Widgets", "Layout", "None"]);
+    assert.deepEqual(names.slice(9, 11), ["Widgets", "Chat"], "Opens on follows the colours");
+    assert.deepEqual(names.slice(-5), ["Hide Rika", "Undo", "Redo", "Cancel", "Done"]);
+    assert.equal(await home.getByRole("combobox", { name: "Rika" }).count(), 1, "Rika's place is the bar's own control");
     const swatches = home.getByRole("group", { name: "Colours" }).getByRole("button");
     assert.equal(await swatches.count(), 7);
     assert.deepEqual(await swatches.first().evaluate((node) => [node.offsetWidth, node.offsetHeight, node.getAttribute("aria-pressed")]), [24, 24, "false"]);

@@ -6,10 +6,13 @@
   import ChatStart from "./home/ChatStart.svelte";
   import HomeWidget from "./home/HomeWidget.svelte";
   import Icon from "./Icon.svelte";
+  import LayoutPanel from "./home/LayoutPanel.svelte";
   import WidgetMenu from "./home/WidgetMenu.svelte";
+  import WidgetTools from "./home/WidgetTools.svelte";
   import type { Bootstrap } from "./api";
   import { buildStore, setPreferences } from "./build.svelte";
-  import { FLOAT_LIMITS, HEIGHT_LIMITS, HOME_WIDGETS, MAX_COLUMNS, RIKA_LIMITS, TOP_ZONE, WIDTH_LIMITS, chatRail, columnShares, floatBox, floatValue, isSmall, moveFloat, nextRikaSide, placeWidget, resolveHome, rikaShare, rikaSide, rikaSideAt, savedHome, snapHeight, spareWidgets, splitWidths, widgetHeight, withHeight, type HomeWidgetId, type RikaSide } from "./home/layout";
+  import { DEFAULT_BUILD } from "./buildCore";
+  import { FLOAT_LIMITS, HEIGHT_LIMITS, HOME_WIDGETS, MAX_COLUMNS, RIKA_LIMITS, TOP_ZONE, WIDTH_LIMITS, chatRail, columnShares, floatBox, floatValue, homeLook, isHalf, moveFloat, nextRikaSide, placeWidget, resolveHome, rikaShare, rikaSide, rikaSideAt, savedHome, snapHeight, spareWidgets, splitWidths, widgetHeight, withHeight, withSpan, type HomeLook, type HomeWidgetId, type RikaSide } from "./home/layout";
   import { homeBoard, homeEditor, templatePicker } from "./home/templatePicker.svelte";
   import { chatChoices, chatStart, type ChatAfter, type ChatLook, type ChatWidgets, type HomeStart } from "./home/templates";
   import { TONES, toneColor, withTone } from "./home/tones";
@@ -31,10 +34,13 @@
    * Ctrl + Shift + Space (or "Edit home" in search) unlocks them: drag one by its
    * handle (a preview rides under the pointer while its place opens where it will land), or
    * move it with the arrow keys; drag its bottom edge (or Shift + Up/Down on the handle) to
-   * set its height, double-click the edge for its own height back; Remove it, or bring one
-   * in from the Widgets menu of the bar at the bottom (press it, or drag it to its place).
+   * set its height, double-click the edge for its own height back. Each widget's toolbar gives it a
+   * colour, half or full width (two halves in a column share a row) and Remove; the Widgets menu of
+   * the bar at the bottom brings one in (press it, or drag it to its place). The bar's Layout sets
+   * spacing, frames (a widget without a colour drawn open, on a pane or outlined), corners and Reset home.
    * The bar also holds the colours, where Rika stands (Left, Middle, Right, Top, Floating), what home opens on
-   * (with a chat start's choices under Chat), Hide Rika and Done, which saves the arrangement. In edit
+   * (with a chat start's choices under Chat), Hide Rika, Undo and Redo (Ctrl Z, Ctrl Shift Z), Cancel, which
+   * drops every change, and Done, which saves the arrangement. In edit
    * mode a splitter between the two columns, and one beside Rika's column, sets how the
    * width is shared (drag, arrow keys, Shift + Left/Right on a handle, double-click to reset),
    * and Rika's column (held anywhere, or by its handle) moves between the two widget columns, to their right
@@ -119,6 +125,7 @@
   }
   /** The edit bar's Rika control: a side picked there, said on the bar's status line. */
   function placeRika(value: string) {
+    checkpoint();
     draftSide = rikaSide(value, 2);
     said = `Rika: ${draftSide}`;
   }
@@ -132,6 +139,7 @@
   let draftChat = $state<{ look: ChatLook; after: ChatAfter; widgets: ChatWidgets } | null>(null);
   const chat = $derived(draftChat ?? chatChoices(buildStore.build.ui.home));
   function pickChat(next: { chat_look?: string; chat_after?: string; chat_widgets?: string }, words: string) {
+    checkpoint();
     draftChat = chatChoices({ chat_look: chat.look, chat_after: chat.after, chat_widgets: chat.widgets, ...next });
     said = words;
   }
@@ -184,10 +192,11 @@
   let toneOver = $state<string | null>(null);
   function paint(widget: string, tone: string | null = toneInHand) {
     if (tone === null) return;
+    checkpoint();
     draftTones = withTone(tones, widget, tone || null);
   }
-  /** Colour-coded widgets make the board a grid of panes: one gutter both ways, every column ending on the same line. */
-  const paned = $derived(columns.some((column) => column.some((id) => toneColor(tones, id))));
+  /** Colour-coded (or framed) widgets make the board a grid of panes: one gutter both ways, every column ending on the same line. */
+  const paned = $derived(columns.some((column) => column.some((id) => tiled(id))));
   let board = $state<HTMLElement>();
   let home = $state<HTMLElement>();
   /** Which splitter the pointer holds. */
@@ -197,6 +206,98 @@
   const heights = $derived(draftHeights ?? buildStore.build.ui.home.heights ?? []);
   /** What edit mode last did, for screen readers (the bar's status line). */
   let said = $state("");
+  /** Widths set by hand (`ui.home.spans`) and home's look (`density`, `frame`, `corners`) while editing. */
+  let draftSpans = $state<string[] | null>(null);
+  const spans = $derived(draftSpans ?? buildStore.build.ui.home.spans ?? []);
+  let draftLook = $state<HomeLook | null>(null);
+  const look = $derived(draftLook ?? homeLook(buildStore.build.ui.home));
+  /** A widget drawn as a tile: coloured, or framed by the look. */
+  const tiled = (widget: HomeWidgetId) => look.frame !== "open" || !!toneColor(tones, widget);
+  const half = (widget: HomeWidgetId) => isHalf(spans, widget, tiled(widget));
+  function setWidth(widget: HomeWidgetId, wantHalf: boolean) {
+    checkpoint();
+    // The usual width needs no entry: a small tile's half, everyone else's full.
+    const natural = isHalf([], widget, tiled(widget));
+    draftSpans = withSpan(spans, widget, wantHalf === natural ? null : wantHalf ? "half" : "full");
+    said = `${titleOf(widget)}: ${wantHalf ? "half" : "full"} width`;
+  }
+
+  /** Every edit as it stood before the change: Undo (Ctrl Z) steps back through them, Ctrl Shift Z forward. */
+  type Snapshot = {
+    draft: HomeWidgetId[][]; widths: number[]; rika: number; side: RikaSide; panel: boolean; tones: string[]; heights: string[]; spans: string[]; look: HomeLook;
+    start: HomeStart; chat: { look: ChatLook; after: ChatAfter; widgets: ChatWidgets };
+  };
+  let past = $state.raw<Snapshot[]>([]);
+  let future = $state.raw<Snapshot[]>([]);
+  const snapshot = (): Snapshot => ({
+    draft: $state.snapshot(draft) ?? [], widths: $state.snapshot(shares), rika: rikaWidth,
+    // The side as picked, not as drawn: a middle kept while the window is narrow stays a middle.
+    side: rikaSide(draftSide ?? buildStore.build.ui.home.rika_side, 2), panel,
+    tones: $state.snapshot(tones), heights: $state.snapshot(heights), spans: $state.snapshot(spans), look: { ...look },
+    start: draftStart ?? savedStart, chat: { ...chat },
+  });
+  const same = (a: Snapshot, b: Snapshot) => JSON.stringify(a) === JSON.stringify(b);
+  /** Called before each change (a drag's start counts as one). */
+  function checkpoint() {
+    if (!draft) return;
+    const now = snapshot();
+    if (past.length && same(past[past.length - 1], now)) return;
+    past = [...past.slice(-99), now];
+    future = [];
+  }
+  function restore(state: Snapshot) {
+    draft = state.draft;
+    draftWidths = state.widths;
+    draftRika = state.rika;
+    draftSide = state.side;
+    draftPanel = state.panel;
+    draftTones = state.tones;
+    draftHeights = state.heights;
+    draftSpans = state.spans;
+    draftLook = state.look;
+    // A start (or chat choices) back as saved counts as not picked, so Done leaves the board as it was.
+    draftStart = state.start === savedStart ? null : state.start;
+    draftChat = JSON.stringify(state.chat) === JSON.stringify(chatChoices(buildStore.build.ui.home)) ? null : state.chat;
+  }
+  /** One step back (or forward); a checkpoint a drag left without changing anything is skipped. */
+  function travelHistory(back: boolean) {
+    let from = back ? [...past] : [...future];
+    const to = back ? [...future] : [...past];
+    const now = snapshot();
+    while (from.length && same(from[from.length - 1], now)) from = from.slice(0, -1);
+    const state = from.pop();
+    if (!state) {
+      if (back) past = from;
+      else future = from;
+      return;
+    }
+    to.push(now);
+    if (back) [past, future] = [from, to];
+    else [future, past] = [from, to];
+    restore(state);
+    said = back ? "Undone" : "Redone";
+  }
+  /** Ctrl Z and Ctrl Shift Z (workspace.ts lists them) while editing, except in a text field, which keeps its own. */
+  function historyKey(event: KeyboardEvent) {
+    if (!draft || !pane.active || !(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== "z") return;
+    if ((event.target as HTMLElement | null)?.closest?.("input, textarea, [contenteditable]")) return;
+    event.preventDefault();
+    travelHistory(!event.shiftKey);
+  }
+  function setLook(change: Partial<HomeLook>) {
+    checkpoint();
+    draftLook = { ...look, ...change };
+  }
+  /** Layout's Reset home: the arrangement, sizes, colours, start and look a new workspace starts with (Undo brings yours back). */
+  function resetHome() {
+    checkpoint();
+    const start = DEFAULT_BUILD.ui.home;
+    restore({
+      draft: resolveHome({ columns: start.columns, hidden: [] }, enabled), widths: [...start.widths], rika: start.rika, side: start.rika_side,
+      panel: true, tones: [], heights: [], spans: [], look: homeLook(start), start: start.start, chat: chatChoices(start),
+    });
+    said = "Home reset";
+  }
   /** The edit bar's height: home keeps that much room (and the gap under the bar) free at its foot. */
   let barHeight = $state(0);
   /** Widgets glide to new places after a move (never when edit mode opens or a size changes), unless motion is reduced. */
@@ -219,6 +320,7 @@
     }
   }
   function grab(event: PointerEvent, which: "columns" | "rika") {
+    checkpoint();
     sizing = which;
     (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
   }
@@ -229,6 +331,7 @@
       const now = shares[0];
       const next = event.key === "Home" ? WIDTH_LIMITS.min : event.key === "End" ? WIDTH_LIMITS.max : direction ? now + direction * WIDTH_LIMITS.step : null;
       if (next === null) return;
+      checkpoint();
       draftWidths = splitWidths(next / 2);
     } else {
       const now = rikaWidth || 0.3;
@@ -237,6 +340,7 @@
       const [near, far] = outward < 0 ? [RIKA_LIMITS.max, RIKA_LIMITS.min] : [RIKA_LIMITS.min, RIKA_LIMITS.max];
       const next = event.key === "Home" ? near : event.key === "End" ? far : direction ? now + direction * outward * 0.02 : null;
       if (next === null) return;
+      checkpoint();
       draftRika = rikaShare(next);
     }
     event.preventDefault();
@@ -265,23 +369,33 @@
     const hidden = [...next.hidden.filter((id) => id !== "rika"), ...(panel ? [] : ["rika"])];
     const placed = { rika_side: draftSide ?? buildStore.build.ui.home.rika_side, start: draftStart ?? savedStart };
     const talk = draftChat ? { chat_look: draftChat.look, chat_after: draftChat.after, chat_widgets: draftChat.widgets } : {};
-    if (!(await setPreferences({ ui: { home: { ...next, hidden, ...sized, ...placed, ...talk, tones: $state.snapshot(tones), heights: $state.snapshot(heights) } } }))) {
+    const styled = { tones: $state.snapshot(tones), heights: $state.snapshot(heights), spans: $state.snapshot(spans), ...look };
+    if (!(await setPreferences({ ui: { home: { ...next, hidden, ...sized, ...placed, ...talk, ...styled } } }))) {
       failure = "Could not save the arrangement.";
       return;
     }
+    // A start (or its choices) just chosen shows itself.
+    if (draftStart || draftChat) homeBoard.shown = false;
+    leave();
+  }
+  /** Cancel (and the end of Done): home as the build has it; Cancel saves nothing. */
+  function leave() {
     draft = null;
     draftWidths = null;
     draftHeights = null;
+    draftSpans = null;
+    draftLook = null;
     said = "";
+    failure = "";
     draftRika = null;
     draftSide = null;
-    // A start (or its choices) just chosen shows itself.
-    if (draftStart || draftChat) homeBoard.shown = false;
     draftStart = null;
     draftChat = null;
     draftPanel = null;
     draftTones = null;
     toneInHand = null;
+    past = [];
+    future = [];
     homeEditor.on = false;
   }
   function place(id: HomeWidgetId, column: number, before?: HomeWidgetId) {
@@ -309,6 +423,7 @@
     if (resizeByKey(event, id, column)) return;
     if (!draft || event.shiftKey || !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
     event.preventDefault();
+    checkpoint();
     const items = draft[column];
     if (event.key === "ArrowUp" && index > 0) place(id, column, items[index - 1]);
     else if (event.key === "ArrowDown" && index < items.length - 1) place(id, column, items[index + 2]);
@@ -326,6 +441,7 @@
   function resizeByKey(event: KeyboardEvent, id: HomeWidgetId, column: number) {
     if (!draft || !event.shiftKey || !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) return false;
     event.preventDefault();
+    checkpoint();
     if (event.key === "ArrowUp" || event.key === "ArrowDown") {
       const box = board?.querySelector(`[data-widget="${id}"] .home-widget`)?.getBoundingClientRect();
       const now = widgetHeight(heights, id) ?? box?.height ?? HEIGHT_LIMITS.min;
@@ -350,6 +466,7 @@
   function carry(event: PointerEvent, id: HomeWidgetId | "rika") {
     if (!draft || event.button !== 0) return;
     event.preventDefault();
+    checkpoint();
     carrying = { id, x: event.clientX, y: event.clientY, pointer: event.pointerId };
     if (id !== "rika") dragged = id;
   }
@@ -358,6 +475,7 @@
     const direction = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
     if (!direction) return;
     event.preventDefault();
+    checkpoint();
     draftSide = nextRikaSide(side, direction, across());
     said = `Rika: ${draftSide}`;
     // On the left Rika stands before the widgets in the page, so a move there redraws it: its handle takes the focus back.
@@ -423,6 +541,7 @@
     const box = board?.querySelector(`[data-widget="${id}"] .home-widget`)?.getBoundingClientRect();
     if (!box) return;
     event.preventDefault();
+    checkpoint();
     (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
     stretching = { id, from: event.clientY, start: box.height, pointer: event.pointerId };
   }
@@ -439,6 +558,7 @@
   /** A new widget joins the shortest column. */
   function add(id: HomeWidgetId) {
     if (!draft) return;
+    checkpoint();
     const shortest = draft.length ? draft.reduce((best, column, index) => (column.length < draft![best].length ? index : best), 0) : 0;
     place(id, shortest);
   }
@@ -454,7 +574,7 @@
   }
 </script>
 
-<svelte:window onkeydown={boardKey} />
+<svelte:window onkeydown={(event) => { boardKey(event); historyKey(event); }} />
 
 <!-- A floating Rika's handle, at the right of its title row: the arrow keys move the window. -->
 {#snippet floatHandle()}
@@ -502,7 +622,7 @@
       <div class="splitter rika" role="separator" aria-orientation="vertical" aria-label="Width of Rika's column" tabindex="0"
         aria-valuemin={RIKA_LIMITS.min * 100} aria-valuemax={RIKA_LIMITS.max * 100} aria-valuenow={Math.round((rikaWidth || 0.3) * 100)}
         onpointerdown={(event) => grab(event, "rika")} onpointermove={size} onpointerup={() => (sizing = null)} onpointercancel={() => (sizing = null)}
-        onkeydown={(event) => step(event, "rika")} ondblclick={() => (draftRika = 0)}></div>
+        onkeydown={(event) => step(event, "rika")} ondblclick={() => { checkpoint(); draftRika = 0; }}></div>
     {/if}
   {/if}
 {/snippet}
@@ -517,7 +637,8 @@
           {@const height = widgetHeight(heights, widget)}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <!-- svelte-ignore a11y_click_events_have_key_events -->
-          <div class="slot" data-widget={widget} data-size={isSmall(widget) ? "small" : null} class:dragged={dragged === widget} class:toned={!!toneColor(tones, widget)} class:tone-over={toneOver === widget}
+          <div class="slot" data-widget={widget} data-span={half(widget) ? "half" : null} class:dragged={dragged === widget} class:toned={!!toneColor(tones, widget)} class:tone-over={toneOver === widget}
+            class:tile={tiled(widget)}
             class:sized={height !== null} style:--tone={toneColor(tones, widget)} style:--widget-height={height === null ? null : `${height}px`}
             animate:glide
             ondragover={(event) => { if (toneInHand !== null && !dragged) { event.preventDefault(); toneOver = widget; } else over(event, index, row); }}
@@ -525,14 +646,10 @@
             ondrop={(event) => { event.preventDefault(); if (toneInHand !== null && !dragged) { paint(widget); toneOver = null; toneInHand = null; } }}
             onclick={() => { if (editing && toneInHand !== null) paint(widget); }}>
             {#if editing}
-              <div class="tools">
-                <button type="button" class="handle" data-handle={widget} aria-label={`Move ${titleOf(widget)}: drag, or use the arrow keys; Shift + arrows resize`}
-                  onkeydown={(event) => nudge(event, widget, index, row)}
-                  onpointerdown={(event) => carry(event, widget)}>
-                  <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M5 3.5h.01M5 8h.01M5 12.5h.01M11 3.5h.01M11 8h.01M11 12.5h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
-                </button>
-                <button type="button" class="text-button" onclick={() => draft && (draft = draft.map((items) => items.filter((id) => id !== widget)))}>Remove</button>
-              </div>
+              <WidgetTools id={widget} title={titleOf(widget)} tone={tones.find((item) => item.startsWith(`${widget}:`))?.slice(widget.length + 1) ?? ""} half={half(widget)}
+                onhandlekey={(event) => nudge(event, widget, index, row)} onhandledown={(event) => carry(event, widget)}
+                ontone={(tone) => paint(widget, tone)} onwidth={(wantHalf) => setWidth(widget, wantHalf)}
+                onremove={() => { if (!draft) return; checkpoint(); draft = draft.map((items) => items.filter((id) => id !== widget)); said = `${titleOf(widget)} removed`; }} />
             {/if}
             <div class="content" inert={editing}>
               <HomeWidget {widget} idPrefix={homeId} {revision} {onview} placeholder={editing} />
@@ -542,7 +659,7 @@
               <!-- svelte-ignore a11y_no_static_element_interactions -->
               <div class="resize" data-resize="height" aria-hidden="true" title="Drag to set the height; double-click for its own"
                 onpointerdown={(event) => grabEdge(event, widget)} onpointermove={stretch} onpointerup={letEdgeGo} onpointercancel={letEdgeGo}
-                ondblclick={() => { draftHeights = withHeight(heights, widget, null); said = `${titleOf(widget)}: its own height`; }}></div>
+                ondblclick={() => { checkpoint(); draftHeights = withHeight(heights, widget, null); said = `${titleOf(widget)}: its own height`; }}></div>
             {/if}
           </div>
         {/each}
@@ -551,7 +668,7 @@
           <div class="splitter" role="separator" aria-orientation="vertical" aria-label="Width of the two widget columns" tabindex="0"
             aria-valuemin={WIDTH_LIMITS.min * 50} aria-valuemax={WIDTH_LIMITS.max * 50} aria-valuenow={Math.round(shares[0] * 50)}
             onpointerdown={(event) => grab(event, "columns")} onpointermove={size} onpointerup={() => (sizing = null)} onpointercancel={() => (sizing = null)}
-            onkeydown={(event) => step(event, "columns")} ondblclick={() => (draftWidths = [1, 1])}></div>
+            onkeydown={(event) => step(event, "columns")} ondblclick={() => { checkpoint(); draftWidths = [1, 1]; }}></div>
         {/if}
       </div>
     {/each}
@@ -566,7 +683,8 @@
 {/snippet}
 
 <div class="home" class:paned class:editing class:solo={!panel && !templatePicker.open} class:chat={chatting} class:below={chatting && chat.widgets === "below"} class:opens-chat={toggled}
-  data-tutorial="home" data-rika={side} bind:this={home} bind:clientWidth={roomWidth} bind:clientHeight={roomHeight}
+  data-tutorial="home" data-rika={side} data-density={look.density} data-frame={look.frame} data-corners={look.corners}
+  bind:this={home} bind:clientWidth={roomWidth} bind:clientHeight={roomHeight}
   style:--rika-column={rikaWidth ? `${Math.round(rikaWidth * 100)}%` : null} style:--rika-inline={rikaWidth ? `${Math.round(rikaWidth * 100)}cqi` : null}
   style:--home-columns={columns.length === 2 ? `minmax(0, ${shares[0]}fr) var(--rika-column) minmax(0, ${shares[1]}fr)` : null}
   style:--edit-room={editing && barHeight ? `${barHeight + 38}px` : null}>
@@ -590,7 +708,8 @@
       <span class="count">Editing home</span>
       <span class="sr-only" role="status">{said}</span>
       <i class="rule"></i>
-      <WidgetMenu widgets={spare} placement="top" onpick={add} ondrag={(id) => (dragged = id)} />
+      <WidgetMenu widgets={spare} placement="top" onpick={add} ondrag={(id) => { if (id) checkpoint(); dragged = id; }} />
+      <LayoutPanel {look} onlook={setLook} onreset={resetHome} />
       <div class="swatches" role="group" aria-label="Colours">
         {#each [{ id: "", label: "None", color: "" }, ...TONES] as tone (tone.id)}
           <button type="button" class="swatch" class:none={!tone.id} draggable="true" aria-pressed={toneInHand === tone.id} aria-label={tone.label} title={tone.label}
@@ -607,7 +726,7 @@
           { value: "right", label: "Right" }, { value: "top", label: "Top" }, { value: "floating", label: "Floating" }]} />
       <span class="bar-label" aria-hidden="true">Opens on</span>
       <Select kind="segments" label="Opens on" value={draftStart ?? savedStart}
-        onchange={(value) => { draftStart = value === "chat" ? "chat" : "widgets"; said = `Opens on: ${value === "chat" ? "Chat" : "Widgets"}`; }}
+        onchange={(value) => { checkpoint(); draftStart = value === "chat" ? "chat" : "widgets"; said = `Opens on: ${value === "chat" ? "Chat" : "Widgets"}`; }}
         options={[{ value: "widgets", label: "Widgets" }, { value: "chat", label: "Chat" }]} />
       {#if (draftStart ?? savedStart) === "chat"}
         <Popover label="Chat start" placement="top-start">
@@ -628,8 +747,16 @@
         </Popover>
       {/if}
       <i class="rule"></i>
-      <button type="button" class="text-button" onclick={() => (draftPanel = !panel)}>{panel ? "Hide Rika" : "Show Rika"}</button>
+      <button type="button" class="text-button" onclick={() => { checkpoint(); draftPanel = !panel; }}>{panel ? "Hide Rika" : "Show Rika"}</button>
+      <i class="rule"></i>
+      <button type="button" class="bar-icon" aria-label="Undo" title="Undo (Ctrl Z)" disabled={!past.length} onclick={() => travelHistory(true)}>
+        <Icon name="undo" size={16} />
+      </button>
+      <button type="button" class="bar-icon" aria-label="Redo" title="Redo (Ctrl Shift Z)" disabled={!future.length} onclick={() => travelHistory(false)}>
+        <Icon name="redo" size={16} />
+      </button>
       {#if failure}<span class="failure" role="alert">{failure}</span>{/if}
+      <button type="button" class="text-button" onclick={leave}>Cancel</button>
       <button type="button" class="pill primary" onclick={done}>Done</button>
     </div>
   {/if}
@@ -657,7 +784,15 @@
     --rika-column: clamp(340px, 30vw, 460px);
     /* Rika's width as a length the tiles can subtract (a share set by hand comes in the board's own units). */
     --rika-inline: clamp(340px, 30vw, 460px);
-    --rail-gap: 48px;
+    /* Spacing (ui.home.density): open widgets' gutters and rows, tiles' gaps and padding; corners (ui.home.corners): the tiles' radius. */
+    --open-rail: 48px;
+    --open-gutter: 48px;
+    --open-row: 28px;
+    --tile-rail: 28px;
+    --tile-gap: 20px;
+    --tile-pad: 18px;
+    --tile-radius: 22px;
+    --rail-gap: var(--open-rail);
     flex: 1 1 0px;
     min-height: 120px;
     width: 100%;
@@ -674,8 +809,8 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .board {
-    --gutter: 48px;
-    --row-gap: 28px;
+    --gutter: var(--open-gutter);
+    --row-gap: var(--open-row);
     container-type: inline-size;
     min-width: 0;
     min-height: 0;
@@ -689,48 +824,66 @@
     scrollbar-width: thin;
     scrollbar-color: var(--hairline) transparent;
   }
+  /* A column is rows of widgets. A widget takes a whole row, a half (a small tile, or one
+     set to half width) half of it, so two halves next to each other stand side by side and
+     a half with no half beside it still fills its row. */
   .column {
     min-width: 0;
     display: flex;
-    flex-direction: column;
+    flex-flow: row wrap;
+    align-content: flex-start;
     gap: var(--row-gap);
   }
-  /* A board of tiles: a column is rows of tiles. A tile takes a whole row, a small one half
-     of it, so two small tiles next to each other stand side by side as squares and a small
-     tile with no small neighbour still fills its row. */
-  .board.paned .column {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-content: flex-start;
-  }
-  .board.paned .slot {
+  .slot {
     flex: 1 1 100%;
     min-width: 0;
   }
-  .board.paned .slot.toned[data-size="small"] {
+  .slot[data-span="half"] {
     flex-basis: calc(50% - var(--row-gap) / 2);
   }
-  /* Half a column must still hold a tile: on a board too narrow for that (a phone, or two
-     columns in a small window) a small tile takes its whole row like the others. */
+  /* Half a column must still hold a widget: on a board too narrow for that (a phone, or two
+     columns in a small window) a half takes its whole row like the others. */
   @container (max-width: 439.98px) {
-    .board.paned .slot.toned[data-size="small"] {
+    .slot[data-span="half"] {
       flex-basis: 100%;
     }
   }
   @media (min-width: 1200px) {
     @container (max-width: 899.98px) {
-      .board.paned.sized .slot.toned[data-size="small"] {
+      .board.sized .slot[data-span="half"] {
         flex-basis: 100%;
       }
     }
   }
   /* Tiles sit closer than open widgets do, and as far from each other down as across. */
   .home.paned {
-    --rail-gap: 28px;
+    --rail-gap: var(--tile-rail);
   }
   .board.paned {
-    --gutter: 20px;
-    --row-gap: 20px;
+    --gutter: var(--tile-gap);
+    --row-gap: var(--tile-gap);
+  }
+  .home[data-density="compact"] {
+    --open-rail: 32px;
+    --open-gutter: 32px;
+    --open-row: 16px;
+    --tile-rail: 18px;
+    --tile-gap: 12px;
+    --tile-pad: 14px;
+  }
+  .home[data-density="spacious"] {
+    --open-rail: 64px;
+    --open-gutter: 64px;
+    --open-row: 40px;
+    --tile-rail: 40px;
+    --tile-gap: 28px;
+    --tile-pad: 24px;
+  }
+  .home[data-corners="square"] {
+    --tile-radius: 6px;
+  }
+  .home[data-corners="round"] {
+    --tile-radius: 34px;
   }
   /* Two columns share the room as the build says (even unless resized), once both fit side by side. */
   @media (min-width: 1200px) {
@@ -787,7 +940,7 @@
       display: none;
     }
   }
-  /* Edit mode: each widget gains a handle row and stops taking clicks; a dashed rule marks a free column.
+  /* Edit mode: each widget gains its toolbar and a faint dashed outline and stops taking clicks; a dashed box marks a free column.
      Home stops above the bar (its height, its distance from the window's foot and a gap), so it covers no widget. */
   .home.editing {
     padding-bottom: var(--edit-room, 96px);
@@ -796,51 +949,69 @@
     min-height: 120px;
   }
   .column.spare {
-    border-top: 1px dashed var(--hairline);
+    border: 1px dashed var(--hairline);
+    border-radius: var(--tile-radius);
+  }
+  .board.editing .slot {
+    outline: 1px dashed color-mix(in srgb, var(--ink) 16%, transparent);
+    outline-offset: 4px;
+    border-radius: var(--tile-radius);
+  }
+  .board.editing .slot:hover,
+  .board.editing .slot:focus-within {
+    outline-color: color-mix(in srgb, var(--ink) 38%, transparent);
   }
   .slot.dragged {
     opacity: 0.4;
   }
   /* A colour-coded widget is a tile, as a phone's or a desktop's widgets are: a pane of its
      tone mixed into the page colour, no outline (dark glass with a lit top edge, or one flat
-     fill on a theme whose surfaces are flat). The widget's own top rule goes; the pane is its frame. */
+     fill on a theme whose surfaces are flat). The Panels and Outline frames make every other
+     widget a tile too. The widget's own top rule goes; the pane is its frame. */
   /* A widget with nothing to show right now (Agents with no session) keeps no empty pane. */
-  .board:not(.editing) .slot.toned:not(:has(:global(.home-widget))) {
+  .board:not(.editing) .slot.tile:not(:has(:global(.home-widget))) {
     display: none;
   }
   /* Every tile is one height (a share of an even column's width), so rows line up across
      columns and the tiles' top edge is the board's (and Rika's) top line; one with more to
      show grows, and one sized by hand keeps its height. */
-  .slot.toned {
-    --tile-pad: 18px;
-    --tile-radius: 22px;
+  .slot.tile {
     display: flex;
     flex-direction: column;
     padding: var(--tile-pad);
     border-radius: var(--tile-radius);
+  }
+  .slot.toned {
     background:
       linear-gradient(180deg, color-mix(in srgb, var(--ink) 5%, transparent), transparent 42%),
       color-mix(in srgb, var(--tone) 22%, var(--solid-void, #000));
     box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 9%, transparent);
   }
+  .home[data-frame="panel"] .slot.tile:not(.toned) {
+    background: color-mix(in srgb, var(--ink) 5%, var(--solid-void, #000));
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 7%, transparent);
+  }
+  .home[data-frame="outline"] .slot.tile:not(.toned) {
+    box-shadow: inset 0 0 0 1px var(--hairline);
+  }
   :global(:root[data-theme-surface="flat"]) .slot.toned {
     background: color-mix(in srgb, var(--tone) 18%, var(--solid-void, #000));
     box-shadow: none;
   }
-  .slot.toned:not(.sized) {
+  .slot.tile:not(.sized) {
     box-sizing: border-box;
     min-height: calc((100cqi - var(--gutter)) / 4.2);
   }
-  .slot.toned .content {
+  .slot.tile .content {
     flex: 1 1 auto;
     min-height: 0;
     display: flex;
     flex-direction: column;
   }
-  .slot.toned:not(.sized) .content > :global(.home-widget) {
+  .slot.tile:not(.sized) .content > :global(.home-widget) {
     flex: 1 1 auto;
   }
-  .slot.toned :global(.home-widget) {
+  .slot.tile :global(.home-widget) {
     border-top: 0;
     padding: 0;
   }
@@ -848,7 +1019,13 @@
   .board:not(.editing) .slot.toned:has(:global(.open:hover)) {
     background: color-mix(in srgb, var(--tone) 25%, var(--solid-void, #000));
   }
-  .slot.tone-over {
+  .home[data-frame="panel"] .board:not(.editing) .slot.tile:not(.toned):has(:global(.open:hover)) {
+    background: color-mix(in srgb, var(--ink) 8%, var(--solid-void, #000));
+  }
+  .home[data-frame="outline"] .board:not(.editing) .slot.tile:not(.toned):has(:global(.open:hover)) {
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .board.editing .slot.tone-over {
     outline: 2px dashed color-mix(in srgb, var(--ink) 55%, transparent);
     outline-offset: 2px;
     border-radius: 18px;
@@ -1010,12 +1187,35 @@
     .home[data-rika="middle"]:not(.solo) .board .splitter {
       display: none;
     }
-    .home[data-rika="middle"]:not(.solo) .slot.toned:not(.sized) {
+    .home[data-rika="middle"]:not(.solo) .slot.tile:not(.sized) {
       min-height: calc((100cqi - var(--rika-inline) - var(--rail-gap) * 2) / 4.2);
     }
   }
   .failure {
     color: var(--muted);
+  }
+  /* Undo and Redo in the bar: round icon buttons, dimmed with nothing to step to. */
+  .bar-icon {
+    display: grid;
+    place-items: center;
+    width: var(--control-h, 28px);
+    height: var(--control-h, 28px);
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .bar-icon:hover:not(:disabled),
+  .bar-icon:focus-visible {
+    background: color-mix(in srgb, var(--ink) 9%, transparent);
+  }
+  .bar-icon:disabled {
+    color: var(--muted);
+    opacity: 0.5;
+    cursor: default;
   }
   .quiet {
     margin: 12px 0 0;

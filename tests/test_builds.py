@@ -197,6 +197,22 @@ def test_the_css_check_finishes_on_text_that_ends_mid_token(text):
     assert result, f"check_css did not finish on {text!r}"
 
 
+def test_home_spacing_frames_corners_and_widget_widths_are_kept_and_bad_values_refused():
+    home = {"density": "spacious", "frame": "outline", "corners": "square", "spans": ["agenda:1", "next:2"]}
+    checked = document.check(json.dumps({"schema": 1, "ui": {"home": home}}))
+    assert checked.ok and checked.warnings == []
+    assert {key: checked.build["ui"]["home"][key] for key in home} == home
+    defaults = document.defaults()["ui"]["home"]
+    assert (defaults["density"], defaults["frame"], defaults["corners"], defaults["spans"]) == ("comfortable", "open", "rounded", [])
+    # A mode keeps its own home with the same fields while another mode is current.
+    modes = {"list": [{"id": "work", "name": "Work", "template": "job-search", "home": home}, {"id": "student", "name": "Student", "template": "student"}], "current": "student"}
+    kept = document.check(json.dumps({"schema": 1, "ui": {"modes": modes}}))
+    assert kept.ok and kept.warnings == []
+    assert {key: kept.build["ui"]["modes"]["list"][0]["home"][key] for key in home} == home
+    for bad in ({"density": "tight"}, {"frame": "glass"}, {"corners": 4}, {"spans": ["agenda:3"]}, {"spans": ["agenda:half"]}, {"spans": ["agenda:1", "agenda:1"]}):
+        assert not document.check(json.dumps({"schema": 1, "ui": {"home": bad}})).ok, bad
+
+
 # What a build holds and never holds -------------------------------------------------------
 
 def test_a_build_has_exactly_the_documented_sections():
