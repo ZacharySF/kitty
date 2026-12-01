@@ -658,7 +658,7 @@ page nothing is sent.
 **Talk to Rika.** Voice is the **voice** module's (its pack holds the speech engine);
 without it Rika is text only: Space types and there is no Brain dump. Hold **Space** in
 Rika's field for at least 0.3 s and speak;
-let go and Rika gets what you said (a quick tap still types a space; words typed
+let go and Rika gets what you said (Space still types its space the moment it goes down, and a key pressed before Space comes up counts as typing; words typed
 first lead the spoken request). While it listens the mark turns and the field shows
 the words as they are heard; **Escape** drops them and nothing is sent. No Space
 keycap or hint is drawn. Keep holding
