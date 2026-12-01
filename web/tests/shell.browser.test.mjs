@@ -528,9 +528,9 @@ describe("shell: arrow keys", () => {
     await page.locator("body").click({ position: { x: 5, y: 600 } });
     assert.equal((await active(study)).trim(), "Session");
     await page.keyboard.press("ArrowRight");
-    await page.waitForFunction(() => document.querySelector('nav[aria-label="Study tools"] [aria-pressed="true"]')?.textContent?.trim() === "Progress");
+    await page.waitForFunction(() => document.querySelector('nav[aria-label="Study tools"] [aria-current="page"]')?.textContent?.trim() === "Progress");
     await page.keyboard.press("ArrowLeft");
-    await page.waitForFunction(() => document.querySelector('nav[aria-label="Study tools"] [aria-pressed="true"]')?.textContent?.trim() === "Session");
+    await page.waitForFunction(() => document.querySelector('nav[aria-label="Study tools"] [aria-current="page"]')?.textContent?.trim() === "Session");
     // In a text field the arrows move the caret, not the tabs.
     await page.evaluate(() => {
       const field = Object.assign(document.createElement("input"), { ariaLabel: "Scratch field", value: "abc" });

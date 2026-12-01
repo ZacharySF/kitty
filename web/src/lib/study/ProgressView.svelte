@@ -1,628 +1,671 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { api } from "../api";
-  import StreakRing from "./StreakRing.svelte";
-  import { minutesLabel, type Collection, type Item, type StudyDay, type Workspace } from "./types";
+  import DatePicker from "../ui/DatePicker.svelte";
+  import OverflowMenu, { type OverflowItem } from "../ui/OverflowMenu.svelte";
+  import Popover from "../ui/Popover.svelte";
+  import Select from "../ui/Select.svelte";
+  import { UNASSIGNED_COLOR, type Collection, type Item, type Workspace } from "./types";
 
   /**
-   * Progress: the selected period's days stacked in subject colours beside a
-   * share ring, a month calendar tinted by each day's main subject with
-   * weekly-goal checks, and goal rings for today, this week and flashcard reviews.
+   * Progress, one row per class (lab Q3 C): each class's period day by day (a month: week by
+   * week), a bar toward its weekly goal, the change on the period before and its own Log
+   * button, with the daily totals underneath. The header steps through weeks or months,
+   * shows the streak and logs study; ⋯ holds every goal.
    */
-  let { data, period, onedit, onlog }: {
+  let { data, period: requested, date, onnavigate, onedit, onlog }: {
     data: Workspace;
+    /** The period asked for; the table follows the loaded one, so a switch never mixes them. */
     period: "week" | "month";
+    /** The anchor date being shown; empty for today. */
+    date: string;
+    onnavigate: (anchor: string, period?: "week" | "month") => void;
     onedit: (kind: Collection, item?: Item, defaults?: Partial<Item>) => void;
-    onlog: () => void;
+    /** Opens Log study; `subjectId` picks the class ("" for unassigned), undefined keeps the default. */
+    onlog: (subjectId?: string) => void;
   } = $props();
 
-  const subject = (id: number | null) => data.subjects.find((item) => item.id === id);
-  const colour = (id: number | null) => subject(id)?.color || "var(--subtle)";
-  const nameOf = (id: number | null) => subject(id)?.name || "Unassigned";
-  const at = (date: string) => new Date(`${date}T12:00:00`);
-  const short = (date: string, options: Intl.DateTimeFormatOptions) => at(date).toLocaleDateString(undefined, options);
+  const at = (day: string) => new Date(`${day}T12:00:00`);
+  const fmt = (day: string, options: Intl.DateTimeFormatOptions) => at(day).toLocaleDateString(undefined, options);
+  const addDays = (day: string, count: number) => {
+    const next = at(day);
+    next.setDate(next.getDate() + count);
+    return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}-${String(next.getDate()).padStart(2, "0")}`;
+  };
+  /** `11h 20m`, `1h 05m`, `45m`, `2h`, `0m` from minutes. */
+  const hm = (minutes: number) => {
+    const total = Math.round(minutes);
+    const hours = Math.floor(total / 60), rest = total % 60;
+    return hours ? (rest ? `${hours}h ${String(rest).padStart(2, "0")}m` : `${hours}h`) : `${rest}m`;
+  };
 
-  // B · subject-stacked bars + share ring
-  const days = $derived(data.stats.history.days);
-  const ceiling = $derived(Math.max(1, Math.ceil(Math.max(3600, ...days.map((day) => day.seconds)) / 3600)) * 3600);
-  const share = $derived([...data.stats.history.subjects].sort((a, b) => b.seconds - a.seconds));
-  const shareTotal = $derived(share.reduce((sum, item) => sum + item.seconds, 0));
-  const RADIUS = 52;
-  const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
-  const arcs = $derived(share.reduce<{ id: number | null; len: number; offset: number }[]>((list, item) => {
-    const offset = list.length ? list[list.length - 1].offset + list[list.length - 1].len : 0;
-    list.push({ id: item.id, len: shareTotal ? (item.seconds / shareTotal) * CIRCUMFERENCE : 0, offset });
-    return list;
-  }, []));
-  /** The subject being isolated (hover or click in the legend); `undefined` when none. */
-  let hot = $state<number | null | undefined>(undefined);
-  let pinned = $state(false);
-  let hotDay = $state<number | null>(null);
-  const focus = $derived(hot === undefined ? null : share.find((item) => item.id === hot) ?? null);
-  const dayLabel = (day: StudyDay) => period === "week" ? short(day.date, { weekday: "short" }) : String(at(day.date).getDate());
+  const history = $derived(data.stats.history);
+  const period = $derived(history.period);
+  const today = $derived(data.stats.today);
+  const keyOf = (id: number | null | undefined) => (id == null ? "none" : String(id));
 
-  // C · month calendar tinted by each day's main subject
-  const byDate = $derived(new Map(data.stats.days.map((day) => [day.date, day])));
-  const monthStart = $derived(`${data.stats.history.start.slice(0, 7)}-01`);
-  const calendar = $derived.by(() => {
-    const first = at(monthStart);
-    const lead = (first.getDay() + 6) % 7;
-    const length = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
-    const cells: (string | null)[] = [...Array(lead).fill(null)];
-    for (let index = 1; index <= length; index++) cells.push(`${monthStart.slice(0, 8)}${String(index).padStart(2, "0")}`);
-    while (cells.length % 7) cells.push(null);
-    return Array.from({ length: cells.length / 7 }, (_, week) => cells.slice(week * 7, week * 7 + 7));
+  /** The table's columns: the week's days, or the month split at each Monday. */
+  const buckets = $derived.by(() => {
+    if (period === "week")
+      return history.days.map((day) => ({ key: day.date, label: fmt(day.date, { weekday: "short" }), title: fmt(day.date, { weekday: "long", day: "numeric", month: "long" }), dates: [day.date] }));
+    const weeks: { key: string; label: string; title: string; dates: string[] }[] = [];
+    for (const day of history.days) {
+      if (!weeks.length || at(day.date).getDay() === 1) {
+        const label = fmt(day.date, { month: "short", day: "numeric" });
+        weeks.push({ key: day.date, label, title: `Week of ${label}`, dates: [] });
+      }
+      weeks[weeks.length - 1].dates.push(day.date);
+    }
+    return weeks;
   });
-  const monthMax = $derived(Math.max(1, ...calendar.flat().map((date) => (date && byDate.get(date)?.seconds) || 0)));
-  const studyDays = $derived(calendar.flat().filter((date) => date && byDate.get(date)?.seconds).length);
-  const iso = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-  const mondayOf = (week: (string | null)[]) => {
-    const known = week.findIndex(Boolean);
-    const date = at(week[known]!);
-    date.setDate(date.getDate() - known);
-    return iso(date);
-  };
-  const weekSeconds = (monday: string) => {
-    const date = at(monday);
-    let seconds = 0;
-    for (let index = 0; index < 7; index++, date.setDate(date.getDate() + 1)) seconds += byDate.get(iso(date))?.seconds || 0;
-    return seconds;
-  };
-  const allStudy = (period: string) => data.targets.find((item) => item.period === period && !item.subject_id && !item.project_id)
-    ?? data.targets.find((item) => item.period === period);
-  const weeklyGoal = $derived(allStudy("weekly"));
-  let picked = $state<string | null>(null);
-  /** Today when it is in the month shown, else that month's last day with study. */
-  const selected = $derived(picked && calendar.flat().includes(picked) ? picked
-    : calendar.flat().includes(data.stats.today) ? data.stats.today
-    : calendar.flat().filter((date) => date && byDate.get(date)?.seconds).at(-1) ?? monthStart);
-  const selectedDay = $derived(byDate.get(selected));
+  const nowIndex = $derived(buckets.findIndex((bucket) => bucket.dates.includes(today)));
+  /** Minutes per class key, one entry per column. */
+  const grid = $derived.by(() => {
+    const byDate = new Map(history.days.map((day) => [day.date, day]));
+    const out = new Map<string, number[]>();
+    buckets.forEach((bucket, index) => {
+      for (const day of bucket.dates) for (const part of byDate.get(day)?.subjects ?? []) {
+        const key = keyOf(part.id);
+        if (!out.has(key)) out.set(key, Array(buckets.length).fill(0));
+        out.get(key)![index] += part.seconds / 60;
+      }
+    });
+    return out;
+  });
+  const columnTotals = $derived(buckets.map((bucket) => bucket.dates.reduce((sum, day) => sum + (history.days.find((item) => item.date === day)?.seconds ?? 0), 0) / 60));
+  const total = $derived(history.seconds / 60);
+  /** Minutes per class key in the period before the one shown. */
+  const before = $derived.by(() => {
+    const out = new Map<string, number>();
+    for (const day of data.stats.days) if (day.date >= history.previous && day.date < history.start)
+      for (const part of day.subjects) out.set(keyOf(part.id), (out.get(keyOf(part.id)) ?? 0) + part.seconds / 60);
+    return out;
+  });
 
-  // E · goal rings
-  const goalFor = (target: Item | undefined) => target && data.stats.goals.find((item) => item.id === target.id);
+  /** A month's goal is the weekly goal over its share of weeks. */
+  const factor = $derived(period === "week" ? 1 : history.days.length / 7);
+  const unscoped = (kind: string) => data.targets.find((item) => item.period === kind && !item.subject_id && !item.project_id);
+  const dailyGoal = $derived(unscoped("daily"));
+  const classGoal = (id: number | null) => id === null ? undefined
+    : data.targets.find((item) => item.period === "weekly" && item.subject_id === id && !item.project_id);
+
+  const rows = $derived.by(() => {
+    const list = data.subjects.map((subject) => ({ key: String(subject.id), id: subject.id as number | null, name: subject.name || subject.title || "Subject", tone: subject.color || "var(--subtle)" }));
+    if (grid.has("none") || before.has("none")) list.push({ key: "none", id: null, name: "Unassigned", tone: UNASSIGNED_COLOR });
+    return list.map((row) => {
+      const days = grid.get(row.key) ?? Array(buckets.length).fill(0);
+      const target = classGoal(row.id);
+      const sum = days.reduce((a, b) => a + b, 0);
+      return { ...row, days, target, goal: target ? Math.round((target.minutes || 0) * factor) : 0, total: sum, delta: sum - (before.get(row.key) ?? 0), quiet: !sum && !before.get(row.key) };
+    });
+  });
+  const overall = $derived.by(() => {
+    const target = unscoped("weekly");
+    return target ? Math.round((target.minutes || 0) * factor) : rows.reduce((sum, row) => sum + row.goal, 0);
+  });
+  /** Every class bar shares one scale so rows compare: the biggest goal or total, plus headroom. */
+  const scale = $derived(Math.max(60, ...rows.map((row) => Math.max(row.goal, row.total))) * 1.08);
+  /** A mini bar is full at 90 minutes a day, or 5 hours a week. */
+  const cap = $derived(period === "week" ? 90 : 300);
+  const signed = (minutes: number) => `${minutes > 0 ? "+" : minutes < 0 ? "−" : ""}${hm(Math.abs(minutes))}`;
+
+  const rangeLabel = $derived.by(() => {
+    if (period === "month") return fmt(history.start, { month: "long", year: "numeric" });
+    const end = addDays(history.start, 6);
+    const sameMonth = history.start.slice(0, 7) === end.slice(0, 7);
+    const text = `${fmt(history.start, { month: "short", day: "numeric" })} – ${sameMonth ? Number(end.slice(8)) : fmt(end, { month: "short", day: "numeric" })}`;
+    return end.slice(0, 4) === today.slice(0, 4) ? text : `${text}, ${end.slice(0, 4)}`;
+  });
+
+  // Jump to date: a full, real date typed or picked moves the view and closes the popover.
+  let jumpOpen = $state(false);
+  let jumpTo = $state("");
+  let jumpPopover = $state<{ close: (refocus?: boolean) => void }>();
+  const real = (day: string) => /^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(at(day).getTime()) && addDays(day, 0) === day;
+  function jump(next: string) {
+    jumpTo = next;
+    if (!real(next)) return;
+    // After a picked day's own calendar has closed and refocused, so focus lands on the range.
+    setTimeout(() => jumpPopover?.close(true));
+    onnavigate(next);
+  }
+
   let reviews = $state<{ done: number; due: number } | null>(null);
   onMount(() => {
     api<{ stats: { due: number; days: { day: string; reviews: number }[] } }>("/flashcards")
       .then((overview) => (reviews = { done: overview.stats.days.find((day) => day.day === data.stats.today)?.reviews || 0, due: overview.stats.due }))
       .catch(() => (reviews = null));
   });
-  const rings = $derived.by(() => {
-    const daily = allStudy("daily"), weekly = weeklyGoal;
-    const today = goalFor(daily), week = goalFor(weekly);
-    return [
-      { label: "Today", tone: "var(--c1)", have: today?.seconds ?? data.stats.today_seconds, want: today?.goal_seconds ?? 0, unit: "time", period: "daily" },
-      { label: "This week", tone: "var(--c3)", have: week?.seconds ?? data.stats.week_seconds, want: week?.goal_seconds ?? 0, unit: "time", period: "weekly" },
-      { label: "Flashcard reviews", tone: "var(--c6)", have: reviews?.done ?? 0, want: reviews ? reviews.done + reviews.due : 0, unit: "cards", period: "" },
-    ];
-  });
-  const amount = (value: number, unit: string) => unit === "time" ? minutesLabel(value) : `${value} ${value === 1 ? "card" : "cards"}`;
-  let hotRing = $state<number | null>(null);
+
+  const newGoal = (defaults: Partial<Item>) => onedit("targets", undefined, defaults);
+  const menu = $derived<OverflowItem[]>([
+    ...data.targets.map((target) => ({ label: `Edit ${target.title || "goal"}`, onselect: () => onedit("targets", target) })),
+    ...(data.targets.length ? [{ separator: true } as const] : []),
+    { label: "Add goal", onselect: () => onedit("targets") },
+  ]);
+  const word = $derived(period === "week" ? "week" : "month");
 </script>
 
-<div class="progress">
-  <StreakRing streak={data.stats.daily_streak} logged={data.stats.today_seconds > 0} {onlog} />
-  <section class="panel stacked" aria-label="Study by subject">
-    <div class="bars">
-      <header>
-        <span class="eyebrow">{period === "week" ? "Week" : "Month"} · by subject</span>
-        <strong>{hotDay === null ? minutesLabel(data.stats.history.seconds) : `${short(days[hotDay].date, { weekday: "short", day: "numeric", month: "short" })} · ${minutesLabel(days[hotDay].seconds)}`}</strong>
-      </header>
-      <div class="plot" style:--count={days.length}>
-        {#each [1, 0.5, 0] as fraction (fraction)}
-          <span class="grid" style:bottom={`calc(20px + ${fraction} * (100% - 20px))`}><em>{Math.round((ceiling * fraction) / 360) / 10}h</em></span>
-        {/each}
-        {#each days as day, index (day.date)}
-          <button type="button" class="day-bar" data-today={day.date === data.stats.today}
-            aria-label={`${short(day.date, { weekday: "long", day: "numeric", month: "long" })}: ${minutesLabel(day.seconds)}${day.subjects.length ? `, mostly ${nameOf(day.subjects[0].id)}` : ""}`}
-            onmouseenter={() => (hotDay = index)} onmouseleave={() => (hotDay = null)} onfocus={() => (hotDay = index)} onblur={() => (hotDay = null)}>
-            <span class="stack" style:height={`${(day.seconds / ceiling) * 100}%`}>
-              {#each day.subjects as part (part.id)}
-                <i data-subject={part.id ?? "none"} style:flex-grow={part.seconds} style:background={colour(part.id)} class:dim={hot !== undefined && hot !== part.id}></i>
-              {/each}
-            </span>
-            {#if period === "week" || index % 2 === 0 || day.date === data.stats.today}<small>{dayLabel(day)}</small>{/if}
-          </button>
+<section class="progress" aria-label="Progress">
+  <header class="head">
+    <Select label="Period" kind="segments" value={requested} onchange={(next) => onnavigate(date || history.start, next as "week" | "month")}
+      options={[{ value: "week", label: "Week" }, { value: "month", label: "Month" }]} />
+    <span class="step">
+      <button type="button" class="btn quiet icon" aria-label={`Previous ${word}`} title={`Previous ${word}`} onclick={() => onnavigate(history.previous)}>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" /></svg>
+      </button>
+      <Popover bind:this={jumpPopover} bind:open={jumpOpen} label="Jump to date" onopen={() => (jumpTo = "")}>
+        {#snippet trigger(props)}
+          <button type="button" class="btn quiet range" aria-label={`${rangeLabel}, jump to date`} title="Jump to date" {...props}>{rangeLabel}</button>
+        {/snippet}
+        <div class="jump">
+          <label for="progress-jump">Jump to date</label>
+          <DatePicker id="progress-jump" label="Date" bind:value={() => jumpTo, jump} />
+          <button type="button" class="btn" onclick={() => { jumpPopover?.close(true); onnavigate(""); }}>This {word}</button>
+        </div>
+      </Popover>
+      <button type="button" class="btn quiet icon" aria-label={`Next ${word}`} title={`Next ${word}`} onclick={() => onnavigate(history.next)}>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg>
+      </button>
+    </span>
+    {#if data.stats.daily_streak}
+      <span class="meta" title={`${data.stats.weekly_streak} week streak`}><span class="num">{data.stats.daily_streak}</span> day streak</span>
+    {/if}
+    {#if reviews && reviews.done + reviews.due}
+      <span class="meta" title="Flashcard reviews today"><span class="num">{reviews.done}/{reviews.done + reviews.due}</span> reviews</span>
+    {/if}
+    <button type="button" class="btn primary push" onclick={() => onlog()}>Log study</button>
+    <OverflowMenu label="More progress actions" items={menu} />
+  </header>
+
+  <div class="all">
+    <div class="all-num">
+      <strong class="num" data-testid="progress-total">{hm(total)}</strong>
+      {#if overall}<span class="num">of {hm(overall)}</span>{/if}
+    </div>
+    <div class="all-bar" role="img" aria-label={overall ? `${hm(total)} of ${hm(overall)} this ${word}` : `${hm(total)} this ${word}`}>
+      {#each rows as row (row.key)}
+        {#if row.total}<i style:width={`${(row.total / Math.max(overall, total)) * 100}%`} style:background={row.tone}></i>{/if}
+      {/each}
+    </div>
+  </div>
+
+  <div class="table" class:month={period === "month"} role="table" aria-label={`${period === "week" ? "Week" : "Month"} by class`} style:--cols={buckets.length}>
+    <div class="tr th" role="row">
+      <span role="columnheader" class="name">Class</span>
+      <div class="days">
+        {#each buckets as bucket, index (bucket.key)}
+          <span role="columnheader" class="num day" class:now={index === nowIndex} title={bucket.title}>{bucket.label}</span>
         {/each}
       </div>
+      <span role="columnheader" class="bar">{period === "week" ? "Week" : "Month"} toward goal</span>
+      <span role="columnheader" class="r tot">Total</span>
+      <span role="columnheader" class="r last">Last {word}</span>
+      <span role="columnheader" class="log"><span class="sr-only">Log</span></span>
     </div>
-    <div class="share">
-      <svg viewBox="0 0 140 140" width="140" height="140" aria-hidden="true">
-        <circle cx="70" cy="70" r={RADIUS} class="track" />
-        {#each arcs as arc (arc.id)}
-          <circle cx="70" cy="70" r={RADIUS} class="arc" class:dim={hot !== undefined && hot !== arc.id} class:hot={hot === arc.id}
-            style:stroke={colour(arc.id)} style:stroke-dasharray={`${Math.max(0, arc.len - 2)} ${CIRCUMFERENCE}`} style:stroke-dashoffset={-arc.offset} />
-        {/each}
-        <text x="70" y="70" class="big">{focus ? `${Math.round((focus.seconds / Math.max(1, shareTotal)) * 100)}%` : minutesLabel(shareTotal)}</text>
-        <text x="70" y="86" class="small">{focus ? nameOf(focus.id).split(" ")[0] : period === "week" ? "7 days" : "month"}</text>
-      </svg>
-      {#if share.length}
-        <ul>
-          {#each share as item (item.id)}
-            <li>
-              <button type="button" aria-pressed={pinned && hot === item.id}
-                onmouseenter={() => { if (!pinned) hot = item.id; }} onmouseleave={() => { if (!pinned) hot = undefined; }}
-                onclick={() => { pinned = !(pinned && hot === item.id); hot = pinned ? item.id : undefined; }}>
-                <span class="dot" style:background={colour(item.id)}></span>{nameOf(item.id)}<b>{minutesLabel(item.seconds)}</b>
-              </button>
-            </li>
+    {#each rows as row (row.key)}
+      <div class="tr" role="row" style:--tone={row.tone}>
+        <span role="cell" class="name" title={row.name}><span class="dot"></span><span class="label">{row.name}</span></span>
+        <div class="days">
+          {#each buckets as bucket, index (bucket.key)}
+            {@const minutes = row.days[index]}
+            <span role="cell" class="day" class:now={index === nowIndex} title={minutes >= 0.5 ? `${bucket.label}: ${hm(minutes)}` : undefined}>
+              {#if minutes >= 0.5}<i style:transform={`scaleY(${Math.max(0.1, Math.min(1, minutes / cap))})`}></i>{:else}<em></em>{/if}
+              <span class="sr-only">{minutes >= 0.5 ? hm(minutes) : "none"}</span>
+            </span>
           {/each}
-        </ul>
-      {:else}
-        <p class="muted">Your first completed session will appear here.</p>
-      {/if}
-    </div>
-  </section>
-
-  <section class="panel calendar" aria-label="Study calendar">
-    <div>
-      <header>
-        <strong>{short(monthStart, { month: "long", year: "numeric" })}</strong>
-        <span class="eyebrow">{studyDays} study {studyDays === 1 ? "day" : "days"}{data.stats.daily_streak ? ` · ${data.stats.daily_streak}-day streak` : ""} · {data.stats.weekly_streak}-week streak</span>
-      </header>
-      <div class="dow" aria-hidden="true">{#each ["M", "T", "W", "T", "F", "S", "S"] as letter, index (index)}<span>{letter}</span>{/each}<span></span></div>
-      {#each calendar as week, row (row)}
-        {@const monday = mondayOf(week)}
-        {@const seconds = weekSeconds(monday)}
-        {@const current = week.includes(data.stats.today)}
-        {@const hit = weeklyGoal ? seconds >= (weeklyGoal.minutes || 0) * 60 : seconds > 0}
-        <div class="week">
-          {#each week as date, index (date ?? `blank-${row}-${index}`)}
-            {#if date}
-              {@const day = byDate.get(date)}
-              {@const main = day?.subjects[0]}
-              <button type="button" class="day" class:on={selected === date} data-today={date === data.stats.today}
-                style:--tone={main ? colour(main.id) : "var(--subtle)"} style:--depth={day?.seconds ? `${18 + (day.seconds / monthMax) * 70}%` : "0%"}
-                aria-label={`${short(date, { day: "numeric", month: "long" })}: ${day?.seconds ? `${minutesLabel(day.seconds)}, mostly ${nameOf(main!.id)}` : "rest day"}`}
-                aria-pressed={selected === date} onclick={() => (picked = date)}>
-                <span>{Number(date.slice(8))}</span>
-              </button>
-            {:else}<span></span>{/if}
-          {/each}
-          <span class="week-check" class:hit role="img"
-            aria-label={`${current ? "This week" : `Week of ${short(monday, { day: "numeric", month: "short" })}`}: ${minutesLabel(seconds)}${weeklyGoal ? ` of ${weeklyGoal.minutes} min goal${hit ? ", met" : ""}` : hit ? ", studied" : ", no study"}`}
-            title={weeklyGoal ? `Weekly goal: ${weeklyGoal.minutes} min` : "A week with study keeps the weekly streak"}>✓</span>
         </div>
-      {/each}
-    </div>
-    <aside>
-      <span class="eyebrow">{short(selected, { weekday: "short", day: "numeric", month: "short" })}{selected === data.stats.today ? " · today" : ""}</span>
-      <strong class="big">{selectedDay?.seconds ? minutesLabel(selectedDay.seconds) : "Rest day"}</strong>
-      {#if selectedDay?.seconds}
-        <p class="main"><span class="dot" style:background={colour(selectedDay.subjects[0].id)}></span>Mostly {nameOf(selectedDay.subjects[0].id)}</p>
-        <div class="split" aria-hidden="true">{#each selectedDay.subjects as part (part.id)}<i style:flex-grow={part.seconds} style:background={colour(part.id)}></i>{/each}</div>
-        <ul class="parts">{#each selectedDay.subjects as part (part.id)}<li><span class="dot" style:background={colour(part.id)}></span>{nameOf(part.id)}<b>{minutesLabel(part.seconds)}</b></li>{/each}</ul>
-      {:else}
-        <p class="muted">Rest days don't break a weekly streak.</p>
-      {/if}
-    </aside>
-  </section>
-
-  <section class="panel rings" aria-label="Goal rings">
-    <svg viewBox="0 0 170 170" width="170" height="170" aria-hidden="true">
-      {#each rings as ring, index (ring.label)}
-        {@const radius = 74 - index * 18}
-        {@const length = 2 * Math.PI * radius}
-        <circle cx="85" cy="85" r={radius} class="ring-track" style:stroke={ring.tone} />
-        {#if ring.want && ring.have}
-          <circle cx="85" cy="85" r={radius} class="ring-arc" class:dim={hotRing !== null && hotRing !== index} style:stroke={ring.tone}
-            style:stroke-dasharray={`${length * Math.min(1, ring.have / ring.want)} ${length}`} style:--length={length} />
-        {/if}
-      {/each}
-    </svg>
-    <div class="ring-side">
-      <ul>
-        {#each rings as ring, index (ring.label)}
-          <li onmouseenter={() => (hotRing = index)} onmouseleave={() => (hotRing = null)}>
-            <span class="bar" style:background={ring.tone}></span>
-            <div>
-              <span class="eyebrow">{ring.label}</span>
-              {#if ring.want}
-                <strong>{amount(ring.have, ring.unit)} <small>/ {amount(ring.want, ring.unit)}</small></strong>
-              {:else if ring.unit === "cards"}
-                <strong>{amount(ring.have, ring.unit)} <small>{reviews ? "· nothing due" : "· flashcards unavailable"}</small></strong>
-              {:else}
-                <strong>{amount(ring.have, ring.unit)} <small>· no goal</small></strong>
-              {/if}
-            </div>
-            {#if ring.want}<b style:color={ring.tone}>{Math.round((ring.have / ring.want) * 100)}%</b>
-            {:else if ring.period}<button type="button" class="set" onclick={() => onedit("targets", undefined, { title: ring.period === "daily" ? "Daily study" : "Weekly study", period: ring.period, minutes: ring.period === "daily" ? 60 : 300 })}>Set goal</button>{/if}
-          </li>
+        <span role="cell" class="bar">
+          <span class="track">
+            {#each row.days as minutes, index (index)}
+              {#if minutes >= 0.5}<i style:width={`${(minutes / scale) * 100}%`}></i>{/if}
+            {/each}
+          </span>
+          {#if row.goal}<span class="goal" data-goal style:left={`${(row.goal / scale) * 100}%`} title={`Goal ${hm(row.goal)}`}></span>{/if}
+        </span>
+        <span role="cell" class="r num tot">
+          <b class:met={row.goal > 0 && row.total >= row.goal}>{hm(row.total)}</b>
+          {#if row.target}
+            / <button type="button" class="inline" aria-label={`Goal ${hm(row.goal)} for ${row.name}`} title="Edit goal" onclick={() => onedit("targets", row.target)}>{hm(row.goal)}</button>
+          {:else if row.id !== null}
+            <button type="button" class="inline set" aria-label={`Set goal for ${row.name}`} title={`Set a weekly goal for ${row.name}`}
+              onclick={() => newGoal({ title: `${row.name} weekly`, period: "weekly", minutes: 180, subject_id: row.id })}>Set goal</button>
+          {/if}
+        </span>
+        <span role="cell" class="r num last">
+          {#if row.quiet}–{:else}<span class:up={row.delta >= 0.5} class:down={row.delta <= -0.5}>{signed(row.delta)}</span>{/if}
+        </span>
+        <span role="cell" class="log">
+          <button type="button" class="btn quiet icon add" aria-label={`Log study for ${row.name}`} title={`Log study for ${row.name}`} onclick={() => onlog(row.key === "none" ? "" : row.key)}>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
+          </button>
+        </span>
+      </div>
+    {:else}
+      <div class="tr lone" role="row">
+        <span role="cell" class="lone-cell">Add a class to track its week. <button type="button" class="btn" onclick={() => onedit("subjects")}>Add class</button></span>
+      </div>
+    {/each}
+    <div class="tr foot" role="row">
+      <span role="cell" class="name">{period === "week" ? "Daily" : "Weekly"} total</span>
+      <div class="days">
+        {#each buckets as bucket, index (bucket.key)}
+          {@const minutes = columnTotals[index]}
+          <span role="cell" class="num day sum" class:now={index === nowIndex}
+            class:met={!!dailyGoal && minutes >= (dailyGoal.minutes || 0) * bucket.dates.length}>{minutes >= 0.5 ? hm(minutes) : "–"}</span>
         {/each}
-      </ul>
-      <details>
-        <summary>All goals · {data.targets.length}</summary>
-        <ul class="goal-list">
-          {#each data.targets as target (target.id)}
-            {@const goal = goalFor(target)}
-            <li>
-              <span>{target.title} · {target.period} · {nameOf(target.subject_id ?? null)}</span>
-              <progress value={goal?.seconds || 0} max={goal?.goal_seconds || 1}></progress>
-              <small>{minutesLabel(goal?.seconds || 0)} / {target.minutes} min</small>
-              <button type="button" class="set" onclick={() => onedit("targets", target)}>Edit</button>
-            </li>
-          {/each}
-        </ul>
-        <button type="button" class="set" onclick={() => onedit("targets")}>Add goal</button>
-      </details>
+      </div>
+      <span role="cell" class="goalnote" aria-colspan="4">
+        {#if dailyGoal}Daily goal <button type="button" class="inline num" aria-label={`Daily goal ${hm(dailyGoal.minutes || 0)}`} title="Edit daily goal" onclick={() => onedit("targets", dailyGoal)}>{hm(dailyGoal.minutes || 0)}</button>
+        {:else}<button type="button" class="btn" onclick={() => newGoal({ title: "Daily study", period: "daily", minutes: 60 })}>Set daily goal</button>{/if}
+      </span>
     </div>
-  </section>
-</div>
+  </div>
+</section>
 
 <style>
+  /* The Study pane is the surface; Progress sits in it without a box of its own. */
   .progress {
-    container-type: inline-size;
+    container: progress / inline-size;
     display: grid;
-    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-    gap: 12px;
-    align-items: start;
+    gap: 22px;
+    min-width: 0;
+    color: var(--ink);
+    font: 400 var(--fs-control) / 1.4 var(--font-ui);
   }
-  .progress > .panel {
-    margin: 0;
+  .num {
+    font-family: var(--font-code);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
   }
-  .stacked {
-    grid-column: 1 / -1;
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    min-height: var(--control-h-lg);
+  }
+  .step {
+    display: inline-flex;
+    align-items: center;
+  }
+  .push {
+    margin-left: auto;
+  }
+  .meta {
+    padding-left: 14px;
+    border-left: 1px solid var(--hairline);
+    color: var(--muted);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .meta .num {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: var(--control-h);
+    padding: 0 12px;
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-control);
+    background: transparent;
+    color: var(--ink);
+    font: 500 var(--fs-control) var(--font-ui);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .btn:hover {
+    border-color: var(--border);
+    background: color-mix(in srgb, var(--ink) 7%, transparent);
+  }
+  .btn.primary {
+    border-color: var(--ink);
+    background: var(--ink);
+    color: var(--solid-void);
+  }
+  .btn.primary:hover {
+    background: color-mix(in srgb, var(--ink) 88%, var(--solid-void));
+  }
+  .btn.quiet {
+    border-color: transparent;
+    color: var(--muted);
+  }
+  .btn.quiet:hover {
+    color: var(--ink);
+  }
+  .btn.icon {
+    width: var(--control-h);
+    padding: 0;
+  }
+  .btn svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .range {
+    min-width: 128px;
+    padding: 0 8px;
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .jump {
     display: grid;
-    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
-    gap: 18px;
+    gap: 8px;
+    width: 220px;
+    padding: 10px;
   }
-  @container (max-width: 760px) {
-    .progress,
-    .stacked,
-    .calendar {
-      grid-template-columns: minmax(0, 1fr);
-    }
+  .jump label {
+    color: var(--muted);
+    font: 600 var(--fs-label) / 1.3 var(--font-ui);
   }
-  header {
+  .jump .btn {
+    justify-self: start;
+  }
+
+  .all {
+    display: grid;
+    gap: 10px;
+  }
+  .all-num {
     display: flex;
     align-items: baseline;
-    justify-content: space-between;
-    gap: 8px;
-    margin-bottom: 10px;
+    gap: 10px;
   }
-  header strong {
-    color: var(--ink);
-    font: 600 18px var(--font-ui);
+  .all-num strong {
+    font-size: 30px;
+    font-weight: 600;
+    line-height: 1;
   }
-  .plot {
-    position: relative;
-    display: grid;
-    grid-template-columns: repeat(var(--count), minmax(0, 1fr));
-    gap: clamp(2px, calc(70px / var(--count)), 10px);
-    height: 200px;
-    padding: 0 0 20px 30px;
-  }
-  .grid {
-    position: absolute;
-    left: 30px;
-    right: 0;
-    border-top: 1px dashed color-mix(in srgb, var(--border) 60%, transparent);
-  }
-  .grid em {
-    position: absolute;
-    left: -30px;
-    top: -7px;
-    color: var(--subtle);
-    font: normal 500 9px var(--font-ui);
-  }
-  .day-bar {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
-    align-items: center;
-    height: 100%;
-    padding: 0;
-    border: 0;
-    background: none;
-  }
-  .stack {
-    display: flex;
-    flex-direction: column-reverse;
-    gap: 2px;
-    width: min(100%, 30px);
-    transition: transform 0.2s ease;
-  }
-  .stack i {
-    min-height: 2px;
-    border-radius: 3px;
-    transition: opacity 0.2s ease;
-  }
-  .day-bar:hover .stack,
-  .day-bar:focus-visible .stack {
-    transform: scaleX(1.12);
-  }
-  .dim {
-    opacity: 0.18;
-  }
-  .day-bar small {
-    position: absolute;
-    bottom: -18px;
-    color: var(--subtle);
-    font: 500 9.5px var(--font-ui);
-    text-transform: uppercase;
-  }
-  .day-bar[data-today="true"] small {
-    color: var(--ink);
-  }
-  .share {
-    display: grid;
-    grid-template-columns: 140px minmax(0, 1fr);
-    align-items: center;
-    gap: 14px;
-  }
-  /* A fixed size: with only a viewBox, WebKit sizes the SVG past its 140px column and over the legend. */
-  .share svg {
-    display: block;
-    width: 140px;
-    height: 140px;
-  }
-  .share svg circle {
-    fill: none;
-    stroke-width: 14;
-    transform: rotate(-90deg);
-    transform-origin: 70px 70px;
-  }
-  .share .track {
-    stroke: color-mix(in srgb, var(--ink) 8%, transparent);
-  }
-  .share .arc {
-    transition: opacity 0.2s ease, stroke-width 0.2s ease;
-  }
-  .share .arc.hot {
-    stroke-width: 18;
-  }
-  .big {
-    fill: var(--ink);
-    font: 700 18px var(--font-ui);
-    text-anchor: middle;
-  }
-  .small {
-    fill: var(--muted);
-    font: 500 8px var(--font-ui);
-    letter-spacing: 0.1em;
-    text-anchor: middle;
-    text-transform: uppercase;
-  }
-  ul {
-    display: grid;
-    gap: 2px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .share button {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    padding: 5px 8px;
-    border: 0;
-    border-radius: 8px;
-    background: none;
-    color: var(--ink);
-    font: 12.5px var(--font-ui);
-    text-align: left;
-  }
-  .share button:hover,
-  .share button[aria-pressed="true"] {
-    background: color-mix(in srgb, var(--ink) 6%, transparent);
-  }
-  li b {
-    margin-left: auto;
+  .all-num span {
     color: var(--muted);
-    font: 500 10.5px var(--font-ui);
+    font-size: 14px;
+  }
+  .all-bar {
+    display: flex;
+    gap: 2px;
+    height: 12px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--ink) 8%, transparent);
+    overflow: hidden;
+  }
+  .all-bar i {
+    height: 100%;
+  }
+
+  .table {
+    --col: 46px;
+    display: grid;
+    min-width: 0;
+  }
+  .table.month {
+    --col: 60px;
+  }
+  .tr {
+    display: grid;
+    grid-template-columns: 150px repeat(var(--cols), var(--col)) minmax(0, 1fr) 132px 92px 40px;
+    align-items: center;
+    column-gap: 6px;
+    min-height: 52px;
+    border-top: 1px solid var(--hairline);
+  }
+  .days {
+    display: contents;
+  }
+  .tr.th {
+    min-height: 30px;
+    border-top: 0;
+    color: var(--muted);
+    font: 600 var(--fs-label) var(--font-ui);
+    white-space: nowrap;
+  }
+  .th .day {
+    height: auto;
+    font-weight: 500;
+  }
+  .th .now {
+    color: var(--ink);
+    font-weight: 700;
+  }
+  .r {
+    text-align: right;
+  }
+  .name {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    font-weight: 600;
+  }
+  .name .label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .dot {
     flex: none;
     width: 8px;
     height: 8px;
     border-radius: 999px;
-  }
-  .calendar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 190px;
-    gap: 16px;
-    align-items: start;
-  }
-  .dow,
-  .week {
-    display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr)) 22px;
-    gap: 5px;
-  }
-  .week {
-    margin-top: 5px;
-  }
-  .dow span {
-    color: var(--subtle);
-    font: 500 9px var(--font-ui);
-    text-align: center;
+    background: var(--tone, var(--subtle));
   }
   .day {
-    position: relative;
-    height: 34px;
-    padding: 0;
-    border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--tone) var(--depth), var(--surface-raised));
-    color: var(--ink);
-    transition: transform 0.12s ease, border-color 0.12s ease;
-  }
-  .day:hover {
-    transform: translateY(-1px);
-    border-color: var(--tone);
-  }
-  .day.on {
-    border-color: var(--ink);
-    box-shadow: 0 0 0 1px var(--ink);
-  }
-  .day span {
-    position: absolute;
-    top: 3px;
-    left: 6px;
-    font: 500 9.5px var(--font-ui);
-    text-shadow: 0 0 4px var(--solid-void);
-  }
-  .day[data-today="true"]::after {
-    content: "";
-    position: absolute;
-    right: 5px;
-    bottom: 5px;
-    width: 5px;
-    height: 5px;
-    border-radius: 999px;
-    background: var(--ink);
-  }
-  .week-check {
-    display: grid;
-    place-items: center;
-    color: var(--subtle);
-    font-size: 11px;
-    opacity: 0.35;
-  }
-  .week-check.hit {
-    color: var(--success);
-    opacity: 1;
-  }
-  aside {
-    display: grid;
-    gap: 8px;
-    padding: 12px;
-    border: 1px solid var(--hairline);
-    border-radius: 12px;
-    background: var(--surface-raised);
-  }
-  aside .big {
-    color: var(--ink);
-    font: 700 22px var(--font-ui);
-  }
-  .main {
     display: flex;
-    align-items: center;
-    gap: 7px;
-    margin: 0;
-    color: var(--ink);
-    font-size: 13px;
+    justify-content: center;
+    align-items: flex-end;
+    height: 36px;
   }
-  .split {
-    display: flex;
-    gap: 2px;
-    height: 6px;
-  }
-  .split i {
-    border-radius: 3px;
-  }
-  .parts b {
-    white-space: nowrap;
-  }
-  .parts li {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    color: var(--muted);
-    font-size: 12px;
-  }
-  .rings {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    gap: 20px;
-  }
-  .ring-track {
-    fill: none;
-    stroke-width: 13;
-    opacity: 0.13;
-  }
-  .ring-arc {
-    fill: none;
-    stroke-width: 13;
-    stroke-linecap: round;
-    transform: rotate(-90deg);
-    transform-origin: 85px 85px;
-    animation: sweep 1.1s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-    transition: opacity 0.2s ease;
-  }
-  .ring-arc.dim {
-    opacity: 0.25;
-  }
-  @keyframes sweep {
-    from {
-      stroke-dasharray: 0 var(--length);
-    }
-  }
-  .ring-side {
-    display: grid;
-    gap: 10px;
-    min-width: 0;
-  }
-  .ring-side > ul {
-    gap: 6px;
-  }
-  .ring-side > ul > li {
-    display: grid;
-    grid-template-columns: 3px minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 12px;
-    padding: 6px 8px;
-    border-radius: 9px;
-  }
-  .ring-side > ul > li:hover {
+  .tr:not(.th) .day.now:not(.sum) {
+    border-radius: var(--r-item);
     background: color-mix(in srgb, var(--ink) 5%, transparent);
   }
-  .bar {
-    align-self: stretch;
+  .day i {
+    width: 14px;
+    height: 32px;
     border-radius: 3px;
+    background: var(--tone);
+    transform-origin: bottom;
   }
-  .ring-side strong {
-    display: block;
-    color: var(--ink);
-    font: 700 17px var(--font-ui);
-  }
-  .ring-side strong small {
-    color: var(--muted);
-    font: 500 11px var(--font-ui);
-  }
-  .ring-side li > b {
-    font: 600 12px var(--font-ui);
-  }
-  .set {
-    padding: 2px 9px;
-    border: 1px solid var(--hairline);
+  .day em {
+    width: 4px;
+    height: 4px;
+    margin-bottom: 2px;
     border-radius: 999px;
-    background: transparent;
-    color: var(--muted);
-    font: 500 11px var(--font-ui);
+    background: var(--subtle);
+    opacity: 0.6;
   }
-  .set:hover {
+  .bar {
+    position: relative;
+    margin: 0 18px 0 16px;
+  }
+  .th .bar {
+    margin: 0;
+  }
+  .track {
+    display: flex;
+    gap: 2px;
+    height: 10px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--ink) 8%, transparent);
+    overflow: hidden;
+  }
+  .track i {
+    height: 100%;
+    background: var(--tone);
+  }
+  .track i:nth-child(even) {
+    opacity: 0.72;
+  }
+  .goal {
+    position: absolute;
+    top: -5px;
+    bottom: -5px;
+    width: 2px;
+    margin-left: -1px;
+    border-radius: 1px;
+    background: var(--ink);
+  }
+  .tot {
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .tot b {
     color: var(--ink);
-    border-color: var(--border);
+    font-weight: 600;
   }
-  .goal-list {
-    gap: 6px;
-    margin: 8px 0;
+  .tot b.met,
+  .sum.met {
+    color: var(--success);
   }
-  .goal-list li {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 2px 8px;
-    font-size: 12px;
+  .inline {
+    min-width: 24px;
+    min-height: 24px;
+    padding: 0 2px;
+    border: 0;
+    border-radius: var(--r-item);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
   }
-  .goal-list progress {
-    accent-color: var(--accent);
-    width: 100%;
+  .inline:hover {
+    color: var(--ink);
+    background: color-mix(in srgb, var(--ink) 7%, transparent);
   }
-  .goal-list small {
+  .inline.set {
+    margin-left: 6px;
+    padding: 0 6px;
+    font-family: var(--font-ui);
+    font-size: var(--fs-label);
+  }
+  .last {
     color: var(--muted);
-    font: 500 10.5px var(--font-ui);
   }
-  @media (prefers-reduced-motion: reduce) {
-    .ring-arc {
-      animation: none;
+  .up {
+    color: var(--success);
+  }
+  .down {
+    color: var(--warning);
+  }
+  .log {
+    display: flex;
+    justify-content: flex-end;
+  }
+  .tr.foot {
+    min-height: 44px;
+  }
+  .foot .name {
+    color: var(--muted);
+  }
+  .sum {
+    align-items: center;
+    height: auto;
+    color: var(--ink);
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .sum.now {
+    font-weight: 700;
+  }
+  .goalnote {
+    grid-column: span 4;
+    margin-left: 16px;
+    color: var(--muted);
+    font-size: var(--fs-label);
+    white-space: nowrap;
+  }
+  .goalnote .inline {
+    color: var(--ink);
+  }
+  .tr.lone {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lone-cell {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    color: var(--muted);
+  }
+
+  /* A pane narrower than the lab's: tighter fixed columns leave the goal bar room. */
+  @container progress (max-width: 1100px) {
+    .table:not(.month) {
+      --col: 40px;
     }
-    .stack,
+    .tr {
+      grid-template-columns: 128px repeat(var(--cols), var(--col)) minmax(0, 1fr) 116px 80px var(--control-h);
+    }
+    .bar {
+      margin: 0 12px 0 10px;
+    }
+  }
+  /* Narrow: each class is its name and Log, then its days, then its bar beside total and change.
+     The rows share the table's columns (subgrid), so totals and changes line up. */
+  @container progress (max-width: 760px) {
+    .table {
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      column-gap: 10px;
+    }
+    .tr {
+      grid-column: 1 / -1;
+      grid-template-columns: subgrid;
+      row-gap: 8px;
+      padding: 10px 0;
+    }
+    .tr > .name { grid-area: 1 / 1 / 2 / 3; }
+    .log { grid-area: 1 / 3; }
+    .days {
+      grid-area: 2 / 1 / 3 / -1;
+      display: grid;
+      grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+      gap: 4px;
+    }
+    .bar { grid-area: 3 / 1; margin: 0 4px 0 0; }
+    .tot { grid-area: 3 / 2; }
+    .last { grid-area: 3 / 3; }
     .day {
-      transition: none;
+      height: 28px;
+    }
+    .day i {
+      height: 24px;
+    }
+    .tr.th {
+      padding-bottom: 4px;
+    }
+    /* The header keeps the day names and the column labels; Class and Log stay for screen readers. */
+    .th > :is(.name, .log) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .th .days {
+      grid-row: 1;
+    }
+    .th > :is(.bar, .tot, .last) {
+      grid-row: 2;
+    }
+    .foot .goalnote {
+      grid-area: 1 / 2 / 2 / -1;
+      margin: 0;
+      text-align: right;
+    }
+    .foot > .name { grid-area: 1 / 1; }
+    .tr.lone .lone-cell {
+      grid-column: 1 / -1;
+    }
+    .meta {
+      padding-left: 0;
+      border-left: 0;
     }
   }
 </style>

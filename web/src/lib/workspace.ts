@@ -309,7 +309,11 @@ const shortcutGroups: ShortcutGroup[] = [
       ["Space / p", "Start, pause, or resume the study timer"],
       ["s / r", "Stop / reset the study timer"],
       ["b", "Skip the current break"],
-      ["[ / ]", "Open or close the subjects and guide drawers"],
+      ["[ / ]", "Fold the class list / open or close Guide & notes"],
+      ["t on the Session tab", "Add a task to the queue"],
+      ["m / n on the Mind map tab", "Find or switch a map / start a new one"],
+      ["h / c / e / a on the Tools tab", "History, recall note, reflection note, AI suggestions"],
+      ["l on the Tools tab", "Log study"],
     ],
   },
   {
