@@ -942,3 +942,159 @@ describe("a chat start's look, what follows the first message and the way to the
     await context.close();
   });
 });
+
+describe("edit mode's options", () => {
+  const bar = (page) => page.getByRole("toolbar", { name: "Home editing" });
+  async function edit(page) {
+    await page.keyboard.press("Control+Shift+Space");
+    await bar(page).waitFor();
+  }
+  const box = (page, id) => page.locator(`.board [data-widget="${id}"]`).evaluate((node) => { const b = node.getBoundingClientRect(); return { top: Math.round(b.top), left: Math.round(b.left), width: Math.round(b.width) }; });
+  const slots = (page) => page.locator(".board [data-widget]").evaluateAll((nodes) => nodes.map((node) => node.dataset.widget));
+  const tools = (page, name) => page.getByRole("toolbar", { name: `${name} options` });
+  const opensOn = (page) => bar(page).getByRole("group", { name: "Opens on" });
+  const drawnSide = (page) => page.locator(".home").getAttribute("data-rika");
+  async function placeRika(page, name) {
+    await bar(page).getByRole("combobox", { name: "Rika" }).click();
+    await page.getByRole("listbox", { name: "Rika" }).getByRole("option", { name: new RegExp(`^${name}`) }).click();
+    await page.getByRole("listbox", { name: "Rika" }).waitFor({ state: "detached" });
+  }
+
+  test("Layout sets spacing, frames and corners, shows them at once, and Done saves them", async () => {
+    const { page, problems, context, prefs } = await open();
+    await edit(page);
+    const gap = () => page.locator(".board .column").first().evaluate((node) => parseFloat(getComputedStyle(node).rowGap));
+    const before = await gap();
+    await bar(page).getByRole("button", { name: "Layout" }).click();
+    const layout = page.getByRole("dialog", { name: "Layout" });
+    // Rika's place is the bar's own control, so Layout holds the look and Reset home only.
+    assert.deepEqual(await layout.getByRole("group").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label"))), ["Spacing", "Frames", "Corners"]);
+    await layout.getByRole("group", { name: "Spacing" }).getByRole("button", { name: "Spacious" }).click();
+    await layout.getByRole("group", { name: "Frames" }).getByRole("button", { name: "Outline" }).click();
+    await layout.getByRole("group", { name: "Corners" }).getByRole("button", { name: "Square" }).click();
+    assert.ok((await gap()) > before, "spacious spreads the widgets further apart");
+    assert.deepEqual(await page.locator(".home").evaluate((node) => [node.dataset.density, node.dataset.frame, node.dataset.corners]), ["spacious", "outline", "square"]);
+    await page.keyboard.press("Escape");
+    await layout.waitFor({ state: "hidden" });
+    await bar(page).getByRole("button", { name: "Done" }).click();
+    await bar(page).waitFor({ state: "detached" });
+    assert.deepEqual([prefs.ui.home.density, prefs.ui.home.frame, prefs.ui.home.corners], ["spacious", "outline", "square"]);
+    assert.equal(await page.locator(".home").getAttribute("data-frame"), "outline");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("Panels and Outline frame a widget without a colour as a tile", async () => {
+    const { page, context } = await open({ home: { ...HOME, tones: [] } });
+    await edit(page);
+    const tiled = () => page.locator('.board [data-widget="goals"]').evaluate((node) => [node.classList.contains("tile"), getComputedStyle(node).paddingTop]);
+    assert.deepEqual(await tiled(), [false, "0px"], "an open widget without a colour is no tile");
+    await bar(page).getByRole("button", { name: "Layout" }).click();
+    await page.getByRole("dialog", { name: "Layout" }).getByRole("group", { name: "Frames" }).getByRole("button", { name: "Panels" }).click();
+    const [tile, padding] = await tiled();
+    assert.ok(tile && parseFloat(padding) > 0, "a panel frames it");
+    await context.close();
+  });
+
+  test("a widget's width button halves it, two halves in a column share a row, and Done saves the widths", async () => {
+    const { page, context, prefs } = await open();
+    await edit(page);
+    assert.notEqual((await box(page, "goals")).top, (await box(page, "week")).top);
+    await tools(page, "Goals").getByRole("button", { name: "Half width" }).click();
+    await tools(page, "This week").getByRole("button", { name: "Half width" }).click();
+    const [goals, week] = [await box(page, "goals"), await box(page, "week")];
+    assert.equal(goals.top, week.top, "two halves share a row");
+    assert.ok(Math.abs(goals.width - week.width) <= 1);
+    assert.equal(await tools(page, "Goals").getByRole("button", { name: "Full width" }).count(), 1, "the button now offers the way back");
+    await bar(page).getByRole("button", { name: "Done" }).click();
+    await bar(page).waitFor({ state: "detached" });
+    assert.deepEqual(prefs.ui.home.spans, ["goals:1", "week:1"]);
+    await context.close();
+  });
+
+  test("a widget's colour is picked from its own toolbar", async () => {
+    const { page, context, prefs } = await open();
+    await edit(page);
+    await tools(page, "Goals").getByRole("button", { name: "Colour" }).click();
+    await page.getByRole("dialog", { name: "Goals colour" }).getByRole("button", { name: "Colour 5" }).click();
+    assert.equal(await page.locator('.board [data-widget="goals"]').evaluate((node) => node.style.getPropertyValue("--tone")), "var(--c5)");
+    await bar(page).getByRole("button", { name: "Done" }).click();
+    await bar(page).waitFor({ state: "detached" });
+    assert.ok(prefs.ui.home.tones.includes("goals:c5"));
+    await context.close();
+  });
+
+  test("Undo, or Ctrl Z, steps back through the edits one at a time, and Redo, or Ctrl Shift Z, forward", async () => {
+    const { page, context } = await open();
+    await edit(page);
+    const start = await slots(page);
+    await tools(page, "Goals").getByRole("button", { name: "Remove Goals" }).click();
+    await tools(page, "This week").getByRole("button", { name: "Remove This week" }).click();
+    assert.deepEqual(await slots(page), start.filter((id) => id !== "goals" && id !== "week"));
+    await bar(page).getByRole("button", { name: "Undo" }).click();
+    assert.deepEqual(await slots(page), start.filter((id) => id !== "goals"));
+    await page.keyboard.press("Control+z");
+    assert.deepEqual(await slots(page), start);
+    assert.equal(await bar(page).getByRole("button", { name: "Undo" }).isDisabled(), true, "nothing left to undo");
+    await page.keyboard.press("Control+Shift+z");
+    assert.deepEqual(await slots(page), start.filter((id) => id !== "goals"));
+    await bar(page).getByRole("button", { name: "Redo" }).click();
+    assert.deepEqual(await slots(page), start.filter((id) => id !== "goals" && id !== "week"));
+    assert.equal(await bar(page).getByRole("button", { name: "Redo" }).isDisabled(), true, "nothing left to redo");
+    await context.close();
+  });
+
+  test("Undo takes back where Rika stands, what home opens on and Hide Rika too", async () => {
+    const { page, context, prefs } = await open();
+    await edit(page);
+    await placeRika(page, "Right");
+    assert.equal(await drawnSide(page), "right");
+    await opensOn(page).getByRole("button", { name: "Chat" }).click();
+    await bar(page).getByRole("button", { name: "Hide Rika" }).click();
+    await page.locator(".rika-panel").waitFor({ state: "detached" });
+    const undo = bar(page).getByRole("button", { name: "Undo" });
+    await undo.click();
+    await page.locator(".rika-panel").waitFor();
+    await undo.click();
+    assert.equal(await opensOn(page).getByRole("button", { name: "Widgets" }).getAttribute("aria-pressed"), "true");
+    await undo.click();
+    assert.equal(await drawnSide(page), "left");
+    await bar(page).getByRole("button", { name: "Done" }).click();
+    await bar(page).waitFor({ state: "detached" });
+    assert.deepEqual([prefs.ui.home.rika_side, prefs.ui.home.start, prefs.ui.home.hidden.includes("rika")], ["left", "widgets", false]);
+    await context.close();
+  });
+
+  test("Reset home puts back the home a new workspace starts with, and Undo brings this one back", async () => {
+    const { page, context } = await open();
+    await edit(page);
+    const start = await slots(page);
+    await bar(page).getByRole("button", { name: "Layout" }).click();
+    await page.getByRole("dialog", { name: "Layout" }).getByRole("button", { name: "Reset home" }).click();
+    const reset = await slots(page);
+    assert.notDeepEqual(reset, start);
+    assert.ok(reset.includes("agenda") && !reset.includes("goals"), `reset home holds ${reset}`);
+    assert.equal(await page.locator(".board .slot.toned").count(), 0, "the colours went too");
+    await page.keyboard.press("Escape");
+    await bar(page).getByRole("button", { name: "Undo" }).click();
+    assert.deepEqual(await slots(page), start);
+    await context.close();
+  });
+
+  test("Cancel puts home back as it was and saves nothing", async () => {
+    const { page, context, prefs } = await open();
+    const saved = structuredClone(prefs.ui.home);
+    const start = await slots(page);
+    await edit(page);
+    await tools(page, "Goals").getByRole("button", { name: "Remove Goals" }).click();
+    await tools(page, "Applications").getByRole("button", { name: "Half width" }).click();
+    await placeRika(page, "Right");
+    await opensOn(page).getByRole("button", { name: "Chat" }).click();
+    await bar(page).getByRole("button", { name: "Cancel" }).click();
+    await bar(page).waitFor({ state: "detached" });
+    assert.deepEqual(await slots(page), start);
+    assert.equal(await drawnSide(page), "left");
+    assert.deepEqual(prefs.ui.home, saved);
+    await context.close();
+  });
+});

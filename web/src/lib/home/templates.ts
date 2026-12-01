@@ -265,12 +265,12 @@ export function missingLine(labels: string[]): string {
 
 /** The build's home as a template writes it: everything `arrangement` sets. */
 export type TemplateHome = HomeLayout & {
-  widths: number[]; heights: string[]; rika: number; rika_side: RikaSide; start: HomeStart; chat_look: ChatLook; tones: string[]; template: TemplateId; template_offered: true;
+  widths: number[]; heights: string[]; spans: string[]; rika: number; rika_side: RikaSide; start: HomeStart; chat_look: ChatLook; tones: string[]; template: TemplateId; template_offered: true;
 };
 
 /**
  * What applying writes to the build: the arrangement, Rika's place (off home is "rika" among
- * the hidden), the start, its look and colours, even shares and no hand-set heights, which template it
+ * the hidden), the start, its look and colours, even shares and no hand-set heights or widths, which template it
  * was (a chat start's question), and that the offer was made.
  */
 export function arrangement(template: Template): { ui: { home: TemplateHome } } {
@@ -278,7 +278,7 @@ export function arrangement(template: Template): { ui: { home: TemplateHome } } 
   return {
     ui: {
       home: {
-        columns: columns.map((column) => [...column]), hidden: panel ? [...hidden] : [...hidden, "rika"], widths: [1, 1], heights: [],
+        columns: columns.map((column) => [...column]), hidden: panel ? [...hidden] : [...hidden, "rika"], widths: [1, 1], heights: [], spans: [],
         rika, rika_side, start, chat_look, tones: [...tones], template: template.id, template_offered: true,
       },
     },

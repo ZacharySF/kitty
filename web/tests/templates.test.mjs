@@ -234,7 +234,7 @@ test('applying a template arranges home, places Rika, sets the start and colours
     assert.deepEqual(Object.keys(patch), ['ui']);
     assert.deepEqual(Object.keys(patch.ui), ['home']);
     assert.deepEqual(patch.ui.home, {
-      columns: item.home.columns, hidden: item.home.panel ? item.home.hidden : [...item.home.hidden, 'rika'], widths: [1, 1], heights: [],
+      columns: item.home.columns, hidden: item.home.panel ? item.home.hidden : [...item.home.hidden, 'rika'], widths: [1, 1], heights: [], spans: [],
       rika: item.home.rika, rika_side: item.home.rika_side, start: item.home.start, chat_look: item.home.chat_look ?? 'centred', tones: item.home.tones, template: item.id, template_offered: true,
     });
     assert.notEqual(patch.ui.home.columns, item.home.columns, 'the patch shares the template\'s arrays');

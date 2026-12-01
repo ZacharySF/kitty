@@ -213,3 +213,39 @@ export function withHeight(heights: readonly string[], widget: string, pixels: n
   const rest = heights.filter((item) => !item.startsWith(`${widget}:`));
   return pixels === null ? rest : [...rest, `${widget}:${snapHeight(pixels)}`];
 }
+
+/** Home's look (the build's `ui.home.density`, `frame` and `corners`), each with the value home has always had first. */
+export const HOME_DENSITIES = ["comfortable", "compact", "spacious"] as const;
+export const HOME_FRAMES = ["open", "panel", "outline"] as const;
+export const HOME_CORNERS = ["rounded", "square", "round"] as const;
+export type HomeLook = { density: (typeof HOME_DENSITIES)[number]; frame: (typeof HOME_FRAMES)[number]; corners: (typeof HOME_CORNERS)[number] };
+
+/** The look to draw: a missing value, or one this build does not know, is the usual one. */
+export function homeLook(saved: { density?: unknown; frame?: unknown; corners?: unknown }): HomeLook {
+  const known = <T extends string>(values: readonly T[], value: unknown): T => values.find((item) => item === value) ?? values[0];
+  return { density: known(HOME_DENSITIES, saved.density), frame: known(HOME_FRAMES, saved.frame), corners: known(HOME_CORNERS, saved.corners) };
+}
+
+/**
+ * A widget's width set by hand (the build keeps `ui.home.spans`, one `widget:halves` entry per
+ * widget: 1 for half its column, 2 for all of it): a half takes half its column's row, so two
+ * halves next to each other stand side by side; a half with no half beside it still fills its row.
+ */
+export type Span = "half" | "full";
+const HALVES: Record<Span, string> = { half: "1", full: "2" };
+export function widgetSpan(spans: readonly string[], widget: string): Span | null {
+  const value = spans.find((item) => item.startsWith(`${widget}:`))?.slice(widget.length + 1);
+  return value === HALVES.half ? "half" : value === HALVES.full ? "full" : null;
+}
+
+/** `spans` with `widget` given `span`, or back to its usual width (null); other widgets' entries are kept. */
+export function withSpan(spans: readonly string[], widget: string, span: Span | null): string[] {
+  const rest = spans.filter((item) => !item.startsWith(`${widget}:`));
+  return span ? [...rest, `${widget}:${HALVES[span]}`] : rest;
+}
+
+/** Whether `widget` takes half a row: as set by hand, else only a small widget drawn as a tile (`tiled`). */
+export function isHalf(spans: readonly string[], widget: string, tiled: boolean): boolean {
+  const span = widgetSpan(spans, widget);
+  return span ? span === "half" : tiled && isSmall(widget);
+}

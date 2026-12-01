@@ -247,6 +247,7 @@ const shortcutGroups: ShortcutGroup[] = [
       ["Ctrl + Space · Ctrl / ⌘ + K", "Search commands, sections, and jobs"],
       ["Ctrl + Space on home", "Open Study → Math (Ctrl / ⌘ + K searches from home)"],
       ["Ctrl + Shift + Space", "Edit this page"],
+      ["Ctrl + Z / Ctrl + Shift + Z", "In home's edit mode: undo / redo the last change"],
       ["Ctrl + N", "New note page; in Study it takes the selected class"],
       ["Ctrl + Shift + N", "Quick note with a class, here or in its own window"],
       ["Ctrl + Tab / Ctrl + Shift + Tab", "Next / previous tab, wrapping (works inside editors too)"],
