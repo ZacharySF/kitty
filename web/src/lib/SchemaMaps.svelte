@@ -22,7 +22,8 @@
   /**
    * The one mind-map editor (Q18 D, Q19 A): Notes' Map mode (embedded, the page's own map),
    * Study's Mind map tab and the Mind maps view (Ctrl K) all open it. Chrome: a slim top bar
-   * (map switcher, title, layout, ⋯), the Notes canvas pill for building, a small bar on
+   * (map switcher, title, layout, ⋯; on Study's tab no bar: the title floats top left and opens
+   * a searchable switcher, M), the Notes canvas pill for building, a small bar on
    * the selected topic and a zoom corner; the canvas fills the rest. Edits autosave and the
    * save state is a dot on the tab.
    */
@@ -2006,6 +2007,60 @@
   const LAYOUTS = [["tree", "Tree"], ["radial", "Radial"], ["force", "Force"]] as const;
   let switching = $state(false), layoutOpen = $state(false), styleOpen = $state(false), draftTitle = $state("");
   let ctxWidth = $state(0);
+  /** Study's Mind map tab (Q5 C): no bars; the open map's title floats top left and opens a searchable switcher. */
+  const floating = $derived(!embedded && section === "study");
+  let mapQuery = $state(""), renaming = $state(false), renameFrom = "";
+  const mapMatches = $derived(maps.filter(m => m.title.toLowerCase().includes(mapQuery.trim().toLowerCase())));
+  const modeLabel = (id: string) => MODES.find(m => m.value === id)?.label ?? id;
+  function pickMap(id: number) {
+    switching = false;
+    view = "edit";
+    if (id !== current?.id) void open(id);
+  }
+  function newFromSwitcher() {
+    switching = false;
+    view = "edit";
+    creating = true;
+  }
+  /** Search field: Enter opens the first match; arrows walk the rows. */
+  function switcherKey(e: KeyboardEvent) {
+    const rows = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>("input[type=search], .find-row")];
+    const at = rows.indexOf(document.activeElement as HTMLElement);
+    if (e.key === "Enter" && at === 0) {
+      e.preventDefault();
+      if (mapMatches[0]) pickMap(mapMatches[0].id);
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      rows[(at + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length]?.focus();
+    }
+  }
+  function startRename() {
+    if (!current || !editable) return;
+    renameFrom = current.title;
+    renaming = true;
+  }
+  function endRename(keep: boolean) {
+    if (!renaming) return;
+    renaming = false;
+    if (!keep && current && current.title !== renameFrom) { remember(); current.title = renameFrom; }
+  }
+  /** M opens the switcher, N a new map, from anywhere on the tab except a topic (typing renames it), a field or a dialog. */
+  function mapShortcut(e: KeyboardEvent) {
+    if (!floating || !pane.active || busy || gesture || e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    const key = e.key.toLowerCase();
+    if (key !== "m" && key !== "n") return;
+    const target = e.target as HTMLElement | null;
+    if (target?.isContentEditable || target?.closest("input, textarea, select, dialog, [role=dialog], [role=menu], [role=listbox], [data-node]")
+      || document.querySelector("dialog[open]")) return;
+    e.preventDefault();
+    if (key === "m") { creating = false; mapQuery = ""; switching = true; }
+    else newFromSwitcher();
+  }
+  /** Focuses and selects the rename field once it is drawn (after ⋯ hands focus back to its trigger). */
+  function focusField(node: HTMLInputElement) {
+    node.focus();
+    node.select();
+  }
   const draggedRoot = $derived.by(() => {
     const n = dragging ? current?.graph.nodes.find(item => item.id === dragging) : undefined;
     return n && isRoot(n) ? n : undefined;
@@ -2018,6 +2073,7 @@
     focusOn(node.id);
   }
   const mapActions = $derived<OverflowItem[]>(current ? [
+    ...(floating && view === "edit" ? [{label: "Rename map", onselect: startRename, disabled: !editable}, {separator: true} as const] : []),
     {label: dirty ? "Export local edits" : "Export JSON", icon: "download", onselect: download},
     {label: "Import map JSON…", onselect: () => importInput?.click(), disabled: busy},
     {label: "Reload saved map", icon: "refresh", onselect: () => current && void open(current.id, true), disabled: busy},
@@ -2045,8 +2101,8 @@
   ] : []);
 </script>
 
-<svelte:window onkeydowncapture={dragKey} onpointerdowncapture={(e) => { if (!(e.target as Element).closest?.("svg.stage, .map-outline")) lastTap.key = ""; }} />
-<section class="schema" class:surface={!embedded} class:embedded aria-label="Mental schema maps" aria-busy={busy} data-save-state={saveState?.state ?? "none"} bind:this={container} use:fitHeight={420}>
+<svelte:window onkeydowncapture={dragKey} onkeydown={mapShortcut} onpointerdowncapture={(e) => { if (!(e.target as Element).closest?.("svg.stage, .map-outline")) lastTap.key = ""; }} />
+<section class="schema" class:surface={!embedded} class:embedded class:floating aria-label="Mental schema maps" aria-busy={busy} data-save-state={saveState?.state ?? "none"} bind:this={container} use:fitHeight={420}>
   {#snippet newMapChips()}
     <Select label="Starting template" kind="segments" bind:value={template} options={TEMPLATES} />
     <Select label="Map category" kind="segments" bind:value={mode} options={MODES} />
@@ -2056,7 +2112,7 @@
       chips={newMapChips} onsave={startMap} onmore={(text) => { draftTitle = text; creatingFull = true; }}>
       {#snippet trigger(props)}
         {#if primary}<button type="button" class="pill primary page-action" {...props}><Icon name="plus" size={14} />New map</button>
-        {:else}<button type="button" class="icon-button" aria-label="New map" title="New map" disabled={busy} {...props}><Icon name="plus" size={15} /></button>{/if}
+        {:else}<button type="button" class="icon-button" aria-label="New map" title={floating ? "New map (N)" : "New map"} aria-keyshortcuts={floating ? "N" : undefined} disabled={busy} {...props}><Icon name="plus" size={15} /></button>{/if}
       {/snippet}
     </QuickAdd>
   {/snippet}
@@ -2068,7 +2124,63 @@
     </span>
   {/snippet}
 
-  {#if !embedded}
+  {#snippet layoutMenu(icon: boolean)}
+    <Popover bind:open={layoutOpen} label="Layout" placement="bottom-end" role="menu" class="layout-menu">
+      {#snippet trigger(props)}
+        {#if icon}<button type="button" class="icon-button" aria-label="Layout" disabled={!editable} title="Lay the map out again" {...props}><Icon name="tool-connector" size={15} /></button>
+        {:else}<button type="button" class="bar-btn" disabled={!editable} title="Lay the map out again" {...props}><Icon name="tool-connector" size={14} />Layout<span class="chev" aria-hidden="true">▾</span></button>{/if}
+      {/snippet}
+      {#each LAYOUTS as [id, text] (id)}<button type="button" role="menuitem" class="menu-item" onclick={() => { layoutOpen = false; arrange(id); }}>{text}</button>{/each}
+    </Popover>
+  {/snippet}
+
+  {#if floating}
+    <!-- Q5 C: no bars; the title floats top left and opens the switcher, the map's actions float top right. -->
+    <div class="float left">
+      {#if renaming && current}
+        <input class="float-title" aria-label="Map title" value={current.title} maxlength="200" {@attach focusField}
+          oninput={(e) => { remember(); current!.title = e.currentTarget.value; }}
+          onkeydown={(e) => { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); e.stopPropagation(); endRename(e.key === "Enter"); } }}
+          onblur={() => endRename(true)} />
+      {:else}
+        {@const title = view === "network" ? "All maps, merged" : current ? current.title || "Untitled map" : "Maps"}
+        <Popover bind:open={switching} label="Maps" placement="bottom-start" class="map-find" onopen={() => (mapQuery = "")}>
+          {#snippet trigger(props)}
+            <button type="button" class="float-switch" aria-label={`Switch map: ${title}`} title="Switch map (M)" aria-keyshortcuts="M" disabled={busy} {...props}>
+              <Icon name="schema" size={15} /><strong>{title}</strong>{#if subjectName && current && view !== "network"}<span class="cls">{subjectName}</span>{/if}<span class="chev" aria-hidden="true">▾</span>
+            </button>
+          {/snippet}
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div class="find" onkeydown={switcherKey}>
+            <label class="find-search">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"
+                ><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg
+              >
+              <input type="search" aria-label="Find a map" placeholder="Find a map" bind:value={mapQuery} />
+              <kbd>M</kbd>
+            </label>
+            <div class="find-rows">
+              {#each mapMatches as m (m.id)}
+                <button type="button" class="find-row" aria-current={m.id === current?.id && view !== "network" ? "true" : undefined} onclick={() => pickMap(m.id)}
+                  ><span class="name">{m.title || "Untitled map"}</span><span class="cls">{modeLabel(m.mode)}</span></button>
+              {:else}<p class="hint">{maps.length ? "No map matches." : "No maps yet."}</p>{/each}
+            </div>
+            <hr class="rule" />
+            {#if maps.length > 1}
+              <button type="button" class="find-row" aria-current={view === "network" ? "true" : undefined} onclick={() => { switching = false; view = "network"; }}
+                ><span class="name">All maps, merged</span></button>
+            {/if}
+            <button type="button" class="find-row" onclick={newFromSwitcher}><span class="name"><Icon name="plus" size={13} />New map</span><kbd>N</kbd></button>
+          </div>
+        </Popover>
+      {/if}
+    </div>
+    <div class="float right">
+      {#if current && view === "edit"}{@render layoutMenu(true)}{/if}
+      {#if current}{@render newMap(false)}{/if}
+      <OverflowMenu label="More map actions" items={mapActions} />
+    </div>
+  {:else if !embedded}
     <header class="top">
       <Popover bind:open={switching} label="Maps" placement="bottom-start" class="map-switcher">
         {#snippet trigger(props)}
@@ -2093,14 +2205,7 @@
         {#if subjectName}<span class="subject" title="Linked study class"><i class="dot" aria-hidden="true"></i>{subjectName}</span>{/if}
       {/if}
       <span class="grow"></span>
-      {#if current && view === "edit"}
-        <Popover bind:open={layoutOpen} label="Layout" placement="bottom-end" role="menu" class="layout-menu">
-          {#snippet trigger(props)}
-            <button type="button" class="bar-btn" disabled={!editable} title="Lay the map out again" {...props}><Icon name="tool-connector" size={14} />Layout<span class="chev" aria-hidden="true">▾</span></button>
-          {/snippet}
-          {#each LAYOUTS as [id, text] (id)}<button type="button" role="menuitem" class="menu-item" onclick={() => { layoutOpen = false; arrange(id); }}>{text}</button>{/each}
-        </Popover>
-      {/if}
+      {#if current && view === "edit"}{@render layoutMenu(false)}{/if}
       {#if section === "schema"}<AskRika />{/if}
       <OverflowMenu label="More map actions" items={mapActions} />
     </header>
@@ -2642,6 +2747,127 @@
   .menu-item:focus-visible { background: var(--wash); }
   .switch-item[aria-current="true"] { color: var(--accent); }
 
+  /* ── Q5 C (Study): no bars; the title and the map's actions float over the canvas ── */
+  .float {
+    position: absolute;
+    top: 12px;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    padding: 3px;
+    border: 1px solid var(--hairline);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--solid-raised) 86%, transparent);
+    backdrop-filter: var(--glass);
+    -webkit-backdrop-filter: var(--glass);
+  }
+  /* The title gives way to the actions on the right (three 28px controls at most). */
+  .float.left { left: 12px; max-width: calc(100% - 148px); }
+  .float.right { right: 12px; }
+  .float-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    max-width: 100%;
+    height: var(--control-h);
+    min-height: 0;
+    padding: 0 12px 0 10px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+  }
+  .float-switch > :global(svg),
+  .float-switch .chev { flex-shrink: 0; }
+  .float-switch strong {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ink);
+    font: 600 14px / 1.2 var(--font-ui);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .float-switch:hover:not(:disabled),
+  .float-switch[aria-expanded="true"] { background: var(--wash); }
+  .cls { flex-shrink: 0; color: var(--subtle); font: 500 var(--fs-chrome) / 1 var(--font-mono); white-space: nowrap; }
+  .float-title {
+    width: min(36ch, 100%);
+    height: var(--control-h);
+    min-height: 0;
+    padding: 0 10px;
+    border: 1px solid var(--accent);
+    border-radius: 999px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--ink);
+    font: 600 14px / 1.2 var(--font-ui);
+  }
+  :global(:root body .kitty-popover.map-find) { width: 300px; padding: 8px; }
+  .find { display: grid; gap: 6px; }
+  .find-search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: var(--control-h);
+    box-sizing: border-box;
+    padding: 0 8px 0 10px;
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-field);
+    background: color-mix(in srgb, var(--solid-void) 30%, transparent);
+    color: var(--subtle);
+  }
+  .find-search:focus-within { border-color: var(--accent); }
+  .find-search input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--ink);
+    font: 400 var(--fs-control) var(--font-ui);
+    outline: none; /* The field's border turns accent instead (:focus-within above). */
+  }
+  .find-search input::placeholder { color: var(--subtle); }
+  .find-search input::-webkit-search-cancel-button { display: none; }
+  .find kbd {
+    padding: 1px 6px;
+    border: 1px solid var(--hairline);
+    border-radius: 5px;
+    color: var(--muted);
+    font: 500 var(--fs-chrome) var(--font-mono);
+  }
+  .find-rows { display: grid; gap: 1px; max-height: 50dvh; overflow: auto; }
+  .find .hint { padding: 6px 8px; }
+  .find .rule { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--hairline); }
+  .find-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    height: 32px;
+    min-height: 0;
+    padding: 0 8px;
+    border: 0;
+    border-radius: var(--r-item);
+    background: transparent;
+    color: var(--muted);
+    text-align: left;
+    font: 500 var(--fs-control) var(--font-ui);
+  }
+  .find-row:hover,
+  .find-row:focus-visible { background: var(--wash); color: var(--ink); }
+  .find-row[aria-current="true"] { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--ink); font-weight: 600; }
+  .find-row .name { display: inline-flex; align-items: center; gap: 6px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Pieces that sat at the canvas top move under the floating title and actions. */
+  .floating .map-outline { top: 56px; max-height: calc(100% - 140px); }
+  .floating .network-view { padding-top: 52px; }
+
   /* ── canvas ── */
   .canvas {
     position: relative;
@@ -2960,7 +3186,12 @@
     padding: 0 3px;
     border-radius: 999px;
   }
-  @container (max-width: 980px) { .corner { top: 12px; bottom: auto; } }
+  @container (max-width: 980px) { .corner { top: 12px; bottom: auto; } .floating .corner { top: 56px; } }
+  @container (max-width: 760px) {
+    .floating .drag-hint,
+    .floating .recall-bar { top: 56px; }
+    .floating .merge-targets { top: 96px; }
+  }
   .z {
     display: grid;
     place-items: center;

@@ -1,64 +1,95 @@
 <script lang="ts">
-  import { Button } from "@nunera/bracket";
-  import { minutesLabel, type Stats } from "./types";
+  import DatePicker from "../ui/DatePicker.svelte";
+  import Select from "../ui/Select.svelte";
+  import { addDays, hoursMinutes } from "./planning";
+  import type { Stats } from "./types";
 
-  /** Week / month period switch and navigation shared by Progress and History. */
-  let { stats, period, date, label, onnavigate }: {
+  /** The history list's bar: step or jump through weeks and months, the period's total, and Log study. */
+  let { stats, period, date, onnavigate, onlog }: {
     stats: Stats;
     period: "week" | "month";
     date: string;
-    label: string;
     onnavigate: (anchor: string, period?: "week" | "month") => void;
+    /** Opens a new record; the + button shows when given. */
+    onlog?: () => void;
   } = $props();
+  const id = $props.id();
+  const PERIODS = [{ value: "week", label: "Week" }, { value: "month", label: "Month" }];
+
+  const noon = (day: string) => new Date(`${day}T12:00:00Z`);
+  /** "Nov 23 – 29" or "November 2026"; another year's week names its year. */
+  const range = $derived.by(() => {
+    const { start, end } = stats.history;
+    if (period === "month") return noon(start).toLocaleDateString(undefined, { month: "long", year: "numeric", timeZone: "UTC" });
+    const year = start.slice(0, 4) === stats.today.slice(0, 4) ? {} : { year: "numeric" as const };
+    return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC", ...year }).formatRange(noon(start), noon(addDays(end, -1)));
+  });
+  // Records cannot lie in the future, so the period holding today is the last one.
+  const last = $derived(stats.history.end > stats.today);
+  const unit = $derived(period === "week" ? "Week" : "Month");
 </script>
 
-<div class="history-navigation panel">
-  <div>
-    <span class="eyebrow">Study history</span>
-    <h3>{label}</h3>
-    <p class="muted">{minutesLabel(stats.history.seconds)} studied · {stats.history.session_count} records · {stats.timezone}</p>
+<header class="bar">
+  <button type="button" class="pill icon" aria-label={`Previous ${period}`} onclick={() => onnavigate(stats.history.previous)}>
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" /></svg>
+  </button>
+  <div class="jump"><DatePicker id="{id}-jump" label={unit} display={range} look="button" action="today" value={date || stats.today} onpick={(day) => onnavigate(day)} /></div>
+  <button type="button" class="pill icon" aria-label={`Next ${period}`} disabled={last} onclick={() => onnavigate(stats.history.next)}>
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" /></svg>
+  </button>
+  <div class="period">
+    <Select label="Period" options={PERIODS} value={period} onchange={(next) => onnavigate(stats.history.start, next as "week" | "month")} />
   </div>
-  <div class="row">
-    <div class="period-switch" aria-label="History period">
-      <Button size="sm" aria-pressed={period === "week"} onclick={() => onnavigate(stats.history.start, "week")}>Week</Button>
-      <Button size="sm" aria-pressed={period === "month"} onclick={() => onnavigate(stats.history.start, "month")}>Month</Button>
-    </div>
-    <Button size="sm" aria-label={`Previous ${period}`} onclick={() => onnavigate(stats.history.previous)}>←</Button>
-    <Button size="sm" onclick={() => onnavigate("")}>Today</Button>
-    <Button size="sm" aria-label={`Next ${period}`} onclick={() => onnavigate(stats.history.next)}>→</Button>
-    <label class="history-date">Jump to date<input type="date" value={date || stats.today} onchange={(event) => onnavigate(event.currentTarget.value)} /></label>
-  </div>
-</div>
+  <span class="total" title={`${stats.history.session_count} records, ${stats.timezone}`}>{hoursMinutes(Math.round(stats.history.seconds / 60))}</span>
+  {#if onlog}
+    <button type="button" class="pill icon primary" aria-label="Log study" aria-keyshortcuts="l" title="Log study (L)" onclick={onlog}>
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
+    </button>
+  {/if}
+</header>
 
 <style>
-  .history-navigation {
+  .bar {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 1rem;
+    gap: 6px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--hairline);
   }
-  h3 {
-    margin: 0.3rem 0;
-    font-size: 1.12rem;
+  .bar > :global(*) {
+    flex: none;
   }
-  p {
-    margin: 0;
-    font-size: 0.8rem;
+  .bar > .jump {
+    display: grid;
+    flex: 0 1 auto;
+    min-width: 0;
   }
-  .period-switch {
-    display: flex;
-    gap: 0.6rem;
+  .icon {
+    justify-content: center;
+    width: var(--control-h);
+    padding: 0;
   }
-  .history-date {
-    display: flex;
-    flex-direction: column;
-    gap: 0.2rem;
-    font-size: 0.7rem;
-    color: var(--muted);
+  svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
-  .history-date input {
-    padding: 0.35rem 0.5rem;
-    font-size: 0.8rem;
+  .period {
+    margin-left: 4px;
+  }
+  .total {
+    margin-left: auto;
+    margin-right: 4px;
+    font: 500 var(--fs-subheading) / 1 var(--font-code);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  /* A narrow list puts the total and Log study on a second line. */
+  @container records (max-width: 430px) {
+    .bar {
+      flex-wrap: wrap;
+    }
   }
 </style>

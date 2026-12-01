@@ -112,6 +112,8 @@ export type Workspace = {
   guides: Guide[];
 };
 export type Collection = "subjects" | "projects" | "targets" | "tasks" | "exams";
+/** The Tools tab's rail: study history and the three helpers. */
+export type StudyTool = "history" | "recall" | "reflect" | "ai";
 
 export const minutesLabel = (seconds: number) => `${Math.round(seconds / 60)} min`;
 export const phaseLabel = (phase: string) => phase === "priming" ? "Priming" : phase === "focus" ? "Focus" : "Break";

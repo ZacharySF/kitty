@@ -1604,19 +1604,36 @@ This is not full Anki parity: no AnkiWeb sync/add-ons, personalized FSRS optimiz
 or arbitrary template JavaScript/CSS. Legacy imported schedules are approximated.
 Likewise, Notes implements the workflows above, not the Obsidian plugin ecosystem.
 
-**Study** opens focus-first: only the timer, centred, with its session chip and
-**Start session**. Two drawers slide over the page from edge tabs: **Subjects &
-tasks** on the left (press **[**) picks the session's subject and concept and
-quick-adds subjects, concepts and tasks; **Guide & notes** on the right (press
-**]**) shows the current phase's guide steps (‹ › browse the others), session
-notes with **+ Distraction**, and spaced returns due. Each drawer's open state is
-remembered. **Full guide ›** opens all fourteen steps as phase columns or a rail,
-the step notes, the return review and saved reflections; the guide saves itself.
-The ⚙ on the timer opens timer settings: focus and break lengths in 5-minute
-steps, sound and desktop-notification switches and the time zone, each saved as
-you change it and applied from the next phase. The tabs are Session, Progress,
-Exams & plans, Mind map and Tools (History and Helpers). Unsaved notes or a failed
-save show as a dot on the workspace tab.
+**Study** opens on your classes: a list on the left gives each class this week's
+study time and its next exam; choosing one opens its tasks and concepts under it
+(tick a task done, ✎ edits) and gives it the pane beside. **Open study** holds
+tasks without a class; **+** adds a class. The pane's tabs are Session, Progress,
+Exams & plans, Mind map, Tools and Notes, beside **Guide & notes** and Ask Rika.
+Press **[** to fold the class list away (on a phone it starts folded and opens
+above the pane) and **]** to open **Guide & notes** beside the work: the current
+phase's guide steps (‹ › browse the others), session notes with **+ Distraction**,
+and spaced returns due. Both, and the chosen class, are remembered.
+**Session** puts the class's current task first (open tasks by priority, then due
+date) with its checklist; the timer is the band under it, with the clock, the
+phase's bar and **Start session** (Space; S stops, B skips a break). **Up next**
+lists the next tasks with a break before each and when the queue would end; click
+one to make it the current task, and press **t** to add a task to the queue.
+**Full guide ›** opens all fourteen steps as phase columns or a rail, the step
+notes, the return review and saved reflections; the guide saves itself. The ⚙ in
+the timer band opens timer settings: focus and break lengths in 5-minute steps,
+sound and desktop-notification switches and the time zone, each saved as you
+change it and applied from the next phase. Unsaved notes or a failed save show as
+a dot on the workspace tab.
+
+**Tools** has a rail on the left: **History** (press **h**), **Recall note** (**c**),
+**Reflection note** (**e**) and **AI suggestions** (**a**), with the period's study
+per subject below. History lists the week's or month's records by day; ‹ and ›
+step through periods, the date button opens a calendar (its **Today** returns to
+now) and **+** (press **l**) logs study. The picked record opens in the editor
+beside the list: subject, concept, date, start time, minutes, time zone, notes and
+distractions, with **Recall note** and **Reflect** adding a template to the notes.
+**Save changes** (Enter, or Ctrl + Enter in the notes) saves; ⋯ deletes the record.
+The recall and reflection helpers send their template to the session notes.
 
 **Math** (Study group) opens focus-first like Study: one centred problem, lesson or
 sprint, chosen by **Practice · Sprint · Lessons**. **Practice** has two orders,

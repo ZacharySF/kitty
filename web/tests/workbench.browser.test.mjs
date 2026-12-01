@@ -588,14 +588,13 @@ describe("study timer", () => {
     assert.deepEqual(problems, []);
     await context.close();
   });
-  test("a running session shows as a ring in the Study card and in the top bar, whose popover pauses it", async () => {
+  test("a running session fills the Session band's bar and shows as a ring in the top bar, whose popover pauses it", async () => {
     const { page, problems, context } = await open("study");
     await page.getByRole("button", { name: /Start session/ }).first().click();
-    const card = page.locator(".timer-card .timer-ring");
-    await card.waitFor();
-    assert.match(await card.getAttribute("aria-label"), /Priming, \d+:\d\d left of 5:00/);
-    const offset = await card.locator(".progress").evaluate((node) => Number(getComputedStyle(node).strokeDashoffset.replace("px", "")));
-    assert.ok(offset >= 0, "progress arc has no dash offset");
+    const bar = page.getByRole("region", { name: "Session timer" }).getByRole("progressbar");
+    await page.getByRole("region", { name: "Session timer" }).getByRole("button", { name: /^Pause/ }).waitFor();
+    assert.match(await bar.getAttribute("aria-label"), /Priming, \d+:\d\d left of 5:00/);
+    assert.equal(await bar.getAttribute("aria-valuemax"), "300");
     const top = page.locator(".system-bar").getByRole("button", { name: /^Study timer/ });
     await top.waitFor();
     assert.equal(await top.locator(".timer-ring").count(), 1, "top bar timer has no ring");
@@ -613,7 +612,7 @@ describe("study timer", () => {
 describe("study guide", () => {
   test("the guide drawer shows only the current phase; Full guide opens all 14 steps as phase columns, with the rail remembered", async () => {
     const { page, problems, context, prefs } = await open("study", { setup: (context) => context.addInitScript(() => {
-      if (!sessionStorage.getItem("seeded")) { localStorage.removeItem("kitty.study.drawers"); localStorage.removeItem("kitty-study-draft"); sessionStorage.setItem("seeded", "1"); }
+      if (!sessionStorage.getItem("seeded")) { localStorage.removeItem("kitty.study.guide"); localStorage.removeItem("kitty-study-draft"); sessionStorage.setItem("seeded", "1"); }
     }) });
     await page.getByRole("region", { name: "Session timer" }).waitFor();
     await page.getByRole("button", { name: "Guide & notes", exact: true }).click();
@@ -805,42 +804,10 @@ describe("Liquid Glass theme", () => {
   });
 });
 
-describe("study focus-first", () => {
-  async function readableDrawerControl(page, name) {
-    const control = page.getByRole("button", { name, exact: true });
-    assert.ok(await control.isVisible(), `${name} control is hidden`);
-    const geometry = await control.evaluate((node) => {
-      const label = node.querySelector("span");
-      const text = label.firstChild;
-      const range = document.createRange();
-      range.selectNodeContents(label);
-      const bounds = range.getBoundingClientRect();
-      range.setStart(text, 0);
-      range.setEnd(text, 1);
-      const first = range.getBoundingClientRect();
-      range.setStart(text, text.length - 1);
-      range.setEnd(text, text.length);
-      const last = range.getBoundingClientRect();
-      const button = node.getBoundingClientRect();
-      return {
-        button: button.toJSON(), label: bounds.toJSON(), first: first.toJSON(), last: last.toJSON(),
-        font: parseFloat(getComputedStyle(label).fontSize), viewport: innerWidth,
-        hit: node.contains(document.elementFromPoint(button.x + button.width / 2, button.y + button.height / 2)),
-      };
-    });
-    const { button, label, first, last, font } = geometry;
-    assert.ok(button.width >= 120 && button.height >= 44, `${name} is too small to read or tap`);
-    assert.ok(font >= 13, `${name} text is too small`);
-    assert.ok(label.left >= button.left && label.right <= button.right && label.top >= button.top && label.bottom <= button.bottom,
-      `${name} label is clipped by its control`);
-    assert.ok(label.height <= font * 3 && (last.top > first.top + 1 || (Math.abs(first.top - last.top) < 1 && first.left < last.left)),
-      `${name} label is vertical or upside-down`);
-    assert.ok(button.left >= 0 && button.right <= geometry.viewport && geometry.hit, `${name} is outside the viewport or covered`);
-  }
-
-  test("Study opens on a readable centred timer at 1568×942; [ and ] slide the drawers over it and are remembered", async () => {
+describe("study classes first", () => {
+  test("Study opens on the class list beside the class's pane at 1568×942; [ and ] fold the list and the Guide & notes panel and are remembered", async () => {
     const { page, problems, context } = await open("study", { viewport: { width: 1568, height: 942 }, setup: (context) => context.addInitScript(() => {
-      if (!sessionStorage.getItem("seeded")) { localStorage.removeItem("kitty.study.drawers"); sessionStorage.setItem("seeded", "1"); }
+      if (!sessionStorage.getItem("seeded")) { for (const key of ["kitty.study.classes", "kitty.study.guide", "kitty.study.class"]) localStorage.removeItem(key); sessionStorage.setItem("seeded", "1"); }
     }) });
     page.on("dialog", (dialog) => dialog.accept());
     const timer = page.getByRole("region", { name: "Session timer" });
@@ -848,81 +815,70 @@ describe("study focus-first", () => {
     const stop = timer.getByRole("button", { name: /^Stop/ });
     if (await stop.count()) await stop.click();
     await timer.getByRole("button", { name: /Start session/ }).waitFor();
-    const page1 = page.locator(".focus-first");
-    // Nothing but the timer: no drawers open, no lede, no duplicate start.
-    assert.equal(await page.getByRole("complementary", { name: "Subjects & tasks" }).count(), 0);
+    // The class list and the pane; Guide & notes starts closed; one Start, no lede.
+    const classes = page.getByRole("complementary", { name: "Classes" });
+    await classes.getByRole("heading", { level: 1, name: "Study" }).waitFor();
     assert.equal(await page.getByRole("complementary", { name: "Guide & notes" }).count(), 0);
     assert.equal(await page.getByRole("button", { name: /Start session/ }).count(), 1, "Start session is duplicated");
     assert.equal(await page.getByText(/Demo study records stay local|Focus mode/).count(), 0);
     const tabs = page.getByRole("navigation", { name: "Study tools" });
-    assert.deepEqual((await tabs.getByRole("button").allTextContents()).map((text) => text.trim()), ["Session", "Progress", "Exams & plans", "Mind map", "Tools"]);
-    const [area, card] = await Promise.all([rect(page1), rect(timer)]);
-    assert.ok(Math.abs((area.left + area.right) / 2 - (card.left + card.right) / 2) < 2, "the timer is not centred horizontally");
-    assert.ok(Math.abs((area.top + area.bottom) / 2 - (card.top + card.bottom) / 2) < 24, "the timer is not centred vertically");
+    assert.deepEqual((await tabs.getByRole("button").allTextContents()).map((text) => text.trim()), ["Session", "Progress", "Exams & plans", "Mind map", "Tools", "Notes"]);
+    const pane = page.locator("section.pane");
+    const [list, box] = await Promise.all([rect(classes), rect(pane)]);
+    assert.ok(list.right <= box.left, "the class list is not beside the pane");
     const overflow = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
     assert.ok(overflow <= 1, `the Study page scrolls ${overflow}px at 1568×942`);
     const floor = await page.evaluate(() => innerHeight);
-    assert.ok(area.bottom <= floor && area.bottom >= floor - 20, `the session page ends at ${area.bottom}, not at the window's foot ${floor}`);
-    const ring = await rect(timer.getByRole("img"));
-    assert.ok(ring.width >= 320 && ring.height >= 320, "the desktop session ring is too small");
+    assert.ok(box.bottom <= floor && box.bottom >= floor - 20, `the pane ends at ${box.bottom}, not at the window's foot ${floor}`);
     const start = await rect(timer.getByRole("button", { name: /Start session/ }));
     assert.ok(start.height >= 44, "the session action is too small to tap");
-    for (const name of ["Subjects & tasks", "Guide & notes"]) {
-      const edge = page.getByRole("button", { name, exact: true });
-      await readableDrawerControl(page, name);
-      assert.equal(await edge.getAttribute("aria-expanded"), "false");
-    }
 
-    // ] and [ open the drawers over the page: the timer does not move.
+    // ] opens Guide & notes beside the work; [ folds the class list away and the pane widens.
     await page.locator("body").press("]");
-    const right = page.getByRole("complementary", { name: "Guide & notes" });
-    await right.waitFor();
+    const guide = page.getByRole("complementary", { name: "Guide & notes" });
+    await guide.waitFor();
+    assert.ok(await guide.getByRole("textbox", { name: "Session notes" }).isVisible(), "session notes are not in the guide panel");
+    assert.equal(await page.getByRole("button", { name: "Guide & notes", exact: true }).getAttribute("aria-pressed"), "true");
     await page.locator("body").press("[");
-    const left = page.getByRole("complementary", { name: "Subjects & tasks" });
-    await left.waitFor();
-    await page.waitForTimeout(250);
-    assert.deepEqual(await rect(timer), card, "opening a drawer moved the timer");
-    assert.equal(await left.evaluate((node) => getComputedStyle(node).position), "absolute");
-    const [l, r] = await Promise.all([rect(left), rect(right)]);
-    assert.ok(Math.abs(l.left - area.left) < 1 && Math.abs(r.right - area.right) < 1,
-      `drawers (${l.left}–${r.right}) do not sit on the page edges (${area.left}–${area.right})`);
-    assert.ok(await right.getByRole("textbox", { name: "Session notes" }).isVisible(), "session notes are not in the guide drawer");
-    assert.equal(await page.getByRole("button", { name: "Guide & notes", exact: true }).getAttribute("aria-expanded"), "true");
-    assert.ok(await page.getByRole("button", { name: "Guide & notes", exact: true }).isVisible(), "the edge tab is hidden by its drawer");
-    await readableDrawerControl(page, "Subjects & tasks");
-    await readableDrawerControl(page, "Guide & notes");
-    assert.deepEqual(JSON.parse(await page.evaluate(() => localStorage.getItem("kitty.study.drawers"))), { left: true, right: true });
+    await classes.waitFor({ state: "detached" });
+    assert.ok((await rect(pane)).width > box.width, "folding the class list did not widen the pane");
+    assert.equal(await page.getByRole("button", { name: "Classes", exact: true }).getAttribute("aria-pressed"), "false");
+    await page.locator("body").press("[");
+    await classes.waitFor();
 
-    // Add and pick a subject from the left drawer; the timer's session chip follows.
-    const subject = `Drawer subject ${Date.now()}`;
-    await left.getByRole("button", { name: "Add subject" }).click();
-    await page.getByRole("textbox", { name: "Add subject" }).fill(subject);
-    await page.getByRole("textbox", { name: "Add subject" }).press("Enter");
-    const pick = left.getByRole("button", { name: new RegExp(`^${subject}`) });
+    // Add and pick a class from the list; the pane and the current task follow it.
+    const subject = `List subject ${Date.now()}`;
+    await classes.getByRole("button", { name: "Add class" }).click();
+    await page.getByRole("textbox", { name: "Add class" }).fill(subject);
+    await page.getByRole("textbox", { name: "Add class" }).press("Enter");
+    const pick = classes.getByRole("button", { name: new RegExp(`^${subject}`) });
     await pick.click();
-    assert.equal(await pick.getAttribute("aria-pressed"), "true");
-    await timer.getByText(subject).waitFor();
+    assert.equal(await pick.getAttribute("aria-expanded"), "true");
+    await page.getByRole("region", { name: subject, exact: true }).getByRole("heading", { level: 2, name: subject }).waitFor();
+    await page.getByRole("region", { name: "Current task" }).getByText(subject).first().waitFor();
 
+    // The chosen class and both panels survive a reload.
     await page.reload();
-    await page.getByRole("complementary", { name: "Subjects & tasks" }).waitFor();
     await page.getByRole("complementary", { name: "Guide & notes" }).waitFor();
-    await page.getByRole("button", { name: "Subjects & tasks", exact: true }).click();
-    await page.getByRole("complementary", { name: "Subjects & tasks" }).waitFor({ state: "detached" });
-    assert.deepEqual(JSON.parse(await page.evaluate(() => localStorage.getItem("kitty.study.drawers"))), { left: false, right: true });
+    await page.getByRole("region", { name: subject, exact: true }).waitFor();
+    await page.getByRole("button", { name: "Guide & notes", exact: true }).click();
+    await page.getByRole("complementary", { name: "Guide & notes" }).waitFor({ state: "detached" });
+    assert.equal(await page.evaluate(() => localStorage.getItem("kitty.study.guide")), "0");
 
-    // History and Helpers live under Tools.
+    // History and each helper live under Tools, one rail entry each.
     await tabs.getByRole("button", { name: "Tools", exact: true }).click();
-    await page.getByRole("heading", { name: /^Study records/ }).waitFor();
-    await page.getByRole("group", { name: "Tool" }).getByRole("button", { name: "Helpers" }).click();
+    const toolRail = page.getByRole("navigation", { name: "Tools", exact: true });
+    await page.getByRole("region", { name: "Study records" }).waitFor();
+    await toolRail.getByRole("button", { name: "Recall note", exact: true }).click();
     await page.getByRole("heading", { name: "Active recall" }).waitFor();
     assert.equal(await page.locator(".study select").count(), 0, "a native select is still shown");
     assert.deepEqual(problems, []);
     await context.close();
   });
 
-  test("Study drawer labels and timer stay readable and operable on a narrow viewport", async () => {
+  test("on a narrow viewport the class list and Guide & notes open in the flow, inside the window, and the timer stays operable", async () => {
     const { page, problems, context } = await open("study", { viewport: { width: 390, height: 844 }, setup: (context) => context.addInitScript(() => {
-      localStorage.removeItem("kitty.study.drawers");
+      for (const key of ["kitty.study.classes", "kitty.study.guide"]) localStorage.removeItem(key);
     }) });
     page.on("dialog", (dialog) => dialog.accept());
     const timer = page.getByRole("region", { name: "Session timer" });
@@ -931,24 +887,21 @@ describe("study focus-first", () => {
     if (await stop.count()) await stop.click();
     const start = timer.getByRole("button", { name: /Start session/ });
     await start.waitFor();
-    for (const name of ["Subjects & tasks", "Guide & notes"]) {
-      await readableDrawerControl(page, name);
-      const card = await rect(timer);
+    for (const name of ["Classes", "Guide & notes"]) {
       const control = page.getByRole("button", { name, exact: true });
+      const button = await rect(control);
+      assert.ok(button.width >= 24 && button.height >= 24 && button.left >= 0 && button.right <= 390, `${name} is too small or clipped`);
       await control.click();
-      const drawer = page.getByRole("complementary", { name });
-      await drawer.waitFor();
-      await page.waitForTimeout(250);
-      assert.deepEqual(await rect(timer), card, `${name} opening moved the timer`);
-      await readableDrawerControl(page, name);
-      const bounds = await rect(drawer);
-      assert.ok(bounds.left >= 0 && bounds.right <= 390, `${name} drawer extends outside the viewport`);
+      const panel = page.getByRole("complementary", { name });
+      await panel.waitFor();
+      const bounds = await rect(panel);
+      assert.ok(bounds.left >= 0 && bounds.right <= 390, `${name} extends outside the viewport`);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} scrolls the page sideways`);
       await control.click();
-      await drawer.waitFor({ state: "detached" });
+      await panel.waitFor({ state: "detached" });
     }
-    const ring = await rect(timer.getByRole("img"));
-    assert.ok(ring.width >= 240 && ring.left >= 0 && ring.right <= 390, "the narrow session ring is too small or clipped");
-    assert.ok(Math.abs(ring.width - ring.height) < 1, "the narrow session ring is distorted");
+    const band = await rect(timer);
+    assert.ok(band.left >= 0 && band.right <= 390, "the narrow timer band is clipped");
     await start.scrollIntoViewIfNeeded();
     const action = await rect(start);
     assert.ok(action.height >= 44 && action.left >= 0 && action.right <= 390, "the narrow session action is clipped or too small");
@@ -995,12 +948,20 @@ describe("study focus-first", () => {
 });
 
 describe("study progress", () => {
-  test("Progress stacks each day's study in subject colours beside a share ring, tints a month calendar by each day's main subject with weekly-goal checks, and draws goal rings", async () => {
+  /** Moves Progress to the period holding `date` through the range's Jump to date popover. */
+  async function jumpTo(page, date) {
+    await page.getByRole("region", { name: "Progress", exact: true }).getByRole("button", { name: /jump to date$/ }).click();
+    const popover = page.getByRole("dialog", { name: "Jump to date" });
+    await popover.getByRole("textbox", { name: "Jump to date" }).fill(date);
+    await popover.waitFor({ state: "hidden" });
+  }
+
+  test("Progress gives each class a row: its days as bars in the class colour, its total, and the daily totals with the daily goal underneath", async () => {
     const { page, problems, context } = await open("study");
     await page.getByRole("region", { name: "Session timer" }).waitFor();
     const stamp = Date.now();
-    // A fixed past Wednesday keeps the week and month deterministic.
-    const [major, minor] = await page.evaluate(async (stamp) => {
+    // A fixed past Wednesday keeps the week deterministic.
+    await page.evaluate(async (stamp) => {
       const post = async (path, body) => {
         const response = await fetch(`/api/study/${path}`, { method: "POST", headers: { "Content-Type": "application/json", "X-Kitty-Request": "1", "X-Kitty-Secret": window.__KITTY_UI_SECRET__ }, body: JSON.stringify(body) });
         return (await response.json()).item;
@@ -1011,117 +972,68 @@ describe("study progress", () => {
         await post("sessions", { request_id: crypto.randomUUID(), started_at: `2026-01-14T${hour}:00:00+00:00`, timezone: "UTC", duration_seconds: minutes * 60, subject_id: subject.id });
       await post("targets", { title: `Daily ${stamp}`, period: "daily", minutes: 30 });
       window.dispatchEvent(new CustomEvent("kitty-study-changed"));
-      return [major, minor];
     }, stamp);
     await page.getByRole("navigation", { name: "Study tools" }).getByRole("button", { name: "Progress", exact: true }).click();
     assert.equal(await page.getByLabel("Daily study activity").count(), 0, "the accent-only heatmap is still shown");
-    await page.getByLabel("Jump to date").fill("2026-01-14");
-    await page.getByLabel("Jump to date").dispatchEvent("change");
+    await jumpTo(page, "2026-01-14");
 
-    const bars = page.getByRole("region", { name: "Study by subject" });
-    const day = bars.getByRole("button").filter({ has: page.locator(`[data-subject="${major.id}"]`) });
-    await day.waitFor();
-    const colours = await day.locator("[data-subject]").evaluateAll((parts) => parts.map((part) => getComputedStyle(part).backgroundColor));
-    assert.deepEqual(colours, ["rgb(208, 80, 128)", "rgb(48, 112, 224)"], "the day is not stacked in subject colours, largest first");
-    assert.match(await day.getAttribute("aria-label"), new RegExp(`70 min, mostly Major ${stamp}`));
-    const legend = bars.getByRole("button", { name: new RegExp(`^Minor ${stamp}`) });
-    assert.match(await legend.textContent(), /20 min/);
-    await legend.hover();
-    await page.waitForFunction((id) => Number(getComputedStyle(document.querySelector(`[aria-label="Study by subject"] [data-subject="${id}"]`)).opacity) < 0.5, major.id);
-
-    const calendar = page.getByRole("region", { name: "Study calendar" });
-    assert.equal(await calendar.getByRole("button", { name: new RegExp(`: 70 min, mostly Major ${stamp}$`) }).count(), 1, "the calendar day is not tinted by its main subject");
-    const checks = calendar.getByRole("img", { name: /^(Week of|This week)/ });
-    assert.ok((await checks.count()) >= 4, "weeks have no goal checks");
-    assert.equal(await calendar.getByRole("img", { name: /^Week of .*: 70 min, studied$/ }).count(), 1, "the studied week is not checked");
-
-    const goals = page.getByRole("region", { name: "Goal rings" });
-    for (const name of ["Today", "This week", "Flashcard reviews"]) await goals.getByText(name, { exact: true }).waitFor();
-    assert.match(await goals.getByRole("listitem").filter({ hasText: "Today" }).textContent(), /\d+ min\s*\/\s*30 min/);
+    const table = page.getByRole("table", { name: "Week by class" });
+    const row = (name) => table.getByRole("row").filter({ has: page.getByRole("cell", { name, exact: true }) });
+    const wednesday = (name) => row(name).getByRole("cell").nth(3);
+    await wednesday(`Major ${stamp}`).getByText("50m", { exact: true }).waitFor();
+    assert.equal(await wednesday(`Major ${stamp}`).locator("i").evaluate((bar) => getComputedStyle(bar).backgroundColor), "rgb(208, 80, 128)");
+    assert.equal(await wednesday(`Minor ${stamp}`).locator("i").evaluate((bar) => getComputedStyle(bar).backgroundColor), "rgb(48, 112, 224)");
+    assert.equal((await wednesday(`Minor ${stamp}`).textContent()).trim(), "20m");
+    const foot = row("Daily total");
+    assert.equal((await foot.getByRole("cell").nth(3).textContent()).trim(), "1h 10m");
+    assert.match(await foot.textContent(), /Daily goal\s*30m/);
     assert.deepEqual(problems, []);
     await context.close();
   });
 
-  test("the by-subject share ring keeps its total inside the ring and its legend beside it, for one subject and for long names, wide and narrow, in Chromium and the native shell's WebKit", async (t) => {
+  test("the class rows keep their parts apart and inside Progress for long names, wide and narrow, in Chromium and the native shell's WebKit", async (t) => {
     const stamp = Date.now();
-    /** Seeds a fixed past week: `[name, minutes]` pairs, a null name being unassigned study. */
-    const seed = (page, date, parts) => page.evaluate(async ({ date, parts }) => {
+    const names = [`Advanced organic chemistry: reaction mechanisms and synthesis ${stamp}`, `Comparative constitutional law of the European Union ${stamp}`];
+    const { page: seeder, context: seeding } = await open("study");
+    await seeder.getByRole("region", { name: "Session timer" }).waitFor();
+    await seeder.evaluate(async (names) => {
       const post = async (path, body) => {
         const response = await fetch(`/api/study/${path}`, { method: "POST", headers: { "Content-Type": "application/json", "X-Kitty-Request": "1", "X-Kitty-Secret": window.__KITTY_UI_SECRET__ }, body: JSON.stringify(body) });
         return (await response.json()).item;
       };
       let hour = 8;
-      for (const [name, minutes] of parts) {
-        const subject = name ? await post("subjects", { name, color: "#3070e0" }) : null;
-        await post("sessions", { request_id: crypto.randomUUID(), started_at: `${date}T${String(hour++).padStart(2, "0")}:00:00+00:00`, timezone: "UTC", duration_seconds: minutes * 60, subject_id: subject?.id ?? null });
+      for (const name of names) {
+        const subject = await post("subjects", { name, color: "#3070e0" });
+        await post("sessions", { request_id: crypto.randomUUID(), started_at: `2025-06-11T${String(hour++).padStart(2, "0")}:00:00+00:00`, timezone: "UTC", duration_seconds: 95 * 60, subject_id: subject.id });
       }
-    }, { date, parts });
-    const weeks = [
-      { date: "2025-03-12", parts: [[null, 13]] },
-      { date: "2025-06-11", parts: [
-        [`Advanced organic chemistry: reaction mechanisms and synthesis ${stamp}`, 95],
-        [`Comparative constitutional law of the European Union ${stamp}`, 60],
-        [`Linear algebra and numerical methods for engineers ${stamp}`, 25],
-        [`History ${stamp}`, 13],
-      ] },
-    ];
-    const { page: seeder, context: seeding } = await open("study");
-    await seeder.getByRole("region", { name: "Session timer" }).waitFor();
-    for (const week of weeks) await seed(seeder, week.date, week.parts);
+    }, names);
     await seeding.close();
     const intersects = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
-    const inside = (inner, outer) => inner.left >= outer.left - 0.5 && inner.right <= outer.right + 0.5 && inner.top >= outer.top - 0.5 && inner.bottom <= outer.bottom + 0.5;
-    // The native window is WebKitGTK, where the ring was drawn over its legend.
+    // The native window is WebKitGTK.
     const engines = [["Chromium", null], ["WebKit", await webkit.launch().catch((error) => t.diagnostic(`no Playwright WebKit here: ${error.message.split("\n")[0]}`))]];
     for (const [name, engine] of engines) for (const viewport of [{ width: 1568, height: 942 }, { width: 390, height: 844 }]) {
       if (name === "WebKit" && !engine) continue;
+      const where = `at ${viewport.width}px in ${name}`;
       const { page, problems, context } = await open("study", { viewport, engine });
       await page.getByRole("region", { name: "Session timer" }).waitFor();
       await page.getByRole("navigation", { name: "Study tools" }).getByRole("button", { name: "Progress", exact: true }).click();
-      for (const week of weeks) {
-        const where = `${week.parts.length} subject(s) at ${viewport.width}px in ${name}`;
-        await page.getByLabel("Jump to date").fill(week.date);
-        await page.getByLabel("Jump to date").dispatchEvent("change");
-        const card = page.getByRole("region", { name: "Study by subject" });
-        const items = card.getByRole("listitem");
-        await page.waitForFunction((count) => document.querySelectorAll('[aria-label="Study by subject"] li').length === count, week.parts.length);
-        await page.waitForTimeout(250);
-        const layout = await card.evaluate((panel) => {
-          const box = (node) => node.getBoundingClientRect().toJSON();
-          const ring = panel.querySelector("svg circle");
-          const textOf = (button) => {
-            const range = document.createRange();
-            const words = [...button.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE || (node.nodeType === Node.ELEMENT_NODE && !node.matches("b") && node.textContent.trim()));
-            range.setStartBefore(words[0]);
-            range.setEndAfter(words.at(-1));
-            return box(range);
-          };
-          return {
-            panel: box(panel), overflow: panel.scrollWidth - panel.clientWidth,
-            ring: box(ring), centre: [...panel.querySelectorAll("svg text")].map(box),
-            items: [...panel.querySelectorAll("li")].map((item) => {
-              const button = item.querySelector("button");
-              return { item: box(item), name: textOf(button), value: box(button.querySelector("b")), valueText: button.querySelector("b").textContent };
-            }),
-          };
-        });
-        assert.ok(layout.overflow <= 1, `the card overflows sideways with ${where}`);
-        assert.ok(Math.abs(layout.ring.width - layout.ring.height) < 1, `the ring is distorted with ${where}`);
-        assert.ok(layout.ring.width >= 96 && layout.ring.width <= 200, `the ring is ${Math.round(layout.ring.width)}px wide with ${where}`);
-        // The total sits in the hole of the ring: inside its inner edge, clear of the stroke.
-        const hole = { left: layout.ring.left + layout.ring.width * 0.15, right: layout.ring.right - layout.ring.width * 0.15,
-          top: layout.ring.top + layout.ring.height * 0.15, bottom: layout.ring.bottom - layout.ring.height * 0.15 };
-        for (const text of layout.centre) assert.ok(inside(text, hole), `the ring's centre text spills out of the ring with ${where}`);
-        assert.equal(await items.count(), week.parts.length);
-        for (const [index, entry] of layout.items.entries()) {
-          assert.ok(inside(entry.item, layout.panel), `legend entry ${index} leaves the card with ${where}`);
-          assert.ok(!intersects(entry.item, layout.ring), `legend entry ${index} overlaps the ring with ${where}`);
-          for (const text of layout.centre) assert.ok(!intersects(entry.item, text), `legend entry ${index} covers the ring's total with ${where}`);
-          assert.ok(inside(entry.name, entry.item) && inside(entry.value, entry.item), `legend entry ${index} spills its text with ${where}`);
-          assert.ok(!intersects(entry.name, entry.value), `legend entry ${index}'s name runs into its value with ${where}`);
-          assert.match(entry.valueText, /\d+ (min|h)/);
-          for (const other of layout.items.slice(index + 1)) assert.ok(!intersects(entry.item, other.item), `legend entries overlap with ${where}`);
-        }
+      await jumpTo(page, "2025-06-11");
+      const progress = page.getByRole("region", { name: "Progress", exact: true });
+      await progress.getByRole("cell", { name: names[0], exact: true }).waitFor();
+      const layout = await progress.evaluate((panel, names) => {
+        const box = (node) => node.getBoundingClientRect().toJSON();
+        const rows = [...panel.querySelectorAll('[role="row"]')].filter((row) => names.some((name) => row.textContent.includes(name)));
+        return {
+          panel: box(panel), overflow: panel.scrollWidth - panel.clientWidth, page: document.scrollingElement.scrollWidth - innerWidth,
+          rows: rows.map((row) => ({ cells: [...row.querySelectorAll('[role="cell"]')].map(box).filter((cell) => cell.width > 0), name: box(row.querySelector(".label")), nameCell: box(row.querySelector('[role="cell"]')) })),
+        };
+      }, names);
+      assert.ok(layout.overflow <= 1 && layout.page <= 0, `Progress scrolls sideways ${where}`);
+      assert.equal(layout.rows.length, names.length);
+      for (const [index, row] of layout.rows.entries()) {
+        assert.ok(row.name.right <= row.nameCell.right + 0.5, `class ${index}'s name spills out of its cell ${where}`);
+        for (const cell of row.cells) assert.ok(cell.left >= layout.panel.left - 0.5 && cell.right <= layout.panel.right + 0.5, `class ${index} has a cell outside Progress ${where}`);
+        for (const [i, a] of row.cells.entries()) for (const b of row.cells.slice(i + 1)) assert.ok(!intersects(a, b), `class ${index}'s cells overlap ${where}`);
       }
       assert.deepEqual(problems, []);
       await context.close();
@@ -1131,7 +1043,7 @@ describe("study progress", () => {
 });
 
 describe("study plans", () => {
-  test("Exams & plans shows countdown cards, a timeline to each exam, a 12-day strip to drag blocks with a load warning, and a returns queue", async () => {
+  test("Exams & plans: Timeline is countdown tiles over a two-week Gantt whose picked block the bar marks done; Agenda lists each day, drags blocks with a load warning and grades returns in place", async () => {
     const { page, problems, context } = await open("study");
     await page.getByRole("region", { name: "Session timer" }).waitFor();
     const stamp = Date.now();
@@ -1157,44 +1069,50 @@ describe("study plans", () => {
     }, stamp);
     await page.getByRole("navigation", { name: "Study tools" }).getByRole("button", { name: "Exams & plans", exact: true }).click();
 
-    const card = page.getByRole("region", { name: "Exam countdowns" }).getByRole("article").filter({ hasText: `Exam ${stamp}` });
-    await card.waitFor();
-    assert.match(await card.textContent(), /5\s*days/);
-    assert.match(await card.textContent(), /0\/2 blocks/);
-    assert.equal(await card.getByRole("button", { name: "Study now" }).count(), 1, "the countdown card has no single action");
-
     const timeline = page.getByRole("region", { name: "Timeline to exams" });
-    const blocks = timeline.getByRole("button", { name: new RegExp(`^Study: Exam ${stamp}`) });
+    const tile = timeline.getByRole("region", { name: "Exam countdowns" }).getByRole("article").filter({ hasText: `Exam ${stamp}` });
+    await tile.waitFor();
+    assert.match(await tile.textContent(), /5\s*days/);
+    assert.match(await tile.textContent(), /0\/2 blocks/);
+
+    const gantt = timeline.getByRole("table", { name: "Two weeks of study blocks" });
+    const lane = gantt.getByRole("row").filter({ has: page.getByRole("rowheader", { name: `Exam ${stamp}`, exact: true }) });
+    const blocks = lane.getByRole("button", { name: new RegExp(`^Study: Exam ${stamp}`) });
     assert.equal(await blocks.count(), 2);
-    assert.equal(await timeline.getByRole("img", { name: new RegExp(`^Exam ${stamp} in 5 days`) }).count(), 1, "the exam is not a blossom on its lane");
-    assert.equal(await timeline.getByRole("img", { name: new RegExp(`^Spaced return: Return ${stamp}`) }).count(), 1, "the return is not on the returns lane");
+    assert.match(await lane.getByRole("cell").nth(5).textContent(), /Exam/, "the exam is not pinned on its day");
+    const returnsRow = gantt.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "Spaced returns", exact: true }) });
+    assert.equal(await returnsRow.getByRole("button", { name: new RegExp(`^Spaced return: Return ${stamp}`) }).count(), 1, "the return is not on the returns row");
     await blocks.first().click();
-    await timeline.getByRole("button", { name: "Mark done" }).click();
+    await timeline.getByRole("group", { name: "Selection" }).getByRole("button", { name: "Mark done" }).click();
     await page.waitForFunction((stamp) => /done/.test(document.querySelector(`[aria-label="Timeline to exams"] [aria-label^="Study: Exam ${stamp}"]`)?.getAttribute("aria-label") ?? ""), stamp);
-    await card.getByText("1/2 blocks").waitFor();
+    await tile.getByText("1/2 blocks").waitFor();
 
-    await page.getByRole("radio", { name: "Days" }).click();
-    const strip = page.getByRole("region", { name: "Next 12 days" });
-    const days = strip.getByRole("group");
-    assert.equal(await days.count(), 12);
-    const mine = (index) => days.nth(index).getByRole("button", { name: new RegExp(`^Study: Exam ${stamp}`) });
-    assert.equal(await mine(1).count(), 1);
-    // Keep the whole strip on screen: scrolling mid-drag cancels a native drag.
-    await strip.evaluate((node) => node.scrollIntoView({ block: "start" }));
-    await mine(1).dragTo(days.nth(2), { targetPosition: { x: 20, y: 40 } });
-    await mine(2).waitFor();
-    assert.equal(await mine(1).count(), 0, "the dragged block stayed on its day");
-    await mine(3).dragTo(days.nth(2), { targetPosition: { x: 20, y: 40 } });
-    await page.waitForFunction(() => document.querySelectorAll('[aria-label="Next 12 days"] [role="group"]')[2]?.getAttribute("aria-label")?.includes("heavy"));
-    assert.equal(await mine(2).count(), 2);
-    await days.nth(2).getByText(/Heavy day/).waitFor();
+    await page.getByRole("group", { name: "Plan layout" }).getByRole("button", { name: "Agenda" }).click();
+    const agenda = page.getByRole("region", { name: "Agenda" });
+    const label = (offset) => page.evaluate(async (offset) => {
+      const { stats } = await (await fetch("/api/study", { headers: { "X-Kitty-Secret": window.__KITTY_UI_SECRET__ } })).json();
+      return new Date(Date.parse(`${stats.today}T12:00:00Z`) + offset * 86_400_000).toLocaleDateString(undefined, { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
+    }, offset);
+    const day = async (offset) => agenda.getByRole("region", { name: await label(offset), exact: true });
+    const mine = async (offset) => (await day(offset)).getByRole("listitem").filter({ hasText: `Study: Exam ${stamp}` });
+    await (await mine(1)).waitFor();
+    assert.equal(await (await mine(3)).count(), 1);
+    // Keep both days on screen: scrolling mid-drag cancels a native drag.
+    await (await day(3)).evaluate((node) => node.scrollIntoView({ block: "center" }));
+    await (await mine(1)).dragTo(await day(3));
+    for (const start = Date.now(); (await (await mine(3)).count()) !== 2; ) {
+      if (Date.now() - start > 5000) assert.fail("the dragged block stayed on its day");
+      await page.waitForTimeout(50);
+    }
+    assert.match(await (await day(3)).getByRole("heading").getAttribute("aria-label"), /heavy day/);
+    await page.getByText(/a heavy day/).waitFor();
 
-    const returns = page.getByRole("region", { name: "Spaced returns" });
-    const due = returns.getByRole("region", { name: "Due" }).getByRole("article").filter({ hasText: `Return ${stamp}` });
+    const due = (await day(0)).getByRole("listitem").filter({ hasText: `Return ${stamp}` });
     await due.getByRole("button", { name: "Recalled" }).click();
-    const later = returns.getByRole("region", { name: "This week" }).getByRole("article").filter({ hasText: `Return ${stamp}` });
+    await due.waitFor({ state: "detached" });
+    const later = agenda.getByRole("listitem").filter({ hasText: `Return ${stamp}` });
     await later.waitFor();
-    assert.equal(await later.getByRole("img", { name: /^Rung 2 of 5/ }).count(), 1, "recalling did not climb the ladder");
+    assert.equal(await later.getByRole("button", { name: "Recalled" }).count(), 0, "a return not due can still be graded");
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -1229,7 +1147,8 @@ describe("study exams", () => {
     await popover.getByRole("textbox", { name: "Add exam" }).press("Enter");
     const card = page.getByRole("region", { name: "Exam countdowns" }).getByRole("article").filter({ hasText: `Quick exam ${stamp}` });
     await card.waitFor();
-    assert.match(await card.textContent(), new RegExp(`Quick ${stamp}`));
+    // The countdown tile carries its subject as its colour; the drawer below names it.
+    assert.equal((await card.evaluate((node) => getComputedStyle(node).getPropertyValue("--tone"))).trim(), "#40a080");
     assert.match(await card.textContent(), /9\s*days/);
     await card.getByRole("button", { name: `Edit exam Quick exam ${stamp}` }).click();
     const drawer = page.getByRole("dialog", { name: "Edit exam" });
@@ -1245,29 +1164,31 @@ describe("study exams", () => {
 });
 
 describe("study streak", () => {
-  test("manual logging fills persisted streak segments and cancel does not log", async () => {
+  test("Log study in the Progress header logs a session that the streak beside it counts, kept after a reload; cancel does not log", async () => {
     const { page, context, problems } = await open("study");
     await page.getByRole("region", { name: "Session timer" }).waitFor();
     await page.getByRole("navigation", { name: "Study tools" }).getByRole("button", { name: "Progress", exact: true }).click();
-    const ring = page.getByRole("region", { name: "Study streak" });
-    const before = await page.evaluate(async () => (await (await fetch("/api/study", { headers: { "X-Kitty-Secret": window.__KITTY_UI_SECRET__ } })).json()).stats);
-    await ring.getByRole("button").click();
+    const progress = page.getByRole("region", { name: "Progress", exact: true });
+    const log = progress.getByRole("button", { name: "Log study", exact: true });
+    const stats = () => page.evaluate(async () => (await (await fetch("/api/study", { headers: { "X-Kitty-Secret": window.__KITTY_UI_SECRET__ } })).json()).stats);
+    const before = await stats();
+    await log.click();
     const editor = page.getByRole("dialog", { name: "Log study" });
     await editor.getByRole("button", { name: "Cancel", exact: true }).click();
-    assert.equal(await page.evaluate(async () => (await (await fetch("/api/study", { headers: { "X-Kitty-Secret": window.__KITTY_UI_SECRET__ } })).json()).stats.session_count), before.session_count);
-    await ring.getByRole("button").click();
-    await editor.getByLabel("Started").fill(new Date(Date.now() - 20 * 60_000).toISOString());
-    await editor.getByLabel("Minutes studied").fill("15");
-    await editor.getByRole("button", { name: "Save", exact: true }).click();
-    await ring.getByText("Today's study is logged.", { exact: true }).waitFor();
-    const saved = await page.evaluate(async () => (await (await fetch("/api/study", { headers: { "X-Kitty-Secret": window.__KITTY_UI_SECRET__ } })).json()).stats);
+    await editor.waitFor({ state: "hidden" });
+    assert.equal((await stats()).session_count, before.session_count);
+    // The editor's defaults are a session that ended just now.
+    await log.click();
+    await editor.getByRole("button", { name: /^Save/ }).click();
+    await editor.waitFor({ state: "hidden" });
+    const saved = await stats();
     assert.equal(saved.session_count, before.session_count + 1);
     assert.ok(saved.daily_streak >= 1);
-    assert.equal(await ring.locator("path.filled").count(), saved.daily_streak);
+    await progress.getByText(`${saved.daily_streak} day streak`, { exact: true }).waitFor();
     await page.reload();
     await page.getByRole("navigation", { name: "Study tools" }).getByRole("button", { name: "Progress", exact: true }).click();
-    assert.match(await ring.getByRole("img").getAttribute("aria-label"), new RegExp(`^${saved.daily_streak} day streak`));
-    await ring.screenshot({ path: "/tmp/kitty-shots/q21-streak.png" });
+    await progress.getByText(`${saved.daily_streak} day streak`, { exact: true }).waitFor();
+    await progress.locator("header").screenshot({ path: "/tmp/kitty-shots/q21-streak.png" });
     assert.deepEqual(problems, []);
     await context.close();
   });
