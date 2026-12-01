@@ -350,6 +350,19 @@ const shortcutGroups: ShortcutGroup[] = [
     ],
   },
   {
+    title: "Notes canvas",
+    module: "workspace",
+    shortcuts: [
+      ["V L H P B E T N", "Select, lasso, pan, pen, highlighter, eraser, text, sticky"],
+      ["R O I A C", "Rectangle, ellipse, line, arrow, connector"],
+      ["+ / − · 0 · Shift + 1", "Zoom in / out · reset to 100% · fit the drawing"],
+      ["Wheel · Ctrl + wheel · Space + drag", "Pan · zoom · pan"],
+      ["Ctrl + Z / Ctrl + Y", "Undo / redo"],
+      ["Ctrl + G / Ctrl + Shift + G", "Group / ungroup the selection"],
+      ["Ctrl + F · Esc", "Full screen canvas · leave it"],
+    ],
+  },
+  {
     title: "Browse & select",
     module: "applyai",
     shortcuts: [

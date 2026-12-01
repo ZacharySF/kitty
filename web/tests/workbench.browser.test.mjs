@@ -2448,10 +2448,11 @@ describe("notes canvas pill", () => {
     await size.click();
     assert.notEqual(await size.getAttribute("aria-label"), before, "the stroke-size toggle does not change size");
     for (const name of ["Undo", "Redo"]) assert.equal(await tools.getByRole("button", { name, exact: true }).count(), 1, `no ${name}`);
+    // Pen only is a toggle in the pill itself.
+    assert.match(await tools.getByRole("button", { name: "Pen only", exact: true }).getAttribute("aria-pressed"), /^(true|false)$/);
     // Less-used tools and options stay reachable in the pill's overflow.
     await tools.getByLabel("More canvas tools").click();
     await tools.getByRole("button", { name: "Lasso", exact: true }).waitFor();
-    assert.equal(await tools.getByRole("checkbox", { name: "Pen mode" }).isVisible(), true);
     await page.keyboard.press("Escape");
     // One floating pill, centred at the bottom of the canvas stage.
     const stage = await rect(canvas), pill = await rect(tools);

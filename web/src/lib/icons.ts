@@ -86,6 +86,11 @@ export const ICONS: Record<string, IconDef> = {
   undo: plain("M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3"),
   redo: plain("m15 14 5-5-5-5m5 5H9a5 5 0 0 0 0 10h3"),
   plus: plain("M12 5v14M5 12h14"),
+  minus: plain("M5 12h14"),
+  // Fit to content: the frame's corners around a page.
+  "zoom-fit": plain("M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4M9 9h6v6H9Z"),
+  // Pen only: a finger that does not draw.
+  "pen-only": plain("M8 13V6.5a1.5 1.5 0 0 1 3 0V11m0-6.5a1.5 1.5 0 0 1 3 0V11m0-4.5a1.5 1.5 0 0 1 3 0V14c0 3.9-2.5 7-6 7-2.4 0-3.9-1.1-5.3-3.3L3.9 13.9a1.5 1.5 0 0 1 2.5-1.7L8 14M3 3l18 18"),
   more: plain("M5 11a1 1 0 1 1 0 2 1 1 0 0 1 0-2ZM12 11a1 1 0 1 1 0 2 1 1 0 0 1 0-2ZM19 11a1 1 0 1 1 0 2 1 1 0 0 1 0-2Z"),
   expand: plain("M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"),
   collapse: plain("M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"),
