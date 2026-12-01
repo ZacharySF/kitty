@@ -171,19 +171,24 @@ Without the Themes pack a chosen theme still recolours the app; only its art is 
 Settings → Modules → **Animations** (`ui.animations.on` in the build, off by default). With
 it on:
 
-- **Pages turn.** The page you leave slides away while the next arrives, in the top bar's
-  own order (from the right for a later section, from the left for an earlier one); a page
-  opened from a widget or a row grows out of where you pressed; going home steps back.
-  Pages of one section (Find, Saved, Apply) step sideways.
+- **Pages turn.** The page you leave fades a step aside while the next arrives, in the top
+  bar's own order (from the right for a later section, from the left for an earlier one); a
+  page opened from a widget or a row grows out of where you pressed; going home steps back.
+  Pages of one section (the Career rail's pages) step sideways. A page arrives once: when the
+  turn ends nothing on it moves again.
 - **The marker of where you are slides** from the old item to the new one, in the top bar,
   step bars and segmented controls.
 - **A press** leaves a ring where the pointer was, and what you pressed gives and springs back.
 - **Home's widgets** lean a degree or two toward the pointer and carry its light.
 - **Rows and widgets** arrive one after another while a page opens (not afterwards: a row
-  added later is simply there); dialogs, menus, toasts and the selection bar spring in; a
-  loader waits a beat before showing; a mind map's zoom buttons glide (the wheel stays direct).
+  added later is simply there, and a row that loads while the page is still arriving finishes
+  its way in); dialogs, menus, toasts and the selection bar ease in; a loader waits a beat
+  before showing; a mind map's zoom buttons glide (the wheel stays direct).
 
-Only `transform` and `opacity` move, nothing blocks input, and all of it stops under
+Arrivals glide over short distances without overshooting; only a press's release and a
+ticked box bounce. Only `transform` and `opacity` move, on the individual `translate` and
+`scale` properties or added to an element's own transform, so a centred bar or a slid drawer
+keeps its place while it moves. Nothing blocks input, and all of it stops under
 Settings → Appearance → Reduce motion or the system's reduced-motion setting. The module's
 code is `web/src/lib/animations/` (a stylesheet, `index.ts` for the page turns, markers,
 ring and light, `turns.ts` for which way a page turns); the base reaches it through
