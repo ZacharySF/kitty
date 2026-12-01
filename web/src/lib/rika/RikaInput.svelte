@@ -66,21 +66,25 @@
     input?.focus();
   }
 
+  /** Where the last Space press typed its space, so a hold can take it back. */
+  let typedAt: number | null = null;
   const hold = new SpaceHold({
+    type: () => {
+      if (!input) return;
+      typedAt = input.selectionStart ?? value.length;
+      input.setRangeText(" ", typedAt, input.selectionEnd ?? value.length, "end");
+      value = input.value;
+    },
     start: () => {
-      // Words typed first lead the spoken request; the field then shows what Rika hears.
+      // The held press was not a space: take it back. Words typed first lead the spoken request.
+      if (typedAt !== null && value[typedAt] === " ") value = value.slice(0, typedAt) + value.slice(typedAt + 1);
+      typedAt = null;
       const typed = value.trim();
       value = "";
       void rika.listen("command", typed);
     },
     latch: () => rika.latch(),
     stop: () => rika.finish(),
-    tap: () => {
-      // The press was held back so that a hold types nothing; a tap types its space now.
-      if (!input) return;
-      input.setRangeText(" ", input.selectionStart ?? value.length, input.selectionEnd ?? value.length, "end");
-      value = input.value;
-    },
   });
   // Listening that ends elsewhere (Done in the transcript, an error) frees the next Space; a
   // dump started from the conversation or Ctrl K ends with the next Space like a latched one.
@@ -97,6 +101,8 @@
       hold.down(event.repeat);
       return;
     }
+    // Any other key while Space is still down is fast typing, not push-to-talk.
+    if (event.key !== " ") hold.typing();
     if (event.key === "Escape" && (listening || hold.state !== "idle")) {
       event.preventDefault();
       event.stopPropagation();

@@ -46,7 +46,7 @@ function fakeHold() {
   let now = 0;
   let timers = [];
   const hold = new SpaceHold(
-    { start: () => calls.push('start'), latch: () => calls.push('latch'), stop: () => calls.push('stop'), tap: () => calls.push('tap') },
+    { type: () => calls.push('type'), start: () => calls.push('start'), latch: () => calls.push('latch'), stop: () => calls.push('stop') },
     { set: (run, ms) => { const timer = { at: now + ms, run }; timers.push(timer); return timer; }, clear: (timer) => { timers = timers.filter((item) => item !== timer); } },
   );
   /** Runs due timers in time order, each at its own moment, so a timer it sets counts from then. */
@@ -64,33 +64,50 @@ function fakeHold() {
   return { hold, calls, advance };
 }
 
-test('a Space tap types a space; a hold of at least 0.3 s listens and its release sends', () => {
+test('a Space press types its space at once; a hold of at least 0.3 s then listens (taking the space back) and its release sends', () => {
   assert.equal(HOLD_MS, 300);
   const { hold, calls, advance } = fakeHold();
   hold.down(false);
+  assert.deepEqual(calls, ['type'], 'the space is typed on the press, not on release');
   advance(299);
   hold.up();
-  assert.deepEqual(calls, ['tap']);
+  assert.deepEqual(calls, ['type']);
   hold.down(false);
   advance(300);
-  assert.deepEqual(calls, ['tap', 'start']);
+  assert.deepEqual(calls, ['type', 'type', 'start']);
   hold.down(true); // auto-repeat while held does nothing
   advance(2000);
   hold.up();
-  assert.deepEqual(calls, ['tap', 'start', 'stop']);
+  assert.deepEqual(calls, ['type', 'type', 'start', 'stop']);
   assert.equal(hold.state, 'idle');
+});
+
+test('another key pressed while Space is still down is typing: no hold starts', () => {
+  const { hold, calls, advance } = fakeHold();
+  hold.down(false);
+  hold.typing();
+  advance(10_000);
+  hold.up();
+  assert.deepEqual(calls, ['type']);
+  assert.equal(hold.state, 'idle');
+  // Once listening, other keys do not cancel it.
+  hold.down(false);
+  advance(300);
+  hold.typing();
+  hold.up();
+  assert.deepEqual(calls, ['type', 'type', 'start', 'stop']);
 });
 
 test('a long hold latches into a brain dump that outlasts the release; the next Space ends it', () => {
   const { hold, calls, advance } = fakeHold();
   hold.down(false);
   advance(LATCH_MS);
-  assert.deepEqual(calls, ['start', 'latch']);
+  assert.deepEqual(calls, ['type', 'start', 'latch']);
   hold.up();
   assert.equal(hold.state, 'latched');
   advance(60_000);
   hold.down(false);
-  assert.deepEqual(calls, ['start', 'latch', 'stop']);
+  assert.deepEqual(calls, ['type', 'start', 'latch', 'stop']);
   hold.up();
   assert.equal(hold.state, 'idle');
   hold.adopt(); // a dump started from the drawer ends the same way
@@ -98,13 +115,13 @@ test('a long hold latches into a brain dump that outlasts the release; the next 
   assert.deepEqual(calls.at(-1), 'stop');
 });
 
-test('reset forgets a hold without typing or sending anything', () => {
+test('reset forgets a hold without listening or sending anything', () => {
   const { hold, calls, advance } = fakeHold();
   hold.down(false);
   hold.reset();
   advance(10_000);
   hold.up();
-  assert.deepEqual(calls, []);
+  assert.deepEqual(calls, ['type']);
 });
 
 test('microphone audio becomes 16 kHz little-endian PCM, across frames of any size', () => {
