@@ -13,15 +13,17 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  /** The calendar's one header row: the range as the title, ‹ Today › (‹ This week › and so on), the views as words, then quiet tools and the primary add. */
-  let { heading, view, date, tools, add, onview, onstep, ontoday, ondate }: {
+  /** The calendar's one header row: the range as the title, ‹ Today › (‹ This week › and so on), the views as words, then quiet tools, the primary add and ⋯. */
+  let { heading, view, date, tools, add, more, onview, onstep, ontoday, ondate }: {
     heading: string;
     view: string;
     date: string;
-    /** Quiet controls before the add (the calendars popover). */
+    /** Quiet controls before the add (search, Ask Rika, full screen). */
     tools?: Snippet;
-    /** The calendar's create control, last in the row. */
+    /** The calendar's create control. */
     add?: Snippet;
+    /** The ⋯ menu of rarer actions, always last in the row. */
+    more?: Snippet;
     onview: (view: CalendarView) => void;
     onstep: (step: number) => void;
     ontoday: () => void;
@@ -51,6 +53,7 @@
   </nav>
   {#if tools}{@render tools()}{/if}
   {#if add}{@render add()}{/if}
+  {#if more}{@render more()}{/if}
 </div>
 
 <style>
@@ -58,7 +61,7 @@
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 8px 14px;
+    gap: 8px;
     min-width: 0;
   }
   h2 {
@@ -74,7 +77,7 @@
     border: 0;
     background: transparent;
     color: var(--ink);
-    font: 400 26px/1.2 var(--font-ui);
+    font: 400 21px/1.2 var(--font-ui);
     text-align: left;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -129,7 +132,7 @@
     height: auto;
     min-height: 0;
     margin: 0;
-    padding: 0 12px;
+    padding: 0 10px;
     border: 0;
     border-radius: var(--r-control);
     background: transparent;

@@ -301,6 +301,7 @@ const shortcutGroups: ShortcutGroup[] = [
     shortcuts: [
       ["Delete / Backspace", "Delete the selected or focused event (outside text fields and dialogs)"],
       ["Escape", "Clear the event selection"],
+      ["]", "Show or hide the side panel: the mini month, the picked day and tasks to schedule"],
     ],
   },
   {

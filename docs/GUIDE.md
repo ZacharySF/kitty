@@ -1817,25 +1817,34 @@ Blocks stay before their exam. **Make a plan** (a popover) saves dated blocks fr
 dates and durations. Returns are grouped Due / This week / Later: Recalled
 advances through 1, 3, 7, 16 and 35 days; Shaky restarts at one day.
 **Calendar** opens one week on the current time (08:00 when today is not shown)
-with a day sidebar; an hour is 58px, today's number sits in a filled circle and a
-line with the time beside it marks now. Events are soft tints of their colour with
+on one surface that runs to the window's right and bottom edges: the grid owns the
+height and scrolls inside, and panel full screen (**Ctrl + F**, **F** or the header's
+⤢) gives the calendar the whole window. An hour is 58px; in the week, weekends sit
+back a little, today's column is tinted with the theme's accent, today's number sits
+in a filled circle and an accent line, with its time in the gutter, marks now.
+Events are soft tints of their colour with
 a bar in the full colour; tasks carry a small ring. An event or calendar linked to
 a study subject takes that subject's Study colour, shown in the editor as a locked
 **Auto · Subject** chip; unlinked ones pick one of the theme's six palette
 colours (new calendars start on the next one), which recolour with the theme.
 Colours picked before keep their hex, and tasks linked to a subject carry its
-colour too. One header row above the grid holds the range (click it to jump to a
-date), **‹ Today ›** (**This week**, **This month** or **This year** in those views),
-the views (Day, Week, Month, Agenda, Year, Plan),
-**Calendars** (show or hide calendars, edit or add one, the display time zone) and
-**New event**. While the calendar has focus **D**/**W**/**M**/**A**/**Y**/**P** switch views,
-**J**/**K** step, **T** goes back to now and **N** adds. Month lists up to three events per
-date and **+N more**; the picked day's agenda is in the sidebar under the mini
+colour too. One header row holds the title (the calendar's pages), the range (click
+it to jump to a date), **‹ Today ›** (**This week**, **This month** or **This year**
+in those views), the views (Day, Week, Month, Agenda, Year, Plan), search, Ask Rika,
+full screen, **New event** and **⋯**, which holds **Calendars and time zone** (show or
+hide calendars, edit or add one, the display time zone) and **Hide side panel**. While
+the calendar has focus **D**/**W**/**M**/**A**/**Y**/**P** switch views,
+**J**/**K** step, **T** goes back to now, **N** adds and **]** folds or opens the side
+panel (the mini month, the picked day and tasks to schedule); the choice is
+remembered. On a narrow window the side panel starts folded and **]** opens it over
+the grid. Month lists up to three events per
+date and **+N more**; the picked day's agenda is in the side panel under the mini
 month. Year shows every day's number in a circle that deepens with booked hours
 (hover to read, click to pin, **Open day** to jump). Plan splits the day's timeline from its open tasks;
 **Plan** drops a task into the next free 30-minute gap (08:00–21:00). The
-sidebar's mini month shows ISO weeks; hover a week to preview its
-load and click a date to jump there. The all-day row's **+** appears when a cell
+side panel's mini month shows ISO 8601 weeks (the week of Tue 1 Dec 2026 is week 49);
+hover a week to preview its load below, which returns to the picked week once the
+pointer leaves, and click a date to jump there. The all-day row's **+** appears when a cell
 is hovered or focused.
 **Time zone.** The Personal calendar's time zone is the one Rika reads "6 pm" and
 "tomorrow" in. A new workspace starts it on UTC; opening the workspace on a computer
