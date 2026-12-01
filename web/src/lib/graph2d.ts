@@ -65,9 +65,25 @@ export async function mountGraph2D(el: HTMLElement, opts: GraphOptions): Promise
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const simulation = forceSimulation<Node>().stop().alphaDecay(0.035);
   const selection = select(canvas);
-  let drag: { id: string | null; pointer: number; start: Point; moved: boolean } | null = null;
+  /** `home`: where a dragged node stood, for a link drop to put it back; `over`: the node a link drop would land on. */
+  let drag: { id: string | null; pointer: number; start: Point; moved: boolean; home?: { x: number; y: number; fx?: number | null; fy?: number | null }; over: string | null } | null = null;
   const visible = () => !destroyed && active && intersecting && !document.hidden && el.clientWidth > 0 && el.clientHeight > 0;
 
+  /** The point under client `x`, `y` (none hidden, `except` skipped): hit a little beyond its edge (a hub across its spikes); the nearest wins. */
+  function hitNode(x: number, y: number, except?: string): Node | null {
+    if (!visible()) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return null;
+    let closest: Node | null = null, distance = Infinity;
+    for (const node of nodes) {
+      if (node.id === except) continue;
+      const [px, py] = transform.apply([node.x!, node.y!]);
+      const away = Math.hypot(px + rect.left - x, py + rect.top - y);
+      const reach = Math.max(11, sizeOf(node) * (node.spiked ? 2.8 : 1) + 6);
+      if (away <= reach && away < distance) { closest = node; distance = away; }
+    }
+    return closest;
+  }
   /** Any CSS colour as #rrggbb (the canvas serialises opaque colours that way). */
   function hex(value: string, fallback: string) {
     ctx.fillStyle = fallback; ctx.fillStyle = value || fallback;
@@ -244,6 +260,22 @@ export async function mountGraph2D(el: HTMLElement, opts: GraphOptions): Promise
         ctx.beginPath(); ctx.arc(x, y, r + 4, 0, Math.PI * 2); ctx.stroke();
       }
     }
+    // A link being dragged: the target ringed in the accent and a dashed arrow to it from where the node stood.
+    const target = drag?.over ? byId.get(drag.over) : undefined;
+    if (drag?.home && target) {
+      const [ax, ay] = transform.apply([drag.home.x, drag.home.y]), [bx, by] = at.get(target.id)!;
+      const angle = Math.atan2(by - ay, bx - ax), inset = sizeOf(target) + 7, size = 8;
+      const tx = bx - Math.cos(angle) * inset, ty = by - Math.sin(angle) * inset;
+      ctx.strokeStyle = accent; ctx.fillStyle = accent; ctx.lineWidth = 2;
+      ctx.setLineDash([6, 5]);
+      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(tx, ty); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath(); ctx.moveTo(tx, ty);
+      ctx.lineTo(tx - Math.cos(angle - 0.42) * size, ty - Math.sin(angle - 0.42) * size);
+      ctx.lineTo(tx - Math.cos(angle + 0.42) * size, ty - Math.sin(angle + 0.42) * size);
+      ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.arc(bx, by, sizeOf(target) + 6, 0, Math.PI * 2); ctx.stroke();
+    }
     ctx.globalAlpha = 1;
     names(focus, neighbors, at);
   }
@@ -299,7 +331,9 @@ export async function mountGraph2D(el: HTMLElement, opts: GraphOptions): Promise
   const pointerDown = (event: PointerEvent) => {
     if (!visible() || event.button || (drag && drag.pointer !== event.pointerId)) { drag = null; return; }
     const node = handle.nodeAt(event.clientX, event.clientY);
-    drag = { id: node?.id ?? null, pointer: event.pointerId, start: { x: event.clientX, y: event.clientY }, moved: false };
+    const held = node ? byId.get(node.id) : undefined;
+    drag = { id: node?.id ?? null, pointer: event.pointerId, start: { x: event.clientX, y: event.clientY }, moved: false, over: null,
+      home: held && opts.onLink && (opts.canLink?.(held.data) ?? true) ? { x: held.x!, y: held.y!, fx: held.fx, fy: held.fy } : undefined };
     if (node) canvas.setPointerCapture(event.pointerId);
   };
   const pointerMove = (event: PointerEvent) => {
@@ -310,7 +344,9 @@ export async function mountGraph2D(el: HTMLElement, opts: GraphOptions): Promise
       if (node && drag.moved) {
         const rect = canvas.getBoundingClientRect();
         const point = transform.invert([event.clientX - rect.left, event.clientY - rect.top]);
-        node.x = node.fx = point[0]; node.y = node.fy = point[1]; requestDraw();
+        node.x = node.fx = point[0]; node.y = node.fy = point[1];
+        if (drag.home) drag.over = hitNode(event.clientX, event.clientY, node.id)?.id ?? null;
+        requestDraw();
       }
     } else hover(handle.nodeAt(event.clientX, event.clientY));
   };
@@ -321,11 +357,22 @@ export async function mountGraph2D(el: HTMLElement, opts: GraphOptions): Promise
     if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
     if (!visible()) return;
     const node = gesture.id ? byId.get(gesture.id) : undefined;
-    if (gesture.moved) { if (node) opts.onDragEnd?.(node.data, event); }
+    const target = gesture.over ? byId.get(gesture.over) : undefined;
+    if (gesture.moved && node && target && gesture.home) {
+      // A link drop: the dragged node goes back where it stood and the link is made.
+      node.x = gesture.home.x; node.y = gesture.home.y; node.fx = gesture.home.fx; node.fy = gesture.home.fy;
+      requestDraw();
+      opts.onLink?.(node.data, target.data);
+    } else if (gesture.moved) { if (node) opts.onDragEnd?.(node.data, event); }
     else if (node) { selected = node.id; handle.focus(node.id); opts.onSelect?.(node.data); }
     else { selected = null; requestDraw(); }
   };
-  const cancel = () => { drag = null; hover(null); };
+  const cancel = () => {
+    const gesture = drag;
+    const node = gesture?.id ? byId.get(gesture.id) : undefined;
+    if (node && gesture?.home && gesture.over) { node.x = gesture.home.x; node.y = gesture.home.y; node.fx = gesture.home.fx; node.fy = gesture.home.fy; }
+    drag = null; hover(null); requestDraw();
+  };
   const leave = () => { if (!drag) hover(null); };
   const context = (event: MouseEvent) => {
     const node = handle.nodeAt(event.clientX, event.clientY);
@@ -352,18 +399,7 @@ export async function mountGraph2D(el: HTMLElement, opts: GraphOptions): Promise
       return { x: x + rect.left, y: y + rect.top };
     },
     nodeAt(x, y) {
-      if (!visible()) return null;
-      const rect = canvas.getBoundingClientRect();
-      if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return null;
-      // A point is hit a little beyond its edge (a hub across its spikes); the nearest wins.
-      let closest: Node | null = null, distance = Infinity;
-      for (const node of nodes) {
-        const [px, py] = transform.apply([node.x!, node.y!]);
-        const away = Math.hypot(px + rect.left - x, py + rect.top - y);
-        const reach = Math.max(11, sizeOf(node) * (node.spiked ? 2.8 : 1) + 6);
-        if (away <= reach && away < distance) { closest = node; distance = away; }
-      }
-      return closest?.data ?? null;
+      return hitNode(x, y)?.data ?? null;
     },
     update(data) {
       if (destroyed) return;

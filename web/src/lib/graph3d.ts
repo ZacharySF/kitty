@@ -56,6 +56,9 @@ export type GraphOptions = {
   onContextMenu?: (n: GraphNode, event: MouseEvent) => void;
   onHover?: (n: GraphNode | null) => void;
   onDragEnd?: (n: GraphNode, point: { clientX: number; clientY: number }) => void;
+  /** 2D: a node that `canLink` dropped on another links them (an arrow from → to) and goes back to where it was. */
+  onLink?: (from: GraphNode, to: GraphNode) => void;
+  canLink?: (n: GraphNode) => boolean;
   reducedMotion?: boolean;
   active?: boolean;
   /** 2D: every link shows at rest, not only the links inside a group. */

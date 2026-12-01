@@ -193,3 +193,47 @@ test('on a phone the capture and the list fit without sideways scrolling', async
   assert.deepEqual(problems, []);
   await context.close();
 });
+
+test('dragging one aspiration onto another links them with an arrow; it goes back where it stood; Link to does the same from the drawer', async () => {
+  const { context, page, problems } = await open();
+  const stamp = Date.now();
+  const [one, two, three] = [`run a marathon ${stamp}`, `train weekly ${stamp}`, `buy shoes ${stamp}`];
+  for (const text of [one, two, three]) {
+    const saved = page.waitForResponse(r => r.url().endsWith('/api/aspire') && r.request().method() === 'GET');
+    await capture(page).fill(text);
+    await capture(page).press('Enter');
+    await saved;
+  }
+  await page.getByRole('button', { name: 'Fit all' }).click();
+  await page.waitForTimeout(400);
+  const before = await nodePoints(page, [one, two]);
+  assert.ok(before[one] && before[two], 'both are on the map');
+  const linked = page.waitForResponse(r => /\/api\/aspire\/[^/]+\/link$/.test(r.url()));
+  await page.mouse.move(before[one].x, before[one].y);
+  await page.mouse.down();
+  await page.mouse.move(before[two].x, before[two].y, { steps: 12 });
+  await page.mouse.up();
+  assert.equal((await linked).status(), 200);
+  await page.getByRole('status').filter({ hasText: `Linked ${one} to ${two}` }).waitFor({ state: 'attached' });
+  let data = await backend.request('/aspire');
+  const id = text => data.nodes.find(node => node.text?.startsWith(text)).id;
+  assert.ok(data.links.some(link => link.source === id(one) && link.target === id(two)), 'the drop made the link');
+  assert.equal(data.nodes.find(node => node.id === id(one)).label, one, 'linking renamed the node');
+  await page.waitForTimeout(300);
+  const after = (await nodePoints(page, [one]))[one];
+  assert.ok(after && Math.hypot(after.x - before[one].x, after.y - before[one].y) < 40, 'the dragged node went back where it stood');
+
+  // Keyboard: the drawer's Link to.
+  await showList(page);
+  await list(page).getByRole('button', { name: three, exact: true }).click();
+  const drawer = page.getByRole('dialog');
+  await drawer.getByRole('combobox', { name: 'Link to' }).click();
+  await page.keyboard.type(`train weekly ${stamp}`);
+  const viaDrawer = page.waitForResponse(r => /\/api\/aspire\/[^/]+\/link$/.test(r.url()));
+  await page.keyboard.press('Enter');
+  assert.equal((await viaDrawer).status(), 200);
+  data = await backend.request('/aspire');
+  assert.ok(data.links.some(link => link.source === id(three) && link.target === id(two)), 'Link to made the link');
+  assert.deepEqual(problems, []);
+  await context.close();
+});

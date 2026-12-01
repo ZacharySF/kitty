@@ -9,7 +9,8 @@ under an aspiration (details added in the block editor) count as its own. Other 
 point at an aspiration with a ``((reference))`` or a ``[[link]]`` naming its text when no
 page has that title.
 
-`capture` appends one aspiration and `edit` rewrites one, each as one block transaction, so
+`capture` appends one aspiration, `edit` rewrites one and `link` nests a block holding a link
+under one (the map's drag-a-node-onto-another), each as one block transaction, so
 History, Trash, search and the live push see them like edits typed in the editor; details,
 moves and deletion go through the block editor. `graph` is the node map the Aspire view draws::
 
@@ -95,6 +96,47 @@ def edit(conn: sqlite3.Connection, block: Any, text: Any) -> dict:
         if row is None or row["type"] not in TYPES:
             raise BlockError("No such aspiration", 404)
         result = transact(conn, [{"op": "text", "id": row["id"], "text": text}])
+    return {"id": row["id"], "seq": max(result["seq"].values())}
+
+
+def link(conn: sqlite3.Connection, block: Any, target: Any) -> dict:
+    """Link one aspiration to a map node: a block nested under it holding the node's token,
+    ``((block))`` for an aspiration or a note, ``[[title]]`` for a goal or topic, ``#tag`` for a tag,
+    so the aspiration's own words (its label) stay as typed. ``{id, seq}``; ``seq`` is None when
+    the link was already there."""
+    if not isinstance(target, str) or ":" not in target:
+        raise BlockError("Link to a node of the map")
+    kind, key = target.split(":", 1)
+    with nullcontext() if conn.in_transaction else transaction(conn, immediate=True):
+        page = _page(conn)
+        row = conn.execute("SELECT id, type FROM blocks WHERE id=? AND parent_id=? AND deleted_at IS NULL",
+                           (str(block), page["id"])).fetchone() if page is not None and isinstance(block, str) else None
+        if row is None or row["type"] not in TYPES:
+            raise BlockError("No such aspiration", 404)
+        me = f"aspiration:{row['id']}"
+        if target == me:
+            raise BlockError("An aspiration cannot link to itself")
+        current = graph(conn)
+        nodes = {node["id"]: node for node in current["nodes"]}
+        if kind in ("aspiration", "page"):
+            found = conn.execute("SELECT id FROM blocks WHERE id=? AND deleted_at IS NULL", (key,)).fetchone()
+            if found is None:
+                raise BlockError("Nothing to link to", 404)
+            token = f"(({found['id']}))"
+        elif kind == "goal":
+            goal = conn.execute("SELECT title FROM goals WHERE id=?", (key,)).fetchone() if key.isdigit() else None
+            if goal is None:
+                raise BlockError("Nothing to link to", 404)
+            token = f"[[{goal['title'].strip()}]]"
+        elif kind == "tag" and TAG.fullmatch(f"#{key}"):
+            token = f"#{nodes[target]['label'][1:] if target in nodes else key}"
+        elif kind == "topic" and target in nodes:
+            token = f"[[{nodes[target]['label']}]]"
+        else:
+            raise BlockError("Link to a node of the map")
+        if any(edge["source"] == me and edge["target"] == target for edge in current["links"]):
+            return {"id": row["id"], "seq": None}
+        result = transact(conn, [{"op": "insert", "id": str(uuid.uuid4()), "type": "text", "parent": row["id"], "text": token}])
     return {"id": row["id"], "seq": max(result["seq"].values())}
 
 
