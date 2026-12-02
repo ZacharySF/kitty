@@ -221,6 +221,8 @@ Study's Mind map tab (study lab Q5, option C, canvas first): the editor draws no
 
 UX is mixed because scanning many items is slower on a map; the list drawer covers that. A and C lost to the user's preference for the spatial view.
 
+Superseded 2026-12-01: the Opportunities & projects page was removed (docs/design-decisions.md).
+
 ## Routine choices
 
 - **Q1, Shell (control height):** C. Every control is 28px tall with one radius per control type. The one or two primary actions on a page may be 32px. This replaces the measured 26/33/34/39/42px mix.

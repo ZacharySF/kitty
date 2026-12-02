@@ -2,7 +2,7 @@
   import type { GraphNode } from "./graph3d";
 
   export type SectionNode = GraphNode & {
-    entity: "track" | "job" | "deck" | "flashcard_note" | "folder" | "notebook" | "page" | "subject" | "project" | "concept" | "category" | "source" | "opportunity";
+    entity: "track" | "job" | "deck" | "flashcard_note" | "folder" | "notebook" | "page" | "subject" | "project" | "concept";
     ref: number | string | null;
   };
 </script>
@@ -33,7 +33,7 @@
     height = "min(70vh, 850px)",
     bare = false,
   }: {
-    section: "jobs" | "flashcards" | "notes" | "study" | "opportunities";
+    section: "jobs" | "flashcards" | "notes" | "study";
     revision?: number;
     onselect?: (node: SectionNode) => void;
     ondelete?: (node: SectionNode) => void | Promise<void>;
@@ -47,13 +47,12 @@
     bare?: boolean;
   } = $props();
 
-  const titles = { jobs: "Jobs", flashcards: "Flashcards", notes: "Notes", study: "Study", opportunities: "Opportunities" };
+  const titles = { jobs: "Jobs", flashcards: "Flashcards", notes: "Notes", study: "Study" };
   const empty = {
     jobs: "No jobs or configured tracks yet. Discovered jobs will appear here without needing to be saved.",
     flashcards: "No decks or notes yet. Create a deck and add notes to begin your flashcards graph.",
     notes: "No folders, notebooks or pages yet. Create a notebook to begin your notes graph.",
     study: "No subjects or projects yet. Create one to begin your study graph.",
-    opportunities: "No opportunities yet. Add a project or discover public sources.",
   };
   const layouts: { id: GraphLayout; label: string }[] = [
     { id: "clusters", label: "Grouped" },
@@ -85,14 +84,13 @@
     return () => window.removeEventListener(GRAPH_SETTINGS_EVENT, syncSettings);
   });
   const hasNodes = $derived(!!graph?.nodes.length);
-  /** Sections whose records `?search=` finds in the full-text index (titles and contents, kitty.core.search). */
-  const searchable = $derived(section !== "opportunities");
+  /** `?search=` finds a section's records in the full-text index (titles and contents, kitty.core.search). */
   let found = $state.raw<(SectionData & { truncated: boolean }) | null>(null);
   $effect(() => {
     const term = query.trim();
     const currentSection = section;
     found = null;
-    if (!term || !searchable) return;
+    if (!term) return;
     let active = true;
     const timer = setTimeout(() => {
       void api<SectionData & { truncated: boolean }>(`/atlas/sections/${currentSection}?${new URLSearchParams({ search: term })}`)
@@ -225,7 +223,7 @@
 </script>
 
 {#snippet nodeList()}
-  <label class="search">Find a node<input type="search" bind:value={query} placeholder={searchable ? "Search names, types and contents" : "Search names or types"} /></label>
+  <label class="search">Find a node<input type="search" bind:value={query} placeholder="Search names, types and contents" /></label>
   {#if matches.length}
     <ul aria-label={`${titles[section]} nodes`}>
       {#each matches.slice(0, listLimit) as node (node.id)}

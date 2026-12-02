@@ -378,7 +378,6 @@ const SUGGESTIONS: Record<string, readonly string[]> = {
   application: ["What's the next step here?", "Draft a follow-up note"],
   resume_document: ["Check this resume against the job", "Tighten the bullet points"],
   document: ["Summarize this document", "Make flashcards from this document"],
-  opportunity: ["What's the next step here?", "Summarize this opportunity"],
   map: ["Summarize this map", "What's missing from this map?"],
   goal: ["How am I doing on this goal?", "Break this goal into steps"],
   brain_node: ["What's connected to this?", "Summarize this"],

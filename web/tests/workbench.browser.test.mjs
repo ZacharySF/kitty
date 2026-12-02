@@ -278,6 +278,18 @@ describe("home and the Brain fill the window", () => {
     assert.deepEqual(problems, []);
     await context.close();
   });
+
+  test("Opportunities is gone: an old #opportunities link opens home and Plan's rail does not list it", async () => {
+    const { page, problems, context } = await open("opportunities");
+    await page.locator(".home").waitFor();
+    await page.getByRole("navigation", { name: "Workspace groups" }).getByRole("button", { name: "Plan", exact: true }).click();
+    const rail = page.getByRole("navigation", { name: "Plan", exact: true });
+    await rail.getByRole("link", { name: "Calendar" }).waitFor();
+    assert.deepEqual(await rail.getByRole("link").allInnerTexts(), ["Goals", "Aspire", "Calendar", "herdr", "Tern", "All agent skills"]);
+    assert.equal(await page.getByRole("link", { name: /Opportunit/ }).count(), 0);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
 });
 
 /** WCAG contrast of two [r, g, b] colors. */

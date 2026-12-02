@@ -137,7 +137,7 @@
     { label: "Keyboard shortcuts", detail: "?", run: () => (help = true) },
   ]);
   const schemaLabel = $derived(
-    ({ jobs: "Jobs", notes: "Notes", flashcards: "Flashcards", opportunities: "Opportunities", schema: "Mind maps" } as Partial<Record<string, string>>)[view] || title,
+    ({ jobs: "Jobs", notes: "Notes", flashcards: "Flashcards", schema: "Mind maps" } as Partial<Record<string, string>>)[view] || title,
   );
   const ownsTrail = $derived(trail.section === view);
   const schemaNodes = $derived(ownsTrail ? trail.nodes : []);

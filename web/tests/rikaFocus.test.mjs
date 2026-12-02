@@ -36,7 +36,7 @@ test('a bad kind, an empty title or a strange id never reaches the backend', () 
 
 test('each kind of item offers two or three things to ask', () => {
   for (const kind of ['note_page', 'calendar_range', 'calendar_event', 'deck', 'study_subject', 'math_topic', 'job', 'application',
-    'resume_document', 'resume_version', 'profile_section', 'reminder', 'document', 'opportunity', 'map', 'goal', 'brain_node', 'quick_note']) {
+    'resume_document', 'resume_version', 'profile_section', 'reminder', 'document', 'map', 'goal', 'brain_node', 'quick_note']) {
     const asks = focusSuggestions(kind);
     assert.ok(asks.length >= 2 && asks.length <= 3, kind);
   }

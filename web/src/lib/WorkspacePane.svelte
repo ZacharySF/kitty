@@ -202,10 +202,6 @@
     {#await import("./SchemaMaps.svelte")}{@render pending()}{:then { default: SchemaMaps }}
       <SchemaMaps bind:this={maps} {revision} demo={workspace?.demo ?? true} />
     {/await}
-  {:else if view === "opportunities"}
-    {#await import("./Opportunities.svelte")}{@render pending()}{:then { default: Opportunities }}
-      <Opportunities {revision} demo={workspace?.demo ?? true} />
-    {/await}
   {:else if view === "study"}
     {#await import("./Study.svelte")}{@render pending()}{:then { default: Study }}
       <Study bind:this={study} {revision} demo={workspace?.demo ?? true} />

@@ -130,3 +130,8 @@
 
 ## Tern view (1 Dec 2026)
 - No fluff: the title and Open in Tern, then one state line (version · tern path · session · windows) with Start session inline; the lede, the four stat boxes, the session card and its paragraph, the WebGPU paragraph and the sessions table that repeated the Panes list are gone. The plugin is one row (rika! plugin · state · Install/Update/Remove), the pairing hint only the Install button's tooltip; the executable override stays a collapsed disclosure.
+
+## Opportunities & projects removed (1 Dec 2026)
+- Owner request ("get rid of opportunities"): the Plan page Opportunities & projects (`Opportunities.svelte`, its category → source → opportunity map) is gone with its rail entry, view id, icon, atlas edges and the `/api/atlas/sections/opportunities` graph and home count only it drew. No alias: an old `#opportunities` link names no view and opens Home. Rika's `open_view` and her view labels no longer offer it; a goal's opportunity link opens nothing (`view: null`, as email links).
+- Its "projects" were an opportunity's own project and task list (`opportunity_projects`, `opportunity_project_items`), shown only on that page, so they went with it; their rows stay in the database. Study's projects are a separate store and stay in Study.
+- Stored opportunities and their routes stay: calendar deadlines (`opportunity:<id>:deadline`), Home's Up next, Goals links and matches, Rika's brief and `list_opportunities`, the Brain's records, the build file's monitoring settings and the `/api/opportunities` routes (rika-server and the Python monitor) keep working, so nothing saved is lost or orphaned.

@@ -73,7 +73,7 @@ source .venv/bin/activate    # then just `kitty ...`
 | Module | Features |
 | --- | --- |
 | ApplyAI (`applyai`) | Jobs, discovery, companies, sources, profile, resumes, screening questions, preparation/recovery, applications, career reminders, mail and reports. Its JobSpy aggregators (python-jobspy, pandas) are a download |
-| Workspace (`workspace`) | Notes, documents/PDFs, canvas, mind maps, backlinks, flashcards, study, calendar, tasks and projects/opportunities |
+| Workspace (`workspace`) | Notes, documents/PDFs, canvas, mind maps, backlinks, flashcards, study, calendar and tasks. Saved opportunities have no page of their own: their deadlines stay on the calendar, Goals links them and Rika lists them |
 | Math (`math`) | Topics, lessons, sprints and answer checking. A download (SymPy) |
 | LearnHarness (`learnharness`) | The LearnHarness study app (below). A download (the app and its Node.js runtime) |
 | Terminal (`terminal`) | rika!'s own [herdr](https://github.com/herdrdev/herdr) session (workspaces, tabs, splits, agents) streamed into the window; your installed [Stencil Tern](https://stencil.so/tern), if any, opened on a session of rika!'s own. herdr is a download |
@@ -648,7 +648,7 @@ whole page right of the rail and scrolls as one, its agents listed under Agents.
 header row that opens the same panel. **Rika knows what you are looking at.** Each
 request you send says which view is open and, when the page has one open, which item:
 the note page, calendar week or event, deck, study subject, math topic, job or
-application, resume, document, opportunity, mind map, goal, atlas node, quick note or
+application, resume, document, mind map, goal, atlas node, quick note or
 reminder. It sends the view, the item's kind, its id, its name and a short summary such
 as "3 cards due", and nothing else from the page; Rika uses them only as context and
 reads "this" and "here" as that item. Above the field, **Looking at · <title>** names
@@ -1456,8 +1456,9 @@ profile and session, not relaunch or replace an owner's running instance.
 ### Start here
 
 **Plan** and **Study** keep their pages in the same left rail as Career. Plan lists
-its enabled pages in navigation order, except Home and the full-bleed Brain, which
-have their own top-bar buttons. Study lists Study, Math, LearnHarness, Flashcards,
+Goals, Aspire, Calendar, herdr, Tern and All agent skills when their modules are
+on; Home and the full-bleed Brain have their own top-bar buttons, and an old
+`#opportunities` link opens Home. Study lists Study, Math, LearnHarness, Flashcards,
 Notes, Quick notes, Sheets, Mind maps and Documents when their modules are on.
 Add-on pages join their section's rail too; the current page has an accent inset.
 On narrow panes the rail folds to a 56px icon strip. Notes, Sheets, Mind maps,
@@ -1932,20 +1933,6 @@ append extracted content to the saved document. Original files remain downloadab
 Clipboard files/text and relative Markdown-folder structure are supported.
 Topic matching can stay inside the document or the selected folder, locally;
 scanned-PDF OCR and proprietary notebook formats are not supported.
-
-**Opportunities & projects** opens on its category → source → opportunity map,
-full-bleed in one surface (2D/3D, layout and Fit float bottom-left). One
-floating row over the map holds search, **Filters** (a popover of source,
-category, status, dates, remote, location, deadline and favorites), **List**,
-**Add** and ⋯. **List** slides the list in as a drawer on the right (remembered
-per browser); filters and search open it to show what matches. **Add** is a
-quick-add popover: type a title or paste a link, pick a category or deadline
-chip, Enter saves; **More** opens the full form. Opening a row or map node edits
-it in the side drawer (fields, project tasks, evidence; ⋯ adds the deadline to
-the calendar, drafts an AI summary or deletes). ⋯ in the row holds **Interests &
-monitor** (profile, opt-in monitoring and public sources) and **Import JSON**;
-**Discover from public sources** appears there outside the demo. Source hubs stay
-on the map when no opportunities have been ingested.
 
 These interactions draw on [MindNode's keyboard map-building](https://www.mindnode.com/support/guides/keyboard-shortcuts),
 [Heptabase's note cards and whiteboards](https://heptabase.com/),

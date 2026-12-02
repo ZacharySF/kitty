@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {RAIL_SECTIONS,countLabel,railDot,sectionRail,startsFolded} from '../src/lib/sectionRail.ts';
-import {navigation,navigationGroups} from '../src/lib/workspace.ts';
+import {isView,navigation,navigationGroups,viewFromHash} from '../src/lib/workspace.ts';
 
 const ALL=[...new Set(navigation.map(item=>item.module).filter(Boolean))];
 const labels=(rail)=>rail?.places.map(item=>item.label)??null;
@@ -22,6 +22,13 @@ test('Plan\'s rail is the Plan group\'s pages in their order, without home and t
   for(const item of rail.places) assert.equal(item.icon,navigation.find(nav=>nav.id===item.view).icon,item.view);
   // Every Plan page sees the same rail.
   for(const view of rail.places.map(item=>item.view)) assert.deepEqual(sectionRail(view,ALL),rail,view);
+});
+
+test('Plan\'s rail offers no Opportunities page; an old #opportunities link names no view',()=>{
+  assert.deepEqual(labels(sectionRail('calendar',ALL)),['Goals','Aspire','Calendar','herdr','Tern','All agent skills']);
+  assert.equal(isView('opportunities'),false);
+  assert.equal(viewFromHash('opportunities'),null,'App.svelte opens home for a hash that names no view');
+  assert.ok(!navigation.some(item=>/opportunit/i.test(item.label)));
 });
 
 test('Study\'s rail lists Study\'s pages, only those whose module is on',()=>{
