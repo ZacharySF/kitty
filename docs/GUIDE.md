@@ -311,11 +311,15 @@ daemon and sessions are never read or changed. On NixOS the AppImage runs inside
 nix, python3, agents) from Tern's login-shell panes, so there rika! starts the
 daemon and windows outside it as systemd user services (`kitty-tern-<workspace
 hash>`, through `systemd-run --user`) in your session's environment; without
-`systemd-run` they stay rika!'s children. The view is a status panel (version,
-daemon state, sessions, panes and open windows from `tern inspect --json`, which
-never starts anything): Tern's web client needs WebGPU, which the desktop app's
-WebKitGTK view lacks, so rika! does not embed it. Scripts reach the session with
-`TERN_DAEMON_SOCKET=<socket> tern ls`. Quit closes the Tern windows rika! opened
+`systemd-run` they stay rika!'s children. The view is a status panel: one line with
+the version, the `tern` it uses, the session state and open windows (from
+`tern inspect --json`, which never starts anything), with **Start session** to start
+rika!'s session without a window. It never draws a terminal: Tern's web client needs
+WebGPU, which the desktop app's WebKitGTK view lacks. While the session runs the view
+shows the command scripts use to reach it, `TERN_DAEMON_SOCKET=<socket> tern ls`.
+Below the panes, one **rika! plugin** row says whether the rika! plugin is installed
+in your Tern, with **Install** (or **Update**) and **Remove**; the first time, Tern
+asks to pair (approve its code in rika!'s bar or Settings → Connected apps). Quit closes the Tern windows rika! opened
 and stops its Tern daemon (Tern restores the layout next time); closing the window
 with **Keep running on close** leaves them running.
 
