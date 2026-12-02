@@ -1,14 +1,16 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import BrandMark from "./BrandMark.svelte";
   import Icon from "./Icon.svelte";
   import StatusDot from "./ui/StatusDot.svelte";
   import type { SaveStatus } from "./workspaceContext.svelte";
 
   /**
-   * The top bar's one tab control (design lab, top bar C): open pages fold into "N tabs ▾".
-   * The list switches and closes tabs and opens a new one; below a hairline sit the app's
-   * own places that are not in the bar (Settings, notifications, shortcuts).
-   * `status` is the view's save state (Q3), drawn as a dot beside the tab's name.
+   * The top bar's one tab control: the rika! logo at its start. Pressing it opens the list,
+   * which switches and closes tabs and opens a new one; below a hairline sit the app's own
+   * places that are not in the bar (Settings, notifications, shortcuts). With more than one
+   * tab open, a small count sits on the mark. `status` is the view's save state (Q3), drawn
+   * as a dot beside the tab's name.
    */
   type Tab = { id: string; label: string; icon: string; status: SaveStatus | null };
   type Extra = { label: string; detail?: string; run: () => void };
@@ -62,9 +64,13 @@
 
 <svelte:window onpointerdown={event => { if (open && !root?.contains(event.target as Node)) close(false); }} />
 <div class="tab-switcher" bind:this={root} onkeydown={key} role="presentation">
-  <button bind:this={trigger} class="tab-trigger" aria-haspopup="dialog" aria-expanded={open}
-    aria-label={`${tabs.length} open ${tabs.length === 1 ? "tab" : "tabs"}`} title="Open tabs · Ctrl Tab switches"
-    onclick={() => void toggle()}>{tabs.length} {tabs.length === 1 ? "tab" : "tabs"}<span class="chevron" aria-hidden="true">▾</span></button>
+  <button bind:this={trigger} class="wordmark tab-trigger" aria-haspopup="dialog" aria-expanded={open}
+    aria-label={tabs.length > 1 ? `Tabs, ${tabs.length} open` : "Tabs"} title="Tabs · Ctrl Tab switches, Ctrl O shows all"
+    onclick={() => void toggle()}>
+    <span class="brand-mark" aria-hidden="true"><BrandMark size={26} /></span>
+    {#if tabs.length > 1}<span class="tab-count" aria-hidden="true">{tabs.length}</span>{/if}
+    <span class="word" aria-hidden="true">rika<span class="brand-dot">!</span></span>
+  </button>
   <!-- Q3: the current tab's unsaved or failed state shows beside the switcher, as it did on its tab. -->
   {#if activeStatus && activeStatus.state !== "saved"}<span class="trigger-status"><StatusDot state={activeStatus.state} detail={activeStatus.detail} /></span>{/if}
   {#if open}
@@ -89,16 +95,23 @@
 
 <style>
   .tab-switcher { position: relative; display: inline-flex; }
+  /* The logo as a button: the wordmark's own look (styles.css), at the bar's control height. */
   .tab-trigger {
-    display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 0; border-radius: 999px;
-    background: transparent; color: var(--muted); font: inherit; font-size: 15px; white-space: nowrap;
+    position: relative; height: 32px; padding: 0 10px 0 3px; border: 0; border-radius: var(--r-control); background: transparent; cursor: pointer;
   }
-  .tab-trigger:hover, .tab-trigger[aria-expanded="true"] { background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); }
-  .chevron { font-size: 11px; }
-  .trigger-status { position: absolute; top: 3px; right: 3px; display: flex; pointer-events: none; }
-  /* Solid and unblurred: the top bar is the one frosted surface. */
+  .tab-trigger:hover, .tab-trigger[aria-expanded="true"] { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+  /* On a phone the bar is tight: the mark alone, so the logo does not run under the sections. */
+  @media (max-width: 760px) { .tab-trigger :global(.word) { display: none; } .tab-trigger { padding-right: 3px; } }
+  /* On the mark's top-right corner (the mark clips what it holds, so the count sits beside it in the button). */
+  .tab-count {
+    position: absolute; top: -3px; left: 19px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px;
+    background: var(--accent); color: var(--solid-void, var(--br-void)); box-shadow: 0 0 0 2px var(--chrome, var(--solid-void, var(--br-void)));
+    font: 600 10.5px/16px var(--font-ui); font-variant-numeric: tabular-nums; letter-spacing: 0; text-align: center; text-transform: none;
+  }
+  .trigger-status { position: absolute; top: 3px; right: -4px; display: flex; pointer-events: none; }
+  /* Solid and unblurred: the top bar is the one frosted surface. It drops from the logo, at the bar's start. */
   :global(:root body) .tab-popup {
-    position: absolute; top: calc(100% + 8px); right: 0; z-index: 60; width: 320px; max-height: min(70vh, 560px); overflow: auto;
+    position: absolute; top: calc(100% + 8px); left: 0; z-index: 60; width: 320px; max-height: min(70vh, 560px); overflow: auto;
     padding: 6px; border: 1px solid var(--hairline); border-radius: var(--r-menu); background: var(--solid-panel, var(--surface-raised));
     box-shadow: var(--overlay-shadow); backdrop-filter: none; -webkit-backdrop-filter: none;
     font-size: 15px; line-height: 1.3;

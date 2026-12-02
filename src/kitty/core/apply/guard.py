@@ -199,6 +199,7 @@ class Rule:
     path: re.Pattern[str] | None = None        # searched in the decoded path
     methods: frozenset[str] | None = None      # None: every non-GET method
     hosts: tuple[str, ...] = ()                # registrable domains; () = any host
+    origin: re.Pattern[str] | None = None      # searched in the request origin (scheme://host)
     operations: re.Pattern[str] | None = None  # searched in the `op` parameter
     query: re.Pattern[str] | None = None       # searched in each query parameter name
     navigations: bool = False                  # also applies to GET navigations
@@ -210,6 +211,8 @@ class Rule:
         if self.methods is not None and request.method not in self.methods:
             return False
         if self.hosts and not _on_hosts(request.origin, self.hosts):
+            return False
+        if self.origin is not None and not self.origin.search(request.origin):
             return False
         if self.operations is not None and not (
                 request.operation is not None and self.operations.search(request.operation)):
@@ -233,6 +236,9 @@ class Profile:
     unlisted: Verdict = FAIL                   # verdict for a non-GET no rule names
     deny_non_get_on_review: bool = False
     next_navigates_by_post: bool = False
+    # Background telemetry to a third-party reporting host (beyond the CSP reports every family
+    # drops): failed quietly, without stopping the fill; deny rules are checked first.
+    reports: tuple[Rule, ...] = ()
 
 
 def _generic(*, navigations: bool = False) -> Rule:
@@ -246,11 +252,26 @@ _SMARTRECRUITERS_HOSTS = ("smartrecruiters.com",)
 _ASHBY_HOSTS = ("ashbyhq.com",)
 _ORACLE_HOSTS = ("oraclecloud.com",)
 _POST = frozenset({"POST"})
-
-# Cloudflare's dedicated reporting service is not an employer mutation endpoint.
-# Never allow its payload through; only make this exact background denial nonfatal.
+# Cloudflare Page Shield (seen on Workday tenants, globalfoundries.wd1.myworkdayjobs.com,
+# 2026-11-20) sends `Content-Security-Policy-Report-Only: script-src 'none'; connect-src 'none';
+# report-uri https://csp-reporting.cloudflare.com/cdn-cgi/script_monitor/report?m=…`, so Firefox
+# posts a violation report for every script and XHR. Cloudflare's reporting service is not an
+# employer endpoint: its payload never goes out, and dropping it never stops a fill.
 # https://developers.cloudflare.com/client-side-security/reference/settings/
 _CSP_REPORT_ORIGIN = "https://csp-reporting.cloudflare.com"
+# Ashby pages send Datadog Real User Monitoring beacons (POST browser-intake-datadoghq.com
+# /api/v2/rum and /api/v2/replay, seen 2026-11-24 on Ramp's posting); as `ashby.unlisted` the
+# first one stopped the fill. Only that host and those paths, dropped quietly.
+_DATADOG_RUM = Rule("datadog.rum", origin=re.compile(r"^https://browser-intake-datadoghq\.com$"), methods=_POST,
+                    path=re.compile(r"^/api/v2/(?:rum|replay)/?$"))
+# Ashby's resume upload (Ramp, 2026-11-24): ApiCreateFileUploadHandle returns a
+# presigned S3 form, and the page then POSTs the file to
+# https://ashbyhq-infra-prd-main-app-uploaded-files-us-east-1.s3.us-east-1.amazonaws.com/ (path "/"),
+# which the Ashby profile failed as `ashby.unlisted` right after the file was chosen. Only Ashby's
+# own uploaded-files bucket naming scheme, POST, path "/".
+_ASHBY_UPLOAD = Rule("ashby.upload", methods=_POST, path=re.compile(r"^/$"),
+                     origin=re.compile(r"^https://ashbyhq-infra-[a-z0-9-]+-uploaded-files-[a-z0-9-]+"
+                                       r"\.s3\.[a-z0-9-]+\.amazonaws\.com$"))
 
 PROFILES: dict[str, Profile] = {
     # workday.md:16-18, 24, 56, 67. The submit path is expected, not observed.
@@ -289,6 +310,13 @@ PROFILES: dict[str, Profile] = {
                     path=re.compile(r"^/oneclick-ui/api/company/[^/]+/attachment/resume/?$", re.IGNORECASE)),),
     ),
     # ashby.md:13, 51. Every operation naming a submit is denied (both listed ones included).
+    # Ramp's posting (jobs.ashbyhq.com, 2026-11-24) stopped the fill on load with
+    # `ashby.unlisted`: the page POSTs the read-only query ApiOrganizationFromHostedJobsPageName
+    # (observed in resource timing) and Datadog RUM telemetry (POST browser-intake-datadoghq.com
+    # /api/v2/rum, /replay; `reports`). The other read queries and file-attach mutations are named
+    # in the same page bundle and are what a fill itself triggers (school search, geo autocomplete,
+    # resume upload and autofill): [INFERENCE] from the bundle, not yet observed. No operation
+    # naming a submit is allowed: the deny rule is checked first.
     "ashby": Profile(
         "ashby",
         deny=(Rule("ashby.submit", operations=re.compile(r"submit", re.IGNORECASE)),),
@@ -297,7 +325,18 @@ PROFILES: dict[str, Profile] = {
                  path=re.compile(r"/non-user-graphql/?$"), operations=re.compile(r"^ApiSetFormValue$")),
             Rule("ashby.job_posting", hosts=_ASHBY_HOSTS,
                  path=re.compile(r"/non-user-graphql/?$"), operations=re.compile(r"^ApiJobPosting$")),
+            Rule("ashby.read", hosts=_ASHBY_HOSTS, path=re.compile(r"/non-user-graphql/?$"),
+                 operations=re.compile(
+                     r"^Api(?:OrganizationFromHostedJobsPageName|JobPostingAppData|JobPostingForApplicationRequest"
+                     r"|FormFieldVisibilityConditions|SearchSchoolByCanonicalName|AutocompleteGeoLocation"
+                     r"|GetAutomatedProcessingLegalText)$")),
+            Rule("ashby.file", hosts=_ASHBY_HOSTS, path=re.compile(r"/non-user-graphql/?$"),
+                 operations=re.compile(
+                     r"^Api(?:CreateFileUploadHandle|SetFormValueToFile|AddManyFilesToFormValue"
+                     r"|RemoveFileFromFormValue|AutofillApplicationFormWithUploadedResume)$")),
+            _ASHBY_UPLOAD,
         ),
+        reports=(_DATADOG_RUM,),
     ),
     # oracle.md:13-14, 61 (send never observed): generic deny before the draft endpoints.
     "oracle": Profile(
@@ -308,6 +347,18 @@ PROFILES: dict[str, Profile] = {
                  path=re.compile(r"/recruitingCEJobApplicationDrafts(?:/|$)", re.IGNORECASE)),
             Rule("oracle.attachment", hosts=_ORACLE_HOSTS, path=re.compile(r"attachments?", re.IGNORECASE)),
         ),
+    ),
+    # Eightfold had no profile, so the custom profile's generic submit deny
+    # (`applications?/?$`) failed its draft autosave, PUT /api/application/v2/draft_applications,
+    # observed on globalfoundries.eightfold.ai 2026-11-20 after the profile step. Only that
+    # draft endpoint is allowed; "submit" paths stay denied, and every other request that looks
+    # like a submit still fails by the generic pattern. Final Submit is never clicked (L0/L1).
+    "eightfold": Profile(
+        "eightfold",
+        deny=(Rule("eightfold.submit", path=GENERIC_SUBMIT_GET, query=GENERIC_SUBMIT_GET, navigations=True),),
+        allow=(Rule("eightfold.draft", hosts=("eightfold.ai",), methods=frozenset({"POST", "PUT", "PATCH"}),
+                    path=re.compile(r"^/api/application/v2/draft_applications/?$", re.IGNORECASE)),),
+        unlisted=CONTINUE,
     ),
     # Custom employer sites, redirects and every family without a profile.
     "custom": Profile("custom", deny=(
@@ -360,10 +411,15 @@ def policy(event: Mapping | Request, family: str | Profile, tokens: Iterable[Tok
     if denied is not None:
         return decided(FAIL, denied.id)
     looks_like_submit = _GENERIC.matches(request)
-    if (request.method == "POST" and not request.navigation
-            and request.origin == _CSP_REPORT_ORIGIN
-            and request.path == "/cdn-cgi/script_monitor/report" and not looks_like_submit):
-        return Decision(FAIL, "cloudflare.csp_report", request.method, request.path, stop_fill=False)
+    if request.method == "POST" and request.origin == _CSP_REPORT_ORIGIN \
+            and request.path == "/cdn-cgi/script_monitor/report":
+        reported = "cloudflare.csp_report"                  # every family
+    else:
+        reported = next((rule.id for rule in profile.reports if rule.matches(request)), None)
+    if reported is not None and not request.navigation and not looks_like_submit:
+        # Telemetry the page sends to a third-party reporting host never reaches the employer:
+        # its payload is never let out, but a dropped beacon is no reason to stop the fill.
+        return Decision(FAIL, reported, request.method, request.path, stop_fill=False)
     if profile.deny_non_get_on_review and review:
         return decided(FAIL, f"{profile.family}.review")
 

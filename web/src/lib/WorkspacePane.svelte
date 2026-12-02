@@ -4,7 +4,10 @@
   import { externalViewFor, missingPack, navigation, viewEnabled, type AnyView, type View } from "./workspace";
   import { activeModules } from "./modules.svelte";
   import Home from "./Home.svelte";
-  import JobsNav from "./JobsNav.svelte";
+  import Rail from "./career/Rail.svelte";
+  import { RAIL_VIEWS } from "./career/rail";
+  import SectionRail from "./SectionRail.svelte";
+  import { sectionRail, startsFolded } from "./sectionRail";
   import GraphNavigator from "./GraphNavigator.svelte";
   import PackMissing from "./PackMissing.svelte";
 
@@ -66,6 +69,7 @@
   let math: { handleKey: (event: KeyboardEvent) => boolean } | undefined = $state();
   let profile: { hasUnsavedChanges: () => boolean } | undefined = $state();
   let documents: { hasUnsavedChanges: () => boolean } | undefined = $state();
+  let workshop: { hasUnsavedChanges: () => boolean } | undefined = $state();
   let settings: { hasUnsavedChanges: () => boolean } | undefined = $state();
   let notes: {
     hasUnsavedChanges: () => boolean;
@@ -79,6 +83,7 @@
   export function hasUnsavedChanges(): boolean {
     if (view === "profile") return profile?.hasUnsavedChanges() ?? false;
     if (view === "documents") return documents?.hasUnsavedChanges() ?? false;
+    if (view === "workshop") return workshop?.hasUnsavedChanges() ?? false;
     if (view === "settings") return settings?.hasUnsavedChanges() ?? false;
     if (view === "notes") return notes?.hasUnsavedChanges() ?? false;
     if (view === "schema") return maps?.hasUnsavedChanges() ?? false;
@@ -106,9 +111,24 @@
       return await jobBrowser?.handleKey(event) ?? false;
     return false;
   }
+  /** Career's pages stand beside its rail, Plan's and Study's beside theirs; a rail stays mounted while you move inside its section. */
+  const careerPage = $derived(viewEnabled(view, activeModules.enabled, activeModules.views)
+    && (RAIL_VIEWS.has(view) || externalViewFor(view, activeModules.views)?.group === "jobs"));
+  const section = $derived(careerPage ? null : sectionRail(view, activeModules.enabled, activeModules.views));
 </script>
 
 {#snippet pending()}<Loader kind="view" label="rika! is waking up…" />{/snippet}
+{#if careerPage}
+  <Rail {view} {revision} {onview}>{@render page()}</Rail>
+{:else if section}
+  {#key section.label}
+    <SectionRail label={section.label} groups={[{ label: "", places: section.places }]} current={view} compact={startsFolded(view)}
+      onselect={(item) => onview(item.view)}>{@render page()}</SectionRail>
+  {/key}
+{:else}
+  {@render page()}
+{/if}
+{#snippet page()}
 {#key `${view}:${epoch}:${initialJobId}`}
   {#if !viewEnabled(view, activeModules.enabled, activeModules.views)}
     <!-- Disabled modules never mount or fetch; App redirects such tabs to the atlas. -->
@@ -134,9 +154,17 @@
     {#await import("./goals/Goals.svelte")}{@render pending()}{:then { default: Goals }}
       <Goals {revision} {onview} {onopenjob} />
     {/await}
+  {:else if view === "aspire"}
+    {#await import("./Aspire.svelte")}{@render pending()}{:then { default: Aspire }}
+      <Aspire {revision} />
+    {/await}
   {:else if view === "quick-notes"}
     {#await import("./QuickNotes.svelte")}{@render pending()}{:then { default: QuickNotes }}
       <QuickNotes />
+    {/await}
+  {:else if view === "sheets"}
+    {#await import("./Sheets.svelte")}{@render pending()}{:then { default: Sheets }}
+      <Sheets />
     {/await}
   {:else if view === "learnharness"}
     {#await import("./LearnHarness.svelte")}{@render pending()}{:then { default: LearnHarness }}
@@ -174,10 +202,6 @@
     {#await import("./SchemaMaps.svelte")}{@render pending()}{:then { default: SchemaMaps }}
       <SchemaMaps bind:this={maps} {revision} demo={workspace?.demo ?? true} />
     {/await}
-  {:else if view === "opportunities"}
-    {#await import("./Opportunities.svelte")}{@render pending()}{:then { default: Opportunities }}
-      <Opportunities {revision} demo={workspace?.demo ?? true} />
-    {/await}
   {:else if view === "study"}
     {#await import("./Study.svelte")}{@render pending()}{:then { default: Study }}
       <Study bind:this={study} {revision} demo={workspace?.demo ?? true} />
@@ -194,13 +218,15 @@
     {#await import("./Documents.svelte")}{@render pending()}{:then { default: Documents }}
       <Documents bind:this={documents} />
     {/await}
+  {:else if view === "career"}
+    {#await import("./career/Overview.svelte")}{@render pending()}{:then { default: Overview }}
+      <Overview {revision} {onview} {onopenjob} {onadd} />
+    {/await}
   {:else if view === "inbox" || view === "jobs" || view === "queue" || view === "applications" || view === "favorites"}
-    <JobsNav {view} {onview} />
     {#await import("./JobBrowser.svelte")}{@render pending()}{:then { default: JobBrowser }}
       <JobBrowser bind:this={jobBrowser} {view} {workspace} {revision} {initialJobId} onchange={onchange} {onadd} {onview} {onopenjob} {onguide} />
     {/await}
   {:else if view === "pipeline"}
-    <JobsNav {view} {onview} />
     {#await import("./Pipeline.svelte")}{@render pending()}{:then { default: Pipeline }}
       <Pipeline bind:this={pipeline} {workspace} onchange={onchange} onmail={() => onview("mail")} />
     {/await}
@@ -208,13 +234,15 @@
     {#await import("./Reminders.svelte")}{@render pending()}{:then { default: Reminders }}
       <Reminders {onopenjob} onchange={onchange} />
     {/await}
+  {:else if view === "workshop"}
+    {#await import("./ResumeWorkshop.svelte")}{@render pending()}{:then { default: ResumeWorkshop }}
+      <ResumeWorkshop bind:this={workshop} {onview} />
+    {/await}
   {:else if view === "resumes"}
-    <JobsNav {view} {onview} />
     {#await import("./Library.svelte")}{@render pending()}{:then { default: Library }}
       <Library demo={workspace?.demo ?? true} {onopenjob} />
     {/await}
   {:else if view === "sources"}
-    <JobsNav {view} {onview} />
     {#await import("./Sources.svelte")}{@render pending()}{:then { default: Sources }}
       <Sources demo={workspace?.demo ?? true} />
     {/await}
@@ -223,14 +251,13 @@
       <Profile bind:this={profile} demo={workspace?.demo ?? true} onresume={() => onview("resumes")} />
     {/await}
   {:else if view === "finder" || view === "reports" || view === "mail" || view === "triage"}
-    <JobsNav {view} {onview} />
     {#await import("./Insights.svelte")}{@render pending()}{:then { default: Insights }}
       <Insights section={view} demo={workspace?.demo ?? true} />
     {/await}
   {:else if view === "questions"}
-    <JobsNav {view} {onview} />
     {#await import("./Questions.svelte")}{@render pending()}{:then { default: Questions }}
       <Questions demo={workspace?.demo ?? true} />
     {/await}
   {/if}
 {/key}
+{/snippet}

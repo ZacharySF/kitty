@@ -1,21 +1,21 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
-  import { Button, Panel } from "@nunera/bracket";
+  import { Button } from "@nunera/bracket";
   import { api } from "./api";
 
   /**
-   * Settings → Account: Microsoft (Outlook calendar and inbox) and Slack (a reaction
-   * becomes a task). Both are read-only public OAuth clients of the owner's own app:
-   * a client ID, never a secret (kitty.web_connect). Connect opens the provider's
-   * sign-in in the browser; this page polls with the ticket only it holds.
+   * Settings → Account, the Microsoft (Outlook calendar and inbox) and Slack (a reaction
+   * becomes a task) rows inside Account's rows. Both are read-only public OAuth clients of
+   * the owner's own app: a client ID, never a secret (kitty.web_connect). Connect opens the
+   * provider's sign-in in the browser; this page polls with the ticket only it holds.
    */
   type Provider = "microsoft" | "slack";
   type Account = { client_id: string; connected: boolean; account: string | null; last_sync: string | null; error: string | null };
   type State = { demo: boolean; microsoft: Account & { redirect: string }; slack: Account & { reaction: string; manifest: string; redirect: string } };
   const LABEL: Record<Provider, string> = { microsoft: "Microsoft", slack: "Slack" };
   const READS: Record<Provider, string> = {
-    microsoft: "Shows your Outlook calendar and inbox here. Read-only.",
-    slack: "React to a Slack message and it becomes a task. Read-only.",
+    microsoft: "Outlook calendar and mail, read-only",
+    slack: "A reaction makes a task, read-only",
   };
   // Bracket's Button types only button attributes; with `href` it renders an <a> that takes these too.
   const newTab = { target: "_blank", rel: "noopener noreferrer" };
@@ -94,70 +94,66 @@
 
 {#each ["microsoft", "slack"] as const as provider (provider)}
   {@const item = connections?.[provider]}
-  <Panel title={LABEL[provider]} aria-label={LABEL[provider]}>
-    {#if connections && item}
-      <div class="rows">
-        <div class="set-row">
-          <span class="set-label">Account</span>
-          {#if item.connected}
-            <span class="set-desc"><span class="dot" aria-hidden="true"></span>Connected as <strong>{item.account}</strong> · {when(item.last_sync)}</span>
-          {:else if pending?.provider === provider}
-            <span class="set-desc" role="status">Finish signing in in your browser.</span>
-          {:else}
-            <span class="set-desc">{READS[provider]}</span>
-          {/if}
-          <span class="set-end">
-            {#if pending?.provider === provider}
-              <Button size="sm" intent="primary" href={pending.url} {...newTab}>Open {LABEL[provider]} sign-in</Button>
-              <Button size="sm" variant="ghost" onclick={cancel}>Cancel</Button>
-            {:else if item.connected}
-              <Button size="sm" disabled={!!busy} onclick={() => run(provider, "sync", {}, "Synced.")}>{busy === `${provider}:sync` ? "Syncing…" : "Sync now"}</Button>
-              <Button size="sm" variant="ghost" disabled={!!busy} onclick={() => disconnect(provider)}>Disconnect</Button>
-            {:else}
-              {#if item.client_id}<Button size="sm" intent="primary" disabled={connections.demo || !!busy || !!pending} onclick={() => connect(provider)}>Connect</Button>{/if}
-              <Button size="sm" intent={item.client_id ? undefined : "primary"} variant={item.client_id ? "ghost" : undefined} aria-expanded={setup[provider]}
-                onclick={() => (setup[provider] = !setup[provider])}>{setup[provider] ? "Close" : "Set up"}</Button>
-            {/if}
-          </span>
-        </div>
-        {#if provider === "slack" && item.connected}
-          <form class="set-row" onsubmit={(event) => { event.preventDefault(); void run("slack", "config", { reaction }, "Saved."); }}>
-            <label class="set-label" for="connect-slack-reaction">Emoji</label>
-            <input id="connect-slack-reaction" class="short" type="text" autocomplete="off" spellcheck="false" bind:value={reaction} />
-            <span class="set-desc">React with it and the message becomes a task.</span>
-            <span class="set-end"><Button size="sm" type="submit" disabled={!!busy || reaction.trim() === connections.slack.reaction}>Save</Button></span>
-          </form>
-        {/if}
-      </div>
-      {#if !item.connected && setup[provider]}
-        <div class="setup">
-          <ol>
-            {#if provider === "microsoft"}
-              <li>Open <strong>entra.microsoft.com</strong> → App registrations → New registration.</li>
-              <li>Under “Mobile and desktop applications”, add the redirect <code>{connections.microsoft.redirect}</code>.</li>
-              <li>Paste the app's client ID below.</li>
-            {:else}
-              <li><Button size="sm" onclick={copyManifest}>Copy manifest</Button></li>
-              <li>Open <strong>api.slack.com/apps</strong> → Create New App → From a manifest, and paste it.</li>
-              <li>Paste the app's client ID (on its Basic Information page) below.</li>
-            {/if}
-          </ol>
-          <form class="client" onsubmit={(event) => { event.preventDefault(); void run(provider, "config", { client_id: clientId[provider] }, "Saved. Now connect."); }}>
-            <label for={`connect-${provider}-client`}>Client ID</label>
-            <input id={`connect-${provider}-client`} type="text" autocomplete="off" spellcheck="false" bind:value={clientId[provider]} disabled={connections.demo}
-              placeholder={provider === "microsoft" ? "00000000-0000-0000-0000-000000000000" : "1234567890.1234567890"} />
-            <Button size="sm" type="submit" disabled={connections.demo || !!busy || clientId[provider].trim() === item.client_id}>Save</Button>
-          </form>
-        </div>
-      {/if}
-      {#if !item.connected && item.error && !error[provider]}<p class="set-note" role="status">{item.error}</p>{/if}
-      {#if item.connected && item.error && !error[provider]}<p class="set-note" role="status">Last sync: {item.error}</p>{/if}
-    {:else if !error[provider]}
-      <p class="set-note" role="status">Loading…</p>
+  <div class="set-row" data-provider={provider}>
+    <span class="set-label">{LABEL[provider]}</span>
+    {#if !connections || !item}
+      {#if !error[provider]}<span class="set-desc" role="status">Loading…</span>{/if}
+    {:else if item.connected}
+      <span class="set-desc" title={when(item.last_sync)}><span class="dot" aria-hidden="true"></span><strong>{item.account}</strong></span>
+    {:else if pending?.provider === provider}
+      <span class="set-desc" role="status">Finish signing in in your browser.</span>
+    {:else}
+      <span class="set-desc">{READS[provider]}</span>
     {/if}
-    {#if note[provider]}<p class="set-note" role="status">{note[provider]}</p>{/if}
-    {#if error[provider]}<p class="set-note" role="alert">{error[provider]}</p>{/if}
-  </Panel>
+    {#if connections && item}
+      <span class="set-end">
+        {#if pending?.provider === provider}
+          <Button size="sm" intent="primary" href={pending.url} {...newTab}>Open sign-in</Button>
+          <Button size="sm" variant="ghost" onclick={cancel}>Cancel</Button>
+        {:else if item.connected}
+          <Button size="sm" disabled={!!busy} title={when(item.last_sync)} onclick={() => run(provider, "sync", {}, "Synced.")}>{busy === `${provider}:sync` ? "Syncing…" : "Sync now"}</Button>
+          <Button size="sm" variant="ghost" disabled={!!busy} onclick={() => disconnect(provider)}>Disconnect</Button>
+        {:else}
+          {#if item.client_id}<Button size="sm" intent="primary" disabled={connections.demo || !!busy || !!pending} onclick={() => connect(provider)}>Connect</Button>{/if}
+          <Button size="sm" intent={item.client_id ? undefined : "primary"} variant={item.client_id ? "ghost" : undefined} aria-expanded={setup[provider]}
+            onclick={() => (setup[provider] = !setup[provider])}>{setup[provider] ? "Close" : "Set up"}</Button>
+        {/if}
+      </span>
+    {/if}
+  </div>
+  {#if connections && item}
+    {#if provider === "slack" && item.connected}
+      <form class="set-row" onsubmit={(event) => { event.preventDefault(); void run("slack", "config", { reaction }, "Saved."); }}>
+        <label class="set-label" for="connect-slack-reaction" title="React with it and the message becomes a task">Task emoji</label>
+        <input id="connect-slack-reaction" class="short" type="text" autocomplete="off" spellcheck="false" bind:value={reaction} />
+        <span class="set-end"><Button size="sm" type="submit" disabled={!!busy || reaction.trim() === connections.slack.reaction}>Save</Button></span>
+      </form>
+    {/if}
+    {#if !item.connected && setup[provider]}
+      <div class="setup">
+        <ol>
+          {#if provider === "microsoft"}
+            <li>Open <strong>entra.microsoft.com</strong>, App registrations, New registration.</li>
+            <li>Under “Mobile and desktop applications”, add the redirect <code>{connections.microsoft.redirect}</code>.</li>
+            <li>Paste the app's client ID below.</li>
+          {:else}
+            <li><Button size="sm" onclick={copyManifest}>Copy manifest</Button></li>
+            <li>Open <strong>api.slack.com/apps</strong>, Create New App, From a manifest, and paste it.</li>
+            <li>Paste the app's client ID (on its Basic Information page) below.</li>
+          {/if}
+        </ol>
+        <form class="client" onsubmit={(event) => { event.preventDefault(); void run(provider, "config", { client_id: clientId[provider] }, "Saved. Now connect."); }}>
+          <label for={`connect-${provider}-client`}>Client ID</label>
+          <input id={`connect-${provider}-client`} type="text" autocomplete="off" spellcheck="false" bind:value={clientId[provider]} disabled={connections.demo}
+            placeholder={provider === "microsoft" ? "00000000-0000-0000-0000-000000000000" : "1234567890.1234567890"} />
+          <Button size="sm" type="submit" disabled={connections.demo || !!busy || clientId[provider].trim() === item.client_id}>Save</Button>
+        </form>
+      </div>
+    {/if}
+    {#if item.error && !error[provider]}<p class="set-note" role="status">{item.connected ? `Last sync: ${item.error}` : item.error}</p>{/if}
+  {/if}
+  {#if note[provider]}<p class="set-note" role="status">{note[provider]}</p>{/if}
+  {#if error[provider]}<p class="set-note" role="alert">{error[provider]}</p>{/if}
 {/each}
 
 <style>

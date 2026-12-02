@@ -8,6 +8,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
+import { mkdir } from "node:fs/promises";
 import { createServer } from "vite";
 import { chromium } from "playwright-core";
 
@@ -66,9 +67,10 @@ const LINKS = { i1: ["[[CS 220 · Final project idea]]"], i2: ["[Orgo midterm (F
 /**
  * A scripted Rika backend for one browser context: a fake for this test harness only.
  * "add a task …" applies a reversible action; "start an agent" waits for an approval.
- * `hold` keeps a turn streaming (or its approval back) until `release()`.
+ * `hold` keeps a turn streaming (or its approval back) until `release()`. With `brain`
+ * (and `catalog`) it answers /api/rika/brain and /api/rika/models as kitty.web_rika does.
  */
-async function fakeRika(context, { agents = AGENTS, history = [] } = {}) {
+async function fakeRika(context, { agents = AGENTS, history = [], brain = null, catalog = null } = {}) {
   const posts = [];
   const gets = [];
   let plan = null;
@@ -161,6 +163,11 @@ async function fakeRika(context, { agents = AGENTS, history = [] } = {}) {
     else gets.push(path);
     if (request.method() === "GET" && path === "/api/rika/history") return route.fulfill({ json: { items: history, has_more: false, next_before: null } });
     if (request.method() === "GET" && path === "/api/rika/agents") return route.fulfill({ json: { agents } });
+    if (brain && path === "/api/rika/brain") {
+      if (request.method() === "POST") Object.assign(brain, body, { model: body.model ?? (body.provider === brain.provider ? brain.model : "") });
+      return route.fulfill({ json: brain });
+    }
+    if (catalog && path === "/api/rika/models") return route.fulfill({ json: catalog });
     if (path === "/api/rika/messages") {
       const userId = ++ids;
       await route.fulfill({ json: { conversation_id: 1, message_id: userId } });
@@ -515,6 +522,117 @@ test("on screen, the home panel holds the conversation: replies land in it, neve
   await context.close();
 });
 
+// The model and thinking chips beside the field (kitty.core.rika.brain) ------------------
+
+const LEVELS = ["off", "low", "medium", "high", "max"];
+const TIER_MODELS = { fast: "", standard: "", deep: "" };
+const brainOf = (provider, extra = {}) => ({ provider, models: { ...TIER_MODELS }, model: "", thinking: "medium", thinking_levels: LEVELS,
+  defaults: { fast: "anthropic/claude-haiku-5-5", standard: "anthropic/claude-sonnet-5-5", deep: "anthropic/claude-opus-5-5" }, omp_installed: true, ...extra });
+const OMP_CATALOG = { provider: "omp", auto: ["off", "low", "high"], models: [
+  { id: "anthropic/claude-opus-5-5", label: "Claude Opus 5.5", thinking: LEVELS },
+  { id: "anthropic/claude-sonnet-5-5", label: "Claude Sonnet 5.5", thinking: ["off", "low", "medium", "high"] },
+  { id: "anthropic/claude-haiku-5-5", label: "Claude Haiku 5.5", thinking: ["off", "low", "high"] },
+  { id: "openai-codex/gpt-5-codex", label: "GPT-5 Codex", thinking: ["off", "low", "medium", "high"] },
+] };
+const chip = (page, name) => page.getByRole("combobox", { name });
+const menuOptions = async (page, name) => (await page.getByRole("listbox", { name }).getByRole("option").allInnerTexts()).map((text) => text.replace(/\s+/g, " ").trim());
+/** Waits for the menus' open and close transitions. */
+const settled = (page) => page.evaluate(() => Promise.all(document.getAnimations().filter((animation) => animation.effect?.getTiming().iterations !== Infinity).map((animation) => animation.finished)));
+const brainPosts = (rika) => rika.posts.filter((post) => post.path === "/api/rika/brain").map((post) => post.body);
+
+test("with omp, the Model chip lists Auto and omp's models; a model that lacks the effort takes the nearest it has", async () => {
+  const { page, rika, problems, context } = await harness({ panel: true, brain: brainOf("omp"), catalog: OMP_CATALOG });
+  await chip(page, "Model").waitFor();
+  // Show the saved effort honestly even when Auto's catalog has since changed.
+  assert.equal((await chip(page, "Model").innerText()).trim(), "Auto");
+  assert.equal((await chip(page, "Thinking").innerText()).trim(), "Medium");
+  // In the narrow home panel the chips take a line of their own: the words keep the field's width.
+  const [box, input] = await Promise.all([page.locator(".rika-field").boundingBox(), field(page).boundingBox()]);
+  assert.ok(input.width > box.width * 0.8, `the chips squeeze the field's words (${input.width} of ${box.width})`);
+  await chip(page, "Model").click();
+  assert.deepEqual(await menuOptions(page, "Model"), ["Auto by request ✓", "Claude Opus 5.5 anthropic/claude-opus-5-5",
+    "Claude Sonnet 5.5 anthropic/claude-sonnet-5-5", "Claude Haiku 5.5 anthropic/claude-haiku-5-5", "GPT-5 Codex openai-codex/gpt-5-codex"]);
+  await mkdir("/tmp/rika-model-effort", { recursive: true });
+  await settled(page);
+  await page.screenshot({ path: "/tmp/rika-model-effort/model-menu.png" });
+  await page.getByRole("option", { name: /Claude Opus 5\.5/ }).click();
+  await until(() => brainPosts(rika).length === 1, "the model choice");
+  assert.deepEqual(brainPosts(rika)[0], { provider: "omp", models: TIER_MODELS, model: "anthropic/claude-opus-5-5", thinking: "medium" });
+  await page.waitForFunction(() => document.querySelector('[aria-label="Model"]')?.textContent.trim() === "Opus 5.5");
+  await page.waitForFunction(() => document.querySelector('[aria-label="Thinking"]')?.textContent.trim() === "Medium");
+  await chip(page, "Thinking").click();
+  assert.deepEqual(await menuOptions(page, "Thinking"), ["Off", "Low", "Medium ✓", "High", "Max"]);
+  await page.getByRole("option", { name: "Max" }).click();
+  await until(() => brainPosts(rika).length === 2, "the thinking choice");
+  assert.equal(brainPosts(rika)[1].thinking, "max");
+  assert.equal(brainPosts(rika)[1].model, "anthropic/claude-opus-5-5");
+  // Haiku has no max: the nearest it has, high, is saved with it.
+  await chip(page, "Model").click();
+  await page.getByRole("option", { name: /Claude Haiku 5\.5/ }).click();
+  await until(() => brainPosts(rika).length === 3, "the second model choice");
+  assert.deepEqual(brainPosts(rika)[2], { provider: "omp", models: TIER_MODELS, model: "anthropic/claude-haiku-5-5", thinking: "high" });
+  await page.waitForFunction(() => document.querySelector('[aria-label="Thinking"]')?.textContent.trim() === "High");
+  await chip(page, "Thinking").click();
+  assert.deepEqual(await menuOptions(page, "Thinking"), ["Off", "Low", "High ✓"]);
+  await page.keyboard.press("Escape");
+  await settled(page);
+  await page.screenshot({ path: "/tmp/rika-model-effort/chips.png" });
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("with OpenRouter both chips show too; a long catalog is searchable", async () => {
+  const models = Array.from({ length: 12 }, (_, index) => ({ id: `vendor/model-${index}`, label: `Vendor: Model ${index}`, thinking: index % 2 ? ["off"] : ["off", "low", "medium", "high"] }));
+  const { page, rika, problems, context } = await harness({ panel: true, brain: brainOf("openrouter", { thinking: "off" }),
+    catalog: { provider: "openrouter", auto: LEVELS, models } });
+  await chip(page, "Model").waitFor();
+  assert.equal((await chip(page, "Thinking").innerText()).trim(), "Off");
+  await chip(page, "Model").click();
+  await page.getByRole("searchbox", { name: "Search Model" }).fill("model 10");
+  assert.deepEqual(await menuOptions(page, "Model"), ["Vendor: Model 10 vendor/model-10"]);
+  await page.keyboard.press("Enter");
+  await until(() => brainPosts(rika).length === 1, "the model choice");
+  assert.deepEqual(brainPosts(rika)[0], { provider: "openrouter", models: TIER_MODELS, model: "vendor/model-10", thinking: "off" });
+  await page.waitForFunction(() => document.querySelector('[aria-label="Model"]')?.textContent.trim() === "Model 10");
+  await chip(page, "Thinking").click();
+  assert.deepEqual(await menuOptions(page, "Thinking"), ["Off ✓", "Low", "Medium", "High"]);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("the panel names what is open and sends it with each message; a suggestion sends at once and × skips one message", async () => {
+  const { page, rika, problems, context } = await harness({ panel: true });
+  const panel = page.getByRole("region", { name: "Rika" });
+  await panel.waitFor();
+  assert.equal(await panel.getByText("Looking at").count(), 0, "a chip shows with nothing open");
+  const deck = { kind: "deck", id: 7, title: "Cell biology", detail: "3 cards due" };
+  await page.evaluate((item) => window.rikaHarness.focus("flashcards", item), deck);
+  await panel.getByText("Cell biology").waitFor();
+  assert.match(await panel.locator(".rika-focus").innerText(), /Looking at · Cell biology/);
+  await panel.getByRole("group", { name: "Ask about this" }).getByRole("button", { name: "Quiz me on this deck" }).click();
+  const sent = () => rika.posts.filter((post) => post.path === "/api/rika/messages").map((post) => post.body);
+  await until(() => sent().length === 1, "the suggestion");
+  assert.deepEqual(sent()[0], { text: "Quiz me on this deck", context: { view: "flashcards", item: deck } });
+  // × leaves the item out of the next message only.
+  await panel.getByRole("button", { name: "Don't share Cell biology with the next message" }).click();
+  await panel.getByText("Not sharing").waitFor();
+  assert.equal(await panel.getByRole("group", { name: "Ask about this" }).count(), 0, "suggestions stay while not sharing");
+  await ask(page, "what is due today");
+  await until(() => sent().length === 2, "the typed request");
+  assert.deepEqual(sent()[1], { text: "what is due today", context: { view: "flashcards" } });
+  await panel.getByText("Looking at").waitFor();
+  await ask(page, "and tomorrow");
+  await until(() => sent().length === 3, "the next request");
+  assert.deepEqual(sent()[2].context, { view: "flashcards", item: deck });
+  // On Rika's own page with nothing open, nothing is sent.
+  await page.evaluate(() => window.rikaHarness.focus("rika", null));
+  await ask(page, "hello");
+  await until(() => sent().length === 4, "the request on Rika's page");
+  assert.deepEqual(sent()[3], { text: "hello" });
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
 test("without the voice module Rika is text only: Space types, no Brain dump, no hint", async () => {
   const { page, rika, problems, context } = await harness({ panel: true, modules: [] });
   const panel = page.getByRole("region", { name: "Rika" });
@@ -535,6 +653,23 @@ test("without the voice module Rika is text only: Space types, no Brain dump, no
 // Voice and brain dumps (Q3 A, Q4 C, Q5 A, Q6 C, Q7 A, Q8 A, Q20 A) ------------------
 
 const listeningMode = (page) => page.evaluate(() => document.querySelector(".rika-field")?.dataset.listening ?? null);
+
+test("with voice on, Space types the moment it goes down, and a letter pressed before it comes up is typing, not talking", async () => {
+  const { page, rika, problems, context } = await harness();
+  await page.keyboard.press("Control+j");
+  await field(page).fill("hi");
+  await page.keyboard.down(" ");
+  assert.equal(await field(page).inputValue(), "hi ", "the space waited for the key to come up");
+  await page.keyboard.press("t");
+  await page.waitForTimeout(500);
+  await page.keyboard.up(" ");
+  await page.keyboard.type("here");
+  assert.equal(await field(page).inputValue(), "hi there", "fast typing reordered or lost the space");
+  assert.equal(await listeningMode(page), null, "fast typing started listening");
+  assert.equal(rika.voice.controls.length, 0);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
 
 test("a Space tap types a space; a hold past 0.3 s listens, the mark turns, and letting go sends it spoken", async () => {
   const { page, rika, problems, context } = await harness();

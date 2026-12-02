@@ -44,8 +44,10 @@ def triage(
             console.print(f"Rules tiers set or updated on {apply_rules_tiers(workspace.conn, config)} job(s).")
             return
         provider = config.triage.provider
-        if provider == "openrouter" and (batch or collect):
-            error_console.print("OpenRouter triage supports --now only; --batch and --collect require provider: anthropic.")
+        now_only = provider in ("openrouter", "omp")          # neither runs Message Batches
+        if now_only and (batch or collect):
+            error_console.print(f"{'OpenRouter' if provider == 'openrouter' else 'OMP'} triage supports --now only; "
+                                "--batch and --collect require provider: anthropic.")
             raise typer.Exit(code=1)
         if collect:
             if not triage_core.pending_batches(workspace.conn):
@@ -59,15 +61,29 @@ def triage(
 
         plan = triage_core.plan_triage(workspace.conn, config, settings, track=track, limit=limit)
         cap = config.triage.max_cost_usd_per_run
-        console.print(f"[bold]{len(plan.to_send)}[/bold] job(s) to send via {provider} to {escape(config.triage.model)}, "
-                      f"{len(plan.cached)} with a saved answer (free), {len(plan.rules)} tiered by rules (free).")
+        two_pass = config.triage.first_pass is not None and provider in ("anthropic", "omp") and not batch
+        if two_pass:
+            from kitty.core.triage import passes
+
+            first = config.triage.first_pass
+            plan = passes.plan_first(workspace.conn, config, settings, track=track, limit=limit)
+            console.print(f"[bold]{len(plan.to_send)}[/bold] job(s) to send via {provider} to "
+                          f"{escape(first.model)} ({first.jobs_per_request} per request), then the shortlist "
+                          f"to {escape(config.triage.model)}; {len(plan.cached)} with a saved answer (free), "
+                          f"{len(plan.rules)} tiered by rules (free).")
+        else:
+            console.print(f"[bold]{len(plan.to_send)}[/bold] job(s) to send via {provider} to "
+                          f"{escape(config.triage.model)}, {len(plan.cached)} with a saved answer (free), "
+                          f"{len(plan.rules)} tiered by rules (free).")
         if provider == "openrouter":
             from kitty.core.triage import openrouter
 
             estimates = [("now", openrouter.plan_estimate(plan, config))]
+        elif two_pass:
+            estimates = [("first", triage_core.plan_estimate(plan, passes.first_pass_config(config), batch=False))]
         else:
             estimates = [(label, triage_core.plan_estimate(plan, config, batch=is_batch))
-                         for label, is_batch in (("now", False), ("batch", True))]
+                         for label, is_batch in (("now", False), ("batch", True)) if not (is_batch and now_only)]
         for label, estimate in estimates:
             console.print(f"  {label:<6} about {estimate.input_tokens:,} input + {estimate.output_tokens:,} output "
                           f"tokens, at most [bold]${estimate.usd:.2f}[/bold]")
@@ -75,22 +91,27 @@ def triage(
                       f"a run stops at the ${cap:.2f} cap in config/triage.yaml.[/dim]")
         for label, pending in triage_core.pending_batches(workspace.conn):
             action = ("switch provider to anthropic, then kitty triage --collect"
-                      if provider == "openrouter" else "kitty triage --collect")
+                      if now_only else "kitty triage --collect")
             console.print(f"  [yellow]batch {pending['batch_id']} is still waiting: {action}[/yellow]")
         if not (now or batch):
-            console.print("Run it with --now." if provider == "openrouter" else "Run it with --now or --batch.")
+            console.print("Run it with --now." if now_only else "Run it with --now or --batch.")
             return
-        if not plan.to_send and not plan.cached and not plan.rules:
+        if not plan.to_send and not plan.cached and not plan.rules and not two_pass:
             console.print("Nothing to triage.")
             return
-        client = triage_core.make_client(settings) if plan.to_send and provider == "anthropic" else None
-        if plan.to_send and not yes and not typer.confirm(f"Spend up to ${cap:.2f}?"):
+        spends = bool(plan.to_send) or two_pass          # a shortlist may still wait for its second pass
+        client = (triage_core.make_client(settings, provider)
+                  if spends and provider in ("anthropic", "omp") else None)
+        if spends and not yes and not typer.confirm(f"Spend up to ${cap:.2f}?"):
             raise typer.Exit()
         if provider == "openrouter":
             result = openrouter.run_now(
                 workspace.conn, config, plan, settings,
                 progress=lambda message: console.print(f"[dim]{escape(message)}[/dim]"),
             )
+        elif now and two_pass:
+            result = passes.run_passes(workspace.conn, config, settings, client, track=track, limit=limit,
+                                       progress=lambda message: console.print(f"[dim]{escape(message)}[/dim]"))
         elif now:
             result = triage_core.run_now(workspace.conn, config, plan, client,
                                          progress=lambda message: console.print(f"[dim]{escape(message)}[/dim]"))

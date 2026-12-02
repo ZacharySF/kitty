@@ -40,6 +40,8 @@ Stage 1: done.
   * Ashby: GET api.ashbyhq.com/posting-api/job-board/<name>?includeCompensation=true. Use workplaceType, not isRemote. A board that returns 0 jobs after previously returning jobs = warning status.
   * Workday (fragile): POST https://<tenant>.<wdN>.myworkdayjobs.com/wday/cxs/<tenant>/<site>/jobs with JSON {"appliedFacets":{}, "limit":20, "offset":0, "searchText":"intern"}; paginate by offset; details via GET .../job/<externalPath>. Always send searchText (Workday paginates to at most 2,000 results and returns empty pages past that; limit maxes at 20 and larger values return HTTP 400; only the first page carries total, later pages return 0). 1-2 s between requests. Respect robots.txt.
   * JobSpy (python-jobspy): Indeed, Google, ZipRecruiter, Glassdoor. LinkedIn off by default. Conservative results_wanted, our own delay between calls, cache. Indeed allows only one of hours_old / job_type+is_remote / easy_apply per search; Google needs a google_search_term written like a Google Jobs query.
+  * LinkedIn (`linkedin`, off by default): see the addendum entry; JobSpy's LinkedIn site stays off.
+  * Instagram stories (`instagram_stories`, off by default): see the addendum entry.
   * USAJOBS: GET https://data.usajobs.gov/api/search with headers Host: data.usajobs.gov, User-Agent: <configured email>, Authorization-Key: <key from .env>. Focus on internships / Pathways / student programs.
   * Hacker News "Who is hiring" monthly threads via the HN Algolia API.
   * Manual import: paste URL or JD text (for Handshake and other portals with no API).
@@ -551,3 +553,113 @@ Stage 1: done.
   upload group, family attach control, styled box, Workday prompt); a required one is
   a `hidden_target_refused` handoff and never ready. Checks: `uv run pytest
   tests/test_apply_widgets.py tests/test_no_hidden.py tests/test_apply.py tests/test_application_selectors.py`.
+- 2026-11-20: `linkedin` discovery source, the one owner-approved exception to the
+  robots rule (LinkedIn's robots.txt is `Disallow: /` for every crawler). Off by
+  default; runs when enabled or named (`kitty discover --source linkedin`) for tracks
+  listing it. Signed-out guest search (`/jobs-guest/jobs/api/seeMoreJobPostings/search`,
+  `sortBy=DD`, `f_TPR=r<posted_within_seconds>`) and posting pages
+  (`/jobs-guest/jobs/api/jobPosting/<id>`) in headless Firefox on `data/linkedin-firefox`;
+  plain HTTP is answered 429 with a cookie-setting script. Capped (`max_searches`,
+  `max_pages` x 10, `max_details`) and paced (>= 5 s, default 8 s). An uncleared 429 check
+  is `rate_limited`, a sign-in wall/redirect is an error, both stop the run with what was
+  read kept (partial). Searches never close postings. Checks: `uv run pytest
+  tests/test_discovery_linkedin.py`.
+- 2026-11-28: `instagram_stories` discovery source, the one owner-approved exception to
+  "never sign in to expand discovery". Off by default; runs when enabled or named for
+  tracks listing it. Reads the live stories of `options.accounts` on a burner account's
+  Instaloader session file (`session_user`, `session_file`), never a password and never
+  the owner's account, through the app API (`api/v1/users/<name>/usernameinfo/`,
+  `api/v1/feed/reels_media/?reel_ids=<id>`, login checked with
+  `api/v1/accounts/current_user/`), paced >= 2 s. Claude (`options.provider` anthropic or
+  openrouter, default triage.yaml's; `options.model`, default Haiku 5.5) reads each frame
+  once into openings (company, role, location, season, printed
+  URL, details) under a JSON schema; the link sticker (unwrapped from l.instagram.com)
+  is the application URL. `data/instagram-stories.json` keeps account ids and each
+  story's openings until it expires; `max_reads` caps frames read per run. A session
+  Instagram refuses (logged out, checkpoint, rate limit) or a failed read stops the run
+  with what was read kept (partial); one account's failure is that account's. Stories
+  never close postings. Checks: `uv run pytest tests/test_discovery_instagram_stories.py`.
+- 2026-11-28: The standalone apply CLI folded back in. Filler fixes from live runs (Workday
+  uploaded-file lists, questionnaire list buttons and consent-only steps as
+  `consent_application`; an Eightfold guard profile, profile-import wait, option buttons and
+  readonly radios; Ashby CSS-required marks, yes/no buttons, multi-select answers, location
+  commit and named GraphQL operations). Telemetry to a third-party reporting host (Cloudflare
+  CSP for every family, Datadog RUM for Ashby) is dropped without stopping the fill. Owner
+  opt-ins in `config/apply.yaml`, all off by default: `accept_application_terms` (required
+  terms-of-service/privacy boxes only), `browser: {mode: shared}` (the owner's own browser
+  through foxpaw's broker, a window per fill) and `learn` (`kitty apply learn`: an agent's
+  tested lessons merged through the full suite; one-off sites finished by hand). Triage:
+  per-track `eligibility_rules.seasons`, an optional cheaper `first_pass` with a re-ranked
+  shortlist, owner `guidance`, `provider: omp` (subscription login, against Anthropic's terms
+  for third-party apps, at the owner's risk) and only usable answers cached. Checks:
+  `uv run pytest tests/test_learn.py tests/test_shared_browser.py tests/test_triage_passes.py
+  tests/test_triage_omp.py tests/test_apply_terms.py tests/test_apply_guard.py`.
+- 2026-11-29: Teaching from the web app (`web_learn`). `GET /api/learn/status` lists the open,
+  unapplied jobs whose latest `apply_attempts` row stopped where a lesson can help
+  (`learn.stops`: outcome needs_owner/unsupported/failed, cause not in `learn.NOT_TEACHABLE`)
+  plus the running teaching run; `POST /api/learn/start {job_ids, confirmed}` runs
+  `learn.learn_many` on those jobs only (1 to 50; one at a time on kitty's Firefox, three in
+  shared mode), `/answer` answers a teacher's question, `/stop` stops at the next step.
+  Refused in the demo, outside a clean git checkout, and alongside preparation on kitty's own
+  Firefox (both directions). `learn.auto` hands a preparation run's teachable stops to it
+  (shared: when the fills end; dedicated: when the run ends). Checks: `uv run pytest
+  tests/test_web_learn.py tests/test_learn.py tests/test_web_automation.py`.
+- 2026-11-29: Sheets (Study → Sheets). A sheet is a `sheet` root block (title as its text;
+  `number`, `revision`, ordered typed `columns`, optional `subject_id` and `template` as
+  properties) with one `sheet_row` child block per row (`cells` keyed by column id; the
+  row's text is its cells joined, so search, `[[links]]`, `((references))`, History and
+  Trash treat rows as blocks). No new tables and no migration: rows ride the op log, the
+  CRDT, the live push and the search projection like any block. Column types are text,
+  number and date (`YYYY-MM-DD`); every write is revision-checked (409 on a stale
+  revision). A deleted class leaves its sheets unassigned (readers ignore a dangling
+  `subject_id`). Templates are built in (`tricks`: Tricks & patterns log, Date logged
+  defaults to today). The Quant tricks log is an explicit, idempotent action (Sheets
+  view, Rika `set_up_quant_log`), never a migration. rika-server answers the reads and
+  writes (`server/src/sheets`, reference `kitty.core.sheets`, parity in
+  `tests/test_sheets_parity.py`); the worker keeps CSV/XLSX import (preview then confirm,
+  header detection, number/date inference) and formula-safe CSV / text-only XLSX export
+  (`kitty.core.sheet_files`, `kitty.web_sheets`). Import inference keeps zero-padded
+  numeric identifiers, leading-plus values and date-time strings as text; explicit
+  column type choices still convert them. Browser CSV import accepts UTF-8 only and
+  rejects invalid byte sequences with an encoding error rather than replacing text
+  or guessing a charset. Checks: `uv run pytest tests/test_sheets.py
+  tests/test_sheet_files.py tests/test_sheet_tools.py tests/test_sheets_parity.py`.
+- 2026-11-29: Classes on notes, Study → Notes and note chords. A note page and a quick note
+  may belong to a class (a `study_subjects` row): the root block's `subject_id` property,
+  set through block `set` operations so op-log replay keeps it; readers LEFT JOIN
+  `study_subjects`, so a deleted class reads as none (no trigger rewrites blocks). Migration
+  067 adds the index without assigning classes or changing existing note content; legacy
+  quick notes serialize with `subject_id: null` and appear in the No class filter.
+  APIs (Rust front and Python core alike, with parity tests):
+  `POST /api/notes/pages {subject_id}`, `POST /api/notes/pages/<n>/organize {subject_id}`
+  (null clears), `GET /api/notes?subject_id=<id>|none`, `POST /api/quick-notes/create|save
+  {subject_id}` and `GET /api/quick-notes?subject_id=<id>|none`; an unknown class is a 404,
+  a malformed one a 400. Study gains a Notes tab: pages, quick notes and sheets filtered by
+  class (All, No class or one class) with a quick-note field that files under the selected
+  class. Chords (`web/src/lib/noteChords.ts`): Ctrl+Space opens Study → Math on home only and
+  search elsewhere; Ctrl/⌘+K is search everywhere; Ctrl+N makes a note page (tagged with
+  Study's selected class while Study is open) and opens it; Ctrl+Shift+N opens a quick-note
+  capture dialog with a class picker and "Open in its own window", or the floating window
+  directly when "Quick notes open in their own window" is on (remembered per browser).
+- 2026-11-29: Claude through omp for the remaining AI features. The Instagram story frame
+  reader takes `options.provider: omp` (default: triage.yaml's, so it follows triage on omp):
+  `kitty.core.triage.omp`'s Anthropic-shaped gateway client with Haiku 5.5, no key; the base64
+  image block reaches `/v1/messages` unchanged and a plain-string `system` survives the
+  structured-answer retry. Settings → AI's reviewed requests (`kitty.web_ai`, the Python
+  worker sends them; rika-server's `ai.rs` only answers `/api/ai/status` and
+  `/api/ai/settings`) and model-assisted application recovery follow Rika's brain on this
+  computer (`kitty.core.rika.brain`): on omp they go through `kitty.core.rika.omp` on the
+  brain's standard-tier model (OMP_DEFAULTS when empty) with no OpenRouter key, catalog or
+  price. The plan carries `provider`; an omp plan's maximum is $0, its ledger row reserves 0
+  and reports no cost (as Rika's omp turns), it is outside the daily budget, and the review is
+  bound to omp's sign-in instead of the key hash, so switching the brain makes it stale. The
+  privacy notices name omp and the model. Recovery on omp uses `OmpPlanner` (the same strict
+  function-tool check; the gateway does not force a tool call, so any sentence before the one
+  call is dropped) with a `ModelBudget` of `max_usd=None` that still caps requests and tokens;
+  `max_cost_usd` applies only on OpenRouter. `kitty doctor` reports what triage.yaml's
+  provider needs: the `ANTHROPIC` or `OPENROUTER` key, or `triage/omp` (omp installed and
+  listing Claude models in `omp models --json`; no model request). Subscription use outside
+  Claude Code is against Anthropic's terms for third-party apps; omp stays opt-in and never
+  the default. Checks: `uv run pytest tests/test_discovery_instagram_stories.py
+  tests/test_triage_omp.py tests/test_web_ai.py tests/test_application_recovery.py
+  tests/test_doctor_and_stats.py`.

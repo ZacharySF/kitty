@@ -5,23 +5,29 @@
  *
  * What moves, and why (Material's container transform and shared axis, Apple's springs,
  * the FLIP technique, Chrome's motion guide):
- *  - Pages turn. The page you leave slides or shrinks away while the next arrives, along the
+ *  - Pages turn. The page you leave fades a step aside while the next arrives, along the
  *    top bar's own order (right for a later section, left for an earlier one), grows out of
  *    the widget or row you pressed, or steps back when you go home.
  *  - The marker of where you are slides from the old item to the new one instead of jumping.
  *  - A press leaves a ring where the pointer was, and what you pressed gives and springs back.
  *  - Home's widgets lean a little toward the pointer and carry its light.
- *  - Lists arrive one row after another; dialogs, menus and toasts spring in.
+ *  - Lists arrive one row after another; dialogs, menus and toasts ease in.
  *  - A mind map's zoom buttons glide (`tween`).
- * Only `transform` and `opacity` are animated, nothing blocks input, and everything stops
+ * Only `transform` and `opacity` are animated (arrivals and presses on the individual
+ * `translate`/`scale` properties, so they add to a component's own transform), nothing
+ * overshoots except a press's release and a tick, nothing blocks input, and everything stops
  * under Reduce motion (the setting or the system's).
  */
 import "./animations.css";
 import { turnOf, viewOf, type Turn } from "./turns.ts";
 
-const SPRING = "cubic-bezier(0.22, 1.25, 0.36, 1)";
+const SPRING = "cubic-bezier(0.3, 1.2, 0.5, 1)";
 const GLIDE = "cubic-bezier(0.16, 1, 0.3, 1)";
 const LEAVE = "cubic-bezier(0.4, 0, 1, 1)";
+/** When a turn may end at the earliest (data-nav off): the arrival and its rows' stagger are over by then. */
+const TURN_MS = 700;
+/** When a turn ends at the latest, even if rows that loaded late are still arriving. */
+const TURN_LIMIT_MS = 2500;
 const root = document.documentElement;
 const still = () => root.dataset.motion === "reduced" || matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -83,14 +89,42 @@ export function start(): void {
     dot.style.left = `${x}px`;
     dot.style.top = `${y}px`;
     document.body.append(dot);
-    dot.animate([{ transform: "translate(-50%, -50%) scale(0.15)", opacity: 0.55 }, { transform: "translate(-50%, -50%) scale(1)", opacity: 0 }], { duration: 520, easing: GLIDE }).finished.finally(() => dot.remove());
+    dot.animate([{ transform: "translate(-50%, -50%) scale(0.15)", opacity: 0.4 }, { transform: "translate(-50%, -50%) scale(1)", opacity: 0 }], { duration: 480, easing: GLIDE }).finished.finally(() => dot.remove());
+  };
+
+  // ── What you press gives and springs back. Added onto the control's own transform (a centred
+  // bar, a slid drawer) about its own centre, from the script, so that transform and the
+  // control's own transitions stay as they are.
+  const GIVES = 'button, .button, .pill, [role="button"], [role="tab"], [role="switch"], [data-job-id]';
+  const give = (item: HTMLElement, from: number, to: number, duration: number, easing: string, fill: FillMode = "none") =>
+    item.animate([{ transform: `scale(${from})` }, { transform: `scale(${to})` }], { duration, easing, fill, composite: "add" });
+  let held: { item: HTMLElement; depth: number; pressing: Animation } | null = null;
+  const hold = (item: HTMLElement) => {
+    const rect = item.getBoundingClientRect();
+    // At most a few pixels across, so a wide row barely gives and a small button gives a little more.
+    const depth = Math.max(0.96, 1 - 8 / Math.max(rect.width, rect.height, 1));
+    held = { item, depth, pressing: give(item, 1, depth, 90, "ease-out", "forwards") };
+  };
+  const release = () => {
+    if (!held) return;
+    const { item, depth, pressing } = held;
+    held = null;
+    const now = 1 + (depth - 1) * (pressing.effect?.getComputedTiming().progress ?? 1);
+    pressing.cancel();
+    if (item.isConnected && now < 1) give(item, now, 1, 320, SPRING);
   };
   listen("pointerdown", (event) => {
     const target = event.target as Element | null;
     press = { x: event.clientX, y: event.clientY, at: performance.now(), inBar: !!target?.closest?.(".workbench-top, nav, [role='tablist']") };
     remember();
-    if (!still() && target?.closest?.(PRESSABLE)) ring(event.clientX, event.clientY);
+    release();
+    if (still() || event.button !== 0) return;
+    if (target?.closest?.(PRESSABLE)) ring(event.clientX, event.clientY);
+    const item = target?.closest?.<HTMLElement>(GIVES);
+    if (item && !item.matches(':disabled, [aria-disabled="true"]')) hold(item);
   }, { capture: true, passive: true });
+  for (const type of ["pointerup", "pointercancel", "dragstart"] as const) listen(type, release, { capture: true, passive: true });
+  undo.push(release);
   listen("keydown", remember, { capture: true, passive: true });
 
   // ── Home's widgets lean toward the pointer and carry its light.
@@ -141,7 +175,7 @@ export function start(): void {
     pill.animate([
       { transform: `translate(${from.left - rect.left}px, ${from.top - rect.top}px) scale(${from.width / rect.width}, ${from.height / rect.height})` },
       { transform: "none" },
-    ], { duration: 460, easing: SPRING }).finished.finally(() => {
+    ], { duration: 340, easing: GLIDE }).finished.finally(() => {
       pill.remove();
       to.classList.remove("anim-bare");
       rail.classList.remove("anim-rail", "anim-rail-static");
@@ -158,20 +192,36 @@ export function start(): void {
   // ── Pages turn: the old one leaves as a ghost while the new one arrives. The layer of page
   // widgets (pageEdit/PageWidgets.svelte) stays with its panel: it is neither page.
   const aside = (node: Element) => node.classList.contains("anim-ghost") || node.classList.contains("page-widgets");
-  let view = viewOf(location.hash), clear = 0;
+  let view = viewOf(location.hash), clear = 0, turned = 0;
+  // A turn ends (data-nav goes, animations.css stops arriving things) once nothing is still
+  // arriving, so rows that loaded late finish their way in instead of snapping, and at the latest
+  // after TURN_LIMIT_MS, so a list that keeps growing does not keep arriving.
+  const settle = () => {
+    const arriving = document.getAnimations().some((animation) =>
+      animation.playState === "running" && /^anim-(rise|from-|step-|grow|settle|row)/.test((animation as CSSAnimation).animationName ?? ""));
+    if (arriving && performance.now() - turned < TURN_LIMIT_MS) clear = window.setTimeout(settle, 120);
+    else {
+      delete root.dataset.nav;
+      // A strip kept still for the turn may move again; it no longer arrives, so it stays put.
+      document.querySelectorAll(".anim-keep").forEach((item) => item.classList.remove("anim-keep"));
+    }
+  };
+  const begin = (kind: Turn | "open") => {
+    root.dataset.nav = kind;
+    turned = performance.now();
+    window.clearTimeout(clear);
+    clear = window.setTimeout(settle, TURN_MS);
+  };
   // The page that is open when the module starts arrives too.
-  root.dataset.nav = "open";
-  clear = window.setTimeout(() => delete root.dataset.nav, 1400);
+  begin("open");
   const turn = (panel: HTMLElement, removed: Element[]) => {
     const next = viewOf(location.hash);
     if (next === view) return;
     const kind = turnOf(view, next, performance.now() - press.at < 900 && !press.inBar);
     view = next;
     const rect = panel.getBoundingClientRect();
-    root.dataset.nav = kind;
+    begin(kind);
     panel.style.setProperty("--nav-origin", `${press.x - rect.left}px ${press.y - rect.top}px`);
-    window.clearTimeout(clear);
-    clear = window.setTimeout(() => delete root.dataset.nav, 1400);
     // The new page's markers slide from where the old page's were.
     for (const item of panel.querySelectorAll(ACTIVE)) follow(item);
     if (!removed.length) return;
@@ -188,7 +238,6 @@ export function start(): void {
       const twin = arrived.find((child) => shared(node, child));
       if (twin) {
         twin.classList.add("anim-keep");
-        window.setTimeout(() => twin.classList.remove("anim-keep"), 1400);
         continue;
       }
       // A frame would reload and media would play again: leave them out of the ghost.
@@ -205,15 +254,17 @@ export function start(): void {
     ghost.style.width = `${first ? first.offsetWidth : panel.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight)}px`;
     panel.append(ghost);
     const origin = `${press.x - rect.left}px ${press.y - rect.top + (scrolled - window.scrollY)}px`;
+    // The old page only steps aside and fades, quickly: it lies over the new one while it goes,
+    // and two pages moving far at once read as a double image.
     const leave: Record<Turn, Keyframe[]> = {
-      forward: [{ transform: "none", opacity: 1 }, { transform: "translateX(-9%) scale(0.97)", opacity: 0 }],
-      back: [{ transform: "none", opacity: 1 }, { transform: "translateX(9%) scale(0.97)", opacity: 0 }],
-      next: [{ transform: "none", opacity: 1 }, { transform: "translateX(-64px)", opacity: 0 }],
-      prev: [{ transform: "none", opacity: 1 }, { transform: "translateX(64px)", opacity: 0 }],
-      zoom: [{ transform: "none", opacity: 1, transformOrigin: origin }, { transform: "scale(1.18)", opacity: 0, transformOrigin: origin }],
-      home: [{ transform: "none", opacity: 1 }, { transform: "scale(0.9)", opacity: 0 }],
+      forward: [{ translate: "0 0", opacity: 1 }, { translate: "-24px 0", opacity: 0 }],
+      back: [{ translate: "0 0", opacity: 1 }, { translate: "24px 0", opacity: 0 }],
+      next: [{ translate: "0 0", opacity: 1 }, { translate: "-12px 0", opacity: 0 }],
+      prev: [{ translate: "0 0", opacity: 1 }, { translate: "12px 0", opacity: 0 }],
+      zoom: [{ scale: "1", opacity: 1, transformOrigin: origin }, { scale: "1.03", opacity: 0, transformOrigin: origin }],
+      home: [{ scale: "1", opacity: 1 }, { scale: "0.98", opacity: 0 }],
     };
-    ghost.animate(leave[kind], { duration: kind === "zoom" || kind === "home" ? 300 : 260, easing: LEAVE, fill: "forwards" }).finished.finally(() => {
+    ghost.animate(leave[kind], { duration: 180, easing: LEAVE, fill: "forwards" }).finished.finally(() => {
       ghost.remove();
       if (!panel.querySelector(":scope > .anim-ghost")) panel.classList.remove("anim-host");
     });
@@ -243,6 +294,7 @@ export function start(): void {
   stop = () => {
     for (const run of undo) run();
     document.querySelectorAll(".anim-ghost, .anim-pill, .anim-ring").forEach((item) => item.remove());
+    document.querySelectorAll(".anim-keep").forEach((item) => item.classList.remove("anim-keep"));
     delete root.dataset.nav;
     stop = null;
   };

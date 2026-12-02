@@ -1,26 +1,25 @@
 <script lang="ts">
   import Icon from "../Icon.svelte";
   import QuickAdd from "../ui/QuickAdd.svelte";
-  import Select from "../ui/Select.svelte";
+  import { formatDay, hoursMinutes } from "./planning";
   import TaskList from "./TaskList.svelte";
-  import { minutesLabel, type Collection, type Item, type Workspace } from "./types";
+  import type { Collection, Item, Workspace } from "./types";
 
   /**
-   * The left drawer: what to study. Subjects (with this week's minutes in their
-   * colour) and concepts pick the session focus; the next tasks sit below. Each
-   * list adds through a quick-add popover; ✎ opens the full editor.
+   * Study's persistent class list: each class with this week's time and its next exam.
+   * Choosing one opens its tasks and concepts under it and gives the pane beside to it.
+   * "Open study" holds the tasks without a class. ✎ opens the full editor.
    */
-  let { data, subjectId = $bindable(), projectId = $bindable(), locked, disabled, onedit, oncreate, ontoggle, onchecklist }: {
+  let { data, subjectId = $bindable(), projectId = $bindable(), locked, disabled, onedit, oncreate, ontoggle }: {
     data: Workspace;
     subjectId: string;
     projectId: string;
-    /** A session is running or paused, so its focus cannot change. */
+    /** A session is running or paused, so its class cannot change. */
     locked: boolean;
     disabled: boolean;
     onedit: (kind: Collection, item?: Item, defaults?: Partial<Item>) => void;
     oncreate: (kind: Collection, fields: Record<string, unknown>) => Promise<boolean>;
     ontoggle: (task: Item) => void;
-    onchecklist: (task: Item, checklistId: string) => void;
   } = $props();
 
   const PALETTE = ["#7c6fdb", "#d05080", "#3a9ad9", "#40a080", "#e0a040", "#c06cd0"];
@@ -32,217 +31,210 @@
         for (const part of day.subjects) totals.set(part.id, (totals.get(part.id) || 0) + part.seconds);
     return totals;
   });
-  const most = $derived(Math.max(1, ...data.subjects.map((item) => week.get(item.id) || 0)));
-  const concepts = $derived(data.projects.filter((item) => !subjectId || item.subject_id === Number(subjectId) || item.subject_id == null));
-  const open = $derived(data.tasks.filter((item) => !item.done).length);
-  const subjectOptions = $derived([{ value: "", label: "No subject" }, ...data.subjects.map((item) => ({ value: String(item.id), label: item.name ?? "", color: item.color }))]);
-  let taskSubject = $state("");
-  $effect.pre(() => { taskSubject = subjectId; });
+  /** Each class's nearest exam from today on. */
+  const exams = $derived.by(() => {
+    const next = new Map<number, Item>();
+    for (const exam of data.exams) {
+      if (exam.subject_id == null || !exam.exam_date || exam.exam_date < data.stats.today) continue;
+      const seen = next.get(exam.subject_id);
+      if (!seen || exam.exam_date < (seen.exam_date ?? "")) next.set(exam.subject_id, exam);
+    }
+    return next;
+  });
+  const rows = $derived([
+    ...data.subjects.map((item) => ({ key: String(item.id), id: item.id as number | null, name: item.name || "Class", color: item.color || "var(--subtle)", item })),
+    { key: "", id: null, name: "Open study", color: "var(--subtle)", item: undefined },
+  ]);
+  const concepts = $derived(data.projects.filter((item) => subjectId && item.subject_id === Number(subjectId)));
+  const clock = (seconds: number) => hoursMinutes(Math.round(seconds / 60));
 
-  function pick(id: number) {
-    subjectId = subjectId === String(id) ? "" : String(id);
+  function pick(key: string) {
+    if (subjectId === key) return;
+    subjectId = key;
     projectId = "";
   }
-  const focusSubject = () => (subjectId ? Number(subjectId) : null);
 </script>
 
 {#snippet plus(label: string, props: Record<string | symbol, unknown>)}
-  <button type="button" class="add" aria-label={label} title={label} {disabled} {...props}><Icon name="plus" size={13} /></button>
+  <button type="button" class="icon" aria-label={label} title={label} {disabled} {...props}><Icon name="plus" size={15} /></button>
 {/snippet}
 
-<div class="subjects-column">
-  <header>
-    <span class="eyebrow">Subjects · this week</span>
-    <QuickAdd label="Add subject" placeholder="Organic chemistry"
+<aside class="classes" aria-label="Classes">
+  <div class="title">
+    <h1>Study</h1>
+    <QuickAdd label="Add class" placeholder="CHEM 117" placement="bottom-start"
       onsave={(name) => oncreate("subjects", { name, color: PALETTE[data.subjects.length % PALETTE.length] })}
       onmore={(name) => onedit("subjects", undefined, { name })}>
-      {#snippet trigger(props)}{@render plus("Add subject", props)}{/snippet}
+      {#snippet trigger(props)}{@render plus("Add class", props)}{/snippet}
     </QuickAdd>
-  </header>
-  {#if data.subjects.length}
-    <ul class="subjects">
-      {#each data.subjects as subject (subject.id)}
-        {@const seconds = week.get(subject.id) || 0}
-        <li>
-          <button type="button" class="subject" aria-pressed={subjectId === String(subject.id)} disabled={locked} onclick={() => pick(subject.id)}>
-            <span class="dot" style:background={subject.color} aria-hidden="true"></span>
-            <span class="name">{subject.name}</span>
-            <span class="minutes">{minutesLabel(seconds)}</span>
-            <span class="meter" aria-hidden="true"><i style:width={`${(seconds / most) * 100}%`} style:background={subject.color}></i></span>
+  </div>
+  {#if !data.subjects.length}<p class="empty">Add a class to colour your sessions.</p>{/if}
+  <ul class="list">
+    {#each rows as row (row.key)}
+      {@const on = subjectId === row.key}
+      {@const exam = row.id == null ? undefined : exams.get(row.id)}
+      {@const tasks = data.tasks.filter((task) => (task.subject_id ?? null) === row.id)}
+      <li class:on>
+        <div class="head">
+          <button type="button" class="class-row" aria-expanded={on} disabled={locked && !on}
+            title={locked && !on ? "Stop the session to switch class" : undefined} onclick={() => pick(row.key)}>
+            <span class="bar" style:background={row.color} aria-hidden="true"></span>
+            <span class="name">{row.name}</span>
+            <span class="num">{clock(week.get(row.id) || 0)}</span>
+            <span class="sub">{#if exam}{exam.title} <span class="num">{formatDay(exam.exam_date ?? "", { month: "short", day: "numeric" })}</span>{:else if row.item}No exam set{:else}No class{/if}</span>
           </button>
-          <button type="button" class="mini" aria-label={`Edit subject ${subject.name}`} onclick={() => onedit("subjects", subject)}>✎</button>
-        </li>
-      {/each}
-    </ul>
-  {:else}
-    <p class="hint">Add a subject to colour your sessions.</p>
-  {/if}
-  <header>
-    <span class="eyebrow">Concepts</span>
-    <QuickAdd label="Add concept" placeholder="Stereochemistry"
-      onsave={(name) => oncreate("projects", { name, subject_id: focusSubject() })}
-      onmore={(name) => onedit("projects", undefined, { name, subject_id: focusSubject() })}>
-      {#snippet trigger(props)}{@render plus("Add concept", props)}{/snippet}
-    </QuickAdd>
-  </header>
-  {#if concepts.length}
-    <ul class="concepts">
-      {#each concepts as concept (concept.id)}
-        <li>
-          <button type="button" class="concept" aria-pressed={projectId === String(concept.id)} disabled={locked} onclick={() => (projectId = projectId === String(concept.id) ? "" : String(concept.id))}>{concept.name}</button>
-          <button type="button" class="mini" aria-label={`Edit concept ${concept.name}`} onclick={() => onedit("projects", concept)}>✎</button>
-        </li>
-      {/each}
-    </ul>
-  {/if}
-  <hr class="rule" />
-  <header>
-    <span class="eyebrow">Next tasks{#if open} <span class="count">{open}</span>{/if}</span>
-    <QuickAdd label="Add task" placeholder="Redo problem set 4"
-      onsave={(title) => oncreate("tasks", { title, subject_id: taskSubject ? Number(taskSubject) : null, project_id: null, priority: "normal", due_date: null, done: false, checklist: [] })}
-      onmore={(title) => onedit("tasks", undefined, { title, subject_id: taskSubject ? Number(taskSubject) : null })}>
-      {#snippet trigger(props)}{@render plus("Add task", props)}{/snippet}
-      {#snippet chips()}{#if data.subjects.length}<Select kind="list" label="Task subject" options={subjectOptions} bind:value={taskSubject} />{/if}{/snippet}
-    </QuickAdd>
-  </header>
-  {#if data.tasks.length}
-    <TaskList tasks={data.tasks} subjects={data.subjects} {disabled} {ontoggle} {onchecklist} onedit={(task) => onedit("tasks", task)} />
-  {/if}
-</div>
+          {#if row.item}{@const item = row.item}<button type="button" class="mini" aria-label={`Edit class ${row.name}`} onclick={() => onedit("subjects", item)}>✎</button>{/if}
+        </div>
+        {#if on}
+          <div class="open">
+            {#if tasks.length}
+              <TaskList {tasks} subjects={data.subjects} {disabled} {ontoggle} onedit={(task) => onedit("tasks", task)} />
+            {:else}
+              <p class="empty">Nothing due for this class</p>
+            {/if}
+            {#if row.item}
+              <div class="concepts" role="group" aria-label="Concepts">
+                {#each concepts as concept (concept.id)}
+                  <span class="concept">
+                    <button type="button" class="chip" aria-pressed={projectId === String(concept.id)} disabled={locked}
+                      onclick={() => (projectId = projectId === String(concept.id) ? "" : String(concept.id))}>{concept.name}</button>
+                    <button type="button" class="mini" aria-label={`Edit concept ${concept.name}`} onclick={() => onedit("projects", concept)}>✎</button>
+                  </span>
+                {/each}
+                <QuickAdd label="Add concept" placeholder="Stereochemistry" placement="bottom-start"
+                  onsave={(name) => oncreate("projects", { name, subject_id: Number(subjectId) })}
+                  onmore={(name) => onedit("projects", undefined, { name, subject_id: Number(subjectId) })}>
+                  {#snippet trigger(props)}
+                    <button type="button" class="chip add" title="Add concept" {disabled} {...props}><Icon name="plus" size={12} />Concept</button>
+                  {/snippet}
+                </QuickAdd>
+              </div>
+            {/if}
+          </div>
+        {/if}
+      </li>
+    {/each}
+  </ul>
+</aside>
 
 <style>
-  .subjects-column {
-    display: grid;
-    align-content: start;
-    gap: 8px;
+  .classes {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    min-height: 0;
+    padding-top: 8px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
-  header {
+  .title {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    padding: 0 6px 4px 10px;
   }
-  .add {
+  h1 {
+    margin: 0;
+  }
+  .icon {
     display: inline-grid;
     place-items: center;
-    width: 22px;
-    height: 22px;
+    flex: none;
+    width: var(--control-h);
+    height: var(--control-h);
     padding: 0;
     border: 1px solid transparent;
-    border-radius: 999px;
+    border-radius: var(--r-control);
     background: transparent;
     color: var(--muted);
   }
-  .count {
-    margin-left: 4px;
-    color: var(--muted);
-    font: 500 10.5px var(--font-ui);
-  }
-  .add:hover {
-    border-color: var(--border);
+  .icon:hover {
     color: var(--ink);
+    background: color-mix(in srgb, var(--ink) 8%, transparent);
   }
-  ul {
+  .list {
     display: grid;
-    gap: 2px;
+    gap: 4px;
     margin: 0;
     padding: 0;
     list-style: none;
   }
-  li {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
+  .head {
+    position: relative;
   }
-  .subject {
+  .class-row {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
-    gap: 3px 8px;
+    gap: 2px 10px;
     width: 100%;
-    padding: 6px 8px;
-    border: 1px solid transparent;
-    border-radius: 9px;
+    padding: 9px 10px;
+    border: 0;
+    border-radius: var(--r-item);
     background: transparent;
     color: var(--ink);
-    font: 500 12.5px var(--font-ui);
     text-align: left;
+    cursor: pointer;
   }
-  .subject:hover:not(:disabled),
-  .concept:hover:not(:disabled) {
+  .class-row:hover:not(:disabled) {
     background: color-mix(in srgb, var(--ink) 5%, transparent);
   }
-  .subject[aria-pressed="true"],
-  .concept[aria-pressed="true"] {
-    border-color: var(--hairline);
-    background: var(--wash);
+  .on .class-row {
+    background: color-mix(in srgb, var(--ink) 8%, transparent);
   }
-  .subject:disabled,
-  .concept:disabled {
+  .class-row:disabled {
     cursor: default;
-    opacity: 0.75;
+    opacity: 0.7;
   }
-  .subject[aria-pressed="true"]:disabled,
-  .concept[aria-pressed="true"]:disabled {
-    opacity: 1;
-  }
-  .dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 999px;
+  .bar {
+    grid-row: span 2;
+    align-self: stretch;
+    width: 3px;
+    border-radius: 2px;
   }
   .name {
     overflow: hidden;
+    font: 600 14px/1.25 var(--font-ui);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .minutes {
+  .num {
     color: var(--muted);
-    font: 500 10.5px var(--font-ui);
+    font: 500 11px/1 var(--font-code);
+    font-variant-numeric: tabular-nums;
   }
-  .meter {
+  .sub {
     grid-column: 2 / 4;
-    height: 2px;
-    border-radius: 2px;
-    background: color-mix(in srgb, var(--ink) 8%, transparent);
-  }
-  .meter i {
-    display: block;
-    height: 100%;
-    border-radius: inherit;
-  }
-  .concepts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-  .concepts li {
-    display: flex;
-  }
-  .concept {
-    max-width: 100%;
     overflow: hidden;
-    padding: 3px 9px;
-    border: 1px solid var(--hairline);
-    border-radius: 999px;
-    background: transparent;
-    color: var(--ink);
+    color: var(--muted);
     font-size: 12px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .sub .num {
+    font-size: 11px;
+  }
+  /* ✎ sits over the row's time, shown on hover or focus. */
+  .head > .mini {
+    position: absolute;
+    top: 50%;
+    right: 6px;
+    transform: translateY(-50%);
+  }
   .mini {
-    width: 22px;
-    height: 22px;
+    width: 24px;
+    height: 24px;
     padding: 0;
     border: 1px solid transparent;
     border-radius: 999px;
-    background: transparent;
+    background: var(--surface-raised);
     color: var(--muted);
     font-size: 12px;
     opacity: 0;
   }
-  li:hover .mini,
+  .head:hover > .mini,
+  .concept:hover > .mini,
   .mini:focus-visible {
     opacity: 1;
   }
@@ -255,16 +247,56 @@
       opacity: 1;
     }
   }
-  .concepts .mini {
-    width: 18px;
+  .open {
+    display: grid;
+    gap: 6px;
+    padding: 4px 0 6px 13px;
   }
-  .hint {
+  .empty {
     margin: 0;
+    padding: 4px 8px;
     color: var(--muted);
-    font-size: 12px;
+    font-size: 12.5px;
   }
-  hr {
-    width: 100%;
-    margin: 4px 0;
+  .concepts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    padding: 0 8px;
+  }
+  .concept {
+    display: inline-flex;
+    align-items: center;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
+    height: 24px;
+    padding: 0 10px;
+    overflow: hidden;
+    border: 1px solid var(--hairline);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--ink);
+    font: 500 12px/1 var(--font-ui);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .chip[aria-pressed="true"] {
+    border-color: color-mix(in srgb, var(--ink) 30%, var(--hairline));
+    background: color-mix(in srgb, var(--ink) 9%, transparent);
+  }
+  .chip.add {
+    border-style: dashed;
+    color: var(--muted);
+  }
+  .chip:hover:not(:disabled) {
+    color: var(--ink);
+  }
+  .concept > .mini {
+    width: 24px;
   }
 </style>

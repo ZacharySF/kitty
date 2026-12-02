@@ -120,7 +120,11 @@ def get(app, conn, path, query):
                 "watchlist": [{"name": item.name, "tracks": item.tracks} for item in app.config.watchlist.companies]}
     if path == "/api/triage":
         _keys(query, {})
+        first_pass = app.config.triage.first_pass
         return {"model": app.config.triage.model, "cap_usd": app.config.triage.max_cost_usd_per_run,
+                "provider": app.config.triage.provider,
+                "first_pass": first_pass.model if first_pass and app.config.triage.provider != "openrouter" else None,
+                "batches": app.config.triage.provider == "anthropic",
                 "tracks": app.config.track_names,
                 "pending": [{"run_id": run_id, "batch_id": item["batch_id"], "sent": item.get("sent", 0),
                              "estimate_usd": item.get("estimate_usd", 0)}
@@ -195,6 +199,8 @@ def post(app, conn, path, body):
         if not isinstance(mode, str) or mode not in {"now", "batch", "rules", "collect"}:
             raise APIError(400, "Unknown triage mode")
         config = copy.deepcopy(app.config)
+        if config.triage.provider == "omp" and mode in {"batch", "collect"}:
+            raise APIError(400, "OMP triage runs now only: batches need provider anthropic")
         if mode != "rules":
             _external(app)
         estimate_record = None
@@ -227,8 +233,18 @@ def post(app, conn, path, body):
                         if app._insights_plans.pop(token, None) is None:
                             return {"status": "stale", "error": "Estimate was superseded. No paid call was made; estimate again."}
                     config.triage.max_cost_usd_per_run = cap
-                    client = triage.make_client(app.settings) if plan.to_send else None
-                    result = _triage_result((triage.run_now if mode == "now" else triage.submit_batch)(own, config, plan, client))
+                    two_pass = (mode == "now" and config.triage.first_pass is not None
+                                and config.triage.provider in ("anthropic", "omp"))
+                    client = (triage.make_client(app.settings, config.triage.provider)
+                              if plan.to_send or two_pass else None)
+                    if two_pass:
+                        from kitty.core.triage import passes
+
+                        result = _triage_result(passes.run_passes(own, config, app.settings, client,
+                                                                  track=track, limit=limit))
+                    else:
+                        result = _triage_result((triage.run_now if mode == "now" else triage.submit_batch)(
+                            own, config, plan, client))
                 own.commit()
                 return result
         return _task(app, "triage", run_triage)

@@ -90,3 +90,61 @@ def test_the_front_reads_quick_notes_as_the_python_core_does(workspace):
         assert site.request("/api/quick-notes/9999999999999999") == (400, {"error": "Expected a quick note ID"})
         assert site.request("/api/quick-notes?x=1") == (400, {"error": "This route does not accept query parameters"})
         assert site.request("/api/quick-notes/0")[0] == 404 and site.request("/api/quick-notes/abc")[0] == 404
+
+
+def _subject(conn, name="Linear algebra"):
+    return conn.execute("INSERT INTO study_subjects(name) VALUES (?)", (name,)).lastrowid
+
+
+def test_quick_notes_carry_an_optional_class_and_filter_by_it(workspace):
+    conn = workspace.conn
+    algebra, physics = _subject(conn), _subject(conn, "Physics")
+    conn.commit()
+    tagged = quick_notes.create(conn, "eigen", subject_id=algebra)
+    plain = quick_notes.create(conn, "milk")
+    assert tagged["subject_id"] == algebra and plain["subject_id"] is None
+    assert [n["id"] for n in quick_notes.list_notes(conn, subject_id=algebra)] == [tagged["id"]]
+    assert [n["id"] for n in quick_notes.list_notes(conn, subject_id="none")] == [plain["id"]]
+    moved = quick_notes.save(conn, plain["id"], plain["revision"], subject_id=physics)
+    assert moved["subject_id"] == physics and moved["body"] == "milk"
+    cleared = quick_notes.save(conn, moved["id"], moved["revision"], subject_id=None)
+    assert cleared["subject_id"] is None
+    kept = quick_notes.save(conn, tagged["id"], tagged["revision"], body="eigenvalues")
+    assert kept["subject_id"] == algebra
+    with pytest.raises(quick_notes.QuickNoteError) as missing:
+        quick_notes.create(conn, "x", subject_id=999)
+    assert missing.value.status == 404
+    with pytest.raises(quick_notes.QuickNoteError):
+        quick_notes.list_notes(conn, subject_id="maths")
+    conn.execute("DELETE FROM study_subjects WHERE id=?", (algebra,))
+    conn.commit()
+    assert quick_notes.get(conn, tagged["id"])["subject_id"] is None
+    assert {n["id"] for n in quick_notes.list_notes(conn, subject_id="none")} == {tagged["id"], plain["id"]}
+
+
+def test_the_front_filters_and_tags_quick_notes_by_class_as_the_core_does(workspace):
+    from contextlib import closing
+
+    from kitty.db import connect
+    from terminal_support import front_site
+
+    with closing(connect(workspace.settings.db_path)) as conn:
+        algebra = _subject(conn)
+        conn.commit()
+        tagged = quick_notes.create(conn, "tagged", subject_id=algebra)
+        quick_notes.create(conn, "plain")
+        by_class = quick_notes.list_notes(conn, subject_id=algebra)
+        unclassed = quick_notes.list_notes(conn, subject_id="none")
+        everything = quick_notes.list_notes(conn)
+    with front_site(workspace.settings) as site:
+        assert site.request("/api/quick-notes") == (200, {"notes": everything})
+        assert site.request(f"/api/quick-notes?subject_id={algebra}") == (200, {"notes": by_class})
+        assert site.request("/api/quick-notes?subject_id=none") == (200, {"notes": unclassed})
+        assert site.request("/api/quick-notes?subject_id=x")[0] == 400
+        assert site.request("/api/quick-notes?other=1")[0] == 400
+        assert site.request(f"/api/quick-notes/{tagged['id']}")[1]["subject_id"] == algebra
+        status, created = site.request("/api/quick-notes/create", {"body": "new", "subject_id": algebra})
+        assert status == 200 and created["subject_id"] == algebra
+        assert site.request("/api/quick-notes/create", {"body": "new", "subject_id": 999})[0] == 404
+        status, saved = site.request("/api/quick-notes/save", {"id": created["id"], "revision": created["revision"], "subject_id": None})
+        assert status == 200 and saved["subject_id"] is None

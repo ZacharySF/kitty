@@ -8,10 +8,12 @@ from typing import ClassVar
 
 import pytest
 from terminal_support import front_site
+from test_rika_omp import _completion, fake_omp  # noqa: F401 - the scripted omp on PATH
 
 from kitty import web_ai
 from kitty.core import block_api, effect_kinds, effects, keys
 from kitty.core.blocks.actor import Actor
+from kitty.core.rika import brain
 from kitty.web_server import APIError
 from kitty.web_tasks import TaskRunner
 
@@ -422,6 +424,16 @@ def test_refresh_stores_price_ceilings_for_reasoning_caching_and_long_prompts(ai
     assert (models['synthetic/tiered']['prompt_price'], models['synthetic/tiered']['completion_price']) == ('0.000002', '0.000003')
 
 
+def test_refresh_remembers_which_models_accept_reasoning(ai, workspace, monkeypatch):
+    """Rika's thinking chip offers effort only for models whose parameters include ``reasoning``."""
+    thinker = {**catalog_model('synthetic/thinker'), 'supported_parameters': ['tools', 'reasoning', 'include_reasoning']}
+    plain = {**catalog_model('synthetic/plain'), 'supported_parameters': ['tools']}
+    workspace.conn.execute("INSERT INTO ai_model_reasoning(id) VALUES('synthetic/gone')")
+    workspace.conn.commit()
+    refreshed(ai, workspace, monkeypatch, thinker, plain, catalog_model('synthetic/unknown'))
+    assert [row[0] for row in workspace.conn.execute('SELECT id FROM ai_model_reasoning')] == ['synthetic/thinker']
+
+
 def test_requests_do_not_cap_image_price_for_text_only_messages(ai, workspace, provider):
     """max_price filters providers; an image cap of 0 would refuse image-capable providers
     even though these requests carry only text. The per-request cap stays at 0."""
@@ -431,3 +443,79 @@ def test_requests_do_not_cap_image_price_for_text_only_messages(ai, workspace, p
     sent = provider[0][1]['json']
     assert sent['provider']['max_price'] == {'prompt': 1.0, 'completion': 2.0, 'request': 0}
     assert all(isinstance(message['content'], str) for message in sent['messages'])
+
+
+# omp as Rika's brain: reviewed requests through omp's sign-in, no OpenRouter key ---------------
+
+@pytest.fixture
+def on_omp(workspace, fake_omp):  # noqa: F811 - the fixture imported above
+    """No OpenRouter key, no model catalog: only omp, chosen as this computer's brain."""
+    app = SimpleNamespace(settings=workspace.settings, config=workspace.config, tasks=TaskRunner(), ui_session='ui-test')
+    assert not keys.for_settings(workspace.settings).read('OPENROUTER')
+    brain.save(workspace.settings, 'omp', {})
+    yield app, fake_omp
+    app.tasks.close()
+
+
+def test_on_omp_a_reviewed_request_goes_through_omp_with_the_standard_tier_and_costs_nothing(on_omp, workspace, provider):
+    app, omp = on_omp
+    omp.replies([_completion({'content': 'Draft: an outline.'}, 'stop')])
+    plan = preview(app, workspace)
+    model = brain.OMP_DEFAULTS['standard']
+    assert plan['model'] == model and plan['provider'] == 'omp' and plan['maximum_cost_usd'] == 0
+    assert 'OpenRouter' not in plan['privacy_notice'] and 'omp' in plan['privacy_notice'] and model in plan['privacy_notice']
+    task = web_ai.post(app, workspace.conn, '/api/ai/run', run_body(plan, budget_usd=0))['task']
+    app.tasks.close()
+    result = app.tasks.snapshot(task['id'])
+    assert result['status'] == 'completed', result
+    assert result['result']['text'] == 'Draft: an outline.' and result['result']['cost_usd'] is None
+    assert 'omp' in result['result']['warning']
+    [sent] = omp.requests
+    assert sent['path'] == '/v1/chat/completions' and 'provider' not in sent['body'] and 'usage' not in sent['body']
+    assert sent['body']['model'] == model and sent['body']['max_tokens'] == plan['max_output_tokens']
+    assert sent['body']['messages'] == [{'role': 'system', 'content': plan['system_prompt']},
+                                        {'role': 'user', 'content': plan['text']}]
+    row = workspace.conn.execute('SELECT state,reserved_usd,actual_usd,plan_json FROM ai_reviews').fetchone()
+    assert (row['state'], row['reserved_usd'], row['actual_usd']) == ('completed', '0', None)
+    assert json.loads(row['plan_json'])['provider'] == 'omp'
+    assert web_ai._spent(workspace.conn) == 0 and provider == []     # nothing went to OpenRouter
+
+
+def test_on_omp_switching_the_brain_after_review_makes_the_review_stale(on_omp, workspace):
+    app, omp = on_omp
+    plan = preview(app, workspace)
+    brain.save(workspace.settings, 'openrouter', {})
+    with pytest.raises(APIError) as error:
+        web_ai.post(app, workspace.conn, '/api/ai/run', run_body(plan, budget_usd=0))
+    assert error.value.status == 409 and omp.requests == [] and ledger(workspace) == []
+
+
+def test_on_omp_a_failed_answer_fails_the_request_once_and_without_omp_nothing_is_reviewed(on_omp, workspace, monkeypatch, tmp_path):
+    app, omp = on_omp
+    omp.replies([{'status': 429, 'body': {'error': {'message': 'The usage limit has been reached'}}}])
+    plan = preview(app, workspace)
+    task = web_ai.post(app, workspace.conn, '/api/ai/run', run_body(plan, budget_usd=0))['task']
+    app.tasks.close()
+    result = app.tasks.snapshot(task['id'])
+    assert result['status'] == 'failed' and 'omp' in result['error'] and len(omp.requests) == 1
+    assert ledger(workspace) == [(plan['effect']['id'], 'failed')]
+    monkeypatch.setenv('PATH', str(tmp_path / 'nothing'))
+    with pytest.raises(APIError) as error:
+        preview(app, workspace)
+    assert error.value.status == 409 and 'omp is not installed' in error.value.args[0]
+
+
+def test_on_omp_recovery_is_offered_on_omp_and_reserves_no_dollars(on_omp, workspace):
+    app, _ = on_omp
+    public, reviewed = web_ai.recovery_offer(app, workspace.conn)
+    model = brain.OMP_DEFAULTS['standard']
+    assert public['ai_available'] and public['model'] == model and public['provider'] == 'omp'
+    assert public['maximum_cost_usd'] == 0 and 'OpenRouter' not in public['privacy_notice'] and 'omp' in public['privacy_notice']
+    grant = web_ai.reserve_recovery(app, workspace.conn, reviewed)
+    assert (grant['provider'], grant['model'], grant['key'], grant['maximum_cost_usd']) == ('omp', model, '', '0')
+    assert web_ai._spent(workspace.conn) == 0
+    assert workspace.conn.execute('SELECT reserved_usd FROM ai_reviews').fetchone()[0] == '0'
+    brain.save(workspace.settings, 'openrouter', {})
+    with pytest.raises(APIError) as error:                  # the reviewed provider is the one that runs
+        web_ai.reserve_recovery(app, workspace.conn, reviewed)
+    assert error.value.status == 409

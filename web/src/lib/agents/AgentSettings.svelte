@@ -7,14 +7,14 @@
   import StatusDot from "../ui/StatusDot.svelte";
   import AgentSessionDrawer from "./AgentSessionDrawer.svelte";
   import GuaranteeBadge from "./GuaranteeBadge.svelte";
-  import { STATE_LABELS, canApply, flipSummary, shortId, type AgentsOverview, type Simulation } from "./agents";
+  import { GUARANTEE_HINTS, GUARANTEE_LABELS, STATE_LABELS, canApply, flipSummary, guaranteeOf, shortId, type AgentsOverview, type Simulation } from "./agents";
 
   /**
    * Settings → Agents (kitty.web_agents): what this computer can guarantee an agent tab,
    * the agent sessions (one opens in the side drawer with its journal), and the policy in
    * force with its source. Simulate replays the journal under the edited source and lists
    * every decision it would flip; Apply puts exactly that simulated source in force after
-   * a confirmation. Retention, purposes and tools are read-only.
+   * a confirmation. Retention sits in a tooltip; purposes and tools in popovers.
    */
   const FLIPS_SHOWN = 50;
   const LINE = 20;
@@ -31,6 +31,8 @@
   let allFlips = $state(false);
   let notice = $state("");
   let scrollTop = $state(0);
+  let showPurposes = $state(false);
+  let showTools = $state(false);
 
   const active = $derived(overview?.policy.source ?? "");
   const dirty = $derived(!!overview && source !== active);
@@ -39,8 +41,25 @@
   const applied = $derived(overview?.versions.find((item) => item.version === overview?.policy.version)?.created_at ?? null);
   const flips = $derived(simulation ? (allFlips ? simulation.flips : simulation.flips.slice(0, FLIPS_SHOWN)) : []);
   const names = $derived(new Map((overview?.sessions ?? []).map((session) => [session.id, session.name])));
-  const reasons = $derived(Object.entries(overview?.retention.reasons ?? {}));
   const REASONS: Record<string, string> = { replay_window: "Replay window", pinned_citation: "Pinned citations", user_hold: "Holds" };
+  /** The host's kernel and Landlock, with what its guarantee means, as the badge's tooltip. */
+  const hostDetail = $derived.by(() => {
+    if (!overview) return "";
+    const { host } = overview;
+    const level = guaranteeOf(host.guarantee);
+    return `${GUARANTEE_LABELS[level]}: ${GUARANTEE_HINTS[level]}\n${host.kernel}, Landlock ${host.abi ? `ABI ${host.abi}` : "not available"}`;
+  });
+  /** Where compaction stops and why, as the journal row's tooltip. */
+  const retentionDetail = $derived.by(() => {
+    if (!overview) return "";
+    const { retention } = overview;
+    const reasons = Object.entries(retention.reasons).map(([reason, n]) => `${REASONS[reason] ?? reason} ${count(n)}`);
+    return [
+      retention.floor === null ? "Nothing kept past the History window" : `Kept from op_log seq ${count(retention.floor)}`,
+      `Reasons: ${reasons.length ? reasons.join(", ") : "none"}`,
+      `Cap ${count(retention.cap)} rows${retention.over_cap.length ? `, ${count(retention.over_cap.length)} released` : ""}`,
+    ].join("\n");
+  });
 
   async function refresh() {
     try {
@@ -105,30 +124,19 @@
     {@const host = overview.host}
     <div class="rows">
       <section class="group" aria-label="This computer">
-        <div class="set-row section"><span class="set-label">This computer</span></div>
-        <div class="set-row">
-          <span class="set-label">Kernel</span><span class="set-desc mono">{host.kernel}</span>
-        </div>
-        <div class="set-row">
-          <span class="set-label">Landlock</span><span class="set-desc mono">{host.abi ? `ABI ${host.abi}` : "Not available"}</span>
-        </div>
-        <div class="set-row">
-          <span class="set-label">Guarantee</span><GuaranteeBadge guarantee={host.guarantee} />
-        </div>
-        <div class="set-row top">
-          <span class="set-label">Still open</span>
+        <div class={["set-row", { top: host.open.length > 0 }]}>
+          <span class="set-label">This computer</span>
           {#if host.open.length}
-            <ul class="open" aria-label="Still open">
+            <ul class="open set-desc" aria-label="Still open" title="Still open">
               {#each host.open as route (route)}<li>{route}</li>{/each}
             </ul>
-          {:else}<span class="set-desc">Nothing</span>{/if}
+          {/if}
+          <span class="set-end"><GuaranteeBadge guarantee={host.guarantee} detail={hostDetail} /></span>
         </div>
       </section>
 
       <section class="group" aria-label="Sessions">
-        <div class="set-row section">
-          <span class="set-label">Sessions</span><span class="set-desc num">{count(overview.sessions.length)}</span>
-        </div>
+        <div class="set-row section"><span class="set-label">Sessions</span></div>
         {#if overview.sessions.length}
           <div class="set-row table">
             <table>
@@ -138,8 +146,7 @@
                   <tr class:selected={session.id === selected} data-state={session.state}>
                     <td>
                       <button type="button" class="open-session" aria-label={session.name} aria-expanded={session.id === selected} onclick={() => (selected = session.id)}
-                        ><strong>{session.name}</strong></button>
-                      <small>{[session.kind, session.host, session.pane].filter(Boolean).join(" · ")}</small>
+                        title={[session.kind, session.host, session.pane].filter(Boolean).join(" · ")}><strong>{session.name}</strong></button>
                     </td>
                     <td>{STATE_LABELS[session.state] ?? session.state}{#if session.held}<span class="held" title="Kept past the History window">Held</span>{/if}</td>
                     <td><GuaranteeBadge guarantee={session.guarantee} detail={session.message ?? ""} /></td>
@@ -162,11 +169,8 @@
       <section class="group" aria-label="Policy">
         <div class="set-row section">
           <span class="set-label">Policy</span>
-          <span class="set-desc policy-meta">
-            <span>Version {overview.policy.version}</span>
-            <span class="mode">{overview.policy.mode === "observe" ? "Observe" : "Enforce"}</span>
-            <span>{overview.policy.version === 0 ? "Built-in" : applied ? `Applied ${stamp(applied)}` : "Applied"}</span>
-          </span>
+          <span class="set-desc num" title={`${overview.policy.mode === "observe" ? "Observe" : "Enforce"}, ${overview.policy.version === 0 ? "built in" : applied ? `applied ${stamp(applied)}` : "applied"}`}
+            >Version {overview.policy.version}</span>
           {#if dirty}<StatusDot state="unsaved" detail={`Draft differs from version ${overview.policy.version}`} />{/if}
         </div>
         <div class="set-row editor-row">
@@ -234,41 +238,31 @@
       </section>
 
       <section class="group" aria-label="Retention">
-        <div class="set-row section"><span class="set-label">Retention</span></div>
         <div class="set-row">
-          <span class="set-label">Journal rows</span><span class="set-desc num">{count(overview.retention.journal_rows)}</span>
-        </div>
-        <div class="set-row">
-          <span class="set-label" title="History compaction folds nothing at or above this op_log seq">Kept from</span>
-          <span class="set-desc num">{overview.retention.floor === null ? "Nothing kept" : `seq ${count(overview.retention.floor)}`}</span>
-        </div>
-        <div class="set-row">
-          <span class="set-label">Reasons</span>
-          <span class="set-desc">{reasons.length ? reasons.map(([reason, n]) => `${REASONS[reason] ?? reason} ${count(n)}`).join(" · ") : "None"}</span>
-        </div>
-        <div class="set-row">
-          <span class="set-label" title="op_log rows the reasons may keep past the History window">Cap</span>
-          <span class="set-desc num">{count(overview.retention.cap)} rows{#if overview.retention.over_cap.length} · {count(overview.retention.over_cap.length)} released{/if}</span>
+          <span class="set-label">Journal</span>
+          <span class="set-end num" title={retentionDetail}>{count(overview.retention.journal_rows)} rows</span>
         </div>
       </section>
 
-      <section class="group" aria-label="Purposes">
-        <div class="set-row section"><span class="set-label">Purposes</span></div>
-        <div class="set-row table">
-          <dl class="pairs">
-            {#each Object.entries(overview.purposes) as [purpose, description] (purpose)}<dt><code>{purpose}</code></dt><dd>{description}</dd>{/each}
-          </dl>
+      <div class="group">
+        <div class="set-row">
+          <span class="set-label">Reference</span>
+          <span class="set-end">
+            <Popover bind:open={showPurposes} label="Purposes" placement="top-end" focus="panel">
+              {#snippet trigger(props)}<button type="button" class="text-button" {...props}>Purposes</button>{/snippet}
+              <dl class="pairs">
+                {#each Object.entries(overview.purposes) as [purpose, description] (purpose)}<dt><code>{purpose}</code></dt><dd>{description}</dd>{/each}
+              </dl>
+            </Popover>
+            <Popover bind:open={showTools} label="Tools" placement="top-end" focus="panel">
+              {#snippet trigger(props)}<button type="button" class="text-button" {...props}>Tools</button>{/snippet}
+              <dl class="pairs tools">
+                {#each Object.entries(overview.tools) as [tool, about] (tool)}<dt><code>{tool}</code></dt><dd>{about.op}</dd><dd>{about.scope}</dd>{/each}
+              </dl>
+            </Popover>
+          </span>
         </div>
-      </section>
-
-      <section class="group" aria-label="Tools">
-        <div class="set-row section"><span class="set-label">Tools</span></div>
-        <div class="set-row table">
-          <ul class="tools">
-            {#each Object.entries(overview.tools) as [tool, about] (tool)}<li><code>{tool}</code><span>{about.op} · {about.scope}</span></li>{/each}
-          </ul>
-        </div>
-      </section>
+      </div>
     </div>
   {:else if !error}
     <p class="set-note" role="status">Loading agents…</p>
@@ -320,6 +314,7 @@
   .group > .set-row.table,
   .group > .set-row.empty {
     display: block;
+    overflow-x: auto;
     padding-top: 4px;
     padding-bottom: 8px;
   }
@@ -349,12 +344,6 @@
     border-top: 1px solid color-mix(in srgb, var(--hairline) 60%, transparent);
     color: var(--ink);
     vertical-align: middle;
-  }
-  td small {
-    display: block;
-    margin-top: 1px;
-    color: var(--muted);
-    font: 10.5px var(--font-ui);
   }
   .n {
     font: 11px var(--font-ui);
@@ -409,15 +398,6 @@
     border-radius: 999px;
     font: 600 10px var(--font-ui);
     cursor: help;
-  }
-  .policy-meta {
-    display: inline-flex;
-    flex-wrap: wrap;
-    gap: 0 10px;
-    font: 11px var(--font-ui);
-  }
-  .mode {
-    color: var(--ink);
   }
   .group > .set-row.editor-row {
     display: block;
@@ -511,6 +491,7 @@
     display: grid;
     grid-template-columns: max-content minmax(0, 1fr);
     gap: 3px 16px;
+    padding: 6px 8px;
     font-size: 12.5px;
   }
   .pairs dt {
@@ -520,22 +501,8 @@
     margin: 0;
     color: var(--muted);
   }
-  .tools {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-    gap: 2px 18px;
-  }
-  .tools li {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 3px 0;
-    border-bottom: 1px solid color-mix(in srgb, var(--hairline) 60%, transparent);
-  }
-  .tools span {
-    color: var(--muted);
-    font-size: 11.5px;
+  .pairs.tools {
+    grid-template-columns: max-content max-content minmax(0, 1fr);
   }
   .confirm {
     display: grid;

@@ -3,6 +3,9 @@
   import { api, dateLabel } from "./api";
   import Loader from "./Loader.svelte";
   import { beginDrag } from "./pointerDrag";
+  import AskRika from "./rika/AskRika.svelte";
+  import OverflowMenu from "./ui/OverflowMenu.svelte";
+  import { useFocus } from "./rika/focus.svelte";
   let {
     onopenjob,
     onchange,
@@ -40,6 +43,9 @@
   let when = $state("");
   let undo = $state<Undo | null>(null);
   let editing = $state<{ id: number; note: string; date: string; was: string } | null>(null);
+  const editingReminder = $derived(editing ? [...data.due, ...data.upcoming].find((item) => item.id === editing!.id) : undefined);
+  useFocus(() => editingReminder ? { kind: "reminder", id: editingReminder.id, title: editingReminder.label,
+    detail: [editingReminder.kind, `due ${editingReminder.due_at}`, editingReminder.job_id ? `job ${editingReminder.job_id}` : ""].filter(Boolean).join(" · ") } : null);
   let swipe = $state<{ id: number; dx: number } | null>(null);
   function chooseWhen(value: string) {
     when = value;
@@ -166,9 +172,10 @@
 <section class="panel">
   <header class="panel-heading">
     <div>
-      <h2>Reminders & follow-ups</h2>
+      <h2>Reminders</h2>
     </div>
-    <button class="button" disabled={loading} onclick={() => load()}>Refresh</button>
+    <AskRika push />
+    <OverflowMenu label="More reminder actions" items={[{ label: "Refresh", disabled: loading, onselect: () => void load() }]} />
   </header>
   <div class="reminders-body">
     {#if error}<p class="error-banner" role="alert">{error}</p>{/if}
@@ -193,13 +200,12 @@
         /></label
       ><button class="button primary" disabled={busy}>Add reminder</button>
     </form>
-    <p class="hint" aria-hidden="true">Hover a reminder for its actions, or swipe it: → snooze a day · ← delete</p>
     {#if loading}<Loader label="Loading reminders…" />{:else}{#each [{ title: "Due now", items: data.due, late: true }, { title: "Coming up", items: data.upcoming, late: false }] as group (group.title)}<section
           class="reminder-group"
         >
-          <h3>{group.title}<span class="badge">{group.items.length}</span></h3>
-          {#if !group.items.length}<p class="muted">Nothing here right now.</p>{/if}
-          <ul class="rows">
+          <h3>{group.title}</h3>
+          {#if !group.items.length}<p class="muted">None.</p>{/if}
+          <ul class="rows" title="Swipe right to snooze a day, left to delete">
             {#each group.items as reminder (reminder.id)}
               {@const dx = swipe?.id === reminder.id ? swipe.dx : 0}
               <li class="sw" class:armed-right={dx > SWIPE} class:armed-left={dx < -SWIPE}>
@@ -239,7 +245,7 @@
                     {:else}
                       <strong>{reminder.label}</strong>
                       <small
-                        ><i style:background={KIND_TONE[reminder.kind] ?? "var(--violet)"}></i>{reminder.kind} ·
+                        ><i role="img" aria-label={reminder.kind} title={reminder.kind} style:background={KIND_TONE[reminder.kind] ?? "var(--violet)"}></i>
                         <span class="due" class:late={group.late}>{dateLabel(reminder.due_at)}</span
                         >{#if reminder.note && reminder.note !== reminder.label}<span> · {reminder.note}</span>{/if}</small
                       >
@@ -287,14 +293,6 @@
     color: var(--muted);
     flex: 1;
     min-width: 180px;
-  }
-  .hint {
-    max-width: none;
-    margin: 0 0 8px;
-    color: var(--subtle);
-    font: 10.5px var(--font-ui);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
   }
   .reminder-group {
     margin-top: 24px;
@@ -523,6 +521,21 @@
   @media (max-width: 650px) {
     .reminders-body {
       padding: 16px;
+    }
+    /* The title gets the row's width; Open job and the actions drop beneath it, always shown (no hover on touch). */
+    .row {
+      flex-wrap: wrap;
+    }
+    .body {
+      flex-basis: calc(100% - 38px);
+    }
+    .open-job {
+      margin-left: 38px;
+    }
+    .acts {
+      margin-left: auto;
+      opacity: 1;
+      transform: none;
     }
   }
 </style>

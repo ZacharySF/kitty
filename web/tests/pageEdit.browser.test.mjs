@@ -252,7 +252,8 @@ describe("Page edit mode", () => {
       return { x: Math.round(b.x - a.x), y: Math.round(b.y - a.y), width: Math.round(b.width) };
     }, [PANEL, CLOCK]);
     await trigger.click();
-    const at = { x: 680, y: 340 };
+    // Left of the open Widgets menu (it stands above the bar, near the middle) and right of the Career rail, so the widget lands on the page whatever its height.
+    const at = { x: 480, y: 340 };
     await menu.getByRole("menuitem", { name: "Clock" }).dragTo(page.locator(PANEL), { targetPosition: at });
     await clock.waitFor();
     await menu.waitFor({ state: "detached" });
@@ -337,7 +338,7 @@ describe("Page edit mode", () => {
     await context.close();
   });
 
-  test("home's edit mode is a bar at the bottom: the Widgets menu, the colours, Hide Rika and Done; a Clock dragged in stays", async () => {
+  test("home's edit mode is a bar at the bottom: Widgets, Layout, the colours, Rika's place, Opens on, Hide Rika, Undo, Redo, Cancel and Done; a Clock dragged in stays", async () => {
     const { page, problems, context } = await open("today");
     const board = page.getByRole("region", { name: "Home widgets" });
     await board.waitFor();
@@ -349,9 +350,10 @@ describe("Page edit mode", () => {
     assert.equal(await bar(page).count(), 0, "the page editor opened on home");
     assert.match(await home.innerText(), /^Editing home/);
     const names = await home.getByRole("button").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label") || node.textContent.trim()));
-    assert.equal(names[0], "Widgets");
-    assert.equal(names[1], "None");
-    assert.deepEqual(names.slice(-2), ["Hide Rika", "Done"]);
+    assert.deepEqual(names.slice(0, 3), ["Widgets", "Layout", "None"]);
+    assert.deepEqual(names.slice(9, 11), ["Widgets", "Chat"], "Opens on follows the colours");
+    assert.deepEqual(names.slice(-5), ["Hide Rika", "Undo", "Redo", "Cancel", "Done"]);
+    assert.equal(await home.getByRole("combobox", { name: "Rika" }).count(), 1, "Rika's place is the bar's own control");
     const swatches = home.getByRole("group", { name: "Colours" }).getByRole("button");
     assert.equal(await swatches.count(), 7);
     assert.deepEqual(await swatches.first().evaluate((node) => [node.offsetWidth, node.offsetHeight, node.getAttribute("aria-pressed")]), [24, 24, "false"]);
@@ -361,7 +363,8 @@ describe("Page edit mode", () => {
     assert.ok((await home.boundingBox()).y > VIEWPORT.height - 120, "the bar is not at the bottom");
 
     // A row dragged out of the menu lands in the column it is dropped on.
-    await home.getByRole("button", { name: "Widgets", exact: true }).click();
+    // The Widgets menu's trigger (Opens on has a Widgets segment too).
+    await home.locator('button[aria-haspopup="menu"]', { hasText: "Widgets" }).click();
     const menu = home.getByRole("menu", { name: "Widgets" });
     await menu.waitFor();
     const clock = board.locator('section[aria-labelledby$="-clock"]');
@@ -369,7 +372,7 @@ describe("Page edit mode", () => {
     await menu.getByRole("menuitem", { name: "Clock" }).dragTo(board.locator(".column").first(), { targetPosition: { x: 60, y: 30 } });
     await board.locator(".column").first().locator('section[aria-labelledby$="-clock"]').waitFor();
     await menu.waitFor({ state: "detached" });
-    await home.getByRole("button", { name: "Widgets", exact: true }).click();
+    await home.locator('button[aria-haspopup="menu"]', { hasText: "Widgets" }).click();
     assert.equal((await menu.getByRole("menuitem").allInnerTexts()).includes("Clock"), false, "a widget on home is still in the menu");
     await page.keyboard.press("Escape");
     await menu.waitFor({ state: "detached" });
@@ -452,6 +455,30 @@ describe("Home layout editing", () => {
     const after = page.getByRole("region", { name: "Home widgets" });
     await after.getByRole("region", { name: "Up next" }).waitFor();
     assert.ok(await stacked(after.getByRole("region", { name: "Up next" }), after.getByRole("region", { name: "Quick note" })), "Quick note left Up next's column after a reload");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("in edit mode a widget is dragged by grabbing it anywhere, not only its handle; a press without moving leaves it where it is", async () => {
+    const { page, problems, context } = await open("today");
+    const board = await editHome(page);
+    const note = widget(board, "note");
+    const upNext = widget(board, "next");
+    assert.equal(await stacked(upNext, note), false, "the demo's Quick note already sits under Up next");
+    const start = center(await note.boundingBox());
+    // A press and release in place moves nothing.
+    const before = rounded(await note.boundingBox());
+    await page.mouse.click(start.x, start.y);
+    await settle(page);
+    assert.deepEqual(rounded(await note.boundingBox()), before, "a click moved the widget");
+    const under = await upNext.boundingBox();
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(under.x + under.width / 2, under.y + under.height * 0.75, { steps: 12 });
+    await page.locator("[data-drag-preview]").waitFor();
+    await page.mouse.up();
+    await settle(page);
+    assert.ok(await stacked(upNext, note), "Quick note did not land under Up next");
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -560,8 +587,10 @@ describe("Home layout editing", () => {
     const note = board.getByRole("region", { name: "Quick note" });
     await board.getByRole("region", { name: "Up next" }).waitFor();
     await page.waitForLoadState("networkidle").catch(() => {});
+    // A handle reads "Move <widget>: drag, …"; a widget's own "Move to tomorrow" (Up next) is no handle.
+    const handles = () => page.getByRole("button", { name: /^Move [^:]+: drag/ }).count();
     const locked = async (when) => {
-      assert.equal(await page.getByRole("button", { name: /^Move / }).count(), 0, `a move handle ${when}`);
+      assert.equal(await handles(), 0, `a move handle ${when}`);
       assert.equal(await page.getByRole("separator", { name: /^Width of/ }).count(), 0, `a divider ${when}`);
       assert.equal(await page.locator('.home [draggable="true"], .home [data-resize], [data-drag-preview]').count(), 0, `something to drag ${when}`);
     };
@@ -572,7 +601,7 @@ describe("Home layout editing", () => {
     assert.deepEqual([after.x, after.y], [before.x, before.y], "a drag outside edit mode moved Quick note");
     await page.keyboard.press("Control+Shift+Space");
     await homeBar(page).waitFor();
-    assert.ok(await page.getByRole("button", { name: /^Move / }).count() > 0, "edit mode has no move handles");
+    assert.ok(await handles() > 0, "edit mode has no move handles");
     assert.ok(await page.locator(".home [data-resize]").count() > 0, "edit mode has no resize edges");
     await saveHome(page);
     await locked("after edit mode");

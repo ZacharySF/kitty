@@ -61,8 +61,8 @@ from kitty.core.apply.recovery_runtime import (
     JobRecovery, PreparationStopped, finish_model_reservation, model_planner,
 )
 from kitty.core.apply.fields import (
-    MANUAL_CONSENT, TEXT_KINDS, FormField, Plan, is_affirmative, is_resume_input, lookup_answer, match_option,
-    plan_for,
+    MANUAL_CONSENT, TEXT_KINDS, FormField, Plan, accepted_terms, is_affirmative, is_resume_input, lookup_answer,
+    match_option, plan_for,
 )
 from kitty.core.apply.guard import OWNER_HINT, OwnerTookOver, SubmitGuardStop, UnsafeAction, network_note, stop_for
 from kitty.core.apply import endpoints as endpoints_core
@@ -78,6 +78,7 @@ from kitty.core.apply.urls import (
 from kitty.core.apply import resolve as resolve_core
 from kitty.core.apply.preflight import advance, inspect_page, wait_for_page
 from kitty.core.apply import attempts as attempts_core
+from kitty.core.apply import shared_browser
 from kitty.core.apply.state import record_attempt
 from kitty.core.apply.watch import (
     CONTEXT_MARKER, RULES, SubmitLearner, Watch, WatchedTab, look, owned_context, reattach, watch_tabs,
@@ -231,6 +232,7 @@ class FormResult:
     prefilled: list[str] = field(default_factory=list)      # labels already non-blank at the first read
     restored: list[str] = field(default_factory=list)       # values a resume parser changed, put back
     refused: list[str] = field(default_factory=list)        # I-NoHidden′ refusals at write time ("label (clause)")
+    consent: list[str] = field(default_factory=list)        # required consent/terms/attestation left to the owner
 
 
 def choose_resume(conn: sqlite3.Connection, config: Config, job: Job) -> Resume | None:
@@ -358,6 +360,12 @@ def _upload_approved(
 # ------------------------------------------------------------- the form
 
 
+def _manual_consent(form_field: FormField) -> bool:
+    """Consent, terms, attestation or signature controls: always the owner's to set."""
+    return bool(MANUAL_CONSENT.search(form_field.label) or
+                any(MANUAL_CONSENT.search(option) for option in form_field.options))
+
+
 def _apply_plan(page_frames: list[Frame], form_field: FormField, plan: Plan, *,
                 region: str | None = None) -> bool:
     """Put a planned value into one field; return True when it was set.
@@ -366,8 +374,10 @@ def _apply_plan(page_frames: list[Frame], form_field: FormField, plan: Plan, *,
     number's calling code (intl-tel-input), never a calling code itself.
     """
     frame = page_frames[form_field.frame]
-    if form_field.refused or (MANUAL_CONSENT.search(form_field.label) or
-                              any(MANUAL_CONSENT.search(option) for option in form_field.options)):
+    # The one consent exception is a terms plan (fields.plan_for) on a control that
+    # still reads as accepted terms here, at the moment of the click.
+    terms = plan.source == "consent_ruling:terms" and accepted_terms(form_field)
+    if form_field.refused or (_manual_consent(form_field) and not terms):
         return False
     if form_field.kind in TEXT_KINDS:
         if plan.graduation:
@@ -391,6 +401,14 @@ def _apply_plan(page_frames: list[Frame], form_field: FormField, plan: Plan, *,
     if (form_field.kind == "checkbox" and len(form_field.options) == 1 and plan.from_answers
             and is_affirmative(plan.candidates[0])):
         return tick(frame, form_field.option_keys[0])          # "I agree to ..." with answer Yes
+    # A "select all that apply" group answered "A; B; C" in answers.yaml ticks
+    # each of them, and only when every part names exactly one offered option.
+    if form_field.kind == "checkbox" and len(form_field.options) > 1 and plan.from_answers and ";" in plan.candidates[0]:
+        parts = [part.strip() for part in plan.candidates[0].split(";") if part.strip()]
+        indexes = [match_option((part,), form_field.options, prefix=not plan.exact_choices) for part in parts]
+        if not parts or None in indexes:
+            return False
+        return all([tick(frame, form_field.option_keys[index]) for index in dict.fromkeys(indexes)])
     index = match_option(plan.candidates, form_field.options, location=plan.location,
                          prefix=not plan.exact_choices, graduation=plan.graduation)
     if index is None:
@@ -590,6 +608,13 @@ def fill_form(
             continue
         if label not in result.unanswered:
             result.unanswered.append(label)
+        if _manual_consent(form_field):
+            # A required consent control is the owner's decision, not a missing
+            # fact; logging it asked for an answer kitty must never apply (GlobalFoundries
+            # Workday "Terms and Conditions" checkbox, Voluntary Disclosures, 2026-11-21).
+            if label not in result.consent:
+                result.consent.append(label)
+            continue
         if form_field.label and lookup_answer(
             config, form_field.label, company=company, tracks=tracks, jurisdiction=jurisdiction,
             options=form_field.options,
@@ -1145,6 +1170,10 @@ def fill_job(
                 report.status, report.note = "blocked", result.blocker
                 break
             after = inspect_page(page)
+            if before.step == "Profile import":
+                # Eightfold parses the uploaded resume before it shows its profile
+                # form; judged at once, the import page had no next step and the fill stopped.
+                after = wait_for_page(page, previous=before.signature, seconds=30)
             if after.blocker:
                 if after.blocker.startswith("loading:") and rescue(after, result):
                     visited.discard(before.signature)
@@ -1188,6 +1217,16 @@ def fill_job(
                     )
                 else:
                     report.note = "unsupported: required custom controls need manual completion. Review any fields already filled."
+                break
+            if (result.unanswered and set(result.unanswered) <= set(result.consent) and not any(
+                    f.invalid and not _manual_consent(f) for f in read_fields(form_frames(page)))):
+                # Only consent/terms/attestation controls remain on this step
+                # (GlobalFoundries Workday Voluntary Disclosures, 2026-11-21: "Terms and
+                # Conditions"). Nothing to recover or ask: hand the step to the owner. A
+                # native required checkbox counts in `after.errors`, so judge the other fields.
+                report.status = "partial" if report.filled else "blocked"
+                report.note = (attempts_core.CONSENT_CONTROLS + "; ".join(result.consent) +
+                               ". Tick them yourself if you accept, then continue.")
                 break
             if result.unanswered or after.errors:
                 if rescue(after, result):
@@ -1346,7 +1385,9 @@ def fill_job(
             written=written, hashes=hashes,
         )
         report.capture = capture
-    with transaction(conn):
+    # Read, compare, write: reserve the writer first, so two fills finishing together wait
+    # (busy_timeout) instead of SQLite failing one of them at once to avoid a deadlock.
+    with transaction(conn, immediate=True):
         questions_core.refresh_answered_flags(conn, config)
     if job.fill_context_id and not resume_tab:
         restart = "Previous tab unavailable; restarted known fields. Manual values are not restored."
@@ -1644,7 +1685,8 @@ def _fill_all(
                 restartable = firefox is not None and not restarted
                 try:
                     retained = successor or _retained_tab(bidi, job)
-                    tab = retained or open_tab(bidi, background=background)
+                    tab = retained or open_tab(bidi, background=background,
+                                               window=getattr(bidi, "own_windows", False))
                 except ConnectionLost:
                     # Lost between two jobs: every filled tab was released, but the
                     # session is orphaned and no new one can start until a restart.
@@ -1760,18 +1802,27 @@ def _fill_and_watch(
 
 
 class _Firefox:
-    """kitty's own Firefox for one fill run: its session, and the one restart a lost
-    connection allows (_fill_all decides when; never while a tab waits for me)."""
+    """kitty's own Firefox for one fill run (or your browser in shared mode): its session, and
+    the one restart a lost connection allows (_fill_all decides when; never while a tab waits)."""
 
     def __init__(self, settings: Settings, run: attempts_core.Run, say: Callable[[str], None],
-                 *, headless: bool) -> None:
+                 *, headless: bool, shared: shared_browser.SharedBrowser | None = None) -> None:
         self.settings, self.run, self.say, self.headless = settings, run, say, headless
+        self.shared = None if headless else shared
         self.bidi: Bidi | None = None
         self._stack = ExitStack()
 
     def start(self, *, restarting: bool = False) -> Bidi:
         if self.headless:
             self.bidi = self._stack.enter_context(headless_firefox(self.settings))
+            return self.bidi
+        if self.shared is not None:
+            if not restarting:
+                self.say("filling in your browser, a window per job")
+            self.bidi = shared_browser.connect(self.shared)
+            self.run.hide_automation = shared_browser.automation_hidden(self.bidi)
+            if not self.run.hide_automation:
+                self.say("warning: pages can see this browser is remote-controlled (navigator.webdriver)")
             return self.bidi
         if restarting:
             port = ensure_firefox(self.settings, restore_session=False)
@@ -1795,7 +1846,8 @@ class _Firefox:
         Firefox held none waiting for me, only kitty's unfinished ones.
         """
         old = self.bidi
-        kill_own_firefox(old.port)
+        if self.shared is None:           # your own browser is never killed: reconnect only
+            kill_own_firefox(old.port)
         if self.headless:
             stack, self._stack = self._stack, ExitStack()
             with suppress(BidiError):     # its session died with the process
@@ -1928,7 +1980,7 @@ def fill_jobs(
                     raise ApprovalError(APPROVAL_CHANGED)
                 approved_resume(approval, conn, settings, job)
         recovery_ai, recovery_budget = model_planner(config)
-        firefox = _Firefox(settings, run, say, headless=headless)
+        firefox = _Firefox(settings, run, say, headless=headless, shared=shared_browser.from_config(config))
         bidi = firefox.start()
         try:
             return _fill_and_watch(bidi, conn, settings, config, job_ids, say,

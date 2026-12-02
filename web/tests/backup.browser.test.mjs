@@ -41,17 +41,14 @@ async function harness() {
 }
 const posts = (page) => page.evaluate(() => window.backupHarness.posts());
 
-test("History, Sync and Backup are named apart; backing up, previewing and restoring into a new folder", async () => {
+test("backing up, previewing and restoring into a new folder", async () => {
   const { page, context, problems } = await harness();
   const panel = page.getByRole("region", { name: "Backup", exact: true });
-  await panel.getByText("Earlier versions of a page, inside this workspace. Not a backup.").waitFor();
-  await panel.getByText("Copies changes to paired devices, mistakes too. Not a backup.").waitFor();
-  assert.equal(await panel.getByRole("link", { name: "Devices" }).getAttribute("href"), "#settings/devices");
   await panel.getByText("None yet").waitFor();
 
   // The GitHub backup keeps its privacy warning beside its own control.
   const github = page.getByRole("region", { name: "GitHub backup" });
-  await github.getByText(/stored on GitHub unencrypted, so GitHub can read it/).waitFor();
+  await github.getByText(/unencrypted, so GitHub can read them/).waitFor();
   await github.getByRole("textbox", { name: "GitHub repository" }).waitFor();
 
   // Every control sits on the 28px control line.
@@ -62,7 +59,7 @@ test("History, Sync and Backup are named apart; backing up, previewing and resto
   }
 
   await panel.getByRole("button", { name: "Back up now" }).click();
-  await panel.getByText("/home/synthetic/rika-backups/rika-backup-20261117-090000.zip").waitFor();
+  await panel.locator('[data-testid="last-backup"][title="/home/synthetic/rika-backups/rika-backup-20261117-090000.zip"]').waitFor();
   await page.getByRole("status").filter({ hasText: "Saved 5.0 MB" }).waitFor();
   assert.equal(await panel.getByRole("textbox", { name: "Backup file" }).inputValue(),
     "/home/synthetic/rika-backups/rika-backup-20261117-090000.zip");

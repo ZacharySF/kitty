@@ -18,8 +18,8 @@ test('navigation icons carry a blossom accent inside the 24px box; control glyph
       assert.ok(x - r * 0.8 >= 0 && x + r * 0.8 <= 24 && y - r * 0.8 >= 0 && y + r * 0.8 <= 24, `${name} accent at ${x},${y} leaves the icon box`);
     }
   }
-  for (const name of ['arrow', 'close', 'check', 'menu', 'refresh', 'external', 'download'])
-    assert.deepEqual(ICONS[name].accents, [], `${name} control glyph should not be decorated`);
+  for (const name of ['arrow', 'close', 'check', 'menu', 'refresh', 'external', 'download', 'search'])
+    assert.deepEqual(ICONS[name]?.accents, [], `${name} control glyph should not be decorated`);
 });
 
 test('icons are drawn with the hairline stroke', () => {

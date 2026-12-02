@@ -1,8 +1,7 @@
-"""The demo database: fake data so I can learn the TUI safely.
+"""Synthetic data for the demo: job-search fixtures and workspace examples.
 
-Everything here is invented and labelled "(demo)", so demo rows can never be
-mistaken for real companies or real applications. Only ever writes to a file
-named demo.db.
+Job-search records are labelled "(demo)" and ``seed`` writes only to ``demo.db``.
+Workspace seed helpers are also used with isolated test databases.
 """
 
 from __future__ import annotations
@@ -218,6 +217,19 @@ def seed(conn: sqlite3.Connection, settings: Settings, config: Config) -> dict[s
         for question in _DEMO_QUESTIONS:
             questions_core.log_question(conn, question, job_id=job_ids[0])
 
+        # One fill that stopped where a lesson can help, so "Teach kitty" shows (it never runs in the demo).
+        applied = {row[0] for row in _DEMO_APPLICATIONS}
+        stopped = next((job_ids[i] for i, row in enumerate(_DEMO_JOBS) if row[4] in {"A", "B"} and i not in applied),
+                       None)
+        if stopped is not None:
+            ended = to_iso(reference - timedelta(hours=2))
+            conn.execute(
+                "INSERT INTO apply_attempts (job_id, ats_family, started_at, ended_at, duration_ms, stage, outcome,"
+                " cause, hide_automation) VALUES (?, 'other', ?, ?, 41000, 'page', 'unsupported',"
+                " 'custom_controls', 0)", (stopped, ended, ended))
+            conn.execute("UPDATE jobs SET fill_state = 'blocked', fill_blocker = ? WHERE id = ?",
+                         ("demo: a custom date picker kitty cannot fill yet", stopped))
+
     return {
         "jobs": len(job_ids),
         "applications": len(_DEMO_APPLICATIONS),
@@ -250,3 +262,29 @@ def reset_demo(settings: Settings, config: Config) -> dict[str, int]:
         return seed(conn, settings, config)
     finally:
         conn.close()
+
+
+def seed_aspirations(conn: sqlite3.Connection) -> None:
+    """Seed the demo's linked and fresh aspirations once, after its goals (kitty.core.rika.demo_seed)."""
+    from kitty.core import aspire, block_api, goals
+    from kitty.core.blocks import transact
+
+    with transaction(conn, immediate=True):
+        _page_id, _number, ops = aspire.aspire_page(conn)
+        if not ops:
+            return
+        transact(conn, ops)
+        block_api.create_page(conn, "Clair de Lune", blocks=["Bars 1-26 hands apart, slowly.", "Then the arpeggios at 60 bpm."])
+        aspire.capture(conn, "Learn [[Clair de Lune]] on piano #music")
+        synth = aspire.capture(conn, "Build a pocket synth #music #hardware")["id"]
+        site = aspire.capture(conn, "Ship a portfolio site before applications open")["id"]
+        aspire.capture(conn, "Run a half marathon")
+        aspire.capture(conn, "Make a running playlist for [[Run a half marathon]] #music")
+        deck = conn.execute("SELECT title FROM goals WHERE title=?", ("Finish the frontend interview deck",)).fetchone()
+        aspire.capture(conn, f"Mock interview with a friend for [[{deck['title']}]]" if deck else "Mock interview with a friend #career")
+        aspire.capture(conn, "Learn to juggle")
+        block_api.create_page(conn, "Weekend ideas", blocks=[f"Saturday: start (({synth}))", "Sunday: long run"])
+        internship = conn.execute("SELECT id FROM goals WHERE title=?", ("Land a summer 2027 internship",)).fetchone()
+    # goals.link owns its transaction, so the goal's link to an aspiration follows the blocks.
+    if internship:
+        goals.link(conn, internship["id"], "block", site)

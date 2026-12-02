@@ -77,8 +77,8 @@ def _page(conn, values):
     kind, number = values.get("type"), values.get("number")
     if isinstance(number, str) and re.fullmatch(r"[1-9][0-9]{0,15}", number):
         number = int(number)
-    if kind not in {"page", "document", "quick_note"} or type(number) is not int:
-        raise blocks.BlockError("Name the page as page=<block id> or type=page|document|quick_note with its number")
+    if kind not in {"page", "document", "quick_note", "sheet"} or type(number) is not int:
+        raise blocks.BlockError("Name the page as page=<block id> or type=page|document|quick_note|sheet with its number")
     row = conn.execute("SELECT id FROM blocks WHERE type=? AND parent_id IS NULL AND json_extract(properties,'$.number')=?",
                        (kind, number)).fetchone()
     if row is None:

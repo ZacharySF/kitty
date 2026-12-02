@@ -23,15 +23,31 @@ The private checkpoint records progress, not new authorization.
   handoffs require explicit authorization for the matching account and employer;
   without it, leave verification to the user. This is not general mailbox or MFA
   authorization. Never bypass site access controls or submit a job application.
+- The application's own required terms-of-service/use and privacy-policy checkboxes are
+  ticked only when the owner sets `accept_application_terms` in `config/apply.yaml`
+  (`fields.accepted_terms`, recorded as `consent_ruling:terms`). Certifications of
+  truthfulness, signatures, background/credit/drug-check authorizations, marketing/SMS/
+  talent-community opt-ins and waivers always stay human; never widen that classifier.
 - Keep runtime configuration, watchlists, resumes, browser profiles, mail, cached
   responses, discovered jobs, application history and secrets out of Git. Publish
   only generic `.example` configuration and clearly synthetic fixtures.
 - Respect robots.txt, rate limits and access restrictions. An error, capped query
   or blocked source is not a healthy empty result. Bounded-search absence cannot
-  close a posting. Never bypass authentication to expand discovery.
+  close a posting. Never bypass authentication to expand discovery. Two
+  owner-approved exceptions exist, both off by default; add no others. The
+  `linkedin` source breaks the robots rule: signed-out guest pages only, its own
+  headless Firefox profile, capped and paced, and any challenge, block or sign-in
+  wall stays an error. The `instagram_stories` source signs in: on a burner
+  account's Instaloader session file (never a password, never the owner's
+  account), watched accounts only, paced, and a refused session stops the run.
 - Optional paid triage requires explicit cost estimation/approval and a hard cap.
-  Redact contact details before sending resume text. Resume editing is a separate,
-  local deterministic operation: no hosted AI or uploads.
+  Redact contact details before sending resume text. The `kitty resumes` improver
+  stays local and deterministic. Resume Workshop cloud help (Rika edits and company
+  research) is off by default and runs only after an explicit opt-in, with a
+  per-request cost cap, a redacted preview the user confirms before anything is
+  sent, edits that must cite confirmed applicant facts, and a human review before
+  any edit lands. Compiles and document parsing stay local in the sandboxed Rust
+  engine (`workshop-engine/`).
 
 ## UI changes
 
@@ -57,6 +73,15 @@ The private checkpoint records progress, not new authorization.
   Retained forms preserve manual values and attachments; unknown layouts stop.
 - The filler uses dedicated local Firefox/WebDriver BiDi, not everyday-browser
   cookies. The local remote-control port grants powerful access; isolate its profile.
+  The one exception is the owner's explicit `browser: {mode: shared}` in
+  `config/apply.yaml`: their own running browser, reached through foxpaw's broker, a
+  window per fill; kitty never starts, kills or restarts a browser it did not start.
+- `kitty apply learn` is a developer tool: an agent's lessons are commits to the running
+  checkout, merged only after the full suite passes, never touching the loop's own files
+  (`core/apply/learn.py`, `teacher.md`, `tests/test_learn.py`). Teachers follow these
+  rules (`core/apply/teacher.md`); a lesson never submits, invents facts or ticks consent.
+  The web app offers it only on stops a lesson can fix (`learn.stops`, `NOT_TEACHABLE`),
+  never in the demo, and never alongside preparation on kitty's own Firefox.
 - Job-status Gmail sync uses only the read-only OAuth token (`data/gmail_token.json`,
   gmail.readonly) and proposes status changes; explicit confirmation is required.
   Rika's email drafts use a separate opt-in token (`data/gmail_compose_token.json`,

@@ -5,25 +5,34 @@ On NixOS invoke inside the build dependency shell. Only runtime library/schema
 settings are captured, never API keys, shell setup or a reference to the checkout.
 
 Loose files mirror the .deb layout under ``application/``: ``bin/kitty-workspace``,
-``bin/rika-server`` and the unpacked backend in ``libexec/kitty-workspace/kitty-web/``,
+``bin/rika-server``, ``bin/kitty-workshop`` (the Resume Workshop engine) and the unpacked backend in ``libexec/kitty-workspace/kitty-web/``,
 where the desktop binary looks for them (desktop/src/main.rs ``sidecar`` and ``BACKEND``).
-herdr, like every module's payload, is a pack the app downloads (server/src/packs.rs).
+herdr, like every module's payload, is a pack the app downloads (server/src/packs.rs). The web packs
+(the Brain, Themes, Animations) are the exception: their files go back into the installed website from
+this build's own archives (``desktop/.build/packs``), because a downloaded pack names its release's
+hashed chunks, which a source build of the same version does not import.
 """
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shlex
 import shutil
 import subprocess
+import tarfile
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 RUNTIME_ENVIRONMENT = (
     "LD_LIBRARY_PATH", "NIX_LD_LIBRARY_PATH", "NIX_LD", "GST_PLUGIN_SYSTEM_PATH_1_0",
     "GST_PLUGIN_PATH_1_0", "GIO_EXTRA_MODULES", "GI_TYPELIB_PATH", "XDG_DATA_DIRS",
     "GSETTINGS_SCHEMA_DIR", "SSL_CERT_FILE", "SSL_CERT_DIR",
 )
+WEBSITE = Path("_internal/website")
+# scripts/build-packs.py: pack id → its files under the website, and the archives' index.
+PACK_FILES = "pack-files.json"
+PACK_INDEX = "packs.json"
 
 
 def desktop_quote(value: str) -> str:
@@ -43,12 +52,52 @@ def atomic_copy(source: Path, destination: Path) -> None:
         os.replace(staged, destination)
 
 
-def atomic_copy_tree(source: Path, destination: Path) -> None:
+def web_pack_files(website: Path, packs: Path) -> dict[str, bytes]:
+    """The web packs' files this build's website lists but no longer carries, from its own archives."""
+    listing = website / PACK_FILES
+    if not listing.is_file():
+        return {}
+    listed: dict[str, list[str]] = json.loads(listing.read_text(encoding="utf-8"))
+    missing = {pack: [name for name in names if not (website / name).is_file()] for pack, names in listed.items()}
+    missing = {pack: names for pack, names in missing.items() if names}
+    if not missing:
+        return {}
+    index_path = packs / PACK_INDEX
+    if not index_path.is_file():
+        raise FileNotFoundError(f"missing build artifact: {index_path} (run scripts/build-desktop.sh)")
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    archives = {entry["id"]: entry["file"] for entry in index["packs"]}
+    files: dict[str, bytes] = {}
+    for pack, names in sorted(missing.items()):
+        archive = packs / archives.get(pack, f"rika-pack-{pack}-{index['version']}.tar.gz")
+        if not archive.is_file():
+            raise FileNotFoundError(f"missing build artifact: {archive} (run scripts/build-desktop.sh)")
+        with tarfile.open(archive, "r:gz") as members:
+            for name in names:
+                path = PurePosixPath(name)
+                if path.is_absolute() or ".." in path.parts:
+                    raise ValueError(f"{listing} lists a file outside the website: {name}")
+                try:
+                    member = members.getmember(f"web/{name}")
+                except KeyError:
+                    raise FileNotFoundError(f"{archive} does not carry web/{name}; rebuild with scripts/build-desktop.sh") from None
+                content = members.extractfile(member) if member.isfile() else None
+                if content is None:
+                    raise ValueError(f"{archive}: web/{name} is not a regular file")
+                files[name] = content.read()
+    return files
+
+
+def atomic_copy_tree(source: Path, destination: Path, website_files: dict[str, bytes]) -> None:
     """Swap in a complete copy of the backend; the replaced one stays as ``<name>.previous``."""
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=destination.parent, prefix=f".{destination.name}-") as temporary:
         staged = Path(temporary) / destination.name
         shutil.copytree(source, staged, symlinks=True)
+        for name, content in website_files.items():
+            target = staged / WEBSITE / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
         if destination.is_dir():
             previous = destination.with_name(destination.name + ".previous")
             shutil.rmtree(previous, ignore_errors=True)
@@ -99,28 +148,39 @@ def main() -> None:
     parser.add_argument("--appimage", type=Path, help="Install a signed published AppImage instead of loose build files")
     parser.add_argument("--backend", type=Path, help="Packaged backend directory (default: desktop/binaries/kitty-web)")
     parser.add_argument("--server", type=Path, help="rika-server front (default: sole desktop/binaries/rika-server-* file)")
+    parser.add_argument("--workshop", type=Path, help="Resume Workshop engine (default: sole desktop/binaries/kitty-workshop-* file)")
     parser.add_argument("--icon", type=Path, default=root / "desktop/icons/icon.png")
     parser.add_argument("--workspace", type=Path, help="Reuse this workspace; omitted means the native default")
     parser.add_argument("--appimage-runner", type=Path, help="Launch the AppImage through this runner (NixOS: appimage-run)")
+    parser.add_argument("--packs", type=Path, default=root / "desktop/.build/packs",
+                        help="This build's pack archives and packs.json (default: desktop/.build/packs)")
     args = parser.parse_args()
-    if args.appimage is not None and (args.backend is not None or args.server is not None):
-        parser.error("--appimage excludes --backend and --server")
+    if args.appimage is not None and any(getattr(args, name) is not None for name in ("backend", "server", "workshop")):
+        parser.error("--appimage excludes --backend, --server and --workshop")
     if args.appimage is None:
         if args.backend is None:
             args.backend = root / "desktop/binaries/kitty-web"
-        for option, pattern, label in (("server", "rika-server-*", "staged rika-server"),):
+        for option, pattern, label in (("server", "rika-server-*", "staged rika-server"),
+                                       ("workshop", "kitty-workshop-*", "staged Resume Workshop engine")):
             if getattr(args, option) is None:
                 candidates = list((root / "desktop/binaries").glob(pattern))
                 if len(candidates) != 1:
                     parser.error(f"pass --{option} when there is not exactly one {label}")
                 setattr(args, option, candidates[0])
     executables = ([(args.appimage, "kitty.AppImage")] if args.appimage is not None else
-                   [(args.binary, "bin/kitty-workspace"), (args.server, "bin/rika-server")])
+                   [(args.binary, "bin/kitty-workspace"), (args.server, "bin/rika-server"),
+                    (args.workshop, "bin/kitty-workshop")])
     for source in [*(source for source, _ in executables), args.icon]:
         if not source.is_file():
             parser.error(f"missing build artifact: {source}")
-    if args.appimage is None and not (args.backend / "kitty-web").is_file():
-        parser.error(f"missing build artifact: {args.backend / 'kitty-web'}")
+    website_files: dict[str, bytes] = {}
+    if args.appimage is None:
+        if not (args.backend / "kitty-web").is_file():
+            parser.error(f"missing build artifact: {args.backend / 'kitty-web'}")
+        try:
+            website_files = web_pack_files(args.backend / WEBSITE, args.packs)
+        except (OSError, ValueError, KeyError, tarfile.TarError) as error:
+            parser.error(str(error))
     home = Path.home()
     data = Path(os.environ.get("XDG_DATA_HOME", home / ".local/share")).expanduser().resolve()
     bin_dir = Path(os.environ.get("XDG_BIN_HOME", home / ".local/bin")).expanduser().resolve()
@@ -154,7 +214,7 @@ def main() -> None:
             atomic_copy(destination, destination.with_name(destination.name + ".previous"))
         atomic_copy(source, destination)
     if args.appimage is None:
-        atomic_copy_tree(args.backend, application / "libexec/kitty-workspace/kitty-web")
+        atomic_copy_tree(args.backend, application / "libexec/kitty-workspace/kitty-web", website_files)
         # The flat layout of the earlier onefile backend, and the herdr that is now a pack.
         for name in ("kitty-workspace", "kitty-web", "kitty-herdr", "bin/kitty-herdr"):
             for obsolete in (application / name, application / f"{name}.previous"):

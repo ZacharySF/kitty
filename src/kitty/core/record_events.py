@@ -17,8 +17,8 @@ terminals…), :data:`SKIP` routes inside content sections (view state, previews
 practice and timer controls), mutations that only start a background task, and
 mutations whose core already appends to its own history (``flash_reviews``,
 ``status_events``, ``study_sessions`` and, with the block backend, ``op_log``: every
-Notes, Documents and Quick-notes write is a block transaction): those logs are their
-edits. Block transactions that never pass through ``WebApplication.mutate`` (the
+Notes, Documents, Quick-notes and Sheets write is a block transaction): those logs are
+their edits. Block transactions that never pass through ``WebApplication.mutate`` (the
 editor's live-channel ``txn``, peer-sync merges, ingress captures) are in ``op_log`` too.
 
 Routes answered by rika-server record their own events with the same rules
@@ -36,23 +36,28 @@ log = logging.getLogger(__name__)
 
 #: Brain section ids (workspace view ids in web/src/lib/workspace.ts).
 SECTIONS = ("calendar", "reminders", "opportunities", "study", "flashcards", "notes",
-            "quick-notes", "schema", "documents", "jobs", "applications")
+            "quick-notes", "sheets", "schema", "documents", "jobs", "applications")
 #: First path segment after /api/ -> section, for routes that change content.
 SECTION_PREFIXES = {
     "notes": "notes", "documents": "documents", "quick-notes": "quick-notes",
     "flashcards": "flashcards", "study": "study", "calendar": "calendar", "schema": "schema",
     "opportunities": "opportunities", "jobs": "jobs", "job-tools": "jobs", "reminders": "reminders",
 }
-#: First path segments whose mutations are settings, accounts, controls or tooling.
+#: First path segments for settings, accounts, controls, tooling or content with its own history.
 NON_CONTENT_PREFIXES = frozenset({
     "reload", "modules", "account", "ai", "automation", "questions", "resumes", "profile",
     "sources", "finder", "reports", "mail", "triage", "postings", "dashboard", "job-options",
     "pipeline", "backlinks", "atlas", "brain", "desktop", "terminal", "extensions", "tasks",
-    "bootstrap",
+    "bootstrap", "career",
     # The block backend's own routes (history restore, Trash, tag records) are block
     # transactions: op_log is their history. Mirror frames live in memory only.
-    "blocks", "tags", "mirror",
+    "blocks", "tags", "mirror", "aspire",
+    # Sheets (including imports) always use block transactions; previews and idempotent
+    # setup calls write nothing, so no sheet route needs a separate record event.
+    "sheets",
     "math",  # practice controls; math_attempts and math_sprints are their own history
+    # Resume Workshop: workshop_revisions, proposals and batch items are its own history.
+    "workshop", "workshop-ai", "workshop-batches",
 })
 #: Non-content routes inside content sections.
 SKIP = tuple(re.compile(pattern) for pattern in (

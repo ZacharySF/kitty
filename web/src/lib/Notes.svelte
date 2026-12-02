@@ -17,7 +17,9 @@
   import Icon from "./Icon.svelte";
   import Select from "./ui/Select.svelte";
   import OverflowMenu, { type OverflowItem } from "./ui/OverflowMenu.svelte";
+  import ClassPicker from "./ClassPicker.svelte";
   import FullscreenButton from "./ui/FullscreenButton.svelte";
+  import { FULLSCREEN_ATTRIBUTE, PANEL_ATTRIBUTE, PANEL_FULLSCREEN_EVENT, togglePanelFullscreen } from "./panelFullscreen";
   import Popover from "./ui/Popover.svelte";
   import EditDrawer from "./ui/EditDrawer.svelte";
   import { useWorkspaceContext, type SaveStatus } from "./workspaceContext.svelte";
@@ -26,6 +28,8 @@
   import { followMirrors, mirrors } from "./mirrorStore.svelte";
   import { buildStore, setPreferences } from "./build.svelte";
   import type { OutlineBlock } from "./BlockEditor.svelte";
+  import AskRika from "./rika/AskRika.svelte";
+  import { useFocus } from "./rika/focus.svelte";
   const pane = useWorkspaceContext();
   /** Q17/Q19: a page is written (Write), drawn (Canvas) or mapped in the one mind-map editor (Map). */
   type NoteMode = "text" | "canvas" | "map";
@@ -172,6 +176,7 @@
     lassoSelection,
     noteTabSwipe,
     noteTabEdge,
+    paintLive,
     paperPattern,
     removeElements,
     renderCanvas,
@@ -181,6 +186,7 @@
     world,
     zoomAt,
     type Bounds,
+    type LiveInk,
     type CanvasDocument,
     type CanvasElement,
     type ElementKind,
@@ -208,7 +214,20 @@
     updated_at?: string;
     document: CanvasDocument;
     viewport: Viewport;
+    subject_id: number | null;
   };
+  /** The open page's class (study subject), set through organize; the page revision it moves is this view's own. */
+  let pageSubject = $state<number | null>(null);
+  async function choosePageClass(next: number | null) {
+    if (!pageId) return;
+    const page = pageId, before = pageRevision;
+    try {
+      const saved = await api<Page>(`/notes/pages/${page}/organize`, { subject_id: next });
+      if (pageId !== page) return;
+      pageSubject = saved.subject_id;
+      editorRevision(before, saved.revision, true);
+    } catch (cause) { error = (cause as Error).message; }
+  }
   type Preferences = {
     allow_ai: boolean;
     retention_days: number;
@@ -244,13 +263,21 @@
   const edgeContacts = new Map<number, {side: -1 | 1; start: Point; time: number; moved: boolean}>();
   let lastEdgeTap: {side: -1 | 1; y: number; time: number} | null = null;
   let tabSwitchPending = false;
-  let tabsRevealed = $state(false), indexReady = $state(false), pageInitialized = false;
+  let chromeShown = $state(false), indexReady = $state(false), pageInitialized = false;
   let revealTimer: ReturnType<typeof setTimeout> | undefined;
-  function revealTabs() {
-    if (!fullscreen) return;
-    tabsRevealed = true;
+  let heading = $state<HTMLElement>();
+  /** Immersive canvas: the header is a strip that slides in from the top edge and hides again. */
+  function revealChrome() {
+    if (!immersive) return;
+    chromeShown = true;
     clearTimeout(revealTimer);
-    revealTimer = setTimeout(() => tabsRevealed = false, 2800);
+    revealTimer = setTimeout(hideChrome, 2800);
+  }
+  function hideChrome() {
+    clearTimeout(revealTimer);
+    // Kept while the pointer or the keyboard is on it, or one of its menus is open.
+    if (heading?.matches(":hover, :focus-within")) { revealTimer = setTimeout(hideChrome, 1200); return; }
+    chromeShown = false;
   }
   function finishActiveGesture() {
     for (const id of [...pointers.keys()]) finishPointer(id);
@@ -260,7 +287,7 @@
     for (const id of [...edgeContacts.keys(), ...consumedPointers])
       if (canvas?.hasPointerCapture(id)) canvas.releasePointerCapture(id);
     edgeContacts.clear(); consumedPointers.clear(); lastEdgeTap=null;
-    tabsRevealed=false; clearTimeout(revealTimer);
+    chromeShown=false; clearTimeout(revealTimer);
   }
   /** The notebook's pages in library order: what a fullscreen swipe or edge tap steps through. */
   const notebookPages = () => pages.filter(page => page.notebook_id === notebookId);
@@ -271,7 +298,7 @@
     tabSwitchPending = true;
     try {
       if (await beforeSwitch()) await openPage(next,false,true);
-      revealTabs();
+      revealChrome();
     } finally { tabSwitchPending = false; }
   }
   const PAGE_MODES = [{ value: "text", label: "Write" }, { value: "canvas", label: "Canvas" }, { value: "map", label: "Map" }];
@@ -306,7 +333,18 @@
     x: number; y: number; focus: HTMLElement | null;
     scroll: { element: HTMLElement; top: number; left: number }[];
   } | null = null;
-  let fullscreen = $state(false);
+  /**
+   * Canvas fullscreen: the workspace in native fullscreen, or (where the host refuses it, as
+   * WebKitGTK may) the CSS panel fullscreen. `panelFull` is the panel fullscreen (Ctrl+F, ⤡).
+   * Either one makes the canvas immersive: it fills the window and the header becomes a strip.
+   */
+  let fullscreen = $state(false), fallbackFullscreen = false, panelFull = $state(false);
+  let workspace = $state<HTMLElement>();
+  const immersive = $derived(noteMode === "canvas" && presentation === "editor" && (fullscreen || panelFull));
+  // Entering immersive hands the keyboard to the canvas, so the header strip can slide away.
+  $effect(() => {
+    if (immersive) untrack(() => { if (!workspace?.querySelector(".canvas-side")?.contains(document.activeElement)) canvas?.focus({ preventScroll: true }); });
+  });
   // Q43: the library is a slide-over drawer; the writing view floats an "On this page" outline.
   let libraryOpen = $state(false), libraryToggle = $state<HTMLButtonElement>(), libraryDrawer = $state<HTMLElement>();
   let tocOpen = $state(true), tocCurrent = $state("");
@@ -356,6 +394,8 @@
     if (days < 7) return `edited ${days} ${days === 1 ? "day" : "days"} ago`;
     return `edited ${new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`;
   });
+  useFocus(() => pageId ? { kind: "note_page", id: pageId, title: title.trim() || "Untitled",
+    detail: notebooks.find((book) => book.id === notebookId)?.title || undefined } : null);
   let doc = $state<CanvasDocument>(emptyDocument()),
     view = $state<Viewport>({ x: 0, y: 0, zoom: 1 });
   let tool = $state<Tool>("pen"),
@@ -389,7 +429,7 @@
       gesture !== null || Boolean(mapEditor?.hasUnsavedChanges()) || Boolean(noteOutline?.pending());
   }
   export function isCanvasFullscreen(): boolean {
-    return Boolean(stage && document.fullscreenElement === stage);
+    return fullscreen;
   }
   export async function newCanvasPage(): Promise<void> {
     if (!pane.active) return;
@@ -404,6 +444,10 @@
     width = $state(900),
     height = $state(600),
     imageEpoch = $state(0);
+  /** The stroke under the pen; it joins the document when the pen lifts. */
+  let live: LiveInk | null = null;
+  /** The size preview that follows a hovering pen (screen px). */
+  let hover = $state<{ x: number; y: number; size: number } | null>(null);
   let summary = $state(""),
     summarySelection = $state("");
   let newLayer = $state(""),
@@ -419,7 +463,7 @@
   let saving: Promise<void> | null = null,
     viewSaving: Promise<void> | null = null;
   // Q68: the page is the theme's flat void colour; syncColors follows theme switches.
-  let ink = $state(CANVAS_INK), paper = $state(getComputedStyle(document.documentElement).getPropertyValue("--solid-void").trim());
+  let ink = $state(CANVAS_INK), paper = $state(getComputedStyle(document.documentElement).getPropertyValue("--solid-void").trim()), accent = $state("");
   const images = new Map<string, HTMLImageElement>(),
     pointers = new Map<number, Point>();
   // Pen mode is the build's `ui.notes.pen_only`.
@@ -459,7 +503,11 @@
   const PILL_TOOLS: Tool[] = ["select", "pen", "highlighter", "eraser", "text", "sticky"];
   const pillTools = tools.filter(item => PILL_TOOLS.includes(item.id));
   const moreTools = tools.filter(item => !PILL_TOOLS.includes(item.id));
-  const STROKE_SIZES = [2, 4, 8];
+  /** Each kind of tool keeps its own size: a fine pen, a broad marker, a roomy eraser. */
+  type SizeKind = "pen" | "highlighter" | "eraser";
+  const sizeKind = (id: Tool): SizeKind => (id === "highlighter" || id === "eraser" ? id : "pen");
+  const STROKE_SIZES: Record<SizeKind, number[]> = { pen: [2, 4, 8], highlighter: [10, 16, 24], eraser: [6, 12, 24] };
+  const toolSizes: Record<SizeKind, number> = { pen: 3, highlighter: 16, eraser: 12 };
   const PAPERS = ["blank", "lined", "grid", "dotted", "cornell"].map(value => ({ value, label: value[0].toUpperCase() + value.slice(1) }));
   const TAGS = [
     { value: "", label: "None" }, { value: "todo", label: "☐ To-do" }, { value: "important", label: "★ Important" },
@@ -467,7 +515,9 @@
   ];
   function chooseTool(id: Tool) {
     finishActiveGesture();
+    toolSizes[sizeKind(tool)] = lineWidth;
     tool = id;
+    lineWidth = toolSizes[sizeKind(id)];
   }
   function moveSelectionToLayer(next: string) {
     if (doc.layers.find((l) => l.id === next)?.locked) {
@@ -653,6 +703,7 @@
       originals=[];
       void api<{originals:typeof originals}>(`/documents/originals?page_id=${id}`).then(result=>{if(pageId===id)originals=result.originals;}).catch(()=>{});
       pageId = page.id;
+      pageSubject = page.subject_id ?? null;
       presentation = "editor";
       schemaFocus = `notebook:${page.notebook_id}`;
       void api(`/notes/pages/${page.id}/organize`,{visited:true}).catch(()=>{});
@@ -737,19 +788,33 @@
       window.scrollTo(layout.x, layout.y);
     });
   }
+  /** Native fullscreen of the workspace; false where the host refuses it (WebKitGTK may) or never answers. */
+  async function requestNativeFullscreen(element: HTMLElement): Promise<boolean> {
+    if (!element.requestFullscreen || document.fullscreenEnabled === false) return false;
+    try {
+      await Promise.race([element.requestFullscreen(), new Promise((_, reject) => setTimeout(() => reject(new Error("no answer")), 1000))]);
+    } catch {
+      return false;
+    }
+    return document.fullscreenElement === element;
+  }
   async function toggleFullscreen() {
     if (!pane.active || fullscreenPending) return;
-    if (document.fullscreenElement !== stage && noteMode !== "canvas") { if (!(await setMode("canvas"))) return; await tick(); }
+    if (!fullscreen && noteMode !== "canvas") { if (!(await setMode("canvas"))) return; await tick(); }
     if (!pane.active) return;
     fullscreenPending = true;
     try {
-      if (document.fullscreenElement === stage) {
+      if (fullscreen) {
         if (gesture) for (const id of [...pointers.keys()]) finishPointer(id);
-        await document.exitFullscreen();
+        if (document.fullscreenElement === workspace) await document.exitFullscreen();
+        if (fallbackFullscreen) {
+          fallbackFullscreen = false;
+          if (panelFull && workspace) togglePanelFullscreen(workspace);
+        }
         finishFullscreenLayout();
         void saveContent();
         void saveView();
-      } else if (stage && pageId && presentation === "editor") {
+      } else if (workspace && pageId && presentation === "editor") {
         const scroll: NonNullable<typeof fullscreenLayout>["scroll"] = [];
         for (const element of document.querySelectorAll<HTMLElement>("body *")) {
           if (element.scrollTop || element.scrollLeft)
@@ -760,15 +825,16 @@
           focus: document.activeElement instanceof HTMLElement ? document.activeElement : null,
           scroll,
         };
-        // Fullscreen only the existing stage: no canvas remount or sidebar state changes.
-        await stage.requestFullscreen();
-        if (!pane.active) { await document.exitFullscreen(); return; }
-        fullscreen = document.fullscreenElement === stage;
-        if (pane.active) canvas?.focus({ preventScroll: true });
+        // The same workspace fills the screen (no remount); where the host refuses native
+        // fullscreen it fills the window as the panel fullscreen instead.
+        if (!(await requestNativeFullscreen(workspace)) && !panelFull) {
+          fallbackFullscreen = true;
+          togglePanelFullscreen(workspace);
+        }
+        if (!pane.active) { if (document.fullscreenElement === workspace) await document.exitFullscreen(); return; }
+        fullscreen = true;
+        canvas?.focus({ preventScroll: true });
       }
-    } catch (cause) {
-      if (document.fullscreenElement !== stage) finishFullscreenLayout();
-      error = `Canvas fullscreen is unavailable: ${(cause as Error).message}. Allow fullscreen in your browser or desktop host and try again.`;
     } finally {
       fullscreenPending = false;
     }
@@ -788,6 +854,11 @@
       });
       await loadIndex();
       await openPage(page.id,false,true);
+      // New pages start on the dot grid, as an infinite canvas does; existing pages keep their paper.
+      if (pageId === page.id && !doc.background && !doc.elements.length) {
+        doc = { ...doc, background: "dotted" };
+        scheduleContent();
+      }
     } catch (cause) {
       error = (cause as Error).message;
     }
@@ -839,31 +910,37 @@
     selected = selected.filter((id) => doc.elements.some((e) => e.id === id));
     scheduleContent();
   }
+  /** The eraser's radius in screen px: its own size, also for the pen's eraser end. */
+  const eraserRadius = () => (tool === "eraser" ? lineWidth : toolSizes.eraser);
   function eraseAt(p: Point) {
     const ids = new Set(
       doc.elements
         .filter(
           (e) =>
-            editable(e, doc) && hit(e, p, lineWidth / view.zoom, doc.elements),
+            editable(e, doc) && hit(e, p, eraserRadius() / view.zoom, doc.elements),
         )
         .map((e) => e.id),
     );
     if (ids.size) doc = removeElements(doc, ids);
   }
-  function localPoint(event: PointerEvent): Point {
-    const rect = canvas!.getBoundingClientRect();
+  function localPoint(event: PointerEvent, rect = canvas!.getBoundingClientRect()): Point {
     return [
       event.clientX - rect.left,
       event.clientY - rect.top,
       event.pressure > 0 ? event.pressure : 0.5,
     ];
   }
+  /** Capture throws for a pointer the browser no longer tracks; the gesture still works uncaptured. */
+  function capture(pointerId: number) {
+    try { canvas?.setPointerCapture(pointerId); } catch { /* Uncaptured: moves outside the canvas are missed. */ }
+  }
   function pointerDown(event: PointerEvent) {
     if (!pane.active || !pageId || busy || loading || tabSwitchPending || !canvas) return;
     if (consumedPointers.size && event.pointerType === "touch") {
-      event.preventDefault(); consumedPointers.add(event.pointerId); canvas.setPointerCapture(event.pointerId); return;
+      event.preventDefault(); consumedPointers.add(event.pointerId); capture(event.pointerId); return;
     }
-    if (event.pointerType === "pen" && fullscreen && event.button === 0) {
+    hover = null;
+    if (event.pointerType === "pen" && immersive && event.button === 0) {
       const point = localPoint(event);
       const side = noteTabEdge(point,width,height);
       if (side) {
@@ -872,7 +949,7 @@
         penGuardUntil = Date.now() + 500;
         penActive=event.pointerId;
         edgeContacts.set(event.pointerId, {side, start: point, time: performance.now(), moved: false});
-        canvas.setPointerCapture(event.pointerId);
+        capture(event.pointerId);
         return;
       }
     }
@@ -901,7 +978,7 @@
     const screen = localPoint(event);
     if (event.pointerType === "touch") touchPointers.add(event.pointerId);
     pointers.set(event.pointerId, screen);
-    canvas.setPointerCapture(event.pointerId);
+    capture(event.pointerId);
     if (pointers.size === 2) {
       if (gesture) cancelGesture(false);
       const [a, b] = [...pointers.values()];
@@ -948,7 +1025,7 @@
       const b = bounds(selectedElements);
       if (
         b &&
-        Math.hypot(p[0] - b.x - b.w, p[1] - b.y - b.h) < 10 / view.zoom
+        Math.hypot(p[0] - b.x - b.w - 4 / view.zoom, p[1] - b.y - b.h - 4 / view.zoom) < 10 / view.zoom
       ) {
         gesture = { ...base, mode: "resize", box: b };
         return;
@@ -1043,9 +1120,15 @@
       return;
     }
     e.points = [[0, 0, p[2]]];
-    if (mode !== "pen" && mode !== "highlighter") e.points.push([0, 0, p[2]]);
-    doc = { ...doc, elements: [...doc.elements, e] };
     gesture = { ...base, start: [x, y, p[2]], mode: "draw", id: e.id };
+    if (mode === "pen" || mode === "highlighter") {
+      // Ink stays out of the document until the pen lifts; each frame draws it over the cached scene.
+      live = { element: e, predicted: [] };
+      requestPaint();
+      return;
+    }
+    e.points.push([0, 0, p[2]]);
+    doc = { ...doc, elements: [...doc.elements, e] };
   }
   function pointerMove(event: PointerEvent) {
     if (consumedPointers.has(event.pointerId)) { event.preventDefault(); return; }
@@ -1056,7 +1139,7 @@
       event.preventDefault(); return;
     }
     if (event.pointerType === "pen") penGuardUntil = Date.now() + 500;
-    if (!pointers.has(event.pointerId) || !canvas) return;
+    if (!pointers.has(event.pointerId) || !canvas) { followHover(event); return; }
     const screen = localPoint(event);
     pointers.set(event.pointerId, screen);
     if (!gesture) return;
@@ -1099,48 +1182,48 @@
     p[2] = screen[2];
     const dx = p[0] - gesture.start[0],
       dy = p[1] - gesture.start[1];
-    if (gesture.mode === "draw") {
+    if (gesture.mode === "draw" && live) {
+      const e = live.element, points = e.points!;
+      // Every sample since the last frame (WebKitGTK has no coalesced events: then just this one).
+      const rect = canvas.getBoundingClientRect();
+      const coalesced = event.getCoalescedEvents?.() ?? [];
+      for (const sample of coalesced.length ? coalesced : [event]) {
+        if (points.length >= 20000) {
+          error = "Stroke limit reached; lift the pen to continue.";
+          break;
+        }
+        const s = localPoint(sample, rect), q = world(s[0], s[1], view), last = points.at(-1)!;
+        if (Math.hypot(q[0] - e.x - last[0], q[1] - e.y - last[1]) > 0.2 / view.zoom)
+          points.push([q[0] - e.x, q[1] - e.y, s[2]]);
+      }
+      // Predicted samples only shorten the visible lag; they are redrawn each frame and never saved.
+      live.predicted = (event.getPredictedEvents?.() ?? []).slice(0, 3).map((sample) => {
+        const s = localPoint(sample, rect), q = world(s[0], s[1], view);
+        return [q[0] - e.x, q[1] - e.y, s[2]] as Point;
+      });
+      requestPaint(false);
+    } else if (gesture.mode === "draw") {
       const e = doc.elements.find((e) => e.id === gesture!.id);
       if (!e) return;
-      if (e.kind === "pen" || e.kind === "highlighter") {
-        const events = event.getCoalescedEvents?.() ?? [event];
-        for (const sample of events.length ? events : [event]) {
-          const s = localPoint(sample),
-            q = world(s[0], s[1], view);
-          q[2] = s[2];
-          if (e.points!.length >= 20000) {
-            error = "Stroke limit reached; lift the pen to continue.";
-            break;
-          }
-          const last = e.points!.at(-1)!;
-          if (
-            Math.hypot(q[0] - e.x - last[0], q[1] - e.y - last[1]) >
-            0.2 / view.zoom
-          )
-            e.points!.push([q[0] - e.x, q[1] - e.y, q[2]]);
-        }
-        doc = { ...doc, elements: [...doc.elements] };
-      } else {
-        const endX = doc.snap ? Math.round(p[0] / 25) * 25 : p[0],
-          endY = doc.snap ? Math.round(p[1] / 25) * 25 : p[1],
-          x = Math.min(gesture.start[0], endX),
-          y = Math.min(gesture.start[1], endY);
-        const next = {
-          ...e,
-          x,
-          y,
-          w: Math.abs(endX - gesture.start[0]),
-          h: Math.abs(endY - gesture.start[1]),
-          points: [
-            [gesture.start[0] - x, gesture.start[1] - y, 1],
-            [endX - x, endY - y, 1],
-          ] as Point[],
-        };
-        doc = {
-          ...doc,
-          elements: doc.elements.map((v) => (v.id === e.id ? next : v)),
-        };
-      }
+      const endX = doc.snap ? Math.round(p[0] / 25) * 25 : p[0],
+        endY = doc.snap ? Math.round(p[1] / 25) * 25 : p[1],
+        x = Math.min(gesture.start[0], endX),
+        y = Math.min(gesture.start[1], endY);
+      const next = {
+        ...e,
+        x,
+        y,
+        w: Math.abs(endX - gesture.start[0]),
+        h: Math.abs(endY - gesture.start[1]),
+        points: [
+          [gesture.start[0] - x, gesture.start[1] - y, 1],
+          [endX - x, endY - y, 1],
+        ] as Point[],
+      };
+      doc = {
+        ...doc,
+        elements: doc.elements.map((v) => (v.id === e.id ? next : v)),
+      };
     } else if (gesture.mode === "erase") {
       const steps = Math.min(
         100,
@@ -1148,7 +1231,7 @@
           1,
           Math.ceil(
             Math.hypot(p[0] - gesture.last[0], p[1] - gesture.last[1]) /
-              Math.max(1, lineWidth / view.zoom),
+              Math.max(1, eraserRadius() / view.zoom),
           ),
         ),
       );
@@ -1286,7 +1369,11 @@
       resumeAutosave();
       return;
     }
-    if (g.mode === "draw")
+    if (g.mode === "draw" && live) {
+      const stroke = finishStroke(live.element);
+      live = null;
+      doc = { ...doc, elements: [...doc.elements, stroke] };
+    } else if (g.mode === "draw")
       doc = {
         ...doc,
         elements: doc.elements.map((e) =>
@@ -1313,6 +1400,7 @@
       selected = gesture.selected;
       gesture = null;
     }
+    if (live) { live = null; requestPaint(); }
     overlay = [];
     if (clear) {
       penActive = null;
@@ -1324,20 +1412,42 @@
     }
     resumeAutosave();
   }
+  /** As on an infinite canvas: the wheel pans (Shift sideways); Ctrl or a trackpad pinch zooms. */
   function wheel(event: WheelEvent) {
     if (!pageId) return;
     event.preventDefault();
     if (gesture) return;
+    const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1;
+    const dx = event.deltaX * scale, dy = event.deltaY * scale;
     const r = canvas!.getBoundingClientRect();
-    if (event.ctrlKey || event.metaKey || !event.shiftKey)
-      view = zoomAt(
-        view,
-        event.clientX - r.left,
-        event.clientY - r.top,
-        Math.exp(-event.deltaY * 0.0015),
-      );
-    else view = { ...view, x: view.x - event.deltaY, y: view.y - event.deltaX };
+    if (event.ctrlKey || event.metaKey)
+      view = zoomAt(view, event.clientX - r.left, event.clientY - r.top, Math.exp(-dy * 0.01));
+    else if (event.shiftKey && !dx) view = { ...view, x: view.x - dy };
+    else view = { ...view, x: view.x - dx, y: view.y - dy };
     scheduleView();
+  }
+  /** The zoom controls (and + − 0 Shift+1) zoom about the centre of the view. */
+  function zoomBy(factor: number) {
+    view = zoomAt(view, width / 2, height / 2, factor);
+    scheduleView();
+  }
+  function resetZoom() {
+    const centre = world(width / 2, height / 2, view);
+    view = { x: width / 2 - centre[0], y: height / 2 - centre[1], zoom: 1 };
+    scheduleView();
+  }
+  function fitContent() {
+    view = fit(doc.elements, width, height);
+    scheduleView();
+  }
+  /** A hovering pen (or a mouse with the eraser) shows the size it will draw or erase. */
+  function followHover(event: PointerEvent) {
+    const eraser = tool === "eraser" || (event.pointerType === "pen" && (event.buttons & 32) !== 0);
+    const shows = canvas && !pointers.size && pageId && (event.pointerType === "pen" || (eraser && event.pointerType === "mouse"))
+      && (eraser || tool === "pen" || tool === "highlighter");
+    if (!shows) { if (hover) hover = null; return; }
+    const [x, y] = localPoint(event);
+    hover = { x, y, size: eraser ? eraserRadius() * 2 : lineWidth * view.zoom };
   }
   function deleteSelected() {
     if (!selected.length) return;
@@ -1464,13 +1574,16 @@
       (t) => t.key.toLowerCase() === event.key.toLowerCase(),
     );
     if (next) {
-      tool = next.id;
+      chooseTool(next.id);
       event.preventDefault();
       event.stopPropagation();
+      return;
     }
-    if (event.key === "0") {
-      view = { x: 0, y: 0, zoom: 1 };
-      scheduleView();
+    const key = event.shiftKey && event.code === "Digit1" ? "!" : event.key;
+    const zoomKey = ({ "+": () => zoomBy(1.25), "=": () => zoomBy(1.25), "-": () => zoomBy(0.8), "0": resetZoom, "!": fitContent } as Record<string, () => void>)[key];
+    if (zoomKey) {
+      zoomKey();
+      event.preventDefault();
       event.stopPropagation();
     }
   }
@@ -1758,33 +1871,55 @@
       const previous=ink,style=getComputedStyle(document.documentElement);
       ink=style.getPropertyValue("--ink").trim()||CANVAS_INK;
       paper=style.getPropertyValue("--solid-void").trim();
+      accent=style.getPropertyValue("--accent").trim();
       if(color===previous||color===CANVAS_INK)color=ink;
     };
     syncColors();window.addEventListener("kitty:theme",syncColors);
     const fullscreenChanged = () => {
-      if (document.fullscreenElement === stage) fullscreen = true;
-      else if (fullscreen || fullscreenLayout) {
+      if (workspace && document.fullscreenElement === workspace) fullscreen = true;
+      else if (!fallbackFullscreen && (fullscreen || fullscreenLayout)) {
         finishFullscreenLayout();
         void saveContent();
         void saveView();
       }
     };
     const fullscreenEscape = (event: KeyboardEvent) => {
-      if (!pane.active || event.key !== "Escape" || document.fullscreenElement !== stage) return;
+      if (!pane.active || event.key !== "Escape" || !fullscreen) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       void toggleFullscreen();
     };
+    // Ctrl+F / ⤡ (panel fullscreen) also makes the canvas immersive; leaving it ends a fallback fullscreen.
+    const panelChanged = () => {
+      panelFull = Boolean(workspace?.closest(`[${PANEL_ATTRIBUTE}]`)?.hasAttribute(FULLSCREEN_ATTRIBUTE));
+      if (!panelFull && fallbackFullscreen) {
+        fallbackFullscreen = false;
+        finishFullscreenLayout();
+        void saveContent();
+        void saveView();
+      }
+    };
+    panelChanged();
+    window.addEventListener(PANEL_FULLSCREEN_EVENT, panelChanged);
     document.addEventListener("fullscreenchange", fullscreenChanged);
     window.addEventListener("keydown", fullscreenEscape, true);
+    // The canvas backing store follows the stage's size and the screen's pixel density.
     const observer = new ResizeObserver((entries) => {
       const rect = entries[0]?.contentRect;
       if (rect) {
-        width = Math.max(200, rect.width);
-        height = Math.max(300, rect.height);
+        width = Math.max(1, rect.width);
+        height = Math.max(1, rect.height);
       }
     });
     if (stage) observer.observe(stage);
+    let density: MediaQueryList | undefined;
+    const densityChanged = () => {
+      density?.removeEventListener("change", densityChanged);
+      density = matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+      density.addEventListener("change", densityChanged);
+      requestPaint();
+    };
+    densityChanged();
     const unload = (event: BeforeUnloadEvent) => {
       if (dirty) {
         keepRecovery();
@@ -1811,7 +1946,10 @@
       window.removeEventListener("kitty:theme",syncColors);
       document.removeEventListener("fullscreenchange", fullscreenChanged);
       window.removeEventListener("keydown", fullscreenEscape, true);
-      if (document.fullscreenElement === stage) void document.exitFullscreen();
+      window.removeEventListener(PANEL_FULLSCREEN_EVENT, panelChanged);
+      density?.removeEventListener("change", densityChanged);
+      cancelAnimationFrame(frame);
+      dropFullscreen();
       finishActiveGesture();
       clearTimeout(saveTimer);
       clearTimeout(viewTimer);
@@ -1829,7 +1967,7 @@
       space = false;
       finishActiveGesture();
       resetNavigationContacts();
-      if (document.fullscreenElement === stage) void document.exitFullscreen();
+      untrack(dropFullscreen);
       return;
     }
     if (!indexReady || pageInitialized) return;
@@ -1863,21 +2001,45 @@
       }
     }
   });
+  /** Leaves canvas fullscreen at once (the pane closed or went to the background). */
+  function dropFullscreen() {
+    if (workspace && document.fullscreenElement === workspace) void document.exitFullscreen();
+    if (fallbackFullscreen) {
+      fallbackFullscreen = false;
+      if (panelFull && workspace) togglePanelFullscreen(workspace);
+    }
+    if (fullscreen) finishFullscreenLayout();
+  }
+  // Painting runs once per animation frame. While ink is live the rest of the scene is kept in
+  // `scene`, so a frame is one copy plus the stroke under the pen, however full the page is.
+  let frame = 0, sceneStale = true;
+  const scene = document.createElement("canvas");
+  function requestPaint(stale = true) {
+    sceneStale ||= stale;
+    frame ||= requestAnimationFrame(paint);
+  }
+  function paint() {
+    frame = 0;
+    if (!pane.active || !canvas || presentation !== "editor" || noteMode !== "canvas") return;
+    if (live && !sceneStale && scene.width === canvas.width && scene.height === canvas.height) {
+      const ctx = canvas.getContext("2d");
+      ctx?.setTransform(1, 0, 0, 1, 0, 0);
+      ctx?.drawImage(scene, 0, 0);
+    } else {
+      renderCanvas(canvas, doc, view, images, selected, overlay, width, height, ink, paper, accent || ink);
+      sceneStale = false;
+      if (live) {
+        scene.width = canvas.width;
+        scene.height = canvas.height;
+        scene.getContext("2d")?.drawImage(canvas, 0, 0);
+      }
+    }
+    if (live) paintLive(canvas, live, view, paper);
+  }
   $effect(() => {
-    imageEpoch;
-    if (pane.active && canvas && presentation === "editor" && noteMode === "canvas")
-      renderCanvas(
-        canvas,
-        doc,
-        view,
-        images,
-        selected,
-        overlay,
-        width,
-        height,
-        ink,
-        paper,
-      );
+    // Every change to the page reassigns `doc`; the live stroke asks for frames itself.
+    void [doc, view, selected, overlay, width, height, ink, paper, accent, imageEpoch, canvas, presentation, noteMode, pane.active];
+    requestPaint();
   });
 </script>
 
@@ -1899,17 +2061,25 @@
     <button class="icon-button tab-new" aria-label="New page" title="New page · Ctrl Alt N" disabled={!notebookId||busy||loading} onclick={createPage}><Icon name="plus" size={14}/></button>
   </nav>
 {/snippet}
-<section class="notes-workspace" aria-label="Notes workspace">
-  <!-- Q17: one row. Library, a new page, the page mode, Find and ⋯ (always last). The open pages are app tabs (the top bar's switcher). -->
-  <header class="notes-heading">
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<section class="notes-workspace" class:canvas-mode={noteMode === "canvas" && presentation === "editor"} class:immersive class:chrome-shown={chromeShown}
+  aria-label="Notes workspace" bind:this={workspace}
+  onpointermove={(event) => { if (immersive && event.pointerType !== "touch" && event.clientY < 16) revealChrome(); }}>
+  <!-- Q17: one row. Library, a new page, the page mode, Find and ⋯ (always last). The open pages are app tabs (the top bar's switcher).
+       Immersive canvas: the same row slides in from the top edge, with the notebook's pages in the middle. -->
+  <!-- Hover and focus only keep the immersive strip shown; every control in it is a real button. -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <header class="notes-heading" bind:this={heading} onpointerenter={revealChrome} onpointerleave={() => { if (immersive) hideChrome(); }}
+    onfocusin={revealChrome} onfocusout={() => { if (immersive) setTimeout(hideChrome, 0); }}>
     <button bind:this={libraryToggle} class="icon-button library-toggle" aria-label="Open library" aria-expanded={libraryOpen} aria-controls={`${pane.id}-notes-library`} title="Library" onclick={() => void openLibrary(!libraryOpen)}><Icon name="menu" size={16}/></button>
     <button class="icon-button" aria-label="New page" title="New page · Ctrl Alt N" disabled={!notebookId||busy||loading} onclick={createPage}><Icon name="plus" size={16}/></button>
-    <span class="notes-spacer"></span>
+    {#if immersive}<div class="immersive-pages">{@render pageList()}</div>{:else}<span class="notes-spacer"></span>{/if}
+    {#if pageId}<ClassPicker value={pageSubject} onchange={next => void choosePageClass(next)} />{/if}
     <Select kind="segments" label="Page mode" options={PAGE_MODES} disabled={!pageId}
       bind:value={() => noteMode, (next: string) => void chooseMode(next as NoteMode)} />
     <Popover bind:open={findOpen} label="Find in page" placement="bottom-end" class="notes-find">
       {#snippet trigger(props)}
-        <button class="icon-button" aria-label="Find in page" title="Find in page · Ctrl F" disabled={!pageId || noteMode === "map" || presentation !== "editor"} {...props}><Icon name="jobs" size={15}/></button>
+        <button class="icon-button" aria-label="Find in page" title="Find in page · Ctrl F" disabled={!pageId || noteMode === "map" || presentation !== "editor"} {...props}><Icon name="search" size={15}/></button>
       {/snippet}
       <input class="find-field" type="search" aria-label="Find text" placeholder="Find in page…" bind:value={pageFind}
         oninput={() => { findFrom = ""; if (pageFind && noteMode === "canvas") outline = true; }}
@@ -1919,9 +2089,15 @@
       aria-label={mirrors.list.length ? `Mirror (${mirrors.list.length} live)` : "Mirror"}
       title="Mirror: the browser tab the rika! extension is mirroring, beside this page"
       onclick={()=>mirrorOpen=!mirrorOpen}><Icon name="external" size={15}/>{#if mirrors.list.length}<span class="mirror-live" aria-hidden="true"></span>{/if}</button>
-    <FullscreenButton />
+    <AskRika />
+    <!-- Immersive: the strip's last-but-one control leaves full screen (Esc does too); no save chrome here, autosave keeps running. -->
+    {#if immersive}<button class="icon-button" aria-label="Exit full screen" title="Exit full screen · Esc"
+      onclick={() => { if (fullscreen) void toggleFullscreen(); else if (workspace) togglePanelFullscreen(workspace); }}><Icon name="collapse" size={15}/></button>
+    {:else}<FullscreenButton />{/if}
     <OverflowMenu items={pageActions} label="More page actions" />
   </header>
+  {#if immersive}<button class="chrome-handle" aria-label="Show page controls" aria-expanded={chromeShown} title="Page controls" onclick={revealChrome}><span aria-hidden="true"></span></button>{/if}
+  <div class="notes-notices">
   {#if operationStatus}<p class="op-status" role="status">{operationStatus}</p>{/if}
   {#if error || blocked}<div class="error-banner" role="alert">
       <span>{error || "This page could not save. Your edits are kept here."}</span>
@@ -1938,7 +2114,8 @@
         }}>Retry viewport</button
       >
     </p>{/if}
-  <div class="notebook-layout" use:fitHeight>
+  </div>
+  <div class="notebook-layout" class:fill={noteMode === "canvas" && presentation === "editor"} use:fitHeight>
     {#if libraryOpen}<button class="library-scrim" tabindex="-1" aria-label="Close library" onclick={() => void openLibrary(false)}></button>{/if}
     <aside bind:this={libraryDrawer} id={`${pane.id}-notes-library`} class="notebook-sidebar" aria-label="Notes library" hidden={!libraryOpen}>
       <NotesLibrary {folders} {notebooks} {pages} {notebookId} {pageId} {search} {folderFocus}
@@ -2009,22 +2186,9 @@
         </div>
       {/if}
       <div class="canvas-panel" hidden={noteMode!=="canvas"}>
-      <div class="canvas-stage" bind:this={stage} onpointerdowncapture={event=>{if(event.pointerType==="touch")revealTabs();}}>
-        {#if fullscreen}
-          <div class="focus-tab-dock" class:revealed={tabsRevealed} onpointerenter={revealTabs} role="group" aria-label="Fullscreen page navigation">
-            <button class="focus-tab-handle" aria-label="Show the notebook's pages" onclick={revealTabs} onfocus={revealTabs}>Pages ▾</button>
-            <div class="focus-tab-strip">{@render pageList()}</div>
-          </div>
-          <div class="focus-corner">
-            <button class="button focus-exit" onclick={toggleFullscreen} aria-label="Exit canvas fullscreen">Exit fullscreen · Esc</button>
-            <span class="focus-save" role="status" aria-live="polite">{saveStatus}</span>
-            <button class="button" onclick={retrySave} title={saveStatus} aria-label={`Save note: ${saveStatus}`}>Save</button>
-          </div>
-          {#if error}<div class="focus-error" role="alert">{error}</div>{/if}
-        {/if}
+      <div class="canvas-stage" class:hovering={hover} bind:this={stage} onpointerdowncapture={event=>{if(event.pointerType==="touch")revealChrome();}}>
         <canvas
           bind:this={canvas}
-          style={`width:${width}px;height:${height}px;`}
           aria-label="Infinite drawing canvas. Write with a pressure-sensitive pen. Two-finger horizontal swipe turns to the notebook's next or previous page. In fullscreen, pen double-tap the middle of the far left or right edge to turn the page; that narrow edge is reserved. Use drawing tools or the accessible text outline for notes."
           tabindex="0"
           onblur={() => {
@@ -2049,24 +2213,37 @@
             )
               cancelGesture();
           }}
+          onpointerleave={() => (hover = null)}
           onwheel={wheel}
           oncontextmenu={contextDeleteDrawing}
         ></canvas>
+        {#if hover}<div class="ink-cursor" aria-hidden="true" style:transform={`translate(${hover.x}px, ${hover.y}px)`}
+          style:width={`${Math.max(3, hover.size)}px`} style:height={`${Math.max(3, hover.size)}px`}></div>{/if}
         {#if !pageId}<div class="canvas-empty">
             <h3>No page open</h3>
             <p>Create a notebook and page to start drawing.</p>
           </div>{/if}
+        <!-- Top right, as on an infinite canvas: the zoom stack and nothing else. -->
+        <div class="canvas-corner">
+          <div class="zoom-stack" role="group" aria-label="Zoom">
+            <button class="zoom-btn" aria-label="Zoom in" aria-keyshortcuts="+" data-tip="Zoom in · +" disabled={!pageId} onclick={() => zoomBy(1.25)}><Icon name="plus" size={16}/></button>
+            <button class="zoom-btn" aria-label="Zoom out" aria-keyshortcuts="-" data-tip="Zoom out · −" disabled={!pageId} onclick={() => zoomBy(0.8)}><Icon name="minus" size={16}/></button>
+            <button class="zoom-btn zoom-level" aria-label={`Reset zoom, now ${Math.round(view.zoom * 100)}%`} aria-keyshortcuts="0" data-tip="Reset zoom · 0" disabled={!pageId} onclick={resetZoom}>{Math.round(view.zoom * 100)}%</button>
+            <button class="zoom-btn" aria-label="Fit to content" aria-keyshortcuts="Shift+1" data-tip="Fit to content · Shift 1" disabled={!pageId} onclick={fitContent}><Icon name="zoom-fit" size={16}/></button>
+          </div>
+        </div>
         <CanvasPill label="Drawing tools" id={`${pane.id}-drawing-tools`} storageKey="kitty.notes.canvas-tools" moreLabel="More canvas tools" menuLabel="Canvas options" stageHeight={height} disabled={!pageId}>
           {#each pillTools as item (item.id)}
-            <button class="pill-btn" aria-label={item.label} aria-keyshortcuts={item.key} aria-pressed={tool === item.id} title={`${item.label} (${item.key})`} disabled={!pageId} onclick={() => chooseTool(item.id)}><Icon name={`tool-${item.id}`} size={18}/></button>
+            <button class="pill-btn" aria-label={item.label} aria-keyshortcuts={item.key} aria-pressed={tool === item.id} data-tip={`${item.label} · ${item.key}`} disabled={!pageId} onclick={() => chooseTool(item.id)}><Icon name={`tool-${item.id}`} size={18}/></button>
           {/each}
           <span class="pill-rule" aria-hidden="true"></span>
           <CanvasColorMenu label="Ink" bind:value={color}/>
           <span class="pill-rule" aria-hidden="true"></span>
-          <button class="pill-btn" aria-label={`Stroke size ${lineWidth}`} title="Stroke size: click for the next size" onclick={() => lineWidth = STROKE_SIZES.find(size => size > lineWidth) ?? STROKE_SIZES[0]}><span class="stroke-dot" style:width={`${Math.min(lineWidth, 12) + 2}px`} style:height={`${Math.min(lineWidth, 12) + 2}px`}></span></button>
+          <button class="pill-btn" aria-label={`Stroke size ${lineWidth}`} data-tip="Stroke size · click for the next" onclick={() => { const sizes = STROKE_SIZES[sizeKind(tool)]; lineWidth = sizes.find(size => size > lineWidth) ?? sizes[0]; }}><span class="stroke-dot" style:width={`${Math.min(lineWidth, 14) + 2}px`} style:height={`${Math.min(lineWidth, 14) + 2}px`}></span></button>
+          <button class="pill-btn" aria-label="Pen only" aria-pressed={penOnly} data-tip="Pen only · fingers pan and zoom" onclick={() => void setPreferences({ ui: { notes: { pen_only: !penOnly } } })}><Icon name="pen-only" size={18}/></button>
           <span class="pill-rule" aria-hidden="true"></span>
-          <button class="pill-btn" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!undoStack.length} onclick={() => applyUndo()}><Icon name="undo" size={17}/></button>
-          <button class="pill-btn" aria-label="Redo" title="Redo (Ctrl+Y)" disabled={!redoStack.length} onclick={() => applyUndo(true)}><Icon name="redo" size={17}/></button>
+          <button class="pill-btn" aria-label="Undo" aria-keyshortcuts="Control+Z" data-tip="Undo · Ctrl Z" disabled={!undoStack.length} onclick={() => applyUndo()}><Icon name="undo" size={17}/></button>
+          <button class="pill-btn" aria-label="Redo" aria-keyshortcuts="Control+Y" data-tip="Redo · Ctrl Y" disabled={!redoStack.length} onclick={() => applyUndo(true)}><Icon name="redo" size={17}/></button>
           {#snippet more(close)}
             <span class="eyebrow">Tools</span>
             <div class="pill-menu-tools">
@@ -2083,15 +2260,7 @@
             <label class="pill-range">Text size<span><input type="number" min="8" max="120" bind:value={fontSize}/></span></label>
             <span class="eyebrow">Canvas</span>
             <div class="pill-menu-row">
-              <label class="check" title="Only a pen draws; touch pans"><input type="checkbox" checked={penOnly} onchange={(event) => void setPreferences({ ui: { notes: { pen_only: event.currentTarget.checked } } })}/>Pen mode</label>
               <label class="check"><input type="checkbox" checked={doc.snap} onchange={(e) => commit({ ...doc, snap: e.currentTarget.checked })}/>Snap</label>
-            </div>
-            <div class="pill-menu-row zoom-row">
-              <button class="pill-menu-item" aria-label="Zoom out" onclick={() => { view = zoomAt(view, width / 2, height / 2, 0.8); scheduleView(); }}>−</button>
-              <output>{Math.round(view.zoom * 100)}%</output>
-              <button class="pill-menu-item" aria-label="Zoom in" onclick={() => { view = zoomAt(view, width / 2, height / 2, 1.25); scheduleView(); }}>＋</button>
-              <button class="pill-menu-item" title="Reset zoom (0)" onclick={() => { view = { x: 0, y: 0, zoom: 1 }; scheduleView(); }}>Reset</button>
-              <button class="pill-menu-item" onclick={() => { view = fit(doc.elements, width, height); scheduleView(); }}>Fit</button>
             </div>
             <div class="pill-range">Paper<Select label="Paper" kind="list" options={PAPERS} disabled={!pageId}
               bind:value={() => paperPattern(doc), (next: string) => commit({...doc, background: next as CanvasDocument["background"]})} /></div>
@@ -2129,6 +2298,7 @@
         <button class="button" disabled={!selectedText} onclick={previewSummary}>Summarize selection…</button>
       </div>
       {/if}
+      {#if (summarySelection && prefs.allow_ai) || summary || outline}<div class="canvas-side">
       {#if summarySelection && prefs.allow_ai}<section
           class="ai-review"
           aria-label="Review selected-text AI request"
@@ -2197,6 +2367,7 @@
               Add Text or Sticky notes anywhere on the canvas.
             </p>{/if}
         </section>{/if}
+      </div>{/if}
       </div>
       </div>
     </div>
@@ -2429,34 +2600,75 @@
   .map-stage { display: flex; flex-direction: column; height: var(--stage-h); min-height: 0; overflow: hidden; }
   .map-stage > :global(*) { flex: 1; min-height: 0; }
 
-  /* Canvas: the stage fills the window; the tools float in its bottom pill. */
-  .canvas-stage { position: relative; height: var(--stage-h); min-width: 0; overflow: hidden; background: var(--solid-void); }
-  .canvas-stage:fullscreen { width: 100vw; height: 100dvh; min-width: 0; min-height: 0; background: var(--solid-void); color: var(--ink); }
-  .canvas-stage canvas { display: block; touch-action: none; cursor: crosshair; outline-offset: -3px; }
+  /* Canvas: one infinite surface from the header to the bottom edge, nothing boxing it; the
+     controls float on it (zoom top right, tools in the bottom pill, panels at the left). */
+  .notebook-layout.fill { height: var(--fit-h, 480px); flex: none; }
+  .notebook-layout.fill > .canvas-main, .notebook-layout.fill .editor-shell { flex: 1; min-height: 0; }
+  .canvas-panel { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .canvas-stage { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: var(--solid-void); }
+  .canvas-stage canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; outline-offset: -3px; }
+  .canvas-stage.hovering canvas { cursor: none; }
+  /* The pen's size preview: a ring the size of the line it will draw (or the eraser it will rub). */
+  .ink-cursor { position: absolute; left: 0; top: 0; translate: -50% -50%; box-sizing: border-box; border: 1px solid color-mix(in srgb, var(--ink) 75%, transparent); border-radius: 50%; box-shadow: 0 0 0 1px color-mix(in srgb, var(--solid-void) 60%, transparent); pointer-events: none; }
   .canvas-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; }
   .stroke-dot { display: block; border-radius: 50%; background: currentColor; }
-  .zoom-row { flex-wrap: nowrap; column-gap: 4px; }
   .pill-range :global(.select-trigger) { min-width: 110px; }
   .check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
   .restore-check { padding: 0 8px; }
   .file-button { position: relative; overflow: hidden; }
   .file-button input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
-  .focus-tab-dock { position: absolute; inset: 0 180px auto 0; height: 20px; z-index: 5; }
-  .focus-tab-strip { transform: translateY(calc(-100% - 2px)); opacity: 0; transition: transform 0.16s ease, opacity 0.16s ease; pointer-events: none; background: var(--chrome); box-shadow: 0 4px 18px #0003; }
-  .focus-tab-dock:hover .focus-tab-strip, .focus-tab-dock:focus-within .focus-tab-strip, .focus-tab-dock.revealed .focus-tab-strip { transform: translateY(0); opacity: 1; pointer-events: auto; }
-  .focus-tab-handle { position: absolute; top: 0; left: 50%; transform: translateX(-50%); padding: 2px 12px; border-radius: 0 0 7px 7px; background: var(--chrome); color: var(--muted); font-size: 10px; white-space: nowrap; }
-  .focus-tab-dock:hover .focus-tab-handle, .focus-tab-dock:focus-within .focus-tab-handle, .focus-tab-dock.revealed .focus-tab-handle { opacity: 0; }
-  .focus-tab-strip .note-tabs { padding: 5px; min-height: 40px; }
-  @media (prefers-reduced-motion: reduce) { .focus-tab-strip { transition: none; } }
-  .focus-corner { position: absolute; top: 12px; right: 12px; z-index: 3; display: grid; grid-template-columns: auto auto; justify-items: end; align-items: center; gap: 6px 8px; }
-  .focus-exit { grid-column: 1 / -1; box-shadow: 0 4px 18px #0003; }
-  .focus-save { max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted); }
-  .focus-error { position: absolute; bottom: 64px; left: 12px; right: 12px; z-index: 2; padding: 8px; background: var(--surface); color: var(--danger, var(--ink)); }
-  @media (max-width: 700px) { .focus-save { display: none; } }
+  .canvas-corner { position: absolute; top: 12px; right: 12px; z-index: 3; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; pointer-events: none; }
+  .canvas-corner > * { pointer-events: auto; }
+  .zoom-stack, .selection-actions, .canvas-side {
+    border: 1px solid var(--hairline);
+    background: color-mix(in srgb, var(--solid-raised) 72%, transparent);
+    backdrop-filter: var(--glass);
+    -webkit-backdrop-filter: var(--glass);
+    box-shadow: 0 12px 30px -16px color-mix(in srgb, var(--shadow-tint) 80%, transparent);
+  }
+  .zoom-stack { display: flex; flex-direction: column; gap: 2px; padding: 4px; border-radius: var(--r-menu); }
+  .zoom-btn { position: relative; display: grid; place-items: center; min-width: 30px; height: 30px; min-height: 0; padding: 0 2px; border: 0; border-radius: var(--r-item); background: none; color: var(--muted); font: 500 10px / 1 var(--font-mono); font-variant-numeric: tabular-nums; cursor: pointer; }
+  .zoom-btn:hover:not(:disabled) { background: var(--wash); color: var(--ink); }
+  .zoom-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .zoom-level { border-block: 1px solid var(--hairline); border-radius: 0; }
+  /* Tooltips name the action and its key, to the left of the stack. */
+  .zoom-btn[data-tip]::after { content: attr(data-tip); position: absolute; right: calc(100% + 10px); top: 50%; translate: 0 -50%; padding: 4px 8px; border: 1px solid var(--hairline); border-radius: var(--r-item); background: var(--solid-raised); color: var(--ink); font: 500 var(--fs-label) / 1.2 var(--font-ui); white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity var(--motion-ms, 140ms) var(--motion-ease, ease-out); }
+  .zoom-btn[data-tip]:is(:hover, :focus-visible)::after { opacity: 1; transition-delay: 350ms; }
+  /* Immersive (canvas fullscreen or panel fullscreen): the workspace covers the window and the
+     header waits above the top edge, sliding in when the pointer or the keyboard reaches it. */
+  .notes-workspace.immersive { position: fixed; inset: 0; z-index: 60; width: auto; height: auto; background: var(--solid-void); }
+  .immersive > .notebook-layout.fill { height: auto; flex: 1; }
+  .immersive > .notes-heading {
+    position: absolute; top: 0; left: 0; right: 0; z-index: 8;
+    height: 48px; padding: 0 12px;
+    background: color-mix(in srgb, var(--solid-panel) 88%, transparent);
+    backdrop-filter: var(--glass);
+    -webkit-backdrop-filter: var(--glass);
+    transform: translateY(-100%); opacity: 0;
+    transition: transform var(--motion-ms, 160ms) var(--motion-ease, ease-out), opacity var(--motion-ms, 160ms) var(--motion-ease, ease-out);
+  }
+  .immersive.chrome-shown > .notes-heading, .immersive > .notes-heading:focus-within { transform: none; opacity: 1; }
+  .immersive-pages { flex: 1 1 auto; min-width: 0; display: flex; justify-content: center; }
+  .chrome-handle { position: absolute; top: 0; left: 50%; z-index: 7; translate: -50% 0; display: grid; place-items: center; width: 64px; height: 14px; min-height: 0; padding: 0; border: 0; border-radius: 0 0 8px 8px; background: transparent; cursor: pointer; transition: opacity var(--motion-ms, 160ms) var(--motion-ease, ease-out); }
+  .chrome-handle span { width: 36px; height: 3px; border-radius: 999px; background: var(--muted); opacity: 0.55; }
+  .chrome-handle:hover span, .chrome-handle:focus-visible span { opacity: 1; background: var(--accent); }
+  .chrome-shown > .chrome-handle { opacity: 0; }
+  .immersive > .notes-notices { position: absolute; top: 56px; left: 50%; z-index: 9; translate: -50% 0; width: min(560px, calc(100% - 24px)); }
+  .immersive .canvas-corner { top: 20px; transition: transform var(--motion-ms, 160ms) var(--motion-ease, ease-out); }
+  /* The strip slides over the top: the corner steps down out of its way. */
+  .immersive.chrome-shown .canvas-corner, .immersive:has(> .notes-heading:focus-within) .canvas-corner { transform: translateY(44px); }
+  @media (prefers-reduced-motion: reduce) {
+    .immersive > .notes-heading, .chrome-handle, .immersive .canvas-corner, .zoom-btn[data-tip]::after { transition: none; }
+  }
+  :global(:root[data-motion="reduced"]) .immersive > .notes-heading, :global(:root[data-motion="reduced"]) .chrome-handle,
+  :global(:root[data-motion="reduced"]) .immersive .canvas-corner, :global(:root[data-motion="reduced"]) .zoom-btn[data-tip]::after { transition: none; }
 
-  /* Under the stage: selection actions, AI review and the text outline, split by hairlines. */
-  .selection-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--hairline); }
-  .text-outline, .ai-review { padding: 12px 16px; border-top: 1px solid var(--hairline); }
+  /* On the canvas: the selection's actions float at the top, the outline and AI review at the left. */
+  .selection-actions { position: absolute; top: 12px; left: 50%; z-index: 4; translate: -50% 0; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; width: max-content; max-width: calc(100% - 140px); box-sizing: border-box; padding: 6px; border-radius: var(--r-menu); }
+  .immersive .selection-actions { top: 20px; }
+  .canvas-side { position: absolute; top: 12px; left: 12px; bottom: 76px; z-index: 4; width: min(340px, calc(100% - 24px)); box-sizing: border-box; overflow: auto; scrollbar-width: thin; border-radius: var(--r-panel); }
+  .text-outline, .ai-review { padding: 12px 16px; }
+  .ai-review + .ai-review, .ai-review + .text-outline { border-top: 1px solid var(--hairline); }
   .text-outline h3, .ai-review h3 { margin: 0 0 8px; font-size: var(--fs-subheading); }
   .text-outline article { display: grid; gap: 8px; padding: 10px 0; border-top: 1px solid var(--hairline); }
   .text-outline textarea { width: 100%; box-sizing: border-box; resize: vertical; }

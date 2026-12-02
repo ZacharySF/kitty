@@ -1,14 +1,15 @@
 import type { ExternalView, ModuleId } from "./api";
 import { ICONS } from "./icons.ts";
+import { MODE_CHORD } from "./home/modes.ts";
 
 /** `module` is the owner; core views (null) are always available. */
 export const navigation = [
   { id: "today", label: "Home", icon: "today", module: null },
   { id: "brain", label: "Brain", icon: "atlas", module: "brain" },
   { id: "goals", label: "Goals", icon: "goals", module: null },
+  { id: "aspire", label: "Aspire", icon: "aspire", module: "workspace" },
   { id: "rika", label: "Rika", icon: "ai", module: null },
   { id: "calendar", label: "Calendar", icon: "calendar", module: "workspace" },
-  { id: "opportunities", label: "Opportunities & projects", icon: "opportunities", module: "workspace" },
   { id: "herdr", label: "herdr", icon: "terminal", module: "terminal" },
   { id: "tern", label: "Tern", icon: "terminal", module: "terminal" },
   { id: "agent-skills", label: "All agent skills", icon: "terminal", module: "terminal" },
@@ -18,9 +19,11 @@ export const navigation = [
   { id: "flashcards", label: "Flashcards", icon: "flashcards", module: "workspace" },
   { id: "notes", label: "Notes & canvas", icon: "notes", module: "workspace" },
   { id: "quick-notes", label: "Quick notes", icon: "quick-notes", module: "workspace" },
+  { id: "sheets", label: "Sheets", icon: "sheets", module: "workspace" },
   { id: "documents", label: "Documents & PDF", icon: "notes", module: "workspace" },
   { id: "schema", label: "Mind maps", icon: "schema", module: "workspace" },
   { id: "ai", label: "AI settings", icon: "ai", module: null },
+  { id: "career", label: "Career overview", icon: "jobs", module: "applyai" },
   { id: "inbox", label: "New jobs", icon: "inbox", module: "applyai" },
   { id: "queue", label: "Ready to apply", icon: "queue", module: "applyai" },
   { id: "jobs", label: "Find jobs", icon: "jobs", module: "applyai" },
@@ -30,6 +33,7 @@ export const navigation = [
   { id: "reminders", label: "Reminders", icon: "today", module: "applyai" },
   { id: "sources", label: "Job sources", icon: "sources", module: "applyai" },
   { id: "resumes", label: "My resumes", icon: "resumes", module: "applyai" },
+  { id: "workshop", label: "Resume Workshop", icon: "resumes", module: "applyai" },
   { id: "settings", label: "Settings", icon: "settings", module: null },
   { id: "profile", label: "My profile", icon: "settings", module: "applyai" },
   { id: "finder", label: "Find companies", icon: "jobs", module: "applyai" },
@@ -124,32 +128,37 @@ export const navigationGroups: { label: string; shortcut: string; tone: string; 
     label: "Plan",
     shortcut: "Ctrl + Alt",
     tone: "var(--c1)",
-    views: ["today", "goals", "brain", "calendar", "opportunities", "reminders", "herdr", "tern", "agent-skills"],
+    views: ["today", "goals", "aspire", "brain", "calendar", "herdr", "tern", "agent-skills"],
   },
-  { label: "Study", shortcut: "", tone: "var(--c3)", views: ["study", "math", "learnharness", "flashcards", "notes", "quick-notes", "schema", "documents"] },
+  { label: "Rika", shortcut: "", tone: "var(--c5)", views: ["rika"] },
   {
-    // Career opens on Track (its first view); Find (`jobs`) stays its hub on the atlas.
+    // Career opens on its Overview (its first view); its pages are the left rail's places
+    // (career/rail.ts), in its order. Find (`jobs`) stays its hub on the atlas.
     label: "Career",
     shortcut: "",
     tone: "var(--c4)",
     views: [
-      "pipeline",
-      "jobs",
+      "career",
       "inbox",
-      "favorites",
+      "jobs",
       "queue",
+      "favorites",
+      "pipeline",
+      "reminders",
+      "workshop",
+      "profile",
       "applications",
       "resumes",
       "sources",
       "finder",
-      "mail",
       "triage",
-      "questions",
+      "mail",
       "reports",
+      "questions",
     ],
   },
-  { label: "Rika", shortcut: "", tone: "var(--c5)", views: ["rika"] },
-  { label: "Settings", shortcut: "", tone: "var(--c6)", views: ["settings", "profile", "ai"] },
+  { label: "Study", shortcut: "", tone: "var(--c3)", views: ["study", "math", "learnharness", "flashcards", "notes", "quick-notes", "sheets", "schema", "documents"] },
+  { label: "Settings", shortcut: "", tone: "var(--c6)", views: ["settings", "ai"] },
 ];
 /** The header group a view belongs to; an add-on view's `group` names it. */
 export function groupOf(view: string, external: Externals = []) {
@@ -185,14 +194,11 @@ export function visibleGroups(enabled: Enabled, external: Externals = []) {
 export const navigationRelations: [View, View][] = [
   ["goals", "calendar"],
   ["goals", "study"],
-  ["goals", "opportunities"],
   ["goals", "jobs"],
   ["herdr", "tern"],
   ["tern", "agent-skills"],
   ["calendar", "reminders"],
   ["calendar", "study"],
-  ["opportunities", "calendar"],
-  ["opportunities", "study"],
   ["study", "flashcards"],
   ["study", "learnharness"],
   ["study", "math"],
@@ -202,6 +208,7 @@ export const navigationRelations: [View, View][] = [
   ["flashcards", "notes"],
   ["notes", "schema"],
   ["notes", "quick-notes"],
+  ["study", "sheets"],
   ["notes", "documents"],
   ["schema", "jobs"],
   ["jobs", "inbox"],
@@ -234,12 +241,17 @@ const shortcutGroups: ShortcutGroup[] = [
       ["rika!", "Go home"],
       ["Ctrl + Alt", "Plan (outside text editing)"],
       ["Ctrl + Space · Ctrl / ⌘ + K", "Search commands, sections, and jobs"],
+      ["Ctrl + Space on home", "Open Study → Math (Ctrl / ⌘ + K searches from home)"],
       ["Ctrl + Shift + Space", "Edit this page"],
+      ["Ctrl + Z / Ctrl + Shift + Z", "In home's edit mode: undo / redo the last change"],
+      ["Ctrl + N", "New note page; in Study it takes the selected class"],
+      ["Ctrl + Shift + N", "Quick note with a class, here or in its own window"],
       ["Ctrl + Tab / Ctrl + Shift + Tab", "Next / previous tab, wrapping (works inside editors too)"],
       ["Ctrl + O", "Every open tab as a card: arrows or 1–9 to pick, Enter to open, Esc to stay"],
       ["Ctrl + T / Ctrl + W", "New tab / close tab"],
       ["Ctrl + Y", "Slide through your themes live: Ctrl + Y again for the next, Enter keeps, Esc undoes (redo while typing)"],
-      ["Ctrl + ← / →", "Previous / next group in the top bar (Brain, Plan, Study, Career, Rika)"],
+      [MODE_CHORD.label, "Rotate through your modes: again for the next, let go of Ctrl to switch, Esc stays"],
+      ["Ctrl + ← / →", "Previous / next group in the top bar (Brain, Plan, Rika, Career, Study)"],
       ["← / →", "Previous / next tab of the page you are on (outside text, lists, the canvas and Track's cards)"],
       ["Settings, Theme, Notifications", "Search, or the tab switcher's menu"],
       [
@@ -248,11 +260,12 @@ const shortcutGroups: ShortcutGroup[] = [
       ],
       ["?", "Show keyboard help"],
       ["/ on home", "Ask Rika"],
+      ["Alt + W on a chat home", "Bring in or hide the widgets"],
       ["Ctrl + J", "Ask Rika: the field on home, the drawer elsewhere (anywhere but a terminal)"],
       ["Ctrl + R", "Rika beside the page you are on; Ctrl + R again or Escape closes her"],
       ["Enter in Rika's field", "Ask Rika; away from home the reply lands as a toast"],
       ["F / Esc", "Toggle focused panel fullscreen / exit (outside text editing)"],
-      ["Ctrl + Shift + F", "Toggle panel fullscreen anywhere, while typing or in a terminal"],
+      ["Ctrl + F", "Toggle panel fullscreen anywhere, even while typing (in a terminal: Ctrl + Shift + F)"],
       ["Escape", "Close dialog or details; leave a text field"],
     ],
   },
@@ -284,6 +297,7 @@ const shortcutGroups: ShortcutGroup[] = [
     shortcuts: [
       ["Delete / Backspace", "Delete the selected or focused event (outside text fields and dialogs)"],
       ["Escape", "Clear the event selection"],
+      ["]", "Show or hide the side panel: the mini month, the picked day and tasks to schedule"],
     ],
   },
   {
@@ -293,7 +307,11 @@ const shortcutGroups: ShortcutGroup[] = [
       ["Space / p", "Start, pause, or resume the study timer"],
       ["s / r", "Stop / reset the study timer"],
       ["b", "Skip the current break"],
-      ["[ / ]", "Open or close the subjects and guide drawers"],
+      ["[ / ]", "Fold the class list / open or close Guide & notes"],
+      ["t on the Session tab", "Add a task to the queue"],
+      ["m / n on the Mind map tab", "Find or switch a map / start a new one"],
+      ["h / c / e / a on the Tools tab", "History, recall note, reflection note, AI suggestions"],
+      ["l on the Tools tab", "Log study"],
     ],
   },
   {
@@ -305,7 +323,7 @@ const shortcutGroups: ShortcutGroup[] = [
       ["1–4", "Pick a choice in a multiple-choice sprint or problem"],
       ["Enter", "Check the answer; again for the next problem"],
       ["R", "Restart a finished sprint"],
-      ["Ctrl + Space", "Mental math sprint · Next math lesson, from any page"],
+      ["Ctrl + Space on home", "Open Math; from other pages, search → Mental math sprint · Next math lesson"],
     ],
   },
   {
@@ -315,6 +333,30 @@ const shortcutGroups: ShortcutGroup[] = [
       ["n", "Quick-add a card to the deck in view; Ctrl + Space → New card does it from any page"],
       ["Tab / Enter in the add row", "Move to the back / save and start the next card"],
       ["Enter / Ctrl + Enter · Esc", "Save the quick-add card · close it"],
+    ],
+  },
+  {
+    title: "Sheets",
+    module: "workspace",
+    shortcuts: [
+      ["↑ ↓ ← → / Home / End", "Move between cells"],
+      ["Tab / Shift + Tab", "Next / previous cell, wrapping between rows"],
+      ["Enter / F2 · type", "Edit the cell · replace it with what you type"],
+      ["Enter / Tab · Esc while editing", "Save and move down / right · cancel the edit"],
+      ["Delete / Backspace", "Clear the cell"],
+    ],
+  },
+  {
+    title: "Notes canvas",
+    module: "workspace",
+    shortcuts: [
+      ["V L H P B E T N", "Select, lasso, pan, pen, highlighter, eraser, text, sticky"],
+      ["R O I A C", "Rectangle, ellipse, line, arrow, connector"],
+      ["+ / − · 0 · Shift + 1", "Zoom in / out · reset to 100% · fit the drawing"],
+      ["Wheel · Ctrl + wheel · Space + drag", "Pan · zoom · pan"],
+      ["Ctrl + Z / Ctrl + Y", "Undo / redo"],
+      ["Ctrl + G / Ctrl + Shift + G", "Group / ungroup the selection"],
+      ["Ctrl + F · Esc", "Full screen canvas · leave it"],
     ],
   },
   {
@@ -434,7 +476,8 @@ export function shortcutsFor(enabled: Enabled, external: Externals = []): Shortc
         ...group,
         shortcuts: group.shortcuts.flatMap(row => {
           if (row[0] === "Ctrl + Alt" && row[1].startsWith("Plan")) return groups.some(item => item.label === "Plan") ? [row] : [];
-          if (row[0].startsWith("Ctrl + Space")) return [[row[0], `Search ${searches}`]];
+          if (row[0] === "Ctrl + Space · Ctrl / ⌘ + K") return [[row[0], `Search ${searches}`]];
+          if (row[0].startsWith("Ctrl + N") || row[0].startsWith("Ctrl + Shift + N")) return enabled.includes("workspace") ? [row] : [];
           if (row[0].startsWith("Calendar /"))
             return [[targets.join(" / "), row[1]]];
           return [row];

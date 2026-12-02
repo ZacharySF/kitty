@@ -289,6 +289,7 @@ def merge_rules(rules: list[EligibilityRules]) -> EligibilityRules:
         drop_if_grad_year_required=union(r.drop_if_grad_year_required for r in rules),
         boost_phrases=union(r.boost_phrases for r in rules),
         min_hourly_pay=max((r.min_hourly_pay for r in rules if r.min_hourly_pay is not None), default=None),
+        seasons=union(r.seasons for r in rules),
     )
 
 
@@ -343,6 +344,54 @@ def _grad_year_verdict(text: str, years: list[int]) -> Verdict | None:
     return None
 
 
+_TERMS = ("summer", "winter", "spring", "fall", "autumn")
+#: A full-time stretch that is not the summer: "Jan - June 2027", "August–December".
+_NON_SUMMER_STRETCH = re.compile(r"\b(?:jan|feb|mar|aug|sep)[a-z]*\.?\s*(?:-|–|—|to|through)\s*"
+                                 r"(?:apr|may|jun|dec)[a-z]*\b", re.I)
+_CO_OP = re.compile(r"\bco-?op\b", re.I)
+
+
+def _season_verdict(title: str, text: str, season: str | None, wanted: list[str]) -> Verdict | None:
+    """Ineligible when a posting is for a term none of the track's `seasons` names.
+
+    A parsed season decides. Without one, the title judges: a term next to a year ("Winter
+    2027"), before "co-op" ("Spring Co-Op") or ending the title ("Intern - Winter") that isn't
+    a wanted one, and none that is. A bare word is not enough ("Spring Boot", "fall detection").
+    For summer targets a non-summer stretch ("Jan - June") counts too. An undated co-op is
+    judged by its description; anything unclear stays."""
+    if not wanted:
+        return None
+    if season:
+        if season.casefold() in {item.casefold() for item in wanted}:
+            return None
+        return Verdict("ineligible", f"for {season}, not {' or '.join(wanted)}")
+    terms = {term for item in wanted for term in _TERMS if term in item.casefold()}
+    if "fall" in terms:
+        terms.add("autumn")
+    others = [term for term in _TERMS if term not in terms]
+    if not others:
+        return None
+    group = "|".join(others)
+    other_term = re.compile(rf"\b(?:{group})\s*(?:'?(?:20)?\d\d\b|co-?op\b)|[-–(|,]\s*(?:{group})\s*\)?\s*$", re.I)
+    named = re.compile(rf"\b(?:{'|'.join(terms)})\b", re.I) if terms else None
+
+    def other(piece: str) -> re.Match | None:
+        if named and named.search(piece):
+            return None
+        return other_term.search(piece) or ("summer" in terms and _NON_SUMMER_STRETCH.search(piece)) or None
+
+    found = other(title)
+    if found is None and _CO_OP.search(title) and not (named and named.search(title)):
+        found = other(text)
+        if found is not None:
+            return Verdict("ineligible", f"a co-op for another term than {' or '.join(wanted)} — "
+                                         f"{_snippet(text, found.start(), found.end(), 10)}")
+    if found is not None:
+        return Verdict("ineligible", f"for another term than {' or '.join(wanted)} — "
+                                     f"{_snippet(title, found.start(), found.end(), 10)}")
+    return None
+
+
 def evaluate(
     *,
     title: str,
@@ -351,6 +400,7 @@ def evaluate(
     country: str | None,
     degrees: list[str] | None,
     rules: EligibilityRules,
+    season: str | None = None,
 ) -> Verdict:
     """The eligibility verdict for one posting."""
     if us_location(location, country) is False:
@@ -358,6 +408,9 @@ def evaluate(
 
     if degrees and set(degrees) <= GRAD_DEGREES:
         return Verdict("ineligible", f"Simplify degrees are graduate-only — {', '.join(degrees)}")
+
+    if season_verdict := _season_verdict(title, description or "", season, rules.seasons):
+        return season_verdict
 
     text = description or ""
     both = f"{title}\n{text}"

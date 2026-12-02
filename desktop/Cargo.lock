@@ -2049,6 +2049,8 @@ dependencies = [
  "libc",
  "open",
  "parking_lot",
+ "reqwest",
+ "rustls",
  "serde_json",
  "tauri",
  "tauri-build",

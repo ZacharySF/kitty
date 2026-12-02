@@ -198,7 +198,7 @@ describe("module packs", () => {
     for (const name of listed) assert.equal(await asset(page, name), 200, `${name} is not served from the pack`);
     await shot(page, "first-run-restart-by-hand");
     await card.getByRole("button", { name: "Continue", exact: true }).click();
-    await card.getByRole("heading", { name: "Take a quick tour?" }).waitFor();
+    await card.getByRole("heading", { name: "Pick a home" }).waitFor();
     assert.deepEqual(problems, []);
     await context.close();
     // Back to the base install for the tests below.
@@ -217,12 +217,12 @@ describe("module packs", () => {
     const save = modules.getByRole("button", { name: "Save", exact: true });
     const total = modules.locator(".total");
     assert.equal(await toggle.getAttribute("aria-checked"), "false");
-    assert.equal(await save.isDisabled(), true);
-    assert.match((await total.innerText()).trim(), / on, nothing to download$/);
+    assert.equal(await save.count(), 0, "Save shows with nothing to save");
     assert.equal(await row.getByRole("button").count(), 0, "the row has its own download button again");
     await shot(page, "modules-available");
 
     await toggle.click();
+    assert.equal(await save.isDisabled(), false);
     assert.match((await total.innerText()).trim(), new RegExp(` on, ${size.replace(".", "\\.")} to download$`));
     await shot(page, "modules-brain-chosen");
     await save.click();
@@ -238,9 +238,7 @@ describe("module packs", () => {
     gate.open();
     await row.getByText("Restart", { exact: true }).waitFor();
     assert.deepEqual((await kitty.request("/modules")).configured, ["workspace", "brain"]);
-    const remove = row.getByRole("button", { name: "Remove Brain download" });
-    assert.equal(await remove.isDisabled(), true, "an enabled module's pack stays");
-    assert.equal(await remove.getAttribute("title"), "Turn Brain off and save before removing it");
+    assert.equal(await row.getByRole("button", { name: "Remove Brain download" }).count(), 0, "an enabled module's pack offers Remove");
     await modules.getByRole("status").filter({ hasText: "Restart rika! to finish" }).waitFor();
     assert.equal(await modules.getByRole("button", { name: "Restart now" }).count(), 0, "a plain website offers a restart it cannot do");
     for (const name of listed) assert.equal(await asset(page, name), 200, `${name} is not served from the pack`);

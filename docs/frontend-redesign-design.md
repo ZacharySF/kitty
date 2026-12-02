@@ -249,7 +249,9 @@ Rejected options:
   - User note: “d as an option houghj”
   - Agreed handling: Recorded phase columns as the default, with the checklist rail (D) as an alternate view you can switch to, remembered per user.
 - **Q36 · Which progress views should the Study hub show?** (lab: `study-progress`) → **Subject-stacked bars + ring** — Week bars stacked in subject colours beside a share ring, with hover to isolate a subject or day.; **Calendar with subject tint** — A month calendar where each day is tinted by its main subject and deepened by minutes, with weekly-goal checks.; **Goal rings** — Concentric rings for today, this week and flashcard reviews with numbers beside them.
+  - Superseded by the Study lab q3 (30 Nov 2026): one row per class (its days, a bar toward its weekly goal, the change on last week, its own Log button) over a daily total row. See `design-decisions.md`, "Study Progress".
 - **Q37 · How should exam plans and spaced returns be shown?** (lab: `study-planner`) → **Timeline to the exam** — Two weeks on one axis with a lane per exam, clickable blocks, the exam as a blossom and a spaced-returns lane.; **Calendar strip** — Twelve day columns with stacked blocks, exams and returns; drag blocks between days with a load warning.; **Countdown cards** — A card per exam with days left, a readiness ring, blocks left and one action.; **Returns queue** — Due / This week / Later lanes where Recalled climbs a 1·3·7·16·35-day ladder and Shaky resets it.
+  - Superseded by the Study lab q4 (30 Nov 2026): Timeline (countdown tiles over a two-week Gantt) and Agenda (a list per day beside a countdown rail). See `design-decisions.md`, "Study Exams & plans".
 
 ### Flashcards
 

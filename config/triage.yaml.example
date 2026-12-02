@@ -29,3 +29,20 @@ openrouter_max_output_price: 10.0
 # calls; concurrent runs reserve atomically. Null preserves per-run-only behavior.
 # For $1/day unattended triage set this and max_cost_usd_per_run to 1.0.
 openrouter_daily_budget_usd: null
+
+# provider: omp sends the Claude requests through OMP's auth gateway with your Claude
+# subscription login (no API key; --now only). Using a subscription that way is against
+# Anthropic's terms for third-party apps: off by default, at your own account's risk.
+# The Instagram story reader follows this provider unless sources.yaml names its own;
+# `kitty doctor` checks the provider's key, or that omp is installed and lists Claude models.
+
+# Optional two passes for --now runs: a cheaper model ranks every job, several per request,
+# then `model` re-ranks the shortlist (tier A, or B at companies of priority >= 2) after
+# fetching full descriptions, all within max_cost_usd_per_run.
+# first_pass:
+#   model: claude-haiku-4-5
+#   jobs_per_request: 25
+#   shortlist_priority: 2
+
+# Your own ranking preferences in plain words; part of every request's cache key.
+guidance: ""

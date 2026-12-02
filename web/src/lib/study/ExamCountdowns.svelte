@@ -1,187 +1,169 @@
 <script lang="ts">
-  import { blockDay, blockMinutes, daysBetween, formatDay, localTime } from "./planning";
-  import { minutesLabel, type Item, type Workspace } from "./types";
+  import { blockMinutes, daysBetween, formatDay, hoursMinutes, toneOf } from "./planning";
+  import type { Item, Workspace } from "./types";
 
-  /** One card per upcoming exam: days left, a readiness ring, blocks left and one action. */
-  let { data, exams, onedit, onplan, onstudy }: {
+  /**
+   * Days left to each upcoming exam. `tiles`: big counts in a row of three with blocks done
+   * (Timeline). `rail`: a stacked list with minutes studied of planned (Agenda's side rail).
+   * The title opens the exam in the edit drawer.
+   */
+  let { data, exams, layout, onedit }: {
     data: Workspace;
     exams: Item[];
+    layout: "tiles" | "rail";
     onedit: (exam: Item) => void;
-    onplan: (exam: Item) => void;
-    onstudy: (exam: Item) => void;
   } = $props();
 
   const today = $derived(data.stats.today);
-  const RADIUS = 15;
-  const LENGTH = 2 * Math.PI * RADIUS;
+  const date = (exam: Item) => formatDay(exam.exam_date!, { weekday: "short", month: "short", day: "numeric" });
 </script>
 
-<section class="countdowns" aria-label="Exam countdowns">
+<section class={layout} aria-label="Exam countdowns">
   {#each exams as exam (exam.id)}
-    {@const subject = data.subjects.find((item) => item.id === exam.subject_id)}
     {@const blocks = data.plans.filter((block) => block.exam_id === exam.id)}
-    {@const done = blocks.filter((block) => block.done).length}
     {@const left = daysBetween(today, exam.exam_date!)}
-    {@const ready = blocks.length ? done / blocks.length : 0}
-    {@const next = blocks.filter((block) => !block.done && blockDay(block) >= today).sort((a, b) => a.start!.localeCompare(b.start!))[0]}
-    <article class="card" class:soon={left <= 7} style:--tone={subject?.color || "var(--accent)"}>
-      <header>
-        <span class="eyebrow">{subject?.name || "No subject"}</span>
-        {#if left <= 7}<span class="chip">{left === 0 ? "today" : "this week"}</span>{/if}
-      </header>
-      <div class="count">
-        <strong>{left}</strong>
-        <span>{left === 1 ? "day" : "days"}<br /><small>{formatDay(exam.exam_date!, { weekday: "short", day: "numeric", month: "short" })}</small></span>
-      </div>
-      <button type="button" class="title" onclick={() => onedit(exam)} aria-label={`Edit exam ${exam.title}`}>{exam.title}</button>
-      <div class="ready">
-        <svg width="38" height="38" viewBox="0 0 38 38" role="img" aria-label={`${Math.round(ready * 100)}% of planned blocks done`}>
-          <circle cx="19" cy="19" r={RADIUS} class="track" />
-          {#if done}<circle cx="19" cy="19" r={RADIUS} class="arc" stroke-dasharray={`${LENGTH * ready} ${LENGTH}`} />{/if}
-          <text x="19" y="22">{Math.round(ready * 100)}</text>
-        </svg>
-        <div>
-          <b>{done}/{blocks.length} blocks</b>
-          <small>{blocks.length ? `${minutesLabel(blocks.filter((block) => !block.done).reduce((sum, block) => sum + blockMinutes(block) * 60, 0))} left` : "No plan yet"}</small>
-          {#if next}<small>Next: {formatDay(blockDay(next), { weekday: "short", day: "numeric" })} · {localTime(next.start!, next.timezone || "UTC")}</small>{/if}
+    <article style:--tone={toneOf(data, exam.subject_id)}>
+      {#if layout === "tiles"}
+        {@const done = blocks.filter((block) => block.done).length}
+        <div class="count"><strong class:soon={left <= 7}>{left}</strong><span>{left === 1 ? "day" : "days"}</span></div>
+        <div class="about">
+          <button type="button" class="title" aria-label={`Edit exam ${exam.title}`} onclick={() => onedit(exam)}>{exam.title}</button>
+          <span class="muted">{date(exam)}</span>
+          <div class="bar" role="img" aria-label={`${done} of ${blocks.length} blocks done`}>
+            <i style:transform={`scaleX(${blocks.length ? done / blocks.length : 0})`}></i>
+          </div>
+          <span class="num muted">{done}/{blocks.length} blocks</span>
         </div>
-      </div>
-      {#if blocks.length}
-        <button type="button" class="action" class:primary={left <= 7} onclick={() => onstudy(exam)}>Study now</button>
       {:else}
-        <button type="button" class="action primary" onclick={() => onplan(exam)}>Make a plan</button>
+        {@const planned = blocks.reduce((sum, block) => sum + blockMinutes(block), 0)}
+        {@const studied = blocks.filter((block) => block.done).reduce((sum, block) => sum + blockMinutes(block), 0)}
+        <strong class="num" class:soon={left <= 7}>{left}<small>d</small></strong>
+        <div class="about">
+          <button type="button" class="title" aria-label={`Edit exam ${exam.title}`} onclick={() => onedit(exam)}>{exam.title}</button>
+          <span class="muted">{date(exam)}</span>
+          <span class="bar" role="img" aria-label={`${hoursMinutes(studied)} of ${hoursMinutes(planned)} studied`}>
+            <i style:transform={`scaleX(${planned ? studied / planned : 0})`}></i>
+          </span>
+          <span class="num muted small">{hoursMinutes(studied)} of {hoursMinutes(planned)}</span>
+        </div>
       {/if}
     </article>
   {/each}
 </section>
 
 <style>
-  .countdowns {
+  .tiles {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-    gap: 12px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: 14px;
+    padding: 0 20px 18px;
   }
-  .card {
-    position: relative;
-    display: grid;
-    align-content: start;
-    gap: 10px;
-    padding: 14px;
-    overflow: hidden;
-    border: 1px solid color-mix(in srgb, var(--tone) 30%, var(--hairline));
-    border-radius: 14px;
-    background: radial-gradient(120% 70% at 100% 0%, color-mix(in srgb, var(--tone) 14%, transparent), transparent 60%), var(--surface);
-    transition: transform 0.2s ease, border-color 0.2s ease;
-  }
-  .card:hover {
-    transform: translateY(-2px);
-    border-color: var(--tone);
-  }
-  .card::before {
-    content: "";
-    position: absolute;
-    inset: 0 0 auto;
-    height: 3px;
-    background: var(--tone);
-  }
-  header {
+  .tiles article {
     display: flex;
+    gap: 16px;
     align-items: center;
-    justify-content: space-between;
+    min-width: 0;
+    padding: 4px 20px;
+    border-left: 1px solid var(--hairline);
   }
-  .chip {
-    padding: 1px 7px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--warning) 20%, transparent);
-    color: var(--warning);
-    font: 600 9px var(--font-ui);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+  .tiles article:nth-child(3n + 1) {
+    padding-left: 0;
+    border-left: 0;
+  }
+  @container (max-width: 720px) {
+    .tiles {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .tiles article {
+      padding: 12px 0 0;
+      border-top: 1px solid var(--hairline);
+      border-left: 0;
+    }
+    .tiles article:first-child {
+      padding-top: 0;
+      border-top: 0;
+    }
   }
   .count {
-    display: flex;
-    align-items: flex-end;
-    gap: 8px;
+    display: grid;
+    justify-items: center;
+    min-width: 54px;
   }
   .count strong {
-    color: var(--ink);
-    font: 700 52px/0.9 var(--font-ui);
+    font: 600 42px/1 var(--font-ui);
+    font-variant-numeric: tabular-nums;
+  }
+  .soon {
+    color: var(--warning);
   }
   .count span {
     color: var(--muted);
-    font: 500 11px/1.3 var(--font-ui);
-    text-transform: uppercase;
+    font-size: var(--fs-label);
   }
-  .count small {
-    color: var(--subtle);
-    font-size: 9.5px;
+  .about {
+    display: grid;
+    flex: 1;
+    gap: 3px;
+    min-width: 0;
+    font-size: var(--fs-label);
   }
   .title {
     justify-self: start;
+    max-width: 100%;
     padding: 0;
+    overflow: hidden;
+    border: 0;
     background: none;
     color: var(--ink);
     font: 600 14px var(--font-ui);
     text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .title:hover {
     text-decoration: underline;
     text-decoration-color: var(--tone);
   }
-  .ready {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-  .ready div {
-    display: grid;
-    gap: 1px;
-  }
-  .ready b {
-    color: var(--ink);
-    font: 500 12px var(--font-ui);
-  }
-  .ready small {
+  .muted {
     color: var(--muted);
-    font-size: 11px;
   }
-  svg circle {
-    fill: none;
-    stroke-width: 3.5;
+  .num {
+    font-variant-numeric: tabular-nums;
   }
-  .track {
-    stroke: color-mix(in srgb, var(--ink) 10%, transparent);
+  .bar {
+    display: block;
+    height: 4px;
+    margin-top: 4px;
+    overflow: hidden;
+    border-radius: var(--r-control);
+    background: color-mix(in srgb, var(--ink) 10%, transparent);
   }
-  .arc {
-    stroke: var(--tone);
-    stroke-linecap: round;
-    transform: rotate(-90deg);
-    transform-origin: 19px 19px;
+  .bar i {
+    display: block;
+    height: 100%;
+    background: var(--tone);
+    transform-origin: left;
   }
-  text {
-    fill: var(--muted);
-    font: 500 9px var(--font-ui);
-    text-anchor: middle;
+  .rail {
+    display: grid;
   }
-  .action {
-    justify-self: start;
-    padding: 4px 12px;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    background: transparent;
-    color: var(--ink);
-    font: 500 12px var(--font-ui);
+  .rail article {
+    display: flex;
+    gap: 14px;
+    padding: 14px 20px;
+    border-top: 1px solid var(--hairline);
   }
-  .action:hover {
-    border-color: var(--tone);
+  .rail strong {
+    min-width: 50px;
+    font: 600 30px/1 var(--font-ui);
   }
-  .action.primary {
-    border-color: var(--tone);
-    background: color-mix(in srgb, var(--tone) 22%, transparent);
+  .rail strong small {
+    margin-left: 1px;
+    color: var(--muted);
+    font-size: var(--fs-label);
+    font-weight: 400;
   }
-  @media (prefers-reduced-motion: reduce) {
-    .card {
-      transition: none;
-    }
+  .small {
+    font-size: var(--fs-chrome);
   }
 </style>

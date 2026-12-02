@@ -28,7 +28,9 @@ def connect(db_path: Path | str, *, create_parents: bool = True) -> sqlite3.Conn
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA synchronous = NORMAL")
-    conn.execute("PRAGMA busy_timeout = 5000")
+    # 5 s was shorter than one discovery source's save + re-judge, so a ranking
+    # run alongside it failed with "database is locked". Writers now wait up to 2 minutes.
+    conn.execute("PRAGMA busy_timeout = 120000")
     return conn
 
 

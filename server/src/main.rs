@@ -20,6 +20,7 @@ mod calendar;
 mod documents;
 mod goals;
 mod quick_notes;
+mod sheets;
 mod study;
 mod opportunities;
 mod schema;

@@ -203,9 +203,15 @@ def test_documents_and_quick_notes_round_trip_exactly(migrated):
         "SELECT c.type FROM blocks c JOIN blocks d ON d.id=c.parent_id WHERE d.type='document' AND json_extract(d.properties,'$.number')=1 ORDER BY c.order_key")]
     assert chunks == ["heading", "text", "code", "list", "quote"]
     by_id = {row[0]: row for row in QUICK}
-    assert quick_notes.list_notes(conn) == [
+    migrated_notes = quick_notes.list_notes(conn)
+    # Preserve every legacy field and its ordering without pinning newer API metadata.
+    legacy_fields = ("id", "body", "tint", "pinned", "revision", "created_at", "updated_at")
+    assert [{key: note[key] for key in legacy_fields} for note in migrated_notes] == [
         {"id": nid, "body": body, "tint": tint, "pinned": bool(pinned), "revision": rev, "created_at": created, "updated_at": updated}
         for nid, body, tint, pinned, rev, created, updated in (by_id[2], by_id[5], by_id[1])]
+    # Legacy quick notes had no class; the new response and filter must agree.
+    assert all(note["subject_id"] is None for note in migrated_notes)
+    assert quick_notes.list_notes(conn, subject_id="none") == migrated_notes
 
 
 def test_old_tables_stay_readable_but_refuse_writes(migrated):

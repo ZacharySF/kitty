@@ -34,6 +34,9 @@ uv run --locked --with pyinstaller==6.16.0 python desktop/package_backend.py
 cargo build --release --locked --manifest-path server/Cargo.toml
 triple="$(rustc -vV | sed -n 's/^host: //p')"
 install -m 0755 server/target/release/rika-server "desktop/binaries/rika-server-$triple"
+# The Resume Workshop's Rust engine: sandboxed compiles, PDF inspection and imports.
+cargo build --release --locked --manifest-path workshop-engine/Cargo.toml
+install -D -m 0755 workshop-engine/target/release/kitty-workshop "desktop/binaries/kitty-workshop-$triple"
 # CI delegates the native build/sign/upload to the official Tauri action.
 if [ "$prepare_only" = true ]; then
   exit 0
@@ -49,5 +52,10 @@ if [ -e /etc/NIXOS ] && [ -z "${KITTY_BUNDLES:-}" ]; then
   # Tauri's AppImage step copies GTK from the single directory pkg-config reports;
   # Nix spreads it across many store paths, so NixOS builds the .deb only.
   bundles=deb
+fi
+# The commit this build is made from: a source-built copy names it under Check for updates
+# and compares it with main (desktop/src/updates.rs).
+if commit="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)"; then
+  export KITTY_SOURCE_COMMIT="$commit"
 fi
 "$ROOT/web/node_modules/.bin/tauri" build --bundles "$bundles" "$@" -- --locked

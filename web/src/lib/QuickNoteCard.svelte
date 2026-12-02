@@ -4,17 +4,21 @@
     TINTS, createQuickNote, deleteQuickNote, getQuickNote, isConflict, noteTitle, popOutQuickNote,
     saveQuickNote, type QuickNote, type QuickNotePatch, type Tint,
   } from "./quickNotes";
+  import ClassPicker from "./ClassPicker.svelte";
 
   let {
     note = null,
     variant = "card",
     autofocus = false,
+    subjectId = null,
     onsaved,
     ondeleted,
   }: {
     note?: QuickNote | null;
     variant?: "card" | "window";
     autofocus?: boolean;
+    /** The class a new note starts with. */
+    subjectId?: number | null;
     onsaved?: (note: QuickNote) => void;
     ondeleted?: (id: number) => void;
   } = $props();
@@ -27,6 +31,8 @@
   let tint = $state<Tint>(note?.tint ?? "rose");
   // svelte-ignore state_referenced_locally
   let pinned = $state(note?.pinned ?? false);
+  // svelte-ignore state_referenced_locally
+  let subject = $state<number | null>(note ? note.subject_id : subjectId);
   let dirty = false;
   let status = $state<"saved" | "editing" | "saving" | "conflict" | "error">("saved");
   let message = $state("");
@@ -39,6 +45,7 @@
     body = next.body;
     tint = next.tint;
     pinned = next.pinned;
+    subject = next.subject_id;
     dirty = false;
     status = "saved";
   }
@@ -63,7 +70,7 @@
         if (!current) {
           if (!draft.trim() && !Object.keys(patch).length) return;
           status = "saving";
-          current = await createQuickNote(draft, tint);
+          current = await createQuickNote(draft, tint, subject);
           if (pinned) current = await saveQuickNote(current, { pinned });
           if (variant === "window") history.replaceState(null, "", `#quick-note/${current.id}`);
         } else {
@@ -94,13 +101,17 @@
       current = await getQuickNote(current.id);
       status = "saving";
       dirty = true;
-      await flush({ tint, pinned });
+      await flush({ tint, pinned, subject_id: subject });
     } catch (cause) { status = "error"; message = (cause as Error).message; }
   }
 
   function chooseTint(next: Tint) {
     tint = next;
     void flush({ tint: next });
+  }
+  function chooseClass(next: number | null) {
+    subject = next;
+    if (current) void flush({ subject_id: subject });
   }
   function togglePin() {
     pinned = !pinned;
@@ -157,7 +168,7 @@
   });
 </script>
 
-<article class="quick-note {variant}" data-tint={tint} class:pinned aria-label={`Quick note: ${noteTitle(body)}`}>
+<article class="quick-note {variant}" data-tint={tint} data-quick-note={current?.id} class:pinned aria-label={`Quick note: ${noteTitle(body)}`}>
   <header>
     <span class="meta">{variant === "window" ? "rika! · quick note" : pinned ? "pinned" : since(current?.updated_at)}</span>
     <div class="tools">
@@ -196,6 +207,7 @@
       <span class="warn">{message}</span>
       <button type="button" class="link" onclick={() => { status = "editing"; void flush(); }}>Retry</button>
     {:else}
+      <ClassPicker value={subject} onchange={chooseClass} />
       <span>{status === "saved" ? (current ? "saved" : "not saved yet") : status === "saving" ? "saving…" : "editing…"}</span>
       <span>{body.length ? `${body.trim().split(/\s+/).filter(Boolean).length} words` : ""}</span>
     {/if}

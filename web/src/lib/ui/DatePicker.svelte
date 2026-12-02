@@ -8,16 +8,26 @@
    * it opens a month in a popover. Weeks start on Monday, as in the calendar's mini month.
    * Arrow keys walk the days (Page Up/Down a month, Home/End the week), Enter or a click
    * picks one and returns focus to the button; Escape closes only the calendar.
+   * With `display`, the whole control is one button showing that text (a week's range, a
+   * short date) that opens the same calendar; nothing is typed.
    */
-  let { value = $bindable(""), id, label, required = false, disabled = false }: {
+  let { value = $bindable(""), id, label, required = false, disabled = false, display, look = "field", action = "clear", onpick }: {
     /** `YYYY-MM-DD`, or empty for no date. */
     value?: string;
-    /** The input's id, for the field's own `<label for>`. */
+    /** The input's (or the `display` button's) id, for the field's own `<label for>`. */
     id: string;
     /** The field's name ("Target date"); the button and calendar are "Choose target date". */
     label: string;
     required?: boolean;
     disabled?: boolean;
+    /** Shown on a single calendar button instead of the typeable field. */
+    display?: string;
+    /** The `display` button's look: a field, or a toolbar button. */
+    look?: "field" | "button";
+    /** The calendar's footer action: clear the date, or pick today. */
+    action?: "clear" | "today";
+    /** Called with each picked day. */
+    onpick?: (day: string) => void;
   } = $props();
 
   const ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -79,6 +89,7 @@
   function pick(day: string) {
     value = day;
     popover?.close(true);
+    onpick?.(day);
   }
 
   function clear() {
@@ -100,14 +111,23 @@
   }
 </script>
 
-<div class="date-field">
-  <input bind:this={input} {id} bind:value {required} {disabled} inputmode="numeric" autocomplete="off" placeholder="YYYY-MM-DD" maxlength="10" />
-  <Popover bind:this={popover} bind:open label={pickLabel} placement="bottom-end">
+<div class="date-field" class:shown={display !== undefined}>
+  {#if display === undefined}
+    <input bind:this={input} {id} bind:value {required} {disabled} inputmode="numeric" autocomplete="off" placeholder="YYYY-MM-DD" maxlength="10" />
+  {/if}
+  <Popover bind:this={popover} bind:open label={pickLabel} placement={display === undefined ? "bottom-end" : "bottom-start"}>
     {#snippet trigger(props)}
-      <button type="button" class="pick" {disabled} {...props}>
-        <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="10" rx="2" /><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3" /></svg>
-        <span class="sr-only">{pickLabel}</span>
-      </button>
+      {#if display === undefined}
+        <button type="button" class="pick" {disabled} {...props}>
+          <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="10" rx="2" /><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3" /></svg>
+          <span class="sr-only">{pickLabel}</span>
+        </button>
+      {:else}
+        <button type="button" {id} class="shown-button {look}" {disabled} {...props}>
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="10" rx="2" /><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3" /></svg>
+          <span class="shown-text">{display}</span><span class="sr-only">, {pickLabel}</span>
+        </button>
+      {/if}
     {/snippet}
     <div class="calendar">
       <header>
@@ -125,7 +145,11 @@
         {/each}
       </div>
       <footer>
-        <button type="button" class="clear" disabled={!value} onclick={clear}>Clear date</button>
+        {#if action === "today"}
+          <button type="button" class="clear" onclick={() => pick(localToday())}>Today</button>
+        {:else}
+          <button type="button" class="clear" disabled={!value} onclick={clear}>Clear date</button>
+        {/if}
       </footer>
     </div>
   </Popover>
@@ -168,6 +192,58 @@
     stroke: currentColor;
     stroke-width: 1.4;
     stroke-linecap: round;
+  }
+  /* `display`: one button opens the calendar, styled as a field or a toolbar button. */
+  .date-field.shown {
+    display: inline-grid;
+    min-width: 0;
+  }
+  .shown-button {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    min-width: 0;
+    height: var(--control-h);
+    padding: 0 10px;
+    box-sizing: border-box;
+    border: 1px solid var(--border);
+    color: var(--ink);
+    font: 400 var(--fs-control) / 1 var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    text-align: left;
+    cursor: pointer;
+  }
+  .shown-button.field {
+    border-radius: var(--r-field);
+    background: var(--chrome);
+  }
+  .shown-button.button {
+    padding: 0 12px;
+    border-color: var(--hairline);
+    border-radius: var(--r-control);
+    background: color-mix(in srgb, var(--solid-panel, var(--surface)) 40%, transparent);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .shown-button:hover:not(:disabled),
+  .shown-button[aria-expanded="true"] {
+    border-color: var(--br-lineHot, var(--border));
+    background: color-mix(in srgb, var(--ink) 8%, transparent);
+  }
+  .shown-button svg {
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.4;
+    stroke-linecap: round;
+    color: var(--muted);
+  }
+  .shown-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .calendar {
     display: grid;

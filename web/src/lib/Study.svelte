@@ -1,26 +1,23 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { fly } from "svelte/transition";
   import { Button } from "@nunera/bracket";
   import { api } from "./api";
   import Icon from "./Icon.svelte";
   import SchemaMaps from "./SchemaMaps.svelte";
   import StudyGuide from "./StudyGuide.svelte";
   import { useWorkspaceContext } from "./workspaceContext.svelte";
-  import HelpersView from "./study/HelpersView.svelte";
-  import HistoryNav from "./study/HistoryNav.svelte";
-  import HistoryView from "./study/HistoryView.svelte";
   import ItemEditor from "./study/ItemEditor.svelte";
   import PlansView from "./study/PlansView.svelte";
   import ProgressView from "./study/ProgressView.svelte";
   import Reflections from "./study/Reflections.svelte";
   import SessionEditor from "./study/SessionEditor.svelte";
   import SessionNotes from "./study/SessionNotes.svelte";
+  import SessionView from "./study/SessionView.svelte";
   import SubjectsColumn from "./study/SubjectsColumn.svelte";
-  import TaskList from "./study/TaskList.svelte";
-  import TimerPanel from "./study/TimerPanel.svelte";
-  import type { Collection, Guide, GuideState, Item, Session, Settings, Workspace } from "./study/types";
-  import Select from "./ui/Select.svelte";
+  import ToolsView from "./study/ToolsView.svelte";
+  import type { Collection, Guide, GuideState, Item, Session, Settings, StudyTool, Workspace } from "./study/types";
+  import StudyNotes from "./study/StudyNotes.svelte";
+  import { useFocus } from "./rika/focus.svelte";
 
   let { revision = 0, demo = false }: { revision?: number; demo?: boolean } =
     $props();
@@ -28,31 +25,38 @@
   function confirm(message: string) {
     return pane.active && window.confirm(message);
   }
-  /** The hub's tabs; "session" is the focus-first timer with its two drawers. */
+  /** The class pane's tabs; "session" is the current task with the timer under it. */
   const TABS = [
     { id: "session", label: "Session" },
     { id: "overview", label: "Progress" },
     { id: "exams", label: "Exams & plans" },
     { id: "map", label: "Mind map" },
     { id: "tools", label: "Tools" },
+    { id: "notes", label: "Notes" },
   ] as const;
-  /** "guide" is the full 14-step guide, reached from the guide drawer, not a tab. */
+  /** "guide" is the full 14-step guide, reached from the Guide & notes panel, not a tab. */
   type Tab = (typeof TABS)[number]["id"] | "guide";
-  const TOOLS = [{ value: "history", label: "History" }, { value: "helpers", label: "Helpers" }];
-  /** Drawer open state, remembered per browser. */
-  const DRAWERS_KEY = "kitty.study.drawers";
-  let drawers = $state({ left: false, right: false });
-  try {
-    const saved = JSON.parse(localStorage.getItem(DRAWERS_KEY) || "{}");
-    drawers = { left: saved.left === true, right: saved.right === true };
-  } catch { /* Both closed by default. */ }
-  function toggleDrawer(side: "left" | "right", open = !drawers[side]) {
-    drawers = { ...drawers, [side]: open };
-    try { localStorage.setItem(DRAWERS_KEY, JSON.stringify(drawers)); } catch { /* The state still applies in this session. */ }
+  /** The class list ([) and the Guide & notes panel (]) are remembered per browser; so is the chosen class. */
+  const CLASSES_KEY = "kitty.study.classes";
+  const GUIDE_KEY = "kitty.study.guide";
+  const CLASS_KEY = "kitty.study.class";
+  const stored = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
+  const remember = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* The state still applies in this session. */ } };
+  let classesOpen = $state(stored(CLASSES_KEY) ? stored(CLASSES_KEY) === "1" : window.innerWidth >= 760);
+  let guideOpen = $state(stored(GUIDE_KEY) === "1");
+  function toggleClasses(open = !classesOpen) {
+    classesOpen = open;
+    remember(CLASSES_KEY, open ? "1" : "0");
   }
-  /** The session ring fills the room the session page has: 240–380px, leaving space for the chip, controls and drawer row. */
-  let focusWidth = $state(0), focusHeight = $state(0);
-  const ringSize = $derived(Math.round(Math.max(240, Math.min(380, focusWidth - 32, focusHeight - 290))));
+  function toggleGuide(open = !guideOpen) {
+    guideOpen = open;
+    remember(GUIDE_KEY, open ? "1" : "0");
+  }
+  let guideButton = $state<HTMLButtonElement>();
+  let sessionView = $state<ReturnType<typeof SessionView>>();
+  let tools = $state<ReturnType<typeof ToolsView>>();
+  /** The task picked as the Session headline. */
+  let taskId = $state<number | null>(null);
   let data = $state<Workspace | null>(null);
   let error = $state("");
   let notice = $state("");
@@ -62,10 +66,13 @@
   let serverOffset = $state(0);
   let loaded = $state(false);
   let tab = $state<Tab>("session");
-  let tool = $state("history");
+  let tool = $state<StudyTool>("history");
   let historyPeriod = $state<"week" | "month">("week");
   let historyDate = $state("");
   let subjectId = $state("");
+  const focusSubject = $derived(subjectId ? data?.subjects.find((item) => String(item.id) === subjectId) : undefined);
+  useFocus(() => focusSubject && data ? { kind: "study_subject", id: focusSubject.id, title: focusSubject.name || focusSubject.title || "Subject",
+    detail: `${data.tasks.filter((item) => item.subject_id === focusSubject.id && !item.done).length} open tasks · timer ${data.timer.status}` } : null);
   let projectId = $state("");
   let targetId = $state("");
   let notes = $state("");
@@ -73,7 +80,7 @@
   let notesDirty = $state(false);
   let noteRevision = $state(0);
   let editing = $state<{ kind: Collection; item: Item } | null>(null);
-  let sessionEditing = $state<{ session: Session | null } | null>(null);
+  let sessionEditing = $state<{ session: Session | null; subjectId?: string } | null>(null);
   let aiText = $state("");
   const blankGuide = (): GuideState => ({checked: Array(14).fill(false), responses: Array(14).fill(""), reflection: "", next_review: ""});
   let guideState = $state<GuideState>(blankGuide());
@@ -110,11 +117,6 @@
   let notePhase: string | null = null;
   const snapshotKey = "kitty-study-snapshot";
   const selectedId = (value: string) => (value ? Number(value) : null);
-  const historyLabel = $derived(data
-    ? data.stats.history.period === "month"
-      ? new Date(`${data.stats.history.start}T12:00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" })
-      : `Week of ${new Date(`${data.stats.history.start}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`
-    : "");
   const remaining = $derived(
     data?.timer.status === "running" && data.timer.deadline_at
       ? Math.max(
@@ -157,9 +159,16 @@
       distractions = result.timer.distractions;
       noteRevision = result.timer.revision;
     }
-    if (!loaded || result.timer.status !== "idle") {
+    if (result.timer.status !== "idle") {
       subjectId = result.timer.subject_id?.toString() || "";
       projectId = result.timer.project_id?.toString() || "";
+      targetId = result.timer.target_id?.toString() || "";
+    } else if (!loaded) {
+      // Idle, Study reopens on the class chosen last, while it still exists.
+      const last = stored(CLASS_KEY);
+      const timerSubject = result.timer.subject_id?.toString() || "";
+      subjectId = last !== null && (last === "" || result.subjects.some((item) => String(item.id) === last)) ? last : timerSubject;
+      projectId = subjectId === timerSubject ? result.timer.project_id?.toString() || "" : "";
       targetId = result.timer.target_id?.toString() || "";
     }
     loaded = true;
@@ -273,15 +282,23 @@
     const target = event.target as HTMLElement | null;
     if (event.defaultPrevented || target?.closest("input,textarea,select,[contenteditable=true],.schema,[role=dialog],[role=menu],[role=listbox]"))
       return false;
-    // [ and ] work from anywhere on the session page, a drawer's buttons included.
-    if (tab === "session" && (event.key === "[" || event.key === "]")) {
+    if (tab === "tools" && tools?.handleKey(event)) return true;
+    // [ and ] work from anywhere in Study, the panels' buttons included.
+    if (event.key === "[" || event.key === "]") {
       event.preventDefault();
-      toggleDrawer(event.key === "[" ? "left" : "right");
+      if (event.key === "[") toggleClasses();
+      else toggleGuide();
       return true;
     }
-    if (event.key === "Escape" && tab === "session" && (drawers.left || drawers.right) && target?.closest(".drawer")) {
+    if (event.key === "Escape" && guideOpen && target?.closest(".side")) {
       event.preventDefault();
-      toggleDrawer(target.closest(".drawer.left") ? "left" : "right", false);
+      toggleGuide(false);
+      guideButton?.focus();
+      return true;
+    }
+    if (tab === "session" && event.key.toLowerCase() === "t" && !event.shiftKey) {
+      event.preventDefault();
+      sessionView?.addToQueue();
       return true;
     }
     if (target?.closest("button")) return false;
@@ -369,7 +386,7 @@
       ) {
         aiText = detail.text;
         tab = "tools";
-        tool = "helpers";
+        tool = "ai";
       }
     };
     const focusNode = async (event: Event) => {
@@ -431,6 +448,9 @@
       }
     }
   });
+  $effect(() => {
+    if (loaded) remember(CLASS_KEY, subjectId);
+  });
 
   $effect(() => {
     const label = tab === "guide" ? "Guide" : TABS.find((item) => item.id === tab)?.label;
@@ -455,20 +475,30 @@
     return () => pane.setStatus(null);
   });
 
-  /** Sizes the session page to the window, so it never scrolls. */
-  function fill(node: HTMLElement) {
+  /**
+   * Sizes the pane's stage so Study ends at the window's foot and the page never scrolls;
+   * the stage scrolls inside instead. A stage the layout lets grow (`overflow: visible`, the
+   * narrow layout) keeps its natural height. A new `_layout` value re-measures.
+   */
+  function fill(node: HTMLElement, _layout: unknown) {
     let frame = 0;
     const size = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         const main = node.closest("main");
-        if (!main || !node.offsetParent) return;
+        const study = node.closest(".study");
+        if (!main || !study || !node.offsetParent) return;
+        if (getComputedStyle(node).overflowY !== "auto") {
+          node.style.removeProperty("height");
+          node.style.removeProperty("--map-height");
+          return;
+        }
         // Grow into the slack below, or shrink by what overflows the window; never collapse
         // first, so a resize-sensitive child (the mind map) sees one size change.
         const box = node.getBoundingClientRect();
-        const slack = main.getBoundingClientRect().bottom - parseFloat(getComputedStyle(main).borderBottomWidth || "0") - box.bottom;
+        const slack = main.getBoundingClientRect().bottom - parseFloat(getComputedStyle(main).borderBottomWidth || "0") - study.getBoundingClientRect().bottom;
         const over = document.documentElement.scrollHeight - innerHeight;
-        const next = Math.floor(box.height + (over > 0 ? -over : slack));
+        const next = Math.max(240, Math.floor(box.height + (over > 0 ? -over : slack)));
         if (Math.abs(next - box.height) < 1) return;
         const height = `${next}px`;
         node.style.height = height;
@@ -481,7 +511,20 @@
     const styles = new MutationObserver(size);
     styles.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
     window.addEventListener("resize", size);
-    return { destroy() { cancelAnimationFrame(frame); observer.disconnect(); styles.disconnect(); window.removeEventListener("resize", size); } };
+    return {
+      update: size,
+      destroy() { cancelAnimationFrame(frame); observer.disconnect(); styles.disconnect(); window.removeEventListener("resize", size); },
+    };
+  }
+  /** Picking a queued task makes it the headline, moving to its class when the timer allows. */
+  function pickTask(task: Item) {
+    const owner = task.subject_id == null ? "" : String(task.subject_id);
+    if (owner !== subjectId) {
+      if (data?.timer.status !== "idle") { error = "Stop the current cycle before changing focus."; return; }
+      subjectId = owner;
+      projectId = "";
+    }
+    taskId = task.id;
   }
 
   function openEditor(kind: Collection, item?: Item, defaults: Partial<Item> = {}) {
@@ -508,9 +551,9 @@
       checklist: (task.checklist || []).map((item) => item.id === checklistId ? { ...item, done: !item.done } : item),
     });
   }
-  async function deleteSession(session: Session) {
-    if (confirm("Delete this completed session? Its study time and streak contribution will be removed."))
-      await change("/study/sessions", { action: "delete", id: session.id, revision: session.revision, request_id: crypto.randomUUID() });
+  async function deleteSession(session: Session): Promise<boolean> {
+    if (!confirm("Delete this completed session? Its study time and streak contribution will be removed.")) return false;
+    return change("/study/sessions", { action: "delete", id: session.id, revision: session.revision, request_id: crypto.randomUUID() });
   }
   /** Timer settings save as they change and apply from the next phase. */
   function saveSettings(next: Settings) {
@@ -522,212 +565,280 @@
 </script>
 
 <section class="study" aria-label="Study workspace">
-  <header class="section-header">
-    <h2>Study</h2>
-    {#if data}
-      <nav class="tabs" aria-label="Study tools" data-page-tabs>
-        {#each TABS as item (item.id)}<Button size="sm" aria-pressed={tab === item.id} onclick={() => (tab = item.id)}>{item.label}</Button>{/each}
-      </nav>
-    {/if}
-  </header>
   {#if error}<p class="error" role="alert">{error}<button class="dismiss-message" aria-label="Dismiss message" onclick={() => (error = "")}>×</button></p>{/if}
   {#if notice}<p class="notice" role="status">{notice}<button class="dismiss-message" aria-label="Dismiss message" onclick={() => (notice = "")}>×</button></p>{/if}
   {#if !online}<p class="offline" role="status">Offline · showing your last snapshot. <Button size="sm" onclick={() => load()}>Reconnect</Button></p>{/if}
   {#if data}
-    {#if tab === "session"}
-      {@const open = data.tasks.filter((item) => !item.done).length}
-      <div class="focus-first" class:left-open={drawers.left} class:right-open={drawers.right} use:fill bind:clientWidth={focusWidth} bind:clientHeight={focusHeight}>
-        <section class="solo" aria-label="Focus">
-          <TimerPanel {data} bind:targetId {subjectId} {projectId} {remaining} {clockLabel} {phaseTotal} {ringSize} disabled={busy || !online} ontimer={timerAction} onsettings={saveSettings} />
-        </section>
-        <button type="button" class="edge left" aria-label="Subjects & tasks" aria-controls="study-drawer-left" aria-expanded={drawers.left}
-          title="Subjects & tasks ([)" onclick={() => toggleDrawer("left")}>
-          <Icon name="study" size={16} /><span>Subjects & tasks</span>{#if open}<span class="count">{open}</span>{/if}
-        </button>
-        <button type="button" class="edge right" aria-label="Guide & notes" aria-controls="study-drawer-right" aria-expanded={drawers.right}
-          title="Guide & notes (])" onclick={() => toggleDrawer("right")}>
-          <Icon name="notes" size={16} /><span>Guide & notes</span>
-        </button>
-        {#if drawers.left}
-          <aside id="study-drawer-left" class="drawer left" aria-label="Subjects & tasks" transition:fly={{ x: -40, duration: 180 }}>
-            <SubjectsColumn {data} bind:subjectId bind:projectId locked={data.timer.status !== "idle"} disabled={busy || !online}
-              onedit={openEditor} oncreate={createItem} ontoggle={toggleTask} onchecklist={toggleChecklist} />
-          </aside>
-        {/if}
-        {#if drawers.right}
-          <aside id="study-drawer-right" class="drawer right" aria-label="Guide & notes" transition:fly={{ x: 40, duration: 180 }}>
-            <StudyGuide bind:value={guideState} phase={data.timer.phase} active={data.timer.status !== "idle"} busy={busy || !online}
-              onchange={() => (guideDirty = true)} onfull={() => (tab = "guide")} />
-            <hr class="rule" />
-            <SessionNotes timer={data.timer} bind:notes bind:distractions bind:notesDirty bind:noteRevision disabled={busy || !online} {confirm} onannotate={() => timerAction("annotate")} />
-            <Reflections show="due" guides={data.guides} subjects={data.subjects} today={data.stats.today} onopen={openGuide} />
-          </aside>
-        {/if}
-      </div>
-    {:else if tab === "guide"}
-      <div class="surface page">
-        <StudyGuide mode="full" bind:value={guideState} phase={data.timer.phase} active={data.timer.status !== "idle"} busy={busy || !online}
-          onchange={() => (guideDirty = true)} onnew={resetGuide} />
-        <Reflections show="saved" guides={data.guides} subjects={data.subjects} today={data.stats.today} onopen={openGuide} />
-      </div>
-    {:else if tab === "map"}
-      <div class="map-host" use:fill><SchemaMaps {revision} {demo} section="study" /></div>
-    {:else if tab === "overview"}
-      <HistoryNav stats={data.stats} period={historyPeriod} date={historyDate} label={historyLabel} onnavigate={navigateHistory} />
-      <ProgressView {data} period={historyPeriod} onedit={openEditor} onlog={() => (sessionEditing = { session: null })} />
-    {:else if tab === "exams"}
-      <PlansView {data} disabled={busy || !online} {change} {confirm} notify={(message) => (notice = message)} fail={(message) => (error = message)}
-        onedit={openEditor} onopen={openGuide} onstudy={(exam) => {
-          if (data?.timer.status === "idle") { subjectId = exam.subject_id ? String(exam.subject_id) : ""; projectId = ""; }
-          else error = "Stop the current cycle before changing focus.";
-          tab = "session";
-        }} />
-    {:else if tab === "tools"}
-      <div class="tool-switch"><Select label="Tool" options={TOOLS} bind:value={tool} /></div>
-      {#if tool === "history"}
-        <HistoryNav stats={data.stats} period={historyPeriod} date={historyDate} label={historyLabel} onnavigate={navigateHistory} />
-        <HistoryView {data} period={historyPeriod} label={historyLabel} onopen={(session) => (sessionEditing = { session: session ?? null })} ondelete={deleteSession} />
+    {@const current = data.subjects.find((item) => String(item.id) === subjectId)}
+    {@const name = current?.name || "Open study"}
+    <div class="split" class:hidden={!classesOpen}>
+      {#if classesOpen}
+        <SubjectsColumn {data} bind:subjectId bind:projectId locked={data.timer.status !== "idle"} disabled={busy || !online}
+          onedit={openEditor} oncreate={createItem} ontoggle={toggleTask} />
       {:else}
-        <HelpersView bind:text={aiText} {demo} active={pane.active}
-          ontemplate={(template) => { setNoteDraft(template); tab = "session"; toggleDrawer("right", true); }}
-          onresult={(text) => { setNoteDraft(text); tab = "session"; toggleDrawer("right", true); }} />
+        <h1 class="sr-only">Study</h1>
       {/if}
-    {/if}
+      <section class="pane" aria-label={name}>
+        <header class="pane-head">
+          <button type="button" class="icon" aria-label="Classes" aria-pressed={classesOpen} title="Classes ([)" onclick={() => toggleClasses()}><Icon name="dock-side" size={16} /></button>
+          <span class="dot" style:background={current?.color || "var(--subtle)"} aria-hidden="true"></span>
+          <h2>{name}</h2>
+          <nav class="tabs" aria-label="Study tools" data-page-tabs>
+            {#each TABS as item (item.id)}
+              <button type="button" aria-current={tab === item.id ? "page" : undefined} onclick={() => (tab = item.id)}>{item.label}</button>
+            {/each}
+          </nav>
+          <span class="grow"></span>
+          <button type="button" class="icon" bind:this={guideButton} aria-label="Guide & notes" aria-pressed={guideOpen} title="Guide & notes (])"
+            onclick={() => toggleGuide()}><Icon name="notes" size={16} /></button>
+        </header>
+        <div class="work" class:guide={guideOpen}>
+          <div class="stage" class:map={tab === "map"} class:bleed={tab === "session" || tab === "exams" || tab === "map" || tab === "tools"}
+            use:fill={[tab, classesOpen, guideOpen, !!error, !!notice, online]}>
+            {#if tab === "session"}
+              <SessionView bind:this={sessionView} {data} {subjectId} {projectId} bind:targetId {taskId} {remaining} {clockLabel} {phaseTotal} {now}
+                disabled={busy || !online} locked={data.timer.status !== "idle"} ontimer={timerAction} onsettings={saveSettings}
+                onchecklist={toggleChecklist} oncreate={createItem} onpick={pickTask} />
+            {:else if tab === "guide"}
+              <div class="page">
+                <StudyGuide mode="full" bind:value={guideState} phase={data.timer.phase} active={data.timer.status !== "idle"} busy={busy || !online}
+                  onchange={() => (guideDirty = true)} onnew={resetGuide} />
+                <Reflections show="saved" guides={data.guides} subjects={data.subjects} today={data.stats.today} onopen={openGuide} />
+              </div>
+            {:else if tab === "notes"}
+              <StudyNotes subjects={data.subjects} />
+            {:else if tab === "map"}
+              <SchemaMaps {revision} {demo} section="study" />
+            {:else if tab === "overview"}
+              <ProgressView {data} period={historyPeriod} date={historyDate} onnavigate={navigateHistory} onedit={openEditor}
+                onlog={(subject) => (sessionEditing = { session: null, subjectId: subject })} />
+            {:else if tab === "exams"}
+              <PlansView {data} disabled={busy || !online} {change} {confirm} notify={(message) => (notice = message)} fail={(message) => (error = message)}
+                onedit={openEditor} onopen={openGuide} onstudy={(exam) => {
+                  if (data?.timer.status === "idle") { subjectId = exam.subject_id ? String(exam.subject_id) : ""; projectId = ""; }
+                  else error = "Stop the current cycle before changing focus.";
+                  tab = "session";
+                }} />
+            {:else if tab === "tools"}
+              <ToolsView bind:this={tools} bind:tool bind:aiText {data} period={historyPeriod} date={historyDate} onnavigate={navigateHistory}
+                {subjectId} {projectId} disabled={busy || !online} {change} ondelete={deleteSession} {demo} active={pane.active}
+                ontemplate={(template) => { setNoteDraft(template); tab = "session"; toggleGuide(true); }}
+                onresult={(text) => { setNoteDraft(text); tab = "session"; toggleGuide(true); }} />
+            {/if}
+          </div>
+          {#if guideOpen}
+            <aside class="side" aria-label="Guide & notes">
+              <StudyGuide bind:value={guideState} phase={data.timer.phase} active={data.timer.status !== "idle"} busy={busy || !online}
+                onchange={() => (guideDirty = true)} onfull={() => (tab = "guide")} />
+              <hr class="rule" />
+              <SessionNotes timer={data.timer} bind:notes bind:distractions bind:notesDirty bind:noteRevision disabled={busy || !online} {confirm} onannotate={() => timerAction("annotate")} />
+              <Reflections show="due" guides={data.guides} subjects={data.subjects} today={data.stats.today} onopen={openGuide} />
+            </aside>
+          {/if}
+        </div>
+      </section>
+    </div>
   {:else}<p role="status">Loading…</p>{/if}
   {#if editing && data}
     {#key editing}<ItemEditor kind={editing.kind} item={editing.item} {data} disabled={busy || !online} {change} ondelete={deleteItem} onclose={() => (editing = null)} />{/key}
   {/if}
   {#if sessionEditing && data}
-    {#key sessionEditing}<SessionEditor session={sessionEditing.session} {data} {subjectId} {projectId} disabled={busy || !online} {change} onclose={() => (sessionEditing = null)} />{/key}
+    {#key sessionEditing}<SessionEditor session={sessionEditing.session} {data} subjectId={sessionEditing.subjectId ?? subjectId} {projectId} disabled={busy || !online} {change} onclose={() => (sessionEditing = null)} />{/key}
   {/if}
 </section>
 
 <style>
   .study {
-    container: study / inline-size;
+    container: study-shell / inline-size;
     display: grid;
     gap: 12px;
     min-width: 0;
   }
-  .section-header {
+  /* Classes first, tools beside: the class list, then the chosen class's pane. */
+  .split {
+    display: grid;
+    grid-template-columns: 290px minmax(0, 1fr);
+    gap: 14px;
+    min-width: 0;
+    padding-top: 6px;
+  }
+  .split.hidden {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* The list takes the pane's height and scrolls, never stretching the row. */
+  .split > :global(.classes) {
+    height: 0;
+    min-height: 100%;
+  }
+  .pane {
     display: flex;
-    align-items: center;
-    gap: 18px;
+    flex-direction: column;
+    min-width: 0;
+    border: 1px solid var(--surface-border, var(--hairline));
+    border-radius: var(--r-panel);
+    background: var(--surface-fill, color-mix(in srgb, var(--surface-raised) 60%, transparent));
+    box-shadow: var(--surface-shadow, none);
+  }
+  .pane-head {
+    display: flex;
     flex-wrap: wrap;
-    min-height: var(--control-h-lg, 32px);
+    align-items: center;
+    gap: 6px 10px;
+    min-height: 52px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
   }
   h2 {
-    margin: 0;
+    margin: 0 10px 0 0;
+    overflow: hidden;
+    max-width: 16em;
+    font: 600 15px/1 var(--font-ui);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .grow {
+    flex: 1;
+  }
+  .icon {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: var(--control-h);
+    height: var(--control-h);
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--r-control);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .icon:hover {
+    color: var(--ink);
+    background: color-mix(in srgb, var(--ink) 8%, transparent);
+  }
+  .icon[aria-pressed="true"] {
+    color: var(--ink);
+    background: color-mix(in srgb, var(--ink) 10%, transparent);
   }
   .tabs {
     display: flex;
-    gap: 4px;
     flex-wrap: wrap;
+    gap: 2px;
   }
-  /* Focus-first: the timer alone, centred. The drawer buttons sit in a row along the top,
-     and the drawers slide in from the edges below that row, so they never cover a button. */
-  .focus-first {
-    --edge-row: 56px;
-    --drawer-w: min(320px, calc(100% - 48px));
-    position: relative;
-    display: grid;
-    min-height: 420px;
-    overflow: hidden;
-  }
-  .solo {
-    display: grid;
-    place-items: center;
-    min-width: 0;
-    padding-block: var(--edge-row);
-  }
-  .solo :global(.timer-card) {
-    width: min(100%, calc(var(--ring, 260px) + 48px));
-  }
-  .edge {
-    position: absolute;
-    top: 6px;
-    z-index: 3;
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 120px;
-    height: 44px;
-    padding: 0 16px;
-    border: 1px solid var(--hairline);
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--solid-panel, #1c1c1c) 62%, transparent);
+  .tabs button {
+    height: var(--control-h);
+    padding: 0 9px;
+    border: 0;
+    border-radius: var(--r-control);
+    background: transparent;
     color: var(--muted);
-    font: 500 14px/1 var(--font-ui);
+    font: 500 var(--fs-chrome) / 1 var(--font-code);
     white-space: nowrap;
     cursor: pointer;
-    transition: color 120ms, border-color 120ms;
   }
-  .edge:hover,
-  .edge[aria-expanded="true"] {
+  .tabs button:hover {
     color: var(--ink);
   }
-  .edge[aria-expanded="true"] {
-    border-color: color-mix(in srgb, var(--ink) 28%, var(--hairline));
+  .tabs [aria-current="page"] {
+    color: var(--ink);
+    background: color-mix(in srgb, var(--ink) 9%, transparent);
   }
-  .edge.left {
-    left: 0;
+  .work {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    flex: 1;
+    min-height: 0;
   }
-  .edge.right {
-    right: 0;
+  .work.guide {
+    grid-template-columns: minmax(0, 1fr) 300px;
   }
-  .edge .count {
-    color: var(--muted);
-    font: 500 12px var(--font-ui);
+  /* The tab's room: it scrolls inside, sized to the window by `fill`. */
+  .stage {
+    container: study / inline-size;
+    min-width: 0;
+    min-height: 240px;
+    padding: 16px 18px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
-  .drawer {
-    position: absolute;
-    top: var(--edge-row);
-    bottom: 0;
-    z-index: 2;
+  /* Tabs that draw their own full-bleed hairlines and insets. */
+  .stage.bleed {
+    padding: 0;
+  }
+  /* Like the class list: the pane's height, scrolling inside. */
+  .side {
+    height: 0;
+    min-height: 100%;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     align-content: start;
     gap: 12px;
-    width: var(--drawer-w);
-    box-sizing: border-box;
+    min-width: 0;
     padding: 14px 16px;
     overflow-y: auto;
     overscroll-behavior: contain;
-    border: 1px solid var(--hairline);
-    background: color-mix(in srgb, var(--solid-panel, #1c1c1c) 90%, transparent);
-    box-shadow: var(--overlay-shadow);
-    backdrop-filter: blur(24px) saturate(140%);
-    -webkit-backdrop-filter: blur(24px) saturate(140%);
+    border-left: 1px solid var(--hairline);
+    animation: side-in var(--motion-ms) var(--motion-ease) both;
   }
-  .drawer.left {
-    left: 0;
-    border-left: 0;
-    border-radius: 0 14px 14px 0;
-  }
-  .drawer.right {
-    right: 0;
-    border-right: 0;
-    border-radius: 14px 0 0 14px;
-  }
-  .drawer hr {
+  .side hr {
     width: 100%;
     margin: 0;
   }
+  @keyframes side-in {
+    from {
+      opacity: 0;
+      transform: translateX(16px);
+    }
+  }
   @media (prefers-reduced-motion: reduce) {
-    .edge {
-      transition: none;
+    .side {
+      animation: none;
+    }
+  }
+  :global(:root[data-motion="reduced"]) .side {
+    animation: none;
+  }
+  /* Narrow: the list stacks over the pane and the page scrolls; the mind map keeps its fitted stage. */
+  @container study-shell (max-width: 760px) {
+    /* The tabs take their own row under the class name and the panel buttons. */
+    .tabs {
+      order: 1;
+      flex-basis: 100%;
+      padding-bottom: 8px;
+    }
+    .pane-head {
+      padding-top: 8px;
+    }
+    .split {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .split > :global(.classes) {
+      height: auto;
+      min-height: 0;
+      overflow: visible;
+    }
+    .work.guide {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .side {
+      height: auto;
+      min-height: 0;
+      border-top: 1px solid var(--hairline);
+      border-left: 0;
+    }
+    .stage:not(.map) {
+      overflow: visible;
     }
   }
   .page {
     display: grid;
     gap: 16px;
-    padding: 16px 18px;
-  }
-  .map-host {
-    min-height: 360px;
-  }
-  .tool-switch {
-    justify-self: start;
   }
   .error {
     color: var(--warning);

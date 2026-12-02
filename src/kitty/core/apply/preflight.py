@@ -425,9 +425,12 @@ _SNAPSHOT = r"""
   // suppress autofill. Only code-named fields, or a page of nothing but such
   // fields, are verification evidence.
   const otpInputs = all('input[autocomplete=one-time-code]');
+  // "Postal Code" (Eightfold tags it one-time-code too) named the whole
+  // application a verification step; address and phone codes are not one-time codes.
   const codeNamed = e => /\b(?:code|otp|pin|passcode|verification|verify|token)\b|one[- ]time/i.test([
     ...[...(e.labels || [])].map(text), e.getAttribute('aria-label'), e.placeholder, e.name, e.id,
-    e.getAttribute('data-test-id')].filter(Boolean).join(' ').replace(/[_-]/g, ' '));
+    e.getAttribute('data-test-id')].filter(Boolean).join(' ').replace(/[_-]/g, ' ')
+    .replace(/\b(?:postal|zip|post|country|area|dial(?:ing)?)\s+code\b/ig, ' '));
   const otpOnly = otpInputs.length > 0 &&
     all('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button]):not([type=file]), textarea, select')
       .every(e => otpInputs.includes(e));
@@ -464,7 +467,10 @@ _SNAPSHOT = r"""
   const errors = all('[aria-invalid=true], [data-automation-id=errorMessage], .field-error, [role=alert]')
     .filter(e => e.getAttribute('aria-invalid') === 'true' || /required|invalid|error|please (?:select|enter|attach)/i.test(text(e)));
   const customKind = (""" + _CUSTOM_CONTROL_JS + r""");
-  const fieldSelector = 'input:not([type=hidden]):not([type=submit]):not([type=button]), textarea, select, [role=checkbox], [role=radio], [role=combobox], button.cx-select-pill-section';
+  // Workday questionnaire answers are value-backed list buttons (customKind proves
+  // the formField owner), read by page.read_fields but missing here: GlobalFoundries' "Application
+  // Questions" step (globalfoundries.wd1.myworkdayjobs.com, 2026-11-21) had no fields and waited out.
+  const fieldSelector = 'input:not([type=hidden]):not([type=submit]):not([type=button]), textarea, select, [role=checkbox], [role=radio], [role=combobox], button.cx-select-pill-section, button.ashby-application-form-input-yesno-option, button[type=button][aria-haspopup=listbox]';
   const fields = all(fieldSelector).filter(e => e.matches('input, textarea, select') || customKind(e));
   const supportedControl = e => {
     const kind = customKind(e);
@@ -488,12 +494,17 @@ _SNAPSHOT = r"""
     e.tagName === 'BUTTON' && e.id === id && label.test(text(e)) &&
     oracleSections.includes(closest(e, 'apply-flow-section[data-scroll-spy="apply-flow-sections"]'))))
     .map(([section]) => section);
+  // Workday's open popup (ul[role=listbox][aria-required=true] under <body>) belongs
+  // to the expanded supported list button that controls it, not to an unsupported control.
+  const openPopupOf = e => e.getAttribute('role') === 'listbox' && !!e.id &&
+    all('button[type=button][aria-haspopup=listbox][aria-expanded=true]').some(button =>
+      button.getAttribute('aria-controls') === e.id && customKind(button) === 'combobox' && supportedControl(button));
   // A radiogroup is represented by radio choices, not unrelated writable fields.
   const unsupported = all('[aria-required=true]').some(e =>
     e.getAttribute('role') === 'radiogroup'
       ? !queryAll(fieldSelector, e).some(input =>
           (customKind(input) || input.type) === 'radio' && supportedControl(input))
-      : !representedRequired(e) && !uploadedGroup(e) &&
+      : !representedRequired(e) && !uploadedGroup(e) && !openPopupOf(e) &&
         !queryAll('input[type=file]', e).some(input => uploadGroupFor(input) === e) &&
         !queryAll(fieldSelector, e).some(supportedControl)) ||
     invalidProfileItems.length > 0;

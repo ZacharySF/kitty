@@ -42,7 +42,7 @@ LINK_KINDS: dict[str, str | None] = {
 MATCH_KINDS = ("job", "opportunity", "mail", "event")
 #: The view that shows each kind of item, or None.
 VIEWS = {"note": "notes", "block": "notes", "task": "calendar", "job": "jobs", "study_session": "study",
-         "math_topic": "math", "opportunity": "opportunities", "event": "calendar", "mail": None}
+         "math_topic": "math", "opportunity": None, "event": "calendar", "mail": None}
 LABELS = {"note": "note", "block": "block", "task": "task", "job": "job", "study_session": "study session",
           "math_topic": "math topic", "opportunity": "opportunity", "event": "event", "mail": "email"}
 MAX_MEASURES = 10

@@ -20,6 +20,8 @@ tracks:
   - speedyapply2027
   - derec4
   - hiringcafe
+  - linkedin
+  - instagram_stories
   - nuft2027
   - greenhouse
   - lever
@@ -37,6 +39,8 @@ tracks:
     allow_remote: true
     countries:
     - US
+  # Optional: seasons: [Summer 2027] drops postings for another term (a parsed season, or a
+  # title naming one: "Winter 2027", "Spring Co-Op", "Jan - June"). Empty: any term.
   eligibility_rules: {}
 - name: gpu
   weekly_target: 0
@@ -58,6 +62,8 @@ tracks:
   - speedyapply2027
   - derec4
   - hiringcafe
+  - linkedin
+  - instagram_stories
   - greenhouse
   - lever
   - ashby
@@ -101,6 +107,8 @@ tracks:
   - speedyapply2027
   - derec4
   - hiringcafe
+  - linkedin
+  - instagram_stories
   - nuft2027
   - greenhouse
   - lever
@@ -140,6 +148,8 @@ tracks:
   - speedyapply2027
   - derec4
   - hiringcafe
+  - linkedin
+  - instagram_stories
   - greenhouse
   - lever
   - ashby
@@ -185,6 +195,8 @@ tracks:
   - speedyapply2027
   - derec4
   - hiringcafe
+  - linkedin
+  - instagram_stories
   - nuft2027
   - greenhouse
   - lever
@@ -224,6 +236,8 @@ tracks:
   - speedyapply2027
   - derec4
   - hiringcafe
+  - linkedin
+  - instagram_stories
   - greenhouse
   - lever
   - ashby

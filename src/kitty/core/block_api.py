@@ -51,8 +51,8 @@ from kitty.core.blocks.tokens import WIKI
 from kitty.core.clients import ClientError
 from kitty.db.connection import transaction
 
-#: Roots the API reads: note pages, documents and quick notes.
-ROOT_TYPES = ("page", "document", "quick_note")
+#: Roots the API reads: note pages, documents, quick notes and sheets.
+ROOT_TYPES = ("page", "document", "quick_note", "sheet")
 #: Block types the API writes: the editor's text-flow types (a page link needs its target page).
 WRITE_TYPES = frozenset(convert.OUTLINE_TYPES - {"page_link"})
 #: Properties the API writes, with their value type (``None`` removes one).
@@ -133,7 +133,7 @@ def _summary(row: sqlite3.Row, notebooks: dict[int, str]) -> dict:
 # ------------------------------------------------------------------------------- reads
 
 def list_pages(conn: sqlite3.Connection, query: str = "", *, kind: str | None = None, limit: int = 50) -> dict:
-    """Live note pages, documents and quick notes, most recently edited first.
+    """Live note pages, documents, quick notes and sheets, most recently edited first.
 
     `query` keeps roots whose title contains it (case-insensitive); `kind` keeps one root
     type. ``total`` counts every match and ``truncated`` says more exist than `limit`.
@@ -243,9 +243,9 @@ def _listed(conn: sqlite3.Connection, sql: str, params: tuple, seq: int) -> dict
     return {"blocks": [_source(rows[bid], seq) for bid in ids[:MAX_LIST]], "count": len(ids), "truncated": len(ids) > MAX_LIST}
 
 
-#: Sources of backlinks: live blocks of live note pages, documents and quick notes.
+#: Sources of backlinks: live blocks of live note pages, documents, quick notes and sheets.
 _LIVE_SOURCE = ("JOIN blocks s ON s.id={column} AND s.deleted_at IS NULL "
-                "JOIN blocks sp ON sp.id=s.page_id AND sp.deleted_at IS NULL AND sp.type IN ('page','document','quick_note')")
+                "JOIN blocks sp ON sp.id=s.page_id AND sp.deleted_at IS NULL AND sp.type IN ('page','document','quick_note','sheet')")
 
 
 def backlinks(conn: sqlite3.Connection, target: Any) -> dict:
@@ -275,7 +275,7 @@ def backlinks(conn: sqlite3.Connection, target: Any) -> dict:
                 " WHERE r.kind='block' AND r.target_id" + (" IN (SELECT id FROM blocks WHERE page_id=? AND deleted_at IS NULL)"
                                                           if is_root else "=?") + " AND s.page_id<>? ORDER BY s.updated_at DESC, s.id")
         result["references"] = _listed(conn, refs, (row["id"], row["id"] if is_root else ""), seq)
-        if is_root and row["type"] == "page" and row["text"].strip():
+        if is_root and row["type"] in ("page", "sheet") and row["text"].strip():
             topic = row["text"].strip().casefold()
             result["links"] = _listed(conn, "SELECT t.block_id FROM block_topics t " + _LIVE_SOURCE.format(column="t.block_id") +
                                       " WHERE t.kind='page' AND t.topic=? ORDER BY s.updated_at DESC, s.id", (topic,), seq)

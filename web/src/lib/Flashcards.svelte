@@ -20,6 +20,9 @@
   import { focusContext } from "./panelFullscreen";
   import type { Crumb } from "./breadcrumb.svelte";
   import { useWorkspaceContext } from "./workspaceContext.svelte";
+  import AskRika from "./rika/AskRika.svelte";
+  import { useFocus } from "./rika/focus.svelte";
+  import { sheetHref } from "./sheets";
   const pane = useWorkspaceContext();
   let { revision = 0, demo = false }: { revision?: number; demo?: boolean } =
     $props();
@@ -269,7 +272,7 @@
   function openReference(ref: Reference) {
     if (!pane.active) return;
     if (ref.kind === "note_page") sessionStorage.setItem("kitty.notes.open-page", String(ref.id));
-    location.hash = `#${ref.view}`;
+    location.hash = ref.kind === "sheet" ? sheetHref(Number(ref.id)) : `#${ref.view}`;
     if (ref.kind === "note_page") window.dispatchEvent(new CustomEvent("kitty-open-note", {detail: {page_id: Number(ref.id)}}));
     if (ref.kind === "flashcard_note") {
       deckId = 0;
@@ -288,6 +291,8 @@
   let selectedType = $derived(overview?.types.find((t) => t.id === typeId));
   let selectedDeck = $derived(overview?.decks.find((deck) => deck.id === deckId));
   let scopeLabel = $derived(selectedDeck?.name || "All decks");
+  useFocus(() => selectedDeck ? { kind: "deck", id: selectedDeck.id, title: selectedDeck.name,
+    detail: `${selectedDeck.due} due · ${selectedDeck.new} new` } : null);
   let editorView = $derived(["editor", "deck-editor", "type-editor"].includes(view));
   /** Whether any deck can take a new card. */
   let canAdd = $derived(!!overview?.decks.some((deck) => !deck.archived));
@@ -1092,6 +1097,7 @@
       onchange={(next) => setScope(Number(next))} oncreate={(name) => editDeck(null, name)} createAlways
       createLabel={(name) => (name ? `New deck “${name}”` : "New deck")} /></span>{/if}
     {#if !editorView}<div class="toolbar primary-actions">
+      <AskRika />
       <Button size="sm" onclick={quickCard} disabled={!overview || busy || !overview.decks.some(deck => !deck.archived)} title="New card · N"
         >New card <kbd aria-hidden="true">N</kbd></Button>
       <Button intent="primary" onclick={reviewDue} disabled={!overview || busy || !overview.stats.total}>Review due</Button>

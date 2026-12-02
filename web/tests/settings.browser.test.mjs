@@ -18,10 +18,11 @@ const repository = fileURLToPath(new URL("../..", import.meta.url));
 const DEFAULT = { width: 1280, height: 850 };
 const GUIDE = "https://github.com/ZacharySF/kitty/blob/main/docs/GOOGLE_ONBOARDING.md";
 const PAGES = ["Appearance", "Desktop", "Quiet hours", "Build", "Account", "Modules", "Graphs", "Tags", "Backup", "Connected apps", "Agents", "Keys", "Devices"];
-const APPLY_PAGES = ["Accounts"];
+const APPLY_PAGES = ["Employer accounts"];
 const RIKA_PAGES = ["Routing memory", "Email", "Memory"];
-/** The pages' own regions (their components keep their names; Build's is "Build settings"). */
-const REGIONS = [...PAGES, ...APPLY_PAGES, ...RIKA_PAGES, "Build settings"];
+/** A page's own region: its component keeps its name (Build's is "Build settings", Employer accounts' is "Accounts"). */
+const regionOf = (name) => ({ Build: "Build settings", "Employer accounts": "Accounts" })[name] ?? name;
+const REGIONS = [...PAGES, "Accounts", ...RIKA_PAGES, "Build settings"];
 
 let backend;
 let secret;
@@ -126,7 +127,7 @@ const nestedBoxes = (locator) => locator.evaluate((scope) => {
   const boxes = [];
   for (const node of scope.querySelectorAll("*")) {
     // Controls (buttons, fields, switches, segments) and the appearance preview may draw their own chrome.
-    if (node.closest("button, input, select, textarea, label, a, [role=switch], [role=img], [role=slider], [role=group][aria-label='Appearance presets']")) continue;
+    if (node.closest("button, input, select, textarea, label, a, [role=switch], [role=img], [role=slider]")) continue;
     const box = node.getBoundingClientRect();
     if (box.width < 120 || box.height < 40) continue;
     const style = getComputedStyle(node);
@@ -153,7 +154,7 @@ describe("settings index", () => {
       const style = getComputedStyle(node);
       return { text: node.textContent.trim(), family: style.fontFamily, weight: style.fontWeight, transform: style.textTransform, italic: style.fontStyle };
     }));
-    assert.deepEqual(groups.map((group) => group.text), ["General", "Workspace", "Connections", "Careers & AI", "Apply", "Rika"]);
+    assert.deepEqual(groups.map((group) => group.text), ["General", "Workspace", "Connections", "Career", "Rika"]);
     for (const group of groups) {
       assert.match(group.family, /^"?TeX Gyre Heros/, `${group.text} is not in the text face`);
       assert.equal(group.weight, "600");
@@ -225,7 +226,7 @@ describe("settings index", () => {
 });
 
 describe("settings pages", () => {
-  test("Modules: one switch and one description per module; Save and Discard follow the selection", async () => {
+  test("Modules: one switch and one description per module; Save and Discard appear with a change", async () => {
     const { page, problems, context } = await open("settings/modules");
     const modules = region(page, "Modules");
     await modules.getByRole("switch").first().waitFor();
@@ -240,7 +241,7 @@ describe("settings pages", () => {
     assert.doesNotMatch(text, /Not active now|Active now/, "the running state still prints as a sentence per row");
     const save = modules.getByRole("button", { name: "Save", exact: true });
     const discard = modules.getByRole("button", { name: /^Discard/ });
-    assert.equal(await save.isDisabled(), true);
+    assert.equal(await save.count(), 0, "Save shows with nothing to save");
     const toggle = modules.getByRole("switch", { name: available.at(-1).label, exact: true });
     const before = await toggle.getAttribute("aria-checked");
     await toggle.click();
@@ -251,7 +252,7 @@ describe("settings pages", () => {
     assert.equal(await modules.getByText("Unsaved selection.").count(), 0);
     await discard.click();
     assert.equal(await toggle.getAttribute("aria-checked"), before);
-    assert.equal(await save.isDisabled(), true);
+    assert.equal(await save.count(), 0, "Save stays after Discard");
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -277,8 +278,8 @@ describe("settings pages", () => {
       assert.ok(help && help.text.split(" ").length >= 5, `${name} has no description`);
       assert.ok(help.area <= 1 && help.clipped, `${name}'s explanation is visible text (${help.area}px²)`);
       const tip = graphs.locator(`[title="${help.text}"]`);
-      assert.equal(await tip.count(), 1, `${name} has no ⓘ tooltip`);
-      assert.ok((await tip.boundingBox()).width > 0, `${name}'s ⓘ is not shown`);
+      assert.equal(await tip.count(), 1, `${name} has no tooltip`);
+      assert.ok((await tip.boundingBox()).width > 0, `${name}'s tooltip is on nothing shown`);
       // Nothing else draws the explanation.
       const drawn = await graphs.evaluate((scope, text) => [...scope.querySelectorAll("*")].filter((node) =>
         [...node.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && child.textContent.includes(text))
@@ -303,7 +304,7 @@ describe("settings pages", () => {
     await context.close();
   });
 
-  test("Account: Google is one row with the setup guide link, no fold-out; the tour is one row", async () => {
+  test("Account: Google, Microsoft, Slack and the tour are rows of one page, with the setup guide link and no fold-out", async () => {
     const { page, problems, context } = await open("settings/account");
     const account = region(page, "Account");
     await account.getByRole("button", { name: "Connect Google" }).waitFor();
@@ -312,7 +313,8 @@ describe("settings pages", () => {
     assert.equal(await guide.getAttribute("target"), "_blank");
     assert.match(await guide.getAttribute("rel"), /noreferrer/);
     assert.equal(await account.locator("details, summary").count(), 0);
-    await account.getByText("Optional sign-in. Your data stays local.").waitFor();
+    await account.locator(".set-label").filter({ hasText: "Slack" }).waitFor();
+    assert.deepEqual((await account.locator(".set-label").allTextContents()).map((text) => text.trim()), ["Google", "Microsoft", "Slack", "Guided tour"]);
     assert.doesNotMatch(await account.innerText(), /does not sync your data|OAuth|KITTY_GOOGLE/);
     await account.getByRole("button", { name: "Take the tour" }).waitFor();
     assert.deepEqual(problems, []);
@@ -324,7 +326,7 @@ describe("settings pages", () => {
     await index(page).waitFor();
     for (const name of [...PAGES, ...APPLY_PAGES, ...RIKA_PAGES]) {
       await index(page).getByRole("link", { name, exact: true }).click();
-      const label = name === "Build" ? "Build settings" : name;
+      const label = regionOf(name);
       const shown = region(page, label);
       await shown.waitFor();
       await page.waitForTimeout(150);
@@ -366,26 +368,26 @@ describe("settings pages", () => {
     const card = routing.locator("tbody tr").filter({ hasText: "Add card" }).first();
     await card.waitFor();
     assert.equal(await card.locator(".shortcut").count(), 1, "the demo's shortcut has no badge");
-    assert.match(await routing.innerText(), /Avg cost per request · 14 days/);
-    assert.match(await routing.innerText(), /cache hits \d+%/);
+    assert.match(await routing.getByRole("img").getAttribute("aria-label"), /over 14 days|No requests in the last 14 days/);
+    assert.match(await routing.getByRole("status").filter({ hasText: "Today" }).locator("[title]").getAttribute("title"), /\d+% cache hits/);
 
     await index(page).getByRole("link", { name: "Email", exact: true }).click();
     const email = region(page, "Email");
-    await email.getByText("Demo mailbox — nothing is really sent").waitFor();
+    await email.getByText("Demo mailbox", { exact: true }).waitFor();
     for (const name of ["Scheduling", "Confirmations", "Thanks"])
       assert.equal(await email.getByRole("switch", { name: `Auto-send ${name}` }).getAttribute("aria-checked"), "false");
     const maya = email.getByRole("listitem", { name: /Re: Onsite interview: pick a time/ });
     await maya.waitFor();
     assert.match(await maya.innerText(), /Maya Chen/);
     assert.equal(await maya.getByRole("button", { name: "Send", exact: true }).count(), 1);
-    await email.getByText(/Gmail's API can't delay or undo a send/).waitFor();
+    assert.match(await email.getByText("Hold each send", { exact: true }).getAttribute("title"), /Gmail's API can't delay or undo a send/);
 
     await index(page).getByRole("link", { name: "Memory", exact: true }).click();
     const memory = region(page, "Memory");
     await memory.getByRole("list", { name: "Preferences" }).getByRole("textbox").first().waitFor();
     await memory.getByRole("searchbox", { name: "Search what Rika knows" }).fill("intern");
     await memory.getByRole("list", { name: "Search results" }).getByRole("listitem").filter({ hasText: /jobs/i }).first().waitFor();
-    await memory.getByText(/Note text stays local|Notes AI sharing is on/).waitFor();
+    assert.match(await memory.getByText("Index", { exact: true }).getAttribute("title"), /Note text stays local|Notes AI sharing is on/);
 
     // A deterministic demo reply reads Direct · its tool · 0 tokens · $0 in the drawer.
     await page.keyboard.press("Control+j");

@@ -106,15 +106,15 @@ test("browser mode: the link's code becomes this tab's secret; the API, live soc
   assert.ok((await live).includes("/api/live/socket"), "the live channel opened with the secret");
   const secret = await page.evaluate(() => sessionStorage.getItem("kitty.ui-secret"));
   assert.equal(secret, kitty.secret);
-  // A download link follows a single-use ticket.
-  const link = page.getByRole("link", { name: "Export build" });
-  await link.waitFor();
-  const [download] = await Promise.all([page.waitForEvent("download"), link.click()]);
+  // A download follows a single-use ticket.
+  const more = page.getByRole("button", { name: "More build actions" });
+  await more.click();
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: "Export build" }).click()]);
   const exported = JSON.parse(await readFile(await download.path(), "utf8"));
   assert.equal(exported.schema, 1);
   // A reload in the same tab keeps working; a write goes through.
   await page.reload();
-  await page.getByRole("link", { name: "Export build" }).waitFor();
+  await page.getByRole("button", { name: "More build actions" }).waitFor();
   const note = await page.evaluate(async () => (await import("/src/lib/api.ts")).api("/quick-notes/create", { body: "from the browser tab" }));
   assert.equal(note.body, "from the browser tab");
   assert.deepEqual(unsigned, [], "every API request carried the secret or a ticket");

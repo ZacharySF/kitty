@@ -54,7 +54,7 @@ FREE_SOURCES = frozenset({
     "simplify2027", "nuft2027", "vansh2027", "speedyapply2027", "derec4", "greenhouse",
     "lever", "ashby", "smartrecruiters", "workable", "workday", "employers",
     "local_employers", "usajobs", "research", "yc_internships", "hackernews",
-    "starbucks", "hiringcafe", "jobspy",
+    "starbucks", "hiringcafe", "linkedin", "jobspy",
 })
 STATIC_TYPES = {
     ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
@@ -129,15 +129,16 @@ def _pdf_available(settings: Settings, resume: Resume) -> bool:
 #: belongs to the always-on core.
 ROUTE_MODULES: tuple[tuple[str, str], ...] = tuple(sorted((
     *((prefix, "applyai") for prefix in (
-        "/api/dashboard", "/api/job-options", "/api/jobs", "/api/pipeline", "/api/reminders",
+        "/api/career", "/api/dashboard", "/api/job-options", "/api/jobs", "/api/pipeline", "/api/reminders",
         "/api/job-tools", "/api/automation", "/api/questions", "/api/resumes", "/api/profile",
         "/api/sources", "/api/finder", "/api/reports", "/api/mail", "/api/triage",
+        "/api/workshop", "/api/workshop-ai", "/api/workshop-batches",
         "/api/postings", "/api/schema/jobs", "/api/schema/import-jobs", "/api/atlas/sections/jobs")),
     *((prefix, "workspace") for prefix in (
         "/api/calendar", "/api/opportunities", "/api/study", "/api/flashcards", "/api/notes",
         "/api/documents", "/api/schema", "/api/backlinks", "/api/ai/preview", "/api/ai/mind-map",
-        "/api/ai/run", "/api/atlas/sections", "/api/quick-notes",
-        "/api/blocks", "/api/tags", "/api/mirror")),
+        "/api/ai/run", "/api/atlas/sections", "/api/quick-notes", "/api/sheets",
+        "/api/blocks", "/api/tags", "/api/mirror", "/api/aspire")),
     ("/api/math", "math"),
     ("/api/extensions/learnharness", "learnharness"),
     ("/api/terminal", "terminal"),
@@ -154,17 +155,19 @@ ROUTE_PACKS: tuple[tuple[str, str], ...] = (
 #: The live channel starts first and the build second: other extensions read both.
 EXTENSIONS: tuple[tuple[str | None, str], ...] = (
     (None, "web_live"), (None, "web_build"),
-    ("applyai", "web_jobs"), ("applyai", "web_automation"), ("applyai", "web_resumes"),
+    ("applyai", "web_jobs"), ("applyai", "web_career"), ("applyai", "web_automation"), ("applyai", "web_learn"),
+    ("applyai", "web_resumes"),
+    ("applyai", "web_workshop"), ("applyai", "web_workshop_ai"), ("applyai", "web_workshop_batches"),
     ("applyai", "web_profile"), ("applyai", "web_insights"), ("applyai", "web_apply_accounts"),
     ("workspace", "web_calendar"), ("workspace", "web_opportunities"), ("workspace", "web_study"),
-    ("workspace", "web_notes"), ("workspace", "web_documents"),
+    ("workspace", "web_notes"), ("workspace", "web_documents"), ("workspace", "web_sheets"), ("workspace", "web_aspire"),
     ("math", "web_math"),
     (None, "web_ai"), (None, "web_usage"),
     (None, "web_atlas"), ("brain", "web_brain"),
     ("learnharness", "web_learnharness"), ("workspace", "web_blocks"),
     ("workspace", "web_mirror"), (None, "web_desktop"), (None, "web_clients"), (None, "web_agents"),
     (None, "web_devices"), (None, "web_reposync"), (None, "web_backup"), (None, "web_phone"), (None, "web_connect"), (None, "web_search"), (None, "web_effects_worker"),
-    (None, "web_account"), (None, "web_rika"), (None, "web_goals"), (None, "web_rika_mail"),
+    (None, "web_account"), (None, "web_rika"), (None, "web_goals"), (None, "web_rika_mail"), ("applyai", "web_rika_learnings"),
     ("terminal", "web_agent_skills"), ("terminal", "web_terminal"), ("terminal", "web_tern"),
     (None, "web_external_modules"),
 )
@@ -539,7 +542,9 @@ class RequestHandler(BaseHTTPRequestHandler):
                 if path == "/api/desktop/command" and not self.headers.get_all("Origin", []):
                     raise APIError(403, "Missing local request origin")
                 self.server.app._no_query(query)
-                body = self._body()
+                # 16 MiB workshop assets grow to ~22 MiB in base64 JSON.
+                workshop_upload = path == "/api/workshop" or path.startswith("/api/workshop/")
+                body = self._body(maximum=24 * 1024 * 1024 if workshop_upload else MAX_BODY)
                 with self.server.app.mutation_lock:
                     with closing(connect(self.server.app.settings.db_path)) as conn:
                         result = self.server.app.mutate(conn, path, body)
@@ -601,11 +606,11 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return
         raise APIError(404, "API route not found")
 
-    def _body(self) -> dict:
+    def _body(self, *, maximum: int = MAX_BODY) -> dict:
         lengths = self.headers.get_all("Content-Length", [])
         if self.headers.get_all("Transfer-Encoding") or len(lengths) != 1:
             raise APIError(400, "A single Content-Length is required")
-        length = _integer(lengths[0], "Content-Length", 1, MAX_BODY)
+        length = _integer(lengths[0], "Content-Length", 1, maximum)
         raw = self.rfile.read(length)
         if len(raw) != length:
             raise APIError(400, "Incomplete JSON body")
@@ -756,6 +761,10 @@ def _serve(settings: Settings, static_dir: Path, *, safe: bool, front: tuple[str
 
             demo_seed.seed(workspace.conn)
             agent_demo.seed_demo(workspace.conn, settings.root)
+            if workspace.config.enabled("workspace"):
+                from kitty.core.demo import seed_aspirations
+
+                seed_aspirations(workspace.conn)
         app = WebApplication(settings, workspace.config, static_dir, ui_session=ui_session, safe=safe)
     # A plain `kill` stops the worker like Ctrl+C: workers drain and the endpoint file goes.
     signal.signal(signal.SIGTERM, _interrupt)
@@ -872,7 +881,7 @@ def main() -> None:
             example_dir = root / "config"
             if not (example_dir / "tracks.yaml.example").is_file():
                 example_dir = Path(__file__).resolve().parents[2] / "config"
-            for name in ("profile", "tracks", "sources", "watchlist", "answers", "views"):
+            for name in ("profile", "tracks", "sources", "watchlist", "answers", "views", "resume_terms"):
                 shutil.copyfile(example_dir / f"{name}.yaml.example", config_dir / f"{name}.yaml")
             # The demo shows every module, the Brain too: a source checkout's website carries
             # its pack, and without it the home says how to download it.

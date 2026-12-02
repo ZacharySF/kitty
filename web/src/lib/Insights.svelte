@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { api, followApiLink, safeUrl, type TaskRecord } from "./api";
+  import { api, downloadApi, followApiLink, safeUrl, type TaskRecord } from "./api";
+  import OverflowMenu from "./ui/OverflowMenu.svelte";
   import TaskStatus from "./TaskStatus.svelte";
   import Select from "./ui/Select.svelte";
   import Loader from "./Loader.svelte";
@@ -95,6 +96,10 @@
   let mail = $state<Mail | null>(null);
   let days = $state(30);
   let model = $state("");
+  /** triage.yaml first_pass.model: ranks every job before `model` re-ranks the shortlist. */
+  let firstPass = $state<string | null>(null);
+  /** Only provider anthropic sends Message Batches. */
+  let batches = $state(true);
   let configuredCap = $state(0);
   let approvedCap = $state(0);
   let tracks = $state<string[]>([]);
@@ -109,10 +114,15 @@
   } | null>(null);
   const running = $derived(busy || task?.status === "running");
   const titles = {
-    finder: "Company finder",
-    reports: "Response reports",
-    mail: "Gmail",
+    finder: "Find companies",
+    reports: "Reports",
+    mail: "Email updates",
     triage: "Rank jobs",
+  };
+  /** An ISO time as "Nov 30, 3:15 PM"; anything unparsable as it came. */
+  const when = (iso: string) => {
+    const date = new Date(iso);
+    return Number.isNaN(date.getTime()) ? iso : date.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   };
 
   async function load() {
@@ -141,10 +151,14 @@
         const data = await api<{
           model: string;
           cap_usd: number;
+          first_pass: string | null;
+          batches: boolean;
           tracks: string[];
           pending: PendingBatch[];
         }>("/triage");
         model = data.model;
+        firstPass = data.first_pass;
+        batches = data.batches;
         configuredCap = data.cap_usd;
         tracks = data.tracks;
         pending = data.pending;
@@ -211,8 +225,8 @@
     confirm(
       `${action === "approve" ? "Approve" : "Reject"} ${candidate.display_name}?`,
       action === "approve"
-        ? "Add this company to your local watchlist and future discovery. This does not apply to a job."
-        : "Retain the rejected proposal in history so this company is not proposed again.",
+        ? "Adds it to your watchlist for future discovery."
+        : "It won't be proposed again.",
       () => request(`/finder/${candidate.id}/${action}`, { confirm: true }),
     );
   }
@@ -221,7 +235,7 @@
       action === "confirm"
         ? `Confirm ${proposal.to_status}?`
         : "Reject mail proposal?",
-      `${proposal.company} — ${proposal.title}. ${action === "confirm" ? `Change application status from ${proposal.current_status} to ${proposal.to_status}.` : "Keep the current application status; retain the rejected evidence."}`,
+      `${proposal.company} — ${proposal.title}. ${action === "confirm" ? `${proposal.current_status} → ${proposal.to_status}.` : "The current status stays."}`,
       () =>
         request(`/mail/proposals/${proposal.event_id}/${action}`, {
           confirm: true,
@@ -238,10 +252,10 @@
           ? "Apply free rules tiers?"
           : "Collect pending batches?",
       paid
-        ? `Send redacted resume context and job descriptions to ${estimate?.model}. Hard maximum $${approvedCap.toFixed(2)} for this run. ${mode === "batch" ? "Batch results may take up to 24 hours." : "Requests are sent one at a time."} No application is submitted.`
+        ? `Sends redacted resume context and job descriptions to ${estimate?.model}. Hard cap $${approvedCap.toFixed(2)}.${mode === "batch" ? " Results can take 24 hours." : ""}`
         : mode === "rules"
-          ? "Recalculate rules-based tiers for all eligible jobs; preserve manually assigned tiers. No network calls or cost."
-          : "Contact the configured model provider to retrieve previously submitted batches and apply valid results. This sends no new triage requests.",
+          ? "Recalculates rule-based tiers. Manual tiers stay. Free."
+          : "Fetches finished batches. Sends no new requests.",
       async () => {
         await request("/triage/run", {
           confirm: true,
@@ -327,9 +341,7 @@
     <div>
       <h2 id="insights-title">{titles[section]}</h2>
     </div>
-    <button class="button" onclick={load} disabled={loading || running}
-      >Refresh</button
-    >
+    <OverflowMenu label="More actions" items={[{ label: "Refresh", kbd: section === "finder" ? "u" : "r", disabled: loading || running, onselect: () => void load() }]} />
   </header>
   <div class="body">
     {#if error}<p class="error-banner" role="alert">{error}</p>{/if}
@@ -344,7 +356,7 @@
           event.preventDefault();
           confirm(
             "Run company finder?",
-            "Fetch public candidate sources and store proposals, without applying or changing the watchlist.",
+            "Fetches public sources and stores proposals. Your watchlist is unchanged.",
             () => request("/finder/run", { confirm: true, cap }),
           );
         }}
@@ -369,7 +381,7 @@
       </form>
       {#if lastFinderRun}<details>
           <summary
-            >Last run: {lastFinderRun.started_at} · {lastFinderRun.proposed}
+            >Last run {when(lastFinderRun.started_at)} · {lastFinderRun.proposed}
             proposed</summary
           >
           <ul>
@@ -413,13 +425,13 @@
                   class="button"
                   href={safeUrl(candidate.website)}
                   target="_blank"
-                  rel="noreferrer">Company website</a
+                  rel="noreferrer">Website</a
                 >{/if}
               {#if candidate.decision === "pending"}<button
                   class="button primary"
                   disabled={running}
                   onclick={() => decide(candidate, "approve")}
-                  >Approve to watchlist</button
+                  >Add to watchlist</button
                 ><button
                   class="button"
                   disabled={running}
@@ -438,7 +450,6 @@
                 : ""}
             </li>{/each}
         </ul>
-        <p class="muted">Manage company configuration in Profile.</p>
       </details>
     {:else if section === "reports"}
       {#if summary}<ReportSummary {summary} {rates} tables={showTables} ontables={() => (showTables = !showTables)} />{/if}
@@ -452,29 +463,17 @@
           href="/api/reports/export?format=csv&dataset=all"
           download onclick={followApiLink}>Download all CSV (ZIP)</a
         >
-      </div>
-      <div class="controls">
-        {#each ["jobs", "applications", "status_events"] as dataset}<a
-            class="button"
-            href={`/api/reports/export?format=csv&dataset=${dataset}`}
-            download onclick={followApiLink}>{dataset.replaceAll("_", " ")} CSV</a
-          ><a
-            class="button"
-            href={`/api/reports/export?format=json&dataset=${dataset}`}
-            download onclick={followApiLink}>{dataset.replaceAll("_", " ")} JSON</a
-          >{/each}
+        <OverflowMenu label="More exports" placement="bottom-start" items={(["jobs", "applications", "status_events"] as const).flatMap((dataset) => (["csv", "json"] as const).map((format) => ({
+          label: `${dataset.replaceAll("_", " ")} ${format.toUpperCase()}`,
+          onselect: () => void downloadApi(`/reports/export?format=${format}&dataset=${dataset}`),
+        })))} />
       </div>
       <div id="report-tables" hidden={!showTables}>
-      <p class="muted">
-        Outcome rates reflect recorded application history. Exports contain all
-        stored jobs, applications and status changes, not just the current view.
-        CSV exports escape formula-leading cells.
-      </p>
       {#each Object.entries(rates) as [name, rows]}
         <section aria-label={`Response rates by ${name}`}>
           <h3>By {name}</h3>
           {#if rows.length === 0}<p class="empty-state">
-              No applications recorded for this grouping.
+              No applications yet.
             </p>{:else}<div class="table-scroll">
               <table>
                 <thead
@@ -503,9 +502,6 @@
       </div>
     {:else if section === "mail"}
       {#if mail}
-        {#if mail.client_present}<p>
-            <strong>{mail.token_present ? "Connected" : "Ready to connect"}</strong>
-          </p>{/if}
         {#if !mail.client_present}<details>
             <summary>Set up Gmail (one time)</summary>
             <ol>
@@ -517,9 +513,6 @@
               </li>
               <li>Come back and choose Connect Gmail.</li>
             </ol>
-            <p class="muted">
-              Google signs test apps out after seven days; connect again then.
-            </p>
           </details>{/if}
         <div class="controls">
           <button
@@ -528,7 +521,7 @@
             onclick={() =>
               confirm(
                 "Authorize read-only Gmail access?",
-                "Open Google's consent page in your local browser. You must choose your account and grant read-only access yourself; the token is stored locally and never displayed.",
+                "Opens Google's consent page. You grant read-only access yourself.",
                 () => request("/mail/auth", { confirm: true }),
               )}>{mail.token_present ? "Reconnect Gmail" : "Connect Gmail"}</button
           >
@@ -539,7 +532,7 @@
             event.preventDefault();
             confirm(
               "Read recruiting mail?",
-              `Read up to 200 matching messages from the last ${days} days and save proposed status changes locally. No status changes are confirmed automatically.`,
+              `Reads up to 200 messages from the last ${days} days. You confirm every change.`,
               () => request("/mail/check", { confirm: true, days }),
             );
           }}
@@ -557,18 +550,15 @@
             disabled={demo || running || !mail.ready}>Check Gmail</button
           >
         </form>
-        {#if mail.last_check}<p>
-            Last check: {mail.last_check.started_at} · {mail.last_check.status} ·
-            {mail.last_check.fetched} new messages · {mail.last_check.proposed} proposals
+        {#if mail.last_check}<p class="muted" title={`${mail.last_check.status} · ${mail.last_check.fetched} new messages · ${mail.last_check.proposed} proposals`}>
+            Checked {when(mail.last_check.started_at)}
           </p>
           {#if mail.last_check.error}<p class="error-banner">
               {mail.last_check.error}
-            </p>{/if}{:else}<p class="muted">
-            Gmail has not been checked.
-          </p>{/if}
-        <h3>Pending status proposals</h3>
+            </p>{/if}{/if}
+        <h3>Status proposals</h3>
         {#if mail.proposals.length === 0}<p class="empty-state">
-            No proposals waiting for your review.
+            No proposals waiting.
           </p>{/if}
         <div class="cards">
           {#each mail.proposals as proposal (proposal.event_id)}<article>
@@ -576,7 +566,7 @@
               <p>
                 <span class="badge">{proposal.current_status}</span> →
                 <span class="badge">{proposal.to_status}</span>
-                · {proposal.occurred_at}
+                · {when(proposal.occurred_at)}
               </p>
               <blockquote>
                 {proposal.evidence ?? "No evidence recorded."}
@@ -586,12 +576,12 @@
                   class="button primary"
                   disabled={running}
                   onclick={() => propose(proposal, "confirm")}
-                  >Confirm status change</button
+                  >Confirm</button
                 ><button
                   class="button"
                   disabled={running}
                   onclick={() => propose(proposal, "reject")}
-                  >Reject proposal</button
+                  >Reject</button
                 >
               </div>
             </article>{/each}
@@ -622,7 +612,7 @@
         >
         <button class="button primary" disabled={running}>See the price</button>
         <button class="button" type="button" disabled={running} onclick={() => runTriage("rules")}>Sort with free rules</button>
-        <span class="triage-meta" title="AI model and its spending limit">{model || "Loading…"} · up to ${configuredCap.toFixed(2)}</span>
+        <span class="triage-meta" title={firstPass ? "First pass, then the shortlist's model, and the spending limit" : "AI model and its spending limit"}>{firstPass ? `${firstPass}, then ` : ""}{model || "Loading…"} · up to ${configuredCap.toFixed(2)}</span>
       </form>
       {#if estimate}<article class="estimate">
           <h3>Review estimate</h3>
@@ -646,11 +636,7 @@
               </dd>
             </div>
           </dl>
-          <p class="muted">
-            Conservative estimates; execution stops before exceeding your
-            approved cap. Estimates expire after 30 minutes and changes require
-            a new estimate.
-          </p>
+          <p class="muted">Stops before your cap. Expires in 30 minutes.</p>
           <label
             >Your maximum spend (USD)<input
               type="number"
@@ -668,20 +654,20 @@
                 !Number.isFinite(approvedCap) ||
                 approvedCap <= 0 ||
                 approvedCap > estimate.cap_usd}
-              onclick={() => runTriage("now")}>Review & approve now</button
-            ><button
+              onclick={() => runTriage("now")}>Run now</button
+            >{#if batches}<button
               class="button"
               disabled={demo ||
                 running ||
                 !Number.isFinite(approvedCap) ||
                 approvedCap <= 0 ||
                 approvedCap > estimate.cap_usd}
-              onclick={() => runTriage("batch")}>Review & approve batch</button
-            >
+              onclick={() => runTriage("batch")}>Run as batch</button
+            >{/if}
           </div>
         </article>{/if}
       <div class="batches">
-        <span class="triage-meta">{pending.length ? `${pending.length} ${pending.length === 1 ? "batch" : "batches"} waiting` : "No batches waiting"}</span>
+        {#if pending.length}<span class="triage-meta">{pending.length} {pending.length === 1 ? "batch" : "batches"} waiting</span>{/if}
         {#if pending.length}<button
             class="button"
             disabled={demo || running}
