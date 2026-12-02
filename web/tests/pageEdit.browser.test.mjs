@@ -563,8 +563,10 @@ describe("Home layout editing", () => {
     const note = board.getByRole("region", { name: "Quick note" });
     await board.getByRole("region", { name: "Up next" }).waitFor();
     await page.waitForLoadState("networkidle").catch(() => {});
+    // A handle reads "Move <widget>: drag, …"; a widget's own "Move to tomorrow" (Up next) is no handle.
+    const handles = () => page.getByRole("button", { name: /^Move [^:]+: drag/ }).count();
     const locked = async (when) => {
-      assert.equal(await page.getByRole("button", { name: /^Move / }).count(), 0, `a move handle ${when}`);
+      assert.equal(await handles(), 0, `a move handle ${when}`);
       assert.equal(await page.getByRole("separator", { name: /^Width of/ }).count(), 0, `a divider ${when}`);
       assert.equal(await page.locator('.home [draggable="true"], .home [data-resize], [data-drag-preview]').count(), 0, `something to drag ${when}`);
     };
@@ -575,7 +577,7 @@ describe("Home layout editing", () => {
     assert.deepEqual([after.x, after.y], [before.x, before.y], "a drag outside edit mode moved Quick note");
     await page.keyboard.press("Control+Shift+Space");
     await homeBar(page).waitFor();
-    assert.ok(await page.getByRole("button", { name: /^Move / }).count() > 0, "edit mode has no move handles");
+    assert.ok(await handles() > 0, "edit mode has no move handles");
     assert.ok(await page.locator(".home [data-resize]").count() > 0, "edit mode has no resize edges");
     await saveHome(page);
     await locked("after edit mode");

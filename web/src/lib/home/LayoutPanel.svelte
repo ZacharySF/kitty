@@ -2,14 +2,18 @@
   import Popover from "../ui/Popover.svelte";
   import Select from "../ui/Select.svelte";
   import type { HomeLook } from "./layout";
+  import type { TileSystem } from "./looks/tiles/index";
 
   /**
-   * Edit mode's Layout popover (home's bar): how far apart the widgets stand, how a widget
-   * without a colour is framed, how round the corners are, and Reset home. Every pick shows
-   * at once; Done saves, Cancel and Undo take it back. Where Rika stands is the bar's own control.
+   * Edit mode's Layout popover (home's bar): the tile system every widget shares (Look, while the
+   * Widget looks module is on), how far apart the widgets stand, how a widget without a colour is
+   * framed, how round the corners are, and Reset home. Every pick shows at once; Done saves,
+   * Cancel and Undo take it back. Where Rika stands is the bar's own control.
    */
-  let { look, onlook, onreset }: {
+  let { look, tiles = [], onlook, onreset }: {
     look: HomeLook;
+    /** The tile systems to pick from; none hides Look. */
+    tiles?: readonly TileSystem[];
     onlook: (change: Partial<HomeLook>) => void;
     onreset: () => void;
   } = $props();
@@ -23,6 +27,11 @@
   {/snippet}
   <div class="layout">
     <div class="rows">
+      {#if tiles.length}
+        <span class="name" aria-hidden="true">Look</span>
+        <Select label="Look" kind="list" value={look.tile} onchange={(value) => onlook({ tile: value })}
+          options={tiles.map((tile) => ({ value: tile.id, label: tile.label }))} />
+      {/if}
       <span class="name" aria-hidden="true">Spacing</span>
       <Select label="Spacing" kind="segments" value={look.density} onchange={(value) => onlook({ density: value as HomeLook["density"] })}
         options={[{ value: "compact", label: "Compact" }, { value: "comfortable", label: "Comfortable" }, { value: "spacious", label: "Spacious" }]} />

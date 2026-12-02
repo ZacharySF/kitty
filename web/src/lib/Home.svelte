@@ -14,6 +14,9 @@
   import { DEFAULT_BUILD } from "./buildCore";
   import { FLOAT_LIMITS, HEIGHT_LIMITS, HOME_WIDGETS, MAX_COLUMNS, RIKA_LIMITS, TOP_ZONE, WIDTH_LIMITS, chatRail, columnShares, floatBox, floatValue, homeLook, isHalf, moveFloat, nextRikaSide, placeWidget, resolveHome, rikaShare, rikaSide, rikaSideAt, savedHome, snapHeight, spareWidgets, splitWidths, widgetHeight, withHeight, withSpan, type HomeLook, type HomeWidgetId, type RikaSide } from "./home/layout";
   import { homeBoard, homeEditor, templatePicker } from "./home/templatePicker.svelte";
+  import { pickLook, withLook } from "./home/looks/pick";
+  import { looksFor } from "./home/looks/registry";
+  import { DEFAULT_TILE, TILES } from "./home/looks/tiles/index";
   import { chatChoices, chatStart, type ChatAfter, type ChatLook, type ChatWidgets, type HomeStart } from "./home/templates";
   import { TONES, toneColor, withTone } from "./home/tones";
   import TemplateSuggestion from "./home/TemplateSuggestion.svelte";
@@ -206,14 +209,27 @@
   const heights = $derived(draftHeights ?? buildStore.build.ui.home.heights ?? []);
   /** What edit mode last did, for screen readers (the bar's status line). */
   let said = $state("");
-  /** Widths set by hand (`ui.home.spans`) and home's look (`density`, `frame`, `corners`) while editing. */
+  /** Widths set by hand (`ui.home.spans`) and home's look (`density`, `frame`, `corners`, `tile`) while editing. */
   let draftSpans = $state<string[] | null>(null);
   const spans = $derived(draftSpans ?? buildStore.build.ui.home.spans ?? []);
   let draftLook = $state<HomeLook | null>(null);
   const look = $derived(draftLook ?? homeLook(buildStore.build.ui.home));
-  /** A widget drawn as a tile: coloured, or framed by the look. */
-  const tiled = (widget: HomeWidgetId) => look.frame !== "open" || !!toneColor(tones, widget);
+  /** The Widget looks module: with it on, each widget's Style (`ui.home.looks`) and Layout's Look (the tile system) are picked here. */
+  const looksOn = $derived(buildStore.build.ui.looks?.on ?? false);
+  let draftLooks = $state<string[] | null>(null);
+  const widgetLooks = $derived(draftLooks ?? buildStore.build.ui.home.looks ?? []);
+  /** The tile system drawn: the picked one while the module is on, else the default. */
+  const tile = $derived(looksOn ? look.tile : DEFAULT_TILE);
+  /** A widget drawn as a tile: every widget under a tile system other than Classic; there, coloured, or framed by the look. */
+  const tiled = (widget: HomeWidgetId) => tile !== "classic" || look.frame !== "open" || !!toneColor(tones, widget);
   const half = (widget: HomeWidgetId) => isHalf(spans, widget, tiled(widget));
+  /** A widget's Style: its look id, the default (its first) kept as no entry. */
+  function setWidgetLook(widget: HomeWidgetId, id: string) {
+    checkpoint();
+    const looks = looksFor(widget);
+    draftLooks = withLook(widgetLooks, widget, id === looks[0]?.id ? null : id);
+    said = `${titleOf(widget)}: ${looks.find((item) => item.id === id)?.label ?? id}`;
+  }
   function setWidth(widget: HomeWidgetId, wantHalf: boolean) {
     checkpoint();
     // The usual width needs no entry: a small tile's half, everyone else's full.
@@ -225,7 +241,7 @@
   /** Every edit as it stood before the change: Undo (Ctrl Z) steps back through them, Ctrl Shift Z forward. */
   type Snapshot = {
     draft: HomeWidgetId[][]; widths: number[]; rika: number; side: RikaSide; panel: boolean; tones: string[]; heights: string[]; spans: string[]; look: HomeLook;
-    start: HomeStart; chat: { look: ChatLook; after: ChatAfter; widgets: ChatWidgets };
+    looks: string[]; start: HomeStart; chat: { look: ChatLook; after: ChatAfter; widgets: ChatWidgets };
   };
   let past = $state.raw<Snapshot[]>([]);
   let future = $state.raw<Snapshot[]>([]);
@@ -233,7 +249,7 @@
     draft: $state.snapshot(draft) ?? [], widths: $state.snapshot(shares), rika: rikaWidth,
     // The side as picked, not as drawn: a middle kept while the window is narrow stays a middle.
     side: rikaSide(draftSide ?? buildStore.build.ui.home.rika_side, 2), panel,
-    tones: $state.snapshot(tones), heights: $state.snapshot(heights), spans: $state.snapshot(spans), look: { ...look },
+    tones: $state.snapshot(tones), heights: $state.snapshot(heights), spans: $state.snapshot(spans), look: { ...look }, looks: $state.snapshot(widgetLooks),
     start: draftStart ?? savedStart, chat: { ...chat },
   });
   const same = (a: Snapshot, b: Snapshot) => JSON.stringify(a) === JSON.stringify(b);
@@ -255,6 +271,7 @@
     draftHeights = state.heights;
     draftSpans = state.spans;
     draftLook = state.look;
+    draftLooks = state.looks;
     // A start (or chat choices) back as saved counts as not picked, so Done leaves the board as it was.
     draftStart = state.start === savedStart ? null : state.start;
     draftChat = JSON.stringify(state.chat) === JSON.stringify(chatChoices(buildStore.build.ui.home)) ? null : state.chat;
@@ -287,6 +304,7 @@
   function setLook(change: Partial<HomeLook>) {
     checkpoint();
     draftLook = { ...look, ...change };
+    if (change.tile) said = `Look: ${TILES.find((item) => item.id === change.tile)?.label ?? change.tile}`;
   }
   /** Layout's Reset home: the arrangement, sizes, colours, start and look a new workspace starts with (Undo brings yours back). */
   function resetHome() {
@@ -294,7 +312,7 @@
     const start = DEFAULT_BUILD.ui.home;
     restore({
       draft: resolveHome({ columns: start.columns, hidden: [] }, enabled), widths: [...start.widths], rika: start.rika, side: start.rika_side,
-      panel: true, tones: [], heights: [], spans: [], look: homeLook(start), start: start.start, chat: chatChoices(start),
+      panel: true, tones: [], heights: [], spans: [], look: homeLook(start), looks: [], start: start.start, chat: chatChoices(start),
     });
     said = "Home reset";
   }
@@ -369,7 +387,7 @@
     const hidden = [...next.hidden.filter((id) => id !== "rika"), ...(panel ? [] : ["rika"])];
     const placed = { rika_side: draftSide ?? buildStore.build.ui.home.rika_side, start: draftStart ?? savedStart };
     const talk = draftChat ? { chat_look: draftChat.look, chat_after: draftChat.after, chat_widgets: draftChat.widgets } : {};
-    const styled = { tones: $state.snapshot(tones), heights: $state.snapshot(heights), spans: $state.snapshot(spans), ...look };
+    const styled = { tones: $state.snapshot(tones), heights: $state.snapshot(heights), spans: $state.snapshot(spans), looks: $state.snapshot(widgetLooks), ...look };
     if (!(await setPreferences({ ui: { home: { ...next, hidden, ...sized, ...placed, ...talk, ...styled } } }))) {
       failure = "Could not save the arrangement.";
       return;
@@ -385,6 +403,7 @@
     draftHeights = null;
     draftSpans = null;
     draftLook = null;
+    draftLooks = null;
     said = "";
     failure = "";
     draftRika = null;
@@ -635,9 +654,10 @@
       <div class="column" data-column={index} ondragover={(event) => { if (dragged && !carrying) { event.preventDefault(); place(dragged, index); } }}>
         {#each column as widget, row (widget)}
           {@const height = widgetHeight(heights, widget)}
+          {@const drawn = pickLook(looksFor(widget), widgetLooks, widget, looksOn)?.id}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <!-- svelte-ignore a11y_click_events_have_key_events -->
-          <div class="slot" data-widget={widget} data-span={half(widget) ? "half" : null} class:dragged={dragged === widget} class:toned={!!toneColor(tones, widget)} class:tone-over={toneOver === widget}
+          <div class="slot" data-widget={widget} data-look={drawn} data-span={half(widget) ? "half" : null} class:dragged={dragged === widget} class:toned={!!toneColor(tones, widget)} class:tone-over={toneOver === widget}
             class:tile={tiled(widget)}
             class:sized={height !== null} style:--tone={toneColor(tones, widget)} style:--widget-height={height === null ? null : `${height}px`}
             animate:glide
@@ -647,12 +667,13 @@
             onclick={() => { if (editing && toneInHand !== null) paint(widget); }}>
             {#if editing}
               <WidgetTools id={widget} title={titleOf(widget)} tone={tones.find((item) => item.startsWith(`${widget}:`))?.slice(widget.length + 1) ?? ""} half={half(widget)}
+                looks={looksOn ? looksFor(widget) : []} look={drawn ?? ""}
                 onhandlekey={(event) => nudge(event, widget, index, row)} onhandledown={(event) => carry(event, widget)}
-                ontone={(tone) => paint(widget, tone)} onwidth={(wantHalf) => setWidth(widget, wantHalf)}
+                ontone={(tone) => paint(widget, tone)} onwidth={(wantHalf) => setWidth(widget, wantHalf)} onlook={(id) => setWidgetLook(widget, id)}
                 onremove={() => { if (!draft) return; checkpoint(); draft = draft.map((items) => items.filter((id) => id !== widget)); said = `${titleOf(widget)} removed`; }} />
             {/if}
             <div class="content" inert={editing}>
-              <HomeWidget {widget} idPrefix={homeId} {revision} {onview} placeholder={editing} />
+              <HomeWidget {widget} idPrefix={homeId} {revision} {onview} placeholder={editing} looks={widgetLooks} />
             </div>
             {#if editing}
               <!-- The keyboard way is Shift + Up/Down on the handle. -->
@@ -683,7 +704,7 @@
 {/snippet}
 
 <div class="home" class:paned class:editing class:solo={!panel && !templatePicker.open} class:chat={chatting} class:below={chatting && chat.widgets === "below"} class:opens-chat={toggled}
-  data-tutorial="home" data-rika={side} data-density={look.density} data-frame={look.frame} data-corners={look.corners}
+  data-tutorial="home" data-rika={side} data-density={look.density} data-frame={look.frame} data-corners={look.corners} data-tile={tile}
   bind:this={home} bind:clientWidth={roomWidth} bind:clientHeight={roomHeight}
   style:--rika-column={rikaWidth ? `${Math.round(rikaWidth * 100)}%` : null} style:--rika-inline={rikaWidth ? `${Math.round(rikaWidth * 100)}cqi` : null}
   style:--home-columns={columns.length === 2 ? `minmax(0, ${shares[0]}fr) var(--rika-column) minmax(0, ${shares[1]}fr)` : null}
@@ -709,7 +730,7 @@
       <span class="sr-only" role="status">{said}</span>
       <i class="rule"></i>
       <WidgetMenu widgets={spare} placement="top" onpick={add} ondrag={(id) => { if (id) checkpoint(); dragged = id; }} />
-      <LayoutPanel {look} onlook={setLook} onreset={resetHome} />
+      <LayoutPanel {look} tiles={looksOn ? TILES : []} onlook={setLook} onreset={resetHome} />
       <div class="swatches" role="group" aria-label="Colours">
         {#each [{ id: "", label: "None", color: "" }, ...TONES] as tone (tone.id)}
           <button type="button" class="swatch" class:none={!tone.id} draggable="true" aria-pressed={toneInHand === tone.id} aria-label={tone.label} title={tone.label}
@@ -784,14 +805,15 @@
     --rika-column: clamp(340px, 30vw, 460px);
     /* Rika's width as a length the tiles can subtract (a share set by hand comes in the board's own units). */
     --rika-inline: clamp(340px, 30vw, 460px);
-    /* Spacing (ui.home.density): open widgets' gutters and rows, tiles' gaps and padding; corners (ui.home.corners): the tiles' radius. */
+    /* Spacing (ui.home.density): open widgets' gutters and rows, tiles' gaps and padding; corners (ui.home.corners): the tiles' radius.
+       A tile system (looks/tiles/tiles.css) sets its own `--tile-sys-*`; Comfortable and Rounded keep them, the others scale or replace them. */
     --open-rail: 48px;
     --open-gutter: 48px;
     --open-row: 28px;
     --tile-rail: 28px;
-    --tile-gap: 20px;
-    --tile-pad: 18px;
-    --tile-radius: 22px;
+    --tile-gap: var(--tile-sys-gap, 20px);
+    --tile-pad: var(--tile-sys-pad, 18px);
+    --tile-radius: var(--tile-sys-radius, 22px);
     --rail-gap: var(--open-rail);
     flex: 1 1 0px;
     min-height: 120px;
@@ -868,16 +890,16 @@
     --open-gutter: 32px;
     --open-row: 16px;
     --tile-rail: 18px;
-    --tile-gap: 12px;
-    --tile-pad: 14px;
+    --tile-gap: calc(var(--tile-sys-gap, 20px) * 0.6);
+    --tile-pad: calc(var(--tile-sys-pad, 18px) * 0.78);
   }
   .home[data-density="spacious"] {
     --open-rail: 64px;
     --open-gutter: 64px;
     --open-row: 40px;
     --tile-rail: 40px;
-    --tile-gap: 28px;
-    --tile-pad: 24px;
+    --tile-gap: calc(var(--tile-sys-gap, 20px) * 1.4);
+    --tile-pad: calc(var(--tile-sys-pad, 18px) * 4 / 3);
   }
   .home[data-corners="square"] {
     --tile-radius: 6px;
@@ -964,10 +986,11 @@
   .slot.dragged {
     opacity: 0.4;
   }
-  /* A colour-coded widget is a tile, as a phone's or a desktop's widgets are: a pane of its
+  /* Classic tiles: a colour-coded widget is a tile, as a phone's or a desktop's widgets are: a pane of its
      tone mixed into the page colour, no outline (dark glass with a lit top edge, or one flat
      fill on a theme whose surfaces are flat). The Panels and Outline frames make every other
-     widget a tile too. The widget's own top rule goes; the pane is its frame. */
+     widget a tile too. Every other tile system (looks/tiles/) makes every widget a tile, painted
+     from its `--tile-*` tokens, its tone mixed in; Outline adds a hairline. The widget's own top rule goes; the pane is its frame. */
   /* A widget with nothing to show right now (Agents with no session) keeps no empty pane. */
   .board:not(.editing) .slot.tile:not(:has(:global(.home-widget))) {
     display: none;
@@ -981,22 +1004,45 @@
     padding: var(--tile-pad);
     border-radius: var(--tile-radius);
   }
-  .slot.toned {
+  .home[data-tile="classic"] .slot.toned {
     background:
       linear-gradient(180deg, color-mix(in srgb, var(--ink) 5%, transparent), transparent 42%),
       color-mix(in srgb, var(--tone) 22%, var(--solid-void, #000));
     box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 9%, transparent);
   }
-  .home[data-frame="panel"] .slot.tile:not(.toned) {
+  .home[data-tile="classic"][data-frame="panel"] .slot.tile:not(.toned) {
     background: color-mix(in srgb, var(--ink) 5%, var(--solid-void, #000));
     box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 7%, transparent);
   }
-  .home[data-frame="outline"] .slot.tile:not(.toned) {
+  .home[data-tile="classic"][data-frame="outline"] .slot.tile:not(.toned) {
     box-shadow: inset 0 0 0 1px var(--hairline);
   }
-  :global(:root[data-theme-surface="flat"]) .slot.toned {
+  :global(:root[data-theme-surface="flat"]) .home[data-tile="classic"] .slot.toned {
     background: color-mix(in srgb, var(--tone) 18%, var(--solid-void, #000));
     box-shadow: none;
+  }
+  .home:not([data-tile="classic"]) .slot.tile {
+    background: var(--tile-surface);
+    box-shadow: var(--tile-edge);
+    color: var(--tile-ink);
+    backdrop-filter: var(--tile-blur);
+    -webkit-backdrop-filter: var(--tile-blur);
+  }
+  .home:not([data-tile="classic"]) .slot.tile.toned {
+    background: var(--tile-toned-surface);
+  }
+  .home:not([data-tile="classic"])[data-frame="outline"] .slot.tile {
+    box-shadow: var(--tile-edge), inset 0 0 0 1px var(--hairline);
+  }
+  /* The tile is the widget's pane: a theme's own pane under a widget (one over busy art) goes, so no box
+     sits in a box. At the themes' weight (`:root[data-theme] body …`), which they set on .home-widget. */
+  :global(:root body) .home:not([data-tile="classic"]) .slot.tile :global(.home-widget) {
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
   .slot.tile:not(.sized) {
     box-sizing: border-box;
@@ -1016,14 +1062,17 @@
     padding: 0;
   }
   /* A tile that opens a page lifts a little under the pointer. */
-  .board:not(.editing) .slot.toned:has(:global(.open:hover)) {
+  .home[data-tile="classic"] .board:not(.editing) .slot.toned:has(:global(.open:hover)) {
     background: color-mix(in srgb, var(--tone) 25%, var(--solid-void, #000));
   }
-  .home[data-frame="panel"] .board:not(.editing) .slot.tile:not(.toned):has(:global(.open:hover)) {
+  .home[data-tile="classic"][data-frame="panel"] .board:not(.editing) .slot.tile:not(.toned):has(:global(.open:hover)) {
     background: color-mix(in srgb, var(--ink) 8%, var(--solid-void, #000));
   }
-  .home[data-frame="outline"] .board:not(.editing) .slot.tile:not(.toned):has(:global(.open:hover)) {
+  .home[data-tile="classic"][data-frame="outline"] .board:not(.editing) .slot.tile:not(.toned):has(:global(.open:hover)) {
     box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .home:not([data-tile="classic"]) .board:not(.editing) .slot.tile:has(:global(.open:hover)) {
+    box-shadow: var(--tile-edge), inset 0 0 0 1px var(--border);
   }
   .board.editing .slot.tone-over {
     outline: 2px dashed color-mix(in srgb, var(--ink) 55%, transparent);

@@ -32,6 +32,7 @@
   // Themes are a module without a download or a restart: its picks save as they are made.
   const themes = $derived(buildStore.build.ui.themes.installed);
   const icons = $derived(buildStore.build.ui.icons.on);
+  const looks = $derived(buildStore.build.ui.looks?.on ?? false);
   const animations = $derived(buildStore.build.ui.animations.on);
   /** The size of a pack that still has to be downloaded ("" when it is here or unknown). */
   const download = (id: string) => {
@@ -153,6 +154,12 @@
             aria-describedby={`${uid}-icons-about`} onclick={() => void setPreferences({ ui: { icons: { on: !icons } } })}><i></i></button>
           <label class="name" for={`${uid}-icons`}>Icons</label>
           <span class="about" id={`${uid}-icons-about`}>An icon beside every name</span>
+        </div>
+        <div class="row" data-looks-row>
+          <button type="button" class="switch" role="switch" id={`${uid}-looks`} aria-checked={looks} aria-label="Widget looks"
+            aria-describedby={`${uid}-looks-about`} onclick={() => void setPreferences({ ui: { looks: { on: !looks } } })}><i></i></button>
+          <label class="name" for={`${uid}-looks`}>Widget looks</label>
+          <span class="about" id={`${uid}-looks-about`}>Pick each home widget's style and tiles</span>
         </div>
       {/if}
     </fieldset>
