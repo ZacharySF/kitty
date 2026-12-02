@@ -1,118 +1,132 @@
 <script lang="ts">
   import { Button } from "@nunera/bracket";
-  import TimerRing from "../TimerRing.svelte";
   import Select from "../ui/Select.svelte";
   import TimerSettings from "./TimerSettings.svelte";
   import { minutesLabel, phaseLabel, type Settings, type Workspace } from "./types";
 
-  /** The focus-first page's centre: session chip, the live ring, the controls and ⚙ timer settings. */
-  let { data, targetId = $bindable(), subjectId, projectId, remaining, clockLabel, phaseTotal, disabled, ringSize = 260, ontimer, onsettings }: {
+  /** The session's timer band, at the foot of the column: phase and clock with the controls on its line, the phase's bar under both. Shortcuts live in the buttons' titles. */
+  let { data, targetId = $bindable(), remaining, clockLabel, phaseTotal, disabled, ontimer, onsettings }: {
     data: Workspace;
     targetId: string;
-    subjectId: string;
-    projectId: string;
     remaining: number;
     clockLabel: string;
     phaseTotal: number;
     disabled: boolean;
-    /** The ring's diameter in pixels; the digits scale with it. */
-    ringSize?: number;
     ontimer: (action: string) => void;
     onsettings: (next: Settings) => Promise<boolean>;
   } = $props();
 
   const timer = $derived(data.timer);
-  const subject = $derived(data.subjects.find((item) => String(item.id) === subjectId));
-  const concept = $derived(data.projects.find((item) => String(item.id) === projectId));
   const goal = $derived(data.targets.find((item) => String(item.id) === targetId));
-  const rhythm = $derived(`5 min priming → ${minutesLabel(data.settings.focus_seconds)} focus → ${minutesLabel(data.settings.short_break_seconds)} break → repeat. Only completed focus counts.`);
+  const rhythm = $derived(`5 min priming, ${minutesLabel(data.settings.focus_seconds)} focus, ${minutesLabel(data.settings.short_break_seconds)} break, repeat. Only completed focus counts.`);
   const goals = $derived([{ value: "", label: "No goal" }, ...data.targets.map((item) => ({ value: String(item.id), label: item.title ?? "" }))]);
+  const status = $derived(timer.status === "paused" ? "Paused" : timer.status === "running" ? phaseLabel(timer.phase) : "Ready");
+  const done = $derived(phaseTotal ? Math.min(1, Math.max(0, 1 - remaining / phaseTotal)) : 0);
+  const total = $derived(`${Math.floor(phaseTotal / 60)}:${(phaseTotal % 60).toString().padStart(2, "0")}`);
 </script>
 
-<section class="timer-card" class:break-phase={timer.phase !== "focus"} aria-label="Session timer" style:--ring={`${ringSize}px`}>
-  <span class="gear"><TimerSettings settings={data.settings} {disabled} onsave={onsettings} /></span>
-  <div class="meta">
-    <span class="chip" title={rhythm}><span class="dot" style:background={subject?.color || "var(--subtle)"} aria-hidden="true"></span>{subject?.name || "Open study"}{#if concept}<span class="concept">· {concept.name}</span>{/if}</span>
-    <span class="session eyebrow">Session {timer.cycle + 1}{#if timer.status !== "idle"}{#if goal} · goal: {goal.title}{/if}{/if}</span>
-    {#if timer.status === "idle" && data.targets.length}
-      <span class="goal"><Select kind="list" label="Goal" options={goals} bind:value={targetId} {disabled} /></span>
-    {/if}
+<section class="band" class:break-phase={timer.phase === "short_break"} aria-label="Session timer">
+  <hr class="rule" />
+  <div class="line">
+    <div class="time">
+      <span class="state" title={rhythm}><span>{status}</span><span class="num">Session {timer.cycle + 1}</span>{#if timer.status !== "idle" && goal}<span class="goal-name">{goal.title}</span>{/if}</span>
+      <span class="clock" role="timer">{clockLabel}</span>
+    </div>
+    <div class="actions">
+      {#if timer.status === "idle" && data.targets.length}<span class="goal"><Select kind="list" label="Goal" options={goals} bind:value={targetId} {disabled} /></span>{/if}
+      <TimerSettings settings={data.settings} {disabled} onsave={onsettings} />
+      {#if timer.phase === "short_break" && timer.status !== "idle"}<Button variant="ghost" title="Skip break (B)" {disabled} onclick={() => ontimer("skip_break")}>Skip break</Button>{/if}
+      {#if timer.status !== "idle"}<Button variant="ghost" title="Stop (S)" {disabled} onclick={() => ontimer("stop")}>Stop</Button>{/if}
+      {#if timer.status === "running"}<Button size="lg" variant="solid" intent="primary" title="Pause (Space)" {disabled} onclick={() => ontimer("pause")}>Pause</Button>
+      {:else if timer.status === "paused"}<Button size="lg" variant="solid" intent="primary" title="Resume (Space)" {disabled} onclick={() => ontimer("resume")}>Resume</Button>
+      {:else}<Button variant="solid" intent="primary" size="lg" title="Start session (Space)" {disabled} onclick={() => ontimer("start")}>Start session</Button>{/if}
+    </div>
   </div>
-  <TimerRing {remaining} total={phaseTotal} phase={timer.phase} rounds={timer.cycle} size={ringSize} stroke={ringSize >= 320 ? 8 : 6}
-    label={`${phaseLabel(timer.phase)}, ${clockLabel.replace(/^0/, "")} left of ${Math.floor(phaseTotal / 60)}:${(phaseTotal % 60).toString().padStart(2, "0")}`}
-  ><div class="clock">{clockLabel}</div></TimerRing>
-  <div class="actions">
-    {#if timer.status === "running"}<Button {disabled} onclick={() => ontimer("pause")}>Pause <kbd>Space</kbd></Button>
-    {:else if timer.status === "paused"}<Button {disabled} onclick={() => ontimer("resume")}>Resume <kbd>Space</kbd></Button>
-    {:else}<Button variant="solid" intent="primary" size="lg" {disabled} onclick={() => ontimer("start")}>Start session <kbd>Space</kbd></Button>{/if}
-    {#if timer.phase === "short_break"}<Button {disabled} onclick={() => ontimer("skip_break")}>Skip break <kbd>B</kbd></Button>{/if}
-    {#if timer.status !== "idle"}<Button variant="ghost" {disabled} onclick={() => ontimer("stop")}>Stop <kbd>S</kbd></Button>{/if}
-  </div>
+  <div class="bar" role="progressbar" aria-label={`${phaseLabel(timer.phase)}, ${clockLabel.replace(/^0/, "")} left of ${total}`}
+    aria-valuemin={0} aria-valuemax={phaseTotal} aria-valuenow={Math.round(phaseTotal - remaining)}><i style:transform={`scaleX(${done})`}></i></div>
 </section>
 
 <style>
-  .timer-card {
-    position: relative;
+  .band {
     display: grid;
-    align-content: center;
-    justify-items: center;
-    gap: 14px;
-    text-align: center;
+    gap: 16px;
+    margin-top: auto;
   }
-  .gear {
-    position: absolute;
-    top: 0;
-    right: 0;
+  .rule {
+    width: 100%;
+    height: 0;
+    margin: 0;
+    border: 0;
+    border-top: 1px solid var(--hairline);
   }
-  .meta {
+  .line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    justify-content: space-between;
+    gap: 16px 28px;
+  }
+  .time {
     display: grid;
-    justify-items: center;
-    gap: 8px;
-  }
-  .chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    max-width: 100%;
-    height: 24px;
-    padding: 0 10px;
-    border: 1px solid var(--hairline);
-    border-radius: 999px;
-    color: var(--ink);
-    font: 500 12px var(--font-ui);
-  }
-  .chip .concept {
-    color: var(--muted);
-  }
-  .dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 999px;
+    gap: 6px;
   }
   .clock {
     color: var(--ink);
-    font-size: calc(var(--ring, 260px) * 0.2);
+    font: 500 60px/1 var(--font-code);
     font-variant-numeric: tabular-nums;
-    font-weight: 500;
     letter-spacing: -0.04em;
-    line-height: 1;
+  }
+  .state {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    color: var(--muted);
+    font: 600 var(--fs-label) / 1.3 var(--font-ui);
+  }
+  .bar {
+    height: 4px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--ink) 10%, transparent);
+  }
+  .bar i {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+    transform-origin: left;
+    transition: transform 1s linear;
+  }
+  .break-phase .bar i {
+    background: var(--success);
+  }
+  .num {
+    color: var(--subtle);
+    font: 500 var(--fs-chrome) / 1 var(--font-code);
+    font-variant-numeric: tabular-nums;
+  }
+  .goal-name {
+    color: var(--ink);
+    font-weight: 500;
   }
   .actions {
     display: flex;
     flex-wrap: wrap;
-    justify-content: center;
     align-items: center;
     gap: 8px;
   }
-  /* Big enough to hit without looking: the session's only controls. Outranks the shared control height. */
-  :global(:root body) .actions :global(.br-btn) {
-    height: 44px;
-    min-height: 44px;
-    padding-inline: 18px;
-    font-size: 15px;
+  /* The session's one big control: hit it without looking. Outranks the shared control height. */
+  :global(:root body) .actions :global(.br-btn[data-size="lg"]) {
+    height: calc(var(--control-h-lg) + 12px);
+    min-height: calc(var(--control-h-lg) + 12px);
+    padding-inline: 26px;
+    font-size: calc(var(--fs-control) + 2.5px);
   }
-  kbd {
-    font-size: 0.75em;
-    color: var(--muted);
+  @media (prefers-reduced-motion: reduce) {
+    .bar i {
+      transition: none;
+    }
+  }
+  :global(:root[data-motion="reduced"]) .bar i {
+    transition: none;
   }
 </style>

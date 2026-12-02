@@ -8,8 +8,8 @@
    * Q18 A: Settings → Rika → Memory. A local search index over the workspace (search it to
    * see what a request could fetch), counted per source, and the preferences Rika keeps
    * about you: edit one in place (saved on Enter or leaving the field), forget it, or tell
-   * Rika something new. Everything stays on this device; each request fetches only what
-   * it needs.
+   * Rika something new. Where a preference came from and whether note text leaves the
+   * device are tooltips.
    */
   const SEARCH_MS = 250;
   /** Results listed at once: a sample of what a request could fetch, not a browser. */
@@ -126,11 +126,10 @@
 <Panel title="Memory" aria-label="Memory">
   {#if memory}
     <div class="rows">
-      <div class="set-row">
-        <span class="set-desc">What Rika knows stays on this device. Each request fetches only the few items it needs.</span>
-      </div>
       <div class="set-row section">
-        <span class="set-label">Index</span>
+        <span class="set-label"
+          title={memory.notes_shared ? "Notes AI sharing is on: Rika may send the text of notes a request needs to the model." : "Note text stays local: Rika only sends note titles to the model."}
+          >Index</span>
         <span class="set-desc count">{memory.index.total.toLocaleString("en")} items</span>
         <span class="set-end"><Button size="sm" variant="ghost" disabled={busy === "rebuild"} onclick={rebuild}>{busy === "rebuild" ? "Rebuilding…" : "Rebuild index"}</Button></span>
       </div>
@@ -153,29 +152,24 @@
           {:else}
             {#if !searching}<li class="none">Nothing indexed matches “{query.trim()}”.</li>{/if}
           {/each}
-          {#if results.length > SHOWN}<li class="none">and {results.length - SHOWN} more; a longer search narrows them.</li>{/if}
+          {#if results.length > SHOWN}<li class="none">and {results.length - SHOWN} more</li>{/if}
         </ul>
       {/if}
-      <p class="set-note">
-        {memory.notes_shared ? "Notes AI sharing is on: Rika may send the text of notes a request needs to the model." : "Note text stays local: Rika only sends note titles to the model."}
-      </p>
 
       <div class="set-row section">
-        <span class="set-label">Preferences Rika learned</span>
-        <span class="set-desc">Edit or forget anything it got wrong.</span>
+        <span class="set-label">Preferences</span>
       </div>
       <ul class="prefs" aria-label="Preferences">
         {#each memory.preferences as preference (preference.id)}
           <li>
-            <input aria-label="Preference" value={edits[preference.id] ?? preference.text} disabled={busy === `delete:${preference.id}`}
+            <input aria-label="Preference" title={origin(preference)} value={edits[preference.id] ?? preference.text} disabled={busy === `delete:${preference.id}`}
               oninput={(event) => (edits[preference.id] = event.currentTarget.value)}
               onkeydown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } else if (event.key === "Escape") { delete edits[preference.id]; event.currentTarget.blur(); } }}
               onblur={() => save(preference)} />
             <button type="button" class="icon-button" aria-label={`Forget “${preference.text}”`} title="Forget this" onclick={() => forget(preference)}>×</button>
-            <small>{origin(preference)}</small>
           </li>
         {:else}
-          <li class="none">Nothing yet. Tell Rika how you like things done and it keeps it here.</li>
+          <li class="none">Nothing yet. Tell Rika how you like things done.</li>
         {/each}
       </ul>
       <form class="set-row add" onsubmit={add}>
@@ -206,17 +200,15 @@
     list-style: none;
   }
   .sources {
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-    gap: 2px 18px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 16px;
     padding: 0 0 10px;
   }
   .sources li {
-    display: flex;
+    display: inline-flex;
     align-items: baseline;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 3px 0;
-    border-bottom: 1px solid color-mix(in srgb, var(--hairline) 60%, transparent);
+    gap: 5px;
     font-size: 12.5px;
     cursor: help;
   }
@@ -242,11 +234,9 @@
   }
   .hits em {
     grid-row: span 2;
-    color: var(--subtle);
-    font: 500 9.5px/1.9 var(--font-ui);
+    color: var(--muted);
+    font: 500 11px/1.7 var(--font-ui);
     font-style: normal;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
   }
   .hits a {
     color: var(--ink);
@@ -279,12 +269,6 @@
   }
   .prefs input {
     min-width: 0;
-  }
-  .prefs small {
-    grid-column: 1;
-    padding: 2px 2px 0;
-    color: var(--muted);
-    font-size: 11px;
   }
   .add {
     gap: 8px;

@@ -15,7 +15,7 @@ from typing import Any
 #: The page's views and their labels (web/src/lib/workspace.ts `navigation`).
 VIEW_LABELS: dict[str, str] = {
     "today": "Home", "brain": "Brain", "goals": "Goals", "rika": "Rika", "calendar": "Calendar",
-    "opportunities": "Opportunities & projects", "herdr": "herdr", "tern": "Tern", "agent-skills": "All agent skills",
+    "herdr": "herdr", "tern": "Tern", "agent-skills": "All agent skills",
     "study": "Study", "math": "Math", "learnharness": "LearnHarness", "flashcards": "Flashcards",
     "notes": "Notes & canvas", "quick-notes": "Quick notes", "sheets": "Sheets", "documents": "Documents & PDF", "schema": "Mind maps",
     "ai": "AI settings", "career": "Career overview", "inbox": "New jobs", "queue": "Ready to apply", "jobs": "Find jobs",

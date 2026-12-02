@@ -143,6 +143,7 @@ def validate(schema: dict, value: Any, where: str = "arguments") -> None:
 def registry() -> dict[str, Tool]:
     """Every Rika tool by name."""
     from kitty.core.rika import (
+        apply_tools,
         career_tools,
         goal_tools,
         learning_tools,
@@ -159,7 +160,7 @@ def registry() -> dict[str, Tool]:
 
     tools = [*workspace_tools.TOOLS, *outward.TOOLS, *goal_tools.TOOLS, *mail_tools.TOOLS, *memory_tools.TOOLS,
              *sync_tools.TOOLS, *resume_tools.TOOLS, *study_tools.TOOLS, *plan_tools.TOOLS, *career_tools.TOOLS,
-             *learning_tools.TOOLS, *sheet_tools.TOOLS]
+             *apply_tools.TOOLS, *learning_tools.TOOLS, *sheet_tools.TOOLS]
     found = {tool.name: tool for tool in tools}
     if len(found) != len(tools):
         raise RuntimeError("Duplicate Rika tool name")

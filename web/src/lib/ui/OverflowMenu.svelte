@@ -1,6 +1,6 @@
 <script lang="ts" module>
   export type OverflowItem =
-    | { label: string; onselect: () => void; icon?: string; kbd?: string; danger?: boolean; disabled?: boolean }
+    | { label: string; onselect: () => void; icon?: string; kbd?: string; danger?: boolean; disabled?: boolean; /** One of a set of choices: a menuitemradio, ticked when true. */ checked?: boolean }
     | { separator: true };
 </script>
 
@@ -12,7 +12,8 @@
    * Q6: the ⋯ menu that replaces fold-outs of rare actions. It is always the last
    * control in its header, uses the same icon everywhere and is keyboard reachable:
    * arrows, Home/End and type-ahead move between items, Enter or Space runs one,
-   * Escape closes and returns focus to ⋯.
+   * Escape closes and returns focus to ⋯. Items with `checked` are a set of choices, the
+   * ticked one marked.
    */
   let {
     items,
@@ -29,7 +30,7 @@
   let popover = $state<{ close: (refocus?: boolean) => void }>();
   let menu: HTMLElement | undefined;
 
-  const enabled = () => [...(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])') ?? [])];
+  const enabled = () => [...(menu?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([aria-disabled="true"])') ?? [])];
 
   function focusItem(index: number) {
     const all = enabled();
@@ -73,8 +74,9 @@
       {#if "separator" in item}
         <div class="sep" role="separator"></div>
       {:else}
-        <button type="button" role="menuitem" tabindex="-1" class="item" class:danger={item.danger}
+        <button type="button" role={item.checked === undefined ? "menuitem" : "menuitemradio"} aria-checked={item.checked} tabindex="-1" class="item" class:danger={item.danger}
           aria-disabled={item.disabled ? "true" : undefined} onclick={() => choose(item)}>
+          {#if item.checked !== undefined}<span class="tick" class:on={item.checked}><Icon name="check" size={14} /></span>{/if}
           {#if item.icon}<Icon name={item.icon} size={14} />{/if}
           <span class="text">{item.label}</span>
           {#if item.kbd}<kbd>{item.kbd}</kbd>{/if}
@@ -130,6 +132,13 @@
   }
   .text {
     flex: 1;
+  }
+  .tick {
+    display: inline-flex;
+    visibility: hidden;
+  }
+  .tick.on {
+    visibility: visible;
   }
   kbd {
     margin-left: auto;

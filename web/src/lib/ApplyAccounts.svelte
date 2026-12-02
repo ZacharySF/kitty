@@ -35,15 +35,14 @@
 
 <Panel title="Accounts" aria-label="Accounts">
   <div class="rows">
-    <p class="set-note intro">One-time grants per ATS family let rika! make and use your employer accounts while it fills applications. Every employer gets its own generated password, kept in Keys and never shown here.</p>
     {#if accounts?.keyring_locked}
-      <p class="set-note warn" role="alert">Your OS keyring is locked. Unlock it so runs can read employer passwords; until then each run hands the job back to you.</p>
+      <p class="set-note warn" role="alert">Your OS keyring is locked. Unlock it, or runs hand jobs back to you.</p>
     {/if}
     {#each accounts?.warnings ?? [] as warning (warning)}
       <p class="set-note warn" role="note">{warning}</p>
     {/each}
 
-    <h2 class="section">Family grants</h2>
+    <h2 class="section" title={accounts ? `At most ${accounts.caps.new_accounts_per_day} new employer accounts a day (${accounts.caps.new_accounts_today} in the last 24 hours) and ${accounts.caps.sign_ins_per_tenant_per_day} sign-in tries per employer a day. A refused password is replaced, never retried.` : undefined}>Family grants</h2>
     {#each accounts?.grants ?? [] as grant (grant.family)}
       <div class="set-row" data-family={grant.family}>
         <button type="button" class="set-switch" role="switch" id={`${uid}-grant-${grant.family}`} aria-checked={grant.granted}
@@ -51,16 +50,13 @@
           onclick={() => toggle(grant)}><i></i></button>
         <label class="set-label" for={`${uid}-grant-${grant.family}`}>{grant.label}</label>
         <span class="set-desc patterns" id={`${uid}-grant-${grant.family}-about`}>{grant.patterns.join("  ·  ")}</span>
-        <span class="set-end muted">{grant.granted ? `Granted ${day(grant.granted_at)}` : "Not granted"}</span>
+        {#if grant.granted}<span class="set-end muted">Granted {day(grant.granted_at)}</span>{/if}
       </div>
     {/each}
-    {#if accounts}
-      <p class="set-note">At most {accounts.caps.new_accounts_per_day} new employer accounts a day ({accounts.caps.new_accounts_today} in the last 24 hours) and {accounts.caps.sign_ins_per_tenant_per_day} sign-in tries per employer a day. A refused password is replaced, never retried.</p>
-    {/if}
 
     <h2 class="section">Employer accounts</h2>
     {#if accounts && !accounts.accounts.length}
-      <p class="set-note" role="status">No employer accounts yet. They appear here as rika! creates or signs in to them.</p>
+      <p class="set-note" role="status">No employer accounts yet.</p>
     {/if}
     <ul class="accounts" aria-label="Employer accounts">
       {#each accounts?.accounts ?? [] as account (account.origin)}
@@ -82,9 +78,6 @@
 <style>
   .rows {
     display: grid;
-  }
-  .intro {
-    margin-bottom: 6px;
   }
   .warn {
     color: var(--warning);

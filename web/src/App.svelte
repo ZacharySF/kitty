@@ -5,7 +5,6 @@
   import { activeModules, setActiveModules } from "./lib/modules.svelte";
   import Icon from "./lib/Icon.svelte";
   import { ICONS } from "./lib/icons";
-  import BrandMark from "./lib/BrandMark.svelte";
   import GettingStarted from "./lib/GettingStarted.svelte";
   import AddJob from "./lib/AddJob.svelte";
   import CommandPalette from "./lib/CommandPalette.svelte";
@@ -43,6 +42,11 @@
   import { onAskRika, setFocusView } from "./lib/rika/focus.svelte";
   import RikaDock from "./lib/rika/RikaDock.svelte";
   import { templatePicker } from "./lib/home/templatePicker.svelte";
+  import { isModeChord } from "./lib/home/modes";
+  import { modeUi, useMode } from "./lib/home/modes.svelte";
+  import ModeChip from "./lib/home/ModeChip.svelte";
+  import ModeDialog from "./lib/home/ModeDialog.svelte";
+  import ModeSwitcher from "./lib/home/ModeSwitcher.svelte";
   import { goalHash } from "./lib/goals/goals";
   import PageEdit from "./lib/pageEdit/PageEdit.svelte";
   import PageWidgets from "./lib/pageEdit/PageWidgets.svelte";
@@ -133,7 +137,7 @@
     { label: "Keyboard shortcuts", detail: "?", run: () => (help = true) },
   ]);
   const schemaLabel = $derived(
-    ({ jobs: "Jobs", notes: "Notes", flashcards: "Flashcards", opportunities: "Opportunities", schema: "Mind maps" } as Partial<Record<string, string>>)[view] || title,
+    ({ jobs: "Jobs", notes: "Notes", flashcards: "Flashcards", schema: "Mind maps" } as Partial<Record<string, string>>)[view] || title,
   );
   const ownsTrail = $derived(trail.section === view);
   const schemaNodes = $derived(ownsTrail ? trail.nodes : []);
@@ -236,9 +240,16 @@
     if (navigate("settings") && page) window.history.replaceState(window.history.state, "", `#settings/${page}`);
   }
   function openModuleSettings() { openSettings("modules"); }
-  /** Where a group opens: its first page other than home (the brand mark is home). */
-  function groupLanding(group: { views: AnyView[] }) {
+  /** Where a group opens: its first page other than home. Rika's button is home, where her panel stands
+   *  (her own page opens from that panel's title row and from search). */
+  function groupLanding(group: { label: string; views: AnyView[] }) {
+    if (group.label === "Rika") return "today";
     return group.views.find(item => item !== "today") ?? group.views[0];
+  }
+  /** The bar marks Rika on home and on her page; the other groups on their own pages. */
+  function groupCurrent(label: string) {
+    if (label === "Rika") return view === "today" || view === "rika";
+    return sectionGroup === label && view !== "brain" && view !== "today";
   }
   /** A group's shortcut opens it as its header button does; on the Brain it finds the group on the map. */
   function focusGroup(label: string) {
@@ -457,21 +468,22 @@
     window.addEventListener("keydown", paletteChord, { capture: true });
     return () => window.removeEventListener("keydown", paletteChord, { capture: true });
   });
-  /** Ctrl + R (Cmd + R): Rika beside the page (rika/RikaDock.svelte), never a reload. Home (with its Rika
-   *  column) and the Rika page already show her: there it focuses her field and the dock stays out of the way. */
-  let rikaDock = $state(false);
+  /** Ctrl + R (Cmd + R): Rika floating over the page (rika/RikaDock.svelte), never a reload; she docks beside the
+   *  page only when asked, and each opening floats again. Home (with its Rika column) and the Rika page already
+   *  show her: there it focuses her field and the panel stays out of the way. */
+  let rikaDock = $state<"" | "float" | "dock">("");
   let dockReturn: HTMLElement | null = null;
   const ownRika = $derived(view === "rika" ||
     (view === "today" && (!buildStore.build.ui.home.hidden.includes("rika") || templatePicker.open)));
-  const dockShown = $derived(Boolean(workspace) && rikaDock && !ownRika);
+  const dockShown = $derived(Boolean(workspace) && rikaDock !== "" && !ownRika);
   async function openDock() {
     dockReturn = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
-    rikaDock = true;
+    rikaDock = "float";
     await tick();
     rika.showDrawer();
   }
   async function closeDock() {
-    rikaDock = false;
+    rikaDock = "";
     const back = dockReturn;
     dockReturn = null;
     await tick();
@@ -532,6 +544,20 @@
   $effect(() => {
     window.addEventListener("keydown", tabKeys, { capture: true });
     return () => window.removeEventListener("keydown", tabKeys, { capture: true });
+  });
+  /** Ctrl + Shift + M (home/modes.ts MODE_CHORD): the mode switcher, from anywhere, text fields and terminals too
+   *  (no field or shell gives it a meaning); once it is open, the switcher takes the chord itself. */
+  function modeKeys(event: KeyboardEvent) {
+    if (!isModeChord(event) || !workspace || document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.repeat) return;
+    tabBar?.close(false);
+    modeUi.switcher = true;
+  }
+  $effect(() => {
+    window.addEventListener("keydown", modeKeys, { capture: true });
+    return () => window.removeEventListener("keydown", modeKeys, { capture: true });
   });
   /** The active item of a bar of buttons: a page's tabs or the top bar's groups. */
   const ACTIVE_ITEM = '[aria-current="page"], [aria-pressed="true"], [aria-selected="true"]';
@@ -609,10 +635,8 @@
   <div class="workbench-top" bind:this={topBar}>
   <header class="system-bar" role="group" aria-label="Workspace controls">
     <div class="bar-start">
-      <a class="wordmark" class:current-schema={view === "today"} href="#today" aria-label="rika! home" aria-current={view === "today" ? "page" : undefined} title="Home" onclick={(event) => { event.preventDefault(); navigate("today"); }}>
-        <span class="brand-mark" aria-hidden="true"><BrandMark size={26} /></span>
-        <span class="word">rika<span class="brand-dot">!</span></span>
-      </a>
+      <!-- The logo is the tab switcher; home is the Rika button, where her panel stands. -->
+      <TabSwitcher bind:this={tabBar} tabs={tabLabels} {activeId} extras={menuExtras} onselect={selectTab} onclose={closeTab} onnew={newTab} />
       <!-- Breadcrumb only inside a nested schema (a notebook, a map, a job): the bar names where you are, no more. -->
       {#if schemaNodes.length}<nav class="breadcrumb" aria-label="Schema path">
         <span class="separator" aria-hidden="true">›</span>
@@ -630,20 +654,20 @@
     <nav class="workspace-groups" aria-label="Workspace groups">
       {#if brainView}<button data-tutorial="brain" aria-current={view === "brain" ? "page" : undefined}
         onclick={() => navigate("brain")}><span class="module-icon"><Icon name="atlas" size={17} /></span>Brain</button>{/if}
-      {#each barGroups as group}<button aria-current={sectionGroup === group.label && view !== "brain" && view !== "today" ? "page" : undefined}
-        title={group.shortcut ? `${group.label} (${group.shortcut})` : group.label}
+      {#each barGroups as group}<button class:rika-group={group.label === "Rika"} aria-current={groupCurrent(group.label) ? "page" : undefined}
+        title={group.label === "Rika" ? "Home" : group.shortcut ? `${group.label} (${group.shortcut})` : group.label}
         onclick={() => navigate(groupLanding(group))}><span class="module-icon"><Icon name={GROUP_ICONS[group.label] ?? "atlas"} size={17} /></span>{group.label}</button>{/each}
     </nav>
     <div class="bar-end">
-      {#if studyTools}<StudyFocusBar {revision} demo={workspace?.demo ?? true} />{/if}
-      <TabSwitcher bind:this={tabBar} tabs={tabLabels} {activeId} extras={menuExtras} onselect={selectTab} onclose={closeTab} onnew={newTab} />
+      {#if studyTools}<StudyFocusBar {revision} demo={workspace?.demo ?? true} onstudy={() => navigate("study")} />{/if}
+      {#if workspace}<ModeChip />{/if}
       <button
         class="system-command"
         data-notification-anchor
         onclick={() => (palette = true)}
         aria-label={applyai ? "Search pages, jobs and commands" : "Search pages and commands"}
         title="Search · Ctrl Space"
-        ><Icon name="jobs" size={18} /></button>
+        ><Icon name="search" size={18} /></button>
       <button
         class="system-command"
         onclick={() => openSettings()}
@@ -701,7 +725,7 @@
 </div>
 {#if notifySources}<NotificationToasts onopen={openNotice} /><NotificationCenter onopen={openNotice} />{/if}
 {#if workspace}<Rika onnavigate={next => { if (isView(next) && next !== view) navigate(next); }} />{/if}
-{#if dockShown}<RikaDock onclose={() => void closeDock()} />{/if}
+{#if dockShown}<RikaDock docked={rikaDock === "dock"} ondock={(docked) => (rikaDock = docked ? "dock" : "float")} onclose={() => void closeDock()} />{/if}
 {#if overview}
   <TabOverview tabs={tabLabels} {activeId} onclose={() => (overview = false)}
     onselect={(id) => { overview = false; void selectTab(id); }} />
@@ -712,6 +736,10 @@
     onkeep={(id) => { carousel = false; previewLook(null); void setTheme(id as Parameters<typeof setTheme>[0]); }}
     oncancel={() => { carousel = false; previewLook(null); }} />
 {/if}
+{#if modeUi.switcher}
+  <ModeSwitcher onchoose={(id) => { modeUi.switcher = false; void useMode(id); }} oncancel={() => (modeUi.switcher = false)} />
+{/if}
+{#if modeUi.dialog}<ModeDialog request={modeUi.dialog} onclose={() => (modeUi.dialog = null)} />{/if}
 {#if buildStore.editorOpen}<BuildEditor onclose={() => (buildStore.editorOpen = false)} />{/if}
 <PageEdit {view} tab={activeId} bind:editing={pageEditing} />
 {#if workspace}<Onboarding {workspace} onview={next => { if (next !== view) navigate(next); }} />{/if}

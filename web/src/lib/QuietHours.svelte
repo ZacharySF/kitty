@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Panel } from "@nunera/bracket";
+  import StatusDot from "./ui/StatusDot.svelte";
   import { beginDrag } from "./pointerDrag";
   import { notifier } from "./notifications.svelte";
   import { buildStore, onBuildChange, setPreferences } from "./build.svelte";
@@ -65,10 +66,10 @@
   }
 </script>
 
-{#snippet toggle(on: boolean, label: string, hint: string, set: (value: boolean) => void)}
-  <div class="switch-row">
-    <span><strong>{label}</strong><small>{hint}</small></span>
-    <button class="switch" role="switch" aria-checked={on} aria-label={label} onclick={() => set(!on)}><i></i></button>
+{#snippet toggle(on: boolean, label: string, hint: string, set: (value: boolean) => void, dot?: string)}
+  <div class="set-row">
+    <span class="set-label" title={hint}>{label}{#if dot}<StatusDot state="saved" detail={dot} />{/if}</span>
+    <span class="set-end"><button class="set-switch" role="switch" aria-checked={on} aria-label={label} title={hint} onclick={() => set(!on)}><i></i></button></span>
   </div>
 {/snippet}
 
@@ -77,21 +78,21 @@
     <div class="dial-wrap" title="Drag either end, or use the arrow keys">
       <svg viewBox="0 0 184 184" class="dial" bind:this={dial} role="group" aria-label={`Quiet hours ${clock(quiet.from)} to ${clock(quiet.to)}`}>
         <circle cx={C} cy={C} r={R} class="track" />
-        {#each Array.from({ length: 24 }, (_, hour) => hour) as hour}
+        {#each Array.from({ length: 24 }, (_, hour) => hour) as hour (hour)}
           {@const a = point(hour * 60, R + 11)}
           {@const b = point(hour * 60, R + (hour % 6 ? 14 : 17))}
           <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} class="tick" class:major={hour % 6 === 0} />
         {/each}
-        {#each [0, 6, 12, 18] as hour}
+        {#each [0, 6, 12, 18] as hour (hour)}
           {@const p = point(hour * 60, R - 14)}
           <text x={p.x} y={p.y + 3} class="hour">{String(hour).padStart(2, "0")}</text>
         {/each}
         <path d={arc} class="arc" />
-        {#each [point(now)] as p}<circle cx={p.x} cy={p.y} r="3" class="now"><title>Now, {clock(now)}</title></circle>{/each}
+        {#each [point(now)] as p (p.x)}<circle cx={p.x} cy={p.y} r="3" class="now"><title>Now, {clock(now)}</title></circle>{/each}
         <g transform={`translate(${C} ${C - 16})`} class="moon" aria-hidden="true"><path d="M4 -7 A8 8 0 1 0 6 6 A6.5 6.5 0 1 1 4 -7Z" /></g>
         <text x={C} y={C + 8} class="span">{duration(span)}</text>
         <text x={C} y={C + 20} class="sub">{clock(quiet.from)}–{clock(quiet.to)}</text>
-        {#each HANDLES as which}
+        {#each HANDLES as which (which)}
           {@const p = point(quiet[which])}
           <circle
             cx={p.x}
@@ -111,14 +112,11 @@
         {/each}
       </svg>
     </div>
-    <div class="side">
-      <h3>{quiet.enabled ? `Hold notifications from ${clock(quiet.from)} until ${clock(quiet.to)}` : "Notifications arrive any time"}</h3>
-      {@render toggle(quiet.enabled, "Quiet hours", quietNow ? "Quiet right now" : "Toasts wait inside the window", (value) => save({ enabled: value }))}
+    <div class="side rows">
+      {@render toggle(quiet.enabled, "Quiet hours", "Toasts wait inside the window", (value) => save({ enabled: value }), quiet.enabled && quietNow ? "Quiet right now" : undefined)}
       {@render toggle(quiet.letCalendar, "Let calendar events through", "Calendar reminders still ring", (value) => save({ letCalendar: value }))}
       {@render toggle(quiet.digest, "Morning digest", `Held items arrive at ${clock(quiet.to)}`, (value) => save({ digest: value }))}
-      <p class="held" role="status" title="rika! checks reminders only while it runs. In the desktop app, Keep running on close (Settings → Desktop) keeps checking from the system tray.">
-        {notifier.heldNotices.length ? `Held now: ${digestLine(notifier.heldNotices)}` : "Nothing held right now"}
-      </p>
+      <p class="set-note" role="status" title="rika! checks reminders only while it runs. In the desktop app, Keep running on close (Settings → Desktop) keeps checking from the system tray.">{notifier.heldNotices.length ? `Held now: ${digestLine(notifier.heldNotices)}` : ""}</p>
     </div>
   </div>
 </Panel>
@@ -196,80 +194,13 @@
     stroke: var(--violet);
     stroke-width: 4;
   }
-  .side {
-    display: grid;
-    gap: 6px;
-  }
-  h3 {
-    margin: 0 0 4px;
-    color: var(--ink);
-    font: 600 15px var(--font-ui);
-  }
-  .switch-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 6px 0;
-    border-top: 1px solid color-mix(in srgb, var(--hairline) 60%, transparent);
-  }
-  .switch-row span {
-    display: grid;
-  }
-  .switch-row strong {
-    color: var(--ink);
-    font: 500 13px var(--font-ui);
-  }
-  .switch-row small {
-    color: var(--muted);
-    font-size: 11.5px;
-  }
-  .switch {
-    position: relative;
-    flex-shrink: 0;
-    width: 34px;
-    height: 20px;
-    padding: 0;
-    border: 1px solid var(--hairline);
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--ink) 8%, transparent);
-    cursor: pointer;
-    transition: background-color 160ms;
-  }
-  .switch i {
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 14px;
-    height: 14px;
-    border-radius: 999px;
-    background: var(--muted);
-    transition: transform 160ms, background-color 160ms;
-  }
-  .switch[aria-checked="true"] {
-    background: color-mix(in srgb, var(--c3, var(--violet)) 45%, transparent);
-  }
-  .switch[aria-checked="true"] i {
-    transform: translateX(14px);
-    background: var(--ink);
-  }
-  .held {
-    margin: 4px 0 0;
-    padding-top: 8px;
-    border-top: 1px solid color-mix(in srgb, var(--hairline) 60%, transparent);
-    color: var(--muted);
-    font-size: 12px;
-    cursor: help;
+  .side .set-row {
+    margin: 0;
+    padding-inline: 0;
   }
   @media (max-width: 620px) {
     .quiet {
       grid-template-columns: minmax(0, 1fr);
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .switch,
-    .switch i {
-      transition: none;
     }
   }
 </style>

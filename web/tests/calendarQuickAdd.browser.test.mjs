@@ -58,12 +58,12 @@ function nextTuesday() {
   return d;
 }
 
-test("adding lives in one New event button, last in the header row; the three Add task / Add event spots are gone", async () => {
+test("adding lives in one New event button, just before ⋯ at the end of the header row; the three Add task / Add event spots are gone", async () => {
   const { page, problems, context } = await calendar();
   assert.equal(await page.getByRole("button", { name: /^(Add task|Add event|＋ Task)$/ }).count(), 0, "a duplicate add button remains");
   assert.equal(await plus(page).count(), 1);
-  const last = await bar(page).getByRole("button").last().textContent();
-  assert.equal(last.trim(), "New event", "New event is not the header row's last control");
+  const order = await bar(page).getByRole("button").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label") || node.textContent.trim()));
+  assert.deepEqual(order.slice(-2), ["New event", "More calendar actions"], "New event is not the last control before ⋯");
   assert.equal(await plus(page).getAttribute("aria-keyshortcuts"), "N");
   assert.deepEqual(problems, []);
   await context.close();
@@ -75,7 +75,7 @@ test("'gym tue 6pm 1h' + Enter creates an event without opening the drawer", asy
   await phrase(page).fill("gym tue 6pm 1h");
   const tue = nextTuesday();
   await quick(page).getByText(new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" }).format(tue)).waitFor();
-  await quick(page).getByText("18:00–19:00").waitFor();
+  await quick(page).getByText("6 – 7 PM").waitFor();
   await phrase(page).press("Enter");
   await until(async () => (await posted(page, "/calendar/events")).length === 1, "the event is created");
   const [body] = await posted(page, "/calendar/events");
@@ -110,7 +110,7 @@ test("clicking an empty slot prefills QuickAdd with that time", async () => {
   const day = iso(new Date());
   await page.getByRole("button", { name: `Create event ${day} 14:00`, exact: true }).click();
   await quick(page).waitFor();
-  await quick(page).getByText("14:00–15:00").waitFor();
+  await quick(page).getByText("2 – 3 PM").waitFor();
   await phrase(page).fill("standup");
   await phrase(page).press("Enter");
   await until(async () => (await posted(page, "/calendar/events")).length === 1, "the event is created");

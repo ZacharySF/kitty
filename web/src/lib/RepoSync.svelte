@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { Button, Panel } from "@nunera/bracket";
+  import OverflowMenu from "./ui/OverflowMenu.svelte";
   import {
     backupBad, backupNow, backupStatus, connectBackup, disconnectBackup, loadBackup, pauseBackup, type BackupState,
   } from "./reposync";
@@ -42,42 +43,38 @@
 </script>
 
 <Panel title="GitHub backup" aria-label="GitHub backup">
-<div class="github">
-<p class="muted">A copy of your notes in a private GitHub repository you choose. It leaves your devices and is stored on GitHub unencrypted, so GitHub can read it. Notes only; no restore from it yet.</p>
-{#if backup && !backup.enabled}
-  <p class="muted" role="status">{backup.reason}</p>
-{:else if backup?.repo}
-  <div class="row">
-    <span class="who">
-      <strong>{backup.repo}</strong>
-      <small class={backupBad(backup) ? "bad" : ""} role="status">{backupStatus(backup, now)}</small>
-    </span>
-    <span class="actions">
-      {#if !backup.paused}<Button size="sm" disabled={busy || backup.running} aria-label="Back up to GitHub now" onclick={() => run(backupNow)}>Sync now</Button>{/if}
-      <Button size="sm" disabled={busy} aria-pressed={backup.paused} onclick={() => run(() => pauseBackup(!backup!.paused))}>{backup.paused ? "Resume" : "Pause"}</Button>
-      <Button size="sm" variant="ghost" disabled={busy} aria-label="Disconnect the GitHub backup" onclick={disconnect}>Disconnect</Button>
-    </span>
-  </div>
-{:else if backup}
-  <form class="entry" onsubmit={(event) => { event.preventDefault(); void run(() => connectBackup(draft)); }}>
-    <label>Repository <input aria-label="GitHub repository" autocomplete="off" spellcheck="false" placeholder="owner/name" disabled={busy} bind:value={draft} /></label>
-    <Button size="sm" intent="primary" type="submit" disabled={busy || !draft.trim()}>{busy ? "Checking…" : "Connect"}</Button>
-  </form>
-  <p class="muted">The repository must be private; rika! checks before every push. It pushes with the git sign-in this computer already has.</p>
-{/if}
-{#if error}<p role="alert">{error}</p>{/if}
-</div>
+  {#if backup && !backup.enabled}
+    <p class="set-note" role="status">{backup.reason}</p>
+  {:else if backup?.repo}
+    <div class="rows">
+      <div class="set-row" title="Notes only, stored on GitHub unencrypted. No restore from it yet.">
+        <span class="set-label">{backup.repo}</span>
+        <span class={["set-desc", { bad: backupBad(backup) }]} role="status">{backupStatus(backup, now)}</span>
+        <span class="set-end">
+          {#if !backup.paused}<Button size="sm" disabled={busy || backup.running} aria-label="Back up to GitHub now" onclick={() => run(backupNow)}>Sync now</Button>{/if}
+          <OverflowMenu label="More GitHub backup actions" items={[
+            { label: backup.paused ? "Resume" : "Pause", disabled: busy, onselect: () => void run(() => pauseBackup(!backup!.paused)) },
+            { label: "Disconnect", danger: true, disabled: busy, onselect: disconnect },
+          ]} />
+        </span>
+      </div>
+    </div>
+  {:else if backup}
+    <p class="set-note warn">Notes go to GitHub unencrypted, so GitHub can read them.</p>
+    <form class="rows" onsubmit={(event) => { event.preventDefault(); void run(() => connectBackup(draft)); }}>
+      <div class="set-row">
+        <label class="set-label" for="github-repo" title="It must be private; rika! checks before every push, using this computer's git sign-in.">Repository</label>
+        <input id="github-repo" aria-label="GitHub repository" autocomplete="off" spellcheck="false" placeholder="owner/name" disabled={busy} bind:value={draft} />
+        <span class="set-end"><Button size="sm" intent="primary" type="submit" disabled={busy || !draft.trim()}>{busy ? "Checking…" : "Connect"}</Button></span>
+      </div>
+    </form>
+  {/if}
+  {#if error}<p class="set-note bad" role="alert">{error}</p>{/if}
 </Panel>
 
 <style>
-  p { margin: 0; }
-  .github { display: grid; gap: .8rem; }
-  .muted { color: var(--muted); font-size: .8rem; line-height: 1.5; }
-  .row { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; padding: .65rem .75rem; border: 1px solid var(--border-fine, var(--border)); border-radius: 8px; }
-  .who { display: grid; gap: .15rem; flex: 1; min-width: 0; }
-  .who small { color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
-  .who .bad { color: var(--danger, var(--warning)); }
-  .actions { display: flex; gap: .5rem; flex-wrap: wrap; }
-  .entry { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; width: 100%; }
-  .entry label { display: grid; gap: .2rem; font-size: .8rem; flex: 1; min-width: 12rem; }
+  .set-row { flex-wrap: wrap; }
+  .set-note.warn { margin: 0; }
+  input { flex: 1; min-width: 10rem; }
+  .bad { color: var(--error); }
 </style>

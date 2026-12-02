@@ -1,13 +1,15 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import { Button, Popover } from "@nunera/bracket";
+  import Icon from "./Icon.svelte";
   import TimerRing from "./TimerRing.svelte";
-  let { revision = 0, demo = false }: { revision?: number; demo?: boolean } =
+  let { revision = 0, demo = false, onstudy }: { revision?: number; demo?: boolean; onstudy: () => void } =
     $props();
   import { studyTimer, type TimerResult as Result } from "./studyTimer.svelte";
   import { sendSystem } from "./systemNotify";
   /** The top bar's timer: the shared study timer (studyTimer.svelte.ts), its sound and phase alerts. */
   const timerState = $derived(studyTimer.result);
+  const idle = $derived(timerState?.timer.status === "idle");
   const remaining = $derived(studyTimer.remaining);
   const clock = $derived(studyTimer.clock);
   const phase = $derived(studyTimer.phase);
@@ -132,30 +134,36 @@
   });
 </script>
 
-<!-- A small ring and the time in the top bar; the popover holds the controls and any alerts. -->
-{#if timerState && (timerState.timer.status !== "idle" || attention)}
+<!-- A clock in the top bar, idle; the ring and the time while a session runs. The popover holds the controls and any alerts. -->
+{#if timerState}
   <div class="study-timer">
     <Popover bind:open placement="bottom-end" arrow={false}>
       {#snippet trigger(props)}
-        <Button {...props} size="sm" variant="ghost" class="study-timer-trigger"
-          aria-label={`Study timer: ${phase} ${clock}, ${timerState?.timer.status.replaceAll("_", " ")}${attention ? ", needs attention" : ""}`}>
-          {#if timerState?.timer.status !== "idle"}
+        <Button {...props} size="sm" variant="ghost" data-idle={idle || undefined}
+          title={idle ? "Study timer" : undefined}
+          aria-label={`Study timer${idle ? "" : `: ${phase} ${clock}, ${timerState?.timer.status.replaceAll("_", " ")}`}${attention ? ", needs attention" : ""}`}>
+          {#if idle}<Icon name="clock" size={18} />
+          {:else}
             <TimerRing size={20} stroke={2.5} remaining={remaining}
               total={timerState?.timer.duration_seconds || (timerState?.timer.phase === "priming" ? 300 : remaining)}
               phase={timerState?.timer.phase ?? "focus"} label={`${phase} progress`} />
             <span class="time" class:paused={timerState?.timer.status === "paused"}>{clock}</span>
-          {:else}<span class="time">Study</span>{/if}
+          {/if}
           {#if attention}<span class="attention" aria-hidden="true"></span>{/if}
         </Button>
       {/snippet}
       <div class="study-timer-panel" role="group" aria-label="Study timer controls">
-        {#if timerState.timer.status !== "idle"}
+        {#if idle}
+          <div class="controls">
+            <Button size="sm" intent="primary" disabled={busy || offline} onclick={() => act("start")}>Start focus</Button>
+            <Button size="sm" onclick={() => { open = false; onstudy(); }}>Open Study</Button>
+          </div>
+        {:else}
           <p class="heading"><strong>{phase} · {clock}</strong><span>{timerState.timer.status.replaceAll("_", " ")}{demo ? " · local demo" : ""}{offline ? " · cached estimate" : ""}</span></p>
           {#if timerState.timer.notes}<p class="notes" title={timerState.timer.notes}>{timerState.timer.notes.split("\n")[0].slice(0, 80)}</p>{/if}
           <div class="controls">
             {#if timerState.timer.status === "running"}<Button size="sm" disabled={busy || offline} onclick={() => act("pause")}>Pause</Button>
-            {:else if timerState.timer.status === "paused"}<Button size="sm" disabled={busy || offline} onclick={() => act("resume")}>Resume</Button>
-            {:else}<Button size="sm" disabled={busy || offline} onclick={() => act("start")}>Start {phase.toLowerCase()}</Button>{/if}
+            {:else}<Button size="sm" disabled={busy || offline} onclick={() => act("resume")}>Resume</Button>{/if}
             {#if timerState.timer.phase === "short_break"}<Button size="sm" disabled={busy || offline} onclick={() => act("skip_break")}>Skip break</Button>{/if}
             <Button size="sm" disabled={busy || offline} onclick={() => act("stop")}>Stop</Button>
           </div>
@@ -182,9 +190,22 @@
     bottom: auto;
     right: 0;
   }
-  .study-timer :global(.study-timer-trigger) {
+  /* Bracket's Button sets its own class, so the trigger is reached as the popover's button. */
+  .study-timer :global(.br-btn) {
     position: relative;
     gap: 7px;
+  }
+  /* Idle, it is one icon button like search and Settings beside it (over the small button's own height). */
+  :global(:root body) .study-timer :global(.br-btn[data-idle]) {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 50%;
+    color: var(--muted);
+  }
+  .study-timer :global(.br-btn[data-idle]:hover) {
+    color: var(--ink);
   }
   .time {
     font: 500 12.5px var(--font-ui);

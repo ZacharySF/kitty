@@ -2,7 +2,8 @@
 // Run with Node >=22.6: node --experimental-strip-types --test tests/careerRail.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {RAIL_GROUPS,RAIL_MORE,RAIL_VIEWS,countLabel,currentPlace,placeCount,stripDot} from '../src/lib/career/rail.ts';
+import {RAIL_GROUPS,RAIL_MORE,RAIL_VIEWS,currentPlace,placeCount} from '../src/lib/career/rail.ts';
+import {countLabel,railDot} from '../src/lib/sectionRail.ts';
 import {navigationGroups,navigation} from '../src/lib/workspace.ts';
 
 const COUNTS={new:12,queued:3,saved:0,active:9,interviews:1,reminders:0,emails:2,learnable:4};
@@ -44,12 +45,13 @@ test('counts read from the summary; urgent ones stand out only above zero',()=>{
 });
 
 test('the collapsed strip shows a numbered dot for urgent counts, a plain dot otherwise, nothing at zero',()=>{
-  assert.equal(stripDot(place('new'),COUNTS),'number');
-  assert.equal(stripDot(place('interviews'),COUNTS),'number');
-  assert.equal(stripDot(place('queue'),COUNTS),'dot');
-  assert.equal(stripDot(place('saved'),COUNTS),null);
-  assert.equal(stripDot(place('reminders'),COUNTS),null);
-  assert.equal(stripDot(place('profile'),COUNTS),null);
+  const stripDot=(key)=>railDot(placeCount(place(key),COUNTS));
+  assert.equal(stripDot('new'),'number');
+  assert.equal(stripDot('interviews'),'number');
+  assert.equal(stripDot('queue'),'dot');
+  assert.equal(stripDot('saved'),null);
+  assert.equal(stripDot('reminders'),null);
+  assert.equal(stripDot('profile'),null);
   assert.equal(countLabel(1284),'1,284');
   assert.equal(countLabel(1284,true),'999+');
   assert.equal(countLabel(12,true),'12');

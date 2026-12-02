@@ -43,8 +43,10 @@ export type BuildUi = {
   notes: { pen_only: boolean };
   terminal: { coding_agent: "omp" | "claude" | "codex" };
   appearance: AppearancePreference;
-  /** `columns`/`hidden`: home's widgets, `widths`/`rika`: the columns' shares, `rika_side`: where Rika's panel stands and `heights` the widgets' (home/layout.ts); `template_offered`: Rika made its one offer. */
-  home: { look: "brain" | "2d"; columns: string[][]; hidden: string[]; widths: number[]; rika: number; rika_side: "left" | "middle" | "right"; template_offered: boolean; /** Colour-coded widgets (home/tones.ts). */ tones: string[]; heights: string[] };
+  /** `columns`/`hidden`: home's widgets, `widths`/`rika`: the columns' shares, `rika_side`: where Rika's panel stands, `heights` and `spans` the widgets' sizes, `density`/`frame`/`corners` home's look (home/layout.ts); `start`: home opens on its widgets or on Rika alone (home/templates.ts); `template_offered`: Rika made its one offer. */
+  home: { look: "brain" | "2d"; columns: string[][]; hidden: string[]; widths: number[]; rika: number; rika_side: "left" | "middle" | "right" | "top" | "floating"; /** A floating Rika's window, `x,y,w,h` (home/layout.ts). */ rika_float: string; start: "widgets" | "chat"; /** A chat start's look, what follows its first message, the way to its widgets (home/templates.ts). */ chat_look: "centred" | "composer" | "rail" | "cards" | "command"; chat_after: "stay" | "widgets" | "rail"; chat_widgets: "button" | "below" | "key"; /** The template last used (home/templates.ts). */ template: string; template_offered: boolean; /** The template gallery's view and how it draws a template (home/templatePick.ts). */ template_view: "grid" | "list" | "carousel" | "pick"; template_preview: "wireframe" | "blocks" | "names"; /** Colour-coded widgets (home/tones.ts). */ tones: string[]; heights: string[];
+    spans: string[]; density: "compact" | "comfortable" | "spacious"; frame: "open" | "panel" | "outline"; corners: "square" | "rounded" | "round";
+    /** The Widget looks module (home/looks/): widgets drawn in another look, each `widget:look`, and the tile system every widget shares. */ looks: string[]; tile: string };
   brain: BrainPreference;
   notifications: { quiet: QuietPreference };
   flashcards: { look: "tiles" | "graph" };
@@ -53,13 +55,20 @@ export type BuildUi = {
   themes: { installed: string[] };
   /** The Icons module: icons beside names (`<html data-icons>`, shown by `.module-icon`). */
   icons: { on: boolean };
+  /** The Widget looks module: each home widget's Style and home's Look picked in edit mode (home/looks/registry.ts). */
+  looks: { on: boolean };
   /** The Animations module (motion.ts, the `animations` pack). */
   animations: { on: boolean };
   /** Page edit mode: the blocks moved or resized on each page (pageEdit/moves.ts) and the home widgets placed on it (pageEdit/widgets.ts). */
   pages: { moves: string[]; widgets: string[] };
   /** Rika's conversation text size (`<html data-rika-text>`, rika.css). */
   rika: { text: "normal" | "large" };
+  /** Modes (home/modes.ts): named homes, each from a template; the current one's home is `ui.home`, the others keep theirs in `home`. */
+  modes: BuildModes;
 };
+/** A mode: its name, the template it started from and, while another mode is current, its own home. */
+export type BuildMode = { id: string; name: string; template: string; home?: Partial<BuildUi["home"]> };
+export type BuildModes = { list: BuildMode[]; current: string };
 export type Build = {
   schema: number;
   kitty_version: string;
@@ -110,7 +119,8 @@ export const DEFAULT_BUILD: Build = {
     notes: { pen_only: false },
     terminal: { coding_agent: "omp" },
     appearance: { title_font: "plain", density: "compact", motion: "full", motif: true, background: "nebula" },
-    home: { look: "brain", columns: [["agenda", "note"], ["next", "agents"]], hidden: [], widths: [1, 1], rika: 0, rika_side: "left", template_offered: false, tones: [], heights: [] },
+    home: { look: "brain", columns: [["agenda", "note"], ["next", "agents"]], hidden: [], widths: [1, 1], rika: 0, rika_side: "left", rika_float: "", start: "widgets", chat_look: "centred", chat_after: "stay", chat_widgets: "button", template: "", template_offered: false, template_view: "grid", template_preview: "wireframe", tones: [], heights: [],
+      spans: [], density: "comfortable", frame: "open", corners: "rounded", looks: [], tile: "standby-glass" },
     brain: {
       layout: "anatomy", group_by: "section", labels: "hover", turning: true, speed: 0.5, lines: false,
       scaffold: true, point_size: 1, background: "transparent", colors: { section: {}, group: {}, type: {} },
@@ -120,9 +130,11 @@ export const DEFAULT_BUILD: Build = {
     study: { guide_view: "columns", plans_view: "timeline" },
     themes: { installed: [] },
     icons: { on: false },
+    looks: { on: false },
     animations: { on: false },
     pages: { moves: [], widgets: [] },
     rika: { text: "normal" },
+    modes: { list: [{ id: "student", name: "Student", template: "student" }, { id: "work", name: "Work", template: "job-search" }], current: "student" },
   },
 };
 

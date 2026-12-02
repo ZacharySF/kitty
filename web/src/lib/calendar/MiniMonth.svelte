@@ -13,13 +13,25 @@
   } = $props();
 
   let month = $state("");
+  /**
+   * The week under the pointer (or keyboard focus) previews its load in place of the picked one.
+   * It ends when the pointer leaves the grid or the window, the window loses focus, or the
+   * month turns, so a week the pointer has left never stays named below.
+   */
+  let hoverRow = $state<number | null>(null);
   $effect.pre(() => {
     month = selected.slice(0, 7);
+    hoverRow = null;
   });
   function shift(step: number) {
     const d = new Date(`${month}-01T12:00:00Z`);
     d.setUTCMonth(d.getUTCMonth() + step, 1);
     month = d.toISOString().slice(0, 7);
+    hoverRow = null;
+  }
+  function hover(event: PointerEvent) {
+    const row = (event.target as Element).closest<HTMLElement>("[data-row]")?.dataset.row;
+    hoverRow = row === undefined ? null : Number(row);
   }
   const first = $derived.by(() => {
     const d = new Date(`${month}-01T12:00:00Z`);
@@ -36,7 +48,6 @@
     loadBusy(from, addDays(from, 42)).then((result) => { if (!stale) load = result; }).catch(() => {});
     return () => { stale = true; };
   });
-  let hoverRow = $state<number | null>(null);
   const pickedRow = $derived(rows.findIndex((row) => row.includes(selected)));
   const focusRow = $derived(hoverRow !== null ? rows[hoverRow] : pickedRow >= 0 ? rows[pickedRow] : null);
   const minutes = (day: string) => load[day]?.minutes ?? 0;
@@ -47,20 +58,22 @@
   const weekdays = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 </script>
 
+<svelte:window onblur={() => (hoverRow = null)} />
+<svelte:document onmouseout={(event) => { if (!event.relatedTarget) hoverRow = null; }} />
+
 <div class="mini">
   <header>
     <button class="nav" aria-label="Previous month" onclick={() => shift(-1)}>‹</button>
     <strong>{title}</strong>
     <button class="nav" aria-label="Next month" onclick={() => shift(1)}>›</button>
   </header>
-  <div class="grid" role="grid" aria-label={`Mini month ${title}`}>
+  <div class="grid" role="grid" tabindex="-1" aria-label={`Mini month ${title}`} onpointerover={hover} onpointerleave={() => (hoverRow = null)}>
     <div class="row" role="row">
       <span class="wk" role="columnheader" aria-label="Week"></span>
       {#each weekdays as w (w)}<span class="wd" role="columnheader">{w}</span>{/each}
     </div>
     {#each rows as row, r (row[0])}
-      <div class="row" class:hot={hoverRow === r} class:picked={r === pickedRow} role="row"
-        tabindex="-1" onmouseenter={() => (hoverRow = r)} onmouseleave={() => (hoverRow = null)}>
+      <div class="row" class:hot={hoverRow === r} class:picked={r === pickedRow} role="row" tabindex="-1" data-row={r}>
         <span class="wk" role="rowheader" aria-label={`Week ${isoWeek(row[0])}`}>{isoWeek(row[0])}</span>
         {#each row as day (day)}
           <button class="d" class:out={day.slice(0, 7) !== month} class:today={day === today}
@@ -177,7 +190,7 @@
     background: currentColor;
     transform: translateX(-50%);
   }
-  /* The day's own mark is a circle: soft for the picked day, filled for today. */
+  /* The day's own mark is a circle: soft ink for the picked day, the accent's soft pill for today (as in the grid). */
   .d[aria-selected="true"]::before,
   .d.today::before {
     content: "";
@@ -188,17 +201,16 @@
     background: color-mix(in srgb, var(--ink) 16%, transparent);
   }
   .d.today {
-    color: var(--solid-void);
+    color: var(--today-ink, var(--accent));
     font-weight: 600;
   }
   .d.today::before {
-    background: var(--ink);
+    background: var(--today-pill, color-mix(in srgb, var(--accent) 14%, transparent));
   }
   .peek {
     display: grid;
     gap: 8px;
-    padding-top: 12px;
-    border-top: 1px solid var(--hairline);
+    padding-top: 4px;
   }
   .peek.roomy {
     align-content: start;

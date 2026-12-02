@@ -26,18 +26,17 @@
     {/if}
     <div class="step" role="group" aria-label={step.label} style:--tone={step.tone}>
       <span class="label"><i></i>{step.label}</span>
-      <strong title={`${step.reached} reached ${step.label.toLowerCase()} or further`}>{step.reached}</strong>
+      <strong title={`${step.reached} reached ${step.label.toLowerCase()} or further; ${step.now} here now`}>{step.reached}</strong>
       <span class="bar"><span style:width={`${total ? (step.reached / total) * 100 : 0}%`}></span></span>
-      <small>{step.now} here now</small>
     </div>
   {/each}
   <div class="step closed" role="group" aria-label="Closed">
     <span class="label"><i></i>Closed</span>
     <strong>{closedTotal}</strong>
     <small class="split"
-      ><span class="rejected">{closed.rejected} rejected</span><span>{closed.ghosted} no response</span><span
+      >{#if closed.rejected}<span class="rejected">{closed.rejected} rejected</span>{/if}{#if closed.ghosted}<span>{closed.ghosted} no response</span>{/if}{#if closed.withdrawn}<span
         >{closed.withdrawn} withdrawn</span
-      ></small
+      >{/if}</small
     >
   </div>
 </section>

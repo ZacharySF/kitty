@@ -23,7 +23,7 @@ from kitty.core.rika.tools import Context, Result, Tool, ToolError, boolean, int
 #: Views Rika may open (web/src/lib/workspace.ts) and the module that owns each.
 VIEWS: dict[str, str | None] = {
     "today": None, "ai": None, "settings": None, "goals": None, "rika": None, "brain": "brain", "math": "math",
-    "calendar": "workspace", "opportunities": "workspace", "study": "workspace", "learnharness": "learnharness",
+    "calendar": "workspace", "study": "workspace", "learnharness": "learnharness",
     "flashcards": "workspace", "notes": "workspace", "quick-notes": "workspace", "documents": "workspace",
     "sheets": "workspace",
     "schema": "workspace",

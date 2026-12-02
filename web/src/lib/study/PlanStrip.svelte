@@ -1,219 +1,393 @@
 <script lang="ts">
-  import { HEAVY_MINUTES, addDays, blockDay, blockMinutes, formatDay, localTime, returnTitle } from "./planning";
+  import type { Snippet } from "svelte";
+  import OverflowMenu from "../ui/OverflowMenu.svelte";
+  import Select from "../ui/Select.svelte";
+  import ExamCountdowns from "./ExamCountdowns.svelte";
+  import Glyph from "./Glyph.svelte";
+  import {
+    HEAVY_MINUTES, addDays, blockDay, blockMinutes, dayLoad, formatDay, hoursMinutes, localTime, nextBlock, relativeDay, returnTitle,
+    returnsOn, shortDay, subjectOf, toneOf, type PlanActions,
+  } from "./planning";
   import type { Guide, Item, Workspace } from "./types";
 
-  /** Twelve day columns from today with stacked blocks, exams and returns; drag blocks between days. */
-  let { data, returns, selected, disabled, onselect, onmove }: {
+  /**
+   * Agenda: the next two weeks as a planner list per day (exams, blocks, returns graded in
+   * place), filtered by subject, beside a rail of exam countdowns and each day's planned load.
+   * Blocks drag onto another day; their ⋯ moves them a day without a mouse.
+   */
+  let { data, exams, returns, actions, layout, create }: {
     data: Workspace;
+    exams: Item[];
     returns: Guide[];
-    selected: number | null;
-    disabled: boolean;
-    onselect: (block: Item) => void;
-    onmove: (block: Item, date: string) => void;
+    actions: PlanActions;
+    /** The agenda header's layout toggle. */
+    layout: Snippet;
+    /** The rail header's Add exam and ⋯. */
+    create: Snippet;
   } = $props();
 
-  const DAYS = 12;
+  const DAYS = 14;
   const today = $derived(data.stats.today);
   const dates = $derived(Array.from({ length: DAYS }, (_, index) => addDays(today, index)));
-  const colour = (id: number | null | undefined) => data.subjects.find((item) => item.id === id)?.color || "var(--accent)";
-  const byDay = $derived.by(() => {
-    const days = new Map<string, Item[]>();
-    for (const block of data.plans) days.set(blockDay(block), [...(days.get(blockDay(block)) ?? []), block]);
-    return days;
-  });
+  let subject = $state("all");
+  const keep = (id: number | null | undefined) => subject === "all" || String(id ?? "") === subject;
+  const filters = $derived([
+    { value: "all", label: "All" },
+    ...data.subjects.filter((item) => data.plans.some((block) => block.subject_id === item.id) || data.exams.some((exam) => exam.subject_id === item.id))
+      .map((item) => ({ value: String(item.id), label: item.name ?? "", color: item.color })),
+  ]);
+  const first = $derived(nextBlock(data.plans, today));
+  const loads = $derived(dates.map((date) => dayLoad(data.plans, date)));
+  const peak = $derived(Math.max(HEAVY_MINUTES, ...loads));
+  const name = (id: number | null | undefined) => subjectOf(data, id)?.name ?? "";
+  const loadLabel = (minutes: number) => `${hoursMinutes(minutes)} planned${minutes > HEAVY_MINUTES ? ", heavy day" : ""}`;
+
   let dragging = $state<number | null>(null);
   let over = $state<string | null>(null);
-
   function drop(date: string) {
-    const block = data.plans.find((item) => item.id === dragging);
+    const moving = data.plans.find((item) => item.id === dragging);
     dragging = null;
     over = null;
-    if (block && blockDay(block) !== date) onmove(block, date);
-  }
-  function nudge(event: KeyboardEvent, block: Item) {
-    if (!event.altKey || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
-    event.preventDefault();
-    onmove(block, addDays(blockDay(block), event.key === "ArrowLeft" ? -1 : 1));
+    if (moving && blockDay(moving) !== date) actions.onmove(moving, date);
   }
 </script>
 
-<div class="strip">
-  {#each dates as date, index (date)}
-    {@const blocks = byDay.get(date) ?? []}
-    {@const load = blocks.reduce((sum, block) => sum + blockMinutes(block), 0)}
-    {@const heavy = load > HEAVY_MINUTES}
-    {@const exams = data.exams.filter((exam) => exam.exam_date === date)}
-    {@const due = returns.filter((guide) => (index === 0 ? guide.state.next_review <= date : guide.state.next_review === date))}
-    <section class="day" class:today={index === 0} class:over={over === date} class:heavy role="group"
-      aria-label={`${formatDay(date, { weekday: "short", day: "numeric", month: "short" })}, ${load} min planned${heavy ? ", heavy day" : ""}`}
-      ondragover={(event) => { if (dragging !== null) { event.preventDefault(); over = date; } }}
-      ondragleave={() => { if (over === date) over = null; }}
-      ondrop={(event) => { event.preventDefault(); drop(date); }}>
-      <header>
-        <span class="weekday">{formatDay(date, { weekday: "short" })}</span>
-        <span class="date">{Number(date.slice(8))}</span>
-      </header>
-      <div class="load" aria-hidden="true"><i style:width={`${Math.min(100, (load / (HEAVY_MINUTES * 1.5)) * 100)}%`}></i></div>
-      {#if heavy}<span class="warning">Heavy day · {load} min</span>{/if}
-      {#each exams as exam (exam.id)}<div class="exam" style:--tone={colour(exam.subject_id)}>{exam.title}</div>{/each}
-      {#each blocks as block (block.id)}
-        <button type="button" class="block" class:done={block.done} class:on={selected === block.id} class:dragging={dragging === block.id}
-          style:--tone={colour(block.subject_id)} style:min-height={`${18 + blockMinutes(block) * 0.4}px`}
-          draggable={!disabled} aria-pressed={selected === block.id}
-          aria-label={`${block.title}, ${localTime(block.start!, block.timezone || "UTC")}, ${blockMinutes(block)} min${block.done ? ", done" : ""}`}
-          aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
-          ondragstart={(event) => { dragging = block.id; event.dataTransfer?.setData("text/plain", String(block.id)); }}
-          ondragend={() => { dragging = null; over = null; }}
-          onkeydown={(event) => nudge(event, block)}
-          onclick={() => onselect(block)}>
-          <b>{block.title}</b><small>{localTime(block.start!, block.timezone || "UTC")} · {blockMinutes(block)}m</small>
-        </button>
+<div class="view">
+  <section class="agenda" aria-label="Agenda">
+    <header class="head">
+      <h3>Agenda</h3>
+      <span class="grow"></span>
+      <Select label="Subject" bind:value={subject} options={filters} />
+      {@render layout()}
+    </header>
+    <div class="days">
+      {#each dates as date, index (date)}
+        {@const blocks = data.plans.filter((block) => blockDay(block) === date && keep(block.subject_id)).sort((a, b) => a.start!.localeCompare(b.start!))}
+        {@const tests = data.exams.filter((exam) => exam.exam_date === date && keep(exam.subject_id))}
+        {@const due = returnsOn(returns, date, today).filter((guide) => keep(guide.subject_id))}
+        {@const load = loads[index]}
+        {#if blocks.length || tests.length || due.length}
+          <section class="day" class:over={over === date} aria-label={shortDay(date)}
+            ondragover={(event) => { if (dragging !== null) { event.preventDefault(); over = date; } }}
+            ondragleave={(event) => { if (over === date && !(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node)) over = null; }}
+            ondrop={(event) => { event.preventDefault(); drop(date); }}>
+            <h4 aria-label={`${relativeDay(date, today)}${load ? `, ${loadLabel(load)}` : ""}`}>
+              <span>{relativeDay(date, today)}</span>
+              {#if relativeDay(date, today) !== shortDay(date)}<span class="muted">{shortDay(date)}</span>{/if}
+              <span class="grow"></span>
+              {#if load}<span class="num load" class:heavy={load > HEAVY_MINUTES} title={load > HEAVY_MINUTES ? "Heavy day" : "Planned"}>{hoursMinutes(load)}</span>{/if}
+            </h4>
+            <ul>
+              {#each tests as exam (exam.id)}
+                <li class="exam" style:--tone={toneOf(data, exam.subject_id)}>
+                  <span class="time"><Glyph name="flag" size={13} /></span>
+                  <i class="bar"></i>
+                  <b class="title">{exam.title}</b>
+                  <span class="code">{name(exam.subject_id)}</span>
+                  <span></span>
+                  <span class="end"></span>
+                </li>
+              {/each}
+              {#each blocks as block (block.id)}
+                <li style:--tone={toneOf(data, block.subject_id)} class:done={block.done} class:dragging={dragging === block.id}
+                  draggable={!actions.disabled}
+                  ondragstart={(event) => { dragging = block.id; event.dataTransfer?.setData("text/plain", String(block.id)); }}
+                  ondragend={() => { dragging = null; over = null; }}>
+                  <span class="time num">{localTime(block.start!, block.timezone || "UTC")}</span>
+                  <i class="bar"></i>
+                  <span class="title">{block.title}</span>
+                  <span class="code">{name(block.subject_id)}</span>
+                  <span class="num muted">{blockMinutes(block)}m</span>
+                  <span class="end">
+                    {#if block.id === first?.id}
+                      <button type="button" class="pill primary" onclick={() => actions.onstart(block)}><Glyph name="play" size={11} />Start</button>
+                    {/if}
+                    <button type="button" class="check" role="checkbox" aria-checked={Boolean(block.done)} aria-label={`Done: ${block.title}`}
+                      disabled={actions.disabled} onclick={() => actions.ontoggle(block)}>
+                      {#if block.done}<Glyph name="check" size={12} />{/if}
+                    </button>
+                    <OverflowMenu label={`More for ${block.title}`} items={[
+                      { label: "Move to previous day", disabled: actions.disabled || date <= today, onselect: () => actions.onmove(block, addDays(date, -1)) },
+                      { label: "Move to next day", disabled: actions.disabled, onselect: () => actions.onmove(block, addDays(date, 1)) },
+                      { separator: true },
+                      { label: "Add to calendar", disabled: actions.disabled, onselect: () => actions.onexport(block) },
+                      { label: "Delete block", danger: true, disabled: actions.disabled, onselect: () => actions.ondelete(block) },
+                    ]} />
+                  </span>
+                </li>
+              {/each}
+              {#each due as guide (guide.id)}
+                <li class="return" style:--tone={toneOf(data, guide.subject_id)}>
+                  <span class="time"><Glyph name="petal" size={13} /></span>
+                  <i class="bar"></i>
+                  <button type="button" class="title open" onclick={() => actions.onopen(guide)}>{returnTitle(guide)}</button>
+                  <span class="code">{name(guide.subject_id)}</span>
+                  <span class="muted">{guide.state.next_review < today ? "Late" : "Return"}</span>
+                  <span class="end">
+                    {#if guide.state.next_review <= today}
+                      <button type="button" class="pill" disabled={actions.disabled} onclick={() => actions.ongrade(guide, "recalled")}>Recalled</button>
+                      <button type="button" class="pill" disabled={actions.disabled} onclick={() => actions.ongrade(guide, "shaky")}>Shaky</button>
+                    {/if}
+                  </span>
+                </li>
+              {/each}
+            </ul>
+          </section>
+        {/if}
       {/each}
-      {#each due as guide (guide.id)}<div class="return" style:--tone={colour(guide.subject_id)} title={returnTitle(guide)}>✿ {returnTitle(guide)}</div>{/each}
+    </div>
+  </section>
+
+  <aside class="side" aria-label="Exams">
+    <header class="head">
+      <h3>Exams</h3>
+      <span class="grow"></span>
+      {@render create()}
+    </header>
+    <ExamCountdowns {data} {exams} layout="rail" onedit={actions.onedit} />
+    <section class="spark" aria-label="Next 14 days">
+      <h4>Next 14 days</h4>
+      <div class="bars">
+        {#each dates as date, index (date)}
+          {@const load = loads[index]}
+          <span class:heavy={load > HEAVY_MINUTES} class:exam={data.exams.some((exam) => exam.exam_date === date)} role="img"
+            aria-label={`${shortDay(date)}: ${loadLabel(load)}`} title={`${shortDay(date)}: ${hoursMinutes(load)}`}>
+            <i style:transform={`scaleY(${load / peak})`}></i>
+            <small>{formatDay(date, { weekday: "narrow" })}</small>
+          </span>
+        {/each}
+      </div>
     </section>
-  {/each}
+  </aside>
 </div>
-<p class="hint">Drag a block to another day, or focus it and press Alt + ←/→. Days past {HEAVY_MINUTES} minutes are marked heavy.</p>
 
 <style>
-  .strip {
+  .view {
     display: grid;
-    grid-template-columns: repeat(12, minmax(0, 1fr));
-    gap: 5px;
-  }
-  @container (max-width: 760px) {
-    .strip {
-      grid-template-columns: repeat(6, minmax(0, 1fr));
-    }
-  }
-  .day {
-    display: grid;
-    grid-auto-rows: min-content;
-    gap: 4px;
+    grid-template-columns: minmax(0, 1fr) clamp(260px, 30%, 340px);
     min-width: 0;
-    min-height: 200px;
-    padding: 6px 5px;
-    border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--surface-raised) 60%, transparent);
-    transition: border-color 0.15s ease, background 0.15s ease;
-  }
-  .day.today {
-    border-color: color-mix(in srgb, var(--accent) 60%, transparent);
-  }
-  .day.heavy {
-    border-color: color-mix(in srgb, var(--warning) 55%, transparent);
-  }
-  .day.over {
-    border-color: var(--ink);
-    background: color-mix(in srgb, var(--accent) 10%, transparent);
-  }
-  header {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    padding: 0 2px;
-  }
-  .weekday {
-    color: var(--subtle);
-    font: 500 8.5px var(--font-ui);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-  }
-  .today .weekday {
-    color: var(--accent);
-  }
-  .date {
     color: var(--ink);
-    font: 700 15px var(--font-ui);
   }
-  .load {
-    height: 2px;
-    border-radius: 2px;
-    background: color-mix(in srgb, var(--ink) 8%, transparent);
-  }
-  .load i {
-    display: block;
-    height: 100%;
-    border-radius: inherit;
-    background: var(--muted);
-  }
-  .heavy .load i {
-    background: var(--warning);
-  }
-  .warning {
-    color: var(--warning);
-    font: 600 8.5px/1.2 var(--font-ui);
-    text-transform: uppercase;
-  }
-  .exam {
-    padding: 3px 5px;
-    overflow: hidden;
-    border-radius: 6px;
-    background: var(--tone);
-    color: var(--solid-void);
-    font: 600 9px/1.2 var(--font-ui);
-    letter-spacing: 0.04em;
-    text-overflow: ellipsis;
-    text-transform: uppercase;
-  }
-  .block {
+  .side {
     display: grid;
     align-content: start;
-    gap: 1px;
-    min-width: 0;
-    padding: 3px 5px;
-    border: 0;
-    border-left: 2px solid var(--tone);
-    border-radius: 5px;
-    background: color-mix(in srgb, var(--tone) 18%, transparent);
-    text-align: left;
+    border-left: 1px solid var(--hairline);
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: var(--control-h-lg);
+    padding: 14px 20px;
+  }
+  .view h3 {
+    margin: 0;
+    font: 600 var(--fs-heading) var(--font-ui);
+  }
+  .grow {
+    flex: 1;
+  }
+  .muted {
+    color: var(--muted);
+  }
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+  .days {
+    display: grid;
+    align-content: start;
+    max-height: 680px;
+    overflow-y: auto;
+    padding: 0 20px 12px;
+  }
+  .day {
+    padding: 10px 0 6px;
+    border-top: 1px solid var(--hairline);
+  }
+  .day.over {
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+  }
+  .day h4 {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    margin: 0 0 4px;
+    font: 600 var(--fs-subheading) var(--font-ui);
+  }
+  .day h4 .muted {
+    font-weight: 400;
+    font-size: var(--fs-label);
+  }
+  .load {
+    color: var(--muted);
+    font-size: var(--fs-chrome);
+    font-weight: 400;
+  }
+  .load.heavy {
+    color: var(--warning);
+    font-weight: 600;
+  }
+  .day ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .day li {
+    display: grid;
+    grid-template-columns: 44px 3px minmax(0, 1fr) 84px 40px 150px;
+    align-items: center;
+    gap: 10px;
+    min-height: 36px;
+    font-size: var(--fs-control);
+  }
+  .day li[draggable="true"] {
     cursor: grab;
-    transition: opacity 0.15s ease, transform 0.15s ease;
   }
-  .block:hover {
-    transform: translateY(-1px);
-    background: color-mix(in srgb, var(--tone) 28%, transparent);
-  }
-  .block.on {
-    box-shadow: 0 0 0 1px var(--tone);
-  }
-  .block.done b {
-    text-decoration: line-through;
-  }
-  .block.dragging {
+  .day li.dragging {
     opacity: 0.4;
   }
-  .block b {
+  .time {
+    display: flex;
+    color: var(--muted);
+    font-size: var(--fs-label);
+  }
+  .exam .time,
+  .return .time {
+    color: var(--tone);
+  }
+  .bar {
+    align-self: stretch;
+    margin: 6px 0;
+    border-radius: var(--r-control);
+    background: var(--tone);
+  }
+  .return .bar {
+    border-left: 2px dotted var(--tone);
+    background: none;
+  }
+  .exam {
+    margin: 2px -8px;
+    padding: 0 8px;
+    border-radius: var(--r-item);
+    background: color-mix(in srgb, var(--tone) 14%, transparent);
+  }
+  .title {
+    min-width: 0;
     overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  b.title {
+    font-weight: 600;
+  }
+  .open {
+    justify-self: start;
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
     color: var(--ink);
-    font: 500 10px/1.25 var(--font-ui);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    font: inherit;
+    text-align: left;
   }
-  .block small {
+  .open:hover {
+    text-decoration: underline;
+  }
+  li.done .title {
     color: var(--muted);
-    font: 500 8.5px var(--font-ui);
   }
-  .return {
-    padding: 2px 5px;
+  .code {
     overflow: hidden;
-    border: 1px dashed var(--tone);
-    border-radius: 5px;
     color: var(--muted);
-    font: 500 9px var(--font-ui);
-    text-overflow: ellipsis;
+    font-size: var(--fs-chrome);
     white-space: nowrap;
+    text-overflow: ellipsis;
   }
-  .hint {
-    margin: 8px 0 0;
+  .end {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .check {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 1.5px solid var(--border);
+    border-radius: var(--r-control);
+    background: transparent;
+    color: var(--surface);
+  }
+  .check[aria-checked="true"] {
+    border-color: var(--tone);
+    background: var(--tone);
+  }
+  .spark {
+    padding: 14px 20px 18px;
+    border-top: 1px solid var(--hairline);
+  }
+  .spark h4 {
+    margin: 0 0 10px;
+    font: 600 var(--fs-label) var(--font-ui);
+  }
+  .bars {
+    display: grid;
+    grid-template-columns: repeat(14, 1fr);
+    gap: 4px;
+    height: 74px;
+  }
+  .bars span {
+    display: grid;
+    grid-template-rows: 1fr auto;
+    gap: 4px;
+  }
+  .bars i {
+    border-radius: 3px 3px 0 0;
+    background: color-mix(in srgb, var(--ink) 28%, transparent);
+    transform-origin: bottom;
+  }
+  .bars .heavy i {
+    background: var(--warning);
+  }
+  .bars small {
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--fs-chrome);
+    text-align: center;
   }
-  @media (prefers-reduced-motion: reduce) {
-    .day,
-    .block {
-      transition: none;
+  .bars .exam small {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  @container (max-width: 900px) {
+    .view {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .side {
+      border-top: 1px solid var(--hairline);
+      border-left: 0;
+    }
+    .days {
+      max-height: none;
+    }
+  }
+  @container (max-width: 720px) {
+    .head,
+    .days,
+    .spark {
+      padding-inline: 12px;
+    }
+    .head {
+      flex-wrap: wrap;
+    }
+    .day li {
+      grid-template-columns: 40px 3px minmax(0, 1fr) auto auto;
+      gap: 8px;
+    }
+    .day li .code {
+      display: none;
     }
   }
 </style>

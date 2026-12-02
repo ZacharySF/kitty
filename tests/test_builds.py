@@ -197,6 +197,36 @@ def test_the_css_check_finishes_on_text_that_ends_mid_token(text):
     assert result, f"check_css did not finish on {text!r}"
 
 
+def test_home_spacing_frames_corners_and_widget_widths_are_kept_and_bad_values_refused():
+    home = {"density": "spacious", "frame": "outline", "corners": "square", "spans": ["agenda:1", "next:2"]}
+    checked = document.check(json.dumps({"schema": 1, "ui": {"home": home}}))
+    assert checked.ok and checked.warnings == []
+    assert {key: checked.build["ui"]["home"][key] for key in home} == home
+    defaults = document.defaults()["ui"]["home"]
+    assert (defaults["density"], defaults["frame"], defaults["corners"], defaults["spans"]) == ("comfortable", "open", "rounded", [])
+    # A mode keeps its own home with the same fields while another mode is current.
+    modes = {"list": [{"id": "work", "name": "Work", "template": "job-search", "home": home}, {"id": "student", "name": "Student", "template": "student"}], "current": "student"}
+    kept = document.check(json.dumps({"schema": 1, "ui": {"modes": modes}}))
+    assert kept.ok and kept.warnings == []
+    assert {key: kept.build["ui"]["modes"]["list"][0]["home"][key] for key in home} == home
+    for bad in ({"density": "tight"}, {"frame": "glass"}, {"corners": 4}, {"spans": ["agenda:3"]}, {"spans": ["agenda:half"]}, {"spans": ["agenda:1", "agenda:1"]}):
+        assert not document.check(json.dumps({"schema": 1, "ui": {"home": bad}})).ok, bad
+
+
+def test_widget_looks_and_the_tile_system_are_kept_and_bad_values_refused():
+    home = {"looks": ["focus:ring-percent", "agenda:event-tiles"], "tile": "bento"}
+    checked = document.check(json.dumps({"schema": 1, "ui": {"home": home, "looks": {"on": True}}}))
+    assert checked.ok and checked.warnings == []
+    assert {key: checked.build["ui"]["home"][key] for key in home} == home
+    assert checked.build["ui"]["looks"] == {"on": True}
+    defaults = document.defaults()["ui"]
+    assert (defaults["home"]["looks"], defaults["home"]["tile"], defaults["looks"]) == ([], "standby-glass", {"on": False})
+    for bad in ({"looks": ["focus"]}, {"looks": ["focus:Ring"]}, {"looks": ["focus:a", "focus:a"]}, {"looks": ["focus:" + "a" * 21]},
+                {"tile": "Glass"}, {"tile": ""}, {"tile": 3}):
+        assert not document.check(json.dumps({"schema": 1, "ui": {"home": bad}})).ok, bad
+    assert not document.check(json.dumps({"schema": 1, "ui": {"looks": {"on": "yes"}}})).ok
+
+
 # What a build holds and never holds -------------------------------------------------------
 
 def test_a_build_has_exactly_the_documented_sections():
@@ -205,7 +235,23 @@ def test_a_build_has_exactly_the_documented_sections():
     assert set(document.schema()["properties"]["settings"]["properties"]) == {
         "ai", "notes", "history", "tags", "study", "opportunities", "tern"}
     assert set(document.schema()["properties"]["ui"]["properties"]) == {
-        "graph", "atlas", "notes", "terminal", "appearance", "home", "brain", "notifications", "flashcards", "study", "themes", "icons", "rika", "animations", "pages"}
+        "graph", "atlas", "notes", "terminal", "appearance", "home", "brain", "notifications", "flashcards", "study", "themes", "icons", "looks", "rika",
+        "animations", "pages", "modes"}
+
+
+def test_a_mode_keeps_its_own_home_checked_as_home_is():
+    assert document.defaults()["ui"]["modes"] == {"list": [{"id": "student", "name": "Student", "template": "student"},
+                                                           {"id": "work", "name": "Work", "template": "job-search"}], "current": "student"}
+    home = {"columns": [["goals"], ["week"]], "hidden": ["rika"], "rika_side": "right", "start": "chat", "template": "exam-week", "tones": ["goals:c1"]}
+    modes = {"list": [{"id": "student", "name": "Student", "template": "student"},
+                      {"id": "work", "name": "Work", "template": "job-search", "home": home}], "current": "student"}
+    checked = document.check(json.dumps({"schema": 1, "ui": {"modes": modes}}))
+    assert checked.ok and not checked.problems
+    assert checked.build["ui"]["modes"] == modes
+    bad = document.check(json.dumps({"schema": 1, "ui": {"modes": {"list": [
+        {"id": "Work!", "name": "Work", "template": "job-search", "home": {"rika_side": "up"}},
+        {"id": "long", "name": "A name well over twenty-four characters", "template": "student"}]}}}))
+    assert {problem.path for problem in bad.errors} == {"ui.modes.list[0].id", "ui.modes.list[0].home.rika_side", "ui.modes.list[1].name"}
 
 
 def test_export_never_carries_keys_credentials_devices_clients_or_applicant_data(tmp_path):

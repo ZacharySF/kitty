@@ -77,15 +77,3 @@ export function placeCount(place: RailPlace, counts: CareerCounts | null): { val
   const value = counts[place.count];
   return { value, urgent: Boolean(place.urgent) && value > 0 };
 }
-
-/** The collapsed strip's mark: a numbered dot for an urgent count, a plain dot for any other, none at zero. */
-export function stripDot(place: RailPlace, counts: CareerCounts | null): "number" | "dot" | null {
-  const count = placeCount(place, counts);
-  if (!count || count.value === 0) return null;
-  return count.urgent ? "number" : "dot";
-}
-
-/** A count as the rail prints it: 1,284 and, past 999 on the strip, 999+. */
-export function countLabel(value: number, short = false): string {
-  return short && value > 999 ? "999+" : value.toLocaleString("en-US");
-}

@@ -73,7 +73,7 @@ source .venv/bin/activate    # then just `kitty ...`
 | Module | Features |
 | --- | --- |
 | ApplyAI (`applyai`) | Jobs, discovery, companies, sources, profile, resumes, screening questions, preparation/recovery, applications, career reminders, mail and reports. Its JobSpy aggregators (python-jobspy, pandas) are a download |
-| Workspace (`workspace`) | Notes, documents/PDFs, canvas, mind maps, backlinks, flashcards, study, calendar, tasks and projects/opportunities |
+| Workspace (`workspace`) | Notes, documents/PDFs, canvas, mind maps, backlinks, flashcards, study, calendar and tasks. Saved opportunities have no page of their own: their deadlines stay on the calendar, Goals links them and Rika lists them |
 | Math (`math`) | Topics, lessons, sprints and answer checking. A download (SymPy) |
 | LearnHarness (`learnharness`) | The LearnHarness study app (below). A download (the app and its Node.js runtime) |
 | Terminal (`terminal`) | rika!'s own [herdr](https://github.com/herdrdev/herdr) session (workspaces, tabs, splits, agents) streamed into the window; your installed [Stencil Tern](https://stencil.so/tern), if any, opened on a session of rika!'s own. herdr is a download |
@@ -171,23 +171,50 @@ Without the Themes pack a chosen theme still recolours the app; only its art is 
 Settings → Modules → **Animations** (`ui.animations.on` in the build, off by default). With
 it on:
 
-- **Pages turn.** The page you leave slides away while the next arrives, in the top bar's
-  own order (from the right for a later section, from the left for an earlier one); a page
-  opened from a widget or a row grows out of where you pressed; going home steps back.
-  Pages of one section (Find, Saved, Apply) step sideways.
+- **Pages turn.** The page you leave fades a step aside while the next arrives, in the top
+  bar's own order (from the right for a later section, from the left for an earlier one); a
+  page opened from a widget or a row grows out of where you pressed; going home steps back.
+  Pages of one section (the Career rail's pages) step sideways. A page arrives once: when the
+  turn ends nothing on it moves again.
 - **The marker of where you are slides** from the old item to the new one, in the top bar,
   step bars and segmented controls.
 - **A press** leaves a ring where the pointer was, and what you pressed gives and springs back.
 - **Home's widgets** lean a degree or two toward the pointer and carry its light.
 - **Rows and widgets** arrive one after another while a page opens (not afterwards: a row
-  added later is simply there); dialogs, menus, toasts and the selection bar spring in; a
-  loader waits a beat before showing; a mind map's zoom buttons glide (the wheel stays direct).
+  added later is simply there, and a row that loads while the page is still arriving finishes
+  its way in); dialogs, menus, toasts and the selection bar ease in; a loader waits a beat
+  before showing; a mind map's zoom buttons glide (the wheel stays direct).
 
-Only `transform` and `opacity` move, nothing blocks input, and all of it stops under
+Arrivals glide over short distances without overshooting; only a press's release and a
+ticked box bounce. Only `transform` and `opacity` move, on the individual `translate` and
+`scale` properties or added to an element's own transform, so a centred bar or a slid drawer
+keeps its place while it moves. Nothing blocks input, and all of it stops under
 Settings → Appearance → Reduce motion or the system's reduced-motion setting. The module's
 code is `web/src/lib/animations/` (a stylesheet, `index.ts` for the page turns, markers,
 ring and light, `turns.ts` for which way a page turns); the base reaches it through
 `web/src/lib/motion.ts` and loads it only when the switch is on.
+
+### Widget looks module
+
+Home's widgets are drawn in their default looks on one tile system: **StandBy on glass**,
+every widget a frosted tile over the theme's backdrop (opaque on themes whose surfaces are
+flat; light glass on light themes) with large mono figures and coloured circles. The
+defaults: **Today** the date beside the month over event tiles, **Up next** a big count and
+one task, **Quick note** a count and a mic beside the field, **Focus** timer pills, **Clock**
+the classes on its dial, **This week** a ring per day, **Goals** and **Flashcards** battery
+bars, **Applications** and **Agent session** a ticker with trend tiles. Agents keeps its own.
+
+Settings → Modules → **Widget looks** (`ui.looks.on` in the build, off by default) lets you
+pick. With it on, home's **Edit** adds **Style** to each widget's toolbar: its looks, the
+drawn one marked (arrow keys move through them and draw each at once; **Classic** is the
+widget as it was before), and **Layout** gains **Look**, the tile system: StandBy on glass,
+Material You tonal, StandBy, Pill rows, A tone per widget, Glass, Dense bento, or Classic
+(home's earlier tiles, where only coloured or framed widgets are tiles). Colours, Spacing,
+Frames (Outline adds a hairline) and Corners still apply on top. **Done** saves the picks as
+`ui.home.looks` (`widget:look` entries; a widget in its default has none) and `ui.home.tile`;
+Cancel and Undo take them back. With the module off the picks stay in the build and every
+widget draws its default. The code is `web/src/lib/home/looks/` (one folder per widget,
+`registry.ts`, and `tiles/` for the tile systems and the `--tile-*` tokens looks read).
 
 ### Page edit mode
 
@@ -306,11 +333,15 @@ daemon and sessions are never read or changed. On NixOS the AppImage runs inside
 nix, python3, agents) from Tern's login-shell panes, so there rika! starts the
 daemon and windows outside it as systemd user services (`kitty-tern-<workspace
 hash>`, through `systemd-run --user`) in your session's environment; without
-`systemd-run` they stay rika!'s children. The view is a status panel (version,
-daemon state, sessions, panes and open windows from `tern inspect --json`, which
-never starts anything): Tern's web client needs WebGPU, which the desktop app's
-WebKitGTK view lacks, so rika! does not embed it. Scripts reach the session with
-`TERN_DAEMON_SOCKET=<socket> tern ls`. Quit closes the Tern windows rika! opened
+`systemd-run` they stay rika!'s children. The view is a status panel: one line with
+the version, the `tern` it uses, the session state and open windows (from
+`tern inspect --json`, which never starts anything), with **Start session** to start
+rika!'s session without a window. It never draws a terminal: Tern's web client needs
+WebGPU, which the desktop app's WebKitGTK view lacks. While the session runs the view
+shows the command scripts use to reach it, `TERN_DAEMON_SOCKET=<socket> tern ls`.
+Below the panes, one **rika! plugin** row says whether the rika! plugin is installed
+in your Tern, with **Install** (or **Update**) and **Remove**; the first time, Tern
+asks to pair (approve its code in rika!'s bar or Settings → Connected apps). Quit closes the Tern windows rika! opened
 and stops its Tern daemon (Tern restores the layout next time); closing the window
 with **Keep running on close** leaves them running.
 
@@ -549,7 +580,9 @@ workspace and built-asset directory. The refresh button and command palette relo
 configuration from disk; saves in My profile reload it automatically.
 
 The first-run welcome offers **Continue locally** or an optional Google identity
-connection, followed by a skippable guided tour of workspace panels, modules,
+connection, then asks what you will use rika! for (which modules to turn on), then
+**Pick a home**: a gallery of home templates (below) with Rika's suggestion first, **Use**
+or **Keep this home**, and then a skippable guided tour of workspace panels, modules,
 home, quick notes, Study and Rika. Completion is
 remembered per workspace. Reopen either flow in **Settings → Account** (**Connect
 Google** or **Take the tour**; **Setup guide** links to the Google setup document).
@@ -622,14 +655,22 @@ and opening it marks the brief seen.
 When Rika opens a page ("open calendar"), the workspace tab navigates there; when an
 agent has no Tern window to focus, its card opens the herdr view.
 
-**Rika beside any page.** **Ctrl+R** (from anywhere but a terminal) opens Rika's panel
-on the right of the page you are on, and the page narrows beside it; Ctrl+R again,
-**Escape** or **Close** puts it away. Pages with Rika's panel already on them (home, the
-Rika page) focus her field instead. Every module also has an **Ask Rika** button in its
+**Home and Rika's page.** The accent-coloured **Rika** button in the top bar opens
+home and is marked current on home and on Rika's page. **Open Rika's page**, the
+expand icon in home’s Rika title row, opens her full page; search also finds it.
+
+**Rika over any page.** **Ctrl+R** (from anywhere but a terminal) opens Rika's panel
+floating in the bottom-right corner, over the page, which keeps its width. **Dock to the
+side** stands her on the right of the page, which narrows beside her; **Float** puts her
+back in the corner. Each Ctrl+R opens her floating again. Ctrl+R again, **Escape** or
+**Close** puts her away. Pages with Rika's panel already on them (home, the
+Rika page) focus her field instead. The Rika page lists Chat, Agents, Customise, Memory,
+Email, Routing, Voice and Usage in a left rail, as Career lists its pages; its Chat takes the
+whole page right of the rail and scrolls as one, its agents listed under Agents. Every module also has an **Ask Rika** button in its
 header row that opens the same panel. **Rika knows what you are looking at.** Each
 request you send says which view is open and, when the page has one open, which item:
 the note page, calendar week or event, deck, study subject, math topic, job or
-application, resume, document, opportunity, mind map, goal, atlas node, quick note or
+application, resume, document, mind map, goal, atlas node, quick note or
 reminder. It sends the view, the item's kind, its id, its name and a short summary such
 as "3 cards due", and nothing else from the page; Rika uses them only as context and
 reads "this" and "here" as that item. Above the field, **Looking at · <title>** names
@@ -643,7 +684,7 @@ page nothing is sent.
 **Talk to Rika.** Voice is the **voice** module's (its pack holds the speech engine);
 without it Rika is text only: Space types and there is no Brain dump. Hold **Space** in
 Rika's field for at least 0.3 s and speak;
-let go and Rika gets what you said (a quick tap still types a space; words typed
+let go and Rika gets what you said (Space still types its space the moment it goes down, and a key pressed before Space comes up counts as typing; words typed
 first lead the spoken request). While it listens the mark turns and the field shows
 the words as they are heard; **Escape** drops them and nothing is sent. No Space
 keycap or hint is drawn. Keep holding
@@ -1436,6 +1477,19 @@ profile and session, not relaunch or replace an owner's running instance.
 
 ### Start here
 
+**Plan** and **Study** keep their pages in the same left rail as Career. Plan lists
+Goals, Aspire, Calendar, herdr, Tern and All agent skills when their modules are
+on; Home and the full-bleed Brain have their own top-bar buttons, and an old
+`#opportunities` link opens Home. Study lists Study, Math, LearnHarness, Flashcards,
+Notes, Quick notes, Sheets, Mind maps and Documents when their modules are on.
+Add-on pages join their section's rail too; the current page has an accent inset.
+On narrow panes the rail folds to a 56px icon strip. Notes, Sheets, Mind maps,
+Documents, Math and LearnHarness start folded even on a wide window. Hover,
+Tab into the strip or press its toggle to open it over the page without moving
+the canvas; Escape folds it. Calendar's title menu and range views, Study's tool
+tabs and Math's modes remain inside their pages. Home, Brain, Settings and Rika
+do not get this rail; Rika keeps its own sections rail.
+
 **Career** keeps its pages on a left rail, each with its live count: **Overview**;
 Find (**New jobs**, **All jobs**, **Queue**, **Saved**); Track (**Applied**, the open
 applications, **Interviews** and **Reminders** due today); You (**Resumes**,
@@ -1487,7 +1541,10 @@ PDF are saved. These checks describe saved data, not application readiness.
    preparation, recording a submission or status, your notes and the job settings.
    The job's keys (e, R, a, t, k, d, n) open the Application tab at their field.
 3. **Select jobs → press Shift+F:** marked jobs (otherwise the opened or focused job) go
-   straight to the reviewed autofill plan. Approved preparation opens Firefox and
+   straight to the reviewed autofill plan: each job with its resume and warnings, then
+   three checkboxes (record the application after you submit, sign in with saved
+   credentials, let AI unstick a stalled form); hover a checkbox for its approved sites
+   or privacy notice. Approved preparation opens Firefox and
    fills known fields. Check each form and submit it yourself; rika! never submits.
 
 **Notes** opens today's dated note, reusing the same page on subsequent visits.
@@ -1510,21 +1567,39 @@ unnests, `[[Title]]` and `#tags` collect topic mentions, and unlinked title ment
 offer a Link action. Copy a `((block-uuid))` reference or `{{embed:block-uuid}}`
 live embed from a block's tools; its citation count opens referencing contexts
 in the right sidebar. Referenced text follows edits to the original.
-The canvas retains paper templates, ink/fill palettes, layers and handwriting, and
-fills the window.
-A page is the theme's flat background colour with no grid; the pill's **⋯ → Paper**
-adds lines, a grid, dots or Cornell margins when you want them.
-Its tools sit in one floating pill at the bottom of the canvas: select, pen,
-highlighter, eraser, text and sticky, your last five colours as round swatches (**+**
-opens all twelve named colours and a hex field), a stroke-size toggle, undo/redo, and
-**⋯** for the other tools, fill, exact stroke and text size, pen mode, snap, zoom,
-paper, the text outline, **Layers…** (a side drawer) and the file actions (import an
-image or PDF, restore a JSON page, export JSON, SVG or PNG). Click the handle on the
+The canvas is an infinite surface, as in Obsidian Canvas: it fills the page from the
+header to the window's edges with nothing boxing it, and follows the window as it
+resizes. Its background is the theme's flat void colour. New pages start on a dot
+grid that pans and scales with the view and fades when zoomed far out; existing pages
+keep their paper (blank unless you chose one), and the pill's **⋯ → Paper** switches
+between blank, lines, a grid, dots and Cornell margins.
+Ink is smoothed into a filled stroke whose width follows pen pressure, with tapered
+ends; a mouse or a pen without pressure gets its width from speed (slow is fuller),
+and the highlighter is a flat, translucent marker that does not darken where it
+crosses itself. Exports (SVG, PNG) draw the same strokes. A hovering pen shows a ring
+the size of the line it will draw or, with the eraser end, of what it will erase. With
+**Pen only** on (the hand-with-a-slash in the pill) only a pen draws: fingers pan and
+pinch-zoom, and a palm resting while the pen is near is ignored.
+The wheel pans (Shift sideways) and Ctrl+wheel or a trackpad pinch zooms. A slim
+stack at the top right zooms in (**+**), out (**−**), shows the zoom and resets it to
+100% (**0**), and fits the drawing (**Shift+1**). Tools sit in one floating pill at the
+bottom: select, pen, highlighter, eraser, text and sticky (the active one in the
+accent colour; hover for its key), your last five colours as round swatches (**+**
+opens all twelve named colours and a hex field), a stroke-size toggle (the pen,
+highlighter and eraser each keep their own size), Pen only, undo/redo, and **⋯** for
+the other tools, fill, exact stroke and text size, snap, paper, the text outline,
+**Layers…** (a side drawer) and the file actions (import an image or PDF, restore a
+JSON page, export JSON, SVG or PNG). A selection's actions float above the canvas;
+the text outline and AI review open as a panel at its left. Click the handle on the
 pill's bottom edge to tuck it away to a small tab and again to bring it back
-(remembered); tool keys still work while it is tucked. **Canvas fullscreen** puts
-only the canvas and the same pill on the laptop screen, not the whole application.
-Its exit control and Escape restore the workspace.
-Outside text editing, F fullscreens the focused workspace panel instead.
+(remembered); tool keys still work while it is tucked.
+Full screen (⤡ or Ctrl+F) and **⋯ → Canvas fullscreen** give the canvas the whole
+window (Canvas fullscreen asks for the whole screen and, where the desktop host
+refuses, fills the window instead). The header then waits above the top edge as a
+slim strip with the notebook's pages: move the pointer to the top edge, tap there, or
+Tab into it to bring it down. Escape, or the exit icon in that strip, restores the
+workspace. Full screen shows no save status or Save button: the page keeps saving on
+its own, and only a failed save shows, as an alert.
 **Map** opens the page's own mind map in the one mind-map editor (below), inside the
 page; a page without one offers **Create map**, which starts it from the page's title.
 
@@ -1574,19 +1649,38 @@ This is not full Anki parity: no AnkiWeb sync/add-ons, personalized FSRS optimiz
 or arbitrary template JavaScript/CSS. Legacy imported schedules are approximated.
 Likewise, Notes implements the workflows above, not the Obsidian plugin ecosystem.
 
-**Study** opens focus-first: only the timer, centred, with its session chip and
-**Start session**. Two drawers slide over the page from edge tabs: **Subjects &
-tasks** on the left (press **[**) picks the session's subject and concept and
-quick-adds subjects, concepts and tasks; **Guide & notes** on the right (press
-**]**) shows the current phase's guide steps (‹ › browse the others), session
-notes with **+ Distraction**, and spaced returns due. Each drawer's open state is
-remembered. **Full guide ›** opens all fourteen steps as phase columns or a rail,
-the step notes, the return review and saved reflections; the guide saves itself.
-The ⚙ on the timer opens timer settings: focus and break lengths in 5-minute
-steps, sound and desktop-notification switches and the time zone, each saved as
-you change it and applied from the next phase. The tabs are Session, Progress,
-Exams & plans, Mind map and Tools (History and Helpers). Unsaved notes or a failed
-save show as a dot on the workspace tab.
+**Study** opens on your classes: a list on the left gives each class this week's
+study time and its next exam; choosing one opens its tasks and concepts under it
+(tick a task done, ✎ edits) and gives it the pane beside. **Open study** holds
+tasks without a class; **+** adds a class. The pane's tabs are Session, Progress,
+Exams & plans, Mind map, Tools and Notes, beside **Guide & notes** (Ctrl + R opens
+Rika here as on any page).
+Press **[** to fold the class list away (on a phone it starts folded and opens
+above the pane) and **]** to open **Guide & notes** beside the work: the current
+phase's guide steps (‹ › browse the others), session notes with **+ Distraction**,
+and spaced returns due. Both, and the chosen class, are remembered.
+**Session** is one column: the class's current task first (open tasks by priority,
+then due date) with its checklist, then **Up next**, the next tasks with a break
+before each and when the queue would end (click one to make it the current task;
+**t** or **+ Add** adds a task), and the timer band at the foot: the phase, the
+clock with ⚙, Stop and **Start session** on its line, and the phase's bar
+(Space starts and pauses, S stops, B skips a break; each button's tooltip says so).
+**Full guide ›** opens all fourteen steps as phase columns or a rail, the step
+notes, the return review and saved reflections; the guide saves itself. The ⚙ in
+the timer band opens timer settings: focus and break lengths in 5-minute steps,
+sound and desktop-notification switches and the time zone, each saved as you
+change it and applied from the next phase. Unsaved notes or a failed save show as
+a dot on the workspace tab.
+
+**Tools** has a rail on the left: **History** (press **h**), **Recall note** (**c**),
+**Reflection note** (**e**) and **AI suggestions** (**a**), with the period's study
+per subject below. History lists the week's or month's records by day; ‹ and ›
+step through periods, the date button opens a calendar (its **Today** returns to
+now) and **+** (press **l**) logs study. The picked record opens in the editor
+beside the list: subject, concept, date, start time, minutes, time zone, notes and
+distractions, with **Recall note** and **Reflect** adding a template to the notes.
+**Save changes** (Enter, or Ctrl + Enter in the notes) saves; ⋯ deletes the record.
+The recall and reflection helpers send their template to the session notes.
 
 **Math** (Study group) opens focus-first like Study: one centred problem, lesson or
 sprint, chosen by **Practice · Sprint · Lessons**. **Practice** has two orders,
@@ -1752,26 +1846,37 @@ days (or use Alt+Left/Right); days above 90 planned minutes show a load warning.
 Blocks stay before their exam. **Make a plan** (a popover) saves dated blocks from your own
 dates and durations. Returns are grouped Due / This week / Later: Recalled
 advances through 1, 3, 7, 16 and 35 days; Shaky restarts at one day.
-**Calendar** opens one week on the current time (08:00 when today is not shown)
-with a day sidebar; an hour is 58px, today's number sits in a filled circle and a
-line with the time beside it marks now. Events are soft tints of their colour with
-a bar in the full colour; tasks carry a small ring. An event or calendar linked to
+**Calendar** opens one week on the working day (8 AM near the top; on now once today is
+past what that shows) on one plain sheet, shared with the Plan rail beside it (one hairline
+apart), from under the top bar to the window's left, right and bottom edges:
+the grid owns the height and scrolls inside, and panel full screen (**Ctrl + F**, **F** or
+the header's ⤢) gives the calendar the whole window. Times read on a 12-hour clock
+(**10 AM**, **1 – 2 PM**). An hour is 72px under faint lines; today's number is in the
+accent on a soft pill, and an accent line, with its time in the gutter, marks now.
+Events are pastel tints of their colour with
+a bar in the full colour, their title over their time and a ↻ mark when they repeat. A task
+with a time is a half-hour block beside the events, its hollow circle completes it (press
+it again to reopen); Month and Agenda use the same chips. An event or calendar linked to
 a study subject takes that subject's Study colour, shown in the editor as a locked
 **Auto · Subject** chip; unlinked ones pick one of the theme's six palette
 colours (new calendars start on the next one), which recolour with the theme.
 Colours picked before keep their hex, and tasks linked to a subject carry its
-colour too. One header row above the grid holds the range (click it to jump to a
-date), **‹ Today ›** (**This week**, **This month** or **This year** in those views),
-the views (Day, Week, Month, Agenda, Year, Plan),
-**Calendars** (show or hide calendars, edit or add one, the display time zone) and
-**New event**. While the calendar has focus **D**/**W**/**M**/**A**/**Y**/**P** switch views,
-**J**/**K** step, **T** goes back to now and **N** adds. Month lists up to three events per
-date and **+N more**; the picked day's agenda is in the sidebar under the mini
-month. Year shows every day's number in a circle that deepens with booked hours
+colour too. One header row holds the title (the calendar's pages), **Today** (**This week**,
+**This month** or **This year** in those views) with **‹ ›**, the period as a large title
+(click it to jump to a date), the views (Day, Week, Month, Agenda, Year, Plan), search, Ask Rika,
+full screen, **New event** and **⋯**, which holds **Calendars and time zone** (show or
+hide calendars, edit or add one, the display time zone) and **Show side panel**. While
+the calendar has focus **D**/**W**/**M**/**A**/**Y**/**P** switch views,
+**J**/**K** step, **T** goes back to now, **N** adds and **]** opens or folds the side
+panel (the mini month, the picked day and tasks to schedule). It starts folded so the week
+has the room; the choice is remembered, and on a narrow window it opens over the grid. Month
+lists up to three events per date and **+N more**, which opens the side panel on that day's
+whole list under the mini month. Year shows every day's number in a circle that deepens with booked hours
 (hover to read, click to pin, **Open day** to jump). Plan splits the day's timeline from its open tasks;
 **Plan** drops a task into the next free 30-minute gap (08:00–21:00). The
-sidebar's mini month shows ISO weeks; hover a week to preview its
-load and click a date to jump there. The all-day row's **+** appears when a cell
+side panel's mini month shows ISO 8601 weeks (the week of Tue 1 Dec 2026 is week 49);
+hover a week to preview its load below, which returns to the picked week once the
+pointer leaves, and click a date to jump there. The all-day row's **+** appears when a cell
 is hovered or focused.
 **Time zone.** The Personal calendar's time zone is the one Rika reads "6 pm" and
 "tomorrow" in. A new workspace starts it on UTC; opening the workspace on a computer
@@ -1853,20 +1958,6 @@ Clipboard files/text and relative Markdown-folder structure are supported.
 Topic matching can stay inside the document or the selected folder, locally;
 scanned-PDF OCR and proprietary notebook formats are not supported.
 
-**Opportunities & projects** opens on its category → source → opportunity map,
-full-bleed in one surface (2D/3D, layout and Fit float bottom-left). One
-floating row over the map holds search, **Filters** (a popover of source,
-category, status, dates, remote, location, deadline and favorites), **List**,
-**Add** and ⋯. **List** slides the list in as a drawer on the right (remembered
-per browser); filters and search open it to show what matches. **Add** is a
-quick-add popover: type a title or paste a link, pick a category or deadline
-chip, Enter saves; **More** opens the full form. Opening a row or map node edits
-it in the side drawer (fields, project tasks, evidence; ⋯ adds the deadline to
-the calendar, drafts an AI summary or deletes). ⋯ in the row holds **Interests &
-monitor** (profile, opt-in monitoring and public sources) and **Import JSON**;
-**Discover from public sources** appears there outside the demo. Source hubs stay
-on the map when no opportunities have been ingested.
-
 These interactions draw on [MindNode's keyboard map-building](https://www.mindnode.com/support/guides/keyboard-shortcuts),
 [Heptabase's note cards and whiteboards](https://heptabase.com/),
 [Roam's linked references](https://roamresearch.com/) and
@@ -1885,12 +1976,14 @@ forms**; × clears the ticks. On a job map (2D), every point carries its name.
 
 Home's **Edit** also colour-codes widgets: drag one of the six colours in the bar onto a
 widget, or press a colour and then a widget (the empty ring clears it). The colours are the
-active theme's own (`ui.home.tones` in the build). A colour-coded widget is a **tile**:
+active theme's own (`ui.home.tones` in the build). Every widget is a **tile** (see Widget
+looks module above; on the Classic tile system only a colour-coded or framed widget is one):
 every tile is the same height (a share of an even column's width; one with more to show
-grows, one sized by hand keeps its height), so rows line up across the two columns. Its
+grows, one sized by hand keeps its height), so rows line up across the two columns. A
+colour-coded tile mixes its colour into its surface and draws in it. On Classic, a tile's
 title is a small label at the top (its icon on a badge while the Icons module is on), what
 it shows is the largest thing on it, and a gauge, dial or chart stands on its right (under
-the content in a narrow tile). On the Black theme what a tile draws is in colour (the
+the content in a narrow tile); on the Black theme what a tile draws is in colour (the
 theme's `--tile-1` to `--tile-6`: blossom, sky, mint, violet, amber, coral), and the tile
 carries a wash of its own colour; other themes draw with their six data colours.
 **Clock**, **Focus** and **Flashcards** are small tiles: two of them next to each other in
@@ -1924,22 +2017,89 @@ to Settings → Modules. Ctrl Space also finds every section.
 its buttons (Start, Pause, or Resume and Stop) and a bezel of sixty ticks that go out
 clockwise as the phase runs.
 It is the same timer as Study's and the top bar's, so starting it in one place starts it in
-all. **Agent session** shows one coding-agent session's usage (see Agent usage under
+all. The top bar always shows a clock when the study timer is available: an icon at rest,
+the ring and remaining time while running or paused, and a dot when an alert needs
+attention. Press it for controls and alerts; at rest it offers **Start focus** and
+**Open Study**.
+**Agent session** shows one coding-agent session's usage (see Agent usage under
 the Terminal module); it appears once usage is on for an agent.
 
 **Edit** under the widgets (or **Edit home** in Ctrl Space, or Ctrl+Shift+Space) unlocks
 home: drag a widget by its handle to another place or column (or focus the handle and use
-the arrow keys), or **Remove** it. A bar at the bottom of the window holds the rest:
-**Widgets** lists the ones not on home (press one to add it, or drag it to its place), then
-the colours, **Hide Rika** (or **Show Rika**) and **Done**. Two thin splitters set the
+the arrow keys). Each widget has a small toolbar of its own: its **Colour**, **Half width**
+(two halves next to each other in a column share a row; **Full width** goes back) and
+**Remove**. A bar at the bottom of the window holds the rest: **Widgets** lists the ones
+not on home (press one to add it, or drag it to its place); **Layout** sets **Spacing**
+(Compact, Comfortable, Spacious), **Frames** for widgets without a colour (Open, Panels,
+Outline; a framed widget is a tile like a coloured one) and **Corners** (Square, Rounded,
+Round), and **Reset home** puts back the home a new workspace starts with; then the colours
+(drag one onto a widget), Rika's place, **Opens on**, **Hide Rika** (or **Show Rika**),
+**Undo** and **Redo** (Ctrl Z, Ctrl Shift Z, outside a text field) to step through the
+changes, **Cancel**, which drops them all, and **Done**. Two thin splitters set the
 widths: one between the two widget columns and one beside Rika's column (drag them, or
-focus one and use the arrow keys; a double-click resets it). Rika's column has a handle
-of its own: drag it and Rika lands in the third of home it is held over (left of the
-widgets, where it starts, between the two widget columns, or right of them), or focus the
-handle and press Left or Right. The middle needs two widget columns side by side; in a
-narrower window a Rika kept in the middle stands on the left. **Done** saves the
-arrangement, the widths and Rika's side to the build (`ui.home`, the side as
-`ui.home.rika_side`).
+focus one and use the arrow keys; a double-click resets it). Rika moves three ways: the
+**Rika** list in the bar (**Left**, **Middle**, **Right**, **Top**, **Floating**), dragging
+anywhere on Rika's dimmed column (labelled places show while it is held, **Top** a band
+along home's top; it lands on the one under the pointer), or its handle with Left or Right.
+The middle needs two widget columns side by side; in a narrower window a Rika kept in the
+middle stands on the left. **Top** puts Rika full width above the widgets, short and wide
+with the field under its latest message. **Floating** makes Rika a window over the widgets: drag it by
+its title bar, or focus its handle and use the arrow keys (16 px a press); it stays inside
+home, Escape leaves it open, and its place is kept as `ui.home.rika_float` (`x,y,w,h` in
+pixels). On a phone both stack above the widgets like the others. **Opens on**
+(**Widgets** or **Chat**) picks how home starts; with Chat, **Chat** beside it holds the
+chat start's **Look**, what happens **After first message** and how to reach the
+**Widgets**. **Done** saves the arrangement, the widths, Rika's side, the start and the look
+to the build (`ui.home`; the side as `ui.home.rika_side`, the start as `ui.home.start`, the chat
+choices as `ui.home.chat_look`, `ui.home.chat_after` and `ui.home.chat_widgets`, widget widths
+as `ui.home.spans`, the look as `ui.home.density`, `frame` and `corners`), so they are the
+current mode's and travel with it when another mode is picked. A template clears the widths
+set by hand, as it does the heights.
+
+**Opens on Chat** shows Rika alone. Its look: **Centred** (one question as the page title,
+**What do you want to do?** or the chat template's own, such as **What do you want to
+learn?**, a large field and a few things to ask), **Field at the foot** (a greeting near the
+top, the field pinned at the bottom and the prompts as small cards above it), **With a
+rail** (centred, with Today and Up next in a thin rail at the right in a wide window),
+**Prompt cards** (the question over four cards, each with a line of what it does) or
+**Command line** (one `rika ›` line in mono; ↑ ↓ choose a prompt, Enter asks it). After the
+first message the conversation **Stay**s in that column with the field at its foot, home
+turns to its **Widgets** with Rika's panel carrying the conversation, or the widgets join
+as a **Rail** at the right. The widgets come in with the **Widgets** button at the top right
+(**Button**), sit **Below** the question for the page to scroll to, or come and go with
+**Alt + W** (also **Home widgets** in Ctrl Space); edit mode always shows them.
+
+**Templates** set the whole home at once: widgets, colours, Rika's side and width (or
+Rika in the drawer only) and how home opens. There are 41 in six groups: Chat (Ask Rika,
+Learn with Rika, Career chat, Build chat, Plan chat, Writing chat), Study, Career, Build,
+Plan and Focus. Pick one in the first run, from **Other templates** in Rika's offer, or with
+**Home templates** in Ctrl Space; each card draws the home it makes. Using one keeps
+Undo and offers to turn on the modules it needs. The build keeps the last one as
+`ui.home.template`.
+
+The template gallery (Pick a home and the **Home templates** dialog) has four views,
+remembered as `ui.home.template_view`: **Grid** of cards; **List**, names by group beside one
+big preview with the modules it uses, where Rika stands and its own **Use** (↑ ↓ and typing
+a name choose, Enter uses); **Carousel**, one big preview with its neighbours peeking (← →
+move, Enter uses); and **Help me pick**, three questions (what you mostly do, where Rika
+sits, opens on widgets or chat) that point to one template, with **Use** and **See others**
+(the grid on that group); no template puts Rika on **Top** or **Floating**, so those answers
+use the best template with Rika moved there. **Search templates** narrows every view by name, line or group
+(Escape clears it), and the **Featured** pill shows eight picks. The ⋯ **Preview style**
+menu draws templates as **Wireframe** (widgets by title), **Blocks** (no words) or **Names
+only**, kept as `ui.home.template_preview`.
+
+**Modes** are named homes, each started from a template: Student (the Student template)
+and Work (Career) at first. **Ctrl+Shift+M** shows the modes as a strip of their homes in
+miniature with the next one centred; press M again (or →, ←) to move along, let go of Ctrl,
+press Enter or wait a moment to switch, and Esc to stay. It works from any page; away from
+home the page stays and home is ready when you go back. The mode chip in the top bar (left of
+the tab switcher) lists the modes to switch between, **Add mode** (a name and a template),
+and each mode's ⋯ menu: **Rename**, **Change template** and **Remove**; Ctrl Space offers
+"Switch to … mode" and "Add mode". Each mode keeps its own home: edits (edit mode's Done) and
+a template used from Rika's offer belong to the mode in use, and leaving a mode keeps them in
+it, so switching never loses a hand-made home. The build keeps them as `ui.modes` (the mode
+in use's home is `ui.home`; the Brain/2D look is shared by every mode).
 
 Loading shows a small turning brain made of points with a line that names what is
 loading; there are no placeholder rows. The Brain itself stays still while you work
@@ -2141,8 +2301,28 @@ its panel on home or its drawer (Ctrl+J), and it does the work through the app's
   skip or star a job as the job list does (with Undo), and compare a posting's skills
   with your resume and confirmed Workshop facts (`match_job_to_resume`, only after you
   allow hosted resume editing). Changing an application's status
-  (`update_application_status`) waits for your approval; Rika never applies, records a
-  submission, fills a form or contacts a company.
+  (`update_application_status`) waits for your approval.
+- **Preparing applications.** Ask Rika to fill application forms ("prepare the ten
+  queued jobs with the nearest deadlines, don't submit"). `plan_applications` shows
+  which jobs can be prepared and why others are left out (already applied, closed, an
+  unsupported site). `prepare_applications` is the job list's Prepare and Start: its
+  approval card lists every job with its resume and form type, the jobs left out, and
+  whether it may sign in to or create accounts with your saved credentials (off unless
+  you ask; the card names each destination). After your tap it proposes and approves
+  the same reviewed preparation the job list does, so the run binds those jobs, resumes,
+  answers and credentials. Firefox fills supported fields and stops before Submit;
+  unknown questions stay blank and model-assisted recovery stays off.
+  `application_preparation_status` reports each form (ready for your review, partial,
+  blocked, the questions left unanswered) and `stop_application_preparation` stops the
+  run with its tabs left open. You submit every application yourself; Rika never
+  submits, records a submission or contacts a company.
+- **Tailoring resumes.** `tailor_resumes` runs one capped Resume Workshop batch for up
+  to 50 jobs from your newest master (or the one you name): a tailored copy per job with
+  fact-checked edits you review in the Workshop. Its card names the master, every job,
+  the model and the total ceiling (the per-request limit times the jobs, at most $100,
+  unless you give one). It needs hosted resume editing on and each job's saved
+  description. `enable_hosted_resume_editing` turns hosted editing on after you approve a
+  card that says what leaves the computer; `resume_tailoring_status` reports the batch.
 - **Career memory.** With ApplyAI on, Rika learns from the postings you save, queue,
   star, apply to or skip (applied and interviews count most, skips count against,
   older activity fades) and from the Resume Workshop edits you accept or reject, all
@@ -2162,6 +2342,10 @@ its panel on home or its drawer (Ctrl+J), and it does the work through the app's
   - starts a worker agent;
   - runs a shell command;
   - sends an email it drafted;
+  - prepares applications in Firefox;
+  - turns on hosted resume editing, tailors resumes in a batch, prepares a resume
+    edit or researches a company;
+  - changes an application's status;
   - makes a model request over today's AI budget.
 
   An approval expires after ten minutes, or when rika! quits.
@@ -2249,6 +2433,24 @@ its panel on home or its drawer (Ctrl+J), and it does the work through the app's
   calendar tasks and events, jobs, opportunities, study sessions, math topics and
   email with **Link item**. Rika's tools `create_goal`, `link_to_goal` and
   `update_measure` apply at once with Undo.
+- **Aspire**. **Plan → Aspire** holds what you want to do some day. The field at
+  the top (*What do you want to do?*) is always ready: type a thought and Enter saves
+  it; text not yet saved survives a reload or a failed save. Each thought is a block of
+  the **Aspire** note page (notebook *Aspire*, made by the first one), so it links like
+  any note: `[[Page]]` connects a note (or a goal or another thought with that title;
+  any other title becomes a shared topic), `#tag` joins a tag, `((block))` references
+  work both ways, and a goal's **Link item** or a note's link to the thought shows too.
+  The page is a node map: thoughts are the larger points in the accent, notes, goals,
+  tags and topics are the points they link. Clicking a thought opens it to edit
+  (**Save changes**, `Ctrl+Enter`; **Open in Notes** opens the Aspire page); clicking a
+  note or goal opens it, and a tag or topic lights its neighbours. Links are arrows
+  from the thought to what it links. **Drag a thought onto any other point** to link
+  them: while it is held over a point that point is ringed and a dashed arrow shows the
+  link; let go and the arrow is made and the thought goes back where it stood (let go
+  anywhere else and it just moves). The link is a line nested under the thought on the
+  Aspire page, so the thought's own words stay as typed. A thought's drawer has **Link
+  to** for the same without a pointer. **List** shows the
+  same nodes as a list with what each one links. The demo has a few linked thoughts.
 - **Morning brief and alerts** (design Q15). Once a local day, from 05:00 while
   rika! is open (or at the next launch), Rika sweeps what is new since the last
   brief: jobs, opportunities, email and the next 48 hours of calendar events, and
@@ -2396,8 +2598,13 @@ jobs/pipeline; Space marks; Enter opens details. Job actions include `t` tier,
 Shift+F opens the reviewed autofill plan for marked, opened or focused jobs.
 Letter shortcuts pause while typing or using dialogs. Ctrl/⌘W closes the active
 workspace tab using the same unsaved-edit confirmation as its close button; the
-last tab returns to a fresh home tab. Ctrl/⌘T opens a new tab. Native browser
-print and reload shortcuts are not intercepted.
+last tab returns to a fresh home tab. Ctrl/⌘T opens a new tab. Ctrl/⌘+Shift+M rotates
+through your modes (see *Modes* above).
+The **rika! logo** opens the tab menu: switch, close or create a tab, or open Settings,
+Notifications and Keyboard shortcuts. A small count appears with more than one tab.
+Ctrl+Tab / Ctrl+Shift+Tab (also Ctrl+PageDown / Ctrl+PageUp) switch tabs; Ctrl/⌘O shows
+the tab overview. Ctrl+← / Ctrl+→ step through top-bar groups outside text fields.
+Native browser print is not intercepted; Ctrl/⌘R opens Rika as described above.
 
 **Panel fullscreen:** press **Ctrl+F** anywhere, even while typing, or F outside
 text editing, to fill the rika! window with the focused view or graph. Click a
@@ -2538,6 +2745,14 @@ installer and announced version against the signing key embedded in the app.
 The website receives no updater permissions. Downloading leaves your workspace
 available; installation waits for accepted work, saves, and restarts automatically.
 
+A copy built from source (`scripts/build-desktop.sh`, installed with
+`scripts/install-desktop.py`) is not a signed package and is usually newer than the
+public release, so it never offers the downloads page. **Check for updates** names the
+commit it was built from, asks GitHub how many commits `main` has gained since, and
+offers **See what's new** (GitHub's comparison page); it updates by being rebuilt and
+reinstalled from the checkout. Offline, or for a commit never pushed, it says it could
+not compare.
+
 Debian-package updates require administrator authentication through your desktop's
 PolicyKit authentication agent, and the new package's dependencies must already be
 satisfiable. If package installation reports missing dependencies, open the new
@@ -2613,19 +2828,24 @@ nix develop 'path:./desktop#host-toolchain' --offline --command \
 # To keep using an existing workspace, add: --workspace /absolute/path/to/workspace
 ```
 
-The installer copies the built app and its `kitty-herdr` and `rika-server` sidecars to
+The installer copies the built app and its `rika-server` and `kitty-workshop` sidecars to
 `$XDG_DATA_HOME/kitty/application/bin` (default `~/.local/share/kitty/application`)
 and the backend directory to `application/libexec/kitty-workspace/kitty-web`, the
 same layout as the `.deb`; a reinstall keeps the replaced backend beside it as
-`kitty-web.previous` and removes the flat files of earlier installations. It
+`kitty-web.previous` and removes the flat files of earlier installations. The web
+packs' files (the Brain, Themes, Animations) go back into the installed website from
+this build's own archives in `desktop/.build/packs`: a pack downloaded from the
+release names that release's hashed chunks, which a source build of the same
+version does not import, so the Brain would otherwise show "Brain isn't installed".
+A missing archive stops the install before anything is replaced. It
 installs the icon and **rika!** application-menu entry, and creates
 `$XDG_BIN_HOME/kitty-workspace` (default `~/.local/bin/kitty-workspace`).
 It captures only runtime library/schema/media settings from the build environment,
 not secrets, and does not depend on the repository at launch. Keep those Nix
 runtime store paths available. The launcher does not run `nix develop` or need an
 open terminal. The installer never copies over or deletes workspace files.
-`--binary`, `--backend` (the backend directory), `--herdr`, `--server`, and `--icon`
-can select explicit build artifacts.
+`--binary`, `--backend` (the backend directory), `--server`, `--workshop`, `--packs`
+(the pack archives and their `packs.json`) and `--icon` can select explicit build artifacts.
 Alternatively, `--appimage /absolute/path/to/downloaded.AppImage` installs a
 published AppImage rather than loose binaries. Its writable installed location
 remains fixed across signed replacements, with an adjacent `.previous` recovery

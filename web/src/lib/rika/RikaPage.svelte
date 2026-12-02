@@ -3,7 +3,6 @@
   import "../settingsRows.css";
   import { api } from "../api";
   import Icon from "../Icon.svelte";
-  import Select from "../ui/Select.svelte";
   import UsageSection from "../usage/UsageSection.svelte";
   import { useWorkspaceContext } from "../workspaceContext.svelte";
   import { activeModules } from "../modules.svelte";
@@ -21,19 +20,30 @@
   import { rika } from "./session.svelte";
 
   /**
-   * Rika's own page: the conversation beside her agents, and everything that is hers to
-   * manage (memory, email, routing, voice, usage) one tab away. While it is on screen it
-   * holds the conversation the way home's panel does, so the drawer and reply toasts stay
-   * away here and Ctrl + J focuses the field; everywhere else the drawer is unchanged.
+   * Rika's own page: the conversation across the whole page (her agents have their own section),
+   * and everything that is hers to manage (memory, email, routing, voice, usage) in a left rail,
+   * as Career lists its pages.
+   * While it is on screen it holds the conversation the way home's panel does, so the drawer
+   * and reply toasts stay away here and Ctrl + J focuses the field; everywhere else the
+   * drawer is unchanged.
    */
   type Tab = "chat" | "agents" | "customise" | "memory" | "email" | "routing" | "voice" | "usage";
+  const SECTIONS: { id: Tab; label: string; icon: string }[] = [
+    { id: "chat", label: "Chat", icon: "chat" },
+    { id: "agents", label: "Agents", icon: "actor-agent" },
+    { id: "customise", label: "Customise", icon: "customise" },
+    { id: "memory", label: "Memory", icon: "memory" },
+    { id: "email", label: "Email", icon: "mail" },
+    { id: "routing", label: "Routing", icon: "routing" },
+    { id: "voice", label: "Voice", icon: "voice" },
+    { id: "usage", label: "Usage", icon: "reports" },
+  ];
   let { onview }: { onview: (next: View) => void } = $props();
   const pane = useWorkspaceContext();
   let tab = $state<Tab>("chat");
   let field = $state<RikaInput>();
   let spend = $state<{ today: number; cap: number } | null>(null);
   const waiting = $derived(rika.pending.length + rika.pendingPlans.length);
-  const working = $derived(rika.agents.filter((agent) => agent.status !== "done").length);
 
   $effect(() => {
     if (pane.active) return untrack(() => rika.showPanel());
@@ -65,34 +75,27 @@
 </script>
 
 <section class="rika-page" aria-labelledby={`${pane.id}-rika-title`}>
-  <header>
-    <h2 id={`${pane.id}-rika-title`}><span class="module-icon"><Icon name="actor-rika" size={24} /></span>Rika</h2>
+  <div class="layout">
+  <div class="side">
+    <h2 id={`${pane.id}-rika-title`}><span class="module-icon"><Icon name="actor-rika" size={22} /></span><span class="label">Rika</span></h2>
     {#if waiting}<span class="waiting">{waiting} waiting</span>{/if}
-    <div class="tabs" data-page-tabs>
-      <Select label="Rika's page" kind="segments" value={tab} onchange={(next) => (tab = next as Tab)}
-        options={[
-          { value: "chat", label: "Chat" },
-          { value: "agents", label: "Agents", count: rika.agents.length },
-          { value: "customise", label: "Customise" },
-          { value: "memory", label: "Memory" },
-          { value: "email", label: "Email" },
-          { value: "routing", label: "Routing" },
-          { value: "voice", label: "Voice" },
-          { value: "usage", label: "Usage" },
-        ]} />
-    </div>
-  </header>
+    <!-- data-page-tabs: ← / → step through the sections (App.svelte stepBar). -->
+    <nav class="rail" aria-label="Rika" data-page-tabs>
+      {#each SECTIONS as item (item.id)}
+        {@const count = item.id === "agents" ? rika.agents.length : 0}
+        <button type="button" class="place" aria-current={tab === item.id ? "page" : undefined} title={item.label}
+          onclick={() => (tab = item.id)}>
+          <Icon name={item.icon} size={17} /><span class="label">{item.label}</span>{#if count}<span class="count">{count}</span>{/if}
+        </button>
+      {/each}
+    </nav>
+  </div>
 
+  <div class="main">
   {#if tab === "chat"}
     <div class="chat">
-      <div class="talk">
-        <div class="scroll"><RikaConversation brief={pane.active} sections={false} /></div>
-        <div class="foot"><RikaInput bind:this={field} /></div>
-      </div>
-      <aside aria-label="Rika's agents">
-        <h3>Agents{#if working}<span class="count">{working} working</span>{/if}</h3>
-        <div class="scroll"><RikaAgents /></div>
-      </aside>
+      <div class="scroll"><RikaConversation brief={pane.active} sections={false} /></div>
+      <div class="foot"><RikaInput bind:this={field} /></div>
     </div>
   {:else if tab === "agents"}
     <div class="column">
@@ -113,70 +116,137 @@
       {:else if spend}<UsageSection today={spend.today} cap={spend.cap} />{/if}
     </div>
   {/if}
+  </div>
+  </div>
 </section>
 
 <style>
   .rika-page {
-    display: flex;
-    flex-direction: column;
-    gap: 18px;
-    /* The window below the top bar: the conversation and the agents scroll inside, the page does not. */
+    /* The window below the top bar: the conversation scrolls inside, the page does not. */
     height: calc(100dvh - 96px);
     min-height: 320px;
-    max-width: 1240px;
-    margin-inline: auto;
-    padding: 8px 24px 20px;
+    padding: 8px 0 20px 24px;
+    container: rika-page / inline-size;
   }
-  header {
+  .layout {
+    display: grid;
+    grid-template-columns: 176px minmax(0, 1fr);
+    gap: 28px;
+    height: 100%;
+    min-height: 0;
+  }
+  .side {
     display: flex;
-    align-items: center;
-    gap: 14px;
-    flex-wrap: wrap;
-    padding-bottom: 14px;
-    border-bottom: 1px solid var(--hairline);
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
   }
   h2 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     margin: 0;
-    font-size: 28px;
+    padding: 2px 10px 6px;
+    font-size: 24px;
     font-weight: 500;
   }
   .waiting {
+    padding: 0 10px;
     color: var(--warning);
+    font-size: 13px;
   }
-  .tabs {
-    margin-left: auto;
-    min-width: 0;
-  }
-  .chat {
-    flex: 1 1 auto;
-    min-height: 0;
+  /* The same rows as Career's rail (career/Rail.svelte). */
+  .rail {
     display: grid;
-    grid-template-columns: minmax(0, 1.7fr) minmax(260px, 1fr);
-    gap: 32px;
+    gap: 1px;
   }
-  .talk,
-  aside {
+  .place {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 34px;
+    min-height: 0;
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--r-item, 8px);
+    background: transparent;
+    color: var(--muted);
+    font: 400 14px/1 var(--font-ui);
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .place:hover {
+    background: color-mix(in srgb, var(--ink) 5%, transparent);
+    color: var(--ink);
+  }
+  .place[aria-current="page"] {
+    background: var(--wash);
+    color: var(--ink);
+    font-weight: 500;
+    box-shadow: inset 2px 0 var(--accent);
+  }
+  .place:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .place .label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .place .count {
+    color: var(--subtle);
+    font: 500 11.5px/1 var(--font-ui);
+    font-variant-numeric: tabular-nums;
+  }
+  .main {
     display: flex;
     flex-direction: column;
     min-width: 0;
     min-height: 0;
   }
-  aside {
-    padding-left: 32px;
-    border-left: 1px solid var(--hairline);
+  /* A narrow pane folds the rail to its icons, as Career's does; each keeps its name as a tooltip. */
+  @container rika-page (max-width: 760px) {
+    .layout {
+      grid-template-columns: 40px minmax(0, 1fr);
+      gap: 16px;
+    }
+    h2 {
+      justify-content: center;
+      padding: 2px 0 6px;
+    }
+    .place {
+      justify-content: center;
+      padding: 0;
+    }
+    .label,
+    .waiting,
+    .place .count {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
   }
-  h3 {
+  /* The chat scrolls as the whole page right of the rail, so the wheel works anywhere and the bar
+     sits at the window's edge; what it holds and the field keep to one wide, centred column. */
+  .chat {
+    --chat-column: 64rem;
+    flex: 1 1 auto;
+    min-height: 0;
     display: flex;
-    align-items: baseline;
-    gap: 10px;
-    margin: 0 0 12px;
-    font-size: 17px;
-    font-weight: 500;
+    flex-direction: column;
   }
-  .count {
-    color: var(--muted);
-    font-size: 14px;
-    font-weight: 400;
+  .scroll > :global(*) {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: var(--chat-column);
+    margin-inline: auto;
   }
   .scroll {
     flex: 1 1 auto;
@@ -184,7 +254,7 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-    padding-right: 4px;
+    padding-inline: 24px;
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
@@ -192,12 +262,16 @@
   }
   .foot {
     flex: none;
-    padding: 12px 0 2px;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: calc(var(--chat-column) + 48px);
+    margin-inline: auto;
+    padding: 12px 24px 2px;
   }
   .column {
     flex: 1 1 auto;
     min-height: 0;
-    width: min(100%, 820px);
+    width: min(100% - 24px, 820px);
     margin-inline: auto;
     overflow-y: auto;
     scrollbar-width: thin;
@@ -208,13 +282,5 @@
     display: flex;
     gap: 18px;
     margin: 16px 0 0;
-  }
-  @media (max-width: 860px) {
-    .chat {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    aside {
-      display: none;
-    }
   }
 </style>

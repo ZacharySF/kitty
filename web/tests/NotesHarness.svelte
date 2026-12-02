@@ -35,4 +35,7 @@
   });
 </script>
 
-<Notes demo {initialMode} />
+<!-- The view panel App.svelte puts around a view; panel fullscreen (Ctrl+F, ⤡) acts on it. -->
+<div data-kitty-panel="view" tabindex="-1">
+  <Notes demo {initialMode} />
+</div>

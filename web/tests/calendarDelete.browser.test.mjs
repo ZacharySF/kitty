@@ -305,7 +305,8 @@ test("a repeating event asks first and loses only the chosen occurrence", async 
 test("month chips, agenda rows, the day plan and the selected-day list carry the same x", async () => {
   await clearEvents();
   await addEvent("Everywhere", 9);
-  const { page, context, problems } = await calendar();
+  // The selected-day list is in the side panel, which starts folded.
+  const { page, context, problems } = await calendar((context) => context.addInitScript(() => localStorage.setItem("kitty.calendar.side", "1")));
   const places = [
     ["Month", page.getByRole("grid", { name: "Month calendar" })],
     ["Agenda", page.getByRole("region", { name: "Agenda" })],
@@ -338,7 +339,7 @@ test("the second press of a double-click does not delete the event that moved un
   // No reminders: one that is due (any event earlier today) brings a toast, which would lie over the list.
   await addEvent("First of two", 13, { reminders: [] });
   await addEvent("Second of two", 14, { reminders: [] });
-  const { page, context, problems } = await calendar();
+  const { page, context, problems } = await calendar((context) => context.addInitScript(() => localStorage.setItem("kitty.calendar.side", "1")));
   const list = page.getByRole("complementary", { name: "Selected date plan" });
   const first = remove(list, "First of two");
   await list.locator("[data-event]").filter({ has: remove(page, "First of two") }).hover();

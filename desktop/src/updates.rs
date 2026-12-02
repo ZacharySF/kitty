@@ -50,18 +50,64 @@ fn appimage(app: &AppHandle) -> Option<std::path::PathBuf> {
     }
 }
 
+/// The commit this copy was built from (scripts/build-desktop.sh sets it); none outside a checkout.
+const SOURCE_COMMIT: Option<&str> = option_env!("KITTY_SOURCE_COMMIT");
+const SOURCE_REPOSITORY: &str = "ZacharySF/kitty";
+
+/// GitHub's page of what `main` has gained since `commit`.
+fn compare_url(commit: &str) -> String {
+    format!("https://github.com/{SOURCE_REPOSITORY}/compare/{commit}...main")
+}
+
+/// Commits `main` has that the build does not, from GitHub's compare answer.
+fn ahead_by(answer: &serde_json::Value) -> Option<u64> {
+    answer["ahead_by"].as_u64()
+}
+
+/// What Check for updates says on a copy built from source: such a copy is newer than any
+/// public release, so it is updated by rebuilding, never by the downloads page.
+fn source_build_message(commit: Option<&str>, newer: Option<u64>) -> String {
+    const REBUILD: &str = "To update it, rebuild and reinstall from your checkout (scripts/build-desktop.sh, then scripts/install-desktop.py); your workspace stays in place.";
+    let Some(commit) = commit else {
+        return format!("This copy of rika! was built from source, so it updates by being rebuilt rather than downloaded. {REBUILD}");
+    };
+    let short = &commit[..commit.len().min(7)];
+    match newer {
+        Some(0) => format!("This copy of rika! was built from source at commit {short} and is up to date with main."),
+        Some(1) => format!("This copy of rika! was built from source at commit {short}; main has 1 newer commit. {REBUILD}"),
+        Some(count) => format!("This copy of rika! was built from source at commit {short}; main has {count} newer commits. {REBUILD}"),
+        None => format!("This copy of rika! was built from source at commit {short}; rika! could not reach GitHub to compare it with main. {REBUILD}"),
+    }
+}
+
+/// How many commits `main` has beyond `commit`, or None when GitHub cannot say (offline, or a commit never pushed).
+async fn newer_commits(commit: &str) -> Option<u64> {
+    // The updater's reqwest brings TLS without a crypto provider; install the one the updater itself uses.
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    }
+    let client = reqwest::Client::builder().https_only(true).timeout(Duration::from_secs(10))
+        .user_agent("rika-desktop").build().ok()?;
+    let response = client.get(format!("https://api.github.com/repos/{SOURCE_REPOSITORY}/compare/{commit}...main"))
+        .header("Accept", "application/vnd.github+json").send().await.ok()?;
+    if !response.status().is_success() { return None; }
+    ahead_by(&serde_json::from_slice(&response.bytes().await.ok()?).ok()?)
+}
+
 async fn run(app: &AppHandle) -> Result<(), String> {
     let appimage = appimage(app);
     // The packages that can replace themselves: the .deb and the AppImage on Linux, the installer on Windows.
     if appimage.is_none() && !matches!(tauri::utils::platform::bundle_type(),
         Some(tauri::utils::config::BundleType::Deb | tauri::utils::config::BundleType::Nsis)) {
-        let open = app.dialog().message("This copy was not installed from a supported package (the Linux .deb or AppImage, or the Windows installer), so it cannot replace itself safely. Download the current desktop installer from the public releases page; your existing workspace stays in place.")
-            .title("rika! desktop installers")
-            .buttons(MessageDialogButtons::OkCancelCustom("Open downloads".into(), "Cancel".into()))
-            .blocking_show();
-        if open {
-            open::that_detached("https://github.com/ZacharySF/rika/releases/latest")
-                .map_err(|error| format!("Could not open the downloads page: {error}"))?;
+        let newer = match SOURCE_COMMIT { Some(commit) => newer_commits(commit).await, None => None };
+        let text = source_build_message(SOURCE_COMMIT, newer);
+        let dialog = app.dialog().message(text).title("rika! built from source");
+        let Some(commit) = SOURCE_COMMIT.filter(|_| newer != Some(0)) else {
+            dialog.kind(MessageDialogKind::Info).blocking_show();
+            return Ok(());
+        };
+        if dialog.buttons(MessageDialogButtons::OkCancelCustom("See what's new".into(), "Close".into())).blocking_show() {
+            open::that_detached(compare_url(commit)).map_err(|error| format!("Could not open GitHub: {error}"))?;
         }
         return Ok(());
     }
@@ -144,6 +190,36 @@ pub fn relaunch(app: &AppHandle) {
 mod tests {
     use base64::{engine::general_purpose::STANDARD, Engine};
     use super::*;
+
+    #[test]
+    fn a_source_build_names_its_commit_and_how_far_main_has_moved() {
+        let commit = "0123456789abcdef0123456789abcdef01234567";
+        let behind = source_build_message(Some(commit), Some(3));
+        assert!(behind.contains("built from source at commit 0123456"), "{behind}");
+        assert!(behind.contains("main has 3 newer commits"), "{behind}");
+        assert!(behind.contains("scripts/build-desktop.sh") && behind.contains("scripts/install-desktop.py"), "{behind}");
+        assert!(source_build_message(Some(commit), Some(1)).contains("main has 1 newer commit."));
+        let current = source_build_message(Some(commit), Some(0));
+        assert!(current.contains("up to date with main"), "{current}");
+        assert!(!current.contains("scripts/build-desktop.sh"), "an up-to-date copy is told to rebuild: {current}");
+        assert!(source_build_message(Some(commit), None).contains("could not reach GitHub"));
+        let unknown = source_build_message(None, None);
+        assert!(unknown.contains("built from source") && !unknown.contains("commit"), "{unknown}");
+        // Never the downloads page: a source copy is newer than the public release it would offer.
+        for text in [behind, current, unknown] { assert!(!text.contains("releases"), "{text}"); }
+    }
+
+    #[test]
+    fn the_changes_link_compares_the_build_with_main() {
+        assert_eq!(compare_url("abc123"), "https://github.com/ZacharySF/kitty/compare/abc123...main");
+    }
+
+    #[test]
+    fn newer_commits_come_from_githubs_ahead_by() {
+        assert_eq!(ahead_by(&serde_json::json!({"status": "ahead", "ahead_by": 4, "behind_by": 0})), Some(4));
+        assert_eq!(ahead_by(&serde_json::json!({"status": "identical", "ahead_by": 0})), Some(0));
+        assert_eq!(ahead_by(&serde_json::json!({"message": "Not Found"})), None);
+    }
 
     /// Explicit network smoke only: uses production GitHub metadata, downloads
     /// authenticated release bytes, and rejects a corrupted signature. Never installs.
