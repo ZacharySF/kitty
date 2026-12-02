@@ -57,25 +57,32 @@ test("without Tern installed: an install pointer, no Open action and nothing sta
   await context.close();
 });
 
-test("installed but stopped: Open in Tern starts rika!'s session and shows its panes", async () => {
+test("installed but stopped: one state line, no prose, and Open in Tern shows rika!'s panes", async () => {
   const { page, view, problems, context } = await harness("stopped");
-  await view.getByText("Tern 0.9.8").waitFor();
-  assert.ok(await view.getByText("/home/user/.local/bin/tern").isVisible());
-  assert.ok(await view.getByText(/rika!'s Tern session is not running/).isVisible());
+  const facts = view.getByRole("status", { name: "Tern state" });
+  await facts.waitFor();
+  assert.equal((await facts.innerText()).replace(/\s+/g, " ").trim(),
+    "Tern 0.9.8 · On PATH /home/user/.local/bin/tern · Session not running · No Tern window open Start session");
+  // No lede, no WebGPU explanation, no boxed session card.
+  assert.equal(await view.getByText(/Stencil's native terminal/).count(), 0);
+  assert.equal(await view.getByText(/WebGPU/).count(), 0);
+  assert.equal(await view.getByText(/rika!'s Tern session is not running/).count(), 0);
+  assert.equal(await view.locator("dl, dt").count(), 0);
   await page.evaluate(() => window.ternHarness.reply("/api/terminal/tern/open", "running"));
   await view.getByRole("button", { name: "Open in Tern" }).click();
-  const sessions = view.getByRole("list", { name: "rika!'s Tern sessions" });
-  await sessions.waitFor();
+  const panes = view.getByRole("list", { name: "Tern panes" });
+  await panes.waitFor();
   const [open] = await posts(page);
   assert.equal(open.url, "/api/terminal/tern/open");
   assert.deepEqual(open.body, {});
   assert.equal(open.headers["X-Kitty-Request"], "1");
-  const working = sessions.getByRole("listitem").filter({ hasText: "cargo test" });
-  assert.match(await working.textContent(), /working/);
-  assert.match(await working.textContent(), /160×45/);
-  assert.match(await sessions.getByRole("listitem").filter({ hasText: "notes" }).textContent(), /idle/);
-  assert.ok(await view.getByText("1 Tern window open").isVisible());
-  assert.ok(await view.getByText(/TERN_DAEMON_SOCKET=\/run\/user\/1000\/kitty\/tern-0123456789ab\/daemon\.sock tern ls/).isVisible());
+  assert.match(await panes.getByRole("listitem").filter({ hasText: "cargo test" }).innerText(), /working/i);
+  assert.match(await panes.getByRole("listitem").filter({ hasText: "notes" }).innerText(), /idle/i);
+  // One list of panes, not a second sessions table repeating it.
+  assert.equal(await view.getByRole("list", { name: "rika!'s Tern sessions" }).count(), 0);
+  assert.match(await facts.innerText(), /Session running · 1 Tern window open/);
+  assert.ok(await view.getByText("TERN_DAEMON_SOCKET=/run/user/1000/kitty/tern-0123456789ab/daemon.sock tern ls").isVisible());
+  assert.equal(await view.getByRole("button", { name: "Start session" }).count(), 0);
   await noTerminal(view);
   assert.deepEqual(problems, []);
   await context.close();
@@ -84,8 +91,8 @@ test("installed but stopped: Open in Tern starts rika!'s session and shows its p
 test("installed but stopped: the session can start without a window", async () => {
   const { page, view, context } = await harness("stopped");
   await page.evaluate(() => window.ternHarness.reply("/api/terminal/tern/start", { ...window.ternHarness.STATES.running, windows: 0 }));
-  await view.getByRole("button", { name: "Start rika!'s Tern session" }).click();
-  await view.getByRole("list", { name: "rika!'s Tern sessions" }).waitFor();
+  await view.getByRole("button", { name: "Start session" }).click();
+  await view.getByRole("list", { name: "Tern panes" }).waitFor();
   assert.deepEqual((await posts(page)).map((call) => call.url), ["/api/terminal/tern/start"]);
   assert.ok(await view.getByText("No Tern window open").isVisible());
   await context.close();
@@ -128,10 +135,13 @@ test("the rika! plugin for Tern installs and removes from the Tern view", async 
   const state = view.locator("[data-plugin-state]");
   await view.locator('[data-plugin-state="install"]').waitFor();
   assert.equal((await state.innerText()).trim(), "Not installed in Tern");
-  await view.getByRole("button", { name: "Install rika! plugin into Tern" }).click();
+  assert.equal(await view.getByText(/Adds commands to your own Tern/).count(), 0);
+  const install = view.getByRole("button", { name: "Install" });
+  assert.match(await install.getAttribute("title"), /pair/);
+  await install.click();
   await view.locator('[data-plugin-state="installed"]').waitFor();
   assert.equal((await state.innerText()).trim(), "Installed (0.1.0) · Tern reports: ready");
-  await view.getByRole("button", { name: "Remove from Tern" }).click();
+  await view.getByRole("button", { name: "Remove" }).click();
   await view.locator('[data-plugin-state="install"]').waitFor();
   assert.deepEqual((await posts(page)).map((call) => call.url),
     ["/api/terminal/tern/plugin/install", "/api/terminal/tern/plugin/remove"]);
@@ -141,7 +151,7 @@ test("the rika! plugin for Tern installs and removes from the Tern view", async 
 test("without Tern there is no plugin panel and nothing asks Tern", async () => {
   const { page, view, context } = await harness("absent");
   await view.getByText("Tern is not installed").waitFor();
-  assert.equal(await view.getByText("rika! plugin for Tern").count(), 0);
+  assert.equal(await view.getByText("rika! plugin").count(), 0);
   assert.ok(!(await page.evaluate(() => window.ternHarness.calls.some((call) => call.url.includes("/plugin")))));
   await context.close();
 });

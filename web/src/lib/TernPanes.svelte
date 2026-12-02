@@ -66,9 +66,9 @@
     <button disabled={busy} onclick={addPane}>New pane</button>
   </header>
     {#if !tern.running}
-      <p class="tern-note" role="status">No panes yet: New pane starts the session with one.</p>
+      <p class="tern-note" role="status">No panes yet.</p>
     {:else if !panes.length}
-      <p class="tern-note" role="status">rika!'s Tern session has no panes. New pane adds one.</p>
+      <p class="tern-note" role="status">No panes yet.</p>
     {:else}
       <ul aria-label="Tern panes">
         {#each panes as pane (pane.id)}
