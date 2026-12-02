@@ -1883,9 +1883,11 @@ describe("calendar redesign", () => {
     const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     const lines = await week.getByRole("group", { name: `${day} 10:00`, exact: true }).evaluate((hour) => {
       const half = hour.nextElementSibling;
-      return { hour: getComputedStyle(hour).borderTopWidth, half: getComputedStyle(half).borderTopWidth, height: hour.offsetHeight + half.offsetHeight };
+      // The hour lines are one layer under every day (.time-days), not a border per cell.
+      const layer = getComputedStyle(hour.closest(".time-days")).backgroundImage;
+      return { layer: layer.startsWith("linear-gradient"), cell: getComputedStyle(hour).borderTopWidth, height: hour.offsetHeight + half.offsetHeight };
     });
-    assert.deepEqual(lines, { hour: "1px", half: "0px", height: 72 });
+    assert.deepEqual(lines, { layer: true, cell: "0px", height: 72 });
     // The all-day add is hidden until its cell is hovered or it takes focus.
     const cell = week.getByRole("group", { name: `All-day events and tasks on ${day}` });
     const add = cell.getByRole("button", { name: `Create all-day event on ${day}` });

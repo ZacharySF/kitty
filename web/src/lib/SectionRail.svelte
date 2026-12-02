@@ -144,6 +144,36 @@
     align-self: stretch;
     min-height: 0;
   }
+  /* The rail and such a page are one surface: the theme's solid panel colour from the top bar's
+     bottom edge to the window's edges (the page behind never shows), one hairline between them. */
+  .section-shell:has(> .section-page > :global([data-fills-window])) {
+    gap: 0;
+    background: var(--solid-panel, var(--surface));
+  }
+  .section-shell:not(.phone):has(> .section-page > :global([data-fills-window])) {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .section-shell:has(> .section-page > :global([data-fills-window])) > .rail-slot {
+    position: static;
+    align-self: stretch;
+    min-height: 0;
+    margin: 0;
+    padding: 16px 12px 12px 16px;
+    overflow-y: auto;
+    border-right: 1px solid var(--hairline);
+    scrollbar-width: thin;
+  }
+  .section-shell.phone:has(> .section-page > :global([data-fills-window])) > .rail-slot {
+    padding: 6px 10px;
+    border-right: 0;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .section-shell:has(> .section-page > :global([data-fills-window])) .section-rail {
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
   /* In panel fullscreen such a page has the window to itself. */
   :global([data-panel-fullscreen]) > .section-shell:has(> .section-page > :global([data-fills-window])) {
     grid-template-columns: minmax(0, 1fr);

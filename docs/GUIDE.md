@@ -1847,7 +1847,8 @@ Blocks stay before their exam. **Make a plan** (a popover) saves dated blocks fr
 dates and durations. Returns are grouped Due / This week / Later: Recalled
 advances through 1, 3, 7, 16 and 35 days; Shaky restarts at one day.
 **Calendar** opens one week on the working day (8 AM near the top; on now once today is
-past what that shows) on one plain sheet that runs to the window's right and bottom edges:
+past what that shows) on one plain sheet, shared with the Plan rail beside it (one hairline
+apart), from under the top bar to the window's left, right and bottom edges:
 the grid owns the height and scrolls inside, and panel full screen (**Ctrl + F**, **F** or
 the header's ⤢) gives the calendar the whole window. Times read on a 12-hour clock
 (**10 AM**, **1 – 2 PM**). An hour is 72px under faint lines; today's number is in the

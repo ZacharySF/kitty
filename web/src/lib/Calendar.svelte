@@ -1435,12 +1435,14 @@
           </div>
           <div class="time-axis" aria-hidden="true">
             {#each Array(24) as _, hour}
-              <div class="time-label" class:hidden={hour === 0 || (days.includes(today) && Math.abs(hour * 60 - currentMinute) < 25)}>{clock12(hour * 60)}</div>
+              <div class="time-label" class:hidden={days.includes(today) && Math.abs(hour * 60 - currentMinute) < 25}>{clock12(hour * 60)}</div>
             {/each}
             {#if days.includes(today)}
               <div class="now-time" style={`top:${currentMinute / 1440 * 100}%`}>{clock12(currentMinute)}</div>
             {/if}
           </div>
+          <!-- The days share one layer that draws every hour line across all of them at once. -->
+          <div class="time-days">
           {#each days as day}
             <div class="time-day" class:today={day === today} class:selected={day === selectedDate}
               aria-label={dateTitle(day, { weekday: "long", month: "long", day: "numeric" })} role="group"
@@ -1448,7 +1450,7 @@
               ondragleave={leaveDrop}
               ondrop={(event) => dropOn(dayDropSlot(day, event), false, event)}>
               {#each hours as halfHour}
-                <div class="time-cell" class:hour-start={halfHour % 2 === 0}
+                <div class="time-cell"
                   role="group" aria-label={`${day} ${slot(day, halfHour).slice(-5)}`}
                   class:drop-target={dragTarget === `time:${slot(day, halfHour)}`}
                   class:invalid-drop={invalidDropTarget === `time:${slot(day, halfHour)}`}
@@ -1518,6 +1520,7 @@
               {/each}
             </div>
           {/each}
+          </div>
         </div>
       </div>
     {:else if view === "year"}
@@ -2279,9 +2282,6 @@
     flex: 1 1 auto;
     flex-direction: column;
     min-height: 0;
-    border-top: 1px solid var(--hairline);
-    border-left: 1px solid var(--hairline);
-    border-top-left-radius: var(--r-panel);
     background: var(--cal-paper);
   }
   .calendar-layout:focus {
@@ -2924,6 +2924,11 @@
     color: var(--muted);
     transform: translateY(-0.5em);
   }
+  /* The day's first line is the header's edge: 12 AM sits just under it instead of across it. */
+  .time-label:first-child {
+    padding-top: 5px;
+    transform: none;
+  }
   .time-label.hidden {
     visibility: hidden;
   }
@@ -2944,13 +2949,18 @@
     min-width: 0;
     border-left: 1px solid var(--grid-line);
   }
+  /* One layer under all the days paints the hour lines, so each runs unbroken across the week
+     (lines drawn per cell came out in some columns and not others at fractional screen scales). */
+  .time-days {
+    display: grid;
+    grid-column: 2 / -1;
+    grid-template-columns: subgrid;
+    background: linear-gradient(to bottom, var(--hairline) 1px, transparent 1px) 0 0 / 100% calc(2 * var(--slot-height));
+  }
   .time-cell {
     box-sizing: border-box;
     height: var(--slot-height);
     position: relative;
-  }
-  .time-cell.hour-start {
-    border-top: 1px solid var(--grid-line);
   }
   .drop-target {
     background: color-mix(in srgb, var(--accent) 20%, var(--cal-paper));
@@ -2972,7 +2982,7 @@
     background: transparent;
     touch-action: none;
   }
-  .slot-button:hover,
+  /* An empty slot shows nothing under the pointer (a resting pointer left a stray block); the keyboard's slot is marked. */
   .slot-button:focus-visible {
     background: color-mix(in srgb, var(--ink) 5%, transparent);
   }
