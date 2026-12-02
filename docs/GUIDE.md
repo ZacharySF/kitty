@@ -3069,9 +3069,11 @@ Additional channels:
   `max_reads` (40) frames a run; the rest wait for the next run. A link sticker is
   the application URL; without one the posting links to the story. What each story
   held is kept in `data/instagram-stories.json` until the story expires, so later
-  runs cost nothing for it. Stories last 24 hours: run it at least daily (it is not
-  in the web's free-source list because reading frames costs money; use
-  `kitty discover --source instagram_stories` or the schedule). Add
+  runs cost nothing for it. Stories last 24 hours: run it at least daily, from the schedule,
+  `kitty discover --source instagram_stories`, or its Run button in Job sources, which first
+  shows the run's most it can cost (every `max_reads` frame read in full at the model's list
+  price; nothing on omp, which reads on your Claude sign-in) for you to approve; Discover all
+  never includes it. Add
   `instagram_stories` to a track's `sources`. A story missing from a run never
   closes a job.
 

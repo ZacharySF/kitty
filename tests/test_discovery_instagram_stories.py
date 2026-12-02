@@ -349,3 +349,13 @@ def test_the_frame_reaches_omps_gateway_as_the_same_image_block(tmp_path, monkey
     assert image == {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw=="}}
     assert note["type"] == "text" and body["system"] == stories.SYSTEM
     assert body["tools"][0]["input_schema"] == stories.SCHEMA and body["tool_choice"]["name"] == "answer"
+def test_the_cost_bound_covers_every_read_at_list_price():
+    model, bound = stories.cost_bound(OPTIONS | {"provider": "openrouter", "max_reads": 10}, None, "anthropic")
+    assert model == "anthropic/claude-haiku-5.5"
+    assert bound == pytest.approx(10 * (2500 * 0.1 + 1500 * 0.5) / 1e6)
+    assert stories.cost_bound(OPTIONS | {"model": "unpriced-vision-model"}, None, "anthropic") is None
+    assert stories.cost_bound({"accounts": []}, None, "anthropic") is None
+
+
+def test_omp_story_runs_cost_nothing_from_the_api():
+    assert stories.cost_bound(OPTIONS | {"provider": "omp"}, None, "anthropic") == ("claude-haiku-5-5", 0.0)
