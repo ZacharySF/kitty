@@ -190,7 +190,7 @@
     background: currentColor;
     transform: translateX(-50%);
   }
-  /* The day's own mark is a circle: soft for the picked day, filled for today. */
+  /* The day's own mark is a circle: soft ink for the picked day, the accent's soft pill for today (as in the grid). */
   .d[aria-selected="true"]::before,
   .d.today::before {
     content: "";
@@ -201,17 +201,16 @@
     background: color-mix(in srgb, var(--ink) 16%, transparent);
   }
   .d.today {
-    color: var(--solid-void);
+    color: var(--today-ink, var(--accent));
     font-weight: 600;
   }
   .d.today::before {
-    background: var(--ink);
+    background: var(--today-pill, color-mix(in srgb, var(--accent) 14%, transparent));
   }
   .peek {
     display: grid;
     gap: 8px;
-    padding-top: 12px;
-    border-top: 1px solid var(--hairline);
+    padding-top: 4px;
   }
   .peek.roomy {
     align-content: start;

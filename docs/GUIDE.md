@@ -1816,30 +1816,31 @@ days (or use Alt+Left/Right); days above 90 planned minutes show a load warning.
 Blocks stay before their exam. **Make a plan** (a popover) saves dated blocks from your own
 dates and durations. Returns are grouped Due / This week / Later: Recalled
 advances through 1, 3, 7, 16 and 35 days; Shaky restarts at one day.
-**Calendar** opens one week on the current time (08:00 when today is not shown)
-on one surface that runs to the window's right and bottom edges: the grid owns the
-height and scrolls inside, and panel full screen (**Ctrl + F**, **F** or the header's
-⤢) gives the calendar the whole window. An hour is 58px; in the week, weekends sit
-back a little, today's column is tinted with the theme's accent, today's number sits
-in a filled circle and an accent line, with its time in the gutter, marks now.
-Events are soft tints of their colour with
-a bar in the full colour; tasks carry a small ring. An event or calendar linked to
+**Calendar** opens one week on the working day (8 AM near the top; on now once today is
+past what that shows) on one plain sheet that runs to the window's right and bottom edges:
+the grid owns the height and scrolls inside, and panel full screen (**Ctrl + F**, **F** or
+the header's ⤢) gives the calendar the whole window. Times read on a 12-hour clock
+(**10 AM**, **1 – 2 PM**). An hour is 72px under faint lines; today's number is in the
+accent on a soft pill, and an accent line, with its time in the gutter, marks now.
+Events are pastel tints of their colour with
+a bar in the full colour, their title over their time and a ↻ mark when they repeat. A task
+with a time is a half-hour block beside the events, its hollow circle completes it (press
+it again to reopen); Month and Agenda use the same chips. An event or calendar linked to
 a study subject takes that subject's Study colour, shown in the editor as a locked
 **Auto · Subject** chip; unlinked ones pick one of the theme's six palette
 colours (new calendars start on the next one), which recolour with the theme.
 Colours picked before keep their hex, and tasks linked to a subject carry its
-colour too. One header row holds the title (the calendar's pages), the range (click
-it to jump to a date), **‹ Today ›** (**This week**, **This month** or **This year**
-in those views), the views (Day, Week, Month, Agenda, Year, Plan), search, Ask Rika,
+colour too. One header row holds the title (the calendar's pages), **Today** (**This week**,
+**This month** or **This year** in those views) with **‹ ›**, the period as a large title
+(click it to jump to a date), the views (Day, Week, Month, Agenda, Year, Plan), search, Ask Rika,
 full screen, **New event** and **⋯**, which holds **Calendars and time zone** (show or
-hide calendars, edit or add one, the display time zone) and **Hide side panel**. While
+hide calendars, edit or add one, the display time zone) and **Show side panel**. While
 the calendar has focus **D**/**W**/**M**/**A**/**Y**/**P** switch views,
-**J**/**K** step, **T** goes back to now, **N** adds and **]** folds or opens the side
-panel (the mini month, the picked day and tasks to schedule); the choice is
-remembered. On a narrow window the side panel starts folded and **]** opens it over
-the grid. Month lists up to three events per
-date and **+N more**; the picked day's agenda is in the side panel under the mini
-month. Year shows every day's number in a circle that deepens with booked hours
+**J**/**K** step, **T** goes back to now, **N** adds and **]** opens or folds the side
+panel (the mini month, the picked day and tasks to schedule). It starts folded so the week
+has the room; the choice is remembered, and on a narrow window it opens over the grid. Month
+lists up to three events per date and **+N more**, which opens the side panel on that day's
+whole list under the mini month. Year shows every day's number in a circle that deepens with booked hours
 (hover to read, click to pin, **Open day** to jump). Plan splits the day's timeline from its open tasks;
 **Plan** drops a task into the next free 30-minute gap (08:00–21:00). The
 side panel's mini month shows ISO 8601 weeks (the week of Tue 1 Dec 2026 is week 49);

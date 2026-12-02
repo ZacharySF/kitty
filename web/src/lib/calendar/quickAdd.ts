@@ -47,10 +47,6 @@ export function planQuick(text: string, today: string, slot: QuickSlot): QuickPl
   return { title: parsed.title, day, start, end, endDay, where: parsed.where, rrule: parsed.rrule };
 }
 
-/** "HH:MM" for minutes since midnight, wrapping past midnight. */
-export const clock = (minutes: number) =>
-  `${String(Math.floor(minutes / 60) % 24).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
-
 /** Wall time `YYYY-MM-DDTHH:MM` that is `minutes` after `day`'s midnight. */
 export const wallAt = (day: string, minutes: number) =>
   new Date(Date.parse(`${day}T00:00:00Z`) + minutes * 60000).toISOString().slice(0, 16);

@@ -2,7 +2,8 @@
   import Icon from "../Icon.svelte";
   import QuickAdd from "../ui/QuickAdd.svelte";
   import Select from "../ui/Select.svelte";
-  import { clock, planQuick, type QuickKind, type QuickPlan, type QuickSlot } from "./quickAdd";
+  import { planQuick, type QuickKind, type QuickPlan, type QuickSlot } from "./quickAdd";
+  import { clock12, span12 } from "./dates";
 
   /**
    * Q20 A: the calendar's one create affordance. A typed phrase ("gym tue 6pm 1h")
@@ -14,6 +15,7 @@
     today,
     at,
     shortcut = "",
+    quiet = false,
     kind = $bindable("event"),
     open = $bindable(false),
     onsave,
@@ -24,6 +26,8 @@
     at: QuickSlot;
     /** The single key that opens it, named in the button's tooltip. */
     shortcut?: string;
+    /** An outlined trigger among the header's other tools instead of the filled primary. */
+    quiet?: boolean;
     kind?: QuickKind;
     open?: boolean;
     /** `more` opens the created item in the drawer. Return false to keep the popover open. */
@@ -34,7 +38,7 @@
   const plan = $derived(planQuick(text, today, at));
   const when = $derived(new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" }).format(new Date(`${plan.day}T12:00:00`)));
   const span = $derived(plan.start === null ? (kind === "event" ? "All day" : "")
-    : kind === "task" ? clock(plan.start) : `${clock(plan.start)}–${clock(plan.end ?? plan.start + 60)}`);
+    : kind === "task" ? clock12(plan.start) : span12(plan.start, plan.end ?? plan.start + 60));
 
   function save() {
     return plan.title ? onsave(plan, kind, false) : false;
@@ -47,7 +51,7 @@
 <QuickAdd {label} bind:open bind:value={text} placement="bottom-end"
   placeholder={kind === "event" ? "gym tue 6pm 1h" : "pay rent fri"} onsave={save} onmore={more}>
   {#snippet trigger(props)}
-    <button type="button" class="pill primary page-action" title={shortcut ? `${label} (${shortcut})` : undefined}
+    <button type="button" class="pill page-action" class:primary={!quiet} title={shortcut ? `${label} (${shortcut})` : undefined}
       aria-keyshortcuts={shortcut || undefined} {...props}><Icon name="plus" size={14} />{label}</button>
   {/snippet}
   {#snippet chips()}

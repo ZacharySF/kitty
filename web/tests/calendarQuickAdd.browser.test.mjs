@@ -75,7 +75,7 @@ test("'gym tue 6pm 1h' + Enter creates an event without opening the drawer", asy
   await phrase(page).fill("gym tue 6pm 1h");
   const tue = nextTuesday();
   await quick(page).getByText(new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" }).format(tue)).waitFor();
-  await quick(page).getByText("18:00–19:00").waitFor();
+  await quick(page).getByText("6 – 7 PM").waitFor();
   await phrase(page).press("Enter");
   await until(async () => (await posted(page, "/calendar/events")).length === 1, "the event is created");
   const [body] = await posted(page, "/calendar/events");
@@ -110,7 +110,7 @@ test("clicking an empty slot prefills QuickAdd with that time", async () => {
   const day = iso(new Date());
   await page.getByRole("button", { name: `Create event ${day} 14:00`, exact: true }).click();
   await quick(page).waitFor();
-  await quick(page).getByText("14:00–15:00").waitFor();
+  await quick(page).getByText("2 – 3 PM").waitFor();
   await phrase(page).fill("standup");
   await phrase(page).press("Enter");
   await until(async () => (await posted(page, "/calendar/events")).length === 1, "the event is created");
