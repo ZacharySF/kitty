@@ -7,9 +7,10 @@
   import type { Collection, Item, Settings, Workspace } from "./types";
 
   /**
-   * Session, task first: the class's current task is the headline with its checklist, the
-   * timer is the band under it, and the queue beside lists what comes next with the breaks
-   * between. Picking a queued task makes it the headline.
+   * Session, one column: the class's current task is the headline with its checklist, Up next
+   * lists what follows with the breaks between, and the timer is the band at the foot. The
+   * pane's header already names the class, so the column does not. Picking a queued task makes
+   * it the headline.
    */
   let { data, subjectId, projectId, targetId = $bindable(), taskId, remaining, clockLabel, phaseTotal, now, disabled, locked, ontimer, onsettings, onchecklist, oncreate, onpick }: {
     data: Workspace;
@@ -35,7 +36,6 @@
 
   const QUEUED = 3;
   const selected = $derived(subjectId ? Number(subjectId) : null);
-  const subject = $derived(data.subjects.find((item) => item.id === selected));
   const concept = $derived(data.projects.find((item) => String(item.id) === projectId));
   const open = $derived(ranked(data.tasks.filter((item) => !item.done)));
   const mine = $derived(open.filter((item) => (item.subject_id ?? null) === selected));
@@ -76,31 +76,36 @@
   }
 </script>
 
-<div class="session">
-  <section class="focus" aria-label="Current task">
-    <div class="top">
-      <span class="subj"><span class="dot" style:background={subject?.color || "var(--subtle)"} aria-hidden="true"></span>{subject?.name || "Open study"}{#if concept}<span class="concept">{concept.name}</span>{/if}</span>
+<section class="session" aria-label="Current task">
+  {#if concept || exam}
+    <p class="top">
+      {#if concept}<span class="concept">{concept.name}</span>{/if}
       {#if exam}<span class="exam">{exam.title} <span class="num">{examDays === 0 ? "Today" : examDays === 1 ? "1 day" : `${examDays} days`}</span></span>{/if}
+    </p>
+  {/if}
+  <h3 class:none={!current}>{current?.title || "Nothing due for this class"}</h3>
+  {#if current?.checklist?.length}
+    <div class="checks">
+      {#each current.checklist as entry (entry.id)}
+        <button type="button" class="check" role="checkbox" aria-checked={entry.done} {disabled} onclick={() => onchecklist(current, entry.id)}>
+          <span class="box" aria-hidden="true"></span><span class="t">{entry.text}</span>
+        </button>
+      {/each}
     </div>
-    <h3>{current?.title || subject?.name || "Open study"}</h3>
-    {#if current}
-      {#if current.checklist?.length}
-        <div class="checks">
-          {#each current.checklist as entry (entry.id)}
-            <button type="button" class="check" role="checkbox" aria-checked={entry.done} {disabled} onclick={() => onchecklist(current, entry.id)}>
-              <span class="box" aria-hidden="true"></span><span class="t">{entry.text}</span>
-            </button>
-          {/each}
-        </div>
-      {/if}
-    {:else}
-      <p class="empty">Nothing due for this class</p>
-    {/if}
-    <TimerPanel {data} bind:targetId {remaining} {clockLabel} {phaseTotal} {disabled} {ontimer} {onsettings} />
-  </section>
+  {/if}
 
-  <aside class="queue" aria-label="Up next">
-    <p class="lbl">Up next<span class="n">ends {ends}</span></p>
+  <section class="queue" aria-label="Up next">
+    <div class="lbl">
+      <span>Up next</span>
+      {#if queue.length}<span class="n">ends {ends}</span>{/if}
+      <QuickAdd label="Add to queue" placeholder="Redo problem set 4" placement="bottom-end" bind:open={adding}
+        onsave={(title) => oncreate("tasks", { title, subject_id: taskSubject ? Number(taskSubject) : null, project_id: null, priority: "normal", due_date: null, done: false, checklist: [] })}>
+        {#snippet trigger(props)}
+          <button type="button" class="add" title="Add to queue (T)" {disabled} {...props}>+ Add <kbd>T</kbd></button>
+        {/snippet}
+        {#snippet chips()}{#if data.subjects.length}<Select kind="list" label="Task class" options={subjectOptions} bind:value={taskSubject} />{/if}{/snippet}
+      </QuickAdd>
+    </div>
     {#if queue.length}
       <ol>
         {#each queue as item (item.key)}
@@ -116,51 +121,30 @@
           {/if}
         {/each}
       </ol>
-    {:else}
-      <p class="empty">Nothing else is queued</p>
     {/if}
-    <QuickAdd label="Add to queue" placeholder="Redo problem set 4" placement="bottom-start" bind:open={adding}
-      onsave={(title) => oncreate("tasks", { title, subject_id: taskSubject ? Number(taskSubject) : null, project_id: null, priority: "normal", due_date: null, done: false, checklist: [] })}>
-      {#snippet trigger(props)}
-        <button type="button" class="add" title="Add to queue (T)" {disabled} {...props}>Add to queue <kbd>T</kbd></button>
-      {/snippet}
-      {#snippet chips()}{#if data.subjects.length}<Select kind="list" label="Task class" options={subjectOptions} bind:value={taskSubject} />{/if}{/snippet}
-    </QuickAdd>
-  </aside>
-</div>
+  </section>
+
+  <TimerPanel {data} bind:targetId {remaining} {clockLabel} {phaseTotal} {disabled} {ontimer} {onsettings} />
+</section>
 
 <style>
-  /* Two regions of the pane's one surface, split by a hairline. */
+  /* One column on the pane's surface: the task, Up next, then the timer at the foot. */
   .session {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) clamp(280px, 30%, 380px);
-    min-height: 100%;
-  }
-  .focus {
     display: flex;
     flex-direction: column;
     gap: 18px;
     min-width: 0;
-    padding: 28px 30px 24px;
+    min-height: 100%;
+    padding: 28px 32px 24px;
   }
   .top {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px 16px;
-  }
-  .subj {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-    color: var(--ink);
-    font: 600 var(--fs-control) var(--font-ui);
-  }
-  .concept {
+    gap: 6px 16px;
+    margin: 0 0 -10px;
     color: var(--muted);
-    font-weight: 500;
+    font-size: var(--fs-label);
   }
   .dot {
     flex: none;
@@ -171,8 +155,6 @@
   .exam {
     display: inline-flex;
     gap: 8px;
-    color: var(--muted);
-    font-size: var(--fs-label);
   }
   .exam .num {
     color: var(--warning);
@@ -183,17 +165,22 @@
     font-family: var(--font-code);
     font-variant-numeric: tabular-nums;
   }
-  .focus h3 {
-    margin: 6px 0 0;
+  h3 {
+    margin: 0;
     color: var(--ink);
     font: 600 34px / 1.15 var(--font-ui);
     letter-spacing: -0.015em;
     overflow-wrap: anywhere;
   }
+  h3.none {
+    color: var(--muted);
+    font-size: 24px;
+    font-weight: 500;
+  }
   .checks {
     display: grid;
     gap: 2px;
-    margin: 0 -8px;
+    margin: -6px -8px 0;
   }
   .check {
     display: flex;
@@ -246,31 +233,27 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .empty {
-    margin: 0;
-    color: var(--muted);
-  }
   .queue {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
+    display: grid;
+    gap: 4px;
     min-width: 0;
-    padding: 16px;
-    border-left: 1px solid var(--hairline);
+    margin-top: 6px;
   }
   .lbl {
     display: flex;
     align-items: center;
-    gap: 8px;
-    margin: 0;
+    gap: 10px;
+    min-height: var(--control-h);
     color: var(--muted);
     font: 600 var(--fs-label) / 1.3 var(--font-ui);
   }
   .n {
-    margin-left: auto;
-    color: var(--muted);
+    color: var(--subtle);
     font-size: var(--fs-chrome);
     font-weight: 500;
+  }
+  .lbl > :global(:last-child) {
+    margin-left: auto;
   }
   ol {
     display: grid;
@@ -330,14 +313,13 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    align-self: start;
     height: var(--control-h);
-    padding: 0 12px;
-    border: 1px solid transparent;
+    padding: 0 10px;
+    border: 0;
     border-radius: var(--r-control);
     background: transparent;
     color: var(--muted);
-    font: 600 var(--fs-control) / 1 var(--font-ui);
+    font: 600 var(--fs-label) / 1 var(--font-ui);
     cursor: pointer;
   }
   .add:hover:not(:disabled) {
@@ -349,17 +331,13 @@
   }
   @container study (max-width: 760px) {
     .session {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .focus {
       padding: 20px 16px;
     }
-    .focus h3 {
+    h3 {
       font-size: 26px;
     }
-    .queue {
-      border-top: 1px solid var(--hairline);
-      border-left: 0;
+    h3.none {
+      font-size: 20px;
     }
   }
 </style>
