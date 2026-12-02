@@ -9,6 +9,8 @@ export type CareerCounts = {
   interviews: number;
   reminders: number;
   emails: number;
+  /** Stops kitty can still learn from (kitty.core.apply.learn.stops). */
+  learnable: number;
 };
 export type RailCount = keyof CareerCounts;
 /**
@@ -37,6 +39,7 @@ export const RAIL_GROUPS: { label: string; places: RailPlace[] }[] = [
       { key: "applied", view: "pipeline", label: "Applied", icon: "applications", count: "active" },
       { key: "interviews", view: "pipeline", label: "Interviews", icon: "calendar", count: "interviews", urgent: true, stage: "interview" },
       { key: "reminders", view: "reminders", label: "Reminders", icon: "clock", count: "reminders", urgent: true },
+      { key: "learning", view: "learning", label: "Learning", icon: "ai", count: "learnable" },
     ],
   },
   {

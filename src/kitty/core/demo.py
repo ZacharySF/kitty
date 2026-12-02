@@ -6,6 +6,7 @@ Workspace seed helpers are also used with isolated test databases.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import timedelta
 from pathlib import Path
@@ -229,6 +230,13 @@ def seed(conn: sqlite3.Connection, settings: Settings, config: Config) -> dict[s
                 " 'custom_controls', 0)", (stopped, ended, ended))
             conn.execute("UPDATE jobs SET fill_state = 'blocked', fill_blocker = ? WHERE id = ?",
                          ("demo: a custom date picker kitty cannot fill yet", stopped))
+            # One finished lesson, so Learning shows what kitty learned.
+            learned = settings.data_dir / "learn" / str(job_ids[0]) / "20261128T150000000000Z"
+            learned.mkdir(parents=True, exist_ok=True)
+            (learned / "outcome.json").write_text(json.dumps({
+                "finished": True, "reason": "ready for your review and Submit", "lessons": [{
+                    "verdict": "retry", "cause": "custom_controls", "changes": ["src/kitty/core/apply/filler.py"],
+                    "summary": "demo: fill Greenhouse's month-year dropdowns by their visible option text"}]}))
 
     return {
         "jobs": len(job_ids),

@@ -887,9 +887,9 @@ class LearnSettings(_Base):
     #: unknown) is finished by hand in its window instead. Missing facts are always taught.
     reach_to_teach: int = Field(default=3, ge=1)
     #: After a preparation run in the web app, start learning on its stops a lesson can fix
-    #: (learn.NOT_TEACHABLE are not) without asking. Off: the app offers "Teach kitty" instead.
-    #: In dedicated-Firefox mode learning starts once the run (and its watching) ends.
-    auto: StrictBool = False
+    #: (learn.NOT_TEACHABLE are not) without asking; the app has a switch for it. On kitty's own
+    #: Firefox learning starts once the run (and its watching) ends.
+    auto: StrictBool = True
 
 
 class ApplyFile(_Base):

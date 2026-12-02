@@ -125,7 +125,7 @@ describe("Career", () => {
     const { page, problems, context } = await open("jobs");
     const rail = page.getByRole("navigation", { name: "Career" });
     await rail.waitFor();
-    assert.deepEqual(await placeLabels(rail), ["Overview", "New jobs", "All jobs", "Queue", "Saved", "Applied", "Interviews", "Reminders", "Resumes", "Profile"]);
+    assert.deepEqual(await placeLabels(rail), ["Overview", "New jobs", "All jobs", "Queue", "Saved", "Applied", "Interviews", "Reminders", "Learning", "Resumes", "Profile"]);
     assert.equal(await place(rail, "All jobs").getAttribute("aria-current"), "page");
     assert.equal(await rail.locator('[aria-current="page"]').count(), 1, "more than one place is current");
     // The rail sits left of the page, full width (labels showing) on a wide window.
@@ -285,7 +285,7 @@ describe("Career", () => {
   });
 
   /** Synthetic rail counts, the same on every read. */
-  const COUNTS = { new: 12, queued: 3, saved: 0, active: 9, interviews: 1, reminders: 0, emails: 2 };
+  const COUNTS = { new: 12, queued: 3, saved: 0, active: 9, interviews: 1, reminders: 0, emails: 2, learnable: 0 };
   const routeCounts = (context) => context.route("**/api/career/summary", (route) => route.fulfill({ json: { counts: COUNTS } }));
 
   test("inside the Resume Workshop the rail folds to icons with count dots; hover, the toggle or Tab opens it over the page", async () => {

@@ -3752,21 +3752,26 @@ that lesson. Then the job is filled again, up to `--max-lessons` times.
 - kitty's own Firefox allows one session, so jobs run one at a time there; shared mode fills
   several at once. Evidence and lessons: `data/learn/<job>/<run>/`. Nothing is ever submitted.
 
-In the web app, a fill that stops where a lesson can help gets **Teach kitty**: next to Continue
-filling in Prepare applications, on the job's own page, and, for every such stop at once, under
-More preparation options. Starting asks first, then each job shows its progress (Filling again,
-Teaching, Finishing by hand, Ready for review) and the teacher's questions as fields to answer
-there; a blank answer or none within 30 minutes skips the fact. Stop teaching ends the run at the
-next step.
+Career → **Learning** (on the rail under Track; its number is the stops kitty can still learn
+from) lists every such stop with its own Teach kitty, and the same panel sits in Prepare
+applications. It shows how many lessons kitty has learned, what each
+was (which job, when, and whether its code landed), the stops it can still learn from, and why it
+cannot teach right now if something blocks it (the teacher command missing, uncommitted code in
+this checkout). Its **Learn automatically** switch is on by default (`learn.auto` in
+`config/apply.yaml`): after a fill run, the stops a lesson can fix are taught without asking, at
+once in shared mode. With kitty's own Firefox, which takes one session, they wait for the run and
+its watching to end; **Stop watching and teach now** starts them sooner. A stopped fill also gets
+**Teach kitty**, next to Continue filling and on the job's own page; that asks first. A teaching
+run shows each job's progress (Filling again, Teaching, Finishing by hand, Ready for review) and
+the teacher's questions as fields to answer there; a blank answer or none within 30 minutes skips
+the fact. Stop teaching ends the run at the next step.
 
-Teaching starts only when it is needed. Stops a lesson cannot fix never get the button: my own
-steps (sign-in, consent, CAPTCHA, email verification), flows kitty hands to me on purpose, hidden
-trap fields, and transient stops a plain retry answers (a site error, a closed tab). Each run
-fills again first and calls the teacher only if that fill stops too, and lessons are code, so the
-next job on a site kitty has learned fills without a teacher at all. With `learn.auto: true` a
-preparation run's stops start teaching by themselves: at once in shared mode, after the run and
-its watching end with kitty's own Firefox (which takes one session, so preparing and teaching
-never run together there). The demo shows the button but never teaches.
+Teaching starts only when it is needed. Stops a lesson cannot fix are never taught: my own steps
+(sign-in, consent, CAPTCHA, email verification), flows kitty hands to me on purpose, hidden trap
+fields, and transient stops a plain retry answers (a site error, a closed tab). Each run fills
+again first and calls the teacher only if that fill stops too, and lessons are code, so the next
+job on a site kitty has learned fills without a teacher at all. The demo shows all of this but
+never teaches.
 
 ## Triage (Stage 3, optional Anthropic or OpenRouter API)
 

@@ -37,7 +37,7 @@ def test_the_route_runs_with_applyai():
 def test_an_empty_workspace_counts_nothing(app, workspace):
     body = routes.get(app, workspace.conn, "/api/career/summary", {})
     assert body == {"counts": {"new": 0, "queued": 0, "saved": 0, "active": 0, "interviews": 0,
-                               "reminders": 0, "emails": 0}}
+                               "reminders": 0, "emails": 0, "learnable": 0}}
 
 
 def test_counts_match_the_lists_each_rail_link_opens(app, workspace):
@@ -58,7 +58,8 @@ def test_counts_match_the_lists_each_rail_link_opens(app, workspace):
     reminders.create_reminder(c, job_id=applied[0], kind="custom", due_at=to_iso(now() + timedelta(days=3)), note="Later")
 
     counts = routes.get(app, c, "/api/career/summary", {})["counts"]
-    assert counts == {"new": 2, "queued": 2, "saved": 1, "active": 3, "interviews": 1, "reminders": 1, "emails": 1}
+    assert counts == {"new": 2, "queued": 2, "saved": 1, "active": 3, "interviews": 1, "reminders": 1, "emails": 1,
+                      "learnable": 0}
 
 
 def test_the_summary_takes_no_query_and_other_paths_pass(app, workspace):

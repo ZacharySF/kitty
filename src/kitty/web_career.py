@@ -4,7 +4,8 @@ Each count is the size of the list its rail link opens: New jobs, Queue and Save
 what the inbox, Ready to apply and Saved lists show (rika-server's job listing,
 server/src/jobs/reads.rs); Applied counts open applications (not rejected, ghosted or
 withdrawn); Interviews those at the interview stage; Reminders the ones due by today's
-end (the Reminders page's "Due"); Email updates the status changes waiting for review.
+end (the Reminders page's "Due"); Email updates the status changes waiting for review;
+Learning the stops kitty can still learn from (kitty.core.apply.learn.stops).
 Plain counts only: the rail asks once per Career page it draws.
 
 The front (rika-server) does not claim ``/api/career``, so it forwards it here.
@@ -12,6 +13,7 @@ The front (rika-server) does not claim ``/api/career``, so it forwards it here.
 from __future__ import annotations
 
 from kitty.core import jobs, today
+from kitty.core.apply import learn
 from kitty.dates import now
 
 SUMMARY = "/api/career/summary"
@@ -41,6 +43,7 @@ def summary(conn) -> dict:
         "interviews": statuses.get("interview", 0),
         "reminders": len(today.due_reminders(conn, now().date())),
         "emails": emails,
+        "learnable": len(learn.stops(conn)),
     }}
 
 
