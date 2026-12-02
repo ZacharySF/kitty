@@ -1597,8 +1597,9 @@ Full screen (⤡ or Ctrl+F) and **⋯ → Canvas fullscreen** give the canvas th
 window (Canvas fullscreen asks for the whole screen and, where the desktop host
 refuses, fills the window instead). The header then waits above the top edge as a
 slim strip with the notebook's pages: move the pointer to the top edge, tap there, or
-Tab into it to bring it down. **Exit full screen** at the top right and Escape restore
-the workspace.
+Tab into it to bring it down. Escape, or the exit icon in that strip, restores the
+workspace. Full screen shows no save status or Save button: the page keeps saving on
+its own, and only a failed save shows, as an alert.
 **Map** opens the page's own mind map in the one mind-map editor (below), inside the
 page; a page without one offers **Create map**, which starts it from the page's title.
 

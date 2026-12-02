@@ -124,31 +124,66 @@ test("the canvas fills the page body edge to edge at 1568×942 and after the win
   await context.close();
 });
 
-test("panel fullscreen (⤡) and Canvas fullscreen make the canvas the whole window", async () => {
+/** In fullscreen the canvas carries no save chrome: no status text, no Save button, nothing in the corner but the zoom stack. */
+async function quietChrome(page, what) {
+  assert.equal(await page.getByRole("button", { name: /^Save/ }).count(), 0, `${what}: a Save button shows in fullscreen`);
+  assert.equal(await page.getByText(/Saved locally|Unsaved|Saving/).count(), 0, `${what}: the save status shows in fullscreen`);
+  assert.equal(await page.locator(".canvas-corner > :not(.zoom-stack)").count(), 0, `${what}: more than the zoom stack sits in the corner`);
+  // One exit control, an icon with its key in the tooltip, in the slide-in strip.
+  const exit = page.getByRole("button", { name: "Exit full screen", exact: true });
+  assert.equal(await exit.count(), 1, `${what}: not exactly one exit control`);
+  assert.equal((await exit.textContent()).trim(), "", `${what}: the exit control still has words`);
+  assert.match(await exit.getAttribute("title"), /Esc/, `${what}: the exit tooltip does not name Esc`);
+  assert.equal(await exit.evaluate((node) => !!node.closest(".notes-heading")), true, `${what}: the exit control is not in the top strip`);
+}
+
+test("panel fullscreen (⤡) and Canvas fullscreen make the canvas the whole window with no save chrome; Esc or the strip's exit leaves", async () => {
   const { page, problems, context } = await openCanvas();
   await page.evaluate(() => window.notesHarness.installPanelFullscreen());
+  // Outside fullscreen the page's save state is reported to its tab dot as before.
+  await until(async () => (await page.evaluate(() => window.notesHarness.status?.state)) === "saved", "the save status is reported");
   await page.getByRole("button", { name: "Full screen", exact: true }).click();
   await settled(page);
   await until(async () => (await rect(canvas(page))).top === 0, "panel fullscreen covered the window");
   await fillsWindow(page, "panel fullscreen");
+  await quietChrome(page, "panel fullscreen");
   // The header waits above the top edge and slides in when the pointer reaches it.
   const header = page.locator(".notes-heading");
   await until(async () => (await rect(header)).bottom <= 1, "the header slid away");
   await page.mouse.move(700, 4);
   await until(async () => (await rect(header)).top >= 0, "the header came back at the top edge");
-  await page.getByRole("button", { name: "Exit canvas fullscreen" }).click();
+  await page.getByRole("button", { name: "Exit full screen", exact: true }).click();
   await settled(page);
   await fillsBody(page, "after panel fullscreen");
-  // Canvas fullscreen from ⋯: native where the host allows it, the panel fullscreen where it refuses.
+  assert.equal(await page.getByRole("button", { name: "Full screen", exact: true }).count(), 1, "the header lost its Full screen button");
+  // Canvas fullscreen from ⋯: native where the host allows it, the panel fullscreen where it refuses. Esc leaves it.
   await page.getByRole("button", { name: "More page actions", exact: true }).click();
   await page.getByRole("menu", { name: "More page actions" }).getByRole("menuitem", { name: "Canvas fullscreen", exact: true }).click();
-  await page.getByRole("button", { name: "Exit canvas fullscreen" }).waitFor();
+  await until(async () => (await rect(canvas(page))).top === 0, "canvas fullscreen covered the window");
   await settled(page);
   await fillsWindow(page, "canvas fullscreen");
-  await page.getByRole("button", { name: "Exit canvas fullscreen" }).click();
-  await until(async () => (await rect(canvas(page))).top > 0, "canvas fullscreen ended");
+  await quietChrome(page, "canvas fullscreen");
+  await canvas(page).focus();
+  await page.keyboard.press("Escape");
+  await until(async () => (await rect(canvas(page))).top > 0, "Esc ended canvas fullscreen");
   await settled(page);
   await fillsBody(page, "after canvas fullscreen");
+  assert.equal(await page.evaluate(() => window.notesHarness.status?.state), "saved", "the save status is gone outside fullscreen");
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("a save that fails in fullscreen still raises an alert", async () => {
+  const { page, problems, context } = await openCanvas(OWNER, 2);
+  await page.evaluate(() => window.notesHarness.installPanelFullscreen());
+  await page.getByRole("button", { name: "Full screen", exact: true }).click();
+  await until(async () => (await rect(canvas(page))).top === 0, "panel fullscreen covered the window");
+  await page.evaluate(() => { window.notesHarness.failSaves = true; });
+  await stroke(page, [[300, 300], [340, 320], [380, 330]], { pressures: [0.4, 0.6, 0.7] });
+  await save(page);
+  const alert = page.getByRole("alert");
+  await alert.first().waitFor();
+  assert.equal(await alert.first().isVisible(), true, "the failed save is silent in fullscreen");
   assert.deepEqual(problems, []);
   await context.close();
 });

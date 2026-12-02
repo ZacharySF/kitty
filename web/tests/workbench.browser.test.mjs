@@ -2502,7 +2502,7 @@ describe("notes canvas pill", () => {
     await openCanvas(page);
     await page.getByRole("button", { name: "More page actions", exact: true }).click();
     await page.getByRole("menuitem", { name: "Canvas fullscreen", exact: true }).click();
-    await page.getByRole("button", { name: "Exit canvas fullscreen" }).waitFor();
+    await page.getByRole("button", { name: "Exit full screen", exact: true }).waitFor({ state: "attached" });
     const tools = page.getByRole("toolbar", { name: "Drawing tools" });
     await tools.waitFor();
     assert.equal(await page.getByRole("toolbar", { name: /drawing tools/i }).count(), 1, "fullscreen adds a second toolbar");
@@ -2513,7 +2513,8 @@ describe("notes canvas pill", () => {
     await tools.waitFor({ state: "hidden" });
     await page.getByRole("button", { name: "Show drawing tools" }).click();
     await tools.waitFor();
-    assert.equal(await page.getByRole("button", { name: /^Save note/ }).count(), 1, "fullscreen lost its save control");
+    // Full screen carries no save chrome; the page autosaves and the tab dot shows the state outside it.
+    assert.equal(await page.getByRole("button", { name: /^Save note/ }).count(), 0, "fullscreen still shows a Save button");
     assert.deepEqual(problems, []);
     await context.close();
   });
