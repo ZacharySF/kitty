@@ -19,8 +19,6 @@ STAMP = "2029-12-31T00:00:00+00:00"
 def fill(conn, count: int) -> None:
     for index in range(count):
         conn.execute("INSERT INTO study_subjects(name) VALUES(?)", (f"Subject {index:02d}",))
-        conn.execute("INSERT INTO opportunities(identity,title,source,created_at,updated_at)"
-                     " VALUES(?,?,?,?,?)", (f"synthetic-{index}", f"Opportunity {index}", "manual", STAMP, STAMP))
         calendar.create_event(conn, {"title": f"Event {index}", "start": f"2030-01-{2 + index % 20:02d}T09:00:00Z",
                                      "end": f"2030-01-{2 + index % 20:02d}T10:00:00Z", "timezone": "UTC",
                                      "all_day": False})
@@ -51,11 +49,9 @@ def test_home_keeps_records_inside_sections_and_reports_full_counts(workspace):
     assert set(result) == {"sections"}
     sections = {section["kind"]: section for section in result["sections"]}
     assert sections["job"]["count"] == 45
-    assert sections["opportunity"]["count"] == 45
     assert sections["subject"]["count"] == 45
     assert "Synthetic Co" not in json.dumps(result)
     assert "Role 0" not in json.dumps(result)
-    assert "Opportunity 0" not in json.dumps(result)
 
 
 def test_events_are_upcoming_and_deduplicated(workspace):
@@ -102,7 +98,7 @@ def assert_section_graph(result, *, bounded=True):
     return edges
 
 
-@pytest.mark.parametrize("section", ["jobs", "flashcards", "notes", "study", "opportunities"])
+@pytest.mark.parametrize("section", ["jobs", "flashcards", "notes", "study"])
 def test_section_routes_are_read_only_and_reject_unrecognized_query_fields(workspace, tmp_path, section):
     app = WebApplication(workspace.settings, workspace.config, tmp_path, ui_session="ui-test")
     try:
@@ -110,7 +106,7 @@ def test_section_routes_are_read_only_and_reject_unrecognized_query_fields(works
         result = app.get_json(workspace.conn, path, {})
         assert_section_graph(result)
         rejected = ({"limit": "5"}, {"search": "synthetic", "limit": "5"}, {"section": section}, {"offset": "120"})
-        for query in (*rejected, *([{"search": "synthetic"}] if section == "opportunities" else [])):
+        for query in rejected:
             with pytest.raises(APIError) as error:
                 app.get_json(workspace.conn, path, query)
             assert error.value.status == 400
