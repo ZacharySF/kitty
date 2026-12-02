@@ -240,3 +240,58 @@ def test_the_route_belongs_to_the_workspace_module(workspace, tmp_path):
         assert refused.value.status == 403
     finally:
         application.close()
+
+
+def test_linking_one_aspiration_to_another_node_writes_the_link_into_its_text(workspace):
+    conn = workspace.conn
+    marathon = aspire.capture(conn, "project marathon")
+    portfolio = aspire.capture(conn, "portfolio")
+    note = block_api.create_page(conn, "Training log", blocks=["Week 1"])
+    goal = goals.create(conn, {"title": "Run a sub-4 marathon"})
+    aspire.capture(conn, "stretch daily #health")
+    me = f"aspiration:{portfolio['id']}"
+
+    made = aspire.link(conn, portfolio["id"], f"aspiration:{marathon['id']}")
+    assert made["id"] == portfolio["id"] and made["seq"]
+    aspire.link(conn, portfolio["id"], f"page:{note['page_id']}")
+    aspire.link(conn, portfolio["id"], "tag:health")
+    result = aspire.graph(conn)
+    edges = _edges(result)
+    assert (me, f"aspiration:{marathon['id']}", "ref") in edges
+    assert (me, f"page:{note['page_id']}", "ref") in edges
+    assert (me, "tag:health", "tag") in edges
+    # A link connects without renaming: the label and text stay what was typed; each link is a block under it.
+    assert _nodes(result)[me]["label"] == "portfolio" and _nodes(result)[me]["text"] == "portfolio"
+    children = conn.execute("SELECT COUNT(*) FROM blocks WHERE parent_id=? AND deleted_at IS NULL", (portfolio["id"],)).fetchone()[0]
+    assert children == 3
+    aspire.link(conn, portfolio["id"], f"goal:{goal['id']}")
+    assert (me, f"goal:{goal['id']}", "link") in _edges(aspire.graph(conn))
+
+
+def test_linking_twice_or_to_itself_changes_nothing_and_unknown_targets_are_refused(workspace):
+    conn = workspace.conn
+    a = aspire.capture(conn, "a thing")
+    b = aspire.capture(conn, "b thing")
+    aspire.link(conn, a["id"], f"aspiration:{b['id']}")
+    text = aspire.graph(conn)
+    again = aspire.link(conn, a["id"], f"aspiration:{b['id']}")
+    assert again["seq"] is None and aspire.graph(conn) == text
+    for target, status in ((f"aspiration:{a['id']}", 400), ("aspiration:nope", 404), ("page:nope", 404), ("goal:999999", 404), ("weird", 400)):
+        with pytest.raises(BlockError) as refused:
+            aspire.link(conn, a["id"], target)
+        assert refused.value.status == status, target
+    with pytest.raises(BlockError) as missing:
+        aspire.link(conn, "not-a-block", f"aspiration:{b['id']}")
+    assert missing.value.status == 404
+
+
+def test_the_route_links_two_nodes(app, workspace):
+    conn = workspace.conn
+    a = app.mutate(conn, "/api/aspire", {"text": "a thing"})
+    b = app.mutate(conn, "/api/aspire", {"text": "b thing"})
+    linked = app.mutate(conn, f"/api/aspire/{a['id']}/link", {"target": f"aspiration:{b['id']}"})
+    assert linked["id"] == a["id"]
+    assert (f"aspiration:{a['id']}", f"aspiration:{b['id']}", "ref") in _edges(app.get_json(conn, "/api/aspire", {}))
+    with pytest.raises(APIError) as unexpected:
+        app.mutate(conn, f"/api/aspire/{a['id']}/link", {"target": "x", "text": "y"})
+    assert unexpected.value.status == 400

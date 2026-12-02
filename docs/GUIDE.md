@@ -2423,7 +2423,13 @@ its panel on home or its drawer (Ctrl+J), and it does the work through the app's
   The page is a node map: thoughts are the larger points in the accent, notes, goals,
   tags and topics are the points they link. Clicking a thought opens it to edit
   (**Save changes**, `Ctrl+Enter`; **Open in Notes** opens the Aspire page); clicking a
-  note or goal opens it, and a tag or topic lights its neighbours. **List** shows the
+  note or goal opens it, and a tag or topic lights its neighbours. Links are arrows
+  from the thought to what it links. **Drag a thought onto any other point** to link
+  them: while it is held over a point that point is ringed and a dashed arrow shows the
+  link; let go and the arrow is made and the thought goes back where it stood (let go
+  anywhere else and it just moves). The link is a line nested under the thought on the
+  Aspire page, so the thought's own words stay as typed. A thought's drawer has **Link
+  to** for the same without a pointer. **List** shows the
   same nodes as a list with what each one links. The demo has a few linked thoughts.
 - **Morning brief and alerts** (design Q15). Once a local day, from 05:00 while
   rika! is open (or at the next launch), Rika sweeps what is new since the last

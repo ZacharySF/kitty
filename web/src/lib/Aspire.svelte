@@ -10,13 +10,15 @@
   import Icon from "./Icon.svelte";
   import { onBlockChange } from "./live";
   import EditDrawer from "./ui/EditDrawer.svelte";
+  import Select from "./ui/Select.svelte";
   import { useWorkspaceContext } from "./workspaceContext.svelte";
 
   /**
    * Aspire: things to do some day, typed in one line. Each is a block of the Aspire note page
    * (kitty.core.aspire), so its [[links]], #tags and references connect it like any note. The
    * page is the map: aspirations in the accent, what they link (and what links them) around them;
-   * the list beside it holds the same nodes for the keyboard and screen readers.
+   * drag an aspiration onto any node to link it (an arrow from it to that node), or pick one in
+   * its drawer's Link to. The list beside it holds the same nodes for the keyboard and screen readers.
    */
   type Kind = "aspiration" | "note" | "goal" | "tag" | "topic";
   type AspireNode = { id: string; kind: Kind; label: string; ref: string | number | null; text?: string; number?: number; type?: string };
@@ -43,6 +45,9 @@
   let editing = $state.raw<AspireNode | null>(null);
   let editText = $state("");
   let editError = $state("");
+  /** What the last link did, for screen readers; a failed link's message shows over the map. */
+  let said = $state("");
+  let linkError = $state("");
   let editBusy = $state(false);
   let field = $state<HTMLInputElement>();
   let container = $state<HTMLDivElement>();
@@ -63,7 +68,7 @@
   const graphData = $derived(data && {
     nodes: data.nodes.map((node): GraphNode => ({ id: node.id, label: node.label, group: KINDS[node.kind], accent: node.kind === "aspiration",
       detail: node.type ? ROOTS[node.type]?.label : undefined })),
-    links: data.links.map(link => ({ source: link.source, target: link.target })),
+    links: data.links.map(link => ({ source: link.source, target: link.target, directed: true })),
   });
   /** Every node's neighbours, either way along a link: the list's and the drawer's connections. */
   const neighbours = $derived.by(() => {
@@ -137,6 +142,21 @@
     }
   }
 
+  /** Link aspiration `from` to the map node `target`: a block under it holds the node's [[link]], #tag or ((reference)). */
+  async function linkTo(from: AspireNode, target: string) {
+    linkError = "";
+    const name = data?.nodes.find(node => node.id === target)?.label ?? "it";
+    try {
+      const made = await api<{ seq: number | null }>(`/aspire/${encodeURIComponent(String(from.ref))}/link`, { target });
+      await load();
+      said = made.seq === null ? `${from.label} already links to ${name}` : `Linked ${from.label} to ${name}`;
+      const fresh = data?.nodes.find(node => node.id === from.id);
+      if (fresh && editing?.id === from.id) { editing = fresh; editText = fresh.text ?? fresh.label; }
+    } catch (cause) {
+      linkError = (cause as Error).message;
+    }
+  }
+
   $effect(() => {
     const target = container;
     if (!target) return;
@@ -153,6 +173,11 @@
       onSelect: (picked) => {
         const node = untrack(() => data?.nodes.find(item => item.id === picked.id));
         if (node) open(node);
+      },
+      canLink: (node) => node.accent === true,
+      onLink: (from, to) => {
+        const node = untrack(() => data?.nodes.find(item => item.id === from.id));
+        if (node) void linkTo(node, to.id);
       },
     }).then((result) => {
       if (disposed) { result.destroy(); return; }
@@ -219,9 +244,11 @@
     </div>
   </div>
 
-  {#if captureError || loadError}
+  <span class="sr-only" role="status">{said}</span>
+  {#if captureError || loadError || linkError}
     <div class="float-notes">
       {#if captureError}<p class="note" role="alert">{captureError}</p>{/if}
+      {#if linkError}<p class="note" role="alert">{linkError}</p>{/if}
       {#if loadError}<p class="note" role="alert">{loadError} <button type="button" class="pill" onclick={() => void load()}>Try again</button></p>{/if}
     </div>
   {/if}
@@ -257,7 +284,16 @@
         {/each}
       </ul>
     {:else}
-      <p class="hint">Link it with [[a note]], a #tag or a goal's title.</p>
+      <p class="hint">Drag it onto another node, or link it with [[a note]], a #tag or a goal's title.</p>
+    {/if}
+    {@const choices = (data?.nodes ?? []).filter(node => node.id !== editing?.id && !links.includes(node))}
+    {#if choices.length}
+      <div class="field">
+        <span>Link to</span>
+        <Select kind="search" label="Link to" placeholder="Pick a node…" value=""
+          options={choices.map(node => ({ value: node.id, label: `${node.label} · ${kindOf(node)}` }))}
+          onchange={(target) => { if (editing) void linkTo(editing, target); }} />
+      </div>
     {/if}
     {#if editError}<p class="error" role="alert">{editError}</p>{/if}
     {#snippet footer()}
