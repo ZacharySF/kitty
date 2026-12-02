@@ -2090,7 +2090,10 @@
       title="Mirror: the browser tab the rika! extension is mirroring, beside this page"
       onclick={()=>mirrorOpen=!mirrorOpen}><Icon name="external" size={15}/>{#if mirrors.list.length}<span class="mirror-live" aria-hidden="true"></span>{/if}</button>
     <AskRika />
-    <FullscreenButton />
+    <!-- Immersive: the strip's last-but-one control leaves full screen (Esc does too); no save chrome here, autosave keeps running. -->
+    {#if immersive}<button class="icon-button" aria-label="Exit full screen" title="Exit full screen · Esc"
+      onclick={() => { if (fullscreen) void toggleFullscreen(); else if (workspace) togglePanelFullscreen(workspace); }}><Icon name="collapse" size={15}/></button>
+    {:else}<FullscreenButton />{/if}
     <OverflowMenu items={pageActions} label="More page actions" />
   </header>
   {#if immersive}<button class="chrome-handle" aria-label="Show page controls" aria-expanded={chromeShown} title="Page controls" onclick={revealChrome}><span aria-hidden="true"></span></button>{/if}
@@ -2220,15 +2223,8 @@
             <h3>No page open</h3>
             <p>Create a notebook and page to start drawing.</p>
           </div>{/if}
-        <!-- Top right, as on an infinite canvas: leave fullscreen, then the zoom stack. -->
+        <!-- Top right, as on an infinite canvas: the zoom stack and nothing else. -->
         <div class="canvas-corner">
-          {#if immersive}
-            <div class="focus-corner">
-              <button class="button focus-exit" onclick={() => { if (fullscreen) void toggleFullscreen(); else if (workspace) togglePanelFullscreen(workspace); }} aria-label="Exit canvas fullscreen">Exit full screen · Esc</button>
-              <span class="focus-save" role="status" aria-live="polite">{saveStatus}</span>
-              <button class="button" onclick={retrySave} title={saveStatus} aria-label={`Save note: ${saveStatus}`}>Save</button>
-            </div>
-          {/if}
           <div class="zoom-stack" role="group" aria-label="Zoom">
             <button class="zoom-btn" aria-label="Zoom in" aria-keyshortcuts="+" data-tip="Zoom in · +" disabled={!pageId} onclick={() => zoomBy(1.25)}><Icon name="plus" size={16}/></button>
             <button class="zoom-btn" aria-label="Zoom out" aria-keyshortcuts="-" data-tip="Zoom out · −" disabled={!pageId} onclick={() => zoomBy(0.8)}><Icon name="minus" size={16}/></button>
@@ -2638,11 +2634,6 @@
   /* Tooltips name the action and its key, to the left of the stack. */
   .zoom-btn[data-tip]::after { content: attr(data-tip); position: absolute; right: calc(100% + 10px); top: 50%; translate: 0 -50%; padding: 4px 8px; border: 1px solid var(--hairline); border-radius: var(--r-item); background: var(--solid-raised); color: var(--ink); font: 500 var(--fs-label) / 1.2 var(--font-ui); white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity var(--motion-ms, 140ms) var(--motion-ease, ease-out); }
   .zoom-btn[data-tip]:is(:hover, :focus-visible)::after { opacity: 1; transition-delay: 350ms; }
-  .focus-corner { display: grid; grid-template-columns: auto auto; justify-items: end; align-items: center; gap: 6px 8px; }
-  .focus-exit { grid-column: 1 / -1; box-shadow: 0 12px 30px -16px color-mix(in srgb, var(--shadow-tint) 80%, transparent); }
-  .focus-save { max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted); }
-  @media (max-width: 700px) { .focus-save { display: none; } }
-
   /* Immersive (canvas fullscreen or panel fullscreen): the workspace covers the window and the
      header waits above the top edge, sliding in when the pointer or the keyboard reaches it. */
   .notes-workspace.immersive { position: fixed; inset: 0; z-index: 60; width: auto; height: auto; background: var(--solid-void); }
