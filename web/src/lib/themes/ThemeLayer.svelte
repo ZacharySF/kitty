@@ -17,14 +17,27 @@
   const Frame = $derived(themeMotif.module?.Frame);
   const showFocus = $derived(!!target && ORNAMENTED.includes(focusStyle));
 
-  function place() {
+  /** Measures the control; `fresh` (a new control) always writes, since its radius may differ. */
+  function place(fresh = false) {
     if (!target?.isConnected) {
       target = null;
       return;
     }
     const rect = target.getBoundingClientRect();
+    if (!fresh && rect.left === box.left && rect.top === box.top && rect.width === box.width && rect.height === box.height) return;
     box = { left: rect.left, top: rect.top, width: rect.width, height: rect.height, radius: getComputedStyle(target).borderTopLeftRadius };
   }
+  // While the ornament shows it follows its control each frame: a scroll, a resize or the page's own
+  // layout moving the control (a panel opening, content arriving above it) all move it. Unchanged
+  // boxes write nothing, so a still page costs one measurement a frame.
+  $effect(() => {
+    if (!showFocus) return;
+    let frame = requestAnimationFrame(function follow() {
+      place();
+      frame = requestAnimationFrame(follow);
+    });
+    return () => cancelAnimationFrame(frame);
+  });
 
   onMount(() => {
     const syncTheme = () => queueMicrotask(() => (focusStyle = document.documentElement.dataset.themeFocus ?? "ring"));
@@ -35,34 +48,23 @@
       // Top-layer dialogs and popovers paint above any page layer; their ring stays plain. The page
       // itself (`main`, focused after a jump from search) takes no ring, as its CSS says.
       const shown = element instanceof HTMLElement && element.matches(":focus-visible") && element.tagName !== "MAIN" && !element.closest("dialog, [popover]");
+      // A field drawn as one box around its input (`data-focus-box`, as Rika's) takes the ornament on that box.
+      const control = shown ? element.closest<HTMLElement>("[data-focus-box]") ?? element : null;
       queueMicrotask(() => {
-        target = shown ? element : null;
-        if (shown) place();
+        target = control;
+        if (control) place(true);
       });
     };
     const focusOut = () => queueMicrotask(() => {
       if (!document.activeElement || document.activeElement === document.body) target = null;
     });
-    let frame = 0;
-    const follow = () => {
-      if (!target || frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        place();
-      });
-    };
     window.addEventListener(THEME_EVENT, syncTheme);
     document.addEventListener("focusin", focusIn);
     document.addEventListener("focusout", focusOut);
-    window.addEventListener("scroll", follow, { capture: true, passive: true });
-    window.addEventListener("resize", follow);
     return () => {
-      cancelAnimationFrame(frame);
       window.removeEventListener(THEME_EVENT, syncTheme);
       document.removeEventListener("focusin", focusIn);
       document.removeEventListener("focusout", focusOut);
-      window.removeEventListener("scroll", follow, { capture: true });
-      window.removeEventListener("resize", follow);
     };
   });
 </script>

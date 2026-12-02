@@ -47,6 +47,19 @@ export function localInput(value: string, allDay: boolean, zone: string) {
 export const shiftWall = (wall: string, minutes: number) =>
   new Date(Date.parse(`${wall}:00Z`) + minutes * 60000).toISOString().slice(0, 16);
 
+/** A minute of the day on the calendar's 12-hour clock: "9 AM", "9:30 AM", "12 PM"; 1440 is the next midnight. */
+export function clock12(minutes: number, meridiem = true) {
+  const minute = ((minutes % 1440) + 1440) % 1440;
+  const [hour, rest] = [Math.floor(minute / 60), minute % 60];
+  return `${hour % 12 || 12}${rest ? `:${String(rest).padStart(2, "0")}` : ""}${meridiem ? (hour < 12 ? " AM" : " PM") : ""}`;
+}
+
+/** A span of minutes on the 12-hour clock: "11 AM – 12 PM", and "1 – 2 PM" when both ends share AM or PM (noon to midnight halves). */
+export function span12(start: number, end: number) {
+  const sameHalf = Math.floor(start / 720) === Math.floor(end / 720);
+  return `${clock12(start, !sameHalf)} – ${clock12(end)}`;
+}
+
 /** The wall time of half-hour slot `halfHour` counted from `day` (48 slots a day; later slots run into the next days). */
 export function slot(day: string, halfHour: number) {
   const offset = halfHour % 48;

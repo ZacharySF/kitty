@@ -2,8 +2,10 @@
  * Hold Space in Rika's field to talk (docs/rika-design.md Q3 A). Pure, so the timing is
  * testable without a browser:
  *
- * - a tap (released before HOLD_MS) types a space;
- * - holding past HOLD_MS starts listening; releasing sends what was said;
+ * - a press types its space at once, so typing never waits on the key's release;
+ * - holding past HOLD_MS starts listening (the caller takes that space back); releasing sends
+ *   what was said;
+ * - another key pressed while Space is still down is fast typing, not a hold: no listening;
  * - holding past LATCH_MS turns it into a brain dump (Q7 A) that keeps listening after
  *   Space is released; the next press of Space ends the dump and makes the plan.
  *
@@ -14,14 +16,14 @@ export const HOLD_MS = 300;
 export const LATCH_MS = 8000;
 
 export type HoldEvents = {
-  /** Held past HOLD_MS: start listening for a command. */
+  /** Space pressed while idle: type a space now. */
+  type(): void;
+  /** Held past HOLD_MS: take back the typed space and start listening for a command. */
   start(): void;
   /** Held past LATCH_MS: keep listening as a brain dump. */
   latch(): void;
   /** Released (or pressed again after a latch): stop and send. */
   stop(): void;
-  /** Released before HOLD_MS: type a space. */
-  tap(): void;
 };
 type Timers = { set: (run: () => void, ms: number) => unknown; clear: (handle: unknown) => void };
 
@@ -43,7 +45,7 @@ export class SpaceHold {
     this.latchMs = latchMs;
   }
 
-  /** Space went down; the caller prevents the key's default (a tap types its space on release). */
+  /** Space went down; the caller prevents the key's default (`type` puts the space in). */
   down(repeat: boolean) {
     if (this.state === "latched" && !repeat) {
       this.state = "ending";
@@ -52,6 +54,7 @@ export class SpaceHold {
     }
     if (this.state !== "idle" || repeat) return;
     this.state = "pressed";
+    this.on.type();
     this.timer = this.timers.set(() => {
       this.timer = null;
       this.state = "holding";
@@ -65,11 +68,17 @@ export class SpaceHold {
     }, this.holdMs);
   }
 
+  /** Another key went down: while Space is only pressed, that is typing, so no hold starts. */
+  typing() {
+    if (this.state !== "pressed") return;
+    this.clear();
+    this.state = "idle";
+  }
+
   up() {
     if (this.state === "pressed") {
       this.clear();
       this.state = "idle";
-      this.on.tap();
     } else if (this.state === "holding") {
       this.clear();
       this.state = "idle";

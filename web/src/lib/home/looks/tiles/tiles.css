@@ -1,0 +1,223 @@
+/* Home's tile systems (index.ts lists them and documents the tokens). `:root` holds the
+   default system's look tokens, so a widget on another page has them; each system sets its own
+   on every widget's slot (`.home[data-tile] .slot`), where the widget's tone (`--tone`, set on
+   the slot) feeds `--tile-accent`. Home paints the slot from `--tile-surface`, `--tile-edge`
+   and `--tile-blur`; Layout's Spacing and Corners scale `--tile-sys-*`. Every tint mixes the
+   theme's own --solid-void, --ink and --accent, so a light theme gets light glass. */
+
+:root {
+  --tile-surface: color-mix(in srgb, var(--solid-void) 70%, transparent);
+  --tile-toned-surface: color-mix(in srgb, var(--tile-accent) 22%, var(--tile-surface));
+  --tile-edge: inset 0 0 0 1px color-mix(in srgb, var(--ink) 11%, transparent), inset 0 1px 0 color-mix(in srgb, var(--ink) 18%, transparent);
+  --tile-blur: blur(22px) saturate(1.4);
+  --tile-ink: var(--ink);
+  --tile-muted: var(--muted);
+  --tile-well: color-mix(in srgb, var(--ink) 10%, transparent);
+  --tile-well-hi: color-mix(in srgb, var(--ink) 17%, transparent);
+  --tile-inner-radius: 16px;
+  --tile-accent: var(--accent);
+  --tile-on-accent: var(--solid-void);
+  --tile-accent-ink: color-mix(in oklch, var(--tile-accent) 45%, var(--tile-ink));
+  --tile-number-font: var(--font-code);
+  --tile-number-weight: 700;
+  --tile-number-tracking: -0.04em;
+  --tile-title-font: 600 13px/1.3 var(--font-ui);
+  --tile-title-ink: var(--tile-muted);
+}
+
+/* Every system: the tone (or the accent) is the widget's colour, and the derived tokens are
+   worked out again on the slot so they follow it. Accent-coloured text leans more than half
+   toward the ink, so it stays AA on the tile in light and dark themes alike. */
+.home[data-tile] .slot {
+  --tile-accent: var(--tone, var(--accent));
+  --tile-on-accent: var(--solid-void);
+  --tile-accent-ink: color-mix(in oklch, var(--tile-accent) 45%, var(--tile-ink));
+  --tile-toned-surface: color-mix(in srgb, var(--tile-accent) 22%, var(--tile-surface));
+  --tile-title-ink: var(--tile-muted);
+}
+/* Ink on an accent fill: near-black on a light colour, near-white on a dark one. The switch sits
+   where black and white text contrast equally (luminance 0.18, OKLCH lightness about 0.56), so
+   either side keeps at least 4.5:1 whatever the theme's six colours are. */
+@supports (color: oklch(from red l c h)) {
+  :root,
+  .home[data-tile] .slot {
+    --tile-on-accent: oklch(from var(--tile-accent) clamp(0.13, (0.565 - l) * 1000, 0.99) calc(c * 0.12) h);
+  }
+}
+
+/* StandBy on glass (the default): StandBy's near-black tiles, giant mono numbers and coloured
+   circles, frosted over the theme's backdrop. */
+.home[data-tile="standby-glass"] {
+  --tile-sys-radius: 26px;
+  --tile-sys-pad: 18px;
+  --tile-sys-gap: 14px;
+}
+.home[data-tile="standby-glass"] .slot {
+  --tile-surface: color-mix(in srgb, var(--solid-void) 70%, transparent);
+  --tile-edge: inset 0 0 0 1px color-mix(in srgb, var(--ink) 11%, transparent), inset 0 1px 0 color-mix(in srgb, var(--ink) 18%, transparent);
+  --tile-blur: blur(22px) saturate(1.4);
+  --tile-well: color-mix(in srgb, var(--ink) 10%, transparent);
+  --tile-well-hi: color-mix(in srgb, var(--ink) 17%, transparent);
+  --tile-inner-radius: 16px;
+  --tile-number-font: var(--font-code);
+  --tile-number-weight: 700;
+  --tile-number-tracking: -0.04em;
+  --tile-title-font: 600 13px/1.3 var(--font-ui);
+}
+
+/* A: Material You tonal. One hue (the widget's colour) in tonal steps; round tiles holding rounder shapes. */
+.home[data-tile="tonal"] {
+  --tile-sys-radius: 28px;
+  --tile-sys-pad: 16px;
+  --tile-sys-gap: 14px;
+}
+.home[data-tile="tonal"] .slot {
+  --tile-surface: color-mix(in srgb, var(--tile-accent) 15%, var(--solid-void));
+  --tile-toned-surface: var(--tile-surface);
+  --tile-edge: inset 0 0 0 0 transparent;
+  --tile-blur: none;
+  --tile-well: color-mix(in srgb, var(--tile-accent) 25%, var(--solid-void));
+  --tile-well-hi: color-mix(in srgb, var(--tile-accent) 42%, var(--solid-void));
+  --tile-inner-radius: 16px;
+  --tile-title-ink: color-mix(in srgb, var(--tile-accent) 30%, var(--tile-ink));
+  --tile-number-font: var(--font-ui);
+  --tile-number-weight: 500;
+  --tile-number-tracking: -0.02em;
+  --tile-title-font: 600 13px/1.3 var(--font-ui);
+}
+
+/* B: StandBy. Near-black tiles, the number is the widget. */
+.home[data-tile="standby"] {
+  --tile-sys-radius: 26px;
+  --tile-sys-pad: 18px;
+  --tile-sys-gap: 12px;
+}
+.home[data-tile="standby"] .slot {
+  --tile-surface: color-mix(in srgb, var(--ink) 7%, var(--solid-void));
+  --tile-edge: inset 0 0 0 0 transparent;
+  --tile-blur: none;
+  --tile-well: color-mix(in srgb, var(--ink) 14%, var(--solid-void));
+  --tile-well-hi: color-mix(in srgb, var(--ink) 20%, var(--solid-void));
+  --tile-inner-radius: 18px;
+  --tile-number-font: var(--font-ui);
+  --tile-number-weight: 700;
+  --tile-number-tracking: -0.05em;
+  --tile-title-font: 600 13px/1.3 var(--font-ui);
+}
+
+/* C: Pill rows, no tiles. The widget sits on the page; its rows are the shapes, in its colour. */
+.home[data-tile="pill-rows"] {
+  --tile-sys-radius: 30px;
+  --tile-sys-pad: 4px;
+  --tile-sys-gap: 20px;
+}
+.home[data-tile="pill-rows"] .slot {
+  --tile-surface: transparent;
+  --tile-toned-surface: transparent;
+  --tile-edge: inset 0 0 0 0 transparent;
+  --tile-blur: none;
+  --tile-well: color-mix(in srgb, var(--tile-accent) 20%, var(--solid-void));
+  --tile-well-hi: color-mix(in srgb, var(--tile-accent) 32%, var(--solid-void));
+  /* Round enough that a row is a pill, without turning a big card into an oval. */
+  --tile-inner-radius: 28px;
+  --tile-title-ink: color-mix(in srgb, var(--tile-accent) 60%, var(--tile-ink));
+  --tile-number-font: var(--font-ui);
+  --tile-number-weight: 600;
+  --tile-number-tracking: -0.02em;
+  --tile-title-font: 600 12.5px/1.3 var(--font-ui);
+}
+
+/* D: A tone per widget. Every widget has a hue of its own (its tone, else one of the theme's six). */
+.home[data-tile="tone-per-widget"] {
+  --tile-sys-radius: 24px;
+  --tile-sys-pad: 14px;
+  --tile-sys-gap: 12px;
+}
+.home[data-tile="tone-per-widget"] .slot {
+  --tile-surface: color-mix(in srgb, var(--tile-accent) 16%, var(--solid-void));
+  --tile-toned-surface: var(--tile-surface);
+  --tile-edge: inset 0 0 0 0 transparent;
+  --tile-blur: none;
+  --tile-well: color-mix(in srgb, var(--tile-accent) 26%, var(--solid-void));
+  --tile-well-hi: color-mix(in srgb, var(--tile-accent) 40%, var(--solid-void));
+  --tile-inner-radius: 16px;
+  --tile-title-ink: var(--tile-ink);
+  --tile-number-font: var(--font-ui);
+  --tile-number-weight: 600;
+  --tile-number-tracking: -0.03em;
+  --tile-title-font: 600 13.5px/1.3 var(--font-ui);
+}
+.home[data-tile="tone-per-widget"] .slot:is([data-widget="agenda"], [data-widget="goals"]) {
+  --tile-accent: var(--tone, var(--c1));
+}
+.home[data-tile="tone-per-widget"] .slot:is([data-widget="next"], [data-widget="cards"]) {
+  --tile-accent: var(--tone, var(--c2));
+}
+.home[data-tile="tone-per-widget"] .slot:is([data-widget="focus"], [data-widget="pipeline"]) {
+  --tile-accent: var(--tone, var(--c3));
+}
+.home[data-tile="tone-per-widget"] .slot:is([data-widget="note"], [data-widget="session"]) {
+  --tile-accent: var(--tone, var(--c4));
+}
+.home[data-tile="tone-per-widget"] .slot:is([data-widget="week"], [data-widget="agents"]) {
+  --tile-accent: var(--tone, var(--c5));
+}
+.home[data-tile="tone-per-widget"] .slot[data-widget="clock"] {
+  --tile-accent: var(--tone, var(--c6));
+}
+
+/* E: Glass. Frosted glass over the theme's backdrop, lighter than StandBy on glass, figures in the text face. */
+.home[data-tile="glass"] {
+  --tile-sys-radius: 24px;
+  --tile-sys-pad: 16px;
+  --tile-sys-gap: 14px;
+}
+.home[data-tile="glass"] .slot {
+  --tile-surface: color-mix(in srgb, var(--solid-void) 58%, transparent);
+  --tile-edge: inset 0 0 0 1px color-mix(in srgb, var(--ink) 14%, transparent), inset 0 1px 0 color-mix(in srgb, var(--ink) 20%, transparent);
+  --tile-blur: blur(22px) saturate(1.4);
+  --tile-well: color-mix(in srgb, var(--ink) 12%, transparent);
+  --tile-well-hi: color-mix(in srgb, var(--ink) 18%, transparent);
+  --tile-inner-radius: 14px;
+  --tile-title-ink: var(--tile-ink);
+  --tile-number-font: var(--font-ui);
+  --tile-number-weight: 400;
+  --tile-number-tracking: -0.03em;
+  --tile-title-font: 600 13px/1.3 var(--font-ui);
+}
+
+/* F: Dense bento. Small corners, hairline edges, mono figures, little padding. */
+.home[data-tile="bento"] {
+  --tile-sys-radius: 14px;
+  --tile-sys-pad: 12px;
+  --tile-sys-gap: 8px;
+}
+.home[data-tile="bento"] .slot {
+  --tile-surface: color-mix(in srgb, var(--ink) 5%, var(--solid-void));
+  --tile-edge: inset 0 0 0 1px var(--hairline);
+  --tile-blur: none;
+  --tile-well: color-mix(in srgb, var(--ink) 10%, var(--solid-void));
+  --tile-well-hi: color-mix(in srgb, var(--ink) 16%, var(--solid-void));
+  --tile-inner-radius: 10px;
+  --tile-number-font: var(--font-code);
+  --tile-number-weight: 500;
+  --tile-number-tracking: 0;
+  --tile-title-font: 600 12px/1.3 var(--font-ui);
+}
+
+/* Classic: home's tiles as they were (Home.svelte's Frames and tones paint them); looks get quiet wells. */
+.home[data-tile="classic"] .slot {
+  --tile-well: color-mix(in srgb, var(--ink) 8%, transparent);
+  --tile-well-hi: color-mix(in srgb, var(--ink) 14%, transparent);
+  --tile-inner-radius: 14px;
+  --tile-number-font: var(--font-ui);
+  --tile-number-weight: 600;
+  --tile-number-tracking: -0.02em;
+  --tile-title-font: 600 14px/1.3 var(--font-ui);
+}
+
+/* A theme whose surfaces are flat has no frosting: glass turns opaque, so text keeps its contrast. */
+:root[data-theme-surface="flat"] .home:is([data-tile="standby-glass"], [data-tile="glass"]) .slot {
+  --tile-surface: color-mix(in srgb, var(--ink) 6%, var(--solid-void));
+  --tile-blur: none;
+}

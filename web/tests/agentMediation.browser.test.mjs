@@ -172,10 +172,8 @@ test("Settings → Agents: an index page with the host's guarantee, the sessions
   assert.deepEqual((await connections.allTextContents()).map((text) => text.trim()), ["Connected apps", "Agents", "Keys", "Devices"]);
 
   const host = agents.getByRole("region", { name: "This computer" });
-  await host.getByText("Linux 7.2.5").waitFor();
-  await host.getByText("ABI 10").waitFor();
-  await badge(host, "Full").waitFor();
-  assert.match(await host.innerText(), /Still open\s+Nothing/);
+  assert.match(await badge(host, "Full").getAttribute("title"), /Linux 7\.2\.5, Landlock ABI 10/);
+  assert.equal(await host.getByRole("list", { name: "Still open" }).count(), 0);
 
   const rows = agents.getByRole("region", { name: "Sessions" }).locator("tbody tr");
   assert.equal(await rows.count(), 3);
@@ -186,7 +184,7 @@ test("Settings → Agents: an index page with the host's guarantee, the sessions
   assert.match(await rows.nth(2).innerText(), /Refused/);
 
   const policy = agents.getByRole("region", { name: "Policy" });
-  assert.match(await policy.innerText(), /Version 1[\s\S]*Enforce[\s\S]*Applied/);
+  assert.match(await policy.innerText(), /Version 1/);
   const editor = policy.getByRole("textbox", { name: "Policy source (YAML)" });
   assert.equal(await editor.inputValue(), SOURCE);
   assert.match(await editor.evaluate((node) => getComputedStyle(node).fontFamily), /JetBrains Mono/);
@@ -195,9 +193,13 @@ test("Settings → Agents: an index page with the host's guarantee, the sessions
   await editor.fill(`${SOURCE}# edited\n`);
   await policy.getByRole("img", { name: "Draft differs from version 1" }).waitFor();
 
-  await agents.getByRole("region", { name: "Retention" }).getByText("230").waitFor();
-  await agents.getByRole("region", { name: "Purposes" }).getByText("Quick notes").waitFor();
-  await agents.getByRole("region", { name: "Tools" }).getByText("append_blocks").waitFor();
+  assert.match(await agents.getByRole("region", { name: "Retention" }).innerText(), /230 rows/);
+  await agents.getByRole("button", { name: "Purposes", exact: true }).click();
+  await page.getByRole("dialog", { name: "Purposes" }).getByText("Quick notes").waitFor();
+  await page.keyboard.press("Escape");
+  await agents.getByRole("button", { name: "Tools", exact: true }).click();
+  await page.getByRole("dialog", { name: "Tools" }).getByText("append_blocks").waitFor();
+  await page.keyboard.press("Escape");
   // Labels are in the theme's text face; controls sit on the 28px line.
   const [label, face] = await agents.locator(".set-label").first().evaluate((node) => [getComputedStyle(node).fontFamily, getComputedStyle(document.body).fontFamily]);
   assert.equal(label, face);

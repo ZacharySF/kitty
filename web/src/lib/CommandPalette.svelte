@@ -9,7 +9,9 @@
   import { morningBrief } from "./goals/brief.svelte";
   import { launchMath, type MathLaunch } from "./math/launch";
   import { rika } from "./rika/session.svelte";
-  import { homeEditor, templatePicker } from "./home/templatePicker.svelte";
+  import { homeBoard, homeEditor, templatePicker } from "./home/templatePicker.svelte";
+  import { MAX_MODES, resolveModes } from "./home/modes";
+  import { modeUi, useMode } from "./home/modes.svelte";
 
   /**
    * Spotlight-style palette (Ctrl K): one large field, nothing else until you type,
@@ -78,6 +80,7 @@
     launchMath(kind);
     onview("math");
   }
+  const modes = $derived(resolveModes(buildStore.build.ui.modes));
   const actions = $derived<Choice[]>([
     ...(applyai ? [{ label: "Add job", meta: "Action", icon: "jobs", run: () => onadd() }] : []),
     ...(onnewcard ? [{ label: "New card", meta: "Flashcards", icon: "flashcards", run: () => onnewcard() }] : []),
@@ -93,9 +96,14 @@
     ] : []),
     // The top bar carries no theme or bell: both live here (and in the tab menu).
     { label: "Theme", meta: "Settings · Appearance", icon: "settings", run: () => onsettings("appearance") },
-    // Rika offers one template once; the four stay here.
-    { label: "Home templates", meta: "Home", icon: "today", run: () => { templatePicker.open = true; onview("today"); } },
+    // Rika offers one template once; the whole library stays here.
+    // Already home: going there again would redraw it and lose the control to hand focus back to.
+    { label: "Home templates", meta: "Home · pick a layout by group", icon: "today", run: () => { templatePicker.open = true; if (location.hash !== "#today") onview("today"); } },
     { label: "Edit home", meta: "Home · move, add or remove widgets", icon: "today", run: () => { homeEditor.on = true; onview("today"); } },
+    { label: "Home widgets", meta: "Home · bring in or hide a chat start's widgets (Alt + W)", icon: "today", run: () => { homeBoard.shown = !homeBoard.shown; if (location.hash !== "#today") onview("today"); } },
+    // Modes (home/modes.ts): every other mode by name, and a new one from a template.
+    ...modes.list.filter((mode) => mode.id !== modes.current).map((mode) => ({ label: `Switch to ${mode.name} mode`, meta: "Mode", icon: "today", run: () => void useMode(mode.id) })),
+    ...(modes.list.length < MAX_MODES ? [{ label: "Add mode", meta: "Mode · a home from a template", icon: "today", run: () => { modeUi.dialog = { kind: "add" }; } }] : []),
     { label: "Edit this page", meta: "Action", icon: "settings", run: () => onedit() },
     ...(onnotifications ? [{ label: "Notifications", meta: "Action", icon: "today", run: () => onnotifications() }] : []),
     { label: "Keyboard shortcuts", meta: "Action", icon: "questions", run: () => onhelp() },
@@ -208,7 +216,7 @@
   }}
 >
   <div class="field">
-    <Icon name="jobs" size={20} />
+    <Icon name="search" size={20} />
     <input
       bind:this={searchField}
       bind:value={query}

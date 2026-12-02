@@ -190,6 +190,8 @@ The risk is mixed because section navigation is one click deeper. B lost because
 - UX and risk are mixed because everything except the timer is one click away.
 - A and D lost to the user's preference for a calm first view. B lost because it keeps the page long.
 
+Superseded by the Study lab (30 Nov 2026): the shell is q1 D, a persistent class list beside the chosen class's pane, and Session is q2 C, the current task as the headline with the timer as a band under it. See `design-decisions.md`, "Study shell and Session".
+
 ### Q19 (Notes & maps): one mind-map editor
 
 | Option | User experience | Correct | Risk | Cost |
@@ -201,6 +203,8 @@ The risk is mixed because section navigation is one click deeper. B lost because
 **Decision: A.** There is one mind-map editor (today's `SchemaMaps.svelte` with the pill nodes, keyboard building, drag, free positioning, recolour, cross links, multi-select, undo, split/merge and pen). It opens from Notes → Map, Study → Mind map and Ctrl K. Notes' separate concept-map mode folds into Canvas.
 
 The risk is mixed because existing Notes concept maps need a one-way migration into the shared editor, done with a reversible owner-only JSON export first. B lost because two editors split every feature. C lost because Study needs maps in context.
+
+Study's Mind map tab (study lab Q5, option C, canvas first): the editor draws no bar there. The open map's title floats top left and opens a searchable switcher (M; it also offers All maps, merged and New map, N). Layout, New map and ⋯ float top right; Rename map is in ⋯. The standalone Mind maps view keeps its slim top bar.
 
 ### Q21 (Other): Opportunities map-first
 
@@ -216,6 +220,8 @@ The risk is mixed because existing Notes concept maps need a one-way migration i
 - Filters and Add (via the Q8 popover) sit in one floating control row over the map.
 
 UX is mixed because scanning many items is slower on a map; the list drawer covers that. A and C lost to the user's preference for the spatial view.
+
+Superseded 2026-12-01: the Opportunities & projects page was removed (docs/design-decisions.md).
 
 ## Routine choices
 
@@ -311,7 +317,7 @@ These were established by the read-only audit of v0.3.21 (`origin/main` @ `dcf6a
   - B: one right drawer with sections; everything else under ⋯.
   - C: a bottom sheet with tabs.
 
-  The recommendation was **A**, and A is what gets built unless the user says otherwise. It mirrors the old cockpit's sides, so muscle memory carries over, and it keeps whole pages out of drawers. Its weakest point is two drawers to learn; the `[` and `]` shortcuts mitigate that. The question reopens if the Study slice shows A crowding the timer, or the user picks differently on review.
+  The recommendation was **A**, and A is what gets built unless the user says otherwise. It mirrors the old cockpit's sides, so muscle memory carries over, and it keeps whole pages out of drawers. Its weakest point is two drawers to learn; the `[` and `]` shortcuts mitigate that. The question reopens if the Study slice shows A crowding the timer, or the user picks differently on review. Closed by the Study lab (q1 D): no drawers; `[` folds the class list and `]` opens Guide & notes.
 
 ## Open threads
 

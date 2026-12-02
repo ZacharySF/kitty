@@ -72,6 +72,13 @@ def test_open_view_reaches_the_brain_math_and_rika(ctx):
     assert run(off, "open_view", view="rika").data == {"view": "rika"}
 
 
+def test_open_view_has_no_opportunities_page(ctx):
+    from kitty.core.rika.focus import VIEW_LABELS
+    assert "opportunities" not in VIEWS and "opportunities" not in VIEW_LABELS
+    with pytest.raises(ToolError):
+        run(ctx, "open_view", view="opportunities")
+
+
 # Flashcards ---------------------------------------------------------------------
 
 def make_due(conn, note_id, *, days=1):

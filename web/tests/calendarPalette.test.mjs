@@ -54,3 +54,23 @@ test('no fixed #6d5dfc calendar default remains in the frontend', () => {
   const files = readdirSync(root, { recursive: true }).filter((f) => /\.(svelte|ts)$/.test(f));
   for (const file of files) assert.ok(!/6d5dfc/i.test(readFileSync(new URL(file, root), 'utf8')), file);
 });
+
+// The grid's colour mixes (Calendar.svelte, in srgb on the theme's panel sheet): an event's fill is
+// 20% of its colour (28% hovered), its title is ink and its time 60% ink over the colour; today's
+// number is 65% accent over ink on a 14% accent pill.
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const mix = (a, b, share) => `#${rgb(a).map((v, i) => Math.round(v * share + rgb(b)[i] * (1 - share)).toString(16).padStart(2, '0')).join('')}`;
+
+test('event titles, their times and today\'s number read at 4.5:1 on the grid in every theme', () => {
+  for (const theme of THEMES) {
+    const { ink, panel, signal } = theme.roles;
+    for (const color of theme.graph)
+      for (const share of [0.2, 0.28]) {
+        const fill = mix(color, panel, share);
+        assert.ok(contrast(ink, fill) >= 4.5, `${theme.id}: a title on ${color} reads at ${contrast(ink, fill).toFixed(2)}`);
+        assert.ok(contrast(mix(ink, color, 0.6), fill) >= 4.5, `${theme.id}: a time on ${color} reads at ${contrast(mix(ink, color, 0.6), fill).toFixed(2)}`);
+      }
+    const today = contrast(mix(signal, ink, 0.65), mix(signal, panel, 0.14));
+    assert.ok(today >= 4.5, `${theme.id}: today's number reads at ${today.toFixed(2)}`);
+  }
+});

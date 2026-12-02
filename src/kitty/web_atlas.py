@@ -1,10 +1,10 @@
 """Read-only /api/atlas: the home schema of sections and per-section schemas.
 
 GET /api/atlas is a schema of SECTIONS only: one exact count per section kind,
-never individual jobs, applications, opportunities or other records. A count is
+never individual jobs, applications or other records. A count is
 ``None`` when its table is absent (an older database) or cannot be computed.
 
-GET /api/atlas/sections/{jobs,flashcards,notes,study,opportunities} graphs expose
+GET /api/atlas/sections/{jobs,flashcards,notes,study} graphs expose
 real entity relationships. Jobs and flashcards include every actual item, not a
 paged sample. Flashcards use one node per logical note, with generated card
 counts, and include archived items just like the browser. Other sections retain
@@ -12,8 +12,8 @@ bounded samples; ``total`` counts eligible nodes and ``shown`` counts returned
 nodes (including hubs). Missing tables contribute no invented entities.
 
 ``?focus=<entity>:<ref>`` narrows a graph: jobs ``track:<name>``, flashcards
-``deck:<id>``, notes ``notebook:<id>`` / ``folder:<id>``, study ``subject:<id>`` and
-opportunities ``category:<name>``. ``?search=<text>`` (notes, study, flashcards, jobs)
+``deck:<id>``, notes ``notebook:<id>`` / ``folder:<id>`` and study ``subject:<id>``.
+``?search=<text>`` (notes, study, flashcards, jobs)
 returns the section's records matching it in the search index (kitty.core.search),
 titles and contents alike, with their hubs. Only ids, titles and short details are
 returned: no file paths, URLs, note bodies, snippets or tokens. Flashcard note labels
@@ -42,7 +42,6 @@ KINDS: dict[str, tuple[str, str]] = {
     'event': ('Upcoming events', 'calendar'),
     'job': ('Jobs', 'jobs'),
     'application': ('Applications', 'pipeline'),
-    'opportunity': ('Opportunities', 'opportunities'),
 }
 HOME_COUNTS = {
     'subject': 'SELECT COUNT(*) FROM study_subjects',
@@ -51,11 +50,10 @@ HOME_COUNTS = {
     'schema': 'SELECT COUNT(*) FROM schema_maps',
     'job': 'SELECT COUNT(*) FROM jobs',
     'application': 'SELECT COUNT(*) FROM applications',
-    'opportunity': "SELECT COUNT(*) FROM opportunities WHERE status <> 'skipped'",
 }
 #: Owning module of each home kind; a kind is neither listed nor counted without it.
 KIND_MODULES = {'subject': 'workspace', 'deck': 'workspace', 'notebook': 'workspace',
-                'schema': 'workspace', 'event': 'workspace', 'opportunity': 'workspace',
+                'schema': 'workspace', 'event': 'workspace',
                 'job': 'applyai', 'application': 'applyai'}
 
 
@@ -405,71 +403,10 @@ def _study_section(conn, focus=None):
     return _section_result(nodes, links, total_subjects + total_projects + total_concepts)
 
 
-def _opportunity_sources(conn):
-    """Monitored providers as `sources()` would list them, without seeding (read-only)."""
-    from kitty.core.opportunity_sources import DEFAULTS as OPPORTUNITY_SOURCES
-
-    rows = _section_rows(conn, '''SELECT id, name, category, enabled, last_status, last_count
-        FROM opportunity_sources''')
-    if not rows and not _count(conn, "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table'"
-                                     " AND name = 'opportunity_sources'"):
-        return []
-    known = {row[0] for row in rows}
-    rows.extend((ident, name, category, 1, 'never', 0)
-                for ident, name, _, _, category, _ in OPPORTUNITY_SOURCES if ident not in known)
-    return sorted(rows, key=lambda row: (str(row[1]).casefold(), row[0]))
-
-
-def _opportunity_section(conn, focus=None):
-    live = "status <> 'skipped'"
-    counts = dict(_section_rows(conn, f'''SELECT category, COUNT(*) FROM opportunities
-        WHERE {live} GROUP BY category'''))
-    sources = _opportunity_sources(conn)
-    categories = sorted({*counts, *(row[2] for row in sources)}, key=lambda name: (str(name).casefold(), name))
-    total = len(categories) + len(sources) + sum(counts.values())
-    if focus:
-        if focus[1] not in categories:
-            raise _not_found('category')
-        categories = [focus[1]]
-        sources = [row for row in sources if row[2] == focus[1]]
-        total = 1 + len(sources) + counts.get(focus[1], 0)
-    categories = categories[:SECTION_GROUP_LIMIT]
-    shown_categories = set(categories)
-    sources = [row for row in sources if row[2] in shown_categories][:SECTION_GROUP_LIMIT]
-    items = _section_rows(conn, f'''SELECT id, title, category, source, status, favorite FROM opportunities
-        WHERE {live} AND category IN ({_placeholders(categories)})
-        ORDER BY favorite DESC, updated_at DESC, id DESC LIMIT ?''',
-        (*categories, SECTION_LIMIT - len(categories) - len(sources))) if categories else []
-    shown = {}
-    for row in items:
-        shown[row[2]] = shown.get(row[2], 0) + 1
-    monitors = {}
-    for row in sources:
-        monitors[row[2]] = monitors.get(row[2], 0) + 1
-    nodes = [_node('category', name, name, f'category:{name}',
-                   f'{counts.get(name, 0)} opportunities · {shown.get(name, 0)} shown'
-                   f' · {monitors.get(name, 0)} sources', hub=True)
-             for name in categories]
-    links = []
-    source_ids = set()
-    for ident, name, category, enabled, status, count in sources:
-        source_ids.add(ident)
-        nodes.append(_node('source', ident, name, f'category:{category}',
-                           f"{'monitored' if enabled else 'paused'} · {status} · {count} records", hub=True))
-        links.append(_link(f'category:{category}', f'source:{ident}', 'monitored source'))
-    for ident, title, category, source, status, favorite in items:
-        nodes.append(_node('opportunity', ident, title, f'category:{category}',
-                           f'{status} · saved' if favorite else status))
-        links.append(_link(f'category:{category}', f'opportunity:{ident}', 'category'))
-        if source in source_ids:
-            links.append(_link(f'source:{source}', f'opportunity:{ident}', 'discovered by'))
-    return _section_result(nodes, links, total)
-
-
 SECTIONS = {'jobs': _job_section, 'flashcards': _flashcard_section, 'notes': _note_section,
-            'study': _study_section, 'opportunities': _opportunity_section}
+            'study': _study_section}
 FOCUS = {'jobs': {'track'}, 'flashcards': {'deck'}, 'notes': {'notebook', 'folder'},
-         'study': {'subject'}, 'opportunities': {'category'}}
+         'study': {'subject'}}
 NUMERIC_FOCUS = {'deck', 'notebook', 'folder', 'subject'}
 
 

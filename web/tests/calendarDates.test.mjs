@@ -50,3 +50,15 @@ test('wall parts and weeks follow the display zone and Monday starts', () => {
   assert.equal(addDays('2026-02-28', 1), '2026-03-01');
   assert.equal(slot('2026-11-11', 49), '2026-11-12T00:30', 'slots past 47 run into the next day');
 });
+
+test('the calendar reads times on a 12-hour clock, naming AM or PM once when both ends share it', async () => {
+  const {clock12, span12} = await import('../src/lib/calendar/dates.ts');
+  assert.deepEqual([0, 60, 9 * 60 + 30, 12 * 60, 13 * 60, 23 * 60 + 45, 1440].map((m) => clock12(m)),
+    ['12 AM', '1 AM', '9:30 AM', '12 PM', '1 PM', '11:45 PM', '12 AM']);
+  assert.equal(span12(11 * 60, 12 * 60), '11 AM – 12 PM');
+  assert.equal(span12(12 * 60, 16 * 60), '12 – 4 PM');
+  assert.equal(span12(14 * 60 + 45, 15 * 60 + 30), '2:45 – 3:30 PM');
+  assert.equal(span12(9 * 60, 9 * 60 + 30), '9 – 9:30 AM');
+  assert.equal(span12(22 * 60, 60), '10 PM – 1 AM');
+  assert.equal(span12(22 * 60, 1440), '10 PM – 12 AM');
+});

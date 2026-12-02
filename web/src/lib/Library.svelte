@@ -6,6 +6,7 @@
   import ResumeReview, { type ResumeAudit } from "./ResumeReview.svelte";
   import { useWorkspaceContext } from "./workspaceContext.svelte";
   import AskRika from "./rika/AskRika.svelte";
+  import OverflowMenu from "./ui/OverflowMenu.svelte";
   import { useFocus } from "./rika/focus.svelte";
   const pane = useWorkspaceContext();
   let {
@@ -307,12 +308,10 @@
 >
   <header class="panel-heading">
     <div>
-      <h2 id={`${pane.id}-library-title`}>My resumes</h2>
+      <h2 id={`${pane.id}-library-title`}>Resume files</h2>
     </div>
     <AskRika push />
-    <button class="button" disabled={loading || busy} onclick={load}
-      >Refresh</button
-    >
+    <OverflowMenu label="More resume actions" items={[{ label: "Refresh", disabled: loading || busy, onselect: () => void load() }]} />
   </header>
   {#if error}<p class="error-banner" role="alert">{error}</p>{/if}
   {#if notice}<p class="inset" role="status">{notice}</p>{/if}
@@ -344,39 +343,25 @@
     </form>
   </section>
   <section class="inset">
-    <h3>Your saved resumes ({resumes.length})</h3>
-    {#if !resumes.length}<p class="empty-state">
-        No resumes yet. Upload your first PDF above.
-      </p>{/if}
+    {#if !resumes.length}<p class="empty-state">No resumes yet.</p>{/if}
     <ul class="cards">
       {#each resumes as resume}<li>
           <h4>{resume.label}</h4>
           {#if resume.description}<p>{resume.description}</p>{/if}
-          <p class="muted">
-            {resume.default_tracks.length
-              ? "Preferred for: " + resume.default_tracks.join(", ")
-              : "Ready to choose for individual jobs"}
-          </p>
+          {#if resume.default_tracks.length}<p class="muted">Default for {resume.default_tracks.join(", ")}</p>{/if}
           {#if resume.available}<a
               class="button"
               href="/api/resumes/{resume.id}/pdf"
               target="_blank"
               rel="noopener noreferrer"
-              onclick={followApiLink}>Open resume PDF</a
-            >{:else}<span class="badge">PDF missing or identity changed</span
+              onclick={followApiLink}>Open PDF</a
+            >{:else}<span class="badge" title="The PDF is missing or changed since it was added">PDF missing</span
             >{/if}
         </li>{/each}
     </ul>
   </section>
   <details class="inset" bind:open={coachOpen}>
-    <summary>Advanced: improve a resume for a job category</summary>
-    <h3>Compare wording & create a version to review</h3>
-    <p class="muted">
-      Job categories (called “tracks” in configuration) group similar jobs.
-      Compare your resume with those job descriptions, then optionally create a
-      proposed version. It does not replace your current resume without your
-      approval.
-    </p>
+    <summary>Improve for a track</summary>
     <div class="grid">
       <label
         >Job category (t / T)<select bind:value={track}
@@ -388,7 +373,7 @@
       <p class="muted">Current default: {defaults[track] || "None"}</p>
     </div>
     <button class="button" disabled={busy || !track} onclick={coach}
-      >Compare resume wording with jobs</button
+      >Compare wording with jobs</button
     >
     {#each reports as report}
       <article>
@@ -400,8 +385,8 @@
         {#each ["missing", "covered"] as group}
           <h4>
             {group === "missing"
-              ? "Demand not found in resume — not proof of experience"
-              : "Covered vocabulary"}
+              ? "Missing from resume"
+              : "Covered"}
           </h4>
           <ul>
             {#each group === "missing" ? report.missing : report.covered as term}
@@ -426,7 +411,7 @@
                             event.preventDefault();
                             onopenjob(term.example_job_id);
                           }
-                        }}>Inspect example posting #{term.example_job_id}</a
+                        }}>Open posting</a
                       >
                     {/if}
                   </blockquote>
@@ -444,9 +429,9 @@
       }}
     >
       <label
-        >Editable resume source: local HTML path (optional)<input
+        >HTML source path (optional)<input
           bind:value={source}
-          placeholder="Leave empty to infer the current default's source"
+          placeholder="Current default's source"
         /></label
       ><label
         >Minimum job descriptions to compare<input
@@ -458,64 +443,43 @@
           required
         /></label
       >
-      <p class="muted">
-        Creating a version needs an editable HTML source, not just a PDF. Uses
-        local rules to propose exact wording changes with supporting facts and
-        job descriptions. Original files and current defaults stay unchanged;
-        missing facts are never inserted.
-      </p>
+      <p class="muted">Needs an HTML source. Originals and defaults stay unchanged.</p>
       <div class="actions">
         <button
           class="button primary"
           disabled={busy || !track || task?.status === "running"}
-          >Create proposed resume version (g)</button
+          >Create version (g)</button
         ><button
           type="button"
           class="button"
           disabled={busy || !track}
           onclick={() => ask("rollback")}
-          >Restore previous category default (b)</button
+          >Restore previous default (b)</button
         >
       </div>
     </form>
     <TaskStatus {task} oncomplete={complete} />
   </details>
   <details class="inset" bind:open={versionsOpen}>
-    <summary>Advanced: review versions & approve changes</summary>
-    <h3>Version history and review</h3>
-    <p class="muted">
-      Review the PDF, changes and supporting facts before approving a version.
-      Approval affects only future jobs without a chosen resume; existing
-      choices and history stay fixed.
-    </p>
+    <summary>Review versions</summary>
     <label
       >Select a version (v)<select
         bind:this={versionSelect}
         bind:value={reviewId}
         onchange={() => review(reviewId)}
-        ><option value="">Choose a version for full audited review</option
+        ><option value="">Choose a version</option
         >{#each versions as version}<option value={version.id}
             >{version.track} · {version.status} · {new Date(
               version.created_at,
             ).toLocaleString()} · {version.id}</option
           >{/each}</select
       ></label
-    >{#if !versions.length}<p class="empty-state">
-        No proposed versions yet. Open “improve a resume” above to create one.
-      </p>{/if}
+    >{#if !versions.length}<p class="empty-state">No versions yet.</p>{/if}
     {#if selected}<ResumeReview
         version={selected}
         {busy}
         ondecision={ask}
       />{/if}
-  </details>
-  <details class="inset muted">
-    <summary>Keyboard shortcuts</summary>
-    <p>
-      t/T job category · g create version · v versions · o/Enter open PDF · p
-      approve · x reject · b restore previous default. Decisions always open a
-      confirmation with Cancel selected first. No application is submitted.
-    </p>
   </details>
 </section>
 <dialog
@@ -542,18 +506,14 @@
     </p>{/if}
   <p>
     {pending === "promote"
-      ? "I reviewed the exact diff, fact anchors, warnings and PDF. Make this candidate the default only for future unchosen jobs?"
+      ? "Becomes the default for future jobs without a chosen resume."
       : pending === "reject"
-        ? "Reject this pending candidate? Its immutable artifacts will be retained."
+        ? "Its files are kept."
         : pending === "rollback"
-          ? "Restore the prior promoted default for " +
-            pendingTrack +
-            "? Existing selections and historical applications remain fixed."
+          ? `Restore the previous default for ${pendingTrack}? Existing choices stay fixed.`
           : pending === "register"
-            ? "Copy your chosen PDF into My resumes? This does not change any job's chosen resume or submit an application."
-            : "Generate an audited candidate for " +
-              pendingTrack +
-              " using the selected local source? This does not promote it."}
+            ? "Copies the PDF into Resume files. Jobs keep their chosen resume."
+            : `Creates a candidate for ${pendingTrack} to review. Nothing is promoted.`}
   </p>
   <div class="actions">
     <button bind:this={cancel} class="button" onclick={dismiss}>Cancel</button

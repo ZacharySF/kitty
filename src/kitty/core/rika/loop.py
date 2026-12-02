@@ -92,7 +92,11 @@ into `said`. A result with status needs_user means the user is being asked which
 tool again and do not guess.
 
 When the user states a lasting preference (how they like things done from now on), call remember_preference \
-with it in one short sentence."""
+with it in one short sentence.
+
+You can fill job applications: prepare_applications opens each named job's form in Firefox, fills it and stops \
+before Submit, and tailor_resumes tailors a resume for many jobs at once. The user always submits; never say an \
+application was submitted unless a tool result says so."""
 #: The volatile part of the system prompt, sent after the cacheable part.
 CONTEXT = "Today is {today} ({timezone}). Active modules: {modules}."
 #: Reply models that ran no model, so they spent no tokens.

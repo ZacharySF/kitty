@@ -32,6 +32,7 @@
   // Themes are a module without a download or a restart: its picks save as they are made.
   const themes = $derived(buildStore.build.ui.themes.installed);
   const icons = $derived(buildStore.build.ui.icons.on);
+  const looks = $derived(buildStore.build.ui.looks?.on ?? false);
   const animations = $derived(buildStore.build.ui.animations.on);
   /** The size of a pack that still has to be downloaded ("" when it is here or unknown). */
   const download = (id: string) => {
@@ -119,9 +120,8 @@
                 <span class="size" title={`${pack.label} downloads when you ${question ? "continue" : "save"}`}>{megabytes(pack.size)}</span>
               {:else if pack.state === "unavailable"}
                 <span class="quiet" title={store.packs?.index.error}>Not available</span>
-              {:else if pack.state === "installed" && !question}
-                <Button size="sm" variant="ghost" disabled={store.busy || on || saved}
-                  title={on || saved ? `Turn ${item.label} off and save before removing it` : `Frees ${megabytes(pack.installed_size)}`}
+              {:else if pack.state === "installed" && !question && !on && !saved}
+                <Button size="sm" variant="ghost" disabled={store.busy} title={`Frees ${megabytes(pack.installed_size)}`}
                   aria-label={`Remove ${pack.label} download`} onclick={() => store.remove(pack.id)}>Remove</Button>
               {/if}
             {/each}
@@ -155,6 +155,12 @@
           <label class="name" for={`${uid}-icons`}>Icons</label>
           <span class="about" id={`${uid}-icons-about`}>An icon beside every name</span>
         </div>
+        <div class="row" data-looks-row>
+          <button type="button" class="switch" role="switch" id={`${uid}-looks`} aria-checked={looks} aria-label="Widget looks"
+            aria-describedby={`${uid}-looks-about`} onclick={() => void setPreferences({ ui: { looks: { on: !looks } } })}><i></i></button>
+          <label class="name" for={`${uid}-looks`}>Widget looks</label>
+          <span class="about" id={`${uid}-looks-about`}>Pick each home widget's style and tiles</span>
+        </div>
       {/if}
     </fieldset>
     {#if question}
@@ -172,6 +178,8 @@
         {#if store.desktop && !store.restarting}<Button size="sm" onclick={() => store.restart()}>Restart now</Button>{/if}
       </div>
     {/if}
+    <!-- Settings shows Save only once there is something to save or download. -->
+    {#if question || dirty || total.downloads.length || store.busy || store.progress}
     <div class="foot">
       <span class="total" role="status">
         {#if store.progress}Downloading {megabytes(store.progress.received)} of {megabytes(store.progress.total)}
@@ -187,6 +195,7 @@
         {/if}
       </span>
     </div>
+    {/if}
   {:else if !store.error}<p class="note" role="status">Loading modules…</p>{/if}
   {#if store.error}<p class="note" role="alert">{store.error}</p>{/if}
 </div>

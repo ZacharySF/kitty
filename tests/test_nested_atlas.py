@@ -31,12 +31,7 @@ def test_notebook_map_derives_connections_without_mutating_notes(workspace):
     assert notes.page(conn, first) == before
 
 
-def test_empty_opportunities_still_show_real_monitored_structure(workspace):
+def test_opportunities_have_no_atlas_section_or_home_count(workspace):
     conn = workspace.conn
-    graph = web_atlas.get(None, conn, '/api/atlas/sections/opportunities', {})
-    assert not any(node['entity'] == 'opportunity' for node in graph['nodes'])
-    sources = [node for node in graph['nodes'] if node['entity'] == 'source']
-    assert sources
-    category = next(node for node in graph['nodes'] if node['entity'] == 'category')
-    focused = web_atlas.get(None, conn, '/api/atlas/sections/opportunities', {'focus': category['id']})
-    assert {node['group'] for node in focused['nodes']} == {category['id']}
+    assert web_atlas.get(None, conn, '/api/atlas/sections/opportunities', {}) is None
+    assert 'opportunity' not in {section['kind'] for section in web_atlas.atlas(conn)['sections']}

@@ -1515,6 +1515,12 @@ main > :is(.panel, .br-panel, .br-card) {
   background: var(--select-fill, color-mix(in srgb, var(--ink) 12%, transparent));
   color: var(--select-ink, var(--ink));
 }
+/* Rika's button is home: it keeps the theme's accent, current, hovered or not, over any theme's group colours
+   (the `header` keeps this above a theme's `:root[data-theme] body .workspace-groups button[aria-current]`). */
+:root body header.system-bar .workspace-groups button.rika-group,
+:root body header.system-bar .workspace-groups button.rika-group > .module-icon {
+  color: var(--accent);
+}
 :root body kbd {
   border-radius: 6px;
 }
@@ -1691,6 +1697,38 @@ html[data-panel-fullscreen] body .contents:not([data-kitty-panel][data-panel-ful
   min-height: 240px;
 }
 
+/* A page that fills the window (its root carries data-fills-window: the calendar) is one
+   surface from the top bar's bottom edge to the window's left, right and bottom edges: the
+   workbench and main drop their insets and frame, and the page paints its own surface. The
+   workbench is exactly the window's height and passes it down to the open view, which scrolls
+   inside itself; the page never scrolls. */
+.workbench:has(> main > [data-kitty-panel="view"]:not([hidden]) [data-fills-window]) {
+  height: 100vh;
+  height: 100dvh;
+  padding: 0;
+  gap: 0;
+}
+.workbench:has(> main > [data-kitty-panel="view"]:not([hidden]) [data-fills-window]) > .workbench-top {
+  margin: 0;
+}
+.workbench:has(> main > [data-kitty-panel="view"]:not([hidden]) [data-fills-window]) > main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+}
+main > [data-kitty-panel="view"]:not([hidden]):has([data-fills-window]) {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+/* In panel fullscreen it fills the whole window the same way. */
+html[data-panel-fullscreen] body [data-kitty-panel][data-panel-fullscreen]:has([data-fills-window]) {
+  padding: 0;
+  overflow: hidden;
+}
 /* Auto-tags (Q13): a faint underline under keywords the block editor suggests as tags.
    Drawn with the CSS Custom Highlight API, so the editable text itself is untouched. */
 ::highlight(kitty-tag-suggestion) {

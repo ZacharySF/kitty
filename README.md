@@ -67,7 +67,7 @@
     </td>
     <td width="33%" valign="top">
       <b>Shape</b><br>
-      <sub>Rearrange any page, start home from eighteen templates, and pick Black or seventeen other themes.</sub>
+      <sub>Rearrange any page, start home from forty-one templates (or one question to Rika), and pick Black or seventeen other themes.</sub>
     </td>
     <td width="33%" valign="top">
       <b>Grow</b><br>
@@ -145,8 +145,9 @@ Press **Ctrl + Shift + Space** on any page. Drag a block where you want it, pull
 an edge to resize it, and open **Widgets** to drag in a clock, a quick note or
 your goals. Press Done and the page stays that way.
 
-Home goes further: eighteen templates to start from, widgets in the order you
-like, and six quiet tones to tell them apart.
+Home goes further: forty-one templates to start from (six open on one question to Rika,
+like "What do you want to learn?"), widgets in the order you like, Rika on the left, in the
+middle or on the right, and six quiet tones to tell them apart.
 
 <img src="docs/screenshots/readme/edit.jpg" width="100%" alt="Edit mode on the Find jobs page: a clock and a quick note dragged onto the page, a dashed outline with a grip around the quick note, and a small bar at the bottom with Widgets, Parent, Remove widget, Reset page and Done.">
 <p align="center"><sub>Edit any page: move it, size it, drag a widget in.</sub></p>

@@ -1,14 +1,15 @@
 import type { ExternalView, ModuleId } from "./api";
 import { ICONS } from "./icons.ts";
+import { MODE_CHORD } from "./home/modes.ts";
 
 /** `module` is the owner; core views (null) are always available. */
 export const navigation = [
   { id: "today", label: "Home", icon: "today", module: null },
   { id: "brain", label: "Brain", icon: "atlas", module: "brain" },
   { id: "goals", label: "Goals", icon: "goals", module: null },
+  { id: "aspire", label: "Aspire", icon: "aspire", module: "workspace" },
   { id: "rika", label: "Rika", icon: "ai", module: null },
   { id: "calendar", label: "Calendar", icon: "calendar", module: "workspace" },
-  { id: "opportunities", label: "Opportunities & projects", icon: "opportunities", module: "workspace" },
   { id: "herdr", label: "herdr", icon: "terminal", module: "terminal" },
   { id: "tern", label: "Tern", icon: "terminal", module: "terminal" },
   { id: "agent-skills", label: "All agent skills", icon: "terminal", module: "terminal" },
@@ -127,7 +128,7 @@ export const navigationGroups: { label: string; shortcut: string; tone: string; 
     label: "Plan",
     shortcut: "Ctrl + Alt",
     tone: "var(--c1)",
-    views: ["today", "goals", "brain", "calendar", "opportunities", "herdr", "tern", "agent-skills"],
+    views: ["today", "goals", "aspire", "brain", "calendar", "herdr", "tern", "agent-skills"],
   },
   { label: "Rika", shortcut: "", tone: "var(--c5)", views: ["rika"] },
   {
@@ -193,14 +194,11 @@ export function visibleGroups(enabled: Enabled, external: Externals = []) {
 export const navigationRelations: [View, View][] = [
   ["goals", "calendar"],
   ["goals", "study"],
-  ["goals", "opportunities"],
   ["goals", "jobs"],
   ["herdr", "tern"],
   ["tern", "agent-skills"],
   ["calendar", "reminders"],
   ["calendar", "study"],
-  ["opportunities", "calendar"],
-  ["opportunities", "study"],
   ["study", "flashcards"],
   ["study", "learnharness"],
   ["study", "math"],
@@ -245,12 +243,14 @@ const shortcutGroups: ShortcutGroup[] = [
       ["Ctrl + Space · Ctrl / ⌘ + K", "Search commands, sections, and jobs"],
       ["Ctrl + Space on home", "Open Study → Math (Ctrl / ⌘ + K searches from home)"],
       ["Ctrl + Shift + Space", "Edit this page"],
+      ["Ctrl + Z / Ctrl + Shift + Z", "In home's edit mode: undo / redo the last change"],
       ["Ctrl + N", "New note page; in Study it takes the selected class"],
       ["Ctrl + Shift + N", "Quick note with a class, here or in its own window"],
       ["Ctrl + Tab / Ctrl + Shift + Tab", "Next / previous tab, wrapping (works inside editors too)"],
       ["Ctrl + O", "Every open tab as a card: arrows or 1–9 to pick, Enter to open, Esc to stay"],
       ["Ctrl + T / Ctrl + W", "New tab / close tab"],
       ["Ctrl + Y", "Slide through your themes live: Ctrl + Y again for the next, Enter keeps, Esc undoes (redo while typing)"],
+      [MODE_CHORD.label, "Rotate through your modes: again for the next, let go of Ctrl to switch, Esc stays"],
       ["Ctrl + ← / →", "Previous / next group in the top bar (Brain, Plan, Rika, Career, Study)"],
       ["← / →", "Previous / next tab of the page you are on (outside text, lists, the canvas and Track's cards)"],
       ["Settings, Theme, Notifications", "Search, or the tab switcher's menu"],
@@ -260,6 +260,7 @@ const shortcutGroups: ShortcutGroup[] = [
       ],
       ["?", "Show keyboard help"],
       ["/ on home", "Ask Rika"],
+      ["Alt + W on a chat home", "Bring in or hide the widgets"],
       ["Ctrl + J", "Ask Rika: the field on home, the drawer elsewhere (anywhere but a terminal)"],
       ["Ctrl + R", "Rika beside the page you are on; Ctrl + R again or Escape closes her"],
       ["Enter in Rika's field", "Ask Rika; away from home the reply lands as a toast"],
@@ -296,6 +297,7 @@ const shortcutGroups: ShortcutGroup[] = [
     shortcuts: [
       ["Delete / Backspace", "Delete the selected or focused event (outside text fields and dialogs)"],
       ["Escape", "Clear the event selection"],
+      ["]", "Show or hide the side panel: the mini month, the picked day and tasks to schedule"],
     ],
   },
   {
@@ -305,7 +307,11 @@ const shortcutGroups: ShortcutGroup[] = [
       ["Space / p", "Start, pause, or resume the study timer"],
       ["s / r", "Stop / reset the study timer"],
       ["b", "Skip the current break"],
-      ["[ / ]", "Open or close the subjects and guide drawers"],
+      ["[ / ]", "Fold the class list / open or close Guide & notes"],
+      ["t on the Session tab", "Add a task to the queue"],
+      ["m / n on the Mind map tab", "Find or switch a map / start a new one"],
+      ["h / c / e / a on the Tools tab", "History, recall note, reflection note, AI suggestions"],
+      ["l on the Tools tab", "Log study"],
     ],
   },
   {
@@ -338,6 +344,19 @@ const shortcutGroups: ShortcutGroup[] = [
       ["Enter / F2 · type", "Edit the cell · replace it with what you type"],
       ["Enter / Tab · Esc while editing", "Save and move down / right · cancel the edit"],
       ["Delete / Backspace", "Clear the cell"],
+    ],
+  },
+  {
+    title: "Notes canvas",
+    module: "workspace",
+    shortcuts: [
+      ["V L H P B E T N", "Select, lasso, pan, pen, highlighter, eraser, text, sticky"],
+      ["R O I A C", "Rectangle, ellipse, line, arrow, connector"],
+      ["+ / − · 0 · Shift + 1", "Zoom in / out · reset to 100% · fit the drawing"],
+      ["Wheel · Ctrl + wheel · Space + drag", "Pan · zoom · pan"],
+      ["Ctrl + Z / Ctrl + Y", "Undo / redo"],
+      ["Ctrl + G / Ctrl + Shift + G", "Group / ungroup the selection"],
+      ["Ctrl + F · Esc", "Full screen canvas · leave it"],
     ],
   },
   {

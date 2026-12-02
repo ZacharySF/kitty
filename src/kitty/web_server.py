@@ -138,7 +138,7 @@ ROUTE_MODULES: tuple[tuple[str, str], ...] = tuple(sorted((
         "/api/calendar", "/api/opportunities", "/api/study", "/api/flashcards", "/api/notes",
         "/api/documents", "/api/schema", "/api/backlinks", "/api/ai/preview", "/api/ai/mind-map",
         "/api/ai/run", "/api/atlas/sections", "/api/quick-notes", "/api/sheets",
-        "/api/blocks", "/api/tags", "/api/mirror")),
+        "/api/blocks", "/api/tags", "/api/mirror", "/api/aspire")),
     ("/api/math", "math"),
     ("/api/extensions/learnharness", "learnharness"),
     ("/api/terminal", "terminal"),
@@ -160,7 +160,7 @@ EXTENSIONS: tuple[tuple[str | None, str], ...] = (
     ("applyai", "web_workshop"), ("applyai", "web_workshop_ai"), ("applyai", "web_workshop_batches"),
     ("applyai", "web_profile"), ("applyai", "web_insights"), ("applyai", "web_apply_accounts"),
     ("workspace", "web_calendar"), ("workspace", "web_opportunities"), ("workspace", "web_study"),
-    ("workspace", "web_notes"), ("workspace", "web_documents"), ("workspace", "web_sheets"),
+    ("workspace", "web_notes"), ("workspace", "web_documents"), ("workspace", "web_sheets"), ("workspace", "web_aspire"),
     ("math", "web_math"),
     (None, "web_ai"), (None, "web_usage"),
     (None, "web_atlas"), ("brain", "web_brain"),
@@ -761,6 +761,10 @@ def _serve(settings: Settings, static_dir: Path, *, safe: bool, front: tuple[str
 
             demo_seed.seed(workspace.conn)
             agent_demo.seed_demo(workspace.conn, settings.root)
+            if workspace.config.enabled("workspace"):
+                from kitty.core.demo import seed_aspirations
+
+                seed_aspirations(workspace.conn)
         app = WebApplication(settings, workspace.config, static_dir, ui_session=ui_session, safe=safe)
     # A plain `kill` stops the worker like Ctrl+C: workers drain and the endpoint file goes.
     signal.signal(signal.SIGTERM, _interrupt)

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import Popover from "./ui/Popover.svelte";
+  import OverflowMenu, { type OverflowItem } from "./ui/OverflowMenu.svelte";
+  import StatusDot from "./ui/StatusDot.svelte";
   import { onMount } from "svelte";
   import { Button, Panel } from "@nunera/bracket";
   import { backendLabel, keyName, loadKeys, moveKey, removeKey, setKey, type KeyStatus, type KeysState } from "./keys";
@@ -40,86 +41,82 @@
     if (!window.confirm(`Remove ${key.name}? Programs that use it stop working until you set it again.`)) return;
     void run(() => removeKey(key.name), `${key.name} removed.`);
   }
+  const uid = $props.id();
+  function more(key: KeyStatus): OverflowItem[] {
+    return [
+      ...(keysState?.keyring && key.in_file
+        ? [{ label: "Move to keyring", disabled: busy, onselect: () => void run(() => moveKey(key.name), `${key.name} moved to the OS keyring.`) }]
+        : []),
+      ...(key.backend === "keyring" || key.backend === "file" || key.in_file ? [{ label: "Remove", danger: true, disabled: busy, onselect: () => remove(key) }] : []),
+    ];
+  }
+  const stored = (key: KeyStatus) => (key.set ? backendLabel(key.backend).replace(/^./, (first) => first.toUpperCase()) : "Not set");
 </script>
 
+{#snippet entry(label: string)}
+  <label class="set-label" for={`${uid}-value`}>{label}</label>
+  <input id={`${uid}-value`} type="password" autocomplete="off" spellcheck="false" bind:value={value} />
+  <span class="set-end">
+    <Button size="sm" variant="ghost" onclick={close}>Cancel</Button>
+    <Button size="sm" intent="primary" type="submit" disabled={busy || !value.trim() || (editing === "+" && !keyName(newName))}>Save</Button>
+  </span>
+{/snippet}
+
 <Panel title="Keys" aria-label="Keys">
-    <div class="keys">
-      <p class="muted">API keys rika! and the programs you start with <code>kitty keys run</code> use. rika! shows only whether a key is set and where it is stored, never its value.</p>
-      {#if keysState && !keysState.keyring}
-        <p class="warning" role="note">No OS keyring is available, so keys are stored in an owner-only file under <code>.private/</code> in your workspace.</p>
-      {/if}
-      {#each keysState?.warnings ?? [] as warning (warning)}
-        <p class="warning" role="alert" data-warning="account-passwords">{warning}</p>
-      {/each}
-      {#if keysState?.account_passwords?.count}
-        {@const count = keysState.account_passwords.count}
-        <p class="muted">{count} employer account password{count === 1 ? "" : "s"} (generated per employer, never read from the environment) {count === 1 ? "is" : "are"} listed in <a href="#settings/apply-accounts">Settings → Accounts</a>.</p>
-      {/if}
-      {#if keysState}
-        <ul class="rows">
-          {#each keysState.keys as key (key.name)}
-            <li class="row" data-key={key.name}>
-              <span class="who">
-                <strong>{key.label}</strong>
-                <small>{key.name} · injected as {key.env}</small>
-                {#if key.error}<small class="bad">{key.error}</small>
-                {:else}<small class="state">{key.set ? `Set · ${backendLabel(key.backend)}` : "Not set"}</small>{/if}
-                {#if key.backend === "env"}<small>Remove it from .env yourself; a key saved here takes precedence.</small>{/if}
-              </span>
-              <span class="actions">
-                <Button size="sm" disabled={busy} onclick={() => open(key.name)}>{key.set ? "Replace" : "Set"}</Button>
-                {#if keysState.keyring && key.in_file}
-                  <Button size="sm" disabled={busy} onclick={() => run(() => moveKey(key.name), `${key.name} moved to the OS keyring.`)}>Move to keyring</Button>
-                {/if}
-                {#if key.backend === "keyring" || key.backend === "file" || key.in_file}
-                  <Button size="sm" variant="ghost" disabled={busy} onclick={() => remove(key)}>Remove</Button>
-                {/if}
-              </span>
-              {#if editing === key.name}
-                <form class="entry" onsubmit={(event) => { event.preventDefault(); void save(); }}>
-                  <label>New value for {key.name}
-                    <input type="password" autocomplete="off" spellcheck="false" bind:value={value} /></label>
-                  <Button size="sm" intent="primary" type="submit" disabled={busy || !value.trim()}>Save</Button>
-                  <Button size="sm" variant="ghost" type="button" onclick={close}>Cancel</Button>
-                </form>
-              {/if}
-            </li>
-          {/each}
-        </ul>
-        {#if editing === "+"}
-          <form class="entry" onsubmit={(event) => { event.preventDefault(); void save(); }}>
-            <label>Name <input autocomplete="off" spellcheck="false" placeholder="MY_TOOL_KEY" bind:value={newName} /></label>
-            <label>Value <input type="password" autocomplete="off" spellcheck="false" bind:value={value} /></label>
-            <Button size="sm" intent="primary" type="submit" disabled={busy || !keyName(newName) || !value.trim()}>Save</Button>
-            <Button size="sm" variant="ghost" type="button" onclick={close}>Cancel</Button>
-          </form>
-        {:else}
-          <span><Button size="sm" disabled={busy} onclick={() => open("+")}>Add a key</Button></span>
+  {#if keysState}
+    {@const count = keysState.account_passwords?.count ?? 0}
+    <ul class="rows">
+      {#each keysState.keys as key (key.name)}
+        {@const items = more(key)}
+        <li class="set-row" data-key={key.name}>
+          <span class="set-label" title={`kitty keys run +${key.name} -- your-command starts it with ${key.env} set`}>{key.label}</span>
+          {#if key.error}<span class="set-desc bad">{key.error}</span>
+          {:else}<span class="set-desc" title={key.backend === "env" ? "Remove it from .env yourself; a key saved here takes precedence." : undefined}>{stored(key)}</span>{/if}
+          <span class="set-end">
+            <Button size="sm" disabled={busy} onclick={() => open(key.name)}>{key.set ? "Replace" : "Set"}</Button>
+            {#if items.length}<OverflowMenu label={`More actions for ${key.label}`} items={items} />{/if}
+          </span>
+        </li>
+        {#if editing === key.name}
+          <li><form class="set-row" onsubmit={(event) => { event.preventDefault(); void save(); }}>{@render entry("New value")}</form></li>
         {/if}
-        <p class="muted">New keys go to {keysState.keyring ? keysState.keyring_label : "an owner-only file"}.</p>
-      {:else if !error}<p class="muted" role="status">Loading keys…</p>{/if}
-      <Popover label="Using a key in another program" placement="bottom-start" class="explain">
-        {#snippet trigger(props)}<button type="button" class="text-button" {...props}>Using a key in another program</button>{/snippet}
-        <p><code>kitty keys run +OPENROUTER -- your-command</code> starts the command with that key in its environment only; nothing else on your system sees it. Keys never go into exports, builds or logs.</p>
-      </Popover>
-      {#if notice}<p role="status">{notice}</p>{/if}
-      {#if error}<p role="alert">{error}</p>{/if}
-    </div>
+      {/each}
+      {#if editing === "+"}
+        <li><form onsubmit={(event) => { event.preventDefault(); void save(); }}>
+          <div class="set-row">
+            <label class="set-label" for={`${uid}-name`}>Name</label>
+            <input id={`${uid}-name`} autocomplete="off" spellcheck="false" placeholder="MY_TOOL_KEY" bind:value={newName} />
+          </div>
+          <div class="set-row">{@render entry("Value")}</div>
+        </form></li>
+      {/if}
+      <li class="set-row">
+        <span class="set-label">Stored in</span>
+        <span class="set-desc">
+          {#if keysState.keyring}{keysState.keyring_label}
+          {:else}Owner-only file <StatusDot state="unsaved" detail="No OS keyring is available: keys live in an owner-only file under .private/" />{/if}
+        </span>
+        {#if editing !== "+"}<span class="set-end"><Button size="sm" disabled={busy} onclick={() => open("+")}>Add a key</Button></span>{/if}
+      </li>
+      {#if count}
+        <li class="set-row" data-account-passwords={count}>
+          <span class="set-label">Account passwords</span>
+          <span class="set-desc" title="Generated per employer, never read from the environment">{count}</span>
+          <span class="set-end"><a href="#settings/apply-accounts">Employer accounts</a></span>
+        </li>
+      {/if}
+    </ul>
+    {#each keysState.warnings ?? [] as warning (warning)}
+      <p class="set-note bad" role="alert" data-warning="account-passwords">{warning}</p>
+    {/each}
+  {:else if !error}<p class="set-note" role="status">Loading…</p>{/if}
+  {#if notice}<p class="set-note" role="status">{notice}</p>{/if}
+  {#if error}<p class="set-note bad" role="alert">{error}</p>{/if}
 </Panel>
 
 <style>
-  .keys { display: grid; gap: .8rem; }
-  .keys p { margin: 0; }
-  .muted { color: var(--muted); font-size: .8rem; line-height: 1.5; }
-  .warning { color: var(--warning); font-size: .8rem; line-height: 1.5; }
-  .rows { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
-  .row { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; padding: .65rem .75rem; border: 1px solid var(--border-fine, var(--border)); border-radius: 8px; }
-  .who { display: grid; gap: .15rem; flex: 1; min-width: 0; }
-  .who small { color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
-  .who .bad { color: var(--danger, var(--warning)); }
-  .actions { display: flex; gap: .5rem; flex-wrap: wrap; }
-  .entry { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; width: 100%; }
-  .entry label { display: grid; gap: .2rem; font-size: .8rem; flex: 1; min-width: 12rem; }
-  :global(.explain) p { margin: 0; max-width: 36rem; font-size: 12px; line-height: 1.7; color: var(--muted); }
-  code { overflow-wrap: anywhere; font-size: 11px; }
+  ul.rows { list-style: none; }
+  .set-row { flex-wrap: wrap; }
+  .bad { color: var(--error); }
+  input { flex: 1; min-width: 10rem; height: var(--control-h); font: inherit; padding: 0 8px; }
 </style>

@@ -19,7 +19,7 @@ test('every legacy key is listed for removal, including the delete-only tree mar
   // Device and window state stays local and is never collected.
   const { keys } = collectLegacy(storage({
     'kitty.notes.tabs': '[1]', 'kitty-calendar-notifications': 'true', 'kitty.ink.recent': '[]', 'kitty.home.rail': 'collapsed',
-    'kitty.notify.ledger': '{}', 'kitty.notify.system': 'true', 'kitty.notes.outline': 'open', 'kitty.study.drawers': '{}',
+    'kitty.notify.ledger': '{}', 'kitty.notify.system': 'true', 'kitty.notes.outline': 'open', 'kitty.study.classes': '1',
     'kitty.brain.panel': 'open', 'kitty.dock': '{"mode":"hidden"}',
   }));
   assert.deepEqual(keys, []);

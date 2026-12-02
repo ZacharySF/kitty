@@ -654,6 +654,23 @@ test("without the voice module Rika is text only: Space types, no Brain dump, no
 
 const listeningMode = (page) => page.evaluate(() => document.querySelector(".rika-field")?.dataset.listening ?? null);
 
+test("with voice on, Space types the moment it goes down, and a letter pressed before it comes up is typing, not talking", async () => {
+  const { page, rika, problems, context } = await harness();
+  await page.keyboard.press("Control+j");
+  await field(page).fill("hi");
+  await page.keyboard.down(" ");
+  assert.equal(await field(page).inputValue(), "hi ", "the space waited for the key to come up");
+  await page.keyboard.press("t");
+  await page.waitForTimeout(500);
+  await page.keyboard.up(" ");
+  await page.keyboard.type("here");
+  assert.equal(await field(page).inputValue(), "hi there", "fast typing reordered or lost the space");
+  assert.equal(await listeningMode(page), null, "fast typing started listening");
+  assert.equal(rika.voice.controls.length, 0);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
 test("a Space tap types a space; a hold past 0.3 s listens, the mark turns, and letting go sends it spoken", async () => {
   const { page, rika, problems, context } = await harness();
   await page.keyboard.press("Control+j");

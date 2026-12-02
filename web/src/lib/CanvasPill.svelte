@@ -78,6 +78,8 @@
     display: flex;
     flex-direction: column;
     align-items: center;
+    /* Not the half-width a left: 50% box would shrink to. */
+    width: max-content;
     max-width: calc(100% - 24px);
   }
   .pill-bar {
@@ -86,9 +88,9 @@
     gap: 2px;
     max-width: 100%;
     box-sizing: border-box;
-    padding: 5px 8px;
+    padding: 4px 6px;
     border: 1px solid var(--hairline);
-    border-radius: 999px;
+    border-radius: var(--r-menu);
     background: color-mix(in srgb, var(--solid-raised) 72%, transparent);
     backdrop-filter: var(--glass);
     -webkit-backdrop-filter: var(--glass);
@@ -107,7 +109,7 @@
     min-height: 0;
     padding: 0;
     border: 0;
-    border-radius: 999px;
+    border-radius: var(--r-item);
     background: none;
     color: var(--muted);
     font: 500 12px / 1 var(--font-ui);
@@ -116,20 +118,39 @@
   }
   .canvas-pill :global(.pill-btn:disabled) { opacity: 0.45; cursor: not-allowed; }
   .canvas-pill :global(.pill-btn:hover:not(:disabled)) { color: var(--ink); transform: translateY(-2px); }
-  .canvas-pill :global(.pill-btn[aria-pressed="true"]),
-  .canvas-pill :global(.pill-btn[aria-expanded="true"]) { color: var(--ink); background: var(--wash); }
-  .canvas-pill :global(.pill-btn[aria-pressed="true"]::after) {
-    content: "";
-    position: absolute;
-    bottom: 2px;
-    left: calc(50% - 2px);
-    width: 4px;
-    height: 4px;
-    border-radius: 50%;
-    background: var(--accent);
+  /* The active tool is plainly marked: an accent wash and an accent icon. */
+  .canvas-pill :global(.pill-btn[aria-pressed="true"]) {
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
   }
+  .canvas-pill :global(.pill-btn[aria-expanded="true"]) { color: var(--ink); background: var(--wash); }
+  /* Tooltips name the tool and its key (`data-tip`), above the pill. */
+  .canvas-pill :global(.pill-btn[data-tip]::after) {
+    content: attr(data-tip);
+    position: absolute;
+    bottom: calc(100% + 10px);
+    left: 50%;
+    translate: -50% 0;
+    padding: 4px 8px;
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-item);
+    background: var(--solid-raised);
+    color: var(--ink);
+    font: 500 var(--fs-label) / 1.2 var(--font-ui);
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--motion-ms, 140ms) var(--motion-ease, ease-out);
+  }
+  .canvas-pill :global(.pill-btn[data-tip]:is(:hover, :focus-visible)::after) { opacity: 1; transition-delay: 350ms; }
   .canvas-pill :global(.pill-word) { width: auto; padding: 0 10px; }
   .canvas-pill :global(.pill-rule) { flex-shrink: 0; width: 1px; height: 20px; margin: 0 4px; background: var(--hairline); }
+  /* Phones: the pill wraps onto a second row instead of running off the screen. */
+  @media (max-width: 560px) {
+    .pill-bar { flex-wrap: wrap; justify-content: center; row-gap: 2px; }
+    .canvas-pill :global(.pill-rule) { display: none; }
+  }
   .pill-handle {
     display: grid;
     place-items: center;
@@ -202,7 +223,7 @@
   :global(.pill-menu output) { min-width: 36px; text-align: center; color: var(--muted); font: 11px var(--font-ui); }
   @media (prefers-reduced-motion: reduce) {
     .pill-bar { animation: none; }
-    .canvas-pill :global(.pill-btn), .pill-handle span { transition: none; }
+    .canvas-pill :global(.pill-btn), .canvas-pill :global(.pill-btn::after), .pill-handle span { transition: none; }
     .canvas-pill :global(.pill-btn:hover:not(:disabled)) { transform: none; }
   }
 </style>

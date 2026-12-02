@@ -222,13 +222,12 @@ async function assertCover(page, { name, reduced = false }) {
 }
 
 describe("Settings → Modules → Add-on modules", () => {
-  test("shows the GitHub token status and links to Keys", async () => {
+  test("the ⋯ menu offers the GitHub token and opens Keys", async () => {
     const { page, problems, context } = await open("settings/modules");
     const section = addons(page);
     await section.waitFor();
-    const text = await section.innerText();
-    assert.match(text, /GitHub token\s*Not set/i);
-    await section.getByRole("button", { name: "Add in Keys" }).click();
+    await section.getByRole("button", { name: "More add-on actions" }).click();
+    await page.getByRole("menuitem", { name: "Add GitHub token" }).click();
     await page.getByRole("region", { name: "Keys", exact: true }).waitFor();
     assert.equal(await page.evaluate(() => location.hash), "#settings/keys");
     assert.deepEqual(problems, []);
@@ -282,14 +281,15 @@ describe("Settings → Modules → Add-on modules", () => {
     const row = section.locator('[data-module="rika-demo"]');
     await row.waitFor();
     const text = await row.innerText();
-    for (const fact of ["Demo", "0.1.0", "octo-org/rika-demo", "License: MIT", "Restart to install"])
+    for (const fact of ["Demo", "0.1.0", "Restart to install"])
       assert.ok(text.toLowerCase().includes(fact.toLowerCase()), `${fact} is missing from the row:\n${text}`);
+    assert.match(await row.getByRole("link").first().getAttribute("title"), /octo-org\/rika-demo.*MIT/);
     const modules = await page.evaluate(async () =>
       (await (await fetch("/api/modules", { headers: { "X-Kitty-Secret": window.__KITTY_UI_SECRET__ } })).json()));
     const installed = modules.external.installed.find((item) => item.id === "rika-demo");
     assert.equal(installed.status, "restart-to-install");
     assert.equal(modules.restart_required, true);
-    await section.getByRole("status").filter({ hasText: "Restart rika! to finish" }).waitFor();
+    await page.getByRole("status").filter({ hasText: "Restart rika! to finish" }).waitFor();
     assert.ok(hits.some((hit) => hit.startsWith("GET /repos/octo-org/rika-demo/releases/assets/")), "the asset was downloaded");
     assert.equal(await section.getByRole("textbox", { name: "GitHub repository" }).inputValue(), "");
     await page.waitForFunction(() => document.activeElement?.getAttribute("placeholder") === "owner/repo");

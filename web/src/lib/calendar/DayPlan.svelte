@@ -11,6 +11,7 @@
 
 <script lang="ts">
   import { PLAN_END, PLAN_LENGTH, PLAN_START } from "./plan";
+  import { clock12 as clock } from "./dates";
   import EventDelete from "./EventDelete.svelte";
 
   /** Today split: the day's timeline next to its tasks; Plan drops a task into the next free gap. */
@@ -24,10 +25,10 @@
     onunplan: (id: string) => void;
     ontoggle: (id: string) => void;
   } = $props();
-  const HOUR = 58;
+  /** An hour's height in px, the week grid's. */
+  const HOUR = 72;
   const hours = Array.from({ length: (PLAN_END - PLAN_START) / 60 }, (_, i) => PLAN_START / 60 + i);
   const top = (m: number) => ((Math.max(PLAN_START, Math.min(PLAN_END, m)) - PLAN_START) / 60) * HOUR;
-  const clock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
   const done = $derived(tasks.filter((t) => t.done).length);
   const live = $derived(now !== null && now >= PLAN_START && now <= PLAN_END ? now : null);
 </script>
@@ -92,23 +93,24 @@
   }
   .timeline {
     position: relative;
-    margin-left: 60px;
+    margin-left: 72px;
     border-left: 1px solid var(--hairline);
-    background-image: linear-gradient(to bottom, var(--hairline) 1px, transparent 1px);
-    background-size: 100% 58px;
+    background-image: linear-gradient(to bottom, color-mix(in srgb, var(--hairline) 62%, transparent) 1px, transparent 1px);
+    background-size: 100% 72px;
   }
   .hr,
   .now i {
     position: absolute;
-    left: -60px;
-    width: 52px;
+    left: -72px;
+    width: 62px;
+    white-space: nowrap;
     font: 400 13px/1 var(--font-ui);
     font-variant-numeric: tabular-nums;
     text-align: right;
     transform: translateY(-50%);
   }
   .hr {
-    color: var(--subtle);
+    color: var(--muted);
   }
   .hr.hidden {
     visibility: hidden;
@@ -119,11 +121,11 @@
     align-items: baseline;
     gap: 6px;
     overflow: hidden;
-    padding: 4px 8px;
+    padding: 5px 8px;
     border: 0;
     border-left: 3px solid var(--block);
     border-radius: 8px;
-    background: color-mix(in srgb, var(--block) 22%, var(--canvas));
+    background: color-mix(in srgb, var(--block) var(--tint, 20%), var(--cal-paper, var(--canvas)));
     color: var(--ink);
     font-size: 13px;
     line-height: 1.3;
@@ -134,7 +136,7 @@
   .blk strong {
     min-width: 0;
     overflow: hidden;
-    font-weight: 600;
+    font-weight: 500;
     text-overflow: ellipsis;
   }
   .blk span {
@@ -177,15 +179,16 @@
     left: 1px;
     width: calc(100% - 4px);
     align-items: center;
-    border-left: 0;
-    background: color-mix(in srgb, var(--task, var(--ink)) 12%, var(--canvas));
+    border: 1px solid var(--hairline);
+    border-left: 3px solid var(--task, var(--subtle));
+    background: var(--cal-paper, var(--canvas));
     animation: drop 240ms ease-out;
   }
   .ring {
     flex: none;
     box-sizing: border-box;
-    width: 11px;
-    height: 11px;
+    width: 14px;
+    height: 14px;
     border: 1.5px solid var(--task, var(--muted));
     border-radius: 50%;
   }
@@ -200,7 +203,7 @@
     left: 0;
     right: 0;
     z-index: 2;
-    border-top: 2px solid var(--ink);
+    border-top: 2px solid var(--accent);
     transform: translateY(-1px);
     pointer-events: none;
   }
@@ -212,13 +215,20 @@
     width: 10px;
     height: 10px;
     border-radius: 50%;
-    background: var(--ink);
+    background: var(--accent);
   }
   .now i {
     top: -1px;
-    color: var(--ink);
+    left: auto;
+    right: calc(100% + 6px);
+    width: auto;
+    padding: 2px 5px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--on-accent, var(--canvas));
     font-style: normal;
     font-weight: 600;
+    white-space: nowrap;
   }
   header {
     display: flex;
@@ -261,9 +271,33 @@
     font-size: 15px;
     line-height: 1.3;
   }
+  /* The grid's hollow circle, still a checkbox: filled with a tick once done. */
   label input {
+    position: relative;
     flex: none;
+    box-sizing: border-box;
+    width: 16px;
+    height: 16px;
     margin: 0;
+    border: 1.5px solid var(--muted);
+    border-radius: 50%;
+    appearance: none;
+    cursor: pointer;
+  }
+  label input:checked {
+    border-color: var(--muted);
+    background: var(--muted);
+  }
+  label input:checked::after {
+    content: "";
+    position: absolute;
+    left: 4px;
+    top: 1.5px;
+    width: 3.5px;
+    height: 7px;
+    border: solid var(--cal-paper, var(--canvas));
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(45deg);
   }
   li.done label span {
     color: var(--muted);
