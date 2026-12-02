@@ -1697,24 +1697,26 @@ html[data-panel-fullscreen] body .contents:not([data-kitty-panel][data-panel-ful
   min-height: 240px;
 }
 
-/* A page that fills the window (its root carries data-fills-window: the calendar) runs to the
-   window's right and bottom edges. The workbench is exactly the window's height and passes it
-   down to the open view, which scrolls inside itself; the page never scrolls. */
+/* A page that fills the window (its root carries data-fills-window: the calendar) is one
+   surface from the top bar's bottom edge to the window's left, right and bottom edges: the
+   workbench and main drop their insets and frame, and the page paints its own surface. The
+   workbench is exactly the window's height and passes it down to the open view, which scrolls
+   inside itself; the page never scrolls. */
 .workbench:has(> main > [data-kitty-panel="view"]:not([hidden]) [data-fills-window]) {
   height: 100vh;
   height: 100dvh;
-  padding-right: 0;
-  padding-bottom: 0;
+  padding: 0;
+  gap: 0;
 }
 .workbench:has(> main > [data-kitty-panel="view"]:not([hidden]) [data-fills-window]) > .workbench-top {
-  margin-right: 0;
+  margin: 0;
 }
 .workbench:has(> main > [data-kitty-panel="view"]:not([hidden]) [data-fills-window]) > main {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding-right: 0;
-  padding-bottom: 0;
+  padding: 0;
+  border: 0;
 }
 main > [data-kitty-panel="view"]:not([hidden]):has([data-fills-window]) {
   display: flex;
@@ -1722,12 +1724,11 @@ main > [data-kitty-panel="view"]:not([hidden]):has([data-fills-window]) {
   flex-direction: column;
   min-height: 0;
 }
-/* In panel fullscreen it fills the window the same way: no inset right or below. */
+/* In panel fullscreen it fills the whole window the same way. */
 html[data-panel-fullscreen] body [data-kitty-panel][data-panel-fullscreen]:has([data-fills-window]) {
-  padding: 12px 0 0 16px;
+  padding: 0;
   overflow: hidden;
 }
-
 /* Auto-tags (Q13): a faint underline under keywords the block editor suggests as tags.
    Drawn with the CSS Custom Highlight API, so the editable text itself is untouched. */
 ::highlight(kitty-tag-suggestion) {

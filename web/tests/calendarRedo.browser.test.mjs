@@ -24,8 +24,8 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await server?.close(); await backend?.stop(); });
 
-async function open(viewport = OWNER, storage = {}) {
-  const context = await browser.newContext({ viewport });
+async function open(viewport = OWNER, storage = {}, scale = 1) {
+  const context = await browser.newContext({ viewport, deviceScaleFactor: scale });
   await backend.authorize(context);
   await routeBuild(context, {});
   await context.route("**/api/account", (route) => route.request().method() === "GET"
@@ -220,4 +220,96 @@ test("the mini month names the picked week; a hovered week's preview ends when t
   }
   assert.deepEqual(problems, []);
   await context.close();
+});
+
+const setTheme = (page, id) => page.evaluate(async (theme) => (await import("/src/lib/build.svelte.ts")).setTheme(theme), id);
+
+test("the calendar and its Plan rail are one surface under the top bar, edge to edge, in every view and theme", async () => {
+  const { context, page, problems } = await open();
+  for (const theme of ["kitty", "harness", "speed"]) {
+    await setTheme(page, theme);
+    for (const name of VIEWS) {
+      await bar(page).getByRole("button", { name, exact: true }).click();
+      const look = await page.evaluate(() => {
+        const top = document.querySelector(".workbench-top").getBoundingClientRect();
+        const shell = document.querySelector(".section-shell:has([data-fills-window])");
+        const sheet = document.querySelector(".calendar-layout");
+        const rail = document.querySelector(".rail-slot");
+        const [s, h] = [getComputedStyle(shell), getComputedStyle(sheet)];
+        const box = shell.getBoundingClientRect();
+        // What lies just under the bar at the window's left edge, and just left of the sheet.
+        const under = document.elementFromPoint(4, top.bottom + 4);
+        const beside = document.elementFromPoint(sheet.getBoundingClientRect().left - 4, top.bottom + 4);
+        return { gap: box.top - top.bottom, left: box.left, sheetTop: sheet.getBoundingClientRect().top - top.bottom,
+          shell: s.backgroundColor, sheet: h.backgroundColor, corner: h.borderTopLeftRadius, sheetEdge: h.borderTopWidth,
+          railLine: getComputedStyle(rail).borderRightWidth, railFill: getComputedStyle(rail).backgroundColor,
+          under: !!under?.closest(".section-shell"), beside: !!beside?.closest(".section-shell") };
+      });
+      const where = `${theme} ${name}`;
+      assert.ok(Math.abs(look.gap) <= 1 && Math.abs(look.sheetTop) <= 1, `${where}: a band of ${look.gap}px / ${look.sheetTop}px lies between the top bar and the surface`);
+      assert.ok(look.left <= 1, `${where}: the surface starts ${look.left}px from the window's left edge`);
+      assert.ok(look.under && look.beside, `${where}: the page shows through under the bar or beside the sheet`);
+      assert.equal(look.sheet, look.shell, `${where}: the rail's surface (${look.shell}) and the sheet (${look.sheet}) differ`);
+      assert.doesNotMatch(look.shell, /rgba\(.*, 0(\.\d+)?\)$/, `${where}: the surface is see-through (${look.shell})`);
+      assert.ok(["rgba(0, 0, 0, 0)", look.shell].includes(look.railFill), `${where}: the rail has its own fill ${look.railFill}`);
+      assert.deepEqual([look.corner, look.sheetEdge, look.railLine], ["0px", "0px", "1px"], `${where}: the sheet floats (corner, edge) or the rail has no hairline`);
+    }
+  }
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("every hour line runs across all seven days, 12 AM is labelled, and a hovered empty slot is not filled", async () => {
+  // A fractional scale, as on the owner's screen, where some lines vanished.
+  const { context: ctx, page, problems } = await open(OWNER, {}, 1.25);
+  for (const theme of ["kitty", "harness", "speed"]) {
+    await setTheme(page, theme);
+    const grid = page.getByRole("region", { name: "Week calendar" });
+    await grid.evaluate((node) => (node.scrollTop = 0));
+    await page.mouse.move(0, 0);
+    const labels = await grid.locator(".time-label").evaluateAll((nodes) => nodes.map((n) => [n.textContent.trim(), getComputedStyle(n).visibility]));
+    assert.deepEqual(labels[0], ["12 AM", "visible"], `${theme}: the day's first hour is not labelled 12 AM`);
+    // Sample the rendered pixels on each hour line in the middle of each day column against the
+    // same spot a few pixels lower; skip spots an event or task covers.
+    const png = (await page.screenshot()).toString("base64");
+    const { missing, sampled } = await page.evaluate(async (data) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${data}`;
+      await img.decode();
+      const canvas = Object.assign(document.createElement("canvas"), { width: img.width, height: img.height });
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0);
+      const scale = img.width / innerWidth;
+      const px = (x, y) => ctx.getImageData(Math.round(x * scale), Math.round(y * scale), 1, 1).data;
+      const header = document.querySelector(".time-header").getBoundingClientRect().bottom;
+      const bottom = document.querySelector(".time-scroll").getBoundingClientRect().bottom;
+      const columns = [...document.querySelectorAll(".time-day")].map((d) => d.getBoundingClientRect());
+      const out = [];
+      let n = 0;
+      for (const cell of document.querySelector(".time-day").querySelectorAll(".time-cell")) {
+        const slot = Number(cell.querySelector(".slot-button").dataset.slot);
+        if (slot % 2) continue;
+        const y = cell.getBoundingClientRect().top;
+        if (y < header + 4 || y > bottom - 12 || slot === 0) continue;
+        columns.forEach((col, i) => {
+          const x = col.left + col.width / 2;
+          const hit = document.elementFromPoint(x, y + 0.5);
+          if (hit?.closest("[data-event], .task-block, .now-line")) return;
+          n += 1;
+          const below = px(x, y + 9);
+          const diff = Math.max(...[-1, 0, 1].map((dy) => { const p = px(x, y + dy / scale); return Math.abs(p[0] - below[0]) + Math.abs(p[1] - below[1]) + Math.abs(p[2] - below[2]); }));
+          if (diff < 8) out.push(`${slot / 2}h col ${i + 1}`);
+        });
+      }
+      return { missing: out, sampled: n };
+    }, png);
+    assert.ok(sampled >= 35, `${theme}: only ${sampled} spots on hour lines were sampled`);
+    assert.deepEqual(missing, [], `${theme}: hour lines are missing at ${missing.join(", ")}`);
+    // A slot under the pointer shows no filled block (the grid is not a list of buttons).
+    const slot = grid.getByRole("button", { name: /^Create event .* 05:00$/ }).nth(5);
+    await slot.hover();
+    assert.equal(await slot.evaluate((node) => getComputedStyle(node).backgroundColor), "rgba(0, 0, 0, 0)", `${theme}: a hovered slot is filled`);
+  }
+  assert.deepEqual(problems, []);
+  await ctx.close();
 });
