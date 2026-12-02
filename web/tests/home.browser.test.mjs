@@ -55,6 +55,11 @@ function event(title, days, hour) {
   return { id: title, title, start: start.toISOString(), end: new Date(start.getTime() + 3_600_000).toISOString(), all_day: false, calendar_id: "c", location: "" };
 }
 
+/**
+ * These tests are about the widgets as they shipped: with the Widget looks module on, every
+ * widget picks its Classic look on the Classic tiles (widgetLooks.browser.test.mjs covers the defaults).
+ */
+const CLASSIC = ["agenda", "note", "focus", "next", "session", "goals", "week", "cards", "pipeline", "clock"].map((id) => `${id}:classic`);
 /** A returning user's home with `home` as the build's arrangement; `routes` answer API GETs with fixed JSON; `icons` is the Icons module; `ready` is what to wait for once it loads. */
 async function open({ home = HOME, viewport = DESKTOP, routes = {}, icons = false, ready = (page) => widget(page, "Applications").locator("dd, .note").first() } = {}) {
   const context = await browser.newContext({ viewport });
@@ -64,7 +69,7 @@ async function open({ home = HOME, viewport = DESKTOP, routes = {}, icons = fals
       ? route.fulfill({ json: { configured: false, identity: null, onboarding: { welcome_completed: true, tutorial_completed: true } } })
       : route.continue(),
   );
-  const prefs = await routeBuild(context, { theme: { base: "kitty" }, ui: { home, icons: { on: icons } } });
+  const prefs = await routeBuild(context, { theme: { base: "kitty" }, ui: { home: { looks: CLASSIC, tile: "classic", ...home }, icons: { on: icons }, looks: { on: true } } });
   const fixed = { "/pipeline": PIPELINE, "/study/timer": timer("idle"), "/calendar?*": { events: [], calendars: [] }, ...routes };
   for (const [path, json] of Object.entries(fixed))
     await context.route(`**/api${path}`, (route) => (route.request().method() === "GET" ? route.fulfill({ json }) : route.continue()));

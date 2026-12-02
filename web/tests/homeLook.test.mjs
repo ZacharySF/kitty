@@ -5,10 +5,10 @@ import { homeLook, isHalf, widgetSpan, withSpan } from '../src/lib/home/layout.t
 import { switchMode } from '../src/lib/home/modes.ts';
 import { DEFAULT_BUILD, deepMerge } from '../src/lib/buildCore.ts';
 
-test('a missing or unknown spacing, frame or corner falls back to how home has always looked', () => {
-  assert.deepEqual(homeLook({}), { density: 'comfortable', frame: 'open', corners: 'rounded' });
-  assert.deepEqual(homeLook({ density: 'tight', frame: 'glass', corners: 7 }), { density: 'comfortable', frame: 'open', corners: 'rounded' });
-  assert.deepEqual(homeLook({ density: 'spacious', frame: 'outline', corners: 'square' }), { density: 'spacious', frame: 'outline', corners: 'square' });
+test('a missing or unknown spacing, frame, corner or tile system falls back to how home has always looked (the tile system to the default)', () => {
+  assert.deepEqual(homeLook({}), { density: 'comfortable', frame: 'open', corners: 'rounded', tile: 'standby-glass' });
+  assert.deepEqual(homeLook({ density: 'tight', frame: 'glass', corners: 7, tile: 'from-the-future' }), { density: 'comfortable', frame: 'open', corners: 'rounded', tile: 'standby-glass' });
+  assert.deepEqual(homeLook({ density: 'spacious', frame: 'outline', corners: 'square', tile: 'bento' }), { density: 'spacious', frame: 'outline', corners: 'square', tile: 'bento' });
 });
 
 test('a widget reads its own width in halves of its column; another widget\'s entry or an unknown count is none', () => {

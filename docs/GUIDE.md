@@ -194,6 +194,28 @@ code is `web/src/lib/animations/` (a stylesheet, `index.ts` for the page turns, 
 ring and light, `turns.ts` for which way a page turns); the base reaches it through
 `web/src/lib/motion.ts` and loads it only when the switch is on.
 
+### Widget looks module
+
+Home's widgets are drawn in their default looks on one tile system: **StandBy on glass**,
+every widget a frosted tile over the theme's backdrop (opaque on themes whose surfaces are
+flat; light glass on light themes) with large mono figures and coloured circles. The
+defaults: **Today** the date beside the month over event tiles, **Up next** a big count and
+one task, **Quick note** a count and a mic beside the field, **Focus** timer pills, **Clock**
+the classes on its dial, **This week** a ring per day, **Goals** and **Flashcards** battery
+bars, **Applications** and **Agent session** a ticker with trend tiles. Agents keeps its own.
+
+Settings → Modules → **Widget looks** (`ui.looks.on` in the build, off by default) lets you
+pick. With it on, home's **Edit** adds **Style** to each widget's toolbar: its looks, the
+drawn one marked (arrow keys move through them and draw each at once; **Classic** is the
+widget as it was before), and **Layout** gains **Look**, the tile system: StandBy on glass,
+Material You tonal, StandBy, Pill rows, A tone per widget, Glass, Dense bento, or Classic
+(home's earlier tiles, where only coloured or framed widgets are tiles). Colours, Spacing,
+Frames (Outline adds a hairline) and Corners still apply on top. **Done** saves the picks as
+`ui.home.looks` (`widget:look` entries; a widget in its default has none) and `ui.home.tile`;
+Cancel and Undo take them back. With the module off the picks stay in the build and every
+widget draws its default. The code is `web/src/lib/home/looks/` (one folder per widget,
+`registry.ts`, and `tiles/` for the tile systems and the `--tile-*` tokens looks read).
+
 ### Page edit mode
 
 **Ctrl+Shift+Space** (or **Edit this page** in Ctrl Space) arranges the page in view. The
@@ -1952,12 +1974,14 @@ forms**; × clears the ticks. On a job map (2D), every point carries its name.
 
 Home's **Edit** also colour-codes widgets: drag one of the six colours in the bar onto a
 widget, or press a colour and then a widget (the empty ring clears it). The colours are the
-active theme's own (`ui.home.tones` in the build). A colour-coded widget is a **tile**:
+active theme's own (`ui.home.tones` in the build). Every widget is a **tile** (see Widget
+looks module above; on the Classic tile system only a colour-coded or framed widget is one):
 every tile is the same height (a share of an even column's width; one with more to show
-grows, one sized by hand keeps its height), so rows line up across the two columns. Its
+grows, one sized by hand keeps its height), so rows line up across the two columns. A
+colour-coded tile mixes its colour into its surface and draws in it. On Classic, a tile's
 title is a small label at the top (its icon on a badge while the Icons module is on), what
 it shows is the largest thing on it, and a gauge, dial or chart stands on its right (under
-the content in a narrow tile). On the Black theme what a tile draws is in colour (the
+the content in a narrow tile); on the Black theme what a tile draws is in colour (the
 theme's `--tile-1` to `--tile-6`: blossom, sky, mint, violet, amber, coral), and the tile
 carries a wash of its own colour; other themes draw with their six data colours.
 **Clock**, **Focus** and **Flashcards** are small tiles: two of them next to each other in

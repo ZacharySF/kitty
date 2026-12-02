@@ -205,7 +205,9 @@
             "spans": {"type": "array", "maxItems": 32, "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}:[12]$"}, "description": "Widgets given a width by hand, each as widget:halves, 1 for half its column and 2 for all of it; two halves next to each other in a column share a row.", "default": []},
             "density": {"enum": ["compact", "comfortable", "spacious"], "description": "How far apart home's widgets stand.", "default": "comfortable"},
             "frame": {"enum": ["open", "panel", "outline"], "description": "How a widget without a colour is drawn: open on the page, on a pane, or in a hairline outline.", "default": "open"},
-            "corners": {"enum": ["square", "rounded", "round"], "description": "How round the corners of home's panes and outlines are.", "default": "rounded"}
+            "corners": {"enum": ["square", "rounded", "round"], "description": "How round the corners of home's panes and outlines are.", "default": "rounded"},
+            "looks": {"type": "array", "maxItems": 32, "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}:[a-z][a-z0-9-]{0,19}$"}, "description": "The Widget looks module: widgets drawn in a look other than their default, each as widget:look (a look this rika! does not know, or any pick while the module is off, draws the widget's default).", "default": []},
+            "tile": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,19}$", "description": "The Widget looks module: the tile system every widget shares (surface, corners, title and number style); one this rika! does not know, or any while the module is off, is the default.", "default": "standby-glass"}
           }
         },
         "brain": {
@@ -287,6 +289,14 @@
           "type": "object",
           "additionalProperties": false,
           "description": "The Icons module: an icon beside the names across the app (the top bar, home's widgets, Rika's page).",
+          "properties": {
+            "on": {"type": "boolean", "default": false}
+          }
+        },
+        "looks": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The Widget looks module: each home widget's Style and home's Look (its tile system) can be picked in edit mode; off, every widget keeps its default look.",
           "properties": {
             "on": {"type": "boolean", "default": false}
           }

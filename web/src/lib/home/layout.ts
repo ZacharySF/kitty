@@ -3,6 +3,7 @@
  * home's widgets are drawn, in which column and order. Pure, so Node tests can import it.
  */
 import type { ModuleId } from "../api";
+import { pickTile } from "./looks/tiles/index.ts";
 
 export const HOME_WIDGETS = [
   { id: "agenda", title: "Today", modules: ["workspace"], column: 0 },
@@ -214,16 +215,22 @@ export function withHeight(heights: readonly string[], widget: string, pixels: n
   return pixels === null ? rest : [...rest, `${widget}:${snapHeight(pixels)}`];
 }
 
-/** Home's look (the build's `ui.home.density`, `frame` and `corners`), each with the value home has always had first. */
+/**
+ * Home's look (the build's `ui.home.density`, `frame` and `corners`, each with the value home has always
+ * had first, and the Widget looks module's tile system `tile`, home/looks/tiles/index.ts).
+ */
 export const HOME_DENSITIES = ["comfortable", "compact", "spacious"] as const;
 export const HOME_FRAMES = ["open", "panel", "outline"] as const;
 export const HOME_CORNERS = ["rounded", "square", "round"] as const;
-export type HomeLook = { density: (typeof HOME_DENSITIES)[number]; frame: (typeof HOME_FRAMES)[number]; corners: (typeof HOME_CORNERS)[number] };
+export type HomeLook = { density: (typeof HOME_DENSITIES)[number]; frame: (typeof HOME_FRAMES)[number]; corners: (typeof HOME_CORNERS)[number]; tile: string };
 
-/** The look to draw: a missing value, or one this build does not know, is the usual one. */
-export function homeLook(saved: { density?: unknown; frame?: unknown; corners?: unknown }): HomeLook {
+/** The look to draw: a missing value, or one this build does not know, is the usual one (the tile system as picked; the module decides whether it draws). */
+export function homeLook(saved: { density?: unknown; frame?: unknown; corners?: unknown; tile?: unknown }): HomeLook {
   const known = <T extends string>(values: readonly T[], value: unknown): T => values.find((item) => item === value) ?? values[0];
-  return { density: known(HOME_DENSITIES, saved.density), frame: known(HOME_FRAMES, saved.frame), corners: known(HOME_CORNERS, saved.corners) };
+  return {
+    density: known(HOME_DENSITIES, saved.density), frame: known(HOME_FRAMES, saved.frame), corners: known(HOME_CORNERS, saved.corners),
+    tile: pickTile(saved.tile, true),
+  };
 }
 
 /**

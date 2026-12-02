@@ -1315,7 +1315,8 @@ describe("home widgets", () => {
   };
 
   test("home widgets: hairline Today agenda with now-line, progress and countdown; agents with Approve; Ctrl+Enter quick notes", async () => {
-    const { page, problems, context } = await open("today");
+    // The widgets as they shipped, hairline and open: their Classic looks on the Classic tiles (the Widget looks module on).
+    const { page, problems, context } = await open("today", { build: { ui: { looks: { on: true }, home: { tile: "classic", looks: ["agenda:classic", "note:classic"] } } } });
     await page.route((url) => url.pathname === "/api/calendar", (route) => route.fulfill({ json: calendar() }));
     await page.route((url) => url.pathname === "/api/terminal/activity", (route) => route.fulfill({ json: ACTIVITY }));
     await page.reload();
@@ -1415,7 +1416,9 @@ describe("home widgets", () => {
     let cards = 31;
     // The calendar's copy of reminder 4 (event "e-reminder") is the same follow-up: it shows once.
     let reminders = { due: [], upcoming: [{ id: 4, kind: "followup", due_at: at(3, 10).toISOString(), note: "", job_id: 1, application_id: 1, done_at: null, label: "Northwind Labs — Engineer" }] };
+    // This is the list Up next shipped as: its Classic look (the Widget looks module on).
     const { page, problems, context } = await open("today", {
+      build: { ui: { looks: { on: true }, home: { looks: ["next:classic"] } } },
       setup: async (context) => {
         await context.route((url) => url.pathname === "/api/calendar", (route) => route.fulfill({ json: week }));
         await context.route((url) => url.pathname === "/api/flashcards", (route) => route.fulfill({ json: { decks: [], types: [], media: [], stats: { due: cards, total: 60 } } }));
@@ -1640,7 +1643,8 @@ describe("flashcard header (Q16 A)", () => {
 
 describe("home agenda empty", () => {
   test("an empty Today agenda says so and offers the calendar on one line", async () => {
-    const { page, problems, context } = await open("today");
+    // The agenda as it shipped: its Classic look (the Widget looks module on).
+    const { page, problems, context } = await open("today", { build: { ui: { looks: { on: true }, home: { looks: ["agenda:classic"] } } } });
     await page.route((url) => url.pathname === "/api/calendar", (route) => route.fulfill({ json: { calendars: [], events: [], tasks: [], activity: [], reminders: [] } }));
     await page.reload();
     const agenda = page.getByRole("region", { name: "Today" });
