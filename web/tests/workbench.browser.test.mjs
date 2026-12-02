@@ -1702,7 +1702,7 @@ describe("calendar redesign", () => {
     assert.deepEqual([look.width, look.radius, look.outline], ["3px", "8px", "0px"]);
     const now = page.getByRole("img", { name: /^Now / });
     assert.equal(await now.count(), 1, "today has no labelled now line");
-    assert.match(await page.locator(".time-axis .now-time").textContent(), /^\d\d:\d\d$/, "the gutter does not show the time beside the now line");
+    assert.match(await page.locator(".time-axis .now-time").textContent(), /^\d{1,2}(:\d\d)? (AM|PM)$/, "the gutter does not show the time beside the now line");
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -1720,7 +1720,7 @@ describe("calendar redesign", () => {
     await slotButton("14:00").focus();
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
-    await quick.getByText("14:30–15:30").waitFor();
+    await quick.getByText("2:30 – 3:30 PM").waitFor();
     await page.keyboard.press("Escape");
     await quick.waitFor({ state: "detached" });
     await slotButton("16:00").scrollIntoViewIfNeeded();
@@ -1730,7 +1730,7 @@ describe("calendar redesign", () => {
     await page.mouse.down();
     await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 4 });
     await page.mouse.up();
-    await quick.getByText("15:00–16:30").waitFor();
+    await quick.getByText("3 – 4:30 PM").waitFor();
     await page.keyboard.press("Escape");
     await quick.waitFor({ state: "detached" });
     const block = page.getByRole("group", { name: "Move me" });
@@ -1743,9 +1743,9 @@ describe("calendar redesign", () => {
       await source.dispatchEvent("dragend", { dataTransfer: transfer });
     };
     await dragOnto(block, slotButton("12:00"));
-    await block.getByText("12:00–13:00").waitFor();
+    await block.getByText("12 – 1 PM").waitFor();
     await dragOnto(block.getByRole("button", { name: "Resize Move me" }), slotButton("14:30"));
-    await block.getByText("12:00–14:30").waitFor();
+    await block.getByText("12 – 2:30 PM").waitFor();
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -1765,7 +1765,7 @@ describe("calendar redesign", () => {
     assert.match(await cell.getAttribute("aria-label"), /5 events/);
     const chips = cell.getByRole("button", { name: /^Dot \d+/ });
     assert.equal(await chips.count(), 3, "a busy day should list three events");
-    assert.match(await chips.first().textContent(), /Dot 8\s*08:00/);
+    assert.match(await chips.first().textContent(), /Dot 8\s*8 AM/);
     assert.ok(await chips.first().evaluate((node) => node.offsetHeight) <= 24, "a month event takes more than one line");
     // The grid takes the calendar's whole width; the picked day's agenda is in the rail.
     const [gridBox, mainBox] = [await grid.boundingBox(), await page.locator(".calendar-main").boundingBox()];
@@ -1775,7 +1775,7 @@ describe("calendar redesign", () => {
     const items = agenda.getByRole("button", { name: /^Dot \d+/ });
     await items.nth(4).waitFor();
     assert.equal(await items.count(), 5);
-    assert.match(await items.nth(2).textContent(), /Dot 12[\s\S]*12:00[\s\S]*Room 5/);
+    assert.match(await items.nth(2).textContent(), /Dot 12[\s\S]*12 – 1 PM[\s\S]*Room 5/);
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -1800,23 +1800,25 @@ describe("calendar redesign", () => {
     await page.getByRole("grid", { name: "Month calendar" }).waitFor();
     assert.equal(await bar.getByRole("button", { name: "Month", exact: true }).getAttribute("aria-pressed"), "true");
     assert.equal(await bar.getByRole("heading").count(), 1, "the range is not the row's title");
+    // The range's name is the whole period (its large title may read just "Dec 2026" for several weeks).
     const range = bar.locator(".range");
+    const period = () => range.getAttribute("aria-label");
     await page.getByRole("button", { name: /^Select \d{4}-/ }).first().focus();
     await page.keyboard.press("w");
     await week.waitFor();
-    const thisWeek = await range.textContent();
+    const thisWeek = await period();
     await page.keyboard.press("k");
-    await page.waitForFunction((old) => document.querySelector('[aria-label="Calendar range"] .range')?.textContent !== old, thisWeek);
-    assert.notEqual(await range.textContent(), thisWeek, "K did not step forward");
+    await page.waitForFunction((old) => document.querySelector('[aria-label="Calendar range"] .range')?.getAttribute("aria-label") !== old, thisWeek);
+    assert.notEqual(await period(), thisWeek, "K did not step forward");
     await page.keyboard.press("j");
     await page.keyboard.press("k");
     await page.keyboard.press("t");
-    await page.waitForFunction((old) => document.querySelector('[aria-label="Calendar range"] .range')?.textContent === old, thisWeek);
+    await page.waitForFunction((old) => document.querySelector('[aria-label="Calendar range"] .range')?.getAttribute("aria-label") === old, thisWeek);
     await bar.getByRole("button", { name: "Next week" }).click();
-    await page.waitForFunction((old) => document.querySelector('[aria-label="Calendar range"] .range')?.textContent !== old, thisWeek);
+    await page.waitForFunction((old) => document.querySelector('[aria-label="Calendar range"] .range')?.getAttribute("aria-label") !== old, thisWeek);
     // The way back names the view's unit: this week in the week view, today in the day view.
     await bar.getByRole("button", { name: "This week", exact: true }).click();
-    await page.waitForFunction((old) => document.querySelector('[aria-label="Calendar range"] .range')?.textContent === old, thisWeek);
+    await page.waitForFunction((old) => document.querySelector('[aria-label="Calendar range"] .range')?.getAttribute("aria-label") === old, thisWeek);
     await page.keyboard.press("d");
     await page.getByRole("region", { name: "Day calendar" }).waitFor();
     await bar.getByRole("button", { name: "Today", exact: true }).waitFor();
@@ -1842,7 +1844,7 @@ describe("calendar redesign", () => {
     await context.close();
   });
 
-  test("the week opens on now with today's number in a filled circle, a one-line zone, hairlines, 58px hours, and an all-day add that shows on hover or focus", async () => {
+  test("the week shows today's number in the accent on a soft pill, a one-line zone, hairlines, 72px hours, and an all-day add that shows on hover or focus", async () => {
     const { page, problems, context } = await open("calendar");
     const week = page.getByRole("region", { name: "Week calendar" });
     await week.waitFor();
@@ -1851,27 +1853,23 @@ describe("calendar redesign", () => {
     assert.equal(await week.getByText("Today", { exact: true }).count(), 0, "the header still spells out Today");
     const mark = await today.evaluate((node) => {
       const [box, number] = [getComputedStyle(node), getComputedStyle(node.querySelector("strong"))];
-      const ink = getComputedStyle(document.documentElement).getPropertyValue("--ink").trim();
-      const probe = Object.assign(document.createElement("i"), { style: `color:${ink}` });
-      document.body.append(probe);
+      const probe = Object.assign(document.createElement("i"), { style: "color:color-mix(in srgb, var(--accent) 65%, var(--ink))" });
+      node.append(probe);
       const want = getComputedStyle(probe).color;
       probe.remove();
-      return { border: box.borderTopWidth, fill: number.backgroundColor === want, round: parseFloat(number.borderTopLeftRadius) >= node.querySelector("strong").offsetHeight / 2 };
+      return { border: box.borderTopWidth, accent: number.color === want, pill: number.backgroundColor !== "rgba(0, 0, 0, 0)" };
     });
-    assert.deepEqual(mark, { border: "0px", fill: true, round: true });
+    assert.deepEqual(mark, { border: "0px", accent: true, pill: true });
     const zone = week.locator(".time-zone");
     assert.match(await zone.textContent(), /^(GMT|UTC)([+-]\d{1,2}(:\d\d)?)?$/);
     assert.ok(await zone.evaluate((node) => node.scrollWidth <= node.clientWidth && node.offsetHeight < 60), "the zone wraps in the gutter");
-    // Now is in view: its line, its dot and its time in the gutter.
-    const [line, frame] = [await week.getByRole("img", { name: /^Now / }).boundingBox(), await week.boundingBox()];
-    assert.ok(line.y > frame.y && line.y < frame.y + frame.height, `now (${line.y}) is outside the opened grid (${frame.y}–${frame.y + frame.height})`);
     const d = new Date();
     const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     const lines = await week.getByRole("group", { name: `${day} 10:00`, exact: true }).evaluate((hour) => {
       const half = hour.nextElementSibling;
       return { hour: getComputedStyle(hour).borderTopWidth, half: getComputedStyle(half).borderTopWidth, height: hour.offsetHeight + half.offsetHeight };
     });
-    assert.deepEqual(lines, { hour: "1px", half: "0px", height: 58 });
+    assert.deepEqual(lines, { hour: "1px", half: "0px", height: 72 });
     // The all-day add is hidden until its cell is hovered or it takes focus.
     const cell = week.getByRole("group", { name: `All-day events and tasks on ${day}` });
     const add = cell.getByRole("button", { name: `Create all-day event on ${day}` });
@@ -1892,7 +1890,7 @@ describe("calendar redesign", () => {
   });
 
   test("no calendar view draws text under 13px, and the rail is plain sections without boxes", async () => {
-    const { page, problems, context } = await open("calendar");
+    const { page, problems, context } = await open("calendar", { storage: { "kitty.calendar.side": "1" } });
     await page.getByRole("region", { name: "Week calendar" }).waitFor();
     await addEvent(page, { title: "Small type", start: at(0, 10), end: at(0, 10, 30) });
     await page.evaluate(() => fetch("/api/calendar/tasks", { method: "POST", headers: { "Content-Type": "application/json", "X-Kitty-Request": "1", "X-Kitty-Secret": window.__KITTY_UI_SECRET__ },
@@ -1932,7 +1930,7 @@ describe("calendar redesign", () => {
   });
 
   test("year heatmap, mini-month navigator and a today plan that drops a task into the next free gap", async () => {
-    const { page, problems, context } = await open("calendar");
+    const { page, problems, context } = await open("calendar", { storage: { "kitty.calendar.side": "1" } });
     await page.getByRole("region", { name: "Week calendar" }).waitFor();
     await addEvent(page, { title: "Plan busy 1", start: at(1, 8), end: at(1, 9) });
     await addEvent(page, { title: "Plan busy 2", start: at(1, 9), end: at(1, 10, 30) });
@@ -1972,7 +1970,7 @@ describe("calendar redesign", () => {
     const plan = page.getByRole("region", { name: "Day plan" });
     await plan.getByText("Plan busy 2").waitFor();
     await plan.getByRole("button", { name: "Plan Plan me" }).click();
-    await plan.getByRole("button", { name: "Unplan Plan me (10:30)" }).waitFor();
+    await plan.getByRole("button", { name: "Unplan Plan me (10:30 AM)" }).waitFor();
     const block = plan.getByRole("listitem").filter({ hasText: "Plan me" });
     assert.ok(await block.count() >= 1);
     assert.equal(await plan.locator(".timeline").getByText("Plan me").count(), 1, "planned task is not drawn on the timeline");
@@ -1987,7 +1985,7 @@ describe("calendar redesign", () => {
     const quick = page.getByRole("dialog", { name: "New event" });
     await quick.getByRole("textbox", { name: "New event" }).fill("lunch with Mira fri 12:30 at Café Rose");
     await quick.getByText(/^Fri/).waitFor();
-    await quick.getByText("12:30–13:30").waitFor();
+    await quick.getByText("12:30 – 1:30 PM").waitFor();
     await quick.getByRole("button", { name: /^More/ }).click();
     const drawer = page.getByRole("dialog", { name: "Event details" });
     await drawer.waitFor();
@@ -2016,12 +2014,12 @@ describe("calendar redesign", () => {
     await block.getByRole("button", { name: /^Edit Live edit/ }).click();
     const details = page.getByRole("dialog", { name: "Event details" });
     await details.getByRole("button", { name: "Later start" }).click();
-    await block.getByText("10:15–11:15").waitFor();
+    await block.getByText("10:15 – 11:15 AM").waitFor();
     await details.getByRole("textbox", { name: "Title" }).fill("Live edit");
     assert.equal(await details.getByRole("status", { name: "Understood" }).count(), 0, "a plain title should not show a parse");
     await page.keyboard.press("Escape");
     await details.waitFor({ state: "detached" });
-    await block.getByText("10:00–11:00").waitFor();
+    await block.getByText("10 – 11 AM").waitFor();
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -2055,7 +2053,7 @@ describe("calendar redesign", () => {
     const slotAt = (time) => page.getByRole("button", { name: `Create event ${day} ${time}`, exact: true });
     await chip.waitFor();
     await dropOnto(page, chip, slotAt("13:00"));
-    await block.getByText("13:00–14:00").waitFor();
+    await block.getByText("1 – 2 PM").waitFor();
     assert.equal(await chip.count(), 0, "the event is still in the all-day row");
     const timed = await savedEvent(page, created.id);
     assert.equal(timed.all_day, false);
@@ -2067,7 +2065,7 @@ describe("calendar redesign", () => {
     assert.equal((await savedEvent(page, created.id)).all_day, true);
     // And back: a timed event dropped on the all-day row becomes all-day on that date.
     await dropOnto(page, chip, slotAt("10:00"));
-    await block.getByText("10:00–11:00").waitFor();
+    await block.getByText("10 – 11 AM").waitFor();
     await dropOnto(page, block, row);
     await chip.waitFor();
     assert.equal(await block.count(), 0);
@@ -2078,7 +2076,7 @@ describe("calendar redesign", () => {
   });
 
   test("a task dragged onto a time leaves Tasks to schedule", async () => {
-    const { page, problems, context } = await open("calendar");
+    const { page, problems, context } = await open("calendar", { storage: { "kitty.calendar.side": "1" } });
     page.on("pageerror", (e) => console.log("STACK", e.stack));
     await page.getByRole("region", { name: "Week calendar" }).waitFor();
     await page.evaluate(() => fetch("/api/calendar/tasks", { method: "POST", headers: { "Content-Type": "application/json", "X-Kitty-Request": "1", "X-Kitty-Secret": window.__KITTY_UI_SECRET__ },
@@ -2088,7 +2086,7 @@ describe("calendar redesign", () => {
     const waiting = tray.getByRole("button", { name: /^Fddf\b/ });
     await waiting.waitFor();
     await dropOnto(page, waiting, page.getByRole("button", { name: `Create event ${localDay()} 13:30`, exact: true }));
-    await page.getByRole("region", { name: "Week calendar" }).getByRole("button", { name: /^Fddf\b.*13:30/ }).waitFor();
+    await page.getByRole("region", { name: "Week calendar" }).getByRole("button", { name: /^Fddf\b.*1:30 PM/ }).waitFor();
     await waiting.waitFor({ state: "detached" });
     assert.deepEqual(problems, []);
     await context.close();

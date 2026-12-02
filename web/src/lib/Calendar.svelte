@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, untrack, tick } from "svelte";
   import { Button } from "@nunera/bracket";
+  import Icon from "./Icon.svelte";
   import { api, safeUrl, type TaskRecord } from "./api";
   import TaskMapAction from "./TaskMapAction.svelte";
   import CalendarDateTime from "./CalendarDateTime.svelte";
@@ -14,7 +15,7 @@
   import MiniMonth from "./calendar/MiniMonth.svelte";
   import DayPlan from "./calendar/DayPlan.svelte";
   import { nextFreeGap, PLAN_END, PLAN_LENGTH, PLAN_START } from "./calendar/plan";
-  import { addDays, dateAt, dayLoad, localInput, placeTimed, shiftWall, slot, wallParts, weekStart,
+  import { addDays, clock12, dateAt, dayLoad, localInput, placeTimed, shiftWall, slot, span12, wallParts, weekStart,
     type TimedPlacement } from "./calendar/dates";
   import EditDrawer from "./ui/EditDrawer.svelte";
   import Select from "./ui/Select.svelte";
@@ -186,14 +187,14 @@
   let calendarsEscaped = false;
   let moreMenu = $state<HTMLElement>();
   /**
-   * The side panel (mini month, the picked day, tasks to schedule): ] folds it. Beside a wide grid
-   * it is part of the surface and the choice is remembered; on a narrow one it opens over the grid
-   * for the moment.
+   * The side panel (mini month, the picked day, tasks to schedule): ] folds or opens it. It starts
+   * folded so the week has the room; beside a wide grid it is part of the surface and the choice is
+   * remembered; on a narrow one it opens over the grid for the moment.
    */
   const SIDE_KEY = "kitty.calendar.side";
   const stored = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
   const remember = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* The state still applies in this session. */ } };
-  let sideOpen = $state(stored(SIDE_KEY) !== "0");
+  let sideOpen = $state(stored(SIDE_KEY) === "1");
   let sideOver = $state(false);
   let surfaceWidth = $state(0);
   const narrow = $derived(surfaceWidth > 0 && surfaceWidth < 900);
@@ -204,6 +205,12 @@
       sideOpen = !sideOpen;
       remember(SIDE_KEY, sideOpen ? "1" : "0");
     }
+  }
+  /** Month's "+N more": the picked day's whole list is in the side panel, so it opens there for now. */
+  function showDay(day: string) {
+    selectedDate = day;
+    if (narrow) sideOver = true;
+    else sideOpen = true;
   }
   const moreItems = $derived<OverflowItem[]>([
     { label: "Calendars and time zone", onselect: () => (calendarsOpen = true) },
@@ -251,12 +258,22 @@
   const hours = Array.from({ length: 48 }, (_, i) => i);
   let focusedSlot = $state(18);
   let clock = $state(new Date().toISOString());
-  /** Height of a half-hour row in px: an hour is 58px. */
-  const SLOT = 29;
-  /** The time grid opens with now in view (a little day above it), or 08:00 when today is not shown. */
+  /** Height of a half-hour row in px: an hour is 72px. */
+  const SLOT = 36;
+  /** The working day: the time grid opens with 8 AM near its top. */
+  const WORK_START = 8 * 60;
+  /**
+   * The time grid opens on the working day (half an hour above 8 AM), not midnight. Once today is
+   * under way past what that shows, it opens on now instead, with an hour and a half above it.
+   */
   function scrollToNow(node: HTMLDivElement) {
-    const minute = days.includes(today) ? Math.max(0, currentMinute - 90) : 7 * 60 + 40;
-    const frame = requestAnimationFrame(() => (node.scrollTop = Math.round((minute / 30) * SLOT)));
+    const frame = requestAnimationFrame(() => {
+      const header = node.querySelector<HTMLElement>(".time-header")?.offsetHeight ?? 0;
+      const shown = ((node.clientHeight - header) / SLOT) * 30;
+      const start = WORK_START - 30;
+      const minute = days.includes(today) && currentMinute > start + shown - 60 ? currentMinute - 90 : start;
+      node.scrollTop = Math.round((Math.max(0, minute) / 30) * SLOT);
+    });
     return { destroy: () => cancelAnimationFrame(frame) };
   }
   let loadCounter = 0;
@@ -279,8 +296,6 @@
   let days = $derived(Array.from({ length: dayCount }, (_, i) => addDays(firstDay, i)));
   const dateTitle = (day: string, options: Intl.DateTimeFormatOptions) =>
     new Intl.DateTimeFormat(undefined, { ...options, timeZone: "UTC" }).format(dateAt(day));
-  /** Saturday or Sunday: the grid tints their columns. */
-  const weekend = (day: string) => dateAt(day).getUTCDay() % 6 === 0;
   const rangeHeading = $derived(
     view === "month"
       ? dateTitle(anchor, { month: "long", year: "numeric" })
@@ -290,6 +305,20 @@
           ? dateTitle(anchor, { weekday: "short", month: "long", day: "numeric", year: "numeric" })
           : spanTitle(firstDay, days[days.length - 1]),
   );
+  /**
+   * The header's large title: the period in semibold, its year lighter after it ("Dec 2026",
+   * "Nov – Dec 2026", "Dec – Jan 2026–27", "Tue, Dec 1 2026"). `rangeHeading` names the whole period.
+   */
+  const rangeTitle = $derived.by(() => {
+    const last = days[days.length - 1] ?? firstDay;
+    const [startYear, endYear] = [firstDay.slice(0, 4), last.slice(0, 4)];
+    if (view === "year") return { main: endYear, year: "" };
+    if (view === "month") return { main: dateTitle(anchor, { month: "long" }), year: anchor.slice(0, 4) };
+    if (view === "day" || view === "plan") return { main: dateTitle(anchor, { weekday: "short", month: "short", day: "numeric" }), year: anchor.slice(0, 4) };
+    const options: Intl.DateTimeFormatOptions = view === "agenda" ? { month: "short", day: "numeric" } : { month: "short" };
+    const [from, to] = [dateTitle(firstDay, options), dateTitle(last, options)];
+    return { main: from === to ? from : `${from} – ${to}`, year: startYear === endYear ? endYear : `${startYear}–${endYear.slice(2)}` };
+  });
   useFocus(() => editor?.id
     ? { kind: "calendar_event", id: editor.id, title: editor.title || "Untitled event",
         detail: [editor.all_day ? `${editor.start.slice(0, 10)} all day` : `${editor.start} to ${editor.end}`, editor.location].filter(Boolean).join(" · ") }
@@ -396,24 +425,32 @@
   function timedEvents(day: string): TimedPlacement<Event>[] {
     return placeTimed(eventsOn(day).filter((event) => !event.all_day), day, tz);
   }
-  const weekEvents = $derived.by(() =>
+  /** What the time grid lays out: timed events, and timed tasks as blocks of PLAN_LENGTH minutes in the same lanes. */
+  type GridItem = { kind: "event"; item: Event; start: string; end: string } | { kind: "task"; item: Task; start: string; end: string };
+  const weekItems = $derived.by(() =>
     Object.fromEntries(
       view === "week" || view === "day"
-        ? days.map((day) => [day, timedEvents(day)])
+        ? days.map((day) => [day, placeTimed<GridItem>([
+            ...eventsOn(day).filter((e) => !e.all_day).map((e) => ({ kind: "event" as const, item: e, start: e.start, end: e.end })),
+            ...data.tasks.filter((t) => t.due.length > 10 && t.status !== "cancelled" && parts(t.due).date === day)
+              .map((t) => ({ kind: "task" as const, item: t, start: t.due, end: new Date(Date.parse(t.due) + PLAN_LENGTH * 60000).toISOString() })),
+          ], day, tz)])
         : [],
-    ) as Record<string, TimedPlacement<Event>[]>,
+    ) as Record<string, TimedPlacement<GridItem>[]>,
   );
-  const weekTasks = $derived.by(() => {
-    const slots: Record<string, Task[][]> = {};
-    if (view !== "week" && view !== "day") return slots;
-    for (const day of days) slots[day] = Array.from({ length: 48 }, () => []);
-    for (const task of data.tasks) {
-      if (task.due.length <= 10 || task.status === "cancelled") continue;
-      const time = parts(task.due);
-      slots[time.date]?.[Math.floor((time.hour * 60 + time.minute) / 30)].push(task);
-    }
-    return slots;
-  });
+  /** An instant's wall time in the display zone on the 12-hour clock ("9:30 AM"). */
+  const at12 = (value: string) => clock12(parts(value).hour * 60 + parts(value).minute);
+  /** The minute of the day of a wall time "YYYY-MM-DDTHH:MM". */
+  const wallMinute = (wall: string) => Number(wall.slice(11, 13)) * 60 + Number(wall.slice(14, 16));
+  /** An event's times on the 12-hour clock ("11 AM – 12 PM"); all-day ones read "All day". */
+  const when12 = (e: Event) => e.all_day ? "All day"
+    : span12(parts(e.start).hour * 60 + parts(e.start).minute, parts(e.end).hour * 60 + parts(e.end).minute);
+  /** A block's place in its day column: its lane, a hair inside the column's edges, a 2px gap under it. */
+  const lane = (p: TimedPlacement<GridItem>) => {
+    const minutes = Math.min(1440 - p.start, Math.max(30, p.end - p.start));
+    return `top:${p.start / 1440 * 100}%;height:calc(${minutes / 1440 * 100}% - 2px);` +
+      `left:calc(${p.column / p.columns * 100}% + 3px);width:calc(${100 / p.columns}% - 7px)`;
+  };
   let theme = $state(getTheme(currentTheme()));
   /** An event's colour: its (or its calendar's) study subject's, else its palette slot, else its calendar's. */
   const paint = (e: Pick<Event, "calendar_id" | "subject_id" | "color">) => itemPaint(e, data.calendars, data.subjects).color;
@@ -1224,7 +1261,7 @@
 <!-- Undo, search and Ask Rika: the end of every calendar page's header row. -->
 {#snippet find(compact: boolean)}
   {#if undoId}{@const id = undoId}<Button size="sm" disabled={pending > 0} onclick={() => undo(id)}>Undo last change</Button>{/if}
-  <label class="calendar-search"><span class="sr-only">Search</span><input type="search" bind:value={search}
+  <label class="calendar-search"><span class="sr-only">Search</span><Icon name="search" size={14} /><input type="search" bind:value={search}
     aria-label="Search" placeholder={compact ? "Search" : "Search events, tasks or tags"} /></label>
   <AskRika {compact} />
 {/snippet}
@@ -1248,14 +1285,14 @@
     <div class="calendar-layout" bind:this={calendarLayout} tabindex="-1" onkeydown={calendarKey}>
     <header class="toolbar">
       {@render title()}
-      <RangeBar heading={rangeHeading} {view} date={anchor}
+      <RangeBar heading={rangeHeading} title={rangeTitle} {view} date={anchor}
         onview={setView} onstep={navigate} ontoday={() => chooseDate(today)} ondate={chooseDate}>
         {#snippet tools()}
           {@render find(true)}
           <FullscreenButton />
         {/snippet}
         {#snippet add()}
-          <CalendarQuickAdd label="New event" shortcut="N" {today} at={quickSlot} bind:kind={quickKind} bind:open={quickOpen} onsave={quickSave} />
+          <CalendarQuickAdd label="New event" shortcut="N" quiet {today} at={quickSlot} bind:kind={quickKind} bind:open={quickOpen} onsave={quickSave} />
         {/snippet}
         {#snippet more()}
           <span class="more" bind:this={moreMenu}>
@@ -1300,10 +1337,9 @@
             class="day-cell"
             class:selected={day === selectedDate}
             class:today={day === today}
-            class:weekend={weekend(day)}
+            class:outside={day.slice(0, 7) !== anchor.slice(0, 7)}
             aria-label={`${dateTitle(day, { weekday: "long", month: "long", day: "numeric" })}, ${dayEvents.length === 1 ? "1 event" : `${dayEvents.length} events`}`}
             aria-selected={day === selectedDate}
-            class:outside={day.slice(0, 7) !== anchor.slice(0, 7)}
             class:selecting={!!rangeStart &&
               rangeAllDay &&
               day >= [rangeStart, rangeEnd || rangeStart].sort()[0] &&
@@ -1324,16 +1360,16 @@
             <div class="day-top">
               <button class="day-head" onclick={() => (selectedDate = day)}
                 aria-label={`Select ${day}`} aria-pressed={day === selectedDate}>{dateTitle(day, { day: "numeric" })}</button>
-              {#if more > 0}<button class="day-more" onclick={() => (selectedDate = day)}>+{more} more</button>{/if}
+              {#if more > 0}<button class="day-more" onclick={() => showDay(day)}>+{more} more</button>{/if}
             </div>
             {#each dayEvents.slice(0, 3) as e (e.id + e.occurrence)}
               <div class="event-row" class:picked={pickedEvent === eventKey(e)} data-event={eventKey(e)}>
-                <button class="month-chip" style={`--calendar-color:${paint(e)}`} title={e.title}
+                <button class="month-chip tinted" style={blockStyle(e)} title={e.title}
                   draggable="true" ondragstart={(event) => drag(e, event)} ondragend={finishDrag}
                   oncontextmenu={(event) => deleteEventAtPointer(event, e)}
                   aria-current={pickedEvent === eventKey(e) ? "true" : undefined}
                   onclick={(click) => { selectedDate = day; pickEvent(e, click); }}>
-                  <i class="dot"></i><span class="what">{e.title}</span>{#if !e.all_day}<span class="when">{parts(e.start).time}</span>{/if}
+                  <span class="what">{e.title}</span>{#if !e.all_day}<span class="when">{at12(e.start)}</span>{/if}
                 </button>
                 {@render eventX(e)}
               </div>
@@ -1343,7 +1379,7 @@
                 draggable="true" ondragstart={(event) => dragTask(t, event)} ondragend={finishDrag}
                 oncontextmenu={(event) => void deleteTaskAtPointer(event, t)}
                 onclick={() => { selectedDate = day; taskEditor = { ...t }; }}>
-                <i class="ring"></i><span class="what">{t.title}</span>{#if t.due.length > 10}<span class="when">{parts(t.due).time}</span>{/if}
+                <i class="ring"></i><span class="what">{t.title}</span>{#if t.due.length > 10}<span class="when">{at12(t.due)}</span>{/if}
               </button>
             {/each}
           </div>{/each}
@@ -1354,7 +1390,7 @@
           <div class="time-header">
             <div class="time-zone" title={tz}>{zoneShort}</div>
             {#each days as day}
-              <div class="time-heading" class:today={day === today} class:weekend={weekend(day)} class:selected={day === selectedDate}>
+              <div class="time-heading" class:today={day === today} class:selected={day === selectedDate}>
                 <button class="time-date" aria-pressed={day === selectedDate}
                   aria-current={day === today ? "date" : undefined}
                   aria-label={`Select ${dateTitle(day, { weekday: "long", month: "long", day: "numeric" })}`}
@@ -1399,14 +1435,14 @@
           </div>
           <div class="time-axis" aria-hidden="true">
             {#each Array(24) as _, hour}
-              <div class="time-label" class:hidden={hour === 0 || (days.includes(today) && Math.abs(hour * 60 - currentMinute) < 25)}>{String(hour).padStart(2, "0")}:00</div>
+              <div class="time-label" class:hidden={hour === 0 || (days.includes(today) && Math.abs(hour * 60 - currentMinute) < 25)}>{clock12(hour * 60)}</div>
             {/each}
             {#if days.includes(today)}
-              <div class="now-time" style={`top:${currentMinute / 1440 * 100}%`}>{parts(clock).time}</div>
+              <div class="now-time" style={`top:${currentMinute / 1440 * 100}%`}>{clock12(currentMinute)}</div>
             {/if}
           </div>
           {#each days as day}
-            <div class="time-day" class:today={day === today} class:weekend={weekend(day)} class:selected={day === selectedDate}
+            <div class="time-day" class:today={day === today} class:selected={day === selectedDate}
               aria-label={dateTitle(day, { weekday: "long", month: "long", day: "numeric" })} role="group"
               ondragover={(event) => allowDrop(dayDropSlot(day, event), false, event)}
               ondragleave={leaveDrop}
@@ -1432,41 +1468,53 @@
                     onclick={(e) => {
                       if (e.detail === 0 && !editor) void openQuick(slot(day, halfHour));
                     }}></button>
-                  {#each weekTasks[day][halfHour] as task}
-                    <button class="task-chip timed-task" class:completed={task.status === "done"} style:--task-color={taskColor(task)}
-                      style={`top:${parts(task.due).minute % 30 / 30 * 100}%`}
-                      draggable="true" ondragstart={(event) => dragTask(task, event)} ondragend={finishDrag}
-                      onclick={() => (taskEditor = { ...task })}
-                      oncontextmenu={(event) => void deleteTaskAtPointer(event, task)}
-                      title={`${task.title} · ${parts(task.due).time}`}>
-                      <i class="ring"></i><span class="what">{task.title}</span><span class="when">{parts(task.due).time}</span>
-                    </button>
-                  {/each}
                 </div>
               {/each}
               {#if day === today}
                 <div class="now-line" style={`top:${currentMinute / 1440 * 100}%`} role="img"
-                  aria-label={`Now ${parts(clock).time}`}></div>
+                  aria-label={`Now ${clock12(currentMinute)}`}></div>
               {/if}
-              {#each weekEvents[day] as placement}
-                {@const e = placement.event}
-                <div class="event-chip timed" class:short={placement.end - placement.start < 50} draggable="true" role="group" aria-label={e.title}
-                  class:picked={pickedEvent === eventKey(e)} data-event={eventKey(e)}
-                  style={`${blockStyle(e)};top:${placement.start / 1440 * 100}%;height:calc(${Math.min(1440 - placement.start, Math.max(30, placement.end - placement.start)) / 1440 * 100}% - 2px);left:calc(${placement.column / placement.columns * 100}% + 1px);width:calc(${100 / placement.columns}% - 4px)`}
-                  ondragstart={(event) => drag(e, event)} ondragend={finishDrag}>
-                  <button class="timed-content" title={`${e.title} · ${label(e.start)} – ${label(e.end)}`}
-                    oncontextmenu={(event) => deleteEventAtPointer(event, e)}
-                    aria-label={`Edit ${e.title}, ${label(e.start)} – ${label(e.end)}`}
-                    aria-current={pickedEvent === eventKey(e) ? "true" : undefined}
-                    onclick={(click) => { selectedDate = day; pickEvent(e, click); }}>
-                    <strong>{e.title}</strong>
-                    <span>{parts(e.start).time}–{parts(e.end).time}</span>
-                  </button>
-                  {@render eventX(e)}
-                  <button class="resize" draggable="true"
-                    ondragstart={(event) => { event.stopPropagation(); drag(e, event, "resize"); }}
-                    aria-label={`Resize ${e.title}`}></button>
-                </div>
+              {#each weekItems[day] as placement (placement.event.kind === "event" ? eventKey(placement.event.item) : `task:${placement.event.item.id}`)}
+                {@const minutes = placement.end - placement.start}
+                {@const lines = Math.max(1, Math.min(3, Math.floor(((Math.max(30, minutes) / 30) * SLOT - 28) / 18)))}
+                {#if placement.event.kind === "event"}
+                  {@const e = placement.event.item}
+                  <div class="event-chip timed" class:short={minutes < 45} draggable="true" role="group" aria-label={e.title}
+                    class:picked={pickedEvent === eventKey(e)} data-event={eventKey(e)}
+                    style={`${blockStyle(e)};--lines:${lines};${lane(placement)}`}
+                    ondragstart={(event) => drag(e, event)} ondragend={finishDrag}>
+                    <button class="timed-content" class:marked={!!e.rrule} title={`${e.title} · ${label(e.start)} – ${label(e.end)}`}
+                      oncontextmenu={(event) => deleteEventAtPointer(event, e)}
+                      aria-label={`Edit ${e.title}, ${label(e.start)} – ${label(e.end)}`}
+                      aria-current={pickedEvent === eventKey(e) ? "true" : undefined}
+                      onclick={(click) => { selectedDate = day; pickEvent(e, click); }}>
+                      <strong>{e.title}</strong>
+                      <span>{when12(e)}</span>
+                    </button>
+                    {#if e.rrule}<span class="mark" role="img" aria-label="Repeats" title="Repeats"><Icon name="refresh" size={13} /></span>{/if}
+                    {@render eventX(e)}
+                    <button class="resize" draggable="true"
+                      ondragstart={(event) => { event.stopPropagation(); drag(e, event, "resize"); }}
+                      aria-label={`Resize ${e.title}`}></button>
+                  </div>
+                {:else}
+                  {@const t = placement.event.item}
+                  <!-- A task: its circle completes it (or reopens it), the rest opens it; it drags like a tray task. -->
+                  <div class="task-block timed" class:short={minutes < 45} class:completed={t.status === "done"} draggable="true"
+                    role="group" aria-label={t.title} style:--task-color={taskColor(t)} style={`--lines:${lines};${lane(placement)}`}
+                    ondragstart={(event) => dragTask(t, event)} ondragend={finishDrag}>
+                    <button class="check" disabled={pending > 0} aria-label={`${t.status === "done" ? "Reopen" : "Complete"} ${t.title}`}
+                      title={t.status === "done" ? "Reopen" : "Complete"}
+                      onclick={() => taskStatus(t, t.status === "done" ? "todo" : "done")}><i class="ring"></i></button>
+                    <button class="timed-content" class:marked={!!t.repeat_frequency} title={`${t.title} · ${at12(t.due)}`}
+                      oncontextmenu={(event) => void deleteTaskAtPointer(event, t)}
+                      onclick={() => { selectedDate = day; taskEditor = { ...t }; }}>
+                      <strong>{t.title}</strong>
+                      <span>{at12(t.due)}</span>
+                    </button>
+                    {#if t.repeat_frequency}<span class="mark" role="img" aria-label="Repeats" title="Repeats"><Icon name="refresh" size={13} /></span>{/if}
+                  </div>
+                {/if}
               {/each}
             </div>
           {/each}
@@ -1500,22 +1548,25 @@
             <div class="agenda-items">
               {#each eventsOn(day) as e}
                 <div class="event-row" class:picked={pickedEvent === eventKey(e)} data-event={eventKey(e)}>
-                  <button class="agenda-event" style={`--calendar-color:${paint(e)}`}
+                  <button class="agenda-event tinted" style={blockStyle(e)}
                     aria-current={pickedEvent === eventKey(e) ? "true" : undefined} onclick={(click) => pickEvent(e, click)}>
-                    <span class="when">{e.all_day ? "All day" : `${parts(e.start).time} – ${parts(e.end).time}`}</span>
-                    <i class="dot"></i>
+                    <span class="when">{when12(e)}</span>
                     <strong>{e.title}</strong>
                     {#if e.location}<span class="where">{e.location}</span>{/if}
+                    {#if e.rrule}<span class="mark" role="img" aria-label="Repeats" title="Repeats"><Icon name="refresh" size={13} /></span>{/if}
                   </button>
                   {@render eventX(e)}
                 </div>
               {/each}
               {#each tasksOn(day) as t}
-                <button class="agenda-event" class:completed={t.status === "done"} style:--task-color={taskColor(t)} onclick={() => (taskEditor = { ...t })}>
-                  <span class="when">{t.due.length > 10 ? parts(t.due).time : "Task"}</span>
-                  <i class="ring"></i>
-                  <strong>{t.title}</strong>
-                </button>
+                <div class="agenda-task" class:completed={t.status === "done"} style:--task-color={taskColor(t)}>
+                  <span class="when">{t.due.length > 10 ? at12(t.due) : "Task"}</span>
+                  <button class="check" disabled={pending > 0} aria-label={`${t.status === "done" ? "Reopen" : "Complete"} ${t.title}`}
+                    title={t.status === "done" ? "Reopen" : "Complete"}
+                    onclick={() => taskStatus(t, t.status === "done" ? "todo" : "done")}><i class="ring"></i></button>
+                  <button class="agenda-open" onclick={() => (taskEditor = { ...t })}
+                    oncontextmenu={(event) => void deleteTaskAtPointer(event, t)}><strong>{t.title}</strong></button>
+                </div>
               {/each}
             </div>
           </section>
@@ -1531,23 +1582,23 @@
         <h3>{dateTitle(selectedDate, { weekday: "long", month: "short", day: "numeric" })}</h3>
         {#each eventsOn(selectedDate) as e}
           <div class="event-row" class:picked={pickedEvent === eventKey(e)} data-event={eventKey(e)}>
-            <button class="plan-event" style={`--calendar-color:${paint(e)}`}
+            <button class="plan-event" style={blockStyle(e)}
               aria-current={pickedEvent === eventKey(e) ? "true" : undefined} onclick={(click) => pickEvent(e, click)}
               oncontextmenu={(event) => deleteEventAtPointer(event, e)}>
-              <i class="dot"></i>
               <strong>{e.title}</strong>
-              <span>{e.all_day ? "All day" : `${parts(e.start).time} – ${parts(e.end).time}`}{e.location ? ` · ${e.location}` : ""}</span>
+              <span>{when12(e)}</span>
+              {#if e.location}<span>{e.location}</span>{/if}
             </button>
             {@render eventX(e)}
           </div>
         {/each}
         {#each tasksOn(selectedDate) as t}
-          <div class="plan-task" class:completed={t.status === "done"}>
-            <input type="checkbox" checked={t.status === "done"} disabled={pending > 0}
-              aria-label={`${t.status === "done" ? "Reopen" : "Complete"} ${t.title}`}
-              onchange={() => taskStatus(t, t.status === "done" ? "todo" : "done")} />
-            <button oncontextmenu={(event) => void deleteTaskAtPointer(event, t)} onclick={() => (taskEditor = { ...t })}>
-              <strong>{t.title}</strong><span>{t.due.length > 10 ? `${parts(t.due).time} · ` : ""}{t.status === "done" ? "Completed" : t.status === "doing" ? "In progress" : t.status === "cancelled" ? "Cancelled" : "To do"}{t.repeat_frequency ? " · Repeating" : ""}</span>
+          <div class="plan-task" class:completed={t.status === "done"} style:--task-color={taskColor(t)}>
+            <button class="check" disabled={pending > 0} aria-label={`${t.status === "done" ? "Reopen" : "Complete"} ${t.title}`}
+              title={t.status === "done" ? "Reopen" : "Complete"}
+              onclick={() => taskStatus(t, t.status === "done" ? "todo" : "done")}><i class="ring"></i></button>
+            <button class="plan-task-open" oncontextmenu={(event) => void deleteTaskAtPointer(event, t)} onclick={() => (taskEditor = { ...t })}>
+              <strong>{t.title}</strong><span>{t.due.length > 10 ? at12(t.due) : t.status === "done" ? "Completed" : t.status === "doing" ? "In progress" : "To do"}{t.repeat_frequency ? ", repeats" : ""}</span>
             </button>
             {#if t.id}{@const id = t.id}<div class="plan-task-map"><TaskMapAction task={{ id, title: t.title }} inMaps={taskMaps[id]}
               placement="left" onadded={(m) => mappedTask(id, m)} /></div>{/if}
@@ -1700,7 +1751,7 @@
           placeholder="lunch with Mira fri 12:30" spellcheck="false" oninput={(e) => typeTitle(e.currentTarget.value)} />
         {#if quick}
           <QuickUnderstood text={titleDraft} spans={quick.spans} title={editor.title}
-            when={`${dateTitle(startInput.slice(0, 10), { weekday: "short", month: "short", day: "numeric" })}${editor.all_day ? " · all day" : ` · ${startInput.slice(11, 16)}–${endInput.slice(11, 16)}`}`}
+            when={`${dateTitle(startInput.slice(0, 10), { weekday: "short", month: "short", day: "numeric" })}${editor.all_day ? " · all day" : ` · ${span12(wallMinute(startInput), wallMinute(endInput))}`}`}
             where={quick.where} repeat={quick.repeat} />
         {/if}
         {#if editor.rrule}
@@ -1710,9 +1761,9 @@
         {/if}
         {#if !editor.all_day}
           <div class="steppers" role="group" aria-label="Time">
-            <span class="stepper"><button type="button" aria-label="Earlier start" onclick={() => shiftTime(-15, "start")}>−</button><b>{startInput.slice(11, 16)}</b><button type="button" aria-label="Later start" onclick={() => shiftTime(15, "start")}>+</button></span>
+            <span class="stepper"><button type="button" aria-label="Earlier start" onclick={() => shiftTime(-15, "start")}>−</button><b>{clock12(wallMinute(startInput))}</b><button type="button" aria-label="Later start" onclick={() => shiftTime(15, "start")}>+</button></span>
             <span class="arrow" aria-hidden="true">→</span>
-            <span class="stepper"><button type="button" aria-label="Earlier end" onclick={() => shiftTime(-15, "end")}>−</button><b>{endInput.slice(11, 16)}</b><button type="button" aria-label="Later end" onclick={() => shiftTime(15, "end")}>+</button></span>
+            <span class="stepper"><button type="button" aria-label="Earlier end" onclick={() => shiftTime(-15, "end")}>−</button><b>{clock12(wallMinute(endInput))}</b><button type="button" aria-label="Later end" onclick={() => shiftTime(15, "end")}>+</button></span>
           </div>
         {/if}
         <div class="drawer-dates">
@@ -2148,14 +2199,17 @@
     margin-left: auto;
   }
   .calendar-search {
+    position: relative;
     flex: 1;
     min-width: min(220px, 100%);
     max-width: 430px;
+    color: var(--muted);
     font-size: 0.85rem;
   }
   .calendar-search input {
     width: 100%;
     min-width: 0;
+    padding-left: 30px;
   }
   /* Quiet words for secondary actions: no box until hovered. */
   .quiet-button {
@@ -2205,37 +2259,90 @@
     color: var(--muted);
     font-size: 13px;
   }
-  /* The calendar page: one header row, then one surface that runs to the window's right and
-     bottom edges (the workbench drops its margins there for [data-fills-window]). */
+  /* The calendar page is one plain sheet in the theme's panel colour (near-white on light themes):
+     its header row, then the grid, running to the window's right and bottom edges (the workbench
+     drops its margins there for [data-fills-window]). Events are soft tints of their colour on it. */
   .calendar-layout {
     --bleed-inset: 26px;
     --side-width: 288px;
+    --cal-paper: var(--solid-panel, var(--surface));
+    /* Event fills: this much of the event's colour over the sheet; hovered, a little more. */
+    --tint: 20%;
+    --tint-hot: 28%;
+    /* The grid's own lines sit back further than the page's hairlines. */
+    --grid-line: color-mix(in srgb, var(--hairline) 62%, transparent);
+    --gutter: 68px;
+    /* Today's number: the accent deepened toward ink on a soft pill of the accent (4.5:1 in every theme). */
+    --today-ink: color-mix(in srgb, var(--accent) 65%, var(--ink));
+    --today-pill: color-mix(in srgb, var(--accent) 14%, transparent);
     display: flex;
     flex: 1 1 auto;
     flex-direction: column;
     min-height: 0;
+    border-top: 1px solid var(--hairline);
+    border-left: 1px solid var(--hairline);
+    border-top-left-radius: var(--r-panel);
+    background: var(--cal-paper);
   }
   .calendar-layout:focus {
     outline: none;
   }
   .calendar-layout > .toolbar {
     flex-wrap: wrap;
-    gap: 8px 16px;
-    padding: 0 var(--bleed-inset) 12px 0;
+    gap: 8px 20px;
+    padding: 16px var(--bleed-inset) 16px 20px;
     border-bottom: 0;
   }
   .calendar-layout > .toolbar > :global(.range-bar) {
     flex: 1 1 560px;
   }
+  /* The pages menu stays in the row's corner, quiet beside the period's large title. */
+  .calendar-layout > .toolbar h1 {
+    font-size: 15px;
+    line-height: 1.2;
+  }
+  .calendar-layout .title-button {
+    color: var(--muted);
+    font-weight: 600;
+  }
+  .calendar-layout .title-button:hover,
+  .calendar-layout .title-button[aria-expanded="true"] {
+    color: var(--ink);
+  }
+  /* The row's tools are quiet outlined controls; New event is one of them, with its +. */
+  .calendar-layout > .toolbar :global(:is(.ask-rika, .icon-button)) {
+    border: 1px solid var(--hairline);
+    background: transparent;
+    color: var(--ink);
+  }
+  .calendar-layout > .toolbar :global(:is(.ask-rika, .icon-button):hover) {
+    background: color-mix(in srgb, var(--ink) 7%, transparent);
+  }
+  .calendar-layout > .toolbar :global(.page-action) {
+    height: var(--control-h);
+    min-height: var(--control-h);
+    padding-inline: 10px 12px;
+    font-size: max(13px, var(--fs-control));
+  }
   .calendar-layout .calendar-search {
-    flex: 0 1 140px;
-    min-width: 110px;
+    position: relative;
+    /* It gives way before the period's title does. */
+    flex: 0 6 150px;
+    min-width: 100px;
+    color: var(--muted);
+  }
+  .calendar-search :global(svg) {
+    position: absolute;
+    left: 10px;
+    pointer-events: none;
   }
   .calendar-layout .calendar-search input {
     height: var(--control-h);
-    padding: 0 10px;
+    padding: 0 10px 0 30px;
+    border-color: var(--hairline);
     border-radius: var(--r-field);
-    font-size: var(--fs-control);
+    background: transparent;
+    font-size: max(13px, var(--fs-control));
   }
   .more {
     position: relative;
@@ -2250,7 +2357,7 @@
   }
   .calendar-layout > .error,
   .calendar-layout > .notice {
-    margin: 0 var(--bleed-inset) 12px 0;
+    margin: 0 var(--bleed-inset) 12px 20px;
   }
   .calendar-surface {
     position: relative;
@@ -2259,11 +2366,6 @@
     grid-template-columns: minmax(0, 1fr);
     min-height: 320px;
     overflow: hidden;
-    border-top: 1px solid var(--hairline);
-    border-left: 1px solid var(--hairline);
-    border-top-left-radius: var(--r-panel);
-    /* The theme's solid page colour: the grid's sticky rows and the event tints sit on it. */
-    background: var(--canvas);
   }
   .calendar-surface.side-shown:not(.narrow) {
     grid-template-columns: minmax(0, 1fr) var(--side-width);
@@ -2276,14 +2378,17 @@
     overflow: auto;
   }
   .calendar-main.scrolls {
-    padding: 4px 24px 24px;
+    padding: 4px var(--bleed-inset) 24px 20px;
   }
-  /* The side panel is part of the surface: a hairline apart, scrolling on its own. */
+  /* The side panel is part of the sheet: a hairline apart, its parts spaced, not boxed. */
   .selected-plan {
+    display: grid;
+    align-content: start;
+    gap: 24px;
     min-width: 0;
     min-height: 0;
     overflow-y: auto;
-    padding: 14px 20px 20px;
+    padding: 4px 22px 24px;
     border-left: 1px solid var(--hairline);
     scrollbar-width: thin;
   }
@@ -2296,17 +2401,15 @@
     z-index: 8;
     box-sizing: border-box;
     width: min(var(--side-width), 100%);
-    background: var(--solid-panel, var(--canvas));
+    padding-top: 12px;
+    background: var(--cal-paper);
     box-shadow: var(--overlay-shadow, 0 18px 44px color-mix(in srgb, #000 30%, transparent));
   }
-  /* The rail is plain sections under hairlines: the mini month, the picked day, the tasks to place. */
-  .rail-section {
-    padding: 16px 0 12px;
-    border-top: 1px solid var(--hairline);
-  }
+  /* The rail's parts: the mini month, the picked day, the tasks to place. */
   .rail-section h3 {
-    margin: 0 0 8px;
-    font-size: 16px;
+    margin: 0 0 10px;
+    font-size: 14px;
+    font-weight: 600;
     line-height: 1.3;
   }
   .rail-section header {
@@ -2320,7 +2423,7 @@
   }
   .rail-section .count {
     color: var(--muted);
-    font-size: 14px;
+    font-size: 13px;
   }
   .rail-section header .quiet-button {
     margin-left: auto;
@@ -2337,22 +2440,71 @@
     border-radius: 50%;
     background: var(--calendar-color);
   }
-  /* A task's mark: a small ring in its subject colour, filled once it is done. */
+  /* A task's mark: a hollow circle in its subject colour; done, it fills and carries a tick. */
   .ring {
+    position: relative;
     flex: none;
     box-sizing: border-box;
-    width: 11px;
-    height: 11px;
+    width: 14px;
+    height: 14px;
     border: 1.5px solid var(--task-color, var(--muted));
     border-radius: 50%;
   }
   .completed .ring {
+    border-color: var(--task-color, var(--muted));
     background: var(--task-color, var(--muted));
   }
-  .plan-event,
+  .completed .ring::after {
+    content: "";
+    position: absolute;
+    left: 3.5px;
+    top: 1px;
+    width: 3px;
+    height: 6px;
+    border: solid var(--cal-paper);
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(45deg);
+  }
+  /* The circle as a control: a 24px target that completes the task, or reopens it. */
+  .check {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+  }
+  .check:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--ink) 8%, transparent);
+  }
+  .check:hover:not(:disabled) .ring {
+    border-color: var(--ink);
+  }
+  .check:disabled {
+    opacity: 1;
+  }
+  /* The picked day's events in the side panel: the grid's chips, one under another. */
+  .plan-event {
+    display: grid;
+    gap: 1px;
+    width: 100%;
+    margin-bottom: 4px;
+    padding: 6px 10px 7px 9px;
+    border: 0;
+    border-left: 3px solid var(--block);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--block) var(--tint), var(--cal-paper));
+    text-align: left;
+  }
+  .plan-event:hover {
+    background: color-mix(in srgb, var(--block) var(--tint-hot), var(--cal-paper));
+  }
   .tray-task {
     display: grid;
-    grid-template-columns: 11px minmax(0, 1fr);
+    grid-template-columns: 14px minmax(0, 1fr);
     align-items: center;
     gap: 1px 10px;
     width: 100%;
@@ -2362,15 +2514,12 @@
     background: transparent;
     text-align: left;
   }
-  .plan-event .dot {
-    justify-self: center;
-  }
   .plan-event strong,
   .tray-task strong,
   .plan-task strong {
     overflow: hidden;
-    font-size: 14px;
-    font-weight: 600;
+    font-size: 13px;
+    font-weight: 500;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -2380,32 +2529,27 @@
     color: var(--muted);
     font-size: 13px;
   }
-  .plan-event span,
   .tray-task span {
     grid-column: 2;
   }
-  .plan-event:hover strong,
   .tray-task:hover strong,
-  .plan-task > button:hover strong {
+  .plan-task-open:hover strong {
     text-decoration: underline;
     text-underline-offset: 3px;
   }
   .plan-task {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: 24px minmax(0, 1fr);
     align-items: start;
-    gap: 0 8px;
-    padding: 6px 0;
+    gap: 0 6px;
+    padding: 2px 0 4px;
   }
   .plan-task-map { grid-column: 2; justify-self: start; }
-  .plan-task input {
-    margin-top: 2px;
-  }
-  .plan-task > button {
+  .plan-task-open {
     display: grid;
     gap: 1px;
     min-width: 0;
-    padding: 0;
+    padding: 3px 0 0;
     border: 0;
     background: transparent;
     text-align: left;
@@ -2432,7 +2576,7 @@
     display: flex;
     justify-content: space-between;
   }
-  /* Month: seven columns across the whole surface and six weeks down its height, cells split by hairlines. */
+  /* Month: seven columns across the whole sheet and six weeks down its height, split by the grid's lines. */
   .month-grid {
     display: grid;
     flex: 1 0 auto;
@@ -2440,29 +2584,23 @@
     grid-template-rows: auto repeat(6, minmax(64px, 1fr));
   }
   .weekday-label {
-    padding: 8px 10px 6px;
+    padding: 4px 10px 8px;
     color: var(--muted);
     font-size: 13px;
   }
   .day-cell {
     display: flex;
     flex-direction: column;
-    gap: 1px;
+    gap: 2px;
     min-width: 0;
     min-height: 0;
-    padding: 6px;
+    padding: 6px 6px 4px;
     overflow: hidden;
-    border-top: 1px solid var(--hairline);
-    border-left: 1px solid var(--hairline);
+    border-top: 1px solid var(--grid-line);
+    border-left: 1px solid var(--grid-line);
   }
   .day-cell:nth-child(7n + 1) {
     border-left: 0;
-  }
-  .day-cell.weekend {
-    background: color-mix(in srgb, var(--ink) 3%, transparent);
-  }
-  .day-cell.today {
-    background: color-mix(in srgb, var(--accent) 7%, transparent);
   }
   /* The empty part of a cell belongs to the cell (drag to pick days); only its buttons take the pointer. */
   .day-top {
@@ -2479,20 +2617,23 @@
   .day-head {
     min-width: 26px;
     height: 26px;
-    padding: 0 4px;
+    padding: 0 6px;
     border: 0;
-    border-radius: 999px;
+    border-radius: var(--r-chip);
     background: transparent;
     color: var(--ink);
     font-size: 14px;
     font-variant-numeric: tabular-nums;
   }
   .day-cell.selected .day-head {
-    background: color-mix(in srgb, var(--ink) 14%, transparent);
+    background: color-mix(in srgb, var(--ink) 10%, transparent);
   }
-  .day-cell.today .day-head {
-    background: var(--ink);
-    color: var(--solid-void, var(--canvas));
+  /* Today's number is in the accent on a soft pill of it, as in the week's header. */
+  .day-cell.today .day-head,
+  .time-heading.today .time-date strong,
+  .agenda .today .agenda-date strong {
+    background: var(--today-pill);
+    color: var(--today-ink);
     font-weight: 600;
   }
   .outside > * {
@@ -2508,6 +2649,7 @@
   .day-more:hover {
     color: var(--ink);
   }
+  /* A month line: an event is the grid's chip in small (its tint and bar); a task is its circle and title. */
   .month-chip {
     display: flex;
     align-items: center;
@@ -2515,7 +2657,7 @@
     width: 100%;
     min-width: 0;
     height: 22px;
-    padding: 0 4px;
+    padding: 0 6px;
     border: 0;
     border-radius: 6px;
     background: transparent;
@@ -2523,16 +2665,25 @@
     text-align: left;
   }
   .month-chip:hover {
-    background: color-mix(in srgb, var(--ink) 8%, transparent);
+    background: color-mix(in srgb, var(--ink) 7%, transparent);
   }
-  .month-chip .dot {
-    width: 7px;
-    height: 7px;
+  .month-chip.tinted {
+    padding-left: 5px;
+    border-left: 3px solid var(--block);
+    background: color-mix(in srgb, var(--block) var(--tint), var(--cal-paper));
+  }
+  .month-chip.tinted:hover {
+    background: color-mix(in srgb, var(--block) var(--tint-hot), var(--cal-paper));
+  }
+  .month-chip .ring {
+    width: 12px;
+    height: 12px;
   }
   .what {
     flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
+    font-weight: 500;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -2540,6 +2691,16 @@
     flex: none;
     color: var(--muted);
     font-variant-numeric: tabular-nums;
+  }
+  /* On an event's tint its time and place read in a deeper shade of the event's colour, not grey
+     (grey falls under 4.5:1 on the tints of dark themes). */
+  .event-chip .timed-content span,
+  .event-chip > .mark,
+  .tinted .when,
+  .tinted .where,
+  .tinted .mark,
+  .plan-event span {
+    color: color-mix(in srgb, var(--ink) 60%, var(--block));
   }
   .selecting {
     background: color-mix(in srgb, var(--ink) 12%, transparent) !important;
@@ -2554,20 +2715,44 @@
     outline: 2px solid var(--ink);
     outline-offset: -2px;
   }
-  /* An event: a soft tint of its colour over the page, a bar in the full colour, no outline. */
+  /* An event: a pastel tint of its colour over the sheet and a bar in the full colour down its left side. */
   .event-chip {
     display: flex;
     min-width: 0;
     border: 0;
     border-left: 3px solid var(--block);
     border-radius: 8px;
-    background: color-mix(in srgb, var(--block) 22%, var(--canvas));
+    background: color-mix(in srgb, var(--block) var(--tint), var(--cal-paper));
     color: var(--ink);
   }
   .event-chip:hover {
-    background: color-mix(in srgb, var(--block) 30%, var(--canvas));
+    background: color-mix(in srgb, var(--block) var(--tint-hot), var(--cal-paper));
   }
-  /* A task shares the shape and carries a ring instead of the bar. */
+  /* A task: the sheet itself inside a hairline, its bar in its subject colour (else quiet), its circle first. */
+  .task-block {
+    display: flex;
+    align-items: flex-start;
+    min-width: 0;
+    border: 1px solid var(--hairline);
+    border-left: 3px solid var(--task-color, var(--subtle));
+    border-radius: 8px;
+    background: var(--cal-paper);
+    color: var(--ink);
+  }
+  .task-block:hover {
+    background: color-mix(in srgb, var(--ink) 4%, var(--cal-paper));
+  }
+  .task-block .check {
+    margin: 1px -4px 0 2px;
+  }
+  .task-block.short .check {
+    align-self: center;
+    margin-top: 0;
+  }
+  .task-block > .timed-content {
+    padding-left: 6px;
+  }
+  /* A dated task without a time, in the all-day row: the circle and its title on a faint wash. */
   .task-chip {
     display: flex;
     align-items: center;
@@ -2575,14 +2760,18 @@
     min-width: 0;
     padding: 0 8px;
     border: 0;
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--task-color, var(--ink)) 12%, var(--canvas));
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--task-color, var(--ink)) 8%, var(--cal-paper));
     color: var(--ink);
     font-size: 13px;
     text-align: left;
   }
   .task-chip:hover {
-    background: color-mix(in srgb, var(--task-color, var(--ink)) 18%, var(--canvas));
+    background: color-mix(in srgb, var(--task-color, var(--ink)) 14%, var(--cal-paper));
+  }
+  .task-chip .ring {
+    width: 12px;
+    height: 12px;
   }
   /* The week owns the surface's height and scrolls inside it. */
   .time-scroll {
@@ -2590,15 +2779,17 @@
     min-height: 0;
     overflow: auto;
     overscroll-behavior: contain;
+    /* The all-day row grows once events load; anchoring would then push the opened hour down. */
+    overflow-anchor: none;
   }
   .time-grid {
-    --time-columns: 60px repeat(var(--days), minmax(90px, 1fr));
+    --time-columns: var(--gutter) repeat(var(--days), minmax(90px, 1fr));
     display: grid;
     grid-template-columns: var(--time-columns);
-    min-width: calc(var(--days) * 90px + 60px);
-    /* The theme's solid page colour: the sticky header and the event tints sit on the same surface. */
-    background: var(--canvas);
+    min-width: calc(var(--days) * 90px + var(--gutter));
+    background: var(--cal-paper);
   }
+  /* The day names, one hairline under them, then the all-day row: no boxed column headers. */
   .time-header {
     display: grid;
     grid-template-columns: var(--time-columns);
@@ -2606,19 +2797,23 @@
     position: sticky;
     top: 0;
     z-index: 5;
-    background: var(--canvas);
-    border-bottom: 1px solid var(--hairline);
+    background: var(--cal-paper);
+    border-bottom: 1px solid var(--grid-line);
     /* Covers the sub-pixel seam a fractional scroll leaves above a sticky row. */
-    box-shadow: 0 -2px 0 var(--canvas);
+    box-shadow: 0 -2px 0 var(--cal-paper);
   }
   .time-zone,
   .all-day-label {
     align-content: center;
-    padding-right: 8px;
+    padding-right: 10px;
     color: var(--subtle);
     font-size: 13px;
     text-align: right;
     white-space: nowrap;
+  }
+  .time-zone,
+  .time-heading {
+    border-bottom: 1px solid var(--hairline);
   }
   .time-heading {
     min-width: 0;
@@ -2628,47 +2823,38 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 4px;
+    gap: 6px;
     width: 100%;
     padding: 0;
     border: 0;
     background: transparent;
+    font-size: 15px;
   }
   .time-date span {
     color: var(--muted);
-    font-size: 14px;
   }
   .time-date strong {
     display: grid;
     place-items: center;
-    min-width: 32px;
-    height: 32px;
-    border-radius: 999px;
-    font-size: 20px;
+    min-width: 30px;
+    height: 28px;
+    padding: 0 5px;
+    border-radius: var(--r-chip);
     font-weight: 500;
     font-variant-numeric: tabular-nums;
   }
   .time-heading.selected .time-date strong {
-    background: color-mix(in srgb, var(--ink) 14%, transparent);
+    background: color-mix(in srgb, var(--ink) 9%, transparent);
   }
   .time-heading.today .time-date span {
     color: var(--ink);
-  }
-  .time-heading.today .time-date strong {
-    background: var(--ink);
-    color: var(--solid-void, var(--canvas));
-    font-weight: 600;
   }
   .all-day-cell {
     position: relative;
     min-width: 0;
     min-height: 30px;
-    padding: 3px 3px 1px 1px;
-    border-top: 1px solid var(--hairline);
-    border-left: 1px solid var(--hairline);
-  }
-  .all-day-label {
-    border-top: 1px solid var(--hairline);
+    padding: 3px 3px 1px;
+    border-left: 1px solid var(--grid-line);
   }
   /* The add affordance appears with the pointer or the keyboard, over the cell's right end. */
   .all-day-add {
@@ -2680,7 +2866,7 @@
     padding: 0;
     border: 0;
     border-radius: 999px;
-    background: var(--canvas);
+    background: var(--cal-paper);
     color: var(--muted);
     font-size: 17px;
     line-height: 1;
@@ -2714,20 +2900,22 @@
     display: block;
     padding: 0 8px;
     overflow: hidden;
-    font-weight: 600;
+    border-radius: 6px;
+    font-weight: 500;
     text-align: left;
     text-overflow: ellipsis;
   }
-  /* Hour labels sit on their lines; the one under the now time steps aside for it. */
+  /* Hour labels ("10 AM") sit centred on their lines; the one under the now time steps aside for it. */
   .time-axis {
     position: relative;
   }
   .time-label,
   .now-time {
-    padding-right: 8px;
+    padding-right: 10px;
     font-size: 13px;
     line-height: 1;
     text-align: right;
+    white-space: nowrap;
     font-variant-numeric: tabular-nums;
   }
   .time-label {
@@ -2741,28 +2929,20 @@
   }
   .now-time {
     position: absolute;
-    right: 4px;
-    padding: 3px 5px;
+    right: 3px;
+    padding: 3px 6px;
     border-radius: 999px;
     background: var(--accent);
     color: var(--on-accent, var(--canvas));
     font-weight: 600;
+    letter-spacing: -0.01em;
     transform: translateY(-50%);
   }
   .time-day {
     position: relative;
     height: calc(48 * var(--slot-height));
     min-width: 0;
-    border-left: 1px solid var(--hairline);
-  }
-  /* In the week, weekends sit back a little and today is tinted with the accent. */
-  .week .time-day.weekend,
-  .week .time-heading.weekend {
-    background: color-mix(in srgb, var(--ink) 3%, transparent);
-  }
-  .week .time-day.today,
-  .week .time-heading.today {
-    background: color-mix(in srgb, var(--accent) 7%, transparent);
+    border-left: 1px solid var(--grid-line);
   }
   .time-cell {
     box-sizing: border-box;
@@ -2770,18 +2950,17 @@
     position: relative;
   }
   .time-cell.hour-start {
-    border-top: 1px solid var(--hairline);
+    border-top: 1px solid var(--grid-line);
   }
   .drop-target {
-    background: color-mix(in srgb, var(--accent) 20%, var(--surface));
+    background: color-mix(in srgb, var(--accent) 20%, var(--cal-paper));
     box-shadow: inset 0 0 0 2px var(--accent);
   }
   .invalid-drop {
-    background: color-mix(in srgb, var(--danger, #d14b5a) 16%, var(--surface));
+    background: color-mix(in srgb, var(--danger, #d14b5a) 16%, var(--cal-paper));
     box-shadow: inset 0 0 0 2px var(--danger, #d14b5a);
   }
   .drop-status { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); z-index: 40; max-width: calc(100vw - 2rem); margin: 0; padding: 0.6rem 0.9rem; pointer-events: none; color: var(--ink); background: var(--surface-raised); border: 1px solid var(--hairline); border-radius: 6px; font-size: 14px; }
-  .timed-task { position: absolute; z-index: 4; left: 1px; right: 3px; height: calc(var(--slot-height) - 2px); }
   [draggable="true"] { cursor: grab; }
   [draggable="true"]:active { cursor: grabbing; }
   .slot-button {
@@ -2795,7 +2974,7 @@
   }
   .slot-button:hover,
   .slot-button:focus-visible {
-    background: color-mix(in srgb, var(--ink) 6%, transparent);
+    background: color-mix(in srgb, var(--ink) 5%, transparent);
   }
   .slot-button:focus-visible {
     outline-offset: -2px;
@@ -2806,12 +2985,16 @@
     z-index: 1;
     box-sizing: border-box;
     overflow: hidden;
+    /* A lane's own width decides how its title wraps (see the container rule below). */
+    container-type: inline-size;
   }
+  /* A block reads its title in ink (as many lines as it has room for, up to three) over its time, muted. */
   .timed > .timed-content {
     display: flex;
     flex: 1;
     flex-direction: column;
     align-items: flex-start;
+    align-self: stretch;
     gap: 1px;
     min-width: 0;
     padding: 5px 8px;
@@ -2820,42 +3003,75 @@
     border-radius: 0;
     background: transparent;
     color: inherit;
-    line-height: 1.25;
+    line-height: 1.3;
     text-align: left;
   }
-  .timed-content strong,
+  .timed > .timed-content.marked {
+    padding-right: 24px;
+  }
+  .timed-content strong {
+    display: -webkit-box;
+    max-width: 100%;
+    overflow: hidden;
+    font-size: 14px;
+    font-weight: 500;
+    overflow-wrap: break-word;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: var(--lines, 1);
+    line-clamp: var(--lines, 1);
+  }
+  /* In a lane too narrow for a word, the title is one line ending in an ellipsis instead of broken letters. */
+  @container (max-width: 96px) {
+    .timed-content strong {
+      display: block;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
   .timed-content span {
     max-width: 100%;
     overflow: hidden;
+    color: var(--muted);
     font-size: 13px;
+    font-variant-numeric: tabular-nums;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .timed-content strong {
-    font-weight: 600;
-  }
-  .timed-content span {
-    color: var(--muted);
-    font-variant-numeric: tabular-nums;
   }
   /* The block clips what lies outside it, the focus ring included: draw it inside. */
   .timed > .timed-content:focus-visible {
     outline-offset: -2px;
   }
-  /* Under 50 minutes there is one line: the title, then the time. */
+  /* Under 45 minutes there is one line: the title, then the time. */
   .timed.short > .timed-content {
     flex-direction: row;
     align-items: center;
     gap: 6px;
-    padding: 0 8px;
+    padding-block: 0;
   }
   .timed.short strong {
     flex: 0 1 auto;
     min-width: 0;
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
   }
   .timed.short span {
     flex: 1 1 0;
     min-width: 0;
+  }
+  /* What the block knows besides its time, at its top-right: it repeats. The x takes the corner on hover. */
+  .mark {
+    position: absolute;
+    top: 5px;
+    right: 6px;
+    display: grid;
+    color: var(--muted);
+    pointer-events: none;
+  }
+  .timed.short > .mark {
+    top: calc(50% - 6.5px);
+  }
+  :global([data-event]:is(:hover, :focus-within, .picked)) > .mark {
+    opacity: 0;
   }
   /* The bottom edge resizes. */
   .timed .resize {
@@ -2890,12 +3106,13 @@
     border-radius: 50%;
     background: var(--accent);
   }
+  /* Agenda: a day per row, its events the grid's chips in a column, its tasks their circle and title. */
   .agenda section {
     display: grid;
     grid-template-columns: 150px minmax(0, 1fr);
     gap: 0 16px;
-    padding: 12px 0;
-    border-bottom: 1px solid var(--hairline);
+    padding: 14px 0;
+    border-bottom: 1px solid var(--grid-line);
   }
   .agenda h2 {
     margin: 0;
@@ -2912,53 +3129,86 @@
     display: grid;
     place-items: center;
     min-width: 32px;
-    height: 32px;
-    border-radius: 999px;
+    height: 30px;
+    padding: 0 5px;
+    border-radius: var(--r-chip);
     font-size: 20px;
     font-weight: 500;
     font-variant-numeric: tabular-nums;
-  }
-  .agenda .today .agenda-date strong {
-    background: var(--ink);
-    color: var(--solid-void, var(--canvas));
-    font-weight: 600;
   }
   .agenda-date span {
     color: var(--muted);
     font-size: 14px;
     font-weight: 400;
   }
-  .agenda-event {
-    display: flex;
+  .agenda-items {
+    display: grid;
+    gap: 4px;
+  }
+  .agenda-event,
+  .agenda-task {
+    display: grid;
+    grid-template-columns: 132px minmax(0, 1fr) auto auto;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
     width: 100%;
-    min-height: 32px;
-    padding: 4px 8px;
+    min-height: 36px;
+    padding: 4px 12px;
     border: 0;
     border-radius: 8px;
     background: transparent;
-    font-size: 15px;
+    font-size: 14px;
     text-align: left;
   }
-  .agenda-event:hover {
-    background: color-mix(in srgb, var(--ink) 6%, transparent);
+  .agenda-event.tinted {
+    padding-left: 9px;
+    border-left: 3px solid var(--block);
+    background: color-mix(in srgb, var(--block) var(--tint), var(--cal-paper));
   }
-  .agenda-event .when {
-    width: 112px;
-    font-size: 14px;
+  .agenda-event.tinted:hover {
+    background: color-mix(in srgb, var(--block) var(--tint-hot), var(--cal-paper));
   }
-  .agenda-event strong {
+  .agenda-event .when,
+  .agenda-task .when {
+    font-size: 13px;
+  }
+  .agenda-event strong,
+  .agenda-task strong {
     min-width: 0;
     overflow: hidden;
-    font-weight: 600;
+    font-weight: 500;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .agenda-event .where {
     color: var(--muted);
-    font-size: 14px;
+    font-size: 13px;
     white-space: nowrap;
+  }
+  .agenda-event .mark {
+    position: static;
+  }
+  /* A task row: its time, then its circle beside the title that opens it. */
+  .agenda-task {
+    grid-template-columns: 132px auto minmax(0, 1fr);
+    gap: 0 12px;
+    padding-block: 2px;
+    border: 1px solid var(--grid-line);
+  }
+  .agenda-task .check {
+    margin: 0 -8px 0 -6px;
+  }
+  .agenda-open {
+    min-width: 0;
+    padding: 6px 0;
+    overflow: hidden;
+    border: 0;
+    background: transparent;
+    text-align: left;
+  }
+  .agenda-open:hover strong {
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
   .agenda > .hint {
     margin: 0;

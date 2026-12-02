@@ -125,7 +125,7 @@ test("panel fullscreen (Ctrl+F or the Full screen button) fills the window with 
 });
 
 test("] folds the side panel and the grid takes its room; ⋯ offers the same, the choice is remembered, and Keyboard shortcuts lists it", async () => {
-  const { context, page, problems } = await open();
+  const { context, page, problems } = await open(OWNER, { "kitty.calendar.side": "1" });
   const side = page.getByRole("complementary", { name: "Selected date plan" });
   const main = page.locator(".calendar-main");
   await side.waitFor();
@@ -197,7 +197,7 @@ test("at 390px no view scrolls sideways and the surface still reaches the right 
 });
 
 test("the mini month names the picked week; a hovered week's preview ends when the pointer leaves the window", async () => {
-  const { context, page, problems } = await open();
+  const { context, page, problems } = await open(OWNER, { "kitty.calendar.side": "1" });
   const mini = page.getByRole("grid", { name: /^Mini month/ });
   const summary = page.getByRole("status", { name: "Week preview" });
   const picked = await mini.getByRole("row").filter({ has: page.getByRole("gridcell", { selected: true }) }).getByRole("rowheader").textContent();
