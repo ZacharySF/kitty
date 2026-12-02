@@ -3525,7 +3525,9 @@ that lesson. Then the job is filled again, up to `--max-lessons` times.
 - kitty's own Firefox allows one session, so jobs run one at a time there; shared mode fills
   several at once. Evidence and lessons: `data/learn/<job>/<run>/`. Nothing is ever submitted.
 
-Prepare applications has a **Learning** section: how many lessons kitty has learned, what each
+Career → **Learning** (on the rail under Track; its number is the stops kitty can still learn
+from) lists every such stop with its own Teach kitty, and the same panel sits in Prepare
+applications. It shows how many lessons kitty has learned, what each
 was (which job, when, and whether its code landed), the stops it can still learn from, and why it
 cannot teach right now if something blocks it (the teacher command missing, uncommitted code in
 this checkout). Its **Learn automatically** switch is on by default (`learn.auto` in

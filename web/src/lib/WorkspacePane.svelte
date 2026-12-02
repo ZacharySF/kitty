@@ -250,6 +250,10 @@
     {#await import("./Questions.svelte")}{@render pending()}{:then { default: Questions }}
       <Questions demo={workspace?.demo ?? true} />
     {/await}
+  {:else if view === "learning"}
+    {#await import("./Learning.svelte")}{@render pending()}{:then { default: Learning }}
+      <Learning mode="page" demo={workspace?.demo ?? true} />
+    {/await}
   {/if}
 {/key}
 {/snippet}

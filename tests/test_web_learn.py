@@ -78,7 +78,8 @@ def test_only_stops_a_lesson_can_fix_are_offered(app, workspace):
 
     status = web_learn.get(app, conn, "/api/learn/status", {})
 
-    assert status["stops"] == {str(custom): {"cause": "custom_controls", "label": "Unsupported custom controls"}}
+    assert status["stops"] == {str(custom): {"cause": "custom_controls", "label": "Unsupported custom controls",
+                                             "company": "Synthetic 1", "title": "Synthetic internship"}}
     assert status["running"] is False and status["auto"] is True          # learns by itself unless switched off
 
 

@@ -285,7 +285,7 @@ describe("Career", () => {
   });
 
   /** Synthetic rail counts, the same on every read. */
-  const COUNTS = { new: 12, queued: 3, saved: 0, active: 9, interviews: 1, reminders: 0, emails: 2 };
+  const COUNTS = { new: 12, queued: 3, saved: 0, active: 9, interviews: 1, reminders: 0, emails: 2, learnable: 0 };
   const routeCounts = (context) => context.route("**/api/career/summary", (route) => route.fulfill({ json: { counts: COUNTS } }));
 
   test("inside the Resume Workshop the rail folds to icons with count dots; hover, the toggle or Tab opens it over the page", async () => {

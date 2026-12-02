@@ -5,15 +5,17 @@ import assert from 'node:assert/strict';
 import {RAIL_GROUPS,RAIL_MORE,RAIL_VIEWS,countLabel,currentPlace,placeCount,stripDot} from '../src/lib/career/rail.ts';
 import {navigationGroups,navigation} from '../src/lib/workspace.ts';
 
-const COUNTS={new:12,queued:3,saved:0,active:9,interviews:1,reminders:0,emails:2};
+const COUNTS={new:12,queued:3,saved:0,active:9,interviews:1,reminders:0,emails:2,learnable:4};
 const place=(key)=>[...RAIL_GROUPS.flatMap(group=>group.places),...RAIL_MORE].find(item=>item.key===key);
 
 test('the rail lists Overview, then Find, Track and You, with the rest as quieter links',()=>{
   assert.deepEqual(RAIL_GROUPS.map(group=>group.label),['','Find','Track','You']);
   assert.deepEqual(RAIL_GROUPS.flatMap(group=>group.places.map(item=>item.label)),
-    ['Overview','New jobs','All jobs','Queue','Saved','Applied','Interviews','Reminders','Resumes','Profile']);
+    ['Overview','New jobs','All jobs','Queue','Saved','Applied','Interviews','Reminders','Learning','Resumes','Profile']);
   assert.deepEqual(RAIL_MORE.map(item=>item.label),
     ['Email updates','Application list','Resume files','Job sources','Find companies','Rank jobs','Reports','Questions']);
+  // Learning counts the stops kitty can still learn from: a plain dot, not something that asks for you.
+  assert.deepEqual(placeCount(place('learning'),COUNTS),{value:4,urgent:false});
 });
 
 test('every Career page is on the rail and the rail opens only Career pages',()=>{

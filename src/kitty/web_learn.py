@@ -339,9 +339,11 @@ def get(app, conn, path: str, query: dict) -> dict | None:
     _keys(query, set())
     options = app.config.apply.learn
     found = learn.stops(conn)
+    names = _labels_in(conn, sorted(found))
     runs, learned = history(app.settings, conn)
     return {**app.learning.snapshot(),
-            "stops": {str(job_id): {"cause": cause, "label": attempts.CAUSES.get(cause, ("", cause))[1]}
+            "stops": {str(job_id): {"cause": cause, "label": attempts.CAUSES.get(cause, ("", cause))[1],
+                                    "company": names.get(job_id, ("", ""))[0], "title": names.get(job_id, ("", ""))[1]}
                       for job_id, cause in found.items()},
             "auto": options.auto, "browser_mode": app.config.apply.browser.mode,
             "teacher": f"{options.teacher} ({options.model})", "blocked": app.learning.blocker(),

@@ -2,6 +2,7 @@
   import { onMount, tick } from "svelte";
   import { api, safeUrl } from "./api";
   import ApplyHealth from "./ApplyHealth.svelte";
+  import Learning, { type Learning as LearningStatus } from "./Learning.svelte";
   import Questions from "./Questions.svelte";
   import { useWorkspaceContext } from "./workspaceContext.svelte";
   const pane = useWorkspaceContext();
@@ -157,7 +158,7 @@
         (previousRunning && !next.running) || reportStamp !== previousReports
       ) {
         onchanged?.();
-        void refreshLearning();
+        void learningPanel?.refresh();
       }
       observedCount = next.observed.length;
       previousRunning = next.running;
@@ -178,14 +179,12 @@
   $effect(() => {
     if (!pane.active) {
       clearTimeout(timer);
-      clearTimeout(learnTimer);
       allowAuth = false;
       allowRecoveryAI = false;
       plan = null;
       if (dialog?.open) dialog.close();
     } else if (mounted) {
       void refresh();
-      void refreshLearning();
     }
   });
   async function inspect(
@@ -281,144 +280,14 @@
   function restartItem(report: Report) {
     return learning?.browser_mode !== "shared" && (report.note || "").startsWith("restart_firefox:");
   }
-  type LearnJob = {
-    job_id: number;
-    company: string;
-    title: string;
-    state: string;
-    line: string;
-    reason: string | null;
-    lessons: number;
-  };
-  type Learning = {
-    running: boolean;
-    phase: string;
-    jobs: LearnJob[];
-    questions: { id: string; job_id: number; question: string; why: string | null; options: string[] }[];
-    /** Jobs whose latest fill stopped where a lesson can help (kitty.core.apply.learn.stops). */
-    stops: Record<string, { cause: string; label: string }>;
-    auto: boolean;
-    browser_mode: string;
-    teacher: string;
-    /** learn.auto on kitty's Firefox: stops queued until preparation (and its watching) ends. */
-    waiting: number[];
-    /** Why teaching cannot start right now (no teacher command, uncommitted code), or null. */
-    blocked: string | null;
-    /** Lessons whose code reached the checkout, across every run. */
-    learned: number;
-    history: {
-      job_id: number;
-      company: string;
-      title: string;
-      at: string | null;
-      finished: boolean;
-      reason: string;
-      lessons: { verdict: string; summary: string; learned: boolean }[];
-    }[];
-    error: string | null;
-  };
-  let learning = $state<Learning | null>(null);
-  let confirmingTeach = $state<number[] | null>(null);
-  let teachConfirm = $state<HTMLButtonElement>();
-  let teachCancel = $state<HTMLButtonElement>();
-  let teachOpener: HTMLElement | null = null;
-  let answers = $state<Record<string, string>>({});
-  let learnTimer: ReturnType<typeof setTimeout> | undefined;
-  const learnLabels: Record<string, string> = {
-    waiting: "Waiting",
-    filling: "Filling again",
-    teaching: "Teaching",
-    finishing: "Finishing by hand",
-    ready: "Ready for review",
-    stopped: "Stopped",
-  };
-  const stopIds = $derived(
-    Object.keys(learning?.stops ?? {}).map(Number).slice(0, 50),
-  );
+  /** The Learning panel's latest status: which stops get Teach kitty, and the browser mode. */
+  let learning = $state<LearningStatus | null>(null);
+  let learningPanel = $state<{ refresh: () => Promise<void>; askTeach: (ids: number[]) => Promise<void> }>();
   function stopFor(id: number) {
     return learning?.stops[String(id)] ?? null;
   }
-  async function refreshLearning() {
-    if (!pane.active) return;
-    try {
-      const next = await api<Learning>("/learn/status");
-      if (!mounted) return;
-      if (learning?.running && !next.running) onchanged?.();
-      learning = next;
-      clearTimeout(learnTimer);
-      if (next.running && pane.active)
-        learnTimer = setTimeout(() => void refreshLearning(), 3000);
-    } catch {
-      /* Teaching is optional; preparation errors are reported by refresh(). */
-    }
-  }
-  async function askTeach(ids: number[]) {
-    teachOpener = document.activeElement as HTMLElement | null;
-    confirmingTeach = ids;
-    await tick();
-    (teachConfirm?.disabled ? teachCancel : teachConfirm)?.focus();
-  }
-  function cancelTeach() {
-    confirmingTeach = null;
-    teachOpener?.focus();
-  }
-  async function teach() {
-    if (demo || busy || !confirmingTeach) return;
-    busy = true;
-    error = "";
-    try {
-      learning = {
-        ...(learning as Learning),
-        ...(await api<Learning>("/learn/start", { job_ids: confirmingTeach, confirmed: true })),
-      };
-      confirmingTeach = null;
-      await refreshLearning();
-    } catch (cause) {
-      error = cause instanceof Error ? cause.message : "Unable to start teaching";
-    } finally {
-      busy = false;
-    }
-  }
-  async function sendAnswer(id: string) {
-    busy = true;
-    error = "";
-    try {
-      await api("/learn/answer", { id, answer: answers[id] ?? "" });
-      delete answers[id];
-      await refreshLearning();
-    } catch (cause) {
-      error = cause instanceof Error ? cause.message : "Unable to send the answer";
-    } finally {
-      busy = false;
-    }
-  }
-  async function stopLearning() {
-    busy = true;
-    error = "";
-    try {
-      await api("/learn/stop", {});
-      await refreshLearning();
-    } catch (cause) {
-      error = cause instanceof Error ? cause.message : "Unable to stop teaching";
-    } finally {
-      busy = false;
-    }
-  }
-  async function setAuto(enabled: boolean) {
-    busy = true;
-    error = "";
-    try {
-      await api("/learn/auto", { enabled });
-      await refreshLearning();
-    } catch (cause) {
-      error = cause instanceof Error ? cause.message : "Unable to save the learning setting";
-      await refreshLearning();
-    } finally {
-      busy = false;
-    }
-  }
-  function shortDate(at: string | null) {
-    return at ? new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
+  function askTeach(ids: number[]) {
+    void learningPanel?.askTeach(ids);
   }
   export async function reviewSelected() {
     await inspect("selected");
@@ -458,11 +327,9 @@
   }
   onMount(() => {
     mounted = true;
-    void refreshLearning();
     return () => {
       mounted = false;
       clearTimeout(timer);
-      clearTimeout(learnTimer);
     };
   });
 </script>
@@ -673,123 +540,13 @@
         recorded.
       </p>{/each}
   {/if}
-  {#if learning && (!compact || confirmingTeach || learning.jobs.length || learning.error || learning.waiting.length)}
-    <section class="learning" aria-labelledby="learning-title">
-      <div class="row learning-head">
-        <h4 id="learning-title">Learning</h4>
-        <span class="muted">{learning.learned} {learning.learned === 1 ? "lesson" : "lessons"} learned</span>
-        {#if !compact}<label class="auto" title="After a fill run, teach kitty about the stops a lesson can fix"
-            ><input
-              type="checkbox"
-              checked={learning.auto}
-              disabled={busy || demo}
-              onchange={(event) => void setAuto(event.currentTarget.checked)}
-            /> Learn automatically</label
-          >{/if}
-      </div>
-      {#if learning.blocked}<p class="warning">Can't teach: {learning.blocked}</p>{/if}
-      {#if learning.waiting.length}<div class="row">
-          <p>
-            {learning.waiting.length} {learning.waiting.length === 1 ? "stop waits" : "stops wait"} for preparation
-            to stop.
-          </p>
-          <button class="button" onclick={stop} disabled={busy || status?.phase === "stopping"}
-            >Stop watching and teach now</button
-          >
-        </div>{/if}
-      {#if !compact && stopIds.length && !learning.running && !confirmingTeach}<button
-          class="button"
-          title="Jobs whose last fill stopped where a lesson can help"
-          onclick={() => askTeach(stopIds)}
-          disabled={busy}
-          >Teach kitty on {stopIds.length} {stopIds.length === 1 ? "stop" : "stops"}</button
-        >{/if}
-      {#if confirmingTeach}
-        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-        <div
-          class="row"
-          role="group"
-          aria-label="Confirm teaching"
-          onkeydown={(event) => {
-            if (event.key === "Escape") {
-              event.stopPropagation();
-              cancelTeach();
-            }
-          }}
-        >
-          <p>Fills again. If it stops, {learning?.teacher || "the teacher"} changes kitty's code.</p>
-          <button bind:this={teachConfirm} class="button primary" onclick={teach} disabled={busy || demo}
-            >Start teaching</button
-          >
-          <button bind:this={teachCancel} class="button" onclick={cancelTeach} disabled={busy}>Cancel</button>
-        </div>
-      {/if}
-      {#if learning?.jobs.length}
-        <ul class="reports" aria-live="polite">
-          {#each learning.jobs as job (job.job_id)}<li>
-              <strong>#{job.job_id} · {job.company} — {job.title}</strong>
-              <span class="badge">{learnLabels[job.state] ?? job.state}</span>
-              {#if job.reason || job.line}<p class="muted">{job.reason || job.line}</p>{/if}
-              {#each learning.questions.filter((item) => item.job_id === job.job_id) as question (question.id)}
-                <form
-                  class="question"
-                  onsubmit={(event) => {
-                    event.preventDefault();
-                    void sendAnswer(question.id);
-                  }}
-                >
-                  <label for={`answer-${question.id}`}>{question.question}</label>
-                  <div class="row answer">
-                    <input
-                      id={`answer-${question.id}`}
-                      class="grow"
-                      type="text"
-                      maxlength="2000"
-                      autocomplete="off"
-                      title={[question.why, question.options.length ? `Choices: ${question.options.join(", ")}` : ""]
-                        .filter(Boolean).join(". ")}
-                      bind:value={answers[question.id]}
-                    />
-                    <button class="button primary" disabled={busy}>Send answer</button>
-                  </div>
-                </form>
-              {/each}
-            </li>{/each}
-        </ul>
-      {/if}
-      {#if learning?.running}<button
-          class="button"
-          onclick={stopLearning}
-          disabled={busy || learning.phase === "stopping"}>Stop teaching</button
-        >{/if}
-      {#if learning?.error}<p class="error-banner" role="alert">{learning.error}</p>{/if}
-      {#if !compact}
-        <details class="history" open={learning.history.length > 0 && learning.history.length <= 5}>
-          <summary>What kitty learned</summary>
-          {#if !learning.history.length}<p class="muted">No lessons yet. Kitty learns when a fill stops.</p>{/if}
-          <ul class="reports">
-            {#each learning.history as run (`${run.job_id}:${run.at}`)}<li>
-                <strong>#{run.job_id} · {run.company || "Removed job"} — {run.title}</strong>
-                <span class="badge"
-                  >{run.lessons.some((lesson) => lesson.learned)
-                    ? "Learned"
-                    : run.finished
-                      ? "Ready for review"
-                      : "Stopped"}</span
-                >
-                <span class="muted">{shortDate(run.at)}</span>
-                {#each run.lessons.filter((lesson) => lesson.summary) as lesson, index (index)}<p
-                    class:muted={!lesson.learned}
-                  >
-                    {lesson.summary}
-                  </p>{/each}
-                {#if !run.lessons.length && run.reason}<p class="muted">{run.reason}</p>{/if}
-              </li>{/each}
-          </ul>
-        </details>
-      {/if}
-    </section>
-  {/if}
+  <Learning
+    bind:this={learningPanel}
+    mode={compact ? "job" : "drawer"}
+    {demo}
+    onstatus={(next) => (learning = next)}
+    {onchanged}
+  />
   <p class="muted safety">
     You review consent, security checks and final submission. Leaving this
     screen does not stop preparation.
@@ -1049,41 +806,6 @@
   }
   .observed {
     color: var(--success);
-  }
-  .learning {
-    margin: 1rem 0 0.8rem;
-    border-top: 1px solid var(--hairline);
-    padding-top: 0.8rem;
-  }
-  .learning h4 {
-    margin: 0;
-  }
-  .learning-head .auto {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    margin-left: auto;
-  }
-  .history {
-    margin-top: 0.6rem;
-  }
-  .learning > .row {
-    margin-bottom: 0.6rem;
-  }
-  .question {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0.35rem;
-    margin: 0.5rem 0;
-  }
-  .answer input {
-    flex: 1 1 12rem;
-    min-width: 0;
-    padding: 0.4rem;
-    border: 1px solid var(--border);
-    background: var(--surface);
-    color: var(--ink);
-    border-radius: 0.4rem;
   }
   .warning {
     color: var(--warning);

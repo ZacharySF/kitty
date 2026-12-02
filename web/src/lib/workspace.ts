@@ -40,6 +40,7 @@ export const navigation = [
   { id: "mail", label: "Email updates", icon: "mail", module: "applyai" },
   { id: "triage", label: "Rank jobs", icon: "sources", module: "applyai" },
   { id: "questions", label: "Application questions", icon: "questions", module: "applyai" },
+  { id: "learning", label: "Learning", icon: "ai", module: "applyai" },
 ] as const satisfies readonly { id: string; label: string; icon: string; module: ModuleId | null }[];
 export type View = (typeof navigation)[number]["id"];
 /**
@@ -154,6 +155,7 @@ export const navigationGroups: { label: string; shortcut: string; tone: string; 
       "mail",
       "reports",
       "questions",
+      "learning",
     ],
   },
   { label: "Study", shortcut: "", tone: "var(--c3)", views: ["study", "math", "learnharness", "flashcards", "notes", "quick-notes", "sheets", "schema", "documents"] },
