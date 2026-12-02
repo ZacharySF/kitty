@@ -459,6 +459,30 @@ describe("Home layout editing", () => {
     await context.close();
   });
 
+  test("in edit mode a widget is dragged by grabbing it anywhere, not only its handle; a press without moving leaves it where it is", async () => {
+    const { page, problems, context } = await open("today");
+    const board = await editHome(page);
+    const note = widget(board, "note");
+    const upNext = widget(board, "next");
+    assert.equal(await stacked(upNext, note), false, "the demo's Quick note already sits under Up next");
+    const start = center(await note.boundingBox());
+    // A press and release in place moves nothing.
+    const before = rounded(await note.boundingBox());
+    await page.mouse.click(start.x, start.y);
+    await settle(page);
+    assert.deepEqual(rounded(await note.boundingBox()), before, "a click moved the widget");
+    const under = await upNext.boundingBox();
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(under.x + under.width / 2, under.y + under.height * 0.75, { steps: 12 });
+    await page.locator("[data-drag-preview]").waitFor();
+    await page.mouse.up();
+    await settle(page);
+    assert.ok(await stacked(upNext, note), "Quick note did not land under Up next");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
   test("the dividers between the widget columns and beside Rika's column set their widths, within limits, and keep them after a reload", async () => {
     const { page, problems, context } = await open("today");
     const board = await editHome(page);

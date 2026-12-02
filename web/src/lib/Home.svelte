@@ -664,7 +664,8 @@
             ondragover={(event) => { if (toneInHand !== null && !dragged) { event.preventDefault(); toneOver = widget; } else over(event, index, row); }}
             ondragleave={() => { if (toneOver === widget) toneOver = null; }}
             ondrop={(event) => { event.preventDefault(); if (toneInHand !== null && !dragged) { paint(widget); toneOver = null; toneInHand = null; } }}
-            onclick={() => { if (editing && toneInHand !== null) paint(widget); }}>
+            onclick={() => { if (editing && toneInHand !== null) paint(widget); }}
+            onpointerdown={(event) => { if (editing && toneInHand === null && !(event.target as HTMLElement).closest("button, input, textarea, select, a, [data-resize], .widget-tools")) carry(event, widget); }}>
             {#if editing}
               <WidgetTools id={widget} title={titleOf(widget)} tone={tones.find((item) => item.startsWith(`${widget}:`))?.slice(widget.length + 1) ?? ""} half={half(widget)}
                 looks={looksOn ? looksFor(widget) : []} look={drawn ?? ""}
@@ -1110,8 +1111,14 @@
     outline: 2px solid var(--accent);
     outline-offset: 3px;
   }
+  /* In edit mode a widget is grabbed anywhere on it (its controls and bottom edge keep their own jobs). */
   .board.editing .slot {
     position: relative;
+    cursor: grab;
+    touch-action: none;
+  }
+  .board.editing .slot.dragged {
+    cursor: grabbing;
   }
   .handle {
     touch-action: none;
