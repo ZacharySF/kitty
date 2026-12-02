@@ -4,7 +4,7 @@
   import TimerSettings from "./TimerSettings.svelte";
   import { minutesLabel, phaseLabel, type Settings, type Workspace } from "./types";
 
-  /** The session's timer band, under the current task: clock and state, the phase's bar, the controls and ⚙ settings. */
+  /** The session's timer band, at the foot of the column: phase and clock with the controls on its line, the phase's bar under both. Shortcuts live in the buttons' titles. */
   let { data, targetId = $bindable(), remaining, clockLabel, phaseTotal, disabled, ontimer, onsettings }: {
     data: Workspace;
     targetId: string;
@@ -29,33 +29,27 @@
   <hr class="rule" />
   <div class="line">
     <div class="time">
+      <span class="state" title={rhythm}><span>{status}</span><span class="num">Session {timer.cycle + 1}</span>{#if timer.status !== "idle" && goal}<span class="goal-name">{goal.title}</span>{/if}</span>
       <span class="clock" role="timer">{clockLabel}</span>
-      <span class="state" title={rhythm}>{status}</span>
-    </div>
-    <div class="track">
-      <div class="bar" role="progressbar" aria-label={`${phaseLabel(timer.phase)}, ${clockLabel.replace(/^0/, "")} left of ${total}`}
-        aria-valuemin={0} aria-valuemax={phaseTotal} aria-valuenow={Math.round(phaseTotal - remaining)}><i style:transform={`scaleX(${done})`}></i></div>
-      <span class="meta">
-        <span class="num">Session {timer.cycle + 1}</span>
-        {#if timer.status !== "idle" && goal}<span class="goal-name">{goal.title}</span>{/if}
-        {#if timer.status === "idle" && data.targets.length}<span class="goal"><Select kind="list" label="Goal" options={goals} bind:value={targetId} {disabled} /></span>{/if}
-      </span>
     </div>
     <div class="actions">
-      {#if timer.status === "running"}<Button size="lg" variant="solid" intent="primary" {disabled} onclick={() => ontimer("pause")}>Pause <kbd>Space</kbd></Button>
-      {:else if timer.status === "paused"}<Button size="lg" variant="solid" intent="primary" {disabled} onclick={() => ontimer("resume")}>Resume <kbd>Space</kbd></Button>
-      {:else}<Button variant="solid" intent="primary" size="lg" {disabled} onclick={() => ontimer("start")}>Start session <kbd>Space</kbd></Button>{/if}
-      {#if timer.phase === "short_break" && timer.status !== "idle"}<Button variant="ghost" {disabled} onclick={() => ontimer("skip_break")}>Skip break <kbd>B</kbd></Button>{/if}
-      {#if timer.status !== "idle"}<Button variant="ghost" {disabled} onclick={() => ontimer("stop")}>Stop <kbd>S</kbd></Button>{/if}
+      {#if timer.status === "idle" && data.targets.length}<span class="goal"><Select kind="list" label="Goal" options={goals} bind:value={targetId} {disabled} /></span>{/if}
       <TimerSettings settings={data.settings} {disabled} onsave={onsettings} />
+      {#if timer.phase === "short_break" && timer.status !== "idle"}<Button variant="ghost" title="Skip break (B)" {disabled} onclick={() => ontimer("skip_break")}>Skip break</Button>{/if}
+      {#if timer.status !== "idle"}<Button variant="ghost" title="Stop (S)" {disabled} onclick={() => ontimer("stop")}>Stop</Button>{/if}
+      {#if timer.status === "running"}<Button size="lg" variant="solid" intent="primary" title="Pause (Space)" {disabled} onclick={() => ontimer("pause")}>Pause</Button>
+      {:else if timer.status === "paused"}<Button size="lg" variant="solid" intent="primary" title="Resume (Space)" {disabled} onclick={() => ontimer("resume")}>Resume</Button>
+      {:else}<Button variant="solid" intent="primary" size="lg" title="Start session (Space)" {disabled} onclick={() => ontimer("start")}>Start session</Button>{/if}
     </div>
   </div>
+  <div class="bar" role="progressbar" aria-label={`${phaseLabel(timer.phase)}, ${clockLabel.replace(/^0/, "")} left of ${total}`}
+    aria-valuemin={0} aria-valuemax={phaseTotal} aria-valuenow={Math.round(phaseTotal - remaining)}><i style:transform={`scaleX(${done})`}></i></div>
 </section>
 
 <style>
   .band {
     display: grid;
-    gap: 20px;
+    gap: 16px;
     margin-top: auto;
   }
   .rule {
@@ -68,12 +62,13 @@
   .line {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
+    align-items: end;
+    justify-content: space-between;
     gap: 16px 28px;
   }
   .time {
     display: grid;
-    gap: 4px;
+    gap: 6px;
   }
   .clock {
     color: var(--ink);
@@ -82,14 +77,11 @@
     letter-spacing: -0.04em;
   }
   .state {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
     color: var(--muted);
     font: 600 var(--fs-label) / 1.3 var(--font-ui);
-  }
-  .track {
-    flex: 1;
-    display: grid;
-    gap: 8px;
-    min-width: 120px;
   }
   .bar {
     height: 4px;
@@ -107,21 +99,14 @@
   .break-phase .bar i {
     background: var(--success);
   }
-  .meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px 12px;
-    min-height: var(--control-h);
-    color: var(--muted);
-    font-size: var(--fs-label);
-  }
   .num {
+    color: var(--subtle);
     font: 500 var(--fs-chrome) / 1 var(--font-code);
     font-variant-numeric: tabular-nums;
   }
   .goal-name {
     color: var(--ink);
+    font-weight: 500;
   }
   .actions {
     display: flex;
@@ -133,12 +118,8 @@
   :global(:root body) .actions :global(.br-btn[data-size="lg"]) {
     height: calc(var(--control-h-lg) + 12px);
     min-height: calc(var(--control-h-lg) + 12px);
-    padding-inline: 22px;
+    padding-inline: 26px;
     font-size: calc(var(--fs-control) + 2.5px);
-  }
-  kbd {
-    font-size: 0.75em;
-    opacity: 0.78;
   }
   @media (prefers-reduced-motion: reduce) {
     .bar i {

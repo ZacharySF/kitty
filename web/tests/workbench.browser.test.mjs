@@ -601,7 +601,7 @@ describe("study timer", () => {
     assert.match(await top.textContent(), /\d\d:\d\d/);
     assert.equal(await page.locator("aside.focus-bar").count(), 0, "the full-width focus strip is still shown");
     await top.click();
-    const pause = page.getByRole("button", { name: "Pause", exact: true });
+    const pause = page.getByRole("group", { name: "Study timer controls" }).getByRole("button", { name: "Pause", exact: true });
     await pause.click();
     await page.waitForFunction(() => /paused/i.test(document.querySelector('.system-bar [aria-label^="Study timer"]')?.getAttribute("aria-label") ?? ""));
     assert.deepEqual(problems, []);
@@ -855,7 +855,7 @@ describe("study classes first", () => {
     await pick.click();
     assert.equal(await pick.getAttribute("aria-expanded"), "true");
     await page.getByRole("region", { name: subject, exact: true }).getByRole("heading", { level: 2, name: subject }).waitFor();
-    await page.getByRole("region", { name: "Current task" }).getByText(subject).first().waitFor();
+    await page.getByRole("region", { name: "Current task" }).getByRole("heading", { level: 3, name: "Nothing due for this class" }).waitFor();
 
     // The chosen class and both panels survive a reload.
     await page.reload();

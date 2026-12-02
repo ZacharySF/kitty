@@ -16,7 +16,6 @@
   import SubjectsColumn from "./study/SubjectsColumn.svelte";
   import ToolsView from "./study/ToolsView.svelte";
   import type { Collection, Guide, GuideState, Item, Session, Settings, StudyTool, Workspace } from "./study/types";
-  import AskRika from "./rika/AskRika.svelte";
   import StudyNotes from "./study/StudyNotes.svelte";
   import { useFocus } from "./rika/focus.svelte";
 
@@ -592,7 +591,6 @@
           <span class="grow"></span>
           <button type="button" class="icon" bind:this={guideButton} aria-label="Guide & notes" aria-pressed={guideOpen} title="Guide & notes (])"
             onclick={() => toggleGuide()}><Icon name="notes" size={16} /></button>
-          <AskRika />
         </header>
         <div class="work" class:guide={guideOpen}>
           <div class="stage" class:map={tab === "map"} class:bleed={tab === "session" || tab === "exams" || tab === "map" || tab === "tools"}

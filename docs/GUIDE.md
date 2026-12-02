@@ -1625,16 +1625,18 @@ Likewise, Notes implements the workflows above, not the Obsidian plugin ecosyste
 study time and its next exam; choosing one opens its tasks and concepts under it
 (tick a task done, ✎ edits) and gives it the pane beside. **Open study** holds
 tasks without a class; **+** adds a class. The pane's tabs are Session, Progress,
-Exams & plans, Mind map, Tools and Notes, beside **Guide & notes** and Ask Rika.
+Exams & plans, Mind map, Tools and Notes, beside **Guide & notes** (Ctrl + R opens
+Rika here as on any page).
 Press **[** to fold the class list away (on a phone it starts folded and opens
 above the pane) and **]** to open **Guide & notes** beside the work: the current
 phase's guide steps (‹ › browse the others), session notes with **+ Distraction**,
 and spaced returns due. Both, and the chosen class, are remembered.
-**Session** puts the class's current task first (open tasks by priority, then due
-date) with its checklist; the timer is the band under it, with the clock, the
-phase's bar and **Start session** (Space; S stops, B skips a break). **Up next**
-lists the next tasks with a break before each and when the queue would end; click
-one to make it the current task, and press **t** to add a task to the queue.
+**Session** is one column: the class's current task first (open tasks by priority,
+then due date) with its checklist, then **Up next**, the next tasks with a break
+before each and when the queue would end (click one to make it the current task;
+**t** or **+ Add** adds a task), and the timer band at the foot: the phase, the
+clock with ⚙, Stop and **Start session** on its line, and the phase's bar
+(Space starts and pauses, S stops, B skips a break; each button's tooltip says so).
 **Full guide ›** opens all fourteen steps as phase columns or a rail, the step
 notes, the return review and saved reflections; the guide saves itself. The ⚙ in
 the timer band opens timer settings: focus and break lengths in 5-minute steps,

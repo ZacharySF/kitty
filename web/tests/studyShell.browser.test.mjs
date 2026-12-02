@@ -95,7 +95,7 @@ async function pickClass(page, name) {
 }
 
 describe("study shell: classes first, tools beside", () => {
-  test("a persistent class list beside the class's pane; the pane holds the six tabs, Guide & notes and Ask Rika", async () => {
+  test("a persistent class list beside the class's pane; the pane holds the six tabs and Guide & notes, no Ask Rika", async () => {
     const { page, problems, context } = await open();
     const classes = page.getByRole("complementary", { name: "Classes" });
     await classes.getByRole("heading", { level: 1, name: "Study" }).waitFor();
@@ -115,7 +115,7 @@ describe("study shell: classes first, tools beside", () => {
     assert.deepEqual((await tabs.getByRole("button").allTextContents()).map((text) => text.trim()), TABS);
     assert.equal(await tabs.getByRole("button", { name: "Session" }).getAttribute("aria-current"), "page");
     assert.equal(await pane.getByRole("button", { name: "Guide & notes", exact: true }).getAttribute("aria-pressed"), "false");
-    await pane.getByRole("button", { name: "Ask Rika" }).waitFor();
+    assert.equal(await pane.getByRole("button", { name: "Ask Rika" }).count(), 0, "Study's header still has Ask Rika; Ctrl + R opens her");
     const [list, box] = await Promise.all([rect(classes), rect(pane)]);
     assert.ok(list.right <= box.left, "the class list is not beside the pane");
     const overflow = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
@@ -172,13 +172,14 @@ describe("study shell: classes first, tools beside", () => {
 });
 
 describe("study session: task first, timer second", () => {
-  test("the current task heads the page with its checklist; the timer band sits under it; the queue puts breaks between tasks", async () => {
+  test("one column: the current task heads it with its checklist, Up next under it, the timer band at its foot", async () => {
     const { page, problems, context, timer } = await open();
     await pickClass(page, seed.chem.name);
     const focus = page.getByRole("region", { name: "Current task" });
     const heading = focus.getByRole("heading", { level: 3 });
     assert.equal(await heading.textContent(), seed.headline.title, "the highest-priority task is not the headline");
     await focus.getByText(/13 days/).waitFor();
+    assert.equal(await focus.getByText(seed.chem.name, { exact: true }).count(), 0, "the class name is repeated under the pane's header");
     const checks = focus.getByRole("checkbox");
     assert.deepEqual((await checks.allTextContents()).map((text) => text.trim()), ["ICE tables", "Le Chatelier shifts", "Ksp and solubility"]);
     assert.equal(await checks.first().getAttribute("aria-checked"), "true");
@@ -190,20 +191,26 @@ describe("study session: task first, timer second", () => {
     }, { id: seed.headline.id });
     await page.waitForFunction(() => document.querySelectorAll('[aria-label="Current task"] [role="checkbox"][aria-checked="true"]').length === 2);
 
-    // The timer is the band below the headline: the clock, the phase's progress and one Start.
+    // The timer is the band at the foot: the clock and the actions on one line, the phase's bar under them.
     assert.ok(await focus.getByRole("region", { name: "Session timer" }).count(), "the timer is not inside the current task");
     const [title, band] = await Promise.all([rect(heading), rect(timer)]);
     assert.ok(band.top > title.bottom, "the timer is not under the task");
     assert.match(await timer.getByRole("timer").textContent(), /^\d\d:\d\d$/);
     assert.equal(await page.getByRole("button", { name: /^Start session/ }).count(), 1, "Start session is duplicated");
-    const start = await rect(timer.getByRole("button", { name: /^Start session/ }));
+    const startButton = timer.getByRole("button", { name: /^Start session/ });
+    const [start, clock, bar] = await Promise.all([rect(startButton), rect(timer.getByRole("timer")), rect(timer.getByRole("progressbar"))]);
     assert.ok(start.height >= 44, "the session action is too small to tap");
+    assert.ok(Math.abs((start.top + start.bottom) / 2 - (clock.top + clock.bottom) / 2) <= 12, "the actions are not on the clock's line");
+    assert.ok(bar.top >= clock.bottom, "the phase's bar is not under the clock");
+    assert.equal(await timer.locator("kbd").count(), 0, "keycaps crowd the timer's buttons");
+    assert.match(await startButton.getAttribute("title"), /Space/, "the start shortcut is not named");
     await timer.getByRole("button", { name: "Timer settings" }).waitFor();
 
-    // Up next: a break, then the next task, each with its minutes; the queue says when it ends.
-    const queue = page.getByRole("complementary", { name: "Up next" });
-    const [left, right] = await Promise.all([rect(focus), rect(queue)]);
-    assert.ok(left.right <= right.left, "the queue is not beside the task");
+    // Up next: under the task in the same column, a break, then the next task, each with its minutes.
+    assert.equal(await page.getByRole("complementary", { name: "Up next" }).count(), 0, "Up next is still a column of its own");
+    const queue = focus.getByRole("region", { name: "Up next" });
+    const [left, list] = await Promise.all([rect(heading), rect(queue)]);
+    assert.ok(Math.abs(left.left - list.left) <= 1 && list.top > left.bottom && list.bottom <= band.top, "the queue is not under the task, above the timer");
     const rows = (await queue.getByRole("listitem").allInnerTexts()).map((text) => text.replace(/\s+/g, " ").trim());
     assert.match(rows[0], /^Break \d+ min$/);
     assert.match(rows[1], new RegExp(`^${seed.webwork.title} \\d+ min$`));
@@ -252,8 +259,8 @@ describe("study session: task first, timer second", () => {
     await classes.waitFor();
     const pane = page.locator("section.pane");
     assert.ok((await rect(classes)).bottom <= (await rect(pane)).top, "the class list is not above the pane");
-    for (const name of ["Classes", "Up next"]) {
-      const box = await rect(page.getByRole("complementary", { name }));
+    for (const [name, place] of [["Classes", page.getByRole("complementary", { name: "Classes" })], ["Up next", page.getByRole("region", { name: "Up next" })]]) {
+      const box = await rect(place);
       assert.ok(box.left >= 0 && box.right <= PHONE.width, `${name} is clipped at 390px`);
     }
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the open class list scrolls sideways");
