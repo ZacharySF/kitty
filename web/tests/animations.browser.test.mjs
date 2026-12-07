@@ -16,10 +16,11 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await server?.close(); await backend?.stop(); });
 
-async function open(hash) {
+/** `hash`'s page with the module on; `ui` adds to the build's ui (a home arrangement, say). */
+async function open(hash, ui = {}) {
   const context = await browser.newContext({ viewport: { width: 1568, height: 942 } });
   await backend.authorize(context);
-  await routeBuild(context, { ui: { animations: { on: true } } });
+  await routeBuild(context, { ui: { animations: { on: true }, ...ui } });
   await context.route("**/api/account", (route) => route.request().method() === "GET"
     ? route.fulfill({ json: { configured: false, identity: null, onboarding: { welcome_completed: true, tutorial_completed: true } } }) : route.continue());
   await context.route("**/api/rika/alerts", (route) => route.fulfill({ json: { alerts: [] } }));
@@ -132,6 +133,23 @@ test("pressing a control keeps its own placement and its own easing", async () =
   await page.mouse.up();
   assert.ok(Math.abs(pressed.x - before.x) <= 1 && Math.abs(pressed.y - before.y) <= 1, `the pressed control jumped from ${JSON.stringify(before)} to ${JSON.stringify(pressed)}`);
   assert.ok(pressed.width < 160, "the pressed control did not give");
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("pressing a home tile away from its title still opens the tile's page", async () => {
+  // The title's button covers its tile through an overlay; the press's give must not shrink
+  // that overlay back to the title, or the release lands on the tile's body and opens nothing.
+  const { context, page, problems } = await open("today", { home: { columns: [["cards", "focus"], ["clock"]], hidden: ["agenda", "note", "next", "agents", "session", "goals", "week", "pipeline"], widths: [1, 1], rika: 0, heights: [], template_offered: true } });
+  const tile = page.locator('.board .slot[data-widget="cards"]');
+  await tile.getByRole("button", { name: "Flashcards" }).waitFor({ timeout: 60_000 });
+  await page.waitForFunction(() => !document.documentElement.dataset.nav, null, { timeout: 5_000 });
+  const box = await tile.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.7);
+  await page.mouse.down();
+  await page.waitForTimeout(150);
+  await page.mouse.up();
+  await page.waitForFunction(() => location.hash.startsWith("#flashcards"), null, { timeout: 5_000 });
   assert.deepEqual(problems, []);
   await context.close();
 });

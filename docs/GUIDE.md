@@ -1996,8 +1996,8 @@ a column share a row as two squares, and one with no small neighbour (or on a bo
 narrow for half a column) takes its whole row.
 
 A widget that has a page (Goals, This week, Applications, Flashcards, Focus) opens it from
-its title, which ends in a chevron; on a tile, pressing anywhere that is not a control does
-the same. **Goals** draws a gauge per active goal (up to three, nested, the first
+its title; on a tile, pressing anywhere that is not a control does the same, including
+with Animations enabled. **Goals** draws a gauge per active goal (up to three, nested, the first
 outermost), filled as far as the goal is along, beside each goal's percentage and days
 left. **Applications** shows how many are active and a slim bar per stage, as tall as its
 share of the busiest stage; with none it says so and offers **Find jobs**. **This week**

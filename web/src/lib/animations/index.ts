@@ -99,8 +99,12 @@ export function start(): void {
   const give = (item: HTMLElement, from: number, to: number, duration: number, easing: string, fill: FillMode = "none") =>
     item.animate([{ transform: `scale(${from})` }, { transform: `scale(${to})` }], { duration, easing, fill, composite: "add" });
   let held: { item: HTMLElement; depth: number; pressing: Animation } | null = null;
-  const hold = (item: HTMLElement) => {
+  const hold = (item: HTMLElement, x: number, y: number) => {
     const rect = item.getBoundingClientRect();
+    // Pressed outside its own box: a pseudo-element stretched it over its tile. A transform would
+    // make it that overlay's containing block and pull the overlay in from under the pointer, so
+    // the release would land elsewhere and the press would never click; the tile gives instead.
+    if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return;
     // At most a few pixels across, so a wide row barely gives and a small button gives a little more.
     const depth = Math.max(0.96, 1 - 8 / Math.max(rect.width, rect.height, 1));
     held = { item, depth, pressing: give(item, 1, depth, 90, "ease-out", "forwards") };
@@ -121,7 +125,7 @@ export function start(): void {
     if (still() || event.button !== 0) return;
     if (target?.closest?.(PRESSABLE)) ring(event.clientX, event.clientY);
     const item = target?.closest?.<HTMLElement>(GIVES);
-    if (item && !item.matches(':disabled, [aria-disabled="true"]')) hold(item);
+    if (item && !item.matches(':disabled, [aria-disabled="true"]')) hold(item, event.clientX, event.clientY);
   }, { capture: true, passive: true });
   for (const type of ["pointerup", "pointercancel", "dragstart"] as const) listen(type, release, { capture: true, passive: true });
   undo.push(release);
