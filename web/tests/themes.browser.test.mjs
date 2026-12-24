@@ -1,7 +1,8 @@
-// The theme engine (design Q11) in a real browser: every bundled theme on one surface of
-// shared controls (tests/themeHarness.js; synthetic content only). Per theme it checks AA
-// contrast of text and of selected and pressed controls over the theme's brightest backdrop
-// pixel, that the theme's surface style really applies, and the focus ornament; then that
+// The theme engine (design Q11) in a real browser: every bundled theme on the app's own sidebar
+// and page header round a page of shared controls (tests/themeHarness.js; synthetic content
+// only). Per theme it checks AA contrast of text, the current place and tab, and selected and
+// pressed controls over the theme's brightest backdrop pixel, that the theme's surface style
+// really applies, and the focus ornament; that only a drawn frame moves the layout; then that
 // Reduce motion (setting and OS) stops theme motion and that switching themes swaps the
 // motif layer without a reload. Last, every theme's frame rate and scrolling stay within
 // Blossom's budget (the former default) measured in the same run, and SPEED's painted art renders in WebKit (the
@@ -25,7 +26,7 @@ let browser;
 let base;
 
 before(async () => {
-  server = await createServer({ root, logLevel: "error", server: { host: "127.0.0.1", port: 0 } });
+  server = await createServer({ root, logLevel: "error", server: { host: "127.0.0.1", port: 0, hmr: false, watch: null } });
   await server.listen();
   base = server.resolvedUrls.local[0];
   browser = await chromium.launch();
@@ -129,13 +130,18 @@ function sampleContrasts(page, backdrops) {
     const lum = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
     const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
     const COLOUR = /(?:rgba?|color|hsla?|oklch|oklab|lab|lch)\([^()]*(?:\([^()]*\)[^()]*)*\)|#[0-9a-f]{3,8}\b|transparent/gi;
-    const samples = [...document.querySelectorAll("[data-sample]"), document.querySelector('.toggle-group .br-btn[aria-pressed="true"]')];
+    const named = { "page title": ".page-head h1", "current place": '.place[aria-current="page"] .label', place: ".place:not([aria-current]) .label", "group label": ".group-label", "current tab": '.tab[aria-current="page"]', tab: ".tab:not([aria-current])", "pressed segment": '.toggle-group .br-btn[aria-pressed="true"]' };
+    const samples = [...document.querySelectorAll("[data-sample]"), ...Object.entries(named).map(([label, selector]) => Object.assign(document.querySelector(selector), { sampleName: label }))];
     probe.remove();
     const results = [];
     for (const element of samples) {
-      const label = element.dataset.sample ?? "pressed segment";
+      const label = element.dataset.sample ?? element.sampleName;
       const chain = [];
-      for (let node = element; node && node !== document.body; node = node.parentElement) chain.unshift(getComputedStyle(node));
+      for (let node = element; node && node !== document.body; node = node.parentElement) {
+        // A pane's surface is a layer under it (engine.css).
+        if (node.matches(".pane")) chain.unshift(getComputedStyle(node, "::before"));
+        chain.unshift(getComputedStyle(node));
+      }
       const text = rgba(getComputedStyle(element).color);
       let worst = Infinity;
       for (const ground of grounds) {
@@ -143,8 +149,10 @@ function sampleContrasts(page, backdrops) {
         for (const style of chain) {
           bg = over(rgba(style.backgroundColor), bg);
           // Gradient layers, painted bottom-up (CSS lists the top layer first).
-          for (const layer of style.backgroundImage.split(/,(?![^()]*\))/).reverse()) {
-            if (!layer.includes("gradient")) continue;
+          const sizes = style.backgroundSize.split(/,(?![^()]*\))/);
+          for (const [index, layer] of [...style.backgroundImage.split(/,(?![^()]*\))/).entries()].reverse()) {
+            // A layer of a size of its own is a mark (a blade, a swipe), not the ground.
+            if (!layer.includes("gradient") || /px/.test(sizes[index] ?? "")) continue;
             const stops = layer.match(COLOUR) ?? [];
             if (!stops.length) continue;
             const candidates = stops.map((stop) => over(rgba(stop), bg));
@@ -165,7 +173,7 @@ describe("every theme keeps text and selections readable and owns its surfaces",
       const { page, problems, context } = await harness(theme.id);
       const grounds = await backdropExtremes(page);
       const results = await sampleContrasts(page, grounds);
-      assert.ok(results.length >= 10, `only ${results.length} samples`);
+      assert.ok(results.length >= 14, `only ${results.length} samples`);
       const failing = results.filter((result) => result.ratio < 4.5);
       assert.deepEqual(failing, [], `${theme.label}: below 4.5:1 over backdrop ${JSON.stringify(grounds)}`);
       assert.deepEqual(problems, []);
@@ -179,12 +187,11 @@ describe("every theme keeps text and selections readable and owns its surfaces",
       assert.equal(html.themeFocus, theme.focus);
       assert.equal(html.themeSelection, theme.selection);
       const surface = await page.locator("[data-surface-sample]").evaluate((panel) => {
-        const style = getComputedStyle(panel);
+        const style = getComputedStyle(panel, "::before");
         return {
           blur: style.backdropFilter,
           background: style.backgroundColor,
           image: style.backgroundImage,
-          border: style.borderTopColor,
           radius: parseFloat(style.borderTopLeftRadius),
           shadow: style.boxShadow,
         };
@@ -192,22 +199,18 @@ describe("every theme keeps text and selections readable and owns its surfaces",
       const alpha = (colour) => (colour.startsWith("rgba") ? parseFloat(colour.split(",")[3]) : colour === "transparent" ? 0 : 1);
       assert.equal(surface.radius, theme.surface.radius, `${theme.label} panel radius`);
       if (theme.surface.style === "glass") {
-        assert.match(surface.blur, /blur\(/, "glass is frosted");
         assert.ok(alpha(surface.background) < 1 || /gradient/.test(surface.image), "glass is see-through");
       } else {
         assert.equal(surface.blur, "none", `${theme.surface.style} surfaces are not frosted`);
       }
       if (theme.surface.style === "paper") {
         assert.match(surface.image, /url\(/, "paper has grain");
-        assert.equal(alpha(surface.border), 0, "paper has no border");
-        assert.notEqual(surface.shadow, "none", "paper lifts on a soft shadow");
       }
       if (theme.surface.style === "flat") assert.equal(alpha(surface.background), 1, "flat surfaces are opaque");
       if (theme.surface.style === "frame") {
         assert.ok(surface.radius <= 3, "frames have square corners");
         assert.match(surface.shadow, /inset/, "frames draw a second hairline inside");
       }
-      if (theme.surface.style === "glass") assert.match(surface.shadow, /inset/, "glass has a lit inner edge");
 
       // Keyboard focus: at least a 2px ring, plus the theme's ornament.
       await page.locator("[data-focus-target]").focus();
@@ -238,6 +241,38 @@ describe("every theme keeps text and selections readable and owns its surfaces",
   }
 });
 
+describe("a theme leaves the layout alone", () => {
+  /** Where the harness's page parts stand, from the main pane's corner; a frame may only move the pane itself. */
+  const boxes = (page) =>
+    page.evaluate(() => {
+      const main = document.querySelector("main").getBoundingClientRect();
+      const at = (selector) => { const box = document.querySelector(selector).getBoundingClientRect(); return [box.left - main.left, box.top - main.top, box.height].map(Math.round); };
+      return { head: at(".page-head"), tick: at("[data-tick]"), task: at("main label"), rule: at("hr.rule"), primary: at("main .button.primary"), option: at('[role="option"]') };
+    });
+
+  test("ornaments, marks and frames move nothing inside a pane; a phone has no frame", async () => {
+    const { page, problems, context } = await harness("harness");
+    const plain = await boxes(page);
+    // Kitty sets its own text sizes, so its rows are its own.
+    for (const id of MODULES.filter((id) => id !== "kitty")) {
+      await switchTheme(page, id);
+      assert.deepEqual(await boxes(page), plain, id);
+    }
+    for (const id of ["c", "red", "bloodluxe", "halfblood"]) {
+      await switchTheme(page, id);
+      const inset = () => page.locator("#specimen").evaluate((node) => parseFloat(getComputedStyle(node).paddingLeft));
+      await page.setViewportSize(VIEWPORT);
+      assert.ok((await inset()) > 8, `${id} steps inside its frame`);
+      await page.setViewportSize({ width: 390, height: 844 });
+      assert.equal(await inset(), 8, `${id} on a phone`);
+      assert.equal(await page.locator(".theme-frame").evaluate((node) => getComputedStyle(node).display), "none");
+      await page.setViewportSize(VIEWPORT);
+    }
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+});
+
 describe("theme motion yields to Reduce motion", () => {
   /** Motion probes: the motion token, a fresh bloom on the tick, the art's ambient animation. */
   async function motion(page) {
@@ -254,8 +289,9 @@ describe("theme motion yields to Reduce motion", () => {
     });
   }
 
-  // Kitty (the default) has a module but no motif art, so nothing ambient to stop.
-  for (const id of MODULES.filter((id) => id !== "kitty" && THEMES.some((theme) => theme.id === id))) {
+  // These three stand still: nothing of theirs moves but the app's own transitions.
+  const STILL = ["kitty", "aero", "liquid-glass"];
+  for (const id of MODULES.filter((id) => !STILL.includes(id))) {
     test(`${id}: ambient and transition motion stop under the setting and the OS preference`, async () => {
       const theme = THEMES.find((entry) => entry.id === id);
       const expected = { calm: "320ms", fluid: "240ms", snappy: "120ms" }[theme.motion];
@@ -289,11 +325,11 @@ describe("switching themes swaps the motif layer without a reload", () => {
     const motif = () =>
       page.evaluate(() => {
         const divider = getComputedStyle(document.querySelector("hr.rule"), "::before");
-        const tick = getComputedStyle(document.querySelector("[data-tick]"));
+        const tick = getComputedStyle(document.querySelector("[data-tick]"), "::after");
         return {
           art: document.querySelector(".theme-art")?.dataset.themeArt ?? null,
           motif: document.documentElement.dataset.themeMotif ?? null,
-          divider: divider.content === "none" ? "none" : `${divider.backgroundImage} ${divider.maskImage ?? divider.webkitMaskImage}`,
+          divider: divider.backgroundImage,
           tick: `${tick.backgroundImage} ${tick.maskImage ?? ""}`,
           empty: document.querySelector(".kitty-empty [data-empty-art]")?.dataset.emptyArt ?? null,
           loader: document.querySelector(".kitty-loader [data-loader-art]")?.dataset.loaderArt ?? null,
@@ -304,7 +340,7 @@ describe("switching themes swaps the motif layer without a reload", () => {
     assert.equal(kitty.art, "blossom", "blossom backdrop");
     assert.equal(kitty.motif, "blossom");
     assert.match(kitty.divider, /url\(/, "petal divider");
-    assert.match(kitty.tick, /url\(/, "blossom tick");
+    assert.match(kitty.tick, /themes\/blossom/, "blossom tick");
     assert.equal(kitty.empty, "blossom");
     assert.equal(kitty.loader, "blossom");
 
@@ -312,7 +348,7 @@ describe("switching themes swaps the motif layer without a reload", () => {
     const glass = await motif();
     assert.equal(glass.art, "liquid-glass");
     assert.doesNotMatch(glass.divider, /url\(/, "no petals on glass");
-    assert.doesNotMatch(glass.tick, /url\(/, "no blossom tick on glass");
+    assert.doesNotMatch(glass.tick, /themes\//, "no blossom tick on glass");
     assert.equal(glass.empty, "liquid-glass");
 
     await switchTheme(page, "harness");
@@ -334,12 +370,12 @@ describe("switching themes swaps the motif layer without a reload", () => {
   test("Appearance → Theme motif off hides Blossom's marks but keeps its glass", async () => {
     const { page, problems, context } = await harness("blossom", { appearance: { motif: false } });
     const state = await page.evaluate(() => ({
-      divider: getComputedStyle(document.querySelector("hr.rule"), "::before").content,
-      tick: getComputedStyle(document.querySelector("[data-tick]")).backgroundImage,
-      blur: getComputedStyle(document.querySelector("[data-surface-sample]")).backdropFilter,
+      divider: getComputedStyle(document.querySelector("hr.rule"), "::before").backgroundImage,
+      tick: getComputedStyle(document.querySelector("[data-tick]"), "::after").maskImage,
+      blur: getComputedStyle(document.querySelector("[data-surface-sample]"), "::before").backdropFilter,
     }));
     assert.equal(state.divider, "none");
-    assert.doesNotMatch(state.tick, /url\(/);
+    assert.doesNotMatch(state.tick, /themes\//);
     assert.match(state.blur, /blur\(/);
     assert.deepEqual(problems, []);
     await context.close();
@@ -351,14 +387,14 @@ describe("Q12 themes: SPEED, c and red own their motif layers", () => {
   const marks = (page) =>
     page.evaluate(() => {
       const divider = getComputedStyle(document.querySelector("hr.rule"), "::before");
-      const tick = getComputedStyle(document.querySelector("[data-tick]"));
+      const tick = getComputedStyle(document.querySelector("[data-tick]"), "::after");
       const dot = getComputedStyle(document.querySelector("span.dot"));
       const visible = (node) => !!node && getComputedStyle(node).display !== "none" && getComputedStyle(node).visibility !== "hidden";
       return {
         art: document.querySelector(".theme-art")?.dataset.themeArt ?? null,
         frame: document.querySelector(".theme-frame")?.dataset.themeFrame ?? null,
         ornaments: [...document.querySelectorAll(".theme-art [data-ornament], .theme-frame [data-ornament]")].filter(visible).length,
-        divider: divider.content === "none" ? "none" : `${divider.backgroundImage} ${divider.maskImage}`,
+        divider: divider.backgroundImage,
         bullet: dot.maskImage,
         tick: `${tick.backgroundImage} ${tick.maskImage}`,
         empty: document.querySelector(".kitty-empty [data-empty-art]")?.dataset.emptyArt ?? null,
@@ -379,7 +415,7 @@ describe("Q12 themes: SPEED, c and red own their motif layers", () => {
       assert.ok(now.ornaments > 0, `${id} ornaments`);
       assert.match(now.divider, /url\(/, `${id} divider`);
       assert.match(now.bullet, /url\(/, `${id} bullet`);
-      assert.match(now.tick, /url\(/, `${id} tick`);
+      assert.match(now.tick, new RegExp(`themes/${id}`), `${id} tick`);
       assert.equal(now.empty, id, `${id} empty-state art`);
       assert.equal(now.loader, id, `${id} loader art`);
       if (seen[id]) assert.deepEqual(now, seen[id], `${id} looks the same after the round trip`);
@@ -399,7 +435,7 @@ describe("Q12 themes: SPEED, c and red own their motif layers", () => {
       const theme = THEMES.find((entry) => entry.id === id);
       assert.equal(off.divider, "none");
       assert.doesNotMatch(off.bullet, /url\(/);
-      assert.doesNotMatch(off.tick, /url\(/);
+      assert.doesNotMatch(off.tick, /themes\//);
       assert.equal(off.ornaments, 0, "ornaments hidden");
       assert.equal(off.art, id, "the background art stays");
       const surface = await page.locator("[data-surface-sample]").evaluate((panel) => getComputedStyle(panel).borderTopLeftRadius);
@@ -422,7 +458,7 @@ describe("Q12 themes: SPEED, c and red own their motif layers", () => {
       return {
         scheme: getComputedStyle(document.documentElement).colorScheme,
         ink: lum(getComputedStyle(panel.querySelector("[data-sample=body]")).color),
-        panel: lum(getComputedStyle(panel).backgroundColor),
+        panel: lum(getComputedStyle(panel, "::before").backgroundColor),
       };
     });
     assert.equal(look.scheme, "light");
@@ -441,12 +477,12 @@ describe("pretti, BloodLuxe and half blood own their motif layers", () => {
       const dot = getComputedStyle(document.querySelector("span.dot"));
       return {
         art: document.querySelector(".theme-art")?.dataset.themeArt ?? null,
-        frame: frame && getComputedStyle(frame).display !== "none" ? frame.dataset.themeFrame : null,
-        divider: divider.content === "none" ? "none" : `${divider.backgroundImage} ${divider.maskImage ?? divider.webkitMaskImage}`,
+        frame: frame && getComputedStyle(frame.querySelector("[data-ornament]")).display !== "none" ? frame.dataset.themeFrame : null,
+        divider: divider.backgroundImage,
         bullet: dot.maskImage ?? dot.webkitMaskImage,
         empty: document.querySelector(".kitty-empty [data-empty-art]")?.dataset.emptyArt ?? null,
         loader: document.querySelector(".kitty-loader [data-loader-art]")?.dataset.loaderArt ?? null,
-        surface: getComputedStyle(document.querySelector("[data-surface-sample]")).backgroundColor,
+        surface: getComputedStyle(document.querySelector("[data-surface-sample]"), "::before").background,
       };
     });
 

@@ -74,7 +74,7 @@ export function noteTabEdge(point: Point, width: number, height: number): -1 | 0
 // Documents are bounded JSON. JSON cloning also unwraps Svelte's reactive proxies.
 export const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 export const uid = () => crypto.randomUUID().replaceAll("-", "");
-/** The default ink is a light lavender; the paper is the theme's flat void colour (Q68). */
+/** The default ink is a light lavender; the paper is the theme's flat void colour. */
 export const CANVAS_INK = "#e7dfef";
 const hexColor = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
 function channels(color: string): [number, number, number] | null {
@@ -158,7 +158,7 @@ function saturation(color: string): number {
  */
 const inkOf = (e: { kind: string; color: string }, paper?: string) =>
   e.kind === "sticky" || (e.kind === "highlighter" && lightPaper(paper) && saturation(e.color) >= 0.5) ? e.color : displayColor(e.color, paper);
-/** Q68: a page is clean (no grid or dots) unless the user picked a paper pattern. */
+/** A page is clean (no grid or dots) unless the user picked a paper pattern. */
 export const paperPattern = (doc: CanvasDocument): NonNullable<CanvasDocument["background"]> => doc.background ?? "blank";
 export const emptyDocument = (): CanvasDocument => ({
   version: 1,

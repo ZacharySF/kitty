@@ -1,7 +1,7 @@
-// Calendar colours (Q54) in a real browser against an in-memory stand-in for the
+// Calendar colours in a real browser against an in-memory stand-in for the
 // calendar API (tests/calendarHarness.js; synthetic data): subject-linked events take
 // the study subject's colour and lock it; unlinked ones pick a theme palette slot.
-// A block is a soft tint of its colour; the bar on its left is the colour itself.
+// A block is a flat tint of its colour (`--block`).
 // Run with Node >=22 and a matching Playwright Chromium:
 // PLAYWRIGHT_BROWSERS_PATH=<Nix playwright-driver.browsers store path> \
 // PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=true node --test tests/calendarColors.browser.test.mjs
@@ -17,7 +17,7 @@ let browser;
 let base;
 
 before(async () => {
-  server = await createServer({ root, logLevel: "error", server: { host: "127.0.0.1", port: 0 } });
+  server = await createServer({ root, logLevel: "error", server: { host: "127.0.0.1", port: 0, hmr: false, watch: null } });
   await server.listen();
   base = server.resolvedUrls.local[0];
   browser = await chromium.launch();
@@ -42,8 +42,15 @@ async function calendar(theme = "kitty") {
 }
 const block = (page, title) => page.getByRole("group", { name: title, exact: true });
 const fill = (locator) => locator.evaluate((node) => getComputedStyle(node).backgroundColor);
-/** An event block's colour: the bar on its left edge. */
-const bar = (locator) => locator.evaluate((node) => getComputedStyle(node).borderLeftColor);
+/** The colour an event's block is a tint of. */
+const tone = (locator) => locator.evaluate((node) => {
+  const probe = document.createElement("i");
+  probe.style.background = "var(--block)";
+  node.append(probe);
+  const color = getComputedStyle(probe).backgroundColor;
+  probe.remove();
+  return color;
+});
 /** The computed colour a CSS colour (e.g. `var(--c3)`) resolves to on this page's theme. */
 const resolved = (page, css) => page.evaluate((value) => {
   const probe = document.createElement("i");
@@ -54,7 +61,9 @@ const resolved = (page, css) => page.evaluate((value) => {
   return color;
 }, css);
 const open = (page, title) => page.getByRole("button", { name: new RegExp(`^Edit ${title},`) }).click();
-const drawer = (page) => page.getByRole("dialog", { name: "Event details" });
+const drawer = (page) => page.getByRole("dialog", { name: "Event", exact: true });
+/** Opens the editor's rarer fields, the colour among them. */
+const more = (page) => drawer(page).getByText("More", { exact: true }).click();
 const colours = (page) => drawer(page).getByRole("radiogroup", { name: "Colour" });
 const posted = (page, path) => page.evaluate((p) => window.calendarHarness.posted(p), path);
 async function until(check, what) {
@@ -69,9 +78,9 @@ async function until(check, what) {
 for (const theme of ["kitty", "gruvbox"]) {
   test(`subject-linked events take the subject colour; unlinked ones their palette slot (${theme})`, async () => {
     const { page, problems, context } = await calendar(theme);
-    assert.equal(await bar(block(page, "Optics lecture")), "rgb(49, 162, 188)", "Physics’ colour from Study");
-    assert.equal(await bar(block(page, "Lunch with Mira")), await resolved(page, "var(--c3)"));
-    assert.equal(await bar(block(page, "Club night")), "rgb(18, 58, 188)", "an existing hex calendar colour still renders");
+    assert.equal(await tone(block(page, "Optics lecture")), "rgb(49, 162, 188)", "Physics’ colour from Study");
+    assert.equal(await tone(block(page, "Lunch with Mira")), await resolved(page, "var(--c3)"));
+    assert.equal(await tone(block(page, "Club night")), "rgb(18, 58, 188)", "an existing hex calendar colour still renders");
     assert.notEqual(await fill(block(page, "Optics lecture")), "rgb(49, 162, 188)", "the block should be a tint of its colour, not a solid fill");
     assert.notEqual(await resolved(page, "var(--c3)"), "rgb(109, 93, 252)");
     assert.deepEqual(problems, []);
@@ -79,13 +88,12 @@ for (const theme of ["kitty", "gruvbox"]) {
   });
 }
 
-test("a subject-linked event shows its colour as locked, not a picker", async () => {
+test("a subject-linked event has the subject's colour and none to pick", async () => {
   const { page, problems, context } = await calendar();
   await open(page, "Optics lecture");
-  await assert.doesNotReject(drawer(page).getByText("Auto · Physics").waitFor());
-  assert.equal(await colours(page).count(), 0, "no palette picker while linked");
-  assert.equal(await drawer(page).getByRole("combobox", { name: "Study subject" }).textContent(), "Physics");
-  assert.equal(await fill(drawer(page).locator(".locked i")), "rgb(49, 162, 188)");
+  await more(page);
+  assert.equal((await drawer(page).getByRole("combobox", { name: "Study subject" }).textContent()).trim(), "Physics");
+  assert.equal(await colours(page).count(), 0, "a colour can be picked although the subject sets it");
   assert.deepEqual(problems, []);
   await context.close();
 });
@@ -93,22 +101,23 @@ test("a subject-linked event shows its colour as locked, not a picker", async ()
 test("an unlinked event picks a palette slot live and saves the slot, or links a subject", async () => {
   const { page, problems, context } = await calendar();
   await open(page, "Lunch with Mira");
+  await more(page);
   assert.equal(await colours(page).getByRole("radio", { name: "Theme colour 3" }).getAttribute("aria-checked"), "true");
   await colours(page).getByRole("radio", { name: "Theme colour 5" }).click();
   const c5 = await resolved(page, "var(--c5)");
-  await until(async () => (await bar(block(page, "Lunch with Mira"))) === c5, "the block shows the picked slot live");
-  await drawer(page).getByRole("button", { name: "Save changes" }).click();
+  await until(async () => (await tone(block(page, "Lunch with Mira"))) === c5, "the block shows the picked slot live");
+  await drawer(page).getByRole("button", { name: "Save" }).click();
   await until(async () => (await posted(page, "/calendar/events/picked")).length === 1, "the edit is saved");
   assert.equal((await posted(page, "/calendar/events/picked"))[0].changes.color, "c5");
-  await until(async () => (await bar(block(page, "Lunch with Mira"))) === c5, "the saved block keeps the slot");
+  await until(async () => (await tone(block(page, "Lunch with Mira"))) === c5, "the saved block keeps the slot");
 
   await open(page, "Lunch with Mira");
+  await more(page);
   await drawer(page).getByRole("combobox", { name: "Study subject" }).click();
   await page.getByRole("listbox", { name: "Study subject" }).getByRole("option", { name: "Physics" }).click();
-  await assert.doesNotReject(drawer(page).getByText("Auto · Physics").waitFor());
-  assert.equal(await colours(page).count(), 0);
-  await until(async () => (await bar(block(page, "Lunch with Mira"))) === "rgb(49, 162, 188)", "linking recolours live");
-  await drawer(page).getByRole("button", { name: "Save changes" }).click();
+  await colours(page).waitFor({ state: "detached" });
+  await until(async () => (await tone(block(page, "Lunch with Mira"))) === "rgb(49, 162, 188)", "linking recolours live");
+  await drawer(page).getByRole("button", { name: "Save" }).click();
   await until(async () => (await posted(page, "/calendar/events/picked")).length === 2, "the link is saved");
   assert.equal((await posted(page, "/calendar/events/picked"))[1].changes.subject_id, 7);
   assert.deepEqual(problems, []);
@@ -117,15 +126,15 @@ test("an unlinked event picks a palette slot live and saves the slot, or links a
 
 test("a new calendar starts on the next palette slot, never a fixed hex", async () => {
   const { page, problems, context } = await calendar();
-  await page.getByRole("button", { name: "More calendar actions" }).click();
-  await page.getByRole("menu", { name: "More calendar actions" }).getByRole("menuitem", { name: "Calendars and time zone" }).click();
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Calendars" }).click();
   await page.getByRole("dialog", { name: "Calendars" }).getByRole("button", { name: "New calendar" }).click();
-  const dialog = page.getByRole("dialog", { name: "Calendar settings" });
+  const dialog = page.getByRole("dialog", { name: "New calendar" });
   const swatches = dialog.getByRole("radiogroup", { name: "Colour" });
   assert.equal(await swatches.getByRole("radio", { name: "Theme colour 3" }).getAttribute("aria-checked"), "true");
   await dialog.getByLabel("Name").fill("Reading group");
   await swatches.getByRole("radio", { name: "Theme colour 6" }).click();
-  await dialog.getByRole("button", { name: "Save calendar" }).click();
+  await dialog.getByRole("button", { name: "Save" }).click();
   await until(async () => (await posted(page, "/calendar/calendars")).length === 1, "the calendar is saved");
   const [saved] = await posted(page, "/calendar/calendars");
   assert.equal(saved.color, "c6");

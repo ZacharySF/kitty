@@ -2,13 +2,20 @@
   import { api, type TaskRecord } from "./api";
   let {
     task,
+    label,
     oncomplete,
     compact = false,
-  }: { task: TaskRecord | null; oncomplete?: (task: TaskRecord) => void; compact?: boolean } =
-    $props();
+  }: {
+    task: TaskRecord | null;
+    /** What it does, in the page's words ("Checking email"); its kind when left out. */
+    label?: string;
+    oncomplete?: (task: TaskRecord) => void;
+    compact?: boolean;
+  } = $props();
   let current = $state<TaskRecord | null>(null);
   let error = $state("");
   let retry = $state(0);
+  const name = $derived(label ?? (current ? current.kind.charAt(0).toUpperCase() + current.kind.slice(1).replaceAll("-", " ") : ""));
   $effect(() => {
     const initial = task;
     void retry;
@@ -37,66 +44,40 @@
 </script>
 
 {#if current}
-  <section
-    class="task-status"
-    class:compact
-    aria-label="Background operation"
-    aria-live="polite"
-  >
-    {#if !compact}<div class="task-heading">
-      <strong>{current.kind.replaceAll("-", " ")}</strong><span class="badge"
-        >{current.status}</span
-      >
-    </div>{/if}
-    {#if current.status === "running"}<p class="muted">
-        {compact ? "Checking public postings…" : "Working locally. You can keep using this page; it will show the result when finished."}
-      </p>{/if}
-    {#if current.error}<p class="error-banner" role="alert">
-        {current.error}
-      </p>{/if}
-    {#if error}<p class="error-banner" role="alert">{error}</p>
-      <button class="button" onclick={() => (retry += 1)}
-        >Refresh operation</button
-      >{/if}
-    {#if !compact && current.result !== null}<div class="result">
-        <span class="section-head">Operation result</span>
-        <pre>{typeof current.result === "string"
-            ? current.result
-            : JSON.stringify(current.result, null, 2)}</pre>
-      </div>{/if}
+  <section class="task-status" class:compact aria-label="Background operation" aria-live="polite">
+    {#if current.status === "running"}<p>{compact ? "Checking public postings…" : `${name}…`}</p>
+    {:else if !compact && !current.error}
+      {#if current.result === null}<p>{name}: done</p>
+      {:else}<details>
+          <summary>{name}: done</summary>
+          <pre>{typeof current.result === "string" ? current.result : JSON.stringify(current.result, null, 2)}</pre>
+        </details>{/if}
+    {/if}
+    {#if current.error}<p class="error-banner" role="alert">{current.error}</p>{/if}
+    {#if error}<p class="error-banner" role="alert">{error}<button class="text-button" onclick={() => (retry += 1)}>Try again</button></p>{/if}
   </section>
 {/if}
 
 <style>
-  /* Q2: a section inside its page's surface, split off by a hairline, never a nested box. */
   .task-status {
-    padding: 12px 0 0;
-    margin: 16px 0;
-    border-top: 1px solid var(--hairline);
-    font-size: 13px;
+    display: grid;
+    gap: 8px;
+    margin: 12px 0;
+    color: var(--muted);
+    font-size: var(--fs-control);
   }
-  .task-status.compact { border: 0; padding: 0; margin: 0; background: transparent; }
-  .compact p { margin: 0; }
-  .task-heading {
-    display: flex;
-    gap: 12px;
-    align-items: center;
-    justify-content: space-between;
-    text-transform: capitalize;
+  .task-status.compact {
+    margin: 0;
   }
   p {
-    margin: 12px 0 0;
-    line-height: 1.6;
-  }
-  .result {
-    margin-top: 12px;
+    margin: 0;
   }
   pre {
+    max-height: 350px;
     margin: 4px 0 0;
-    font: 12px/1.6 var(--font-code);
+    overflow: auto;
+    font: var(--fs-label) / 1.6 var(--font-code);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    max-height: 350px;
-    overflow: auto;
   }
 </style>

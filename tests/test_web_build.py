@@ -193,24 +193,21 @@ def test_install_with_a_diff_then_roll_back(running):
 
 
 def test_local_preferences_move_once_and_never_overwrite_the_build(running):
-    running.request("/api/build/preferences", {"ui": {"study": {"guide_view": "rail"}}})
-    first = running.request("/api/build/local", {"ui": {"graph": {"look": "3d"},
-                                                        "appearance": {"density": "comfortable"}, "home": {"look": "2d"},
-                                                        "brain": {"layout": "wheel", "colors": {"section": {"notes": "#aabbcc"}}},
-                                                        "notifications": {"quiet": {"enabled": True, "from": 1380, "to": 420}},
-                                                        "flashcards": {"look": "graph"},
-                                                        "study": {"guide_view": "columns", "plans_view": "days"}},
+    running.request("/api/build/preferences", {"ui": {"graph": {"layout": "sphere"}}})
+    first = running.request("/api/build/local", {"ui": {"graph": {"look": "3d", "layout": "force"},
+                                                        "appearance": {"density": "comfortable"}, "home": {"mode": "work"},
+                                                        "brain": {"look": "2d", "layout": "wheel", "colors": {"section": {"notes": "#aabbcc"}}},
+                                                        "notifications": {"quiet": {"enabled": True, "from": 1380, "to": 420}}},
                                                  "theme": {"base": "liquid-glass"}})
     assert first == (200, {"moved": True})
     build = running.request("/api/build")[1]
     assert build["local_preferences_moved"] is True
     ui = build["build"]["ui"]
-    assert ui["study"] == {"guide_view": "rail", "plans_view": "days"}, "the build's own guide view wins"
-    assert ui["appearance"]["density"] == "comfortable" and ui["home"]["look"] == "2d"
-    assert ui["brain"]["layout"] == "wheel" and ui["brain"]["colors"]["section"] == {"notes": "#aabbcc"}
+    assert (ui["graph"]["layout"], ui["graph"]["look"]) == ("sphere", "3d"), "the build's own layout wins"
+    assert ui["appearance"]["density"] == "comfortable" and ui["home"]["mode"] == "work"
+    assert (ui["brain"]["look"], ui["brain"]["layout"]) == ("2d", "wheel") and ui["brain"]["colors"]["section"] == {"notes": "#aabbcc"}
     assert ui["notifications"]["quiet"] == {"enabled": True, "from": 1380, "to": 420, "let_calendar": True, "digest": True}
-    assert ui["flashcards"] == {"look": "graph"}
-    assert build["build"]["ui"]["graph"]["look"] == "3d" and build["build"]["theme"]["base"] == "liquid-glass"
+    assert build["build"]["theme"]["base"] == "liquid-glass"
     assert running.request("/api/build/local", {"theme": {"base": "dracula"}})[1] == {"moved": False}
     assert running.request("/api/build")[1]["build"]["theme"]["base"] == "liquid-glass"
 

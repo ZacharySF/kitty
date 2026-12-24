@@ -1,14 +1,12 @@
 <script lang="ts">
   /**
-   * Settings → Apply → Accounts (proposal-07 Step 4): the owner's one-time ATS-family
-   * grants, and the employer account registry. Only states, login emails and where each
-   * password is stored are shown; a password never reaches this page.
+   * Settings → Accounts, employers' part: the job sites rika! may keep accounts on for you, and the accounts it has.
+   * Only states, login emails and where each password is stored are shown; a password never reaches this page.
    */
   import { onMount } from "svelte";
-  import { Panel } from "@nunera/bracket";
-  import { day, hostOf, loadAccounts, needsOwner, setGrant, stateLabel, storedLabel, type AccountsState, type FamilyGrant } from "./applyAccounts";
+  import { day, hostOf, loadAccounts, needsOwner, setGrant, stateLabel, storedLabel, type AccountsState, type ApplyAccount, type FamilyGrant } from "./applyAccounts";
+  import SettingSwitch from "./SettingSwitch.svelte";
 
-  const uid = $props.id();
   let accounts = $state<AccountsState | null>(null);
   let error = $state("");
   let busy = $state(false);
@@ -31,116 +29,31 @@
     finally { busy = false; }
   }
   const labelOf = (family: string) => accounts?.grants.find((grant) => grant.family === family)?.label ?? family;
+  const about = (account: ApplyAccount) => [labelOf(account.family), `Password: ${account.password_profile}, ${storedLabel(account.password_stored)}`,
+    account.last_sign_in_at && `Last sign-in ${day(account.last_sign_in_at)}`].filter(Boolean).join("\n");
 </script>
 
-<Panel title="Accounts" aria-label="Accounts">
-  <div class="rows">
-    {#if accounts?.keyring_locked}
-      <p class="set-note warn" role="alert">Your OS keyring is locked. Unlock it, or runs hand jobs back to you.</p>
-    {/if}
-    {#each accounts?.warnings ?? [] as warning (warning)}
-      <p class="set-note warn" role="note">{warning}</p>
-    {/each}
-
-    <h2 class="section" title={accounts ? `At most ${accounts.caps.new_accounts_per_day} new employer accounts a day (${accounts.caps.new_accounts_today} in the last 24 hours) and ${accounts.caps.sign_ins_per_tenant_per_day} sign-in tries per employer a day. A refused password is replaced, never retried.` : undefined}>Family grants</h2>
-    {#each accounts?.grants ?? [] as grant (grant.family)}
-      <div class="set-row" data-family={grant.family}>
-        <button type="button" class="set-switch" role="switch" id={`${uid}-grant-${grant.family}`} aria-checked={grant.granted}
-          aria-label={`${grant.label} grant`} aria-describedby={`${uid}-grant-${grant.family}-about`} disabled={busy}
-          onclick={() => toggle(grant)}><i></i></button>
-        <label class="set-label" for={`${uid}-grant-${grant.family}`}>{grant.label}</label>
-        <span class="set-desc patterns" id={`${uid}-grant-${grant.family}-about`}>{grant.patterns.join("  ·  ")}</span>
-        {#if grant.granted}<span class="set-end muted">Granted {day(grant.granted_at)}</span>{/if}
-      </div>
-    {/each}
-
-    <h2 class="section">Employer accounts</h2>
-    {#if accounts && !accounts.accounts.length}
-      <p class="set-note" role="status">No employer accounts yet.</p>
-    {/if}
-    <ul class="accounts" aria-label="Employer accounts">
-      {#each accounts?.accounts ?? [] as account (account.origin)}
-        <li class="set-row" data-origin={account.origin} data-state={account.state}>
-          <span class="set-label who"><strong>{hostOf(account.origin)}</strong><small>{labelOf(account.family)} · {account.login_email}</small></span>
-          <span class="set-desc details">
-            <span class="state" class:attention={needsOwner(account.state)}><span class="dot" aria-hidden="true"></span>{stateLabel(account.state)}</span>
-            <small>Password: {account.password_profile} · {storedLabel(account.password_stored)}</small>
-            {#if account.last_sign_in_at}<small>Last sign-in {day(account.last_sign_in_at)}</small>{/if}
-          </span>
+<section class="set-group" aria-label="Job sites">
+  <div class="set-head"><h2>Job sites rika! may sign in to</h2></div>
+  {#if accounts?.keyring_locked}<p class="set-note warn" role="alert">Your system keyring is locked. Until you unlock it, applications come back to you.</p>{/if}
+  {#each accounts?.warnings ?? [] as warning (warning)}<p class="set-note warn" role="note">{warning}</p>{/each}
+  {#each accounts?.grants ?? [] as grant (grant.family)}
+    <SettingSwitch label={grant.label} name={`${grant.label} grant`} checked={grant.granted} disabled={busy} onchange={() => void toggle(grant)} />
+  {/each}
+  {#if !accounts && !error}<p class="set-note" role="status">Loading…</p>{/if}
+  {#if error}<p class="set-note bad" role="alert">{error} <button class="text-button" type="button" onclick={refresh}>Retry</button></p>{/if}
+</section>
+{#if accounts?.accounts.length}
+  <section class="set-group" aria-label="Employer accounts">
+    <div class="set-head"><h2>Employer accounts</h2></div>
+    <ul class="rows" aria-label="Employer accounts">
+      {#each accounts.accounts as account (account.origin)}
+        <li class="set-row" data-origin={account.origin} data-state={account.state} title={about(account)}>
+          <span class="set-label">{hostOf(account.origin)}</span>
+          <span class="set-desc">{account.login_email}</span>
+          <span class="set-end"><span class={{ warn: needsOwner(account.state) }}>{stateLabel(account.state)}</span></span>
         </li>
       {/each}
     </ul>
-    {#if !accounts && !error}<p class="set-note" role="status">Loading accounts…</p>{/if}
-    {#if error}<p class="set-note" role="alert">{error} <button class="text-button" type="button" onclick={refresh}>Retry</button></p>{/if}
-  </div>
-</Panel>
-
-<style>
-  .rows {
-    display: grid;
-  }
-  .warn {
-    color: var(--warning);
-  }
-  .section {
-    margin: 14px 0 2px;
-    color: var(--muted);
-    font: 600 var(--fs-label) / 1.3 var(--font-ui);
-  }
-  .patterns {
-    font-family: var(--font-ui);
-    font-size: 11px;
-    overflow-wrap: anywhere;
-  }
-  .muted {
-    color: var(--muted);
-    font-size: var(--fs-label);
-  }
-  .accounts {
-    display: grid;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .who {
-    display: grid;
-    gap: 2px;
-    min-width: 0;
-  }
-  .who strong,
-  .who small {
-    overflow-wrap: anywhere;
-  }
-  .who small,
-  .details small {
-    color: var(--muted);
-    font-weight: 400;
-  }
-  .details {
-    display: grid;
-    gap: 2px;
-  }
-  .state {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--ink);
-  }
-  .dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 999px;
-    background: var(--subtle);
-  }
-  .attention .dot {
-    background: var(--warning);
-  }
-  .text-button {
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--accent);
-    cursor: pointer;
-    font: inherit;
-  }
-</style>
+  </section>
+{/if}

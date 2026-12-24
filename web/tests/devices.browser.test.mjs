@@ -15,7 +15,7 @@ let browser;
 let base;
 
 before(async () => {
-  server = await createServer({ root, logLevel: "error", server: { host: "127.0.0.1", port: 0 } });
+  server = await createServer({ root, logLevel: "error", server: { host: "127.0.0.1", port: 0, hmr: false, watch: null } });
   await server.listen();
   base = server.resolvedUrls.local[0];
   browser = await chromium.launch();
@@ -25,7 +25,8 @@ after(async () => {
   await server?.close();
 });
 
-async function harness() {
+/** `quiet`: no nearby device is showing a code. */
+async function harness({ quiet = false } = {}) {
   const context = await browser.newContext({ viewport: { width: 1000, height: 900 } });
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
@@ -33,6 +34,10 @@ async function harness() {
   page.on("pageerror", (error) => problems.push(error.message));
   await page.goto(new URL("tests/devices-harness.html", base).href, { timeout: 90000 });
   await page.getByText("Synthetic desk", { exact: true }).waitFor({ timeout: 60000 });
+  if (quiet) {
+    await page.evaluate(() => { window.devicesHarness.state.discovered = []; });
+    await page.getByRole("button", { name: "Show a code", exact: true }).waitFor();
+  }
   return { page, context, problems };
 }
 const posts = (page) => page.evaluate(() => window.devicesHarness.posts());
@@ -47,12 +52,12 @@ async function rowAction(page, name, action) {
 test("this device and a paired device are described, renamed and paused", async () => {
   const { page, context, problems } = await harness();
   const panel = page.getByRole("region", { name: "Devices" });
+  await panel.getByText("More", { exact: true }).click();
   await panel.getByText("3f2a 9c01 77be 0d4e").waitFor();
-  await panel.getByText("Listening at 192.0.2.10:47800").waitFor();
+  await panel.getByText("192.0.2.10:47800").waitFor();
   const phone = row(page, "Synthetic phone");
   await phone.getByText("Synced 5 minutes ago").waitFor();
-  await detail(page, "Synthetic phone", "3 changes from this device not received yet");
-  await phone.getByRole("img", { name: "Unsynced changes are keeping history from being compacted." }).waitFor();
+  await phone.getByText("3 changes from this device not received yet.").waitFor();
   await detail(page, "Synthetic phone", "Found at 192.0.2.13:47800");
 
   await page.getByRole("button", { name: "Rename this device" }).click();
@@ -60,13 +65,13 @@ test("this device and a paired device are described, renamed and paused", async 
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await panel.getByText("Synthetic workstation", { exact: true }).waitFor();
 
-  await page.getByRole("button", { name: "Pause sync" }).click();
-  await page.getByRole("button", { name: "Resume sync" }).waitFor();
+  const sync = page.getByRole("switch", { name: "Sync notes" });
+  await sync.click();
   await phone.getByText("Paused", { exact: true }).waitFor();
-  await panel.getByRole("img", { name: "Sync is paused on this device" }).waitFor();
-  assert.equal(await page.getByRole("button", { name: "Sync all now" }).isDisabled(), true);
-  await page.getByRole("button", { name: "Resume sync" }).click();
-  await page.getByRole("button", { name: "Pause sync" }).waitFor();
+  assert.equal(await sync.getAttribute("aria-checked"), "false");
+  assert.equal(await page.getByRole("button", { name: "Sync Synthetic phone now" }).isDisabled(), true);
+  await sync.click();
+  await phone.getByText("Synced 5 minutes ago").waitFor();
 
   assert.deepEqual(await posts(page), [
     ["/api/devices/name", { name: "Synthetic workstation" }],
@@ -80,11 +85,12 @@ test("this device and a paired device are described, renamed and paused", async 
 });
 
 test("showing a code counts down and reports the device that paired", async () => {
-  const { page, context, problems } = await harness();
+  const { page, context, problems } = await harness({ quiet: true });
   await page.getByRole("button", { name: "Show a code", exact: true }).click();
   const code = page.getByLabel("Pairing code QRS-TUV");
   await code.waitFor();
   assert.equal(await code.textContent(), "QRS-TUV");
+  await page.getByText(/fingerprint must read 3f2a 9c01 77be 0d4e/).waitFor();
   await page.getByText(/Expires in [45]:\d\d, 3 tries left/).waitFor();
   await page.evaluate(() => { window.devicesHarness.state.pairing.paired = { device_id: "dev-e", name: "Synthetic netbook" }; });
   await page.getByText("Paired with Synthetic netbook.").waitFor();
@@ -122,7 +128,8 @@ test("entering a code pairs with a nearby device and shows a refusal", async () 
   await pair.click();
   await page.getByText("Paired with Synthetic laptop.").waitFor();
   await row(page, "Synthetic laptop").getByText("Syncing…").waitFor();
-  assert.equal(await page.getByRole("textbox", { name: "Code shown on the other device" }).inputValue(), "");
+  // Done: the form closes on the paired device.
+  await page.getByRole("form", { name: "Enter a code" }).waitFor({ state: "detached" });
   assert.deepEqual(await posts(page), [
     ["/api/devices/pair/enter", { code: "QRS-TUV", address: "laptop.tailnet.ts.net" }],
     ["/api/devices/pair/enter", { code: "QRS-TUV", address: "192.0.2.11:47800" }],
@@ -136,7 +143,6 @@ test("a paired device syncs, takes an address and unpairs after confirmation", a
   const phone = row(page, "Synthetic phone");
   await page.getByRole("button", { name: "Sync Synthetic phone now" }).click();
   await phone.getByText("Syncing…").waitFor();
-  await page.getByRole("button", { name: "Sync all now" }).click();
 
   await rowAction(page, "Synthetic phone", "Edit address");
   await page.getByRole("textbox", { name: "Address for Synthetic phone" }).fill(" phone.tailnet.ts.net ");
@@ -150,11 +156,10 @@ test("a paired device syncs, takes an address and unpairs after confirmation", a
   await rowAction(page, "Synthetic phone", "Unpair");
   await page.evaluate(() => window.devicesHarness.answerConfirm(true));
   await rowAction(page, "Synthetic phone", "Unpair");
-  await page.getByText("No paired devices yet.").waitFor();
+  await phone.waitFor({ state: "detached" });
   assert.match((await page.evaluate(() => window.devicesHarness.confirms))[0], /^Unpair Synthetic phone\?/);
   assert.deepEqual(await posts(page), [
     ["/api/devices/sync", { device_id: "dev-b" }],
-    ["/api/devices/sync", {}],
     ["/api/devices/address", { device_id: "dev-b", address: "phone.tailnet.ts.net" }],
     ["/api/devices/address", { device_id: "dev-b", address: null }],
     ["/api/devices/unpair", { device_id: "dev-b" }],

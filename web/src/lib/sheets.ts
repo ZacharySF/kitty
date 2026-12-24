@@ -65,7 +65,6 @@ export const sheetRequests = {
   }),
   save: (sheet: SheetRef, patch: { title?: string; subjectId?: number | null }) =>
     write("save", sheet, { title: patch.title, subject_id: patch.subjectId }),
-  remove: (sheet: SheetRef) => write("delete", sheet),
   quant: (): Request => ({ path: "/sheets/quant", body: {} }),
   /** `after` omitted: the end; null: first. */
   addColumn: (sheet: SheetRef, column: NewColumn, after?: string | null) =>
@@ -99,8 +98,6 @@ export const listTemplates = () => api<{ templates: SheetTemplate[] }>("/sheets/
 /** Makes sure the Quant class and its tricks log exist; running it again changes nothing. */
 export const setupQuant = () => send<QuantSetup>(sheetRequests.quant());
 export const saveSheet = (sheet: SheetRef, patch: { title?: string; subjectId?: number | null }) => send(sheetRequests.save(sheet, patch));
-/** Moves the sheet and its rows to Trash. */
-export const deleteSheet = (sheet: SheetRef) => send<{ ok: true }>(sheetRequests.remove(sheet));
 export const addColumn = (sheet: SheetRef, column: NewColumn, after?: string | null) => send(sheetRequests.addColumn(sheet, column, after));
 export const saveColumn = (sheet: SheetRef, column: string, patch: { name?: string; type?: SheetColumnType; default?: "today" | null }) =>
   send(sheetRequests.saveColumn(sheet, column, patch));
@@ -114,11 +111,6 @@ export const moveRow = (sheet: SheetRef, row: string, after: string | null) => s
 /** The hash route that opens one sheet. */
 export function sheetHref(id: number): string {
   return `#sheets/${id}`;
-}
-/** The sheet `#sheets/<number>` names, or null. */
-export function sheetFromHash(hash: string): number | null {
-  const match = /^#?sheets\/([1-9][0-9]{0,15})$/.exec(hash);
-  return match ? Number(match[1]) : null;
 }
 
 // ---------------------------------------------------------------------- import and export
@@ -193,12 +185,6 @@ export const exportSheet = (sheet: Pick<Sheet, "id" | "title">, format: ExportFo
   downloadApi(exportPath(sheet.id, format), exportName(sheet.title, format));
 
 // ------------------------------------------------------------------------- the list
-
-/** One class's sheets (`"none"`: the unfiled ones; null: all). */
-export function filterSheets<T extends Pick<SheetSummary, "subject_id">>(sheets: T[], subject: number | "none" | null): T[] {
-  if (subject === null) return sheets;
-  return sheets.filter(sheet => (subject === "none" ? sheet.subject_id === null : sheet.subject_id === subject));
-}
 
 // ------------------------------------------------------------------------- values
 

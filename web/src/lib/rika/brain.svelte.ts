@@ -3,7 +3,7 @@ import type { Catalog } from "./models";
 
 /**
  * What Rika thinks with on this computer (`/api/rika/brain`, kitty.core.rika.brain), shared
- * by Settings → AI → Rika's brain and the Model and Thinking chips beside Rika's field, and
+ * by Settings → Rika and the Model and Thinking chips beside Rika's field, and
  * the models that brain can use (`/api/rika/models`).
  */
 export type Tier = "fast" | "standard" | "deep";

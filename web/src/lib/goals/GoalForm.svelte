@@ -1,48 +1,53 @@
 <script lang="ts">
-  import { untrack } from "svelte";
-  import EditDrawer from "../ui/EditDrawer.svelte";
+  import { onMount, untrack } from "svelte";
+  import Icon from "../Icon.svelte";
   import DatePicker from "../ui/DatePicker.svelte";
-  import Select from "../ui/Select.svelte";
-  import { createGoal, deleteGoal, loadGoal, updateGoal } from "./api";
-  import { STATUSES, emptyMeasure, measureDraft, measureInputs, type Goal, type GoalStatus, type Id, type MeasureDraft } from "./goals";
+  import { createGoal, loadGoal, updateGoal } from "./api";
+  import { emptyMeasure, measureDraft, measureInputs, type Goal, type GoalPart, type MeasureDraft } from "./goals";
   import MeasuresEditor from "./MeasuresEditor.svelte";
 
   /**
-   * Q14 A: creates a goal or edits one (title, why, target date, status, measures) in the
-   * side drawer. Saving sends the revision it was opened at; if the goal changed
-   * meanwhile the server refuses, and the drawer reloads it so nothing is overwritten.
+   * A new goal, or an edit of one: title and date, the why and the measures under More. Saving sends the revision
+   * it was opened at; if the goal changed meanwhile the server refuses, and the form reloads it, so nothing is overwritten.
    */
-  let { goal, onsaved, ondeleted, onclose }: {
-    /** Null creates a new goal. */
+  let { goal, part, onsaved, onclose }: {
+    /** Null makes a new goal. */
     goal: Goal | null;
+    /** Opens More at this part. */
+    part?: GoalPart;
     onsaved: (goal: Goal) => void;
-    ondeleted: (id: Id) => void;
     onclose: () => void;
   } = $props();
 
-  // The drawer edits a copy taken when it opens; a reload after a conflict replaces it.
   let base = $state<Goal | null>(null);
   let title = $state("");
   let why = $state("");
   let target = $state("");
-  let status = $state<GoalStatus>("active");
   let measures = $state<MeasureDraft[]>([]);
+  let more = $state(untrack(() => part !== undefined));
   let error = $state("");
   let busy = $state(false);
-  let confirming = $state(false);
+  let dialog: HTMLDialogElement;
   const uid = $props.id();
-  const targetId = `${uid}-target`;
 
   function fill(source: Goal | null) {
     base = source;
     title = source?.title ?? "";
     why = source?.why ?? "";
     target = source?.target_date ?? "";
-    status = source?.status ?? "active";
-    measures = source ? source.measures.map(measureDraft) : [emptyMeasure()];
+    measures = source?.measures.map(measureDraft) ?? [];
   }
-  // The parent keys this drawer by goal, so the goal it opened with is the one it edits.
-  untrack(() => fill(goal));
+  untrack(() => {
+    fill(goal);
+    if (part === "measures" || !measures.length) measures = [...measures, emptyMeasure()];
+  });
+  onMount(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    dialog.showModal();
+    const fields = [...dialog.querySelectorAll<HTMLElement>(part === "measures" ? "[data-measure-name]" : part === "why" ? "textarea" : "[data-title]")];
+    fields.at(-1)?.focus();
+    return () => previous?.isConnected && previous.focus({ preventScroll: true });
+  });
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
@@ -54,107 +59,83 @@
     const checked = measureInputs(measures);
     if (checked.error) {
       error = checked.error;
+      more = true;
       return;
     }
     busy = true;
     error = "";
     const fields = { title: name, why: why.trim(), target_date: target || null, measures: checked.measures };
     try {
-      onsaved(base ? await updateGoal(base.id, { ...fields, status, revision: base.revision }) : await createGoal(fields));
+      onsaved(base ? await updateGoal(base.id, { ...fields, revision: base.revision }) : await createGoal(fields));
     } catch (cause) {
-      await conflict(cause, "This goal changed while you were editing; it has been reloaded. Make your change again.");
+      await refused(cause as Error & { status?: number });
     } finally {
       busy = false;
     }
   }
-
-  async function remove() {
-    if (!base) return;
-    if (!confirming) {
-      confirming = true;
-      return;
-    }
-    busy = true;
-    error = "";
-    try {
-      await deleteGoal(base.id, base.revision);
-      ondeleted(base.id);
-    } catch (cause) {
-      await conflict(cause, "This goal changed since you opened it; it has been reloaded. Delete it again if you still want to.");
-    } finally {
-      busy = false;
-      confirming = false;
-    }
-  }
-
-  /** A 409 reloads the goal and explains; anything else is shown as it came. */
-  async function conflict(cause: unknown, message: string) {
-    const failure = cause as Error & { status?: number };
-    if (failure.status !== 409 || !base) {
-      error = failure.message;
-      return;
-    }
+  async function refused(failure: Error & { status?: number }) {
+    error = failure.message;
+    if (failure.status !== 409 || !base) return;
     try {
       fill(await loadGoal(base.id));
-      error = message;
-    } catch (reload) {
-      error = (reload as Error).message;
+      more = true;
+      error = "This goal changed while you were editing; it has been reloaded. Make your change again.";
+    } catch (cause) {
+      error = (cause as Error).message;
     }
   }
 </script>
 
-<EditDrawer title={base ? "Edit goal" : "New goal"} meta={base ? base.title : "Rika tracks it and looks for what moves it"} accent="var(--c1)" {onclose}>
-  <form id="goal-form" class="goal-form" onsubmit={save}>
-    <label class="field"><span class="field-label">Title</span><input bind:value={title} required maxlength="200" placeholder="Land a summer 2027 frontend internship" /></label>
-    <label class="field"><span class="field-label">Why</span><textarea bind:value={why} rows="3" maxlength="2000" placeholder="What it gets you, in your words"></textarea></label>
-    <div class="field"><label class="field-label" for={targetId}>Target date</label><DatePicker id={targetId} label="Target date" bind:value={target} /></div>
-    {#if base}
-      <div class="field">
-        <span class="field-label">Status</span>
-        <Select label="Status" kind="segments" bind:value={status} options={STATUSES} />
+<dialog bind:this={dialog} class="workspace-dialog goal-dialog" aria-labelledby={`${uid}-name`} oncancel={(event) => { event.preventDefault(); onclose(); }}>
+  <header>
+    <h2 id={`${uid}-name`}>{base ? "Edit goal" : "New goal"}</h2>
+    <button type="button" class="icon-button" aria-label="Close" title="Close" onclick={onclose}><Icon name="close" size={15} /></button>
+  </header>
+  <form onsubmit={save}>
+    <label>Title<input data-title bind:value={title} required maxlength="200" /></label>
+    <div class="field"><label for={`${uid}-date`}>Target date</label><DatePicker id={`${uid}-date`} label="Target date" bind:value={target} /></div>
+    <details bind:open={more}>
+      <summary>More</summary>
+      <div class="more">
+        <label>Why<textarea bind:value={why} rows="3" maxlength="2000"></textarea></label>
+        <MeasuresEditor bind:measures />
       </div>
-    {/if}
-    <MeasuresEditor bind:measures />
-    {#if error}<p class="error" role="alert">{error}</p>{/if}
+    </details>
+    {#if error}<p class="error-banner" role="alert">{error}</p>{/if}
+    <footer>
+      <button type="button" class="button" onclick={onclose}>Cancel</button>
+      <button type="submit" class="button primary" disabled={busy}>{base ? "Save" : "Create goal"}</button>
+    </footer>
   </form>
-  {#snippet footer()}
-    {#if base}
-      <button type="button" class="pill danger" disabled={busy} onclick={remove}>{confirming ? "Delete for good" : "Delete goal"}</button>
-      <span class="spacer"></span>
-    {/if}
-    <button type="button" class="pill" onclick={onclose}>Cancel</button>
-    <button type="submit" form="goal-form" class="pill primary" disabled={busy}>{base ? "Save" : "Create goal"}</button>
-  {/snippet}
-</EditDrawer>
+</dialog>
 
 <style>
-  .goal-form {
-    display: grid;
-    gap: 12px;
+  /* Outranks the shared dialog's own width. */
+  :global(:root body) .goal-dialog {
+    width: calc(100vw - 24px);
+    max-width: 480px;
   }
   .field {
     display: grid;
-    gap: 5px;
+    gap: 6px;
   }
-  .field-label {
-    color: var(--muted);
-    font-size: 12px;
+  .more {
+    display: grid;
+    gap: 14px;
+    padding-top: 8px;
   }
   textarea {
     resize: vertical;
   }
-  .error {
+  .error-banner {
     margin: 0;
-    color: var(--error);
-    font-size: 12px;
   }
-  .spacer {
-    flex: 1;
-  }
-  .pill {
-    min-height: 30px;
-  }
-  .danger {
-    color: var(--error);
+  /* A long form scrolls under its buttons. The offsets are the shared dialog's padding. */
+  footer {
+    position: sticky;
+    bottom: -22px;
+    margin: 0 0 -22px;
+    padding-block: 8px 22px;
+    background: var(--solid-panel);
   }
 </style>

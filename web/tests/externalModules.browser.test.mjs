@@ -1,4 +1,4 @@
-// Add-on modules (Settings → Modules → Add-on modules), in the real app against the disposable
+// Add-on modules (Settings → Modules → Add-ons), in the real app against the disposable
 // synthetic backend (`kitty-web --demo`) and a tiny local stand-in for GitHub's REST API
 // (KITTY_GITHUB_API). The module tarballs are synthetic and built here with the `tar` CLI.
 // Run from web/ with Node >=22, uv, tar and a matching Playwright Chromium:
@@ -130,6 +130,8 @@ before(async () => {
     server: {
       host: "127.0.0.1",
       port: 0,
+      hmr: false,
+      watch: null,
       proxy: {
         "/api": {
           target: origin,
@@ -143,7 +145,7 @@ before(async () => {
   });
   await server.listen();
   base = server.resolvedUrls.local[0];
-  browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
+  browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
 });
 after(async () => {
   await browser?.close();
@@ -180,7 +182,7 @@ async function open(hash, { views, routes } = {}) {
   await page.goto(new URL(`#${hash}`, base).href);
   return { page, problems, context };
 }
-const addons = (page) => page.getByRole("region", { name: "Add-on modules", exact: true });
+const addons = (page) => page.getByRole("region", { name: "Add-ons", exact: true });
 
 /** Holds `/api/external-modules/install` until the returned release runs, so the cover can be inspected. */
 async function holdInstall(context) {
@@ -221,27 +223,15 @@ async function assertCover(page, { name, reduced = false }) {
   return cover;
 }
 
-describe("Settings → Modules → Add-on modules", () => {
-  test("the ⋯ menu offers the GitHub token and opens Keys", async () => {
-    const { page, problems, context } = await open("settings/modules");
-    const section = addons(page);
-    await section.waitFor();
-    await section.getByRole("button", { name: "More add-on actions" }).click();
-    await page.getByRole("menuitem", { name: "Add GitHub token" }).click();
-    await page.getByRole("region", { name: "Keys", exact: true }).waitFor();
-    assert.equal(await page.evaluate(() => location.hash), "#settings/keys");
-    assert.deepEqual(problems, []);
-    await context.close();
-  });
-
+describe("Settings → Modules → Add-ons", () => {
   test("a repository that is not owner/repo is refused in plain words before anything is fetched", async () => {
     const { page, problems, context } = await open("settings/modules");
     const section = addons(page);
     const before = hits.length;
-    await section.getByRole("textbox", { name: "GitHub repository" }).fill("just-a-name");
+    await section.getByRole("textbox", { name: "Add from GitHub" }).fill("just-a-name");
     await section.getByRole("button", { name: "Add", exact: true }).click();
     await section.getByRole("alert").filter({ hasText: "Enter the repository as owner/repo" }).waitFor();
-    assert.equal(await section.getByRole("textbox", { name: "GitHub repository" }).getAttribute("aria-invalid"), "true");
+    assert.equal(await section.getByRole("textbox", { name: "Add from GitHub" }).getAttribute("aria-invalid"), "true");
     assert.equal(hits.length, before, "an invalid name reached GitHub");
     assert.deepEqual(problems, []);
     await context.close();
@@ -251,7 +241,7 @@ describe("Settings → Modules → Add-on modules", () => {
     const { page, problems, context } = await open("settings/modules");
     const section = addons(page);
     const release = await holdInstall(context);
-    await section.getByRole("textbox", { name: "GitHub repository" }).fill("octo-org/rika-tampered");
+    await section.getByRole("textbox", { name: "Add from GitHub" }).fill("octo-org/rika-tampered");
     const add = section.getByRole("button", { name: "Add", exact: true });
     await add.click();
     const cover = await assertCover(page, { name: "octo-org/rika-tampered" });
@@ -273,7 +263,7 @@ describe("Settings → Modules → Add-on modules", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     const section = addons(page);
     const release = await holdInstall(context);
-    await section.getByRole("textbox", { name: "GitHub repository" }).fill("octo-org/rika-demo");
+    await section.getByRole("textbox", { name: "Add from GitHub" }).fill("octo-org/rika-demo");
     await section.getByRole("button", { name: "Add", exact: true }).click();
     const cover = await assertCover(page, { name: "octo-org/rika-demo", reduced: true });
     release();
@@ -291,7 +281,7 @@ describe("Settings → Modules → Add-on modules", () => {
     assert.equal(modules.restart_required, true);
     await page.getByRole("status").filter({ hasText: "Restart rika! to finish" }).waitFor();
     assert.ok(hits.some((hit) => hit.startsWith("GET /repos/octo-org/rika-demo/releases/assets/")), "the asset was downloaded");
-    assert.equal(await section.getByRole("textbox", { name: "GitHub repository" }).inputValue(), "");
+    assert.equal(await section.getByRole("textbox", { name: "Add from GitHub" }).inputValue(), "");
     await page.waitForFunction(() => document.activeElement?.getAttribute("placeholder") === "owner/repo");
     assert.deepEqual(problems, []);
     await context.close();
@@ -317,7 +307,7 @@ describe("active add-on views", () => {
     });`,
   });
 
-  test("an element view leads its group, mounts its custom element and reaches only its own API", async () => {
+  test("an element view leads its section, mounts its custom element, reaches only its own API and can have the pane to its edges", async () => {
     const { page, problems, context } = await open("today", {
       views: [element, frame],
       routes: async (context) => {
@@ -325,11 +315,23 @@ describe("active add-on views", () => {
         await context.route("**/api/modules/rika-fake/hello", (route) => route.fulfill({ json: { message: "hi" } }));
       },
     });
-    // Study's header button opens the group's first view: the add-on placed first.
-    await page.getByRole("navigation", { name: "Workspace groups" }).getByRole("button", { name: "Study" }).click();
+    const places = page.getByRole("navigation", { name: "Places" });
+    await places.getByRole("link", { name: "Fake study" }).waitFor();
+    const names = (await places.getByRole("link").allInnerTexts()).map((name) => name.trim());
+    assert.equal(names.indexOf("Fake study"), names.indexOf("Study") - 1, "the add-on placed first does not lead its section");
+    await places.getByRole("link", { name: "Fake study" }).click();
     await page.getByText("rika-fake 0.1.0 says hi").waitFor();
     assert.equal(await page.evaluate(() => location.hash), "#m/rika-fake/fake");
     assert.equal(await page.title(), "Fake study · rika!");
+    assert.equal(await page.locator("#main-content").getByRole("heading").count(), 1, "the page repeats its title");
+    // What add-ons build on: `.module-view` right under the page's body, and `data-fills-window` for all of the pane.
+    const gaps = () => page.locator('.page-body > .module-view[data-module="rika-fake"] > .host').evaluate((host) => {
+      const [a, b] = [host.getBoundingClientRect(), host.closest(".page-body").getBoundingClientRect()];
+      return [a.left - b.left, a.top - b.top, b.right - a.right, b.bottom - a.bottom];
+    });
+    assert.ok((await gaps()).every((gap) => gap >= 14), "a plain add-on's words touch the pane's edges");
+    await page.locator("rika-fake-view").evaluate((view) => view.closest(".module-view").setAttribute("data-fills-window", ""));
+    assert.deepEqual(await gaps(), [0, 0, 0, 0]);
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -357,6 +359,52 @@ describe("active add-on views", () => {
     const view = page.getByRole("region", { name: "Frame app", exact: true });
     await view.getByRole("alert").filter({ hasText: "Frame app could not start: The add-on's app did not answer in time." }).waitFor();
     await view.getByRole("button", { name: "Try again" }).waitFor();
+    await context.close();
+  });
+
+  /** The frame is all of the pane under the header; its own page opens in a new tab from there. */
+  async function assertFrame(page, title, url) {
+    const app = page.locator(`iframe[title="${title}"]`);
+    await app.waitFor();
+    const [box, body] = [await app.boundingBox(), await page.locator(".page-body:visible").boundingBox()];
+    for (const side of ["x", "y", "width", "height"]) assert.ok(Math.abs(box[side] - body[side]) <= 2, `${side}: ${JSON.stringify([box, body])}`);
+    assert.equal(await page.getByRole("link", { name: "Open in a new tab" }).getAttribute("href"), url);
+  }
+  const answer = (url) => (context) => context.route(`${url}**`, (route) => route.fulfill({ contentType: "text/html", body: "<h1>Its own page</h1>" }));
+
+  test("an iframe view that runs fills the pane and can be connected again", async () => {
+    let asked = 0;
+    const { page, problems, context } = await open("m/rika-frame/app", {
+      views: [frame],
+      routes: async (context) => {
+        await answer("http://127.0.0.1:9321/")(context);
+        await context.route("**/api/modules/rika-frame", (route) => { asked += 1; return route.fulfill({ json: { url: "http://127.0.0.1:9321/", available: true } }); });
+      },
+    });
+    await assertFrame(page, "Frame app add-on", "http://127.0.0.1:9321/");
+    await page.getByRole("button", { name: "Reconnect" }).click();
+    await assertFrame(page, "Frame app add-on", "http://127.0.0.1:9321/");
+    assert.equal(asked, 2);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("LearnHarness starts from its page, then fills it", async () => {
+    const { page, problems, context } = await open("learnharness", {
+      routes: async (context) => {
+        await answer("http://127.0.0.1:3210/")(context);
+        await context.route("**/api/extensions/learnharness", (route) => route.fulfill({ json: { available: false } }));
+        await context.route("**/api/extensions/learnharness/start", (route) => route.fulfill({ json: { available: true } }));
+      },
+    });
+    await page.getByRole("heading", { name: "LearnHarness isn't running" }).waitFor();
+    await page.getByRole("button", { name: "Start", exact: true }).click();
+    await assertFrame(page, "LearnHarness", "http://127.0.0.1:3210");
+    // Its licence and source stay one press away.
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("menuitem", { name: "About LearnHarness" }).click();
+    await page.getByRole("dialog", { name: "About LearnHarness" }).getByText("AGPL-3.0-only").waitFor();
+    assert.deepEqual(problems, []);
     await context.close();
   });
 });

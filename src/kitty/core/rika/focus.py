@@ -14,15 +14,13 @@ from typing import Any
 
 #: The page's views and their labels (web/src/lib/workspace.ts `navigation`).
 VIEW_LABELS: dict[str, str] = {
-    "today": "Home", "brain": "Brain", "goals": "Goals", "rika": "Rika", "calendar": "Calendar",
-    "herdr": "herdr", "tern": "Tern", "agent-skills": "All agent skills",
-    "study": "Study", "math": "Math", "learnharness": "LearnHarness", "flashcards": "Flashcards",
-    "notes": "Notes & canvas", "quick-notes": "Quick notes", "sheets": "Sheets", "documents": "Documents & PDF", "schema": "Mind maps",
-    "ai": "AI settings", "career": "Career overview", "inbox": "New jobs", "queue": "Ready to apply", "jobs": "Find jobs",
-    "pipeline": "My applications", "applications": "Application list", "favorites": "Saved jobs",
-    "reminders": "Reminders", "sources": "Job sources", "resumes": "My resumes", "workshop": "Resume Workshop",
-    "settings": "Settings", "profile": "My profile", "finder": "Find companies", "reports": "Reports & exports",
-    "mail": "Email updates", "triage": "Rank jobs", "questions": "Application questions",
+    "today": "Home", "calendar": "Calendar", "goals": "Goals", "aspire": "Aspire", "study": "Study",
+    "learnharness": "LearnHarness", "notes": "Notes", "quick-notes": "Quick notes", "sheets": "Sheets",
+    "schema": "Mind maps", "documents": "Documents", "flashcards": "Flashcards", "math": "Math",
+    "jobs": "Find jobs", "queue": "Apply to jobs", "pipeline": "Track applications", "profile": "Your details",
+    "questions": "Form answers", "sources": "Job sources", "reports": "Application reports",
+    "workshop": "Resume Workshop", "resumes": "Resume files", "rika": "Rika", "brain": "Brain", "herdr": "herdr",
+    "tern": "Tern", "agent-skills": "Agent skills", "settings": "Settings",
 }
 TITLE_MAX = 200
 DETAIL_MAX = 300

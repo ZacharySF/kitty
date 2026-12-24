@@ -5,9 +5,8 @@
   import MathText from "./MathText.svelte";
 
   /**
-   * "Explain my mistake" (design Q6 C via Q7 B): only after a wrong answer. You type your
-   * working; the request goes through the reviewed, approved and budgeted AI flow; the
-   * reply points at the first faulty step and never gives the answer. The engine grades.
+   * Only after a wrong answer: you type your working, and once you approve the request and its cost the reply points at
+   * the first wrong step, never the answer. The checker still does the marking.
    */
   let { problemId, demo = false }: { problemId: Id; demo?: boolean } = $props();
   const pane = useWorkspaceContext();
@@ -19,14 +18,10 @@
 
 <section class="explain" aria-label="Explain my mistake">
   <label for={id}>Your working</label>
-  <textarea {id} rows={4} maxlength={4000} bind:value={working}
-    placeholder="One step per line, as you did it. LaTeX like \frac{1}{6} is fine."></textarea>
-  <p class="note" title="The problem, your answer and this working go to OpenRouter after you approve the cost. The reply points at the first wrong step and never gives the final answer; the checker still decides what is right.">
-    Sends this problem and your working to OpenRouter.
-  </p>
-  <AIReview purpose="math-explain" text={working} preview={request} {demo} active={pane.active} previewLabel="Review the explanation request">
+  <textarea {id} rows={4} maxlength={4000} bind:value={working} placeholder="One step per line"></textarea>
+  <AIReview purpose="math-explain" text={working} preview={request} {demo} active={pane.active} previewLabel="Explain it">
     {#snippet draft(reply)}
-      <div class="bubble" role="note" aria-label="Explanation"><MathText text={reply} /></div>
+      <div class="reply" role="note" aria-label="Explanation"><MathText text={reply} /></div>
     {/snippet}
   </AIReview>
 </section>
@@ -35,36 +30,22 @@
   .explain {
     display: grid;
     gap: 8px;
-    width: 100%;
-    padding-top: 12px;
+    width: min(100%, 520px);
+    padding-top: 18px;
     border-top: 1px solid var(--hairline);
     text-align: left;
   }
   label {
     color: var(--muted);
-    font: 500 11px var(--font-ui);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: var(--fs-label);
   }
   textarea {
     width: 100%;
-    box-sizing: border-box;
+    font-size: var(--fs-subheading);
     resize: vertical;
-    font: 14px/1.5 var(--font-ui);
   }
-  .note {
-    margin: 0;
-    color: var(--muted);
-    font-size: 12px;
-  }
-  .bubble {
-    position: relative;
-    padding: 12px 14px;
-    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
-    border-radius: 14px 14px 14px 4px;
-    background: color-mix(in srgb, var(--accent) 10%, transparent);
-    color: var(--ink);
-    font-size: 14px;
+  .reply {
+    font-size: var(--fs-heading);
     line-height: 1.55;
   }
 </style>

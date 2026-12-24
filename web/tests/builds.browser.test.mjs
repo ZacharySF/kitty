@@ -30,7 +30,7 @@ const property = (page, name) => page.evaluate((name) => getComputedStyle(docume
 const waitProperty = (page, name, value) => page.waitForFunction(([name, value]) =>
   getComputedStyle(document.documentElement).getPropertyValue(name).trim() === value, [name, value], { timeout: 20_000 });
 const scopedCss = (page) => page.evaluate(() => document.getElementById("kitty-build-css")?.textContent ?? null);
-const outline = (page) => page.evaluate(() => getComputedStyle(document.querySelector(".workbench")).outlineColor);
+const outline = (page) => page.evaluate(() => getComputedStyle(document.querySelector(".shell")).outlineColor);
 const editor = (page) => page.getByRole("textbox", { name: "Build file (JSON)" });
 async function shot(page, name) {
   try {
@@ -76,13 +76,13 @@ test("a token edited in the build editor restyles this window and the other one"
   await windowA.getByRole("button", { name: "Open build editor" }).click();
   const field = editor(windowA);
   await field.waitFor();
-  // The workbench narrows beside the docked editor: a real split, not an overlay.
+  // The window narrows beside the docked editor: a real split, not an overlay.
   const split = await windowA.evaluate(() => {
     const pane = document.querySelector('aside[aria-label="Build editor"]').getBoundingClientRect();
-    const workbench = document.querySelector(".workbench").getBoundingClientRect();
-    return { paneLeft: pane.left, workbenchRight: workbench.right };
+    const shell = document.querySelector(".shell").getBoundingClientRect();
+    return { paneLeft: pane.left, windowRight: shell.right };
   });
-  assert.ok(split.workbenchRight <= split.paneLeft + 1, `workbench ends at ${split.workbenchRight}, editor starts at ${split.paneLeft}`);
+  assert.ok(split.windowRight <= split.paneLeft + 1, `the window ends at ${split.windowRight}, editor starts at ${split.paneLeft}`);
   await field.fill(JSON.stringify({ schema: 1, modules: ["workspace"], theme: { tokens: { probe: "#123456", ink: "#ff0000" } } }, null, 2));
   for (const page of [windowA, windowB]) {
     await waitProperty(page, "--probe", "#123456");
@@ -91,15 +91,15 @@ test("a token edited in the build editor restyles this window and the other one"
   assert.match(readFileSync(file(), "utf8"), /"probe": "#123456"/);
   await windowA.locator('aside[aria-label="Build editor"] [role="status"]').filter({ hasText: "Saved" }).waitFor();
   // Custom style is on: the safe-mode control says so in both windows.
-  for (const page of [windowA, windowB]) await page.locator("[data-safe-control]").getByText("Custom style on").waitFor();
+  for (const page of [windowA, windowB]) await page.locator("[data-safe-control]").getByText("Custom style is on").waitFor();
 });
 
 test("an outside editor's save restyles both windows, drops removed tokens and fills the open editor", async () => {
-  const css = ".workbench { outline: 3px solid rgb(0, 255, 0); }";
+  const css = ".shell { outline: 3px solid rgb(0, 255, 0); }";
   writeBuild({ schema: 1, modules: ["workspace"], theme: { tokens: { probe2: "#abcdef" }, css } });
   for (const page of [windowA, windowB]) {
     await waitProperty(page, "--probe2", "#abcdef");
-    await page.waitForFunction(() => getComputedStyle(document.querySelector(".workbench")).outlineColor === "rgb(0, 255, 0)");
+    await page.waitForFunction(() => getComputedStyle(document.querySelector(".shell")).outlineColor === "rgb(0, 255, 0)");
     assert.equal(await property(page, "--probe"), "");
     // Back on the default Kitty theme's own ink.
     assert.equal(await property(page, "--br-ink"), "#f5f5f7");
@@ -114,7 +114,7 @@ test("errors: an invalid file is reported everywhere and an invalid edit is mark
   // Outside editor: broken JSON.
   writeBuild(good.replace('"modules"', '"modules" ['));
   await windowB.locator("[data-build-problem]").waitFor({ timeout: 20_000 });
-  assert.match(await windowB.locator("[data-build-problem]").innerText(), /Build file error · line \d+/);
+  assert.match(await windowB.locator("[data-build-problem]").innerText(), /Your build file has an error on line \d+/);
   await windowA.getByRole("list", { name: "Problems" }).waitFor();
   for (const page of [windowA, windowB]) {
     assert.equal(await property(page, "--probe2"), "#abcdef");
@@ -125,7 +125,7 @@ test("errors: an invalid file is reported everywhere and an invalid edit is mark
 
   // In-app: CSS with @import is refused at its line and never written.
   const lines = JSON.stringify({ schema: 1, modules: ["workspace"], theme: { tokens: { probe2: "#abcdef" }, css: [
-    ".workbench { outline: 3px solid rgb(0, 255, 0); }", "@import url('https://example.invalid/x.css');",
+    ".shell { outline: 3px solid rgb(0, 255, 0); }", "@import url('https://example.invalid/x.css');",
   ] } }, null, 2).split("\n");
   const line = lines.findIndex((text) => text.includes("@import")) + 1;
   const field = editor(windowA);
@@ -151,22 +151,23 @@ test("errors: an invalid file is reported everywhere and an invalid edit is mark
 
 test("importing a build shows the diff with a restart flag, installs it everywhere and rolls back", async () => {
   const second = { schema: 1, name: "Second look", modules: ["workspace", "terminal"], theme: { base: "nord", tokens: { probe3: "#0000ff" }, css: "" } };
-  const panel = windowA.locator('section[aria-label="Build settings"]');
+  const panel = windowA.locator('section[aria-label="Build file"]');
   await panel.locator('input[type="file"]').setInputFiles({ name: "second.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(second)) });
-  const modules = panel.locator('tr[data-path="modules"]');
+  const modules = panel.locator('[data-path="modules"]');
   await modules.waitFor();
-  assert.match(await modules.innerText(), /restart/i);
-  assert.match(await panel.locator('tr[data-path="theme.css"]').innerText(), /1 line of CSS → no CSS/);
+  assert.match(await modules.innerText(), /Needs a restart/);
+  assert.match(await panel.locator('[data-path="theme.css"]').innerText(), /1 line of CSS → no CSS/);
   await modules.scrollIntoViewIfNeeded();
   await shot(windowA, "build-import-diff");
-  await panel.getByRole("button", { name: "Install" }).click();
-  await panel.getByText("This build changes modules. They apply after you restart kitty").waitFor();
+  await panel.getByRole("button", { name: "Install", exact: true }).click();
+  await panel.getByText("This build changes modules. They apply after you restart rika!").waitFor();
   for (const page of [windowA, windowB]) {
     await waitProperty(page, "--probe3", "#0000ff");
     await page.waitForFunction(() => document.documentElement.dataset.theme === "nord");
     assert.equal(await scopedCss(page), null);
     assert.equal(await property(page, "--probe2"), "");
   }
+  await panel.getByText("More", { exact: true }).click();
   await panel.getByRole("button", { name: "Roll back to previous build" }).click();
   for (const page of [windowA, windowB]) {
     await waitProperty(page, "--probe2", "#abcdef");
@@ -181,7 +182,7 @@ test("safe mode (?safe and Ctrl+Alt+Shift+S) drops custom CSS and tokens; its co
   writeBuild({ schema: 1, modules: ["workspace"], theme: { tokens: { probe4: "#00ff00" }, css: hostile } });
   await waitProperty(windowA, "--probe4", "#00ff00");
   const control = windowA.locator("[data-safe-control]");
-  await control.getByText("Custom style on").waitFor();
+  await control.getByText("Custom style is on").waitFor();
   // In the top layer, above anything the custom CSS draws.
   const onTop = await control.evaluate((node) => {
     const box = node.getBoundingClientRect();
@@ -191,28 +192,17 @@ test("safe mode (?safe and Ctrl+Alt+Shift+S) drops custom CSS and tokens; its co
   await shot(windowA, "safe-control-over-hostile-css");
 
   await windowA.keyboard.press("Control+Alt+Shift+S");
-  await control.getByText("Safe mode: custom style off").waitFor();
+  await control.getByText("Custom style is off").waitFor();
   assert.equal(await scopedCss(windowA), null);
   assert.equal(await property(windowA, "--probe4"), "");
   assert.equal(new URL(windowA.url()).searchParams.has("safe"), true);
-  // The chord starts with Ctrl+Alt, which alone opens Plan: it must not do so on the way.
-  await windowA.waitForTimeout(300);
-  assert.equal(new URL(windowA.url()).hash, "#settings/build");
-  await control.getByRole("button", { name: "Turn back on" }).click();
+  await control.getByRole("button", { name: "Turn on" }).click();
   await waitProperty(windowA, "--probe4", "#00ff00");
   assert.match(await scopedCss(windowA), /^@scope \(#app\)/);
   assert.equal(new URL(windowA.url()).searchParams.has("safe"), false);
-  // Ctrl+Alt on its own still opens Plan (on release): its first page other than home.
-  await windowA.keyboard.down("Control");
-  await windowA.keyboard.down("Alt");
-  await windowA.keyboard.up("Alt");
-  await windowA.keyboard.up("Control");
-  await windowA.waitForFunction(() => location.hash === "#goals");
-  await windowA.goto(new URL("#settings", base).href);
-
   // ?safe opens one window without the custom look; the other keeps it.
   await windowB.goto(new URL("?safe#settings", base).href);
-  await windowB.locator("[data-safe-control]").getByText("Safe mode: custom style off").waitFor({ timeout: 60_000 });
+  await windowB.locator("[data-safe-control]").getByText("Custom style is off").waitFor({ timeout: 60_000 });
   assert.equal(await scopedCss(windowB), null);
   assert.equal(await property(windowB, "--probe4"), "");
   assert.equal(await property(windowA, "--probe4"), "#00ff00");

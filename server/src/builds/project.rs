@@ -189,13 +189,10 @@ pub fn apply(conn: &Connection, build: &Value) -> Result<(), Failure> {
         bind(timer("focus_seconds")?)?, bind(timer("short_break_seconds")?)?,
         Sql::Integer(i64::from(value_truthy(timer("sound")?))), Sql::Integer(i64::from(value_truthy(timer("notifications")?))),
     ];
-    let changed = execute(conn,
+    execute(conn,
         "UPDATE study_settings SET focus_seconds=?, short_break_seconds=?, sound=?, notifications=?, revision=revision+1 \
          WHERE id=1 AND (focus_seconds IS NOT ? OR short_break_seconds IS NOT ? OR sound IS NOT ? OR notifications IS NOT ?)",
         [values.clone(), values].concat())?;
-    if changed > 0 {
-        settle_idle_timer(conn)?;
-    }
     let monitoring = at(settings, &["opportunities", "monitoring"])?;
     let interval = at(settings, &["opportunities", "interval_hours"])?;
     let current = row(conn, "SELECT enabled, interval_hours FROM opportunity_settings WHERE id=1")?;
@@ -211,48 +208,6 @@ pub fn apply(conn: &Connection, build: &Value) -> Result<(), Failure> {
             vec![bind(at(settings, &["history", "retention_days"])?)?,
                  Sql::Integer(i64::from(value_truthy(at(settings, &["tern", "plugin"])?)))])?;
     Ok(())
-}
-
-/// `study.settle_idle_timer`: an idle timer takes its phase's configured length; the whole row is
-/// written back with its revision bumped, as `_save_timer` does.
-fn settle_idle_timer(conn: &Connection) -> Result<(), Failure> {
-    let (names, mut values) = named_row(conn, "SELECT * FROM study_timer WHERE id=1")?;
-    let column = |name: &str| names.iter().position(|n| n == name).ok_or_else(Failure::internal);
-    if values[column("status")?] != Sql::Text("idle".into()) {
-        return Ok(());
-    }
-    let duration = match &values[column("phase")?] {
-        Sql::Text(phase) if phase == "priming" => Sql::Integer(300),
-        Sql::Text(phase) => {
-            let (settings_names, settings) = named_row(conn, "SELECT * FROM study_settings WHERE id=1")?;
-            let key = format!("{phase}_seconds");
-            let index = settings_names.iter().position(|n| *n == key).ok_or_else(Failure::internal)?;
-            settings[index].clone()
-        }
-        _ => return Err(Failure::internal()),
-    };
-    values[column("duration_seconds")?] = duration;
-    let revision = column("revision")?;
-    values[revision] = match values[revision] {
-        Sql::Integer(i) => Sql::Integer(i.checked_add(1).ok_or_else(Failure::internal)?),
-        Sql::Real(f) => Sql::Real(f + 1.0),
-        _ => return Err(Failure::internal()),
-    };
-    let (columns, bound): (Vec<&String>, Vec<Sql>) = names.iter().zip(values).filter(|(name, _)| *name != "id").unzip();
-    let sql = format!("UPDATE study_timer SET {} WHERE id=1", columns.iter().map(|c| format!("{c}=?")).collect::<Vec<_>>().join(","));
-    execute(conn, &sql, bound)?;
-    Ok(())
-}
-
-fn named_row(conn: &Connection, sql: &str) -> Result<(Vec<String>, Vec<Sql>), Failure> {
-    let mut statement = conn.prepare(sql)?;
-    let names: Vec<String> = statement.column_names().into_iter().map(str::to_owned).collect();
-    let values = statement.query_row([], |row| (0..names.len()).map(|i| row.get::<_, Sql>(i)).collect::<Result<Vec<_>, _>>())
-        .map_err(|error| match error {
-            rusqlite::Error::QueryReturnedNoRows => Failure::internal(),
-            other => other.into(),
-        })?;
-    Ok((names, values))
 }
 
 /// `_record`.

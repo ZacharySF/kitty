@@ -11,7 +11,7 @@
    * With `display`, the whole control is one button showing that text (a week's range, a
    * short date) that opens the same calendar; nothing is typed.
    */
-  let { value = $bindable(""), id, label, required = false, disabled = false, display, look = "field", action = "clear", onpick }: {
+  let { value = $bindable(""), id, label, required = false, disabled = false, display, look = "field", action = "clear", max = "", onpick }: {
     /** `YYYY-MM-DD`, or empty for no date. */
     value?: string;
     /** The input's (or the `display` button's) id, for the field's own `<label for>`. */
@@ -26,6 +26,8 @@
     look?: "field" | "button";
     /** The calendar's footer action: clear the date, or pick today. */
     action?: "clear" | "today";
+    /** The last day there is to pick, `YYYY-MM-DD`. */
+    max?: string;
     /** Called with each picked day. */
     onpick?: (day: string) => void;
   } = $props();
@@ -81,6 +83,7 @@
   });
 
   async function move(day: string) {
+    if (max && day > max) day = max;
     cursor = day;
     await tick();
     grid?.querySelector<HTMLElement>(`[data-day="${day}"]`)?.focus();
@@ -133,13 +136,13 @@
       <header>
         <strong aria-live="polite">{title}</strong>
         <button type="button" class="nav" aria-label="Previous month" onclick={() => (cursor = monthShift(cursor, -1))}>‹</button>
-        <button type="button" class="nav" aria-label="Next month" onclick={() => (cursor = monthShift(cursor, 1))}>›</button>
+        <button type="button" class="nav" aria-label="Next month" disabled={!!max && month >= max.slice(0, 7)} onclick={() => (cursor = monthShift(cursor, 1))}>›</button>
       </header>
       <div class="weekdays" aria-hidden="true">{#each weekdays as day, i (i)}<span>{day}</span>{/each}</div>
       <div class="days" role="group" aria-label={title} bind:this={grid}>
         {#each days as day (day)}
           <button type="button" class="day" class:out={day.slice(0, 7) !== month} class:today={day === today}
-            aria-label={day} aria-current={day === today ? "date" : undefined} aria-pressed={day === value}
+            aria-label={day} disabled={!!max && day > max} aria-current={day === today ? "date" : undefined} aria-pressed={day === value}
             data-day={day} data-autofocus={day === cursor ? "" : undefined} tabindex={day === cursor ? 0 : -1}
             onkeydown={(event) => key(event, day)} onclick={() => pick(day)}>{Number(day.slice(8))}</button>
         {/each}

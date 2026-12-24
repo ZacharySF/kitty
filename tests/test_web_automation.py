@@ -835,7 +835,7 @@ def test_restart_firefox_answers_a_restart_handoff_only_when_confirmed_and_idle(
     assert state["running"] and state["phase"] == "restarting"
     state = finish(app.automation)
     assert restarted == [app.settings] and state["phase"] == "restarted" and state["error"] is None
-    assert state["reports"][0]["note"].startswith("Firefox restarted")
+    assert state["reports"][0]["note"] is None
 
 
 def test_restart_firefox_failure_is_reported_and_demo_refuses_it(app, workspace, monkeypatch):
@@ -852,3 +852,125 @@ def test_restart_firefox_failure_is_reported_and_demo_refuses_it(app, workspace,
     with pytest.raises(APIError) as caught:
         web.post(app, workspace.conn, "/api/automation/restart-firefox", {"confirmed": True})
     assert caught.value.status == 403
+
+
+def _keep_tab(conn, job_id, state="ready", blocker=None):
+    from kitty.core.apply.state import record_attempt
+
+    record_attempt(conn, job_id, state, blocker=blocker, context_id=f"tab-{job_id}", url="https://boards.greenhouse.io/synthetic/form")
+
+
+def _state_of(conn, job_id):
+    return tuple(conn.execute("SELECT fill_state, fill_blocker, fill_context_id FROM jobs WHERE id = ?", (job_id,)).fetchone())
+
+
+class KeptTabs:
+    """A session whose only tabs are `open`; notes what was brought forward."""
+
+    own_windows = True
+
+    def __init__(self, *open):
+        self.open, self.activated = open, []
+
+    def command(self, method, params, **_):
+        if method == "browsingContext.activate":
+            self.activated.append(params["context"])
+        return {"contexts": [{"context": tab, "url": "https://boards.greenhouse.io/synthetic/other-step", "clientWindow": "w"} for tab in self.open]}
+
+
+def test_the_kept_tab_comes_forward_whatever_page_it_is_on_and_a_closed_one_is_forgotten(workspace, posting, monkeypatch):
+    from kitty.core.apply import filler
+
+    monkeypatch.setattr(filler, "restore_discarded_tab", lambda bidi, url: False)
+    _keep_tab(workspace.conn, posting.id)
+    bidi = KeptTabs(f"tab-{posting.id}")
+    assert filler.bring_forward(bidi, workspace.conn, posting.id)
+    assert bidi.activated == [f"tab-{posting.id}"]            # also when it is alone in its window
+    assert _state_of(workspace.conn, posting.id)[0] == "ready"
+    assert not filler.bring_forward(KeptTabs(), workspace.conn, posting.id)
+    assert _state_of(workspace.conn, posting.id) == ("unattempted", None, None)
+
+
+def test_open_the_form_reports_what_really_happened(app, workspace, posting, monkeypatch):
+    held, answered, release = threading.Event(), threading.Event(), threading.Event()
+    outcome = [True]
+
+    def fill(settings, config, ids, *, watch, on_filled, **kwargs):
+        on_filled([report(posting.id, "ready")])
+        watch.on_start(1)
+        held.set()
+        while not release.wait(0.01):
+            job_id, watch.front = watch.front, None
+            if job_id is not None:
+                watch.on_shown(job_id, outcome[0])
+                answered.set()
+
+    def press():
+        answered.clear()
+        web.post(app, workspace.conn, "/api/automation/show", {"job_id": posting.id})
+        assert answered.wait(3)
+        return app.automation.snapshot()
+
+    monkeypatch.setattr(web.filler, "fill_jobs", fill)
+    app.automation.start(app.config, controller_plan(app, posting))
+    assert held.wait(3)
+    assert press()["opened"] == [posting.id]
+    outcome[0] = False
+    state = press()
+    assert state["opened"] == [] and state["reports"] == [] and "closed" in state["error"]
+    with app.automation._lock:
+        app.automation._state["phase"] = "filling"
+    with pytest.raises(APIError) as caught:
+        web.post(app, workspace.conn, "/api/automation/show", {"job_id": posting.id})
+    assert caught.value.status == 409
+    release.set()
+    finish(app.automation)
+
+    monkeypatch.setattr(web.filler, "show_form", lambda settings, config, job_id: True)
+    state = web.post(app, workspace.conn, "/api/automation/show", {"job_id": posting.id})
+    assert state["opened"] == []                              # not before the tab is really there
+    assert finish(app.automation)["opened"] == [posting.id]
+    monkeypatch.setattr(web.filler, "show_form", lambda settings, config, job_id: False)
+    web.post(app, workspace.conn, "/api/automation/show", {"job_id": posting.id})
+    state = finish(app.automation)
+    assert state["opened"] == [] and "closed" in state["error"]
+
+
+@pytest.mark.parametrize("path, body", [("show", {"job_id": 1}), ("restart-firefox", {"confirmed": True})])
+def test_nothing_touches_firefox_while_a_form_is_being_taught(app, workspace, path, body):
+    app.learning = SimpleNamespace(running=True)
+    with pytest.raises(APIError) as caught:
+        web.post(app, workspace.conn, f"/api/automation/{path}", body)
+    assert caught.value.status == 409 and "learning" in str(caught.value)
+
+
+def test_a_restart_ends_the_watch_and_forgets_the_tabs_it_closed(app, workspace, posting, monkeypatch):
+    from kitty.core.apply import browser, filler
+
+    other, _ = jobs.upsert_job(workspace.conn, company="Synthetic Other", title="Other", url="https://boards.greenhouse.io/other/jobs/7",
+                               source="manual", source_job_id="synthetic-other")
+    _keep_tab(workspace.conn, other.id)
+    ended = []
+    app.automation.on_finished = lambda: ended.append(app.automation.snapshot()["phase"])
+
+    def fill(settings, config, ids, *, watch, on_filled, **kwargs):
+        note = filler.restart_note(1)
+        _keep_tab(workspace_conn := connect(settings.db_path), posting.id, "blocked", note)
+        workspace_conn.close()
+        item = report(posting.id, "blocked")
+        item.note = note
+        on_filled([item])
+        watch.on_start(1)
+        assert watch.stop.wait(3)
+
+    monkeypatch.setattr(web.filler, "fill_jobs", fill)
+    monkeypatch.setattr(browser, "restart_own_firefox", lambda settings: 6000)
+    app.automation.start(app.config, controller_plan(app, posting))
+    while app.automation.snapshot()["phase"] != "watching":
+        pass
+    web.post(app, workspace.conn, "/api/automation/restart-firefox", {"confirmed": True})
+    state = finish(app.automation)
+    assert state["phase"] == "restarted" and state["opened"] == [] and [row["note"] for row in state["reports"]] == [None]
+    assert _state_of(workspace.conn, posting.id) == ("blocked", None, None)
+    assert _state_of(workspace.conn, other.id) == ("unattempted", None, None)
+    assert ended == ["restarted"]                             # what waited for the browser starts once it is free

@@ -891,14 +891,14 @@ class Tab:
     def main(self) -> Frame:
         return self.frames()[0]
 
-    def activate(self) -> None:
-        """Bring this tab to the front of its window.
+    def activate(self, *, asked: bool = False) -> None:
+        """Bring this tab to the front of its window (`asked`: the owner wants to see it, so always).
 
         On a shared browser, a tab alone in its window (a fill's own) is in front already, and
         activating would focus that window and blur other fills' pages: a dropdown that closes
         on blur then loses its pick (probe, 2026-11-23: 3 of 16 picks lost with two windows
         activating, none alone; unfocused windows took every input)."""
-        if self.bidi.own_windows:
+        if self.bidi.own_windows and not asked:
             tree = self.bidi.command("browsingContext.getTree", {"maxDepth": 0})["contexts"]
             window = next((node.get("clientWindow") for node in tree if node["context"] == self.context), None)
             if window is not None and sum(node.get("clientWindow") == window for node in tree) == 1:

@@ -1,8 +1,6 @@
 /** Natural-language event text: "lunch with Mira fri 12:30 at Café Rose". */
 import { addDays } from "./dates.ts";
 
-export type QuickKind = "day" | "time" | "dur" | "where" | "repeat";
-export type QuickSpan = { start: number; end: number; kind: QuickKind };
 export type QuickEvent = {
   /** Text left once recognised pieces are removed, first letter capitalised. */
   title: string;
@@ -17,14 +15,13 @@ export type QuickEvent = {
   rrule: string;
   /** The repeat as said, e.g. "every week". */
   repeat: string;
-  spans: QuickSpan[];
 };
 
 const WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
 const WEEKDAY_RE = "monday|mon|tuesday|tues|tue|wednesday|wed|thursday|thurs|thu|friday|fri|saturday|sat|sunday|sun";
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const BYDAY = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
-type Rule = [QuickKind | "date" | "range", RegExp];
+type Rule = ["day" | "date" | "time" | "range" | "dur" | "where" | "repeat", RegExp];
 const RULES: Rule[] = [
   ["repeat", new RegExp(`\\b(every\\s+(?:day|week|weekday|month|${WEEKDAY_RE})|daily|weekly|monthly)\\b`, "gi")],
   ["date", new RegExp(`\\b(${MONTHS.join("|")})[a-z]*\\.?\\s+(\\d{1,2})\\b`, "gi")],
@@ -46,20 +43,19 @@ const weekday = (word: string) => WEEKDAYS.findIndex((w) => w.startsWith(word.sl
 
 /** Parses `text` relative to `today` (`YYYY-MM-DD`). */
 export function parseQuickEvent(text: string, today: string): QuickEvent {
-  const found: (QuickSpan & { m: RegExpExecArray; rule: Rule[0] })[] = [];
+  const found: { start: number; end: number; m: RegExpExecArray; rule: Rule[0] }[] = [];
   for (const [rule, re] of RULES) {
     re.lastIndex = 0;
     for (let m = re.exec(text); m; m = re.exec(text)) {
       const end = m.index + m[0].length;
       if (found.some((s) => m!.index < s.end && end > s.start)) continue;
-      const kind: QuickKind = rule === "date" ? "day" : rule === "range" ? "time" : rule;
-      found.push({ start: m.index, end, kind, m, rule });
+      found.push({ start: m.index, end, m, rule });
     }
   }
   found.sort((a, b) => a.start - b.start);
 
   const todayIndex = (new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7;
-  const result: QuickEvent = { title: "", date: null, start: null, end: null, minutes: null, where: "", rrule: "", repeat: "", spans: [] };
+  const result: QuickEvent = { title: "", date: null, start: null, end: null, minutes: null, where: "", rrule: "", repeat: "" };
   for (const { m, rule } of found) {
     if (rule === "repeat") {
       const word = m[1].toLowerCase().replace(/^every\s+/, "");
@@ -88,7 +84,6 @@ export function parseQuickEvent(text: string, today: string): QuickEvent {
       result.end = clock(m[4], m[5], m[6]);
     } else if (rule === "time") result.start = clock(m[1] ?? m[4], m[2] ?? m[5], m[3]);
   }
-  result.spans = found.map(({ start, end, kind }) => ({ start, end, kind }));
 
   let title = "";
   let cursor = 0;

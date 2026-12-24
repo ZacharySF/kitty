@@ -31,7 +31,6 @@ const TABLES: [(&str, &str, &[&str]); 6] = [
     ("exams", "study_exams", &["title", "subject_id", "exam_date", "timezone", "notes"]),
     ("plan", "study_plan_blocks", &["title", "subject_id", "exam_id", "start", "end", "timezone", "done"]),
 ];
-const PRIMING_SECONDS: i64 = 300;
 /// Days until the next spaced return; recalling a return climbs one rung, a shaky one restarts.
 const RETURN_LADDER: [i64; 5] = [1, 3, 7, 16, 35];
 const MAX_ID: i64 = i64::MAX;
@@ -220,8 +219,14 @@ fn settings(conn: &Connection) -> Done<Obj> {
     Ok(result)
 }
 
+/// The one timer; idle, it stands at the start of a focus of the length in use now.
 fn timer_row(conn: &Connection) -> Done<Obj> {
-    db::row(conn, "SELECT * FROM study_timer WHERE id=1", [])?.ok_or_else(internal)
+    let mut timer = db::row(conn, "SELECT * FROM study_timer WHERE id=1", [])?.ok_or_else(internal)?;
+    if st(&timer, "status") == "idle" {
+        timer.insert("phase".into(), json!("focus"));
+        timer.insert("duration_seconds".into(), settings(conn)?["focus_seconds"].clone());
+    }
+    Ok(timer)
 }
 
 fn save_timer(conn: &Connection, timer: &mut Obj) -> Done<()> {
@@ -445,8 +450,8 @@ fn timer_command(conn: &Connection, body: &Obj, now: i64) -> Done<Value> {
                 }
                 let session_id = uuid()?;
                 let zone_name = zone(body.get("timezone").unwrap_or(&config["timezone"]))?;
-                timer.insert("phase".into(), json!("priming"));
-                timer.insert("duration_seconds".into(), json!(PRIMING_SECONDS));
+                timer.insert("phase".into(), json!("focus"));
+                timer.insert("duration_seconds".into(), config["focus_seconds"].clone());
                 timer.insert("cycle".into(), json!(0));
                 timer.insert("session_id".into(), json!(session_id));
                 for key in ["completed_at", "completed_phase_id", "completed_phase"] {
@@ -487,9 +492,9 @@ fn timer_command(conn: &Connection, body: &Obj, now: i64) -> Done<Value> {
             }
             "stop" | "reset" => {
                 conn.execute("UPDATE study_guides SET ended_at=COALESCE(ended_at,?) WHERE id=?", params_from_iter(binds(&[&json!(iso(now)), &timer["session_id"]])?))?;
-                for (key, value) in [("status", json!("idle")), ("phase", json!("priming")), ("phase_id", Value::Null), ("cycle", json!(0)), ("started_at", Value::Null),
+                for (key, value) in [("status", json!("idle")), ("phase", json!("focus")), ("phase_id", Value::Null), ("cycle", json!(0)), ("started_at", Value::Null),
                     ("running_since", Value::Null), ("deadline_at", Value::Null), ("elapsed_seconds", json!(0)), ("segments_json", json!("[]")), ("notes", json!("")),
-                    ("distractions", json!("")), ("duration_seconds", json!(PRIMING_SECONDS))] {
+                    ("distractions", json!("")), ("duration_seconds", settings(conn)?["focus_seconds"].clone())] {
                     timer.insert(key.into(), value);
                 }
             }

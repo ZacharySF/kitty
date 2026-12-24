@@ -1,82 +1,98 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import Icon from "./Icon.svelte";
   import { shortcutsFor } from "./workspace";
-  import { activeModules } from "./modules.svelte";
+
+  /** `?`: every shortcut of the modules that are on. */
   let { enabled, onclose }: { enabled: readonly string[]; onclose: () => void } = $props();
-  const groups = $derived(shortcutsFor(enabled, activeModules.views));
+  const groups = $derived(shortcutsFor(enabled));
   let dialog: HTMLDialogElement;
-  onMount(() => dialog.showModal());
+  let list: HTMLElement;
+  onMount(() => {
+    dialog.showModal();
+    // The arrow and page keys scroll it at once.
+    list.focus();
+  });
 </script>
 
-<dialog
-  bind:this={dialog}
-  class="workspace-dialog shortcuts"
-  aria-labelledby="shortcuts-title"
-  oncancel={onclose}
->
+<dialog bind:this={dialog} class="shortcuts" aria-labelledby="shortcuts-title" oncancel={onclose} onclick={(event) => { if (event.target === dialog) onclose(); }}>
   <header>
-    <div>
-      <h2 id="shortcuts-title">Keyboard shortcuts</h2>
-    </div>
-    <button
-      class="icon-button"
-      onclick={onclose}
-      aria-label="Close keyboard help">×</button
-    >
+    <h2 id="shortcuts-title">Shortcuts</h2>
+    <button type="button" class="icon-button" onclick={onclose} aria-label="Close"><Icon name="close" size={16} /></button>
   </header>
-  <p class="muted">
-    Letter shortcuts pause while you type or use a dialog. Actions are
-    contextual; controls remain available by mouse. Browser print, reload, and
-    close-tab shortcuts are untouched.
-  </p>
-  {#each groups as group}<section>
-      <h3>{group.title}</h3>
-      <dl>
-        {#each group.shortcuts as [keys, action]}<div>
-            <dt><kbd>{keys}</kbd></dt>
-            <dd>{action}</dd>
-          </div>{/each}
-      </dl>
-    </section>{/each}
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex (a scrolling region the keyboard can scroll) -->
+  <div class="list" bind:this={list} tabindex="0" role="group" aria-labelledby="shortcuts-title"><div class="groups">
+    {#each groups as group (group.title)}
+      <section>
+        <h3>{group.title}</h3>
+        <dl>{#each group.shortcuts as [keys, action] (keys)}<div><dt>{keys}</dt><dd>{action}</dd></div>{/each}</dl>
+      </section>
+    {/each}
+  </div></div>
 </dialog>
 
 <style>
-  .shortcuts {
-    max-width: 760px;
+  :global(:root body) dialog.shortcuts {
+    width: calc(100vw - 24px);
+    max-width: 940px;
+    height: min(760px, calc(100dvh - 32px));
+    padding: 0;
+    overflow: hidden;
   }
-  .shortcuts > p {
-    font-size: 12px;
-    line-height: 1.8;
+  .shortcuts[open] {
+    display: flex;
+    flex-direction: column;
   }
-  .shortcuts section {
-    border-top: 1px solid var(--border);
-    padding: 20px 0;
+  :global(:root body) .shortcuts > header {
+    flex: none;
+    min-height: 52px;
+    margin: 0;
+    padding: 0 12px 0 24px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .list:focus {
+    outline: none;
+  }
+  .groups {
+    padding: 20px 24px;
+    columns: 2 340px;
+    column-gap: 48px;
+  }
+  section {
+    padding-bottom: 24px;
   }
   h3 {
-    font-size: 13px;
+    margin: 0 0 4px;
+    break-after: avoid;
   }
   dl {
     margin: 0;
   }
   dl div {
     display: grid;
-    grid-template-columns: 180px 1fr;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
     gap: 16px;
-    padding: 9px 0;
-    font-size: 12px;
+    padding: 7px 0;
+    border-bottom: 1px solid var(--hairline);
+    break-inside: avoid;
+    font-size: var(--fs-control);
+    line-height: 1.4;
   }
   dd {
     margin: 0;
     color: var(--muted);
-    line-height: 1.6;
   }
-  @media (max-width: 520px) {
-    dl div {
-      grid-template-columns: 110px 1fr;
-      gap: 10px;
+  @media (max-width: 760px) {
+    :global(:root body) .shortcuts > header {
+      padding-left: 16px;
     }
-    kbd {
-      font-size: 10px;
+    .groups {
+      padding: 14px 16px;
     }
   }
 </style>

@@ -1,6 +1,6 @@
 """ATS-family grants (proposal-07 Step 4): narrow host+path patterns, one per family.
 
-A family grant is the owner's one-time approval (Settings → Apply → Accounts, or
+A family grant is the owner's one-time approval (Settings → Accounts, or
 ``kitty apply accounts grant``) for kitty to sign in, create a per-tenant account,
 read that tenant's listed verification sender and reset its password on every
 tenant whose URL matches the family's patterns. Nothing here reads the database

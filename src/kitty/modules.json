@@ -73,7 +73,7 @@
     {
       "id": "brain",
       "label": "Brain",
-      "description": "The Brain's views and 3D engine (three.js, 3d-force-graph)."
+      "description": "The Brain's views and 3D engine (three.js)."
     },
     {
       "id": "themes",

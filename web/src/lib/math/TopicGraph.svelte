@@ -2,9 +2,8 @@
   import { layoutGraph, NODE_R, type Topic, type TopicState } from "./graph";
 
   /**
-   * The topic graph (design Q3 B): prerequisites above what they unlock, each topic
-   * coloured by state; learning fills with progress, mastered carries a tick, and a
-   * mastered topic whose review is due wears a pulsing ring. Topics in `outside` are
+   * The topics, prerequisites above what they unlock. An open topic is an outline that fills as it is learned, a mastered
+   * one is solid with a tick, a locked one is faint, and one due for review has a second outline. Topics in `outside` are
    * another strand's prerequisites, drawn faint for context.
    */
   let { topics, selected, outside = [], onselect }: { topics: Topic[]; selected: string; outside?: string[]; onselect: (id: string) => void } = $props();
@@ -50,30 +49,16 @@
       onclick={() => onselect(node.id)} onkeydown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onselect(node.id); } }}>
       <circle class="hit" cx={node.x} cy={node.y} r={R + 12} />
       {#if node.id === selected}<circle class="ring-sel" cx={node.x} cy={node.y} r={R + 6} />{/if}
-      {#if node.due}
-        <circle class="due-pulse" cx={node.x} cy={node.y} r={R + 4} />
-        <circle class="due-ring" cx={node.x} cy={node.y} r={R + 4} />
-      {/if}
+      {#if node.due}<circle class="due-ring" cx={node.x} cy={node.y} r={R + 4} />{/if}
       <circle class="disc" cx={node.x} cy={node.y} r={R} />
       {#if node.state === "learning"}<circle class="level" cx={node.x} cy={node.y} r={R} clip-path={`url(#${uid}-fill-${node.id})`} />{/if}
       {#if node.state === "mastered"}<path class="tick" d={`M${node.x - 5} ${node.y} l3.5 4 l7 -8`} />{/if}
-      {#if node.state === "locked"}
-        <rect class="lock" x={node.x - 4.5} y={node.y - 1} width="9" height="7" rx="1.5" />
-        <path class="shackle" d={`M${node.x - 2.6} ${node.y - 1} v-2.6 a2.6 2.6 0 0 1 5.2 0 v2.6`} />
-      {/if}
       {#each lines(node.title) as line, index (index)}
-        <text class="label" x={node.x} y={node.y + R + 13 + index * 12}>{line}</text>
+        <text class="label" x={node.x} y={node.y + R + 18 + index * 13}>{line}</text>
       {/each}
     </g>
   {/each}
 </svg>
-<ul class="legend" aria-label="Legend">
-  <li><span class="key locked"></span>locked</li>
-  <li><span class="key ready"></span>ready</li>
-  <li><span class="key learning"></span>learning</li>
-  <li><span class="key mastered"></span>mastered</li>
-  <li><span class="key due"></span>review due</li>
-</ul>
 
 <style>
   .dag {
@@ -130,17 +115,9 @@
     stroke-linecap: round;
     stroke-linejoin: round;
   }
-  .lock {
-    fill: var(--subtle);
-  }
-  .shackle {
-    fill: none;
-    stroke: var(--subtle);
-    stroke-width: 1.5;
-  }
   .label {
     fill: var(--ink);
-    font: 500 10.5px var(--font-ui);
+    font: 500 11.5px var(--font-ui);
     text-anchor: middle;
   }
   .node.locked .label {
@@ -166,57 +143,5 @@
     fill: none;
     stroke: var(--warning);
     stroke-width: 2;
-  }
-  .due-pulse {
-    fill: none;
-    stroke: var(--warning);
-    stroke-width: 2;
-    transform-box: fill-box;
-    transform-origin: center;
-    animation: pulse 1.6s ease-out infinite;
-  }
-  @keyframes pulse {
-    from { transform: scale(1); opacity: 0.9; }
-    to { transform: scale(1.5); opacity: 0; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .due-pulse {
-      display: none;
-    }
-  }
-  .legend {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px 14px;
-    margin: 0;
-    padding: 0;
-    color: var(--muted);
-    font-size: 11.5px;
-    list-style: none;
-  }
-  .legend li {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .key {
-    width: 10px;
-    height: 10px;
-    box-sizing: border-box;
-    border: 1.5px solid var(--accent);
-    border-radius: 50%;
-  }
-  .key.locked {
-    border: 1.5px dashed var(--subtle);
-    background: color-mix(in srgb, var(--subtle) 22%, transparent);
-  }
-  .key.learning {
-    background: linear-gradient(to top, var(--accent) 50%, transparent 50%);
-  }
-  .key.mastered {
-    background: var(--accent);
-  }
-  .key.due {
-    border: 2px solid var(--warning);
   }
 </style>

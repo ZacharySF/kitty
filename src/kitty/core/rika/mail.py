@@ -501,7 +501,7 @@ def _ask_model(app, conn: sqlite3.Connection, row) -> tuple[str, str]:
     """One standard-tier request; never over today's budget (no approval in the background)."""
     call = llm.prepare(app, conn, llm.model_for(app, conn, "standard"), _prompt(conn, row), [])
     if not llm.fits_budget(conn, call):
-        raise _NoModel("drafting would go over today's AI budget (Settings → AI)")
+        raise _NoModel("drafting would go over today's AI budget (Settings → Rika)")
     reservation = llm.reserve(conn, call)
     try:
         reply = llm.stream(call, lambda _text: None)

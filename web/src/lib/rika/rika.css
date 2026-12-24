@@ -1,62 +1,57 @@
-/* Rika's shared chips: a reply's tier and a worker agent's state (docs/rika-design.md Q12, Q19). */
-.rika-chip {
-  display: inline-flex;
+/* The one card for something that waits for you (an approval, a plan, a question, replies to send, what an agent or an
+   app asks for), and the one line that stays once it is settled. */
+.rika-ask {
+  min-width: 0;
+  border: 1px solid var(--hairline);
+  border-radius: min(10px, var(--r-panel));
+  overflow: hidden;
+}
+.rika-ask > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 12px 14px;
+}
+.rika-ask h3 {
+  margin: 0;
+  font-size: var(--fs-control);
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.rika-ask > footer {
+  display: flex;
   align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 6px;
-  padding: 1px 8px;
-  border: 1px solid color-mix(in srgb, var(--tone, var(--muted)) 45%, transparent);
-  border-radius: 999px;
-  color: var(--tone, var(--muted));
-  font: 500 11px/1.5 var(--font-ui);
-  white-space: nowrap;
+  padding: 0 14px 12px;
 }
-.rika-dot {
-  width: 7px;
-  height: 7px;
-  flex: 0 0 auto;
-  border-radius: 999px;
-  background: var(--tone, var(--muted));
+.rika-ask .state {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--fs-label);
+  font-variant-numeric: tabular-nums;
 }
-[data-state="working"] > .rika-dot {
-  animation: rika-dot 1.6s ease-in-out infinite;
+/* Something already settled: one quiet line where its card was. */
+.rika-settled {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-control);
+  line-height: 1.5;
 }
-@keyframes rika-dot {
-  50% {
-    opacity: 0.45;
-  }
+.rika-settled > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
-@media (prefers-reduced-motion: reduce) {
-  [data-state="working"] > .rika-dot {
-    animation: none;
-  }
-}
-:is(.rika-chip, .rika-agent)[data-tier="fast"] {
-  --tone: var(--c2, var(--accent));
-}
-:is(.rika-chip, .rika-agent)[data-tier="standard"] {
-  --tone: var(--c3, var(--accent));
-}
-:is(.rika-chip, .rika-agent)[data-tier="deep"] {
-  --tone: var(--c1, var(--accent));
-}
-/* Q13: a deterministic or shortcut reply ran with no model. */
-:is(.rika-chip, .rika-agent)[data-tier="direct"] {
-  --tone: var(--success);
-}
-:is(.rika-chip, .rika-agent)[data-state="working"] {
-  --tone: var(--accent);
-}
-:is(.rika-chip, .rika-agent)[data-state="blocked"] {
-  --tone: var(--warning);
-}
-:is(.rika-chip, .rika-agent)[data-state="done"] {
-  --tone: var(--success);
-}
-:is(.rika-chip, .rika-agent)[data-state="idle"] {
-  --tone: var(--muted);
-}
-
-/* Rika's page → Customise → Text size: the whole conversation a step larger. */
-:root[data-rika-text="large"] .conversation {
-  zoom: 1.2;
+.rika-settled > :last-child:not(:first-child) {
+  flex: none;
+  margin-left: auto;
+  color: var(--subtle);
+  font-size: var(--fs-label);
 }

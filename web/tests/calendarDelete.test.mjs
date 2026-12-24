@@ -13,9 +13,11 @@ test('each occurrence of a series has its own key', () => {
   assert.equal(eventKey(event()), eventKey(event({title: 'Renamed', revision: 4})));
 });
 
-test('a single event is deleted whole; a repeating one loses only the chosen occurrence', () => {
+test('a single event is deleted whole; a repeating one loses this occurrence unless more is chosen', () => {
   assert.deepEqual(deleteBody(event()), {revision: 3, scope: 'all', occurrence: '2026-11-18T15:00:00+00:00', changes: {}, delete: true});
   assert.equal(deleteBody(event({rrule: 'FREQ=WEEKLY'})).scope, 'this');
+  assert.equal(deleteBody(event({rrule: 'FREQ=WEEKLY'}), 'future').scope, 'future');
+  assert.equal(deleteBody(event(), 'this').scope, 'all');
 });
 
 test('calendars imported from an outside account are locked', () => {
@@ -36,12 +38,8 @@ test('Delete takes the focused event before the selected one, and never a locked
   assert.equal(deleteTarget([other], locked, undefined, eventKey(mine)), null, 'the selected event is gone');
 });
 
-test('Keyboard shortcuts lists the calendar delete keys only with the calendar', () => {
+test('Keyboard shortcuts lists the calendar delete key only with the calendar', () => {
   const rows = (enabled) => shortcutsFor(enabled).find((group) => group.title === 'Calendar')?.shortcuts ?? [];
-  assert.ok(rows(['workspace']).some(([keys, what]) => keys === 'Delete / Backspace' && /delete/i.test(what)));
+  assert.ok(rows(['workspace']).some(([keys, what]) => keys === 'Delete' && /delete/i.test(what)));
   assert.deepEqual(rows(['applyai']), []);
-  // No other group claims the same keys (Sheets uses them only on its grid's active cell, to clear it).
-  const claimed = shortcutsFor(['workspace', 'applyai', 'brain', 'voice']).filter((group) =>
-    group.shortcuts.some(([keys]) => /\b(Delete|Backspace)\b/.test(keys)));
-  assert.deepEqual(claimed.map((group) => group.title), ['Calendar', 'Sheets']);
 });

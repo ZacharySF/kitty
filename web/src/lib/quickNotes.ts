@@ -30,9 +30,9 @@ export function isConflict(cause: unknown) {
   return (cause as { status?: number } | null)?.status === 409;
 }
 
-/** The desktop app turns this into a transparent floating window; browsers open a popup. */
 /** The class a new note in the next quick-note window starts with (localStorage reaches the new window). */
 const WINDOW_CLASS_KEY = "kitty.quick-note.class";
+/** The desktop app turns this into a transparent floating window; browsers open a popup. */
 export function popOutQuickNote(id?: number, subjectId: number | null = null) {
   try {
     if (!id && subjectId !== null) localStorage.setItem(WINDOW_CLASS_KEY, String(subjectId));
@@ -56,13 +56,3 @@ export function takeWindowClass(): number | null {
   } catch { return null; }
 }
 
-/** Capture and the Quick notes board share this reversible, per-browser window preference. */
-const OWN_WINDOW_KEY = "kitty.quick-notes.own-window";
-export const QUICK_NOTES_PREFERENCE_EVENT = "kitty-quick-notes-preference";
-export function quickNotesOwnWindow(): boolean {
-  try { return localStorage.getItem(OWN_WINDOW_KEY) === "1"; } catch { return false; }
-}
-export function setQuickNotesOwnWindow(on: boolean) {
-  try { localStorage.setItem(OWN_WINDOW_KEY, on ? "1" : "0"); } catch { /* Applies until reload. */ }
-  window.dispatchEvent(new Event(QUICK_NOTES_PREFERENCE_EVENT));
-}

@@ -52,3 +52,28 @@ export type CalendarEvent = {
   color?: string | null;
   undo_id?: number;
 };
+
+export type CalendarTask = {
+  id?: string;
+  revision?: number;
+  title: string;
+  description: string;
+  /** Empty, `YYYY-MM-DD`, or an instant when it has a time. */
+  due: string;
+  timezone: string;
+  priority: string;
+  status: string;
+  tags: string[];
+  project: string;
+  subject_id?: number | null;
+  calendar_id: string;
+  repeat_frequency: string;
+  repeat_interval: number;
+  repeat_until: string;
+  next_task?: CalendarTask | null;
+  undo_id?: number;
+};
+
+/** What the open editor has not saved yet, drawn on the grid as it is typed. */
+export type EventDraft = Pick<CalendarEvent, "id" | "occurrence" | "title" | "calendar_id" | "subject_id" | "color" | "location"> &
+  { start?: string; end?: string };

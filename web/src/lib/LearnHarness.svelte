@@ -1,89 +1,116 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Button, Panel } from "@nunera/bracket";
   import { api } from "./api";
+  import EmptyState from "./EmptyState.svelte";
+  import Icon from "./Icon.svelte";
+  import Loader from "./Loader.svelte";
+  import PageActions from "./PageActions.svelte";
+  import { usePageMenu } from "./workspaceContext.svelte";
 
   // Fixed cross-origin application, not a URL supplied by settings or user data.
   const url = "http://127.0.0.1:3210";
   let available = $state(false);
-  let checking = $state(true);
+  let working = $state<"checking" | "starting" | null>("checking");
   let error = $state("");
   let generation = $state(0);
+  let details = $state(false);
+  usePageMenu(() => [{ label: "About LearnHarness", onselect: () => (details = true) }]);
 
-  async function check(action: "status" | "start" = "status") {
-    checking = true;
+  async function check(start = false) {
+    working = start ? "starting" : "checking";
     error = "";
     try {
-      const state = await api<{ available: boolean }>(
-        action === "start" ? "/extensions/learnharness/start" : "/extensions/learnharness",
-        action === "start" ? {} : undefined,
-      );
+      const state = await api<{ available: boolean }>(start ? "/extensions/learnharness/start" : "/extensions/learnharness", start ? {} : undefined);
       available = state.available;
       generation += 1;
     } catch (cause) {
       available = false;
       error = cause instanceof Error ? cause.message : "Could not check the local service.";
     } finally {
-      checking = false;
+      working = null;
     }
   }
   onMount(() => { void check(); });
 </script>
 
-<section class="learnharness" aria-label="LearnHarness extension">
-  <header>
-    <div><h1>LearnHarness</h1><p>Independent local teaching, practice and knowledge graph.</p></div>
-    <div class="actions">
-      <Button size="sm" onclick={() => check()} disabled={checking}>{checking ? "Checking…" : "Reconnect"}</Button>
-      <a href={url} target="_blank" rel="noopener noreferrer">Open in new tab</a>
-    </div>
-  </header>
-  <p class="boundary">External app · separate learning data and provider settings. rika! never sends resumes,
-    applicant records or AI keys. Provider logins should use the new tab; model requests require your own
-    LearnHarness provider key or connection and may incur costs.</p>
-  {#if error}<p role="alert">{error}</p>{/if}
+<PageActions>
+  {#if available}
+    <button type="button" class="icon-button" aria-label="Reconnect" title="Reconnect" disabled={working !== null} onclick={() => check()}><Icon name="refresh" size={16} /></button>
+    <a class="icon-button" href={url} target="_blank" rel="noopener noreferrer" aria-label="Open in a new tab" title="Open in a new tab"><Icon name="external" size={16} /></a>
+  {/if}
+</PageActions>
+
+<section class="learnharness" data-fills-window aria-label="LearnHarness">
   {#if available}
     {#key generation}
-      <iframe title="LearnHarness local learning application" src={url} referrerpolicy="no-referrer"
+      <iframe title="LearnHarness" src={url} referrerpolicy="no-referrer"
         sandbox="allow-scripts allow-same-origin allow-forms allow-downloads"
         onerror={() => { available = false; }}></iframe>
     {/key}
-    <small>The bundled learning server stops when this rika! instance quits; learning records persist.
-      An independently started LearnHarness server is never stopped by Kitty.</small>
-  {:else if !checking}
-    <Panel title="LearnHarness is unavailable">
-      <p>Start the included learning app on this computer. No source checkout, Git, npm or separate
-        Node.js installation is needed in the desktop app. Existing learning records are preserved.</p>
-      <Button onclick={() => check("start")} disabled={checking}>Start LearnHarness</Button>
-    </Panel>
+  {:else if working}
+    <Loader kind="view" label={working === "starting" ? "Starting LearnHarness…" : "Checking LearnHarness…"} />
+  {:else}
+    <EmptyState title="LearnHarness isn't running">
+      {#if error}<p class="problem" role="alert">{error}</p>{:else}<p>A separate app for guided lessons, on this computer.</p>{/if}
+      {#snippet actions()}<button type="button" class="button primary" onclick={() => check(true)}>Start</button>{/snippet}
+    </EmptyState>
   {/if}
-  <details>
-    <summary>Learning data and provider setup</summary>
-    <p>The bundled app stores learning records and provider connections in this workspace's
-      separate <code>data/learnharness/</code> directory. rika! does not copy credentials or learning
-      records from an existing upstream checkout.</p>
-    <p>No provider is configured automatically. Use LearnHarness settings to connect your provider
-      and choose models before generating lessons. Requests may send learning context to that
-      provider and incur costs. Do not enter private applicant data.</p>
-    <p>Source developers can build the included runtime with
-      <code>uv run python desktop/package_learnharness.py</code>, or run an independent server
-      using <code>./scripts/learnharness.sh setup</code> and <code>./scripts/learnharness.sh start</code>.</p>
-    <p>LearnHarness 0.3.8 · AGPL-3.0-only. The desktop bundle includes its license, corresponding
-      source archive and reviewed dependency-lock patch.</p>
-    <a href="https://github.com/amosblomqvist/learnharness" target="_blank" rel="noopener noreferrer">Upstream LearnHarness · source and instructions</a>
-  </details>
 </section>
 
+{#if details}
+  <dialog class="workspace-dialog about" aria-labelledby="learnharness-about" {@attach (node: HTMLDialogElement) => node.showModal()}
+    onclose={() => (details = false)} onclick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
+    <header>
+      <h2 id="learnharness-about">About LearnHarness</h2>
+      <button type="button" class="icon-button" aria-label="Close" onclick={(event) => event.currentTarget.closest("dialog")?.close()}><Icon name="close" size={15} /></button>
+    </header>
+    <dl>
+      <dt>Models</dt><dd>Connect your own provider in its settings. Sign in from a new tab; requests may cost money and send it your lessons.</dd>
+      <dt>Data</dt><dd>Its records and keys stay in this workspace's <code>data/learnharness</code>. rika! sends it nothing of yours.</dd>
+      <dt>From source</dt><dd><code>uv run python desktop/package_learnharness.py</code> builds it; <code>./scripts/learnharness.sh setup</code>, then <code>start</code>, runs your own copy.</dd>
+      <dt>Licence</dt><dd>Version 0.3.8, AGPL-3.0-only. The desktop app includes the licence, the source and our dependency patch. <a href="https://github.com/amosblomqvist/learnharness" target="_blank" rel="noopener noreferrer">Source</a></dd>
+    </dl>
+  </dialog>
+{/if}
+
 <style>
-  .learnharness { display: flex; flex-direction: column; gap: .8rem; min-width: 0; }
-  header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; }
-  h1 { margin: 0; font-size: 1.6rem; }
-  header p { margin: .3rem 0 0; color: var(--muted); }
-  .actions { display: flex; align-items: center; gap: 1rem; }
-  .boundary, small { color: var(--muted); line-height: 1.5; margin: 0; }
-  iframe { width: 100%; height: max(640px, 75vh); border: 1px solid var(--border); border-radius: .5rem; background: #111; }
-  details { padding: .8rem; border: 1px solid var(--border); border-radius: .5rem; }
-  summary { cursor: pointer; }
-  details p { line-height: 1.5; }
-  code { overflow-wrap: anywhere; }
+  .learnharness {
+    display: grid;
+    place-items: center;
+    /* Inside the pane's hairline, which a frame would cover. */
+    margin: 0 1px 1px;
+    overflow: hidden;
+    border-radius: 0 0 var(--r-panel) var(--r-panel);
+  }
+  iframe {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: #111;
+  }
+  .problem {
+    color: var(--error);
+    overflow-wrap: anywhere;
+  }
+  .about {
+    width: min(600px, calc(100vw - 32px));
+  }
+  dl {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 14px 20px;
+    margin: 0;
+    font-size: var(--fs-control);
+    line-height: 1.5;
+  }
+  dt {
+    color: var(--muted);
+  }
+  dd {
+    margin: 0;
+  }
+  code {
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
 </style>

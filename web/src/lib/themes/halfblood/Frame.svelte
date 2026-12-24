@@ -9,7 +9,7 @@
   ] as const;
 </script>
 
-<div class="filigree">
+<div class="filigree" data-ornament>
   {#each CORNERS as corner (corner)}
     <svg class="bones {corner}" viewBox="-22 -22 44 44" aria-hidden="true">
       <circle r="17" fill="#0b1250" />

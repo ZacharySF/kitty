@@ -208,6 +208,7 @@ def _rate_text(rate: float | None, low: float | None, high: float | None, n: int
 def _apply_restart_firefox() -> None:
     """`kitty apply restart-firefox`: kill the rika! Firefox and start it again (browser.restart_own_firefox)."""
     from kitty.core.apply.browser import BrowserError, restart_own_firefox
+    from kitty.core.apply.state import forget_all_tabs
 
     workspace = _open()
     try:
@@ -223,6 +224,11 @@ def _apply_restart_firefox() -> None:
     except BrowserError as exc:
         error_console.print(f"[red]{escape(str(exc))}[/red]")
         raise typer.Exit(code=1) from None
+    workspace = _open()
+    try:
+        forget_all_tabs(workspace.conn)
+    finally:
+        workspace.close()
     console.print(f"Restarted the rika! Firefox (remote control on port {port}). Requests its lost "
                   "session still held were dropped, not sent; no tabs were restored.")
 

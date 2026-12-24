@@ -2,15 +2,15 @@
 
 You can see each agent's skills and what it is using right now in two places.
 
-- **Agent cards.** Every live agent card, in Rika's history drawer and as a chip in the Rika bar, shows a "now: skill · tool" chip and a Skills (N) button.
-- **"All agent skills" page.** It catalogues every agent kind's skills, MCP tools and plugins, even when no agent is running.
+- **Rika's Agents tab.** Each running agent's ⋯ menu has **Skills**: its list, with the one it is using marked "In use".
+- **Terminal → Skills.** It catalogues every agent kind's skills, MCP tools and plugins, even when no agent is running.
 
 How it gets the information, and what you control:
 - **Sources.** kitty! learns what an agent is doing from three places, in order: hooks in the agents it launches, its own omp extension, and, as a fallback, the tail of the agent's session log.
 - **Privacy.** kitty! reads names only, plus omp's one-line intent. Nothing is stored or synced, and the feature is off until you enable it for each agent kind.
 - **Control.** You can open a skill's file, copy its path, and switch skills on or off for a launch kitty! or Rika starts. Your own agent configs are never edited.
 
-The design was decided in a grill-with-ui interview paired with a design lab (branch `lab/skills`, `web/skills-lab.html`). Research: `research-agent-skills-view.md` in the session, summarised under Verified facts.
+The design was decided in an interview; its research is summarised under Verified facts. The "now chip" and the agent cards it speaks of are the list and the mark above.
 
 ## Terms
 
@@ -68,7 +68,7 @@ Risks of the fallback:
 
 **Decision: A + B + C.**
 
-kitty! reads only the following, and only after you enable that agent kind in Settings → Terminal (or Rika → Agents), "Show agent skills and activity":
+kitty! reads only the following, and only after you enable that agent kind in Terminal → Skills (or in Rika's Agents tab), "Let rika! read …'s skills":
 - `*/SKILL.md` frontmatter (`name`, `description`) under the known skill roots;
 - MCP server names and enabled flags (every other value is dropped while parsing);
 - plugin names;
@@ -107,10 +107,7 @@ User files are never written. D lost because it breaks kitty!'s locked rule agai
 
 ## Routine choices
 
-- **Q1, where it lives:** D.
-  - Each live agent card gets a now chip and a **Skills (N)** button. The cards sit in Rika's history drawer Agents section, and the compact chip sits in the Rika bar, per Rika Q19.
-  - A full **All agent skills** page sits under Plan, beside Tern. It covers every agent kind, works with no agent running, and is linked from each card.
-  - Both read one backend source.
+- **Q1, where it lives:** D. Rika's Agents tab lists each running agent's skills, and the full page is the **Skills** tab of Terminal. It covers every agent kind and works with no agent running. Both read one backend source.
 - **Q2, what counts:** B. Skills, MCP tools and plugins, names only, in three groups per agent kind: Skills, Tools (MCP), Plugins. Each row shows name and description. The global/workspace/plugin/built-in/synced split (option C) was not chosen. A row may still show its path via Copy path.
 
 ## Verified facts
@@ -139,11 +136,11 @@ None.
 
 ## Open threads
 
-- **Build after Rika phase 1**, which moves the agent cards into the history drawer:
+- **Build after Rika phase 1**:
   1. Backend `src/kitty/core/agent_skills.py`, pure and read-only: `installed(kind, workspace)` and `now(agent)`.
   2. Hooks and the omp extension in `.private/agents/`.
-  3. The card chip and Skills panel.
-  4. The All agent skills page.
+  3. The skills of a running agent.
+  4. The Skills page.
   5. Per-launch checklists.
 - **Verify before shipping:**
   - Codex `-c` array syntax;

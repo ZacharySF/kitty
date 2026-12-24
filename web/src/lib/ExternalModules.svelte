@@ -1,32 +1,27 @@
 <script lang="ts">
-  import { Badge, Button, Panel } from "@nunera/bracket";
   import { api, type ExternalModule, type ModulesState, type TaskRecord } from "./api";
   import { parseRepository } from "./externalModules";
   import { moduleStore } from "./modulePicker.svelte";
-  import OverflowMenu from "./ui/OverflowMenu.svelte";
 
   /**
    * Settings → Modules, add-on part: modules installed from a GitHub repository's latest
    * release. Installing, updating and removing are saved at once and apply after restart.
    */
-  let { modules, onstate, onkeys }: {
+  let { modules, onstate }: {
     modules: ModulesState;
     /** A newer saved state from the backend. */
     onstate: (next: ModulesState) => Promise<void> | void;
-    /** Opens Settings → Keys. */
-    onkeys: () => void;
   } = $props();
   const uid = $props.id();
 
-  const STATUS: Record<ExternalModule["status"], { label: string; intent: "success" | "warning" | "danger" }> = {
-    active: { label: "Active", intent: "success" },
-    "restart-to-install": { label: "Restart to install", intent: "warning" },
-    "restart-to-update": { label: "Restart to update", intent: "warning" },
-    "restart-to-remove": { label: "Restart to remove", intent: "warning" },
-    failed: { label: "Could not start", intent: "danger" },
+  /** What a status other than active says, and whether it is a failure. */
+  const STATUS: Partial<Record<ExternalModule["status"], { label: string; tone: "warn" | "bad" }>> = {
+    "restart-to-install": { label: "Restart to install", tone: "warn" },
+    "restart-to-update": { label: "Restart to update", tone: "warn" },
+    "restart-to-remove": { label: "Restart to remove", tone: "warn" },
+    failed: { label: "Could not start", tone: "bad" },
   };
   const installed = $derived(modules.external?.installed ?? []);
-  const tokenSet = $derived(!!modules.external?.token.configured);
 
   /** One operation at a time: "add", "check", or "update:<id>" / "remove:<id>". */
   let busy = $state<string | null>(null);
@@ -129,73 +124,64 @@
   const upToDate = $derived(checked && !installed.some((item) => newer(item)) && !Object.keys(checkErrors).length);
 </script>
 
-<Panel title="Add-on modules" aria-label="Add-on modules" class="addons">
-  {#snippet actions()}
-    <span class="head-actions">
-      <OverflowMenu label="More add-on actions" items={[
-        { label: busy === "check" ? "Checking for updates…" : "Check for updates", onselect: check, disabled: !installed.length || !!busy },
-        { label: tokenSet ? "Change GitHub token" : "Add GitHub token", onselect: onkeys },
-      ]} />
-    </span>
-  {/snippet}
+<section class="set-group" aria-label="Add-ons">
+  <div class="set-head">
+    <h2>Add-ons</h2>
+    {#if installed.length}
+      <span class="set-end">
+        {#if upToDate}<span role="status">Up to date</span>{/if}
+        <button type="button" class="button" disabled={!!busy} onclick={check}>{busy === "check" ? "Checking…" : "Check for updates"}</button>
+      </span>
+    {/if}
+  </div>
+  {#if checkError}<p class="set-note bad" role="alert">{checkError}</p>{/if}
   {#if installed.length}
-    <ul class="installed" aria-label="Installed add-on modules">
+    <ul class="rows" aria-label="Installed add-ons">
       {#each installed as item (item.id)}
         {@const status = STATUS[item.status]}
         {@const latest = newer(item)}
-        <li class="module" data-module={item.id}>
-          <div class="head">
-            <a class="name" href={`https://github.com/${item.repo}`} target="_blank" rel="noopener noreferrer"
+        <li data-module={item.id}>
+          <div class="set-row">
+            <a class="set-label" href={`https://github.com/${item.repo}`} target="_blank" rel="noopener noreferrer"
               title={[item.repo, item.license && `License: ${item.license}`].filter(Boolean).join(", ")}>{item.name}</a>
-            <span class="version" title={item.sha256 ? `SHA-256 ${item.sha256}` : undefined}>{item.version}</span>
-            {#if item.status !== "active"}<Badge label={status.label} intent={status.intent} size="sm" />{/if}
-            <span class="actions">
-              {#if latest && item.status !== "restart-to-remove"}
-                <Button size="sm" intent="primary" disabled={!!busy} title={`${item.version} to ${latest}`} onclick={() => update(item)}>Update to {latest}</Button>
-              {/if}
+            <span class="set-desc" title={item.sha256 ? `SHA-256 ${item.sha256}` : undefined}>{item.version}</span>
+            <span class="set-end">
+              {#if status}<span class={status.tone}>{status.label}</span>{/if}
               {#if item.status !== "restart-to-remove"}
-                <Button size="sm" variant="ghost" intent="danger" disabled={!!busy} onclick={() => remove(item)}>{busy === `remove:${item.id}` ? "Removing…" : "Remove"}</Button>
+                {#if latest}<button type="button" class="button" disabled={!!busy} onclick={() => update(item)}>Update to {latest}</button>{/if}
+                <button type="button" class="text-button" disabled={!!busy} aria-label={`Remove ${item.name}`} onclick={() => remove(item)}>{busy === `remove:${item.id}` ? "Removing…" : "Remove"}</button>
               {/if}
             </span>
           </div>
-          {#if item.error}<p class="problem" role="alert">{item.error}</p>{/if}
-          {#if checkErrors[item.id]}<p class="problem" role="alert">Could not check for updates: {checkErrors[item.id]}</p>{/if}
-          {#if rowErrors[item.id]}<p class="problem" role="alert">{rowErrors[item.id]}</p>{/if}
+          {#if item.error}<p class="set-note bad" role="alert">{item.error}</p>{/if}
+          {#if checkErrors[item.id]}<p class="set-note bad" role="alert">Could not check for updates: {checkErrors[item.id]}</p>{/if}
+          {#if rowErrors[item.id]}<p class="set-note bad" role="alert">{rowErrors[item.id]}</p>{/if}
         </li>
       {/each}
     </ul>
   {/if}
-  {#if upToDate}<p class="muted" role="status">Up to date.</p>{/if}
-  {#if checkError}<p class="problem" role="alert">{checkError}</p>{/if}
-
-  <p class="muted" id={`${uid}-trust`}>Add only modules you trust: they can access your workspace.</p>
-  <form class="add" onsubmit={add} novalidate>
-    <label for={`${uid}-repo`}>GitHub repository</label>
-    <input id={`${uid}-repo`} type="text" placeholder="owner/repo" autocomplete="off" spellcheck="false"
-      bind:value={repository} disabled={busy === "add"} aria-invalid={invalid ? "true" : undefined}
-      aria-describedby={invalid ? `${uid}-repo-invalid` : `${uid}-trust`}
-      oninput={() => { invalid = ""; addError = ""; }} />
-    <Button type="submit" size="sm" intent="primary" disabled={!!busy || !repository.trim()}>Add</Button>
+  <form class="set-row" onsubmit={add} novalidate>
+    <label class="set-label" for={`${uid}-repo`}>Add from GitHub</label>
+    <span class="set-end">
+      <input id={`${uid}-repo`} type="text" placeholder="owner/repo" autocomplete="off" spellcheck="false"
+        bind:value={repository} disabled={busy === "add"} aria-invalid={invalid ? "true" : undefined}
+        aria-describedby={invalid ? `${uid}-repo-invalid ${uid}-trust` : `${uid}-trust`}
+        oninput={() => { invalid = ""; addError = ""; }} />
+      <button type="submit" class="button" disabled={!!busy || !repository.trim()}>Add</button>
+    </span>
   </form>
-  {#if invalid}<p class="problem" id={`${uid}-repo-invalid`} role="alert">{invalid}</p>{/if}
-  {#if addError}<p class="problem" role="alert">{addError}</p>{/if}
-  {#if notice}<p class="muted" role="status">{notice}</p>{/if}
-</Panel>
+  {#if invalid}<p class="set-note bad" id={`${uid}-repo-invalid`} role="alert">{invalid}</p>{/if}
+  {#if addError}<p class="set-note bad" role="alert">{addError}</p>{/if}
+  {#if notice}<p class="set-note" role="status">{notice}</p>{/if}
+  <p class="set-note" id={`${uid}-trust`}>Add only what you trust: an add-on can read your workspace.</p>
+</section>
 
 <style>
-  :global(.br-panel.addons) { margin-top: 16px; }
-  .head-actions { display: inline-flex; align-items: center; margin-left: auto; padding: 3px; }
-  .muted, .problem { margin: 6px 0 0; font-size: 12px; line-height: 1.5; }
-  .muted { color: var(--muted); }
-  .problem { color: var(--error); }
-  .installed { display: grid; margin: 0; padding: 0; list-style: none; }
-  .module { padding: 6px 0; border-bottom: 1px solid var(--hairline); font-size: 13px; }
-  .head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: var(--control-h); }
-  .name { color: var(--ink); font-weight: 500; text-decoration: none; }
-  .name:hover { text-decoration: underline; }
-  .version { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-  .actions { margin-left: auto; display: inline-flex; gap: 8px; }
-  .add { display: flex; align-items: center; gap: 12px; min-height: 44px; }
-  .add label { flex-shrink: 0; min-width: 130px; color: var(--ink); font-weight: 500; font-size: 13px; }
-  .add input { flex: 1; min-width: 0; }
+  a.set-label {
+    text-decoration: none;
+  }
+  a.set-label:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
 </style>

@@ -42,9 +42,10 @@
     acceptOps, attachedTags, liveSuggestions, mergeSuggestions, rejectOps, suggestionsAt, unnamedTags, type SuggestionItem, type Suggestions,
   } from "./blockTags";
   import { quoteEdit } from "./mirror";
+  import Icon from "./Icon.svelte";
 
   let {
-    target, label = "Page blocks", pages = [], extras, focusBlock = "",
+    target, label = "Page blocks", pages = [], extras, actions, focusBlock = "",
     onrevision, onerror, onopenpage, oncreatepage, ontag, onblocks,
   }: {
     target: PageRef;
@@ -53,6 +54,8 @@
     pages?: { number: number; title: string }[];
     /** Rendered under each block (references, citations). */
     extras?: Snippet<[BlockData]>;
+    /** More items for a block's menu. */
+    actions?: (block: BlockData) => { label: string; onselect: () => void }[];
     /** Reveal and focus this block. */
     focusBlock?: string;
     onrevision?: (from: number, to: number, own: boolean) => void;
@@ -62,7 +65,7 @@
     oncreatepage?: () => Promise<{ page: string; title: string } | null>;
     /** Open a tag's page (a tag chip under a block was clicked). */
     ontag?: (tagId: string) => void;
-    /** The page's text-flow blocks after every change, for outlines beside the editor (Notes' "On this page"). */
+    /** The page's text-flow blocks after every change, for outlines beside the editor (Notes' headings). */
     onblocks?: (blocks: OutlineBlock[]) => void;
   } = $props();
 
@@ -82,8 +85,9 @@
   type Slash = { id: string; start: number; query: string; index: number; x: number; y: number; stage: "types" | "pages" };
   let slash = $state<Slash | null>(null);
   let menu = $state<{ id: string; x: number; y: number } | null>(null);
+  let menuElement = $state<HTMLDivElement>();
   let link = $state<{ id: string; start: number; end: number; url: string; x: number; y: number } | null>(null);
-  // Auto-tags (Q13): the server's keyword suggestions per block, tag names, and where the caret is.
+  // Auto-tags: the server's keyword suggestions per block, tag names, and where the caret is.
   type TaggedState = PageState & { suggestions?: Suggestions; tags?: Record<string, string> };
   let suggestions = $state.raw<Suggestions>({});
   let tagNames = $state.raw<Record<string, string>>({});
@@ -242,6 +246,12 @@
   /** Send everything typed here and wait for the server to confirm it. */
   export function flush(): Promise<void> {
     return sync?.flush() ?? Promise.resolve();
+  }
+  /** Puts the caret at the start of the page, on a first block if there is none. */
+  export function focusStart() {
+    const first = rows.find((row) => !ATOMIC[row.block.type]);
+    if (first) focusAt(first.block.id, 0);
+    else void startWriting();
   }
   /** Edits typed here that the server has not confirmed yet. */
   export function pending(): boolean {
@@ -551,7 +561,7 @@
   }
 
   /**
-   * Write a quote from the Mirror pane (Q11) as one transaction: after the top-level block
+   * Write a quote from the Mirror pane as one transaction: after the top-level block
    * the caret was last in, else at the end of the page. The caret stays where it is, and
    * the next quote follows this one.
    */
@@ -894,6 +904,21 @@
     event.stopPropagation();
     const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
     menu = { id, x: box.left, y: box.bottom + 4 };
+    void tick().then(() => menuElement?.querySelector<HTMLElement>("button")?.focus());
+  }
+  /** Arrows move in the block menu, Escape and Tab close it and hand focus back to the block's handle. */
+  function menuKeydown(event: KeyboardEvent) {
+    const items = [...(menuElement?.querySelectorAll<HTMLElement>("button") ?? [])];
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    if (event.key === "ArrowDown") items[(at + 1) % items.length]?.focus();
+    else if (event.key === "ArrowUp") items[(at - 1 + items.length) % items.length]?.focus();
+    else if (event.key === "Escape" || event.key === "Tab") {
+      const id = menu?.id;
+      menu = null;
+      root?.querySelector<HTMLElement>(`[data-block-id="${id}"] .handle`)?.focus();
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
   }
 
   function menuTargets(id: string): string[] {
@@ -904,6 +929,7 @@
     heading_1: "Heading 1", heading_2: "Heading 2", heading_3: "Heading 3", to_do: "To-do", bulleted_list: "List",
     numbered_list: "List", quote: "Quote", callout: "Callout", code: "Code", toggle: "Toggle",
   };
+  const PLACEHOLDER = "Write, or type / for blocks";
   const bullets = ["•", "◦", "▪"];
 </script>
 
@@ -915,7 +941,7 @@
 />
 
 {#if loadError}<p class="editor-error" role="alert">{loadError}</p>{/if}
-{#if error}<p class="editor-error" role="alert">{error} <button onclick={() => (error = "")}>Dismiss</button></p>{/if}
+{#if error}<p class="editor-error" role="alert">{error} <button class="text-button" onclick={() => (error = "")}>Dismiss</button></p>{/if}
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions (the page's blocks take keyboard commands while blocks are selected) -->
 <div
   class="block-editor"
@@ -950,22 +976,22 @@
         <button
           class="handle"
           draggable="true"
-          title="Drag to move · click for options"
+          title="Options · drag to move"
           aria-label={`Block ${index + 1} options`}
           ondragstart={(event) => onDragStart(event, block.id)}
           ondragend={() => { drag = null; drop = null; }}
           onclick={(event) => openMenu(event, block.id)}
-        >⋮⋮</button>
+        ><Icon name="grip" size={14} /></button>
         {#if row.hasChildren && block.type !== "toggle"}
           <button class="fold" aria-label={block.properties.collapsed ? "Expand block" : "Collapse block"} aria-expanded={!block.properties.collapsed}
-            onclick={() => setCollapsed(block.id, !block.properties.collapsed)}>{block.properties.collapsed ? "▸" : "▾"}</button>
+            onclick={() => setCollapsed(block.id, !block.properties.collapsed)}><Icon name="chevron-right" size={13} /></button>
         {/if}
       </div>
       <div class="block-body">
         {#if block.type === "divider"}
           <button class="divider" aria-label={`Divider, block ${index + 1}`} onclick={() => selectRange(block.id, block.id)}><hr /></button>
         {:else if block.type === "page_link"}
-          <button class="page-link" onclick={() => onopenpage?.(String(block.properties.page ?? ""))}><span aria-hidden="true">↗</span> {block.text || "Untitled page"}</button>
+          <button class="page-link" onclick={() => onopenpage?.(String(block.properties.page ?? ""))}><Icon name="documents" size={15} />{block.text || "Untitled page"}</button>
         {:else}
           <div class="line">
             {#if block.type === "to_do"}
@@ -976,7 +1002,7 @@
               <span class="marker number" aria-hidden="true">{row.number}.</span>
             {:else if block.type === "toggle"}
               <button class="marker toggle-arrow" aria-label={block.properties.collapsed ? "Open toggle" : "Close toggle"} aria-expanded={!block.properties.collapsed}
-                onclick={() => setCollapsed(block.id, !block.properties.collapsed)}>{block.properties.collapsed ? "▸" : "▾"}</button>
+                onclick={() => setCollapsed(block.id, !block.properties.collapsed)}><Icon name="chevron-right" size={14} /></button>
             {:else if block.type === "callout"}
               <span class="marker callout-icon" aria-hidden="true">{String(block.properties.icon ?? "💡")}</span>
             {/if}
@@ -989,7 +1015,7 @@
               aria-multiline="true"
               aria-label={`Block ${index + 1}`}
               data-editable={block.id}
-              data-placeholder={placeholder[block.type] ?? "Type '/' for commands"}
+              data-placeholder={placeholder[block.type] ?? PLACEHOLDER}
               spellcheck={block.type !== "code"}
               use:editable={{ text: block.text, marks: marksOf(block) }}
               oninput={(event) => onInput(event, block.id)}
@@ -1012,7 +1038,7 @@
                 <span class="tag-chip" class:auto={item.state === "auto"} role="listitem"
                   title={item.state === "auto" ? "Attached automatically" : item.state === "accepted" ? "Attached from a suggestion" : "Attached by hand"}>
                   <button class="tag-open" onclick={() => ontag?.(item.tag)}>#{item.name}</button>
-                  <button class="tag-remove" aria-label={`Remove tag ${item.name}`} onclick={() => rejectTag(block.id, item.tag, item.name)}>×</button>
+                  <button class="tag-remove" aria-label={`Remove tag ${item.name}`} onclick={() => rejectTag(block.id, item.tag, item.name)}><Icon name="close" size={11} /></button>
                 </span>
               {/each}
             </div>
@@ -1023,7 +1049,7 @@
     </div>
   {/each}
   {#if sync && !rows.length}
-    <button class="empty" onclick={() => void startWriting()}>Start writing…</button>
+    <button class="empty" onclick={() => void startWriting()}>{PLACEHOLDER}</button>
   {:else if sync}
     <button class="tail" aria-label="Add a block at the end" onclick={() => void clickTail()}></button>
   {/if}
@@ -1043,13 +1069,20 @@
 
 {#if menu}
   {@const targets = menuTargets(menu.id)}
-  <div class="popover block-menu" role="menu" tabindex="-1" style:left={`${Math.min(menu.x, innerWidth - 220)}px`} style:top={`${Math.min(menu.y, innerHeight - 380)}px`}
-    onclick={(event) => event.stopPropagation()} onkeydown={(event) => { if (event.key === "Escape") menu = null; }}>
-    <p class="menu-title">Turn into</p>
-    {#each BLOCK_TYPES as item}
-      <button role="menuitem" onclick={() => { const ids = targets; menu = null; if (sync) void run({ ...turnInto(sync.local, ids, item.type), select: ids }); }}>{item.label}</button>
-    {/each}
+  {@const block = sync?.local.has(menu.id) ? sync.local.get(menu.id) : null}
+  <div bind:this={menuElement} class="popover block-menu" role="menu" tabindex="-1" style:left={`${Math.min(menu.x, innerWidth - 280)}px`} style:top={`${Math.min(menu.y, innerHeight - 400)}px`}
+    onclick={(event) => event.stopPropagation()} onkeydown={menuKeydown}>
+    <p class="eyebrow">Turn into</p>
+    <div class="types">
+      {#each BLOCK_TYPES as item (item.type)}
+        <button role="menuitem" aria-current={targets.length === 1 && block?.type === item.type ? "true" : undefined} onclick={() => { const ids = targets; menu = null; if (sync) void run({ ...turnInto(sync.local, ids, item.type), select: ids }); }}>{item.label}</button>
+      {/each}
+    </div>
     <hr />
+    {#if block && targets.length === 1 && actions}
+      {#each actions(block) as item (item.label)}<button role="menuitem" onclick={() => { menu = null; item.onselect(); }}>{item.label}</button>{/each}
+      <hr />
+    {/if}
     <button role="menuitem" class="danger" onclick={() => { const ids = targets; menu = null; if (sync) void run(deleteBlocks(sync.local, ids)); }}>Delete{targets.length > 1 ? ` ${targets.length} blocks` : ""}</button>
   </div>
 {/if}
@@ -1059,11 +1092,10 @@
   <div class="popover tag-hint" role="group" aria-label="Suggested tags" style:left={`${Math.min(hintBox.x, innerWidth - 240)}px`} style:top={`${Math.min(hintBox.y, innerHeight - 120)}px`}>
     {#each current.items as item (item.tag)}
       <div class="tag-hint-row">
-        <button class="accept" onpointerdown={(event) => event.preventDefault()} onclick={() => acceptTag(current.id, item)}>Tag #{item.name}</button>
-        <button class="ignore" onpointerdown={(event) => event.preventDefault()} onclick={() => rejectTag(current.id, item.tag, item.name)}>Ignore</button>
+        <button class="accept" title="Tab" onpointerdown={(event) => event.preventDefault()} onclick={() => acceptTag(current.id, item)}>Tag #{item.name}</button>
+        <button class="ignore" title="Esc" onpointerdown={(event) => event.preventDefault()} onclick={() => rejectTag(current.id, item.tag, item.name)}>Ignore</button>
       </div>
     {/each}
-    <p class="tag-hint-keys"><kbd>Tab</kbd> tag · <kbd>Esc</kbd> ignore</p>
   </div>
 {/if}
 
@@ -1071,72 +1103,81 @@
   <form class="popover link-form" style:left={`${Math.min(link.x, innerWidth - 320)}px`} style:top={`${link.y}px`} onsubmit={(event) => { event.preventDefault(); applyLink(); }}>
     <!-- svelte-ignore a11y_autofocus -->
     <input aria-label="Link address" bind:value={link.url} autofocus />
-    <button type="submit">Link</button>
+    <button class="accept" type="submit">Link</button>
     <button type="button" onclick={() => applyLink(true)}>Remove</button>
   </form>
 {/if}
 
 <style>
-  .block-editor { outline: none; padding: 4px 0 24px; min-height: 120px; }
-  .block-row { --indent: calc(var(--depth) * 26px); position: relative; display: flex; align-items: flex-start; padding-left: var(--indent); border-radius: 4px; }
+  .block-editor { padding-bottom: 24px; outline: none; }
+  .block-row { --indent: calc(var(--depth) * 26px); position: relative; display: flex; align-items: flex-start; padding-left: var(--indent); border-radius: var(--r-item); }
   .block-row.selected { background: color-mix(in srgb, var(--accent) 16%, transparent); }
-  .block-row.focused { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  .block-row.focused { background: var(--wash); }
   .block-row.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
   .block-row.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
   .block-row.drop-inside { box-shadow: inset 26px -2px 0 -24px var(--accent); }
-  .gutter { display: flex; width: 40px; flex-shrink: 0; justify-content: flex-end; gap: 2px; padding-top: 4px; opacity: 0; transition: opacity .12s; }
-  .block-row:hover .gutter, .block-row:focus-within .gutter, .block-row.selected .gutter { opacity: 1; }
-  .gutter button { font: inherit; font-size: 12px; line-height: 1; color: var(--muted); background: none; border: 0; border-radius: 4px; padding: 4px 3px; cursor: pointer; }
-  .gutter button:hover, .gutter button:focus-visible { background: var(--surface-raised); color: var(--ink); }
-  .handle { cursor: grab; letter-spacing: -2px; }
-  .block-body { flex: 1; min-width: 0; padding: 1px 4px; }
+  /* The margin a page gives its blocks (--gutter) holds the handle, and the fold of a block with children. */
+  .gutter { display: flex; flex: none; justify-content: flex-end; width: var(--gutter, 44px); padding: 6px 6px 0 0; opacity: 0; transition: opacity var(--motion-ms, 140ms) var(--motion-ease, ease); }
+  .block-row:is(:hover, :focus-within, .selected) .gutter { opacity: 1; }
+  .gutter button { display: grid; flex: none; place-items: center; width: 18px; height: 24px; padding: 0; border-radius: var(--r-chip); background: none; color: var(--subtle); }
+  .gutter button:is(:hover, :focus-visible) { background: var(--wash); color: var(--ink); }
+  .handle { cursor: grab; }
+  :is(.fold, .toggle-arrow) > :global(svg) { transition: rotate var(--motion-ms, 140ms) var(--motion-ease, ease); }
+  :is(.fold, .toggle-arrow)[aria-expanded="true"] > :global(svg) { rotate: 90deg; }
+  .block-body { flex: 1; min-width: 0; padding: 4px 0; }
   .line { display: flex; align-items: flex-start; gap: 6px; }
-  .marker { flex-shrink: 0; min-width: 1.2em; color: var(--muted); font-size: 15px; line-height: 1.8; text-align: center; user-select: none; }
-  .marker.number { min-width: 1.6em; text-align: right; }
-  .toggle-arrow { background: none; border: 0; padding: 0; cursor: pointer; font: inherit; color: var(--muted); }
-  .line input[type="checkbox"] { margin: .45em 2px 0 0; flex-shrink: 0; }
-  .editable { flex: 1; min-width: 0; outline: none; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.8; color: var(--ink); caret-color: var(--accent); }
-  .editable:empty::before { content: attr(data-placeholder); color: var(--muted); opacity: .55; pointer-events: none; }
+  .marker { flex: none; min-width: 18px; color: var(--muted); font-size: 16.5px; line-height: 1.65; text-align: center; user-select: none; }
+  .marker.number { text-align: right; }
+  .toggle-arrow { display: grid; place-items: center; height: 27px; padding: 0; background: none; }
+  .line input[type="checkbox"] { width: 19px; min-width: 19px; max-width: 19px; height: 19px; min-height: 19px; max-height: 19px; margin: 4px 5px 0 0; border-radius: 50%; }
+  .editable { flex: 1; min-width: 0; outline: none; color: color-mix(in srgb, var(--ink) 92%, transparent); font-size: 16.5px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; caret-color: var(--accent); }
+  .editable:empty::before { content: attr(data-placeholder); color: var(--subtle); pointer-events: none; }
   .type-text .editable:empty:not(:focus)::before { content: ""; }
   .editable.checked { color: var(--muted); text-decoration: line-through; }
-  .editable :global(code) { font-family: var(--font-code); font-size: .88em; padding: .1em .3em; border-radius: 4px; background: var(--surface-raised); }
-  .editable :global(a) { color: var(--accent); text-decoration: underline; }
-  .type-heading_1 .editable { font-family: var(--heading); font-size: 28px; font-weight: 700; line-height: 1.35; margin-top: 18px; }
-  .type-heading_2 .editable { font-family: var(--heading); font-size: 22px; font-weight: 650; line-height: 1.4; margin-top: 14px; }
-  .type-heading_3 .editable { font-family: var(--heading); font-size: 18px; font-weight: 650; line-height: 1.45; margin-top: 10px; }
-  .type-quote .line { border-left: 3px solid var(--ink); padding-left: 12px; }
-  .type-callout .line { background: var(--surface-raised); border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; }
-  .type-code .line { background: var(--surface-raised); border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; }
-  .type-code .editable { font-family: var(--font-code); font-size: 13px; line-height: 1.6; white-space: pre; overflow-x: auto; overflow-wrap: normal; }
-  .language { margin-top: 4px; font: inherit; font-size: 11px; color: var(--muted); background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 1px 6px; width: 120px; }
-  .language:hover, .language:focus { border-color: var(--border); }
-  .divider { display: block; width: 100%; padding: 10px 0; background: none; border: 0; cursor: pointer; }
-  .divider hr { border: 0; border-top: 1px solid var(--border); margin: 0; }
-  .page-link { font: inherit; font-size: 15px; line-height: 1.8; color: var(--ink); background: none; border: 0; padding: 0 2px; cursor: pointer; text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; }
+  .editable :global(code) { padding: .1em .3em; border-radius: var(--r-chip); background: var(--wash); font-size: .88em; }
+  .type-heading_1 { margin-top: 22px; }
+  .type-heading_2 { margin-top: 16px; }
+  .type-heading_3 { margin-top: 10px; }
+  .block-row:first-child { margin-top: 0; }
+  :is(.type-heading_1, .type-heading_2, .type-heading_3) .editable { color: var(--ink); font-weight: 650; line-height: 1.3; letter-spacing: -.012em; }
+  .type-heading_1 .editable { font-size: 22px; }
+  .type-heading_2 .editable { font-size: 19px; }
+  .type-heading_3 .editable { font-size: 17px; }
+  .type-quote .line { padding-left: 14px; border-left: 2px solid color-mix(in srgb, var(--ink) 40%, transparent); }
+  .type-callout .line { padding: 12px 16px; border-radius: var(--r-card); background: var(--wash); }
+  .type-code .line { padding: 13px 16px; border-radius: var(--r-card); background: var(--wash); }
+  .type-code .editable { overflow-x: auto; font-family: var(--font-code); font-size: 14.5px; line-height: 1.6; white-space: pre; overflow-wrap: normal; }
+  .type-code .block-body { position: relative; }
+  :global(:root body) .block-row .language { position: absolute; top: 14px; right: 10px; width: 92px; height: 24px; padding: 0 6px; text-align: right; border-color: transparent; background: none; color: var(--subtle); font-size: var(--fs-label); }
+  :global(:root body) .block-row .language:is(:hover, :focus) { border-color: var(--hairline); }
+  .block-row:not(:hover, :focus-within) .language:placeholder-shown { opacity: 0; }
+  .divider { display: block; width: 100%; padding: 12px 0; background: none; }
+  .divider hr { margin: 0; border: 0; border-top: 1px solid var(--hairline); }
+  .page-link { display: flex; align-items: center; gap: 7px; padding: 0; background: none; color: var(--ink); font-size: 16.5px; line-height: 1.65; text-align: left; }
   .page-link:hover { color: var(--accent); }
-  .empty { display: block; font: inherit; color: var(--muted); background: none; border: 0; padding: 18px 44px; cursor: text; }
-  .tail { display: block; width: 100%; min-height: 48px; background: none; border: 0; cursor: text; }
-  .popover { position: fixed; z-index: 95; display: flex; flex-direction: column; min-width: 200px; max-height: 320px; overflow: auto; padding: 6px; background: var(--surface); color: var(--ink); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--overlay-shadow, 0 8px 24px #0003); }
-  .popover button { display: flex; justify-content: space-between; gap: 16px; font: inherit; font-size: 13px; text-align: left; color: inherit; background: none; border: 0; border-radius: 5px; padding: 6px 8px; cursor: pointer; }
-  .popover button:hover, .popover button.active { background: var(--surface-raised); }
-  .popover kbd { font-family: var(--font-ui); font-size: 11px; color: var(--muted); }
-  .menu-title { margin: 2px 8px 4px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-  .popover hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0; width: 100%; }
-  .danger { color: var(--error) !important; }
-  .link-form { flex-direction: row; align-items: center; gap: 6px; }
-  .link-form input { font: inherit; font-size: 13px; width: 200px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 4px; background: var(--canvas, transparent); color: var(--ink); }
-  .editor-error { color: var(--error); font-size: 13px; margin: 4px 44px; }
-  .block-tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 1px 0 4px; }
-  .tag-chip { display: inline-flex; align-items: center; font-size: 11px; line-height: 1; color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent); border-radius: 999px; }
-  .tag-chip.auto { border-style: dashed; }
-  .tag-chip button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 3px 6px; border-radius: 999px; }
-  .tag-chip .tag-remove { padding: 3px 6px 3px 0; color: var(--muted); }
-  .tag-chip button:hover, .tag-chip button:focus-visible { color: var(--ink); }
-  .tag-hint { min-width: 180px; gap: 2px; }
+  .empty { display: block; padding: 0 0 0 var(--gutter, 44px); background: none; color: var(--subtle); font-size: 16.5px; line-height: 1.65; cursor: text; }
+  .tail { display: block; width: 100%; min-height: 80px; background: none; cursor: text; }
+
+  :global(:root body) .popover { position: fixed; z-index: 95; display: grid; gap: 1px; min-width: 200px; max-height: 420px; overflow: auto; }
+  .popover button { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: var(--control-h); padding: 0 9px; border-radius: var(--r-item); background: none; font-size: var(--fs-control); text-align: left; }
+  .popover button:is(:hover, :focus-visible, .active) { background: var(--wash); outline: none; }
+  .popover button[aria-current="true"] { color: var(--accent); }
+  .types { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; }
+  .popover .eyebrow { margin: 4px 9px 2px; }
+  .popover hr { width: calc(100% - 12px); margin: 4px 6px; border: 0; border-top: 1px solid var(--hairline); }
+  .popover .danger { color: var(--error); }
+  :global(:root body) .popover:is(.tag-hint, .link-form) { padding: 6px; border: 1px solid var(--hairline); border-radius: var(--r-menu); background: var(--solid-panel); box-shadow: var(--overlay-shadow); }
+  :global(:root body) .link-form { display: flex; align-items: center; gap: 6px; }
+  .link-form input { width: 220px; }
   .tag-hint-row { display: flex; gap: 4px; }
-  .tag-hint-row .accept { flex: 1; color: var(--accent); font-weight: 600; }
+  .popover .accept { flex: 1; color: var(--accent); }
   .tag-hint-row .ignore { color: var(--muted); }
-  .tag-hint-keys { margin: 2px 8px 0; font-size: 11px; color: var(--muted); }
-  .editor-error button { font: inherit; color: var(--accent); background: none; border: 0; cursor: pointer; }
-  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  .editor-error { margin: 0 0 8px var(--gutter, 44px); color: var(--error); }
+  .block-tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 1px 0 6px; }
+  .tag-chip { display: inline-flex; align-items: center; height: 22px; border: 1px solid var(--hairline); border-radius: var(--r-chip); color: var(--muted); font-size: var(--fs-label); }
+  .tag-chip.auto { border-style: dashed; }
+  .tag-chip button { height: 100%; padding: 0 6px; background: none; color: inherit; line-height: 1; }
+  .tag-chip .tag-remove { padding: 0 5px 0 0; color: var(--subtle); }
+  .tag-chip button:is(:hover, :focus-visible) { color: var(--ink); }
 </style>

@@ -13,7 +13,7 @@
   }).join(" ");
 </script>
 
-<div class="wire">
+<div class="wire" data-ornament>
   {#each CORNERS as corner (corner)}
     <svg class="knot {corner}" viewBox="-26 -26 52 52" aria-hidden="true">
       <path d={SPIKES} fill="#120708" />

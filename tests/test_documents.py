@@ -104,6 +104,30 @@ def test_encrypted_and_textless_pdfs_rejected(workspace, tmp_path):
             documents.import_notes(workspace.conn, tmp_path, {'files': [upload('scan.pdf', raw)]})
 
 
+def test_a_document_is_deleted_to_trash_and_restored(workspace):
+    from kitty.core.blocks import history
+
+    conn = workspace.conn
+    saved = documents.save(conn, {"title": "Essay", "content": "# Thesis\n", "format": "markdown", "notebook_id": None})
+    with pytest.raises(notes.NotesError) as stale:
+        documents.delete(conn, saved["id"], {"revision": saved["revision"] + 1})
+    assert stale.value.status == 409 and documents.listing(conn)["documents"]
+    documents.delete(conn, saved["id"], {"revision": saved["revision"]})
+    assert documents.listing(conn)["documents"] == []
+    [item] = [item for item in history.trash(conn)["items"] if item["type"] == "document"]
+    history.restore_from_trash(conn, item["id"])
+    assert documents.document(conn, saved["id"])["content"] == "# Thesis\n"
+
+
+def test_the_list_says_how_each_document_starts(workspace):
+    body = {"title": "Essay", "content": "# Thesis\n\nCheap storage changed how people remember.\n", "format": "markdown", "notebook_id": None}
+    documents.save(workspace.conn, body)
+    documents.save(workspace.conn, {**body, "title": "Empty", "content": ""})
+    empty, essay = documents.listing(workspace.conn)["documents"]
+    assert "Thesis" in essay["snippet"] and "Cheap storage" in essay["snippet"] and "\n" not in essay["snippet"]
+    assert empty["snippet"] == ""
+
+
 def test_selected_document_import_appends_extracted_sources_and_preserves_destination(workspace, tmp_path):
     conn = workspace.conn
     book = notes.create_notebook(conn, 'Authoring')

@@ -1,5 +1,5 @@
 /**
- * Reading a typed number answer on the device (design Q4 A). Integers, decimals,
+ * Reading a typed number answer on the device. Integers, decimals,
  * fractions and percentages are read as you type so the box can echo the value
  * ("3/7 ≈ 0.4286"); the backend still decides correctness.
  */

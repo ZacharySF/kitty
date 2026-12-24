@@ -1,5 +1,5 @@
 <script lang="ts">
-  // A page's version history (platform design Q15): editing sessions per device and actor (the
+  // A page's version history: editing sessions per device and actor (the
   // person, an agent session, a paired app, rika! itself, a paired device), filterable by actor, a
   // slider over every kept transaction (and the daily snapshots older history folds into), a
   // read-only preview of the page at that moment, and Restore, which appends a new transaction and
@@ -90,18 +90,15 @@
       ? date.toLocaleDateString(undefined, { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" })
       : date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" });
   };
-  const summary = (ops: Record<string, number>) => Object.entries(ops).filter(([kind]) => kind !== "set" || Object.keys(ops).length === 1)
-    .map(([kind, count]) => `${count} ${kind}`).join(" · ");
   const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
   const label = (item: Item) => item.text?.trim() ? item.text : item.seq ? `Merged change ${item.seq}` : "A block without text";
   /** How a non-text field goes back, for blocks whose text stays. */
   const FIELD_WORDS: Record<string, string> = { place: "moves back", type: "type goes back", props: "properties go back" };
   const otherFields = (item: Item) => (item.fields ?? []).filter((field) => field in FIELD_WORDS).map((field) => FIELD_WORDS[field]).join(", ");
-  /** The undo plan's count line: what goes back, what is kept, from how many edits. */
+  /** The undo plan's count line: what goes back and what is kept. */
   const counts = (plan: Undo) => [
     plan.reverted_count ? `${plural(plan.reverted_count, "block")} ${plan.reverted_count === 1 ? "goes" : "go"} back` : "Nothing left to undo",
     plan.conflict_count ? `${plan.conflict_count} kept as is` : "",
-    `from ${plural(plan.transactions, "edit")}`,
   ].filter(Boolean);
 
   async function load(selectLatest = true) {
@@ -146,7 +143,7 @@
     restoring = true;
     try {
       await api(`/blocks/history/restore`, { page: history.page_id, seq: moment.seq });
-      status = `Restored the page as it was at ${time(moment.at)}. The restore is a new step in its history.`;
+      status = `Restored the page as it was at ${time(moment.at)}.`;
       await load();
     } catch (cause) {
       status = "";
@@ -205,13 +202,10 @@
   });
 </script>
 
-<dialog bind:this={dialog} class="workspace-dialog block-history" aria-labelledby="history-title" oncancel={onclose}>
+<dialog bind:this={dialog} class="workspace-dialog block-history" aria-labelledby="history-title" {onclose}>
   <header>
-    <div>
-      <span class="eyebrow">Every edit is kept for 30 days</span>
-      <h2 id="history-title">History{title ? ` — ${title}` : ""}</h2>
-    </div>
-    <button class="icon-button" onclick={onclose} aria-label="Close history">×</button>
+    <h2 id="history-title">History{title ? ` of ${title}` : ""}</h2>
+    <button class="icon-button" onclick={onclose} aria-label="Close history"><Icon name="close" size={15} /></button>
   </header>
   {#if error}<p class="problem" role="alert">{error}</p>{/if}
   {#if status}<p class="done" role="status">{status}</p>{/if}
@@ -219,9 +213,7 @@
     <div class="layout">
       <nav class="sessions" aria-label="Editing sessions">
         {#if filterOptions.length > 2}
-          <div class="filter"><span class="filter-label" aria-hidden="true">Show</span>
-            <Select kind="list" label="Filter by actor" options={filterOptions} value={filter} onchange={filterBy} />
-          </div>
+          <div class="filter"><Select kind="list" label="Filter by actor" options={filterOptions} value={filter} onchange={filterBy} /></div>
         {/if}
         {#each history.sessions as session, number}
           {#if shown(session)}
@@ -231,20 +223,20 @@
               <button class:active={current?.session === number} onclick={() => { index = moments.reduce((found, moment, at) => (moment.session === number ? at : found), index); void show(); }}>
                 <strong>{time(session.start)}{session.end !== session.start ? ` – ${new Date(session.end).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : ""}</strong>
                 <ActorName class="who" {actor} label={who(session)} />
-                <small>{[plural(session.transactions, "edit"), summary(session.ops)].filter(Boolean).join(" · ")}</small>
+                <small>{plural(session.transactions, "edit")}</small>
               </button>
               {#if agentSession(session)}
                 <button class="undo-session" disabled={undoing} onclick={() => void planUndo(session)}
-                  aria-label={`Undo agent session ${named(agent)}`}><Icon name="undo" size={12} />Undo this agent session…</button>
+                  aria-label={`Undo agent session ${named(agent)}`}><Icon name="undo" size={12} />Undo…</button>
               {/if}
             </div>
           {/if}
         {:else}<p class="muted">No edits are kept in the last 30 days.</p>{/each}
         {#if history.snapshots.length}
-          <h3>Older (daily snapshots)</h3>
+          <h3>Older</h3>
           {#each history.snapshots as snapshot}
             <button class:active={current?.seq === snapshot.seq && current.session === null} onclick={() => { index = moments.findIndex((moment) => moment.seq === snapshot.seq && moment.session === null); void show(); }}>
-              <strong>{time(snapshot.day)}</strong><span>End of day</span>
+              <strong>{time(snapshot.day)}</strong>
             </button>
           {/each}
         {/if}
@@ -289,13 +281,12 @@
               <button class="button primary" disabled={undoing || !undo.reverted_count} onclick={() => void confirmUndo()}
                 >{undoing ? "Undoing…" : `Undo ${plural(undo.reverted_count, "block")}`}</button>
               <button class="button" disabled={undoing} onclick={() => (undo = null)}>Cancel</button>
-              {#if undo.reverted_count}<span class="note">One new step in history; Restore can bring it back.</span>{/if}
             </div>
           </section>
         {/if}
         {#if moments.length}
           <label class="slider">
-            <span>Moment {index + 1} of {moments.length}{current ? ` · ${time(current.at)}` : ""}</span>
+            <span>{current ? time(current.at) : ""}</span>
             <input type="range" min="0" max={moments.length - 1} step="1" bind:value={index} oninput={() => void show()} aria-label="Moment in history"
               aria-valuetext={current ? time(current.at) : ""} />
           </label>
@@ -325,7 +316,6 @@
           <button class="button primary" disabled={!current || restoring || index === moments.length - 1 || (preview !== null && "gone" in preview)} onclick={() => void restore()}>
             {restoring ? "Restoring…" : "Restore this version"}
           </button>
-          <span class="muted">Restoring keeps every later version in history.</span>
         </footer>
       </section>
     </div>
@@ -334,68 +324,49 @@
 
 <style>
   .block-history { max-width: 1000px; }
-  .eyebrow { font-size: 11px; letter-spacing: .06em; color: var(--muted); }
-  .layout { display: grid; grid-template-columns: 260px 1fr; gap: 18px; min-height: 420px; }
-  .sessions { display: flex; flex-direction: column; gap: 4px; max-height: 62vh; overflow: auto; padding-right: 6px; border-right: 1px solid var(--border); }
-  .sessions h3 { font-size: 12px; color: var(--muted); margin: 14px 6px 4px; }
-  .sessions button { display: flex; flex-direction: column; gap: 3px; text-align: left; font: inherit; color: inherit; background: none; border: 1px solid transparent; border-radius: var(--r-item, 6px); padding: 8px 10px; cursor: pointer; }
-  .sessions button:hover { background: var(--surface-raised); }
-  .sessions button.active { border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
-  .sessions strong { font: 600 12.5px/1.3 var(--font-ui); }
-  .sessions span, .sessions small { font-size: 11px; color: var(--muted); }
-  .sessions .session { display: flex; flex-direction: column; border-bottom: 1px solid var(--hairline, var(--border)); padding-bottom: 4px; }
-  .sessions .session > button:first-child { width: 100%; }
-  /* The undo pill takes the session's actor colour (--actor, set on .session). */
-  .sessions .undo-session { flex-direction: row; align-items: center; gap: 5px; align-self: flex-start; height: 22px; margin: 0 0 4px 10px; padding: 0 9px 0 7px;
-    font: 500 11.5px/1 var(--font-ui); color: color-mix(in srgb, var(--actor, var(--accent)) 66%, var(--ink));
-    background: color-mix(in srgb, var(--actor, var(--accent)) 10%, transparent); border: 1px solid color-mix(in srgb, var(--actor, var(--accent)) 38%, transparent); border-radius: 999px; }
-  .sessions .undo-session:hover:not(:disabled) { background: color-mix(in srgb, var(--actor, var(--accent)) 18%, transparent); border-color: var(--actor, var(--accent)); }
-  .sessions .undo-session:disabled { opacity: .55; cursor: default; }
-  .filter { display: flex; align-items: center; gap: 8px; margin: 0 4px 6px; }
-  .filter-label { font: 600 var(--fs-label, 12px)/1 var(--font-ui); color: var(--muted); }
-  .filter :global(.select-trigger) { flex: 1; min-width: 0; }
-  /* One region of the dialog's surface: a wash in the agent's colour, hairlines between its parts. */
-  .undo-plan { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: var(--r-panel, 10px);
-    background: color-mix(in srgb, var(--actor, var(--accent)) 7%, transparent); box-shadow: inset 2px 0 0 var(--actor, var(--accent)); font-size: 13px; }
-  .undo-plan h3 { display: flex; align-items: center; gap: 6px; margin: 0; font: 600 14px/1.3 var(--font-ui); }
-  .undo-plan h3 :global(.actor) { font-size: 14px; }
-  .undo-plan h4 { margin: 2px 0 0; font: 600 var(--fs-label, 12px)/1.3 var(--font-ui); color: var(--muted); }
-  .counts { margin: 0; font: 500 12px/1.4 var(--font-ui); color: var(--muted); }
-  .counts span:first-child { color: var(--ink); font-weight: 600; }
-  .undo-plan ul { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow: auto; border-top: 1px solid var(--hairline, var(--border)); }
-  .undo-plan li { padding: 7px 0; border-bottom: 1px solid var(--hairline, var(--border)); line-height: 1.45; overflow-wrap: anywhere; }
-  /* A block's before/after: a narrow label column, the text struck through now, the text it goes back to. */
-  .changes li { display: grid; grid-template-columns: 52px 1fr; column-gap: 8px; row-gap: 2px; align-items: baseline; }
-  .tag { font: 600 10.5px/1.4 var(--font-ui); color: var(--muted); text-align: right; }
-  .changes del, .changes ins, .in-trash, .to-trash { justify-self: start; padding: 0 3px; border-radius: 3px;
-    display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-  .changes del { color: color-mix(in srgb, var(--error) 66%, var(--ink)); background: color-mix(in srgb, var(--error) 10%, transparent);
-    text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--error) 70%, transparent); }
-  .changes ins { color: color-mix(in srgb, var(--success) 66%, var(--ink)); background: color-mix(in srgb, var(--success) 12%, transparent); text-decoration: none; }
-  .in-trash, .to-trash { font-weight: 600; color: var(--muted); padding: 0; }
-  .same { color: var(--ink); }
-  .fields, .kept small { font-size: 11.5px; color: var(--muted); }
-  .kept li { display: flex; flex-direction: column; gap: 2px; }
-  .more { color: var(--muted); font-size: 12px; }
-  .undo-plan .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
-  .undo-plan .note { font-size: 12px; color: var(--muted); }
-  .moment { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-  .slider { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--muted); }
-  .slider input { width: 100%; accent-color: var(--accent); }
-  .preview { flex: 1; max-height: 52vh; overflow: auto; border: 1px solid var(--border); border-radius: 8px; padding: 14px 18px; background: var(--canvas, var(--surface)); }
-  .preview-title { font-family: var(--heading); font-size: 20px; margin: 0 0 10px; }
+  .layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 20px; }
+  .sessions { display: grid; align-content: start; gap: 1px; max-height: 66dvh; padding-right: 14px; overflow: auto; border-right: 1px solid var(--hairline); }
+  .sessions h3 { margin: 12px 9px 4px; color: var(--muted); font-size: var(--fs-label); }
+  .session { position: relative; }
+  .sessions button:not(.undo-session, .select-trigger) { display: grid; gap: 3px; width: 100%; padding: 8px 9px; border-radius: var(--r-item); background: none; text-align: left; }
+  .sessions button:not(.undo-session, .select-trigger):is(:hover, .active) { background: var(--wash); }
+  .sessions strong { font: 500 var(--fs-control) / 1.3 var(--font-ui); }
+  .sessions small { color: var(--subtle); font-size: var(--fs-label); }
+  .undo-session { position: absolute; right: 6px; bottom: 5px; display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 7px; border-radius: var(--r-chip); background: none; color: var(--muted); font-size: var(--fs-label); }
+  .undo-session:hover:not(:disabled) { background: var(--wash); color: var(--ink); }
+  .filter { display: grid; margin-bottom: 6px; }
+  .undo-plan { display: grid; gap: 8px; padding-bottom: 14px; border-bottom: 1px solid var(--hairline); }
+  .undo-plan h3 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--fs-heading); }
+  .undo-plan h4 { margin: 4px 0 0; color: var(--muted); font-size: var(--fs-label); }
+  .counts { margin: 0; color: var(--muted); }
+  .undo-plan ul { max-height: 220px; margin: 0; padding: 0; overflow: auto; border-top: 1px solid var(--hairline); list-style: none; }
+  .undo-plan li { padding: 7px 0; border-bottom: 1px solid var(--hairline); line-height: 1.45; overflow-wrap: anywhere; }
+  /* A block's before and after: a narrow label column, the text now struck through, the text it goes back to. */
+  .changes li { display: grid; grid-template-columns: 52px 1fr; align-items: baseline; gap: 2px 8px; }
+  .tag { color: var(--muted); font-size: var(--fs-label); text-align: right; }
+  .changes :is(del, ins) { display: -webkit-box; justify-self: start; padding: 0 3px; overflow: hidden; border-radius: 3px; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; }
+  .changes del { background: color-mix(in srgb, var(--error) 10%, transparent); color: color-mix(in srgb, var(--error) 66%, var(--ink)); text-decoration: line-through; }
+  .changes ins { background: color-mix(in srgb, var(--success) 12%, transparent); color: color-mix(in srgb, var(--success) 66%, var(--ink)); text-decoration: none; }
+  .in-trash, .to-trash, .more, .fields, .kept small { color: var(--muted); }
+  .fields, .kept small, .more { font-size: var(--fs-label); }
+  .kept li { display: grid; gap: 2px; }
+  .undo-plan .actions { display: flex; gap: 8px; }
+  .moment { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .slider { display: grid; gap: 6px; color: var(--muted); font-size: var(--fs-label); }
+  .slider input { width: 100%; }
+  .preview { flex: 1; min-height: 300px; max-height: 52dvh; overflow: auto; border-top: 1px solid var(--hairline); padding-top: 14px; }
+  .preview-title { margin: 0 0 10px; font-size: 21px; }
   .row { display: flex; gap: 8px; padding-left: calc(var(--depth) * 22px); font-size: 14px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .row .mark { color: var(--muted); flex-shrink: 0; }
-  .row :global(code) { font-family: var(--font-code); font-size: .9em; }
-  .row :global(a) { color: var(--accent); }
-  .row hr { flex: 1; border: 0; border-top: 1px solid var(--border); }
-  .type-heading_1 .text { font-size: 22px; font-weight: 700; }
-  .type-heading_2 .text { font-size: 18px; font-weight: 650; }
-  .type-heading_3 .text { font-size: 16px; font-weight: 650; }
-  .type-quote .text { border-left: 3px solid var(--ink); padding-left: 10px; }
-  .type-code .text { font-family: var(--font-code); font-size: 12px; }
-  footer { display: flex; align-items: center; gap: 12px; }
+  .row .mark { flex: none; color: var(--muted); }
+  .row :global(code) { font-size: .9em; }
+  .row hr { flex: 1; border: 0; border-top: 1px solid var(--hairline); }
+  .type-heading_1 .text { font-size: 19px; font-weight: 600; }
+  .type-heading_2 .text { font-size: 17px; font-weight: 600; }
+  .type-heading_3 .text { font-weight: 600; }
+  .type-quote .text { padding-left: 10px; border-left: 2px solid color-mix(in srgb, var(--ink) 40%, transparent); }
+  .type-code .text { font-family: var(--font-code); font-size: var(--fs-label); }
+  .workspace-dialog footer { margin-top: 0; }
   .problem { color: var(--error); }
-  .done { color: var(--success); }
-  @media (max-width: 760px) { .layout { grid-template-columns: 1fr; } .sessions { border-right: 0; max-height: 30vh; } }
+  .done { color: var(--muted); }
+  @media (max-width: 760px) { .layout { grid-template-columns: minmax(0, 1fr); } .sessions { max-height: 28dvh; padding: 0 0 10px; border-right: 0; border-bottom: 1px solid var(--hairline); } }
 </style>

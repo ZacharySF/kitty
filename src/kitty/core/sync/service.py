@@ -195,7 +195,7 @@ class SyncService:
         return found or [f"127.0.0.1:{self.port}"]
 
     def state(self) -> dict:
-        """What Settings → Devices shows."""
+        """What Settings → Devices and apps shows."""
         now = self.clock()
         with closing(self.connect()) as conn:
             paused = self._paused(conn)

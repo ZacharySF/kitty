@@ -1,4 +1,4 @@
-// The block editor's link to kitty's server (platform design Q6): every edit is applied
+// The block editor's link to kitty's server: every edit is applied
 // to the window's copy at once (keystrokes echo locally) and queued; queued edits go
 // out as one `txn` at a time with the page's `base` revision, text as code-point
 // splices. An `ack` confirms them; a `reject` re-syncs the page and replays the edits
@@ -9,7 +9,7 @@ import type { Suggestions } from "./blockTags.ts";
 
 export type TxnMessage = { txn_id: string; ops: Op[]; base: Record<string, number> };
 /**
- * The server's confirmation. Auto-tags (Q13) ride along: `tagged` holds operations the
+ * The server's confirmation. Auto-tags ride along: `tagged` holds operations the
  * server added to the transaction (always-attach tags), `suggestions` the keyword matches
  * for the blocks it changed, `tags` the names of the tags involved.
  */
@@ -135,6 +135,7 @@ export class PageSync {
    */
   async exclusive(write: (revision: number) => Promise<number | null>): Promise<void> {
     await this.flush();
+    if (this.disposed && this.pending) throw new Error("The page closed before its blocks were saved.");
     this.holding = true;
     let revision: number | null = null;
     try {
@@ -209,6 +210,8 @@ export class PageSync {
     clearTimeout(this.timer);
     clearTimeout(this.holdTimer);
     clearTimeout(this.retryTimer);
+    // Nothing more is sent, so nobody waits for it.
+    for (const resolve of this.waiters.splice(0)) resolve();
   }
 
   private release(): void {

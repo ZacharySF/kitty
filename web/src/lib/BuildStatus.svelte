@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * The safe-mode control and build notices (Q9), mounted by main.ts outside #app.
+   * The safe-mode control and build notices, mounted by main.ts outside #app.
    * It sits in the top layer with hard-coded inline styles (no CSS variables), so
    * neither theme tokens nor custom CSS can hide, move or recolour it.
    */
@@ -22,18 +22,18 @@
     try { node.showPopover(); } catch { /* Already shown, or not connected yet. */ }
   }
 
-  const box = "position:fixed;inset:auto auto 0 12px;margin:0;z-index:2147483647;display:grid;gap:6px;max-width:min(560px,calc(100vw - 24px));padding:8px 10px;border:1px solid #8a8a8a;border-radius:8px;background:#111111;color:#f2f2f2;font:12px/1.4 system-ui,-apple-system,'Segoe UI',sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.45);overflow:visible;visibility:visible;opacity:1;transform:none;filter:none;pointer-events:auto";
+  const box = "position:fixed;inset:auto auto 0 12px;margin:0;z-index:2147483647;display:grid;gap:6px;max-width:min(560px,calc(100vw - 24px));padding:8px 8px 8px 14px;border:1px solid #6a6a6a;border-radius:8px;background:#141414;color:#f2f2f2;font:13px/1.4 system-ui,-apple-system,'Segoe UI',sans-serif;overflow:visible;visibility:visible;opacity:1;transform:none;filter:none;pointer-events:auto";
   const row = "display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0;padding:0;color:#f2f2f2;font:inherit;visibility:visible";
-  const button = "all:unset;cursor:pointer;padding:2px 8px;border:1px solid #bdbdbd;border-radius:6px;background:#2a2a2a;color:#ffffff;font:12px/1.4 system-ui,-apple-system,'Segoe UI',sans-serif;visibility:visible;display:inline-block";
-  const close = `${button};padding:0 6px;border-color:#6a6a6a`;
+  const button = "all:unset;cursor:pointer;padding:5px 11px;border:1px solid #6a6a6a;border-radius:6px;background:#242424;color:#ffffff;font:500 13px/1.4 system-ui,-apple-system,'Segoe UI',sans-serif;visibility:visible;display:inline-block";
+  const close = `${button};padding:5px 9px;border-color:transparent;background:transparent`;
 </script>
 
 {#if visible}
   <div popover="manual" {@attach topLayer} role="region" aria-label="Build status" data-build-status style={`${box};bottom:10px`}>
     {#if showProblem && problem}
       <p role="status" style={row} data-build-problem>
-        <span><strong style="font-weight:600;color:#ffb4a8">Build file error</strong> · line {problem.line}: {problem.message} · the last good build stays applied.</span>
-        {#if inApp}<button type="button" style={button} onclick={() => (buildStore.editorOpen = true)}>Open build editor</button>{/if}
+        <span><strong style="font-weight:600;color:#ffb4a8">Your build file has an error</strong> on line {problem.line}: {problem.message}. The last good one stays in use.</span>
+        {#if inApp}<button type="button" style={button} onclick={() => (buildStore.editorOpen = true)}>Open editor</button>{/if}
         <button type="button" style={close} aria-label="Dismiss build file error" onclick={() => (dismissedProblem = problemKey)}>×</button>
       </p>
     {/if}
@@ -46,11 +46,11 @@
     {#if showSafe}
       <p style={row} data-safe-control>
         {#if buildStore.safe}
-          <span>Safe mode: custom style off</span>
-          <button type="button" style={button} onclick={toggleSafe} title="Ctrl+Alt+Shift+S">Turn back on</button>
+          <span>Custom style is off</span>
+          <button type="button" style={button} onclick={toggleSafe} title="Ctrl+Alt+Shift+S">Turn on</button>
         {:else}
-          <span>Custom style on</span>
-          <button type="button" style={button} onclick={toggleSafe} title="Turn off this build's custom CSS and theme tokens in this window">Safe mode (Ctrl+Alt+Shift+S)</button>
+          <span>Custom style is on</span>
+          <button type="button" style={button} onclick={toggleSafe} title="Safe mode, in this window: Ctrl+Alt+Shift+S">Turn off</button>
         {/if}
       </p>
     {/if}

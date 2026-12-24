@@ -3,7 +3,7 @@ computer (:mod:`kitty.core.rika.brain`): OpenRouter, streamed, or omp's own sign
 
 OpenRouter.
 
-Reused from Settings → AI (:mod:`kitty.web_ai`): the private key, the model catalog
+Reused from Settings → Rika (:mod:`kitty.web_ai`): the private key, the model catalog
 and its prices, the routing preference, the output limit and the daily budget. Like
 :mod:`kitty.core.triage.openrouter`, each request reserves a conservative maximum
 first (one token per UTF-8 byte of the whole request plus framing, and the full
@@ -21,7 +21,7 @@ The reply reports prompt, cached and completion tokens from OpenRouter's ``usage
 
 Thinking (:data:`brain.THINKING`, the brain's saved level unless the caller passes
 ``thinking=``): a level other than ``off`` is sent as ``reasoning: {effort}`` to a model
-Settings → AI lists as accepting ``reasoning`` (others get none), and raises the output
+Settings → Rika lists as accepting ``reasoning`` (others get none), and raises the output
 limit to :data:`brain.THINKING_MAX_TOKENS`; the reservation and the context check use
 that limit, since reasoning tokens are output tokens.
 
@@ -60,7 +60,7 @@ transport: httpx.BaseTransport | None = None
 
 
 class ModelUnavailable(RuntimeError):
-    """No request was sent; the message says what to fix in Settings → AI."""
+    """No request was sent; the message says what to fix in Settings → Rika."""
 
 
 class ModelFailed(RuntimeError):
@@ -128,14 +128,14 @@ def prepare(app, conn: sqlite3.Connection, model_id: str, messages: list[dict], 
     except APIError as exc:
         raise ModelUnavailable(str(exc)) from None
     if not key:
-        raise ModelUnavailable("Add your OpenRouter API key in Settings → AI, or choose omp there as Rika's brain, "
+        raise ModelUnavailable("Add your OpenRouter API key in Settings → Rika, or choose omp there as Rika's brain, "
                                "so Rika can think beyond simple commands")
     settings = web_ai._settings(conn)
     model = conn.execute("SELECT * FROM ai_models WHERE id=?", (model_id,)).fetchone()
     if model is None:
-        raise ModelUnavailable(f"{model_id} is not in the model list; refresh it or choose Rika's tier models in Settings → AI")
+        raise ModelUnavailable(f"{model_id} is not in the model list; refresh it or choose Rika's tier models in Settings → Rika")
     if web_ai._now() - datetime.fromisoformat(model["fetched_at"]) > timedelta(hours=24):
-        raise ModelUnavailable("Model prices expired; refresh the model list in Settings → AI")
+        raise ModelUnavailable("Model prices expired; refresh the model list in Settings → Rika")
     prompt, completion = Decimal(model["prompt_price"]), Decimal(model["completion_price"])
     # Only a model that accepts ``reasoning`` gets it: require_parameters would refuse every provider otherwise.
     if level != "off" and conn.execute("SELECT 1 FROM ai_model_reasoning WHERE id=?", (model_id,)).fetchone() is None:
@@ -167,7 +167,7 @@ def prepare(app, conn: sqlite3.Connection, model_id: str, messages: list[dict], 
 def _prepare_omp(conn: sqlite3.Connection, model_id: str, messages: list[dict], tools: list[dict], thinking: str) -> Call:
     if omp.program() is None:
         raise ModelUnavailable("omp is not installed (not found on PATH); install it, or choose OpenRouter as "
-                               "Rika's brain in Settings → AI")
+                               "Rika's brain in Settings → Rika")
     web_ai = _web_ai()
     settings = web_ai._settings(conn)
     body = {"model": model_id, "messages": messages, "max_tokens": settings["max_output_tokens"], "stream": False}

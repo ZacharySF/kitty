@@ -1,271 +1,176 @@
-// Study → Progress (lab Q3 option C, "One row per class") in a real browser against the
-// disposable synthetic backend (`kitty-web --demo`); no private workspace is read. Each class
-// gets its week day by day, a bar toward its weekly goal, the change on last week and its own
-// Log button, with a daily total row underneath. Sessions are seeded in fixed past weeks
-// (January 2026) so the numbers are deterministic; the first-day test answers GET /api/study
-// with that response emptied out.
-// Run from web/ with Node >=22, uv and a matching Playwright Chromium:
-// PLAYWRIGHT_BROWSERS_PATH=<Nix playwright-driver.browsers store path> \
-// PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=true node --test tests/studyProgress.browser.test.mjs
+// Study → Progress in the real app over the synthetic demo workspace (app.mjs): a week as one chart in the
+// classes' colours, its total toward the goal, and its sessions. Sessions stand in fixed past weeks.
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync } from "node:fs";
-import { chromium } from "playwright-core";
-import { routeBuild } from "./buildRoutes.mjs";
-import { startHarness, startKitty } from "./kittyServer.js";
+import { DESKTOP, PHONE, startApp } from "./app.mjs";
 
-const DESKTOP = { width: 1568, height: 942 };
-const PHONE = { width: 390, height: 844 };
-const SHOTS = "/tmp/kitty-shots/study-progress";
-
-let kitty;
-let server;
-let browser;
-let base;
-
-before(async () => {
-  kitty = await startKitty();
-  server = await startHarness(kitty.origin);
-  base = server.resolvedUrls.local[0];
-  browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
-  mkdirSync(SHOTS, { recursive: true });
-});
-after(async () => {
-  await browser?.close();
-  await server?.close();
-  await kitty?.stop();
-});
-
+let app;
 const STAMP = Date.now();
 const MAJOR = `Major ${STAMP}`;
 const MINOR = `Minor ${STAMP}`;
+before(async () => {
+  app = await startApp();
+  const post = async (path, body) => (await app.kitty.request(`/study/${path}`, body)).item;
+  const major = await post("subjects", { name: MAJOR, color: "#d05080" });
+  const minor = await post("subjects", { name: MINOR, color: "#3070e0" });
+  const concept = await post("projects", { name: "Enthalpy", subject_id: major.id });
+  for (const [subject, minutes, at, extra] of [[major, 50, "2026-01-14T10:00", { project_id: concept.id }], [minor, 20, "2026-01-14T14:00", { notes: "Limits\nmore" }], [major, 30, "2026-01-15T10:00"], [major, 40, "2026-01-07T10:00"]])
+    await app.kitty.request("/study/sessions", { request_id: crypto.randomUUID(), started_at: `${at}:00+00:00`, timezone: "UTC", duration_seconds: minutes * 60, subject_id: subject.id, ...extra });
+  await post("targets", { title: `Major weekly ${STAMP}`, period: "weekly", minutes: 120, subject_id: major.id });
+});
+after(() => app?.stop());
 
-/** Two classes and their sessions in the weeks of Jan 5 and Jan 12, 2026; Major has a 2h weekly goal. */
-async function seed() {
-  const { item: major } = await kitty.request("/study/subjects", { name: MAJOR, color: "#d05080" });
-  const { item: minor } = await kitty.request("/study/subjects", { name: MINOR, color: "#3070e0" });
-  for (const [subject, minutes, at] of [[major, 50, "2026-01-14T10:00"], [minor, 20, "2026-01-14T14:00"], [major, 30, "2026-01-15T10:00"], [major, 40, "2026-01-07T10:00"]])
-    await kitty.request("/study/sessions", { request_id: crypto.randomUUID(), started_at: `${at}:00+00:00`, timezone: "UTC", duration_seconds: minutes * 60, subject_id: subject.id });
-  await kitty.request("/study/targets", { title: `Major weekly ${STAMP}`, period: "weekly", minutes: 120, subject_id: major.id });
-  await kitty.request("/study/targets", { title: `Daily ${STAMP}`, period: "daily", minutes: 30 });
-  return { major, minor };
-}
-
-/** Study's Progress tab; `study` rewrites the GET /api/study answer. */
-async function open({ viewport = DESKTOP, study, reduced = false } = {}) {
-  const context = await browser.newContext({ viewport, reducedMotion: reduced ? "reduce" : "no-preference" });
-  await kitty.authorize(context);
-  await routeBuild(context, { theme: { base: "kitty" } });
-  await context.route("**/api/account", (route) =>
-    route.request().method() === "GET"
-      ? route.fulfill({ json: { configured: false, identity: null, onboarding: { welcome_completed: true, tutorial_completed: true } } })
-      : route.continue(),
-  );
-  if (study) await context.route((url) => url.pathname === "/api/study", async (route) => {
-    if (route.request().method() !== "GET") return route.continue();
-    const response = await route.fetch();
-    await route.fulfill({ response, json: study(await response.json()) });
-  });
-  const page = await context.newPage();
-  const problems = [];
-  page.on("pageerror", (error) => problems.push(error.message));
-  await page.goto(new URL("#study", base).href);
-  await page.getByRole("region", { name: "Session timer" }).waitFor();
-  await page.getByRole("navigation", { name: "Study tools" }).getByRole("button", { name: "Progress", exact: true }).click();
-  const progress = page.getByRole("region", { name: "Progress", exact: true });
-  await progress.waitFor();
-  return { page, problems, context, progress };
-}
-
-/** Moves the view to the period holding `date` through the range button's Jump to date popover. */
-async function jump(page, progress, date) {
-  await progress.getByRole("button", { name: "Jump to date" }).click();
-  const popover = page.getByRole("dialog", { name: "Jump to date" });
-  await popover.getByRole("textbox", { name: "Jump to date" }).fill(date);
-  await popover.waitFor({ state: "hidden" });
-}
-
-const rowOf = (table, name) => table.getByRole("row").filter({ has: table.page().getByRole("cell", { name, exact: true }) });
-const cellTexts = async (row) => (await row.getByRole("cell").allTextContents()).map((text) => text.replace(/\s+/g, " ").trim());
-
-describe("study progress: one row per class", () => {
-  test("each class shows its week day by day, its total toward its weekly goal, the change on last week and its own Log button; a daily total row sits underneath", async () => {
-    await seed();
-    const { page, problems, context, progress } = await open();
-    await jump(page, progress, "2026-01-14");
-    await progress.getByRole("button", { name: "Jump to date" }).filter({ hasText: "Jan 12 – 18" }).waitFor();
-    for (const name of ["Previous week", "Next week"]) await progress.getByRole("button", { name, exact: true }).waitFor();
-    assert.equal(await progress.getByRole("group", { name: "Period" }).getByRole("button", { name: "Week", exact: true }).getAttribute("aria-pressed"), "true");
-
-    const table = progress.getByRole("table", { name: "Week by class" });
-    const heads = (await table.getByRole("columnheader").allTextContents()).map((text) => text.trim());
-    assert.deepEqual(heads, ["Class", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Week toward goal", "Total", "Last week", "Log"]);
-
-    const major = rowOf(table, MAJOR);
-    await major.waitFor();
-    const majorCells = await cellTexts(major);
-    assert.deepEqual(majorCells.slice(1, 8), ["none", "none", "50m", "30m", "none", "none", "none"], "Major's days are wrong");
-    assert.match(majorCells[9], /^1h 20m \/ 2h$/, "Major's total toward its goal is wrong");
-    assert.equal(majorCells[10], "+40m", "Major's change on last week is wrong");
-    const wednesday = major.getByRole("cell").nth(3).locator("i");
-    assert.equal(await wednesday.evaluate((bar) => getComputedStyle(bar).backgroundColor), "rgb(208, 80, 128)", "the day bar is not in the class colour");
-    assert.equal(await major.getByRole("cell").nth(8).locator("[data-goal]").count(), 1, "Major's bar has no goal mark");
-
-    const minor = rowOf(table, MINOR);
-    const minorCells = await cellTexts(minor);
-    assert.deepEqual(minorCells.slice(1, 8), ["none", "none", "20m", "none", "none", "none", "none"]);
-    assert.match(minorCells[9], /^20m\b/);
-    assert.equal(minorCells[10], "+20m");
-    await minor.getByRole("button", { name: `Set goal for ${MINOR}` }).waitFor();
-
-    const foot = rowOf(table, "Daily total");
-    const footCells = await cellTexts(foot);
-    assert.deepEqual(footCells.slice(1, 8), ["–", "–", "1h 10m", "30m", "–", "–", "–"], "the daily totals are wrong");
-    assert.equal(footCells[8], "Daily goal 30m");
-    assert.match(await progress.getByTestId("progress-total").textContent(), /^1h 40m/);
-
-    // Previous and next step a week.
-    await progress.getByRole("button", { name: "Previous week", exact: true }).click();
-    await progress.getByRole("button", { name: "Jump to date" }).filter({ hasText: "Jan 5 – 11" }).waitFor();
-    assert.equal((await cellTexts(rowOf(table, MAJOR)))[3], "40m");
-    await progress.getByRole("button", { name: "Next week", exact: true }).click();
-    await progress.getByRole("button", { name: "Jump to date" }).filter({ hasText: "Jan 12 – 18" }).waitFor();
-
-    // Month: the columns become the month's weeks, the change is on last month.
-    await progress.getByRole("group", { name: "Period" }).getByRole("button", { name: "Month", exact: true }).click();
-    const month = progress.getByRole("table", { name: "Month by class" });
-    await month.waitFor();
-    const monthHeads = (await month.getByRole("columnheader").allTextContents()).map((text) => text.trim());
-    assert.deepEqual(monthHeads, ["Class", "Jan 1", "Jan 5", "Jan 12", "Jan 19", "Jan 26", "Month toward goal", "Total", "Last month", "Log"]);
-    const monthMajor = await cellTexts(rowOf(month, MAJOR));
-    assert.deepEqual(monthMajor.slice(1, 6), ["none", "40m", "1h 20m", "none", "none"]);
-    assert.match(monthMajor[7], /^2h \/ /);
-    await progress.getByRole("button", { name: "Jump to date" }).filter({ hasText: "January 2026" }).waitFor();
-    await progress.getByRole("group", { name: "Period" }).getByRole("button", { name: "Week", exact: true }).click();
-    await table.waitFor();
-
-    // A class's own Log button opens Log study with that class picked.
-    await major.getByRole("button", { name: `Log study for ${MAJOR}` }).click();
-    const editor = page.getByRole("dialog", { name: "Log study" });
-    await editor.getByRole("combobox", { name: "Subject" }).filter({ hasText: MAJOR }).waitFor();
-    await editor.getByRole("button", { name: "Cancel", exact: true }).click();
-    await editor.waitFor({ state: "hidden" });
-
-    // Goals: a class without one offers Set goal; every goal is in ⋯.
-    await minor.getByRole("button", { name: `Set goal for ${MINOR}` }).click();
-    const goal = page.getByRole("dialog", { name: "New goal" });
-    await goal.waitFor();
-    await page.keyboard.press("Escape");
-    await goal.waitFor({ state: "hidden" });
-    await progress.getByRole("button", { name: "More progress actions" }).click();
-    const menu = page.getByRole("menu", { name: "More progress actions" });
-    await menu.getByRole("menuitem", { name: `Edit Major weekly ${STAMP}` }).waitFor();
-    await menu.getByRole("menuitem", { name: "Add goal" }).waitFor();
-    await page.keyboard.press("Escape");
-    await menu.waitFor({ state: "hidden" });
-
-    assert.deepEqual(problems, []);
-    await context.close();
-  });
-
-  test("keyboard: the range opens Jump to date, a typed date moves the view, Escape closes and returns focus", async () => {
-    const { page, problems, context, progress } = await open();
-    const range = progress.getByRole("button", { name: "Jump to date" });
-    await range.focus();
-    await page.keyboard.press("Enter");
-    const popover = page.getByRole("dialog", { name: "Jump to date" });
-    const field = popover.getByRole("textbox", { name: "Jump to date" });
-    await field.waitFor();
-    assert.ok(await field.evaluate((node) => node === document.activeElement), "the date field does not take focus");
-    await page.keyboard.type("2026-01-07");
-    await range.filter({ hasText: "Jan 5 – 11" }).waitFor();
-    await range.focus();
-    await page.keyboard.press("Enter");
-    await field.waitFor();
-    await page.keyboard.press("Escape");
-    await popover.waitFor({ state: "hidden" });
-    assert.ok(await range.evaluate((node) => node === document.activeElement), "focus does not return to the range");
-    // Back to this week from the popover.
-    await range.click();
-    await popover.getByRole("button", { name: "This week", exact: true }).click();
-    await popover.waitFor({ state: "hidden" });
-    await range.filter({ hasNotText: "Jan 5" }).waitFor();
-    assert.deepEqual(problems, []);
-    await context.close();
-  });
-
-  test("a first day: no streak, empty days, dashes for last week and Set daily goal; with no classes, Add class", async () => {
-    const empty = (classes) => (workspace) => {
-      const blank = (day) => ({ ...day, seconds: 0, subjects: [] });
-      workspace.subjects = classes;
-      workspace.targets = [];
-      Object.assign(workspace.stats, { daily_streak: 0, weekly_streak: 0, today_seconds: 0, week_seconds: 0, session_count: 0, days: [], subjects: [], goals: [] });
-      Object.assign(workspace.stats.history, { seconds: 0, session_count: 0, sessions: [], subjects: [], days: workspace.stats.history.days.map(blank) });
-      return workspace;
-    };
-    const classes = [{ id: 9001, revision: 1, name: "CHEM 117", color: "#d05080" }, { id: 9002, revision: 1, name: "MATH 251", color: "#3070e0" }];
-    const { page, problems, context, progress } = await open({ study: empty(classes) });
-    const table = progress.getByRole("table", { name: "Week by class" });
-    const chem = rowOf(table, "CHEM 117");
-    await chem.waitFor();
-    const cells = await cellTexts(chem);
-    assert.deepEqual(cells.slice(1, 8), Array(7).fill("none"));
-    assert.match(cells[9], /^0m\b/);
-    assert.equal(cells[10], "–");
-    assert.equal(await progress.getByText(/day streak/).count(), 0, "a zero streak is shown");
-    assert.match(await progress.getByTestId("progress-total").textContent(), /^0m/);
-    assert.deepEqual((await cellTexts(rowOf(table, "Daily total"))).slice(1, 8), Array(7).fill("–"));
-    await progress.screenshot({ path: `${SHOTS}/first-day-1568.png` });
-    await rowOf(table, "Daily total").getByRole("button", { name: "Set daily goal" }).click();
-    await page.getByRole("dialog", { name: "New goal" }).waitFor();
-    assert.deepEqual(problems, []);
-    await context.close();
-
-    const none = await open({ study: empty([]) });
-    await none.progress.getByText("Add a class to track its week.").waitFor();
-    await none.progress.getByRole("button", { name: "Add class" }).click();
-    await none.page.getByRole("dialog", { name: "New subject" }).waitFor();
-    assert.deepEqual(none.problems, []);
-    await none.context.close();
-  });
-
-  for (const viewport of [DESKTOP, PHONE]) {
-    test(`at ${viewport.width}×${viewport.height} nothing scrolls sideways and each row keeps its parts apart, also with a long class name`, async () => {
-      const long = `Advanced organic chemistry: reaction mechanisms and synthesis ${viewport.width} ${STAMP}`;
-      const { item } = await kitty.request("/study/subjects", { name: long, color: "#3070e0" });
-      await kitty.request("/study/sessions", { request_id: crypto.randomUUID(), started_at: "2026-02-10T09:00:00+00:00", timezone: "UTC", duration_seconds: 95 * 60, subject_id: item.id });
-      const { page, problems, context, progress } = await open({ viewport, reduced: true });
-      await jump(page, progress, "2026-02-11");
-      const table = progress.getByRole("table", { name: "Week by class" });
-      await rowOf(table, long).waitFor();
-      const layout = await page.evaluate(() => ({ page: document.scrollingElement.scrollWidth - innerWidth }));
-      assert.ok(layout.page <= 0, `the page scrolls sideways by ${layout.page}px`);
-      const boxes = await table.evaluate((node) => {
-        const panel = node.closest("section").getBoundingClientRect();
-        return [...node.querySelectorAll('[role="row"]')].map((row) => ({
-          overflow: row.scrollWidth - row.clientWidth,
-          outside: [...row.querySelectorAll('[role="cell"], [role="columnheader"]')].some((cell) => {
-            const box = cell.getBoundingClientRect();
-            return box.width > 0 && (box.left < panel.left - 0.5 || box.right > panel.right + 0.5);
-          }),
-          overlaps: (() => {
-            const cells = [...row.querySelectorAll('[role="cell"]')].map((cell) => cell.getBoundingClientRect()).filter((box) => box.width > 0 && box.height > 0);
-            return cells.some((a, i) => cells.slice(i + 1).some((b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5));
-          })(),
-        }));
-      });
-      for (const [index, box] of boxes.entries()) {
-        assert.ok(box.overflow <= 1, `row ${index} overflows sideways`);
-        assert.ok(!box.outside, `row ${index} has a cell outside the panel`);
-        assert.ok(!box.overlaps, `row ${index} has overlapping cells`);
-      }
-      const add = table.getByRole("button", { name: `Log study for ${long}` });
-      const size = await add.boundingBox();
-      assert.ok(size.width >= 24 && size.height >= 24, "the Log button is under 24px");
-      await progress.screenshot({ path: `${SHOTS}/week-${viewport.width}.png` });
-      await page.screenshot({ path: `${SHOTS}/page-${viewport.width}.png` });
-      assert.deepEqual(problems, []);
-      await context.close();
-    });
+const sessions = async (date) => (await app.kitty.request(`/study?period=week${date ? `&date=${date}` : ""}`)).sessions;
+async function until(check, what) {
+  for (const start = Date.now(); !(await check()); ) {
+    if (Date.now() - start > 6000) assert.fail(what);
+    await new Promise((resolve) => setTimeout(resolve, 60));
   }
+}
+async function open(options = {}) {
+  const opened = await app.open("study", { viewport: DESKTOP, timezoneId: "UTC", ...options });
+  opened.page.on("dialog", (dialog) => dialog.accept());
+  await opened.page.getByRole("navigation", { name: "Study tools" }).getByRole("button", { name: "Progress", exact: true }).click();
+  const progress = opened.page.getByRole("region", { name: "Progress", exact: true });
+  return { ...opened, progress, list: progress.getByRole("list", { name: "Sessions" }), total: progress.getByTestId("progress-total") };
+}
+/** Steps back through the date button's calendar to `date`. */
+async function jump(page, progress, date) {
+  await progress.getByRole("button", { name: /Choose week$/ }).click();
+  const calendar = page.getByRole("dialog", { name: "Choose week" });
+  const day = calendar.getByRole("button", { name: date, exact: true });
+  for (let step = 0; step < 24 && !(await day.count()); step += 1) await calendar.getByRole("button", { name: "Previous month" }).click();
+  await day.click();
+}
+
+describe("study progress", () => {
+  test("the chosen week shows each day by class, its total and its sessions; a class shows its own against its goal; ‹ › step the weeks", async () => {
+    const { page, problems, context, progress, list, total } = await open();
+    await jump(page, progress, "2026-01-14");
+    const wednesday = progress.getByRole("img", { name: `Wed, Jan 14: ${MAJOR} 50m, ${MINOR} 20m` });
+    await wednesday.waitFor();
+    assert.deepEqual(await wednesday.locator("i").evaluateAll((bars) => bars.map((bar) => getComputedStyle(bar).backgroundColor)), ["rgb(208, 80, 128)", "rgb(48, 112, 224)"], "a day is not in the classes' colours");
+    await progress.getByRole("img", { name: "Tue, Jan 13: none" }).waitFor();
+    assert.equal(await total.textContent(), "1h 40m");
+    await until(async () => (await list.getByRole("listitem").count()) === 3, "the week's three sessions are not listed");
+    await list.getByRole("button", { name: /Enthalpy/ }).waitFor();
+    await list.getByRole("button", { name: /Limits/ }).waitFor();
+
+    const pick = async (name) => {
+      await page.getByRole("combobox", { name: "Class", exact: true }).click();
+      await page.getByRole("option", { name }).click();
+    };
+    await pick(MAJOR);
+    await until(async () => (await total.textContent()) === "1h 20m", "the total is not the class's own");
+    await progress.getByRole("button", { name: "of 2h" }).waitFor();
+    assert.equal(await list.getByRole("listitem").count(), 2);
+    await pick(MINOR);
+    await progress.getByRole("button", { name: "Set a goal" }).click();
+    const goal = page.getByRole("dialog", { name: "New goal" });
+    assert.match(await goal.getByRole("combobox", { name: "Class" }).textContent(), new RegExp(MINOR));
+    await goal.getByRole("button", { name: "Cancel" }).click();
+    await goal.waitFor({ state: "detached" });
+    await pick("All classes");
+
+    await progress.getByRole("button", { name: "Previous week" }).click();
+    await until(async () => (await total.textContent()) === "40m", "‹ did not go a week back");
+    await progress.getByRole("button", { name: "Next week" }).click();
+    await until(async () => (await total.textContent()) === "1h 40m", "› did not come back");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("a goal is hours a week; every goal there is, an old daily one too, is listed to change or delete", async () => {
+    const { page, problems, context, progress } = await open();
+    const targets = async () => (await app.kitty.request("/study")).targets;
+    await app.kitty.request("/study/targets", { title: `Old daily ${STAMP}`, period: "daily", minutes: 60, project_id: (await app.kitty.request("/study")).projects[0].id });
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("kitty-study-changed")));
+    const goals = progress.getByRole("list", { name: "Goals" });
+    await goals.getByRole("button", { name: new RegExp(`Major weekly ${STAMP}.*2h a week`) }).waitFor();
+    const old = goals.getByRole("button", { name: new RegExp(`Old daily ${STAMP}.*1h a day`) });
+    await old.click();
+    const edit = page.getByRole("dialog", { name: "Edit goal" });
+    await edit.getByRole("spinbutton", { name: "Hours a day" }).fill("1.5");
+    await edit.getByRole("button", { name: "Save", exact: true }).click();
+    await edit.waitFor({ state: "detached" });
+    assert.deepEqual((await targets()).filter((goal) => goal.period === "daily").map((goal) => goal.minutes), [90]);
+    await goals.getByRole("button", { name: /1h 30m a day/ }).click();
+    await edit.getByRole("button", { name: "Delete" }).click();
+    await until(async () => (await targets()).every((goal) => goal.period === "weekly"), "the old goal cannot be deleted");
+
+    await progress.getByRole("button", { name: "Set a goal" }).click();
+    const fresh = page.getByRole("dialog", { name: "New goal" });
+    assert.equal(await fresh.getByText("Daily", { exact: true }).count(), 0);
+    assert.equal(await fresh.getByRole("spinbutton", { name: "Hours a week" }).inputValue(), "10");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("no day after today can be asked for", async () => {
+    const { page, context, progress } = await open();
+    const { today } = (await app.kitty.request("/study")).stats;
+    const next = new Date(Date.parse(`${today}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    await progress.getByRole("button", { name: /Choose week$/ }).click();
+    const calendar = page.getByRole("dialog", { name: "Choose week" });
+    const tomorrow = calendar.getByRole("button", { name: next, exact: true });
+    if (!(await tomorrow.count())) await calendar.getByRole("button", { name: "Next month" }).click();
+    assert.equal(await tomorrow.isDisabled(), true);
+    await calendar.getByRole("button", { name: today, exact: true }).focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Enter");
+    await until(async () => (await progress.textContent()).includes("This week"), "the arrow keys left this week");
+    await context.close();
+  });
+
+  test("L logs study and a day's streak follows; a session opens, changes and is deleted", async () => {
+    const { page, problems, context, progress, list } = await open();
+    const before = (await sessions()).length;
+    await page.evaluate(() => document.activeElement?.blur?.());
+    await page.keyboard.press("l");
+    const log = page.getByRole("dialog", { name: "Log study" });
+    await log.getByRole("button", { name: "Cancel" }).click();
+    await log.waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("menuitem", { name: /^Log study/ }).click();
+    // An hour just studied began an hour ago: a longer session never ends in the future.
+    await log.getByRole("spinbutton", { name: "Minutes" }).fill("60");
+    await log.getByRole("textbox", { name: "Notes" }).fill(`Logged ${STAMP}`);
+    await log.getByRole("button", { name: "Save", exact: true }).click();
+    await log.waitFor({ state: "detached" });
+    assert.equal((await sessions()).length, before + 1);
+    // Three finished days in a row are counted.
+    const { stats } = await app.kitty.request("/study");
+    for (const back of [1, 2]) await app.kitty.request("/study/sessions", { request_id: crypto.randomUUID(), started_at: `${new Date(Date.parse(`${stats.today}T10:00:00Z`) - back * 86_400_000).toISOString()}`, timezone: "UTC", duration_seconds: 600 });
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("kitty-study-changed")));
+    const streak = (await app.kitty.request("/study")).stats.daily_streak;
+    assert.ok(streak >= 3);
+    await until(async () => (await progress.textContent()).includes(`${streak}days in a row`), "the streak is not shown");
+
+    const row = list.getByRole("button", { name: new RegExp(`Logged ${STAMP}`) });
+    await row.click();
+    const editor = page.getByRole("dialog", { name: "Edit session" });
+    assert.equal(await editor.getByRole("spinbutton", { name: "Minutes" }).inputValue(), "60");
+    await editor.getByRole("spinbutton", { name: "Minutes" }).fill("35");
+    await editor.getByRole("spinbutton", { name: "Minutes" }).press("Enter");
+    await editor.waitFor({ state: "detached" });
+    await row.filter({ hasText: "35m" }).click();
+    await editor.getByRole("button", { name: "Delete" }).click();
+    await row.waitFor({ state: "detached" });
+    assert.ok(!(await sessions()).some((session) => session.notes === `Logged ${STAMP}`));
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  for (const viewport of [DESKTOP, PHONE]) test(`at ${viewport.width}px a long class name stays inside its row and nothing scrolls sideways`, async () => {
+    const long = `Advanced organic chemistry: reaction mechanisms and synthesis ${viewport.width} ${STAMP}`;
+    const { item } = await app.kitty.request("/study/subjects", { name: long, color: "#3070e0" });
+    await app.kitty.request("/study/sessions", { request_id: crypto.randomUUID(), started_at: `2026-02-1${viewport === PHONE ? 1 : 0}T09:00:00+00:00`, timezone: "UTC", duration_seconds: 95 * 60, subject_id: item.id, notes: "Reading the whole of the chapter on nucleophilic substitution, twice, with every margin note copied out" });
+    const { page, context, progress, list } = await open({ viewport });
+    await jump(page, progress, "2026-02-11");
+    await list.getByRole("listitem").first().waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    const outside = await list.evaluate((node) => { const right = node.getBoundingClientRect().right; return [...node.querySelectorAll("span")].some((part) => part.getBoundingClientRect().right > right + 0.5); });
+    assert.equal(outside, false, "a row runs out of the page");
+    await context.close();
+  });
 });

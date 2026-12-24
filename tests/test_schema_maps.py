@@ -53,6 +53,15 @@ def test_positions_viewport_rename_and_direction_survive_reload(workspace):
     assert changed['revision'] == item['revision'] + 1
 
 
+def test_the_list_counts_and_names_each_maps_topics(workspace):
+    conn = workspace.conn
+    connected(conn)
+    create(conn)
+    empty, full = schema.workspace(conn)['maps']
+    assert (full['topics'], full['snippet']) == (2, 'calculus, physics')
+    assert (empty['topics'], empty['snippet']) == (0, '')
+
+
 def test_dangling_and_crossmap_endpoints_rejected_atomically(workspace):
     conn = workspace.conn
     first, second = connected(conn), create(conn)

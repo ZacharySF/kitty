@@ -11,6 +11,7 @@
 <style>
   .math-text :global(p) {
     margin: 0;
+    color: inherit;
   }
   .math-text :global(p + p) {
     margin-top: 0.6em;
@@ -28,10 +29,9 @@
     padding: 10px 14px;
     overflow-x: auto;
     border: 1px solid var(--hairline);
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--solid-inset, var(--surface)) 70%, transparent);
-    color: var(--ink);
-    font: 13px/1.5 var(--font-ui);
+    border-radius: var(--r-field);
+    background: var(--sunk);
+    font: var(--fs-control) / 1.5 var(--font-code);
     text-align: left;
     white-space: pre;
   }

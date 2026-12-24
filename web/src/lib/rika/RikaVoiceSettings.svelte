@@ -2,13 +2,13 @@
   import { untrack } from "svelte";
   import { api } from "../api";
   import { activeModules } from "../modules.svelte";
+  import Select from "../ui/Select.svelte";
   import { downloadLabel, voiceEnabled } from "./rika";
   import { rika } from "./session.svelte";
 
   /**
-   * Settings → AI → Rika's voice (docs/rika-design.md Q5 A, Q6 C): the on-device Whisper
-   * model voice input uses (it downloads on first use into the workspace's data folder,
-   * or now from here) and whether a local engine speaks Rika's replies to spoken requests.
+   * Settings → Rika → Voice: the on-device model that hears you (it downloads on first use, or now from here) and
+   * whether this computer can speak her replies to spoken requests.
    */
   type Voice = {
     engine: "whisper" | "demo";
@@ -64,50 +64,24 @@
   }
 </script>
 
-{#if voiceOn}<fieldset class="voice">
-  <legend>Rika's voice</legend>
+{#if voiceOn}<section class="set-group" aria-label="Voice">
+  <div class="set-head"><h2>Voice</h2></div>
   {#if voice}
-    {#if voice.engine === "demo"}
-      <p class="muted">Voice uses a sample transcript here.</p>
-    {:else}
-      <label>Speech-to-text model (on this computer)
-        <select value={voice.model} disabled={busy} onchange={(event) => choose(event.currentTarget.value)}>
-          {#each voice.models as item (item.id)}
-            <option value={item.id}>{item.label} · {size(item.size)}{item.installed ? " · downloaded" : ""}</option>
-          {/each}
-        </select>
-      </label>
-      <p class="muted">
-        {#if progress}Downloading, {downloadLabel(progress.received, progress.total)}
-        {:else if voice.installed}Downloaded. Audio never leaves this computer.
-        {:else}Downloads once into this workspace's data folder the first time you hold Space in Rika's field.{/if}
-      </p>
-      {#if !voice.installed && !progress}<button class="button" disabled={busy} onclick={download}>Download now</button>{/if}
-    {/if}
-    <p class="muted">
-      Spoken replies: {voice.speech ? `${voice.speech} reads a short summary aloud when you spoke to Rika.` : "no local speech engine (Piper or espeak-ng) is installed, so Rika answers in text only."}
-    </p>
-  {/if}
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
-</fieldset>{/if}
-
-<style>
-  .voice {
-    display: grid;
-    gap: 8px;
-    margin: 0;
-    padding: 0;
-    border: 0;
-  }
-  .voice legend {
-    padding: 0;
-    margin-bottom: 0.4rem;
-    font-weight: 600;
-  }
-  .voice p {
-    margin: 0;
-  }
-  .error {
-    color: var(--danger);
-  }
-</style>
+    <div class="set-row">
+      <span class="set-label">Hears you with</span>
+      <span class="set-end">
+        {#if voice.engine === "demo"}A sample in this demo
+        {:else}
+          {#if progress}<span role="status">Downloading, {downloadLabel(progress.received, progress.total)}</span>
+          {:else if !voice.installed}<button type="button" class="text-button" disabled={busy} onclick={download}>Download now</button>{/if}
+          <Select label="Speech model" kind="list" value={voice.model} disabled={busy} options={voice.models.map((item) => ({ value: item.id, label: item.label, hint: item.installed ? "Downloaded" : size(item.size) }))} onchange={(model) => void choose(model)} />
+        {/if}
+      </span>
+    </div>
+    <div class="set-row">
+      <span class="set-label">Speaks with</span>
+      <span class="set-end words">{voice.speech ?? "Nothing yet: install Piper or espeak-ng"}</span>
+    </div>
+  {:else if !error}<p class="set-note" role="status">Loading…</p>{/if}
+  {#if error}<p class="set-note bad" role="alert">{error}</p>{/if}
+</section>{/if}

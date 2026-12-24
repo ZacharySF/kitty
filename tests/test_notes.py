@@ -5,6 +5,7 @@ import base64
 import copy
 import io
 import threading
+import uuid
 from datetime import datetime
 from types import SimpleNamespace
 
@@ -13,7 +14,7 @@ from PIL import Image, PngImagePlugin
 from pypdf import PdfWriter
 
 from kitty import web_notes
-from kitty.core import notes
+from kitty.core import blocks, notes
 from kitty.web_server import APIError
 from kitty.web_tasks import TaskRunner
 
@@ -394,6 +395,21 @@ def test_pages_carry_an_optional_class_listed_and_filtered(workspace):
     conn.execute("DELETE FROM study_subjects WHERE id=?", (algebra,))
     conn.commit()
     assert notes.page(conn, tagged["id"])["subject_id"] is None
+
+
+def test_the_list_says_how_each_page_starts(workspace, page):
+    conn = workspace.conn
+    root = notes.root_block(conn, "page", page["id"], "missing")["id"]
+    empty = notes.create_page(conn, page["notebook_id"], "Later")
+    first, second, third = (str(uuid.uuid4()) for _ in range(3))
+    blocks.transact(conn, [
+        {"op": "insert", "id": first, "type": "text", "parent": root, "text": "ATP stores energy\nin its phosphate bonds"},
+        {"op": "insert", "id": second, "type": "text", "parent": root, "text": "  "},
+        {"op": "insert", "id": third, "type": "text", "parent": root, "text": "x" * 300},
+    ])
+    starts = {item["id"]: item["snippet"] for item in notes.listing(conn)["pages"]}
+    assert starts[page["id"]] == ("ATP stores energy in its phosphate bonds " + "x" * 300)[:140]
+    assert starts[empty["id"]] == ""
 
 
 def test_front_creates_tags_and_filters_pages_by_class(workspace, front):

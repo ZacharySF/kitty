@@ -16,19 +16,18 @@
 
   /**
    * An agent's mediation guarantee (Full / Attribution only / Not mediated) in the theme's
-   * roles: success, warning, error. `compact` draws only the shield (a small chip); its
-   * name and tooltip still say the level. `detail` replaces the tooltip (a launch's message).
+   * roles: success, warning, error. `detail` replaces the
+   * tooltip (a launch's message).
    */
-  let { guarantee, compact = false, detail = "" }: { guarantee: unknown; compact?: boolean; detail?: string } = $props();
+  let { guarantee, detail = "" }: { guarantee: unknown; detail?: string } = $props();
   const level = $derived(guaranteeOf(guarantee));
   const label = $derived(GUARANTEE_LABELS[level]);
-  const size = $derived(compact ? 11 : 12);
 </script>
 
-<span class="guarantee" class:compact data-guarantee={level} role="img" aria-label={`Guarantee: ${label}`} title={detail || `${label}: ${GUARANTEE_HINTS[level]}`}
-  ><svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width={ICON_STROKE * 1.4} stroke-linecap="round"
+<span class="guarantee" data-guarantee={level} role="img" aria-label={`Guarantee: ${label}`} title={detail || `${label}: ${GUARANTEE_HINTS[level]}`}
+  ><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width={ICON_STROKE} stroke-linecap="round"
     stroke-linejoin="round" aria-hidden="true"><path d={MARKS[level]} /></svg
-  >{#if !compact}<span aria-hidden="true">{label}</span>{/if}</span>
+  ><span aria-hidden="true">{label}</span></span>
 
 <style>
   .guarantee {
@@ -36,15 +35,10 @@
     display: inline-flex;
     flex-shrink: 0;
     align-items: center;
-    gap: 4px;
-    height: 18px;
-    padding: 0 7px 0 5px;
-    border: 1px solid color-mix(in srgb, var(--tone) 50%, transparent);
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--tone) 10%, transparent);
+    gap: 5px;
     /* Mixed toward the ink so the label keeps its contrast on light themes too. */
     color: color-mix(in srgb, var(--tone) 72%, var(--ink));
-    font: 600 10.5px / 1 var(--font-ui);
+    font: 500 var(--fs-label) / 1.4 var(--font-ui);
     white-space: nowrap;
     cursor: help;
   }
@@ -56,13 +50,5 @@
   }
   .guarantee[data-guarantee="none"] {
     --tone: var(--error);
-  }
-  .compact {
-    width: 16px;
-    height: 16px;
-    padding: 0;
-    justify-content: center;
-    border: 0;
-    background: transparent;
   }
 </style>

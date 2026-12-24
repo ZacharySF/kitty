@@ -1,4 +1,4 @@
-/** The goals and brief routes (kitty.web_goals; docs/rika-design.md Q14 A, Q15 A). */
+/** The goals and brief routes (kitty.web_goals). */
 import { api } from "../api";
 import type { Brief, Goal, GoalStatus, Id, LinkKind, Linkable, MeasureInput } from "./goals";
 

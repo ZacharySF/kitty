@@ -1,127 +1,171 @@
+/* rika!'s shared styles: the tokens every theme colours, the native elements, and the small kit every page draws
+   with (buttons, rows, cards, meters, overlays). The window itself (sidebar, page header, Rika's dock) is styled in
+   App.svelte and the components it mounts; surfaces, focus rings and motion come from lib/themes/engine.css. */
+@font-face {
+  font-family: "Geist Pixel";
+  src: url("./fonts/geist-pixel.woff2") format("woff2");
+  font-display: swap;
+}
+
 :root {
-  font-family: var(--font-ui);
-  color: var(--br-ink);
-  background: var(--br-void);
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
   --ink: var(--br-ink);
   --muted: var(--br-mute);
   --subtle: var(--br-dim);
   --accent: var(--br-signal);
-  --surface: var(--br-panel);
-  --surface-raised: var(--br-raised);
-  --border: var(--border-fine, color-mix(in srgb, var(--br-structure) 20%, var(--br-line)));
-  --gold-border: var(--br-lineHot);
+  --on-accent: var(--br-on-signal);
+  --violet: var(--br-structure);
   --success: var(--br-go);
   --warning: var(--br-caution);
   --error: var(--br-danger);
+  --surface: var(--br-panel);
+  --surface-raised: var(--br-raised);
   --canvas: var(--br-void);
-  --chrome: var(--br-inset);
-  --wash: color-mix(in srgb, var(--br-structure) 9%, var(--br-panel));
-  --violet: var(--br-structure);
-  /* What home's tiles draw with (the points of a goal, a stage, a minute): the theme's six
-     data colours, unless the theme names its own for them (themes/kitty). */
+  /* What a page stands on, for what is cut out of it (the names on a map). */
+  --chrome: var(--solid-panel, var(--br-panel));
+  --wash: color-mix(in srgb, var(--ink) 7%, transparent);
+  --hairline: color-mix(in srgb, var(--br-line) 62%, transparent);
+  /* The fill of the current row, place or choice. */
+  --chosen: color-mix(in srgb, var(--accent) 14%, transparent);
+  --border: var(--border-fine, color-mix(in srgb, var(--br-structure) 20%, var(--br-line)));
+  /* Six colours a page may tell things apart with (home's cards, tags); a theme may name its own. */
   --tile-1: var(--c1);
   --tile-2: var(--c2);
   --tile-3: var(--c3);
   --tile-4: var(--c4);
   --tile-5: var(--c5);
   --tile-6: var(--c6);
+  /* Six hues far apart, for telling names apart (ui/Tile.svelte). */
+  --hue-1: var(--br-signal);
+  --hue-2: var(--br-reference);
+  --hue-3: var(--br-go);
+  --hue-4: var(--br-alternate);
+  --hue-5: var(--br-caution);
+  --hue-6: var(--br-danger);
+  /* A field's well, a step below the pane it sits in. */
+  --sunk: color-mix(in srgb, var(--solid-inset, #111) 55%, transparent);
+  --glass: blur(18px) saturate(140%);
+  --overlay-shadow: 0 18px 60px color-mix(in srgb, var(--shadow-tint) 24%, transparent),
+    0 3px 12px color-mix(in srgb, var(--shadow-tint) 12%, transparent);
+  --overlay-backdrop: color-mix(in srgb, var(--shadow-tint) 54%, transparent);
+
+  /* Type: one face for everything you read. The pixel face is for a page's one big number (a clock, a count), the
+     fixed-width face for code and the terminal, the rounded one for the wordmark. */
   --font-ui: "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  /* Design labs (Type): no monospace in the interface. The fixed-width face is for code blocks
-     (code, pre, samp, code editors) and the terminal only; everything else is --font-ui.
-     Fraunces is an optional page-title face (Settings → Titles); Fredoka is the wordmark only. */
+  --font-figure: "Geist Pixel", var(--font-ui);
   --font-code: "JetBrains Mono Variable", ui-monospace, monospace;
   --font-wordmark: "Fredoka Variable", var(--font-ui);
-  --br-font-ui: var(--font-ui);
-  --br-font-display: var(--font-ui);
-  --br-text-xs: 11px;
-  --br-text-sm: 12px;
-  /* Compact type scale: 13px body; Q4 labels are Inter 600 sentence case at 12px. */
-  --fs-title: 26px;
-  --fs-heading: 16px;
+  --fs-title: 17px;
+  --fs-heading: 15px;
   --fs-subheading: 13.5px;
   --fs-label: 12px;
-  --fs-control: 12.5px;
-  --fs-chrome: 10.5px;
-  /* Q1: every control is 28px tall; the one or two primary page actions are 32px.
-     One radius per control type: pills for buttons, toggles, segments and chips;
-     fields for inputs and select triggers; menus and their rows; surfaces. */
-  --control-h: 28px;
-  --control-h-lg: 32px;
-  --r-control: 999px;
-  --r-field: 8px;
-  --r-menu: 12px;
-  --r-item: 7px;
-  --r-chip: 6px;
-  --r-panel: 14px;
+  --fs-control: 13px;
+  --fs-chrome: 11px;
+
+  /* Shape: every control stands on one line and has one small corner, never rounder than the theme's panes. */
+  --control-h: 30px;
+  --control-h-lg: 34px;
+  --r-control: min(7px, var(--r-panel));
+  --r-field: var(--r-control);
+  --r-menu: min(12px, var(--r-panel));
+  --r-item: min(6px, var(--r-panel));
+  --r-chip: min(5px, var(--r-panel));
+  --r-panel: 12px;
+  /* A soft card or a big button inside a pane. */
+  --r-card: min(14px, calc(var(--r-panel) * 1.4));
+  /* The space between the window's panes, and between a home's cards. */
+  --gap: 8px;
+  --page-x: 24px;
+
+  --br-font-ui: var(--font-ui);
+  --br-font-display: var(--font-ui);
+  --br-text-xs: 11.5px;
+  --br-text-sm: 12.5px;
   --br-control-h: var(--control-h);
   --br-panel-p: 14px;
   --br-gap: 9px;
   --br-radius-sm: var(--r-chip);
   --br-radius-md: var(--r-field);
   --br-radius-lg: var(--r-menu);
-  --on-accent: var(--br-on-signal);
-  --overlay-shadow: 0 18px 60px color-mix(in srgb, var(--shadow-tint) 24%, transparent),
-    0 3px 12px color-mix(in srgb, var(--shadow-tint) 12%, transparent);
-  --overlay-backdrop: color-mix(in srgb, var(--shadow-tint) 54%, transparent);
+
+  /* The theme's backdrop is painted on the root, so its art and the petals (z-index -1) show above it. */
+  background: var(--backdrop, none), var(--solid-void, var(--br-void));
+  background-attachment: fixed;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
 }
+/* Settings → Look → Text size: Larger. */
+:root[data-density="comfortable"] {
+  --fs-title: 18px;
+  --fs-heading: 16px;
+  --fs-subheading: 14.5px;
+  --fs-label: 13px;
+  --fs-control: 14px;
+  --fs-chrome: 12px;
+  --control-h: 32px;
+  --control-h-lg: 36px;
+  --br-text-xs: 12px;
+  --br-text-sm: 13px;
+  --br-panel-p: 16px;
+  --br-gap: 11px;
+}
+:root[data-window="transparent"] {
+  background: var(--backdrop, none), color-mix(in srgb, var(--solid-void, #141414) 74%, transparent);
+}
+:root[data-window="transparent"][data-surface="quick-note"] {
+  background: transparent;
+}
+
+/* ── Elements ─────────────────────────────────────────────────────────────── */
 * {
   box-sizing: border-box;
 }
-body {
+:root body {
   margin: 0;
   min-width: 320px;
-  font-family: var(--font-ui);
-  font-size: 13px;
-  line-height: 1.42;
-  background: var(--canvas);
+  /* The backdrop is the root's; a fill here would cover the art and petals behind the page. */
+  background: none;
+  overscroll-behavior: none;
+  font-size: 13.5px;
+  line-height: 1.45;
 }
-main:focus {
-  outline: none;
+:root[data-density="comfortable"] body {
+  font-size: 14.5px;
 }
-/* Keep native controls and bracket controls on the same application typeface. */
+:root[data-surface="quick-note"] body {
+  overflow: hidden;
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--ink) 22%, transparent) transparent;
+}
 button,
 input,
 select,
 textarea,
 summary {
   font-family: var(--font-ui);
+  -webkit-tap-highlight-color: transparent;
 }
-code,
-pre,
-samp,
-.br-code {
-  font-family: var(--font-code);
-}
-button:not([class*="br-"]),
-input:not([class*="br-"]),
-select:not([class*="br-"]),
-textarea:not([class*="br-"]) {
+/* A reset, so it never outranks a class that says otherwise. */
+:where(button, input, select, textarea):where(:not([class*="br-"])) {
   font: inherit;
   color: var(--ink);
 }
-button,
-a,
-input,
-select,
-textarea,
-summary {
-  -webkit-tap-highlight-color: transparent;
-}
-button:not([class*="br-"]) {
-  cursor: pointer;
+:where(button:not([class*="br-"])) {
   border: 0;
+  cursor: pointer;
 }
 button:disabled {
-  cursor: not-allowed;
   opacity: 0.5;
+  cursor: not-allowed;
 }
 a {
   color: var(--accent);
 }
-/* Timing comes from the theme's motion style (lib/themes/engine.css); focus rings too. */
+/* Timing comes from the theme's motion style (lib/themes/engine.css). */
 button,
 a {
   transition:
@@ -129,184 +173,119 @@ a {
     color var(--motion-ms, 120ms) var(--motion-ease, ease),
     border-color var(--motion-ms, 120ms) var(--motion-ease, ease);
 }
+h1,
+h2,
+h3,
+p {
+  margin-top: 0;
+}
+:root body :is(h1, h2, h3, .br-dialog__title) {
+  font-family: var(--font-ui);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+:root body h1 {
+  font-size: var(--fs-title);
+}
+h2 {
+  font-size: var(--fs-heading);
+}
+h3 {
+  font-size: var(--fs-subheading);
+}
+code,
+pre,
+samp,
+.br-code {
+  font-family: var(--font-code);
+}
+svg {
+  flex-shrink: 0;
+}
+
+/* Fields: a hairlined well on the control line. */
+:root body :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea):not([class*="br-"]) {
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-field);
+  background-color: var(--sunk);
+  color: var(--ink);
+}
 input,
 select,
 textarea {
-  background: var(--chrome);
-  border: 1px solid var(--border);
-  border-radius: var(--r-field);
-  padding: 8px 10px;
-  font-size: 13px;
+  padding: 7px 10px;
+  font-size: var(--fs-control);
 }
-/* Q1: single-line fields sit on the 28px control line. */
 input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"]),
-select:not([multiple]):not([size]) {
+select:not([multiple], [size]) {
   height: var(--control-h);
   min-height: 0;
   padding-block: 0;
   line-height: normal;
 }
-/* Native selects are being replaced by lib/ui/Select.svelte (Q7); the ones left
-   in screens still close on the field look and follow the theme's color scheme. */
-select {
-  max-width: 100%;
-  min-width: 0;
-  color: var(--ink);
-  transition: border-color 140ms ease, background-color 140ms ease;
-}
-select:not([multiple]):not([size]),
-select[size="1"]:not([multiple]) {
-  appearance: auto;
-  -webkit-appearance: auto;
-  padding-inline: 10px;
-  background-color: var(--chrome);
-  cursor: pointer;
-}
-select:hover:not(:disabled) {
-  border-color: var(--violet);
-  background-color: var(--surface-raised);
-}
-select:focus-visible {
-  border-color: var(--accent);
-  outline-offset: 2px;
-}
-select:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-select option,
-select optgroup {
-  color: var(--ink);
-  background: var(--surface);
-  font-family: var(--font-ui);
-}
-select option:checked {
-  color: var(--ink);
-  background: var(--wash);
-}
-select option:disabled {
-  color: var(--subtle);
-}
-select[multiple],
-select[size]:not([size="1"]) {
-  appearance: auto;
-  -webkit-appearance: auto;
-  padding: 8px;
-}
-@media (forced-colors: active) {
-  select:not([multiple]):not([size]),
-  select[size="1"]:not([multiple]) {
-    appearance: auto;
-    -webkit-appearance: auto;
-    background-image: none;
-  }
+textarea {
+  line-height: 1.5;
 }
 input::placeholder,
 textarea::placeholder {
   color: var(--subtle);
   opacity: 1;
 }
-/* Calm forms (class `calm` on a page or section): soft filled fields without boxes, one
-   height, one radius; the file picker is a quiet button that names the chosen file. */
-:root body .calm :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), textarea, select) {
-  box-sizing: border-box;
-  min-height: 40px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--ink) 7%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 6%, transparent);
-  color: var(--ink);
-  font: 400 15px/1.4 var(--font-ui);
-  transition: box-shadow 120ms ease, background-color 120ms ease;
-}
-:root body .calm textarea {
-  padding: 10px 14px;
-}
-:root body .calm :is(input, textarea, select):hover {
-  background: color-mix(in srgb, var(--ink) 9%, transparent);
-}
-:root body .calm :is(input, textarea, select):focus-visible {
-  outline: 0;
-  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ink) 55%, transparent);
-}
-:root body .calm ::placeholder {
-  color: var(--muted);
-}
-.calm .calm-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-.calm .calm-row > .grow {
-  flex: 1 1 220px;
-  min-width: 0;
-}
-.calm .calm-inline {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  color: var(--muted);
-  font-size: 15px;
-}
-:root body .calm .calm-inline input[type="number"] {
-  width: 76px;
-  text-align: center;
-}
-.calm .calm-file {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
+select {
   max-width: 100%;
-  min-height: 40px;
-  margin: 0;
-  padding: 0 16px;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--ink) 7%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 6%, transparent);
+  min-width: 0;
+  cursor: pointer;
+}
+select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+select :is(option, optgroup) {
+  background: var(--solid-panel, var(--surface));
   color: var(--ink);
-  font-size: 15px;
-  cursor: pointer;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
-.calm .calm-file:hover {
-  background: color-mix(in srgb, var(--ink) 11%, transparent);
+@supports (appearance: base-select) {
+  select:not([multiple], [size]),
+  select::picker(select) {
+    appearance: base-select;
+  }
+  select::picker(select) {
+    padding: 5px;
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-menu);
+    background: var(--solid-panel, var(--surface));
+    box-shadow: var(--overlay-shadow);
+    color: var(--ink);
+  }
+  select::picker-icon {
+    color: var(--muted);
+  }
+  select option {
+    min-height: var(--control-h);
+    padding: 0 9px;
+    border-radius: var(--r-item);
+  }
+  select option:is(:hover, :focus-visible, :checked) {
+    background: var(--wash);
+  }
 }
-.calm .calm-file:has(input:focus-visible) {
-  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ink) 55%, transparent);
-}
-/* The real input covers the button, invisible, so a click, the keyboard and "required" reach it. */
-.calm .calm-file input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
-}
-/* Checkboxes are drawn, not the platform's: a soft square with a hairline that fills with the
-   theme's pressed pair when ticked; the tick is a mask, so it takes the pair's ink. */
+/* Checkboxes: a soft square with a hairline that fills when ticked; the tick is a mask, so it takes the pair's ink. */
 input[type="checkbox"] {
   appearance: none;
-  -webkit-appearance: none;
   position: relative;
-  box-sizing: border-box;
   /* min and max as well: a component's `width: auto` on its inputs must not resize the box. */
-  width: 18px;
-  min-width: 18px;
-  max-width: 18px;
-  height: 18px;
-  min-height: 18px;
-  max-height: 18px;
+  width: 17px;
+  min-width: 17px;
+  max-width: 17px;
+  height: 17px;
+  min-height: 17px;
+  max-height: 17px;
   flex-shrink: 0;
   margin: 0;
   padding: 0;
   border: 1.5px solid color-mix(in srgb, var(--ink) 38%, transparent);
-  border-radius: 6px;
+  border-radius: min(5px, var(--r-panel));
   background: transparent;
   vertical-align: -3px;
   cursor: pointer;
@@ -322,70 +301,37 @@ input[type="checkbox"]:is(:checked, :indeterminate) {
 input[type="checkbox"]::after {
   content: "";
   position: absolute;
-  inset: 0;
+  inset: -1px;
   background: var(--press-ink, var(--on-accent));
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M4.6 9.4l2.9 2.9 5.9-6.3' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M4.6 9.4l2.9 2.9 5.9-6.3' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
   opacity: 0;
-  transform: scale(0.6);
-  transition: opacity 120ms ease, transform 140ms ease;
 }
 input[type="checkbox"]:checked::after {
   opacity: 1;
-  transform: none;
 }
 input[type="checkbox"]:indeterminate::after {
-  -webkit-mask: none;
   mask: none;
-  inset: 7px 4px;
+  inset: 6px 3px;
   border-radius: 2px;
   opacity: 1;
-  transform: none;
-}
-input[type="checkbox"]:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
 }
 input[type="checkbox"]:disabled {
   opacity: 0.45;
   cursor: default;
 }
-@media (prefers-reduced-motion: reduce) {
-  input[type="checkbox"],
-  input[type="checkbox"]::after {
-    transition: none;
-  }
-}
-input[type="radio"] {
-  appearance: auto;
-  -webkit-appearance: auto;
+input:is([type="radio"], [type="range"]) {
   accent-color: var(--accent);
 }
-h1,
-h2,
-h3,
-p {
-  margin-top: 0;
+/* Bracket's reset takes a slider's own look, which leaves a grey block. */
+input[type="range"] {
+  appearance: auto;
 }
-h1,
-h2,
-h3 {
-  font-family: var(--font-ui);
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-svg {
-  flex-shrink: 0;
-}
-/* Q2/Q6: a fold-out is a quiet text row with a turning chevron, never a boxed well.
-   Its label takes the Q4 label voice (see the type rules below). */
+/* A fold-out is a quiet text row with a turning chevron, never a boxed well. */
 summary {
   min-height: var(--control-h);
   padding: 6px 0;
-  border: 0;
-  background: none;
   color: var(--muted);
-  line-height: 1.3;
+  font: 600 var(--fs-label) / 1.3 var(--font-ui);
   cursor: pointer;
 }
 summary::marker {
@@ -394,6 +340,316 @@ summary::marker {
 summary:hover,
 details[open] > summary {
   color: var(--ink);
+}
+kbd {
+  padding: 1px 5px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-chip);
+  color: var(--subtle);
+  font: 500 var(--fs-chrome) / 1.4 var(--font-ui);
+  white-space: nowrap;
+}
+
+/* ── Where you are ────────────────────────────────────────────────────────────
+   `.choice` on any row, tab or button that can be the current one (its ARIA state says so, or `.on`): a soft fill
+   in the accent, a fainter one when only pointed at. `--chosen` is that fill, for a choice with a colour of its own. */
+.choice {
+  transition: background-color var(--motion-ms, 140ms) ease;
+}
+:root .choice:is(:hover, :focus-visible) {
+  background-color: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+:root .choice:is(.on, [aria-current="page"], [aria-current="true"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]) {
+  background-color: var(--chosen);
+  color: var(--ink);
+}
+/* A soft card on a pane: no line, a faint fill. */
+.slab {
+  border-radius: var(--r-card);
+  background: color-mix(in srgb, var(--ink) 4.5%, transparent);
+}
+
+/* ── The dither: home's bands, meters, figures ────────────────────────────── */
+/* A card's band: its colour as dots, solid at the foot. `--tone` and `--tone-2` are its two ends. */
+.band {
+  height: 34px;
+  background: linear-gradient(90deg, var(--tone, var(--accent)), var(--tone-2, var(--tone, var(--accent))));
+  mask: var(--dither-band);
+}
+/* A meter: a hairlined track, its `<i>` filled with dots to `--share` (0–1). */
+.meter {
+  display: block;
+  height: 8px;
+  overflow: hidden;
+  border: 1px solid var(--hairline);
+  border-radius: min(3px, var(--r-panel));
+}
+.meter > i {
+  display: block;
+  width: calc(100% * var(--share, 0));
+  height: 100%;
+  background: var(--tone, var(--accent));
+  mask: var(--dither-half);
+  transition: width var(--motion-ms, 200ms) var(--motion-ease, ease);
+}
+/* A page's one big number. */
+.figure {
+  font-family: var(--font-figure);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  letter-spacing: 0;
+}
+
+/* ── Controls ─────────────────────────────────────────────────────────────── */
+:root body :is(.button, .pill, .br-btn, .br-icon-btn):not(svg *) {
+  height: var(--control-h);
+  border-radius: var(--r-control);
+  font: 500 var(--fs-control) / 1 var(--font-ui);
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+}
+:is(.button, .pill) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 12px;
+  border: 1px solid var(--hairline);
+  color: var(--ink);
+  text-decoration: none;
+}
+:root body :is(.button, .pill, .br-btn):not([data-variant="solid"], .primary) {
+  border-color: var(--hairline);
+  background: color-mix(in srgb, var(--solid-panel, #1c1c1c) 34%, transparent);
+}
+:root body :is(.button, .pill, .br-btn):not([data-variant="solid"], .primary):hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--ink) 34%, transparent);
+  background: var(--wash);
+}
+:root body .br-btn:is([data-variant="ghost"], [data-variant="link"]) {
+  border-color: transparent;
+  background: transparent;
+}
+/* The one primary action of a page. */
+:root body :is(.button, .pill, .br-btn).primary,
+:root body .br-btn[data-variant="solid"] {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+/* A pressed toggle keeps one whole pair of colours. */
+:root body .button[aria-pressed="true"]:not([data-variant="solid"], .primary) {
+  border-color: var(--press-fill, var(--accent));
+  background: var(--press-fill, var(--accent));
+  color: var(--press-ink, var(--on-accent));
+}
+:root body :is(.page-action, .br-btn[data-size="lg"]) {
+  height: var(--control-h-lg);
+  padding-inline: 14px;
+}
+/* The page's one big thing to press (Start, Apply), and what stands beside it. */
+:root body .button.big {
+  gap: 9px;
+  height: 42px;
+  padding-inline: 20px;
+  border-color: transparent;
+  border-radius: min(11px, var(--r-card));
+  font-size: calc(var(--fs-control) + 1px);
+  font-weight: 600;
+}
+:root body .button.big:not(.primary) {
+  background: var(--wash);
+}
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--control-h);
+  height: var(--control-h);
+  padding: 0;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--muted);
+}
+.icon-button:is(:hover, [aria-expanded="true"], [aria-pressed="true"]) {
+  background: var(--wash);
+  color: var(--ink);
+}
+.text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-h);
+  padding: 0;
+  background: transparent;
+  color: var(--accent);
+  font: 500 var(--fs-control) / 1.3 var(--font-ui);
+  text-align: left;
+}
+.text-button:hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.badge {
+  display: inline-block;
+  padding: 2px 7px;
+  border: 1px solid color-mix(in srgb, var(--tone, var(--muted)) 40%, transparent);
+  border-radius: var(--r-chip);
+  color: var(--tone, var(--muted));
+  font: 500 var(--fs-chrome) / 1.4 var(--font-ui);
+  white-space: nowrap;
+}
+.search-field {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 8px;
+  min-width: 180px;
+  height: var(--control-h);
+  padding: 0 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-field);
+  background: var(--sunk);
+  color: var(--muted);
+}
+/* Twice the root: the field rule above counts its own list of types. */
+:root:root body .search-field input {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.search-field:focus-within {
+  outline: 2px solid var(--focus-ring-color, var(--accent));
+  outline-offset: 2px;
+}
+:root:root body .search-field input:focus {
+  outline: 0;
+}
+
+/* ── Page layouts ─────────────────────────────────────────────────────────────
+   What a page is built from, inside the pane and under the header the app gives it (WorkspacePane.svelte).
+   `.page-fill` (with data-fills-window) is a page edge to edge: a `.page-bar` or two, then one `.page-scroll`. */
+.page-fill {
+  display: flex;
+  flex-direction: column;
+}
+.page-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+/* The one row under the header, for what filters or searches the page. */
+.page-bar {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  min-height: 48px;
+  padding: 8px var(--page-x);
+  border-bottom: 1px solid var(--hairline);
+}
+/* A list across the page: a hairline between rows, a wash under the pointer, no boxes. */
+.row-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.row-list > * {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 46px;
+  padding: 8px var(--page-x);
+  border-bottom: 1px solid var(--hairline);
+  text-align: left;
+}
+.row-list > :hover {
+  background: var(--wash);
+}
+/* A list beside what is open in it. `--split` is the list's width; on a phone one shows at a time (`data-open`). */
+.split-page {
+  display: grid;
+  grid-template-columns: var(--split, 300px) minmax(0, 1fr);
+}
+.split-page > * {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.split-page > :first-child {
+  border-right: 1px solid var(--hairline);
+}
+@media (max-width: 760px) {
+  .page-bar {
+    padding-inline: 14px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .row-list > * {
+    padding-inline: 14px;
+  }
+  .split-page {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .split-page > :first-child {
+    border-right: 0;
+  }
+  .split-page[data-open] > :first-child,
+  .split-page:not([data-open]) > :last-child:not(:first-child) {
+    display: none;
+  }
+}
+
+/* ── Words ────────────────────────────────────────────────────────────────── */
+.muted {
+  color: var(--muted);
+}
+/* One label voice for sections, fields and fold-outs: small, semibold, sentence case. */
+:root body :is(.eyebrow, .section-head, .br-section-title, .br-field__label) {
+  color: var(--muted);
+  font: 600 var(--fs-label) / 1.3 var(--font-ui);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+.panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-bottom: 14px;
+}
+.panel-heading h2 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0;
+}
+.empty-state {
+  padding: 40px 26px;
+  color: var(--muted);
+  line-height: 1.6;
+  text-align: center;
+}
+.empty-state p {
+  max-width: 430px;
+  margin: 0 auto 16px;
 }
 .sr-only {
   position: absolute;
@@ -412,786 +668,75 @@ details[open] > summary {
   top: -70px;
   z-index: 100;
   padding: 12px;
-  background: var(--surface-raised);
+  background: var(--solid-raised, var(--surface-raised));
 }
 .skip-link:focus {
   top: 12px;
 }
-.workbench {
-  padding: 12px;
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-/* Home and the Brain fill the window. Each level passes the height down; their
-   own floor (Home, GraphNavigator) is the only content that can grow the page, so
-   cramped windows scroll, never clip. */
-.workbench.atlas-home {
-  height: 100vh;
-  height: 100dvh;
-  min-height: min-content;
-}
-/* Design lab top bar C: one row. Brand (and a breadcrumb inside nested schemas) left,
-   the groups centred like signage, the tab switcher and search right. */
-.system-bar {
-  min-height: 52px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
-  padding: 0 12px;
-  gap: 16px;
-  border: 1px solid var(--border);
-  background: var(--chrome);
-  border-radius: 10px;
-  flex-shrink: 0;
-}
-.bar-start, .bar-end {
+/* What the app has to say above a page: one quiet strip, never a card. */
+.demo-notice,
+.error-banner {
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-.bar-end {
-  justify-content: flex-end;
-  gap: 6px;
-}
-.wordmark {
-  text-decoration: none;
-  color: var(--ink);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font: 600 17px var(--br-font-display);
-  color: var(--ink);
-  flex-shrink: 0;
-}
-.brand-mark {
-  width: 26px;
-  height: 26px;
-  border: 1px solid var(--violet);
-  display: grid;
-  place-items: center;
-  color: var(--violet);
-  border-radius: 8px;
-}
-.brand-dot {
-  color: var(--accent);
-}
-.atlas-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 10px;
-  border: 1px solid var(--border);
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 8px 14px;
   color: var(--muted);
-  text-decoration: none;
-  font-size: 12px;
-  flex-shrink: 0;
-  border-radius: 7px;
-}
-.atlas-link span {
-  color: var(--violet);
-}
-.atlas-link:hover,
-.atlas-link[aria-current="page"] {
-  color: var(--ink);
-  border-color: var(--violet);
-  background: var(--surface-raised);
-}
-.breadcrumb {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--muted);
-  font-size: 14px;
-  min-width: 0;
-  white-space: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.schema-tab {
-  display: inline-block;
-  flex: 0 1 auto;
-  max-width: 220px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  padding: 4px 6px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-}
-button.schema-tab { cursor: pointer; }
-button.schema-tab:hover { color: var(--ink); }
-.schema-tab.current-schema { color: var(--ink); }
-.separator {
-  color: var(--subtle);
-  font-weight: 400;
-}
-.system-state {
-  margin-left: auto;
-  color: var(--subtle);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font: 11px var(--font-ui);
-  letter-spacing: 0.02em;
-}
-.system-date {
-  font-size: 11px;
-  color: var(--subtle);
-  white-space: nowrap;
-}
-.status-dot {
-  display: inline-block;
-  width: 5px;
-  height: 5px;
-  background: var(--success);
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-.system-command {
-  display: inline-grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  color: var(--muted);
-  background: transparent;
-  border: 0;
-  border-radius: 50%;
-}
-.system-command:hover {
-  color: var(--ink);
-  background: color-mix(in srgb, var(--ink) 10%, transparent);
-}
-.icon-button {
-  width: var(--control-h);
-  height: var(--control-h);
-  padding: 0;
-  display: inline-grid;
-  place-items: center;
-  border-radius: var(--r-control);
-  background: transparent;
-  color: var(--muted);
-}
-.icon-button:hover {
-  background: var(--surface-raised);
-  color: var(--ink);
-}
-main {
-  min-width: 0;
-  padding: 24px max(26px, calc((100% - 1508px) / 2)) 0;
-  border: 1px solid var(--border);
-  flex: 1;
-}
-main.atlas-main {
-  max-width: none;
-  padding: 0;
-  border: 0;
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-main.atlas-main > [data-kitty-panel="view"]:not([hidden]) {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.panel {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-panel);
-}
-.eyebrow {
-  color: var(--subtle);
-  font: 600 var(--fs-label) / 1.3 var(--font-ui);
-}
-h1 {
-  font-size: var(--fs-title);
-  line-height: 1.15;
-  letter-spacing: -0.01em;
-  margin: 12px 0;
-}
-.button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  height: var(--control-h);
-  padding: 0 12px;
-  border-radius: var(--r-control);
-  background: var(--surface-raised);
-  border: 1px solid var(--border);
-  color: var(--ink);
   font-size: var(--fs-control);
-  font-weight: 500;
-  text-decoration: none;
-  line-height: 1;
-  white-space: nowrap;
-}
-.button:hover:not(:disabled) {
-  background: var(--wash);
-  border-color: var(--gold-border);
-}
-.button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
-}
-.button.primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 90%, var(--ink));
-  border-color: var(--accent);
-}
-.content-grid {
-  display: grid;
-  gap: 18px;
-  align-items: start;
-}
-.content-grid.with-detail {
-  grid-template-columns: minmax(330px, 1.3fr) minmax(340px, 1fr);
-}
-.panel-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 22px;
-  gap: 16px;
-  border-bottom: 1px solid var(--border);
-}
-.panel-heading h2 {
-  font-size: 21px;
-  font-weight: 600;
-  margin: 4px 0 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.panel-heading > svg {
-  color: var(--muted);
-}
-.count-pill {
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  padding: 2px 6px;
-  color: var(--muted);
-  font: 11px var(--font-ui);
-}
-.text-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 0;
-  min-height: var(--control-h);
-  background: transparent;
-  color: var(--accent);
-  font-size: 12px;
-  text-align: left;
-}
-.text-button:hover {
-  color: var(--ink);
-}
-.job-list {
-  min-height: 100px;
-}
-.company-mark {
-  width: 38px;
-  height: 42px;
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
-  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
-  border-radius: 10px;
-  font: 15px var(--font-ui);
-  letter-spacing: 0.5px;
-}
-.company-mark.alternate {
-  color: var(--violet);
-  background: color-mix(in srgb, var(--violet) 10%, var(--surface));
-  border-color: color-mix(in srgb, var(--violet) 35%, var(--border));
-}
-.saved-star {
-  color: var(--accent);
-}
-.badge {
-  display: inline-block;
-  border: 1px solid var(--border);
-  background: var(--surface-raised);
-  color: var(--muted);
-  border-radius: 3px;
-  padding: 3px 7px;
-  font-size: 11px;
-  line-height: 1.5;
-  white-space: nowrap;
-}
-.badge.tier-a {
-  background: color-mix(in srgb, var(--warning) 8%, var(--surface));
-  color: var(--warning);
-  border-color: color-mix(in srgb, var(--warning) 35%, var(--border));
-}
-.tag-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.muted {
-  color: var(--muted);
-}
-.page-heading {
-  display: flex;
-  align-items: end;
-  justify-content: space-between;
-  gap: 18px;
-  margin: 14px 0 28px;
-}
-.page-heading h1 {
-  font-size: clamp(24px, 2.5vw, 30px);
-  margin: 12px 0;
-}
-.page-heading p.muted {
-  font-size: 14px;
-  line-height: 1.8;
-  margin-bottom: 0;
-  max-width: 740px;
-}
-.section-heading h2 {
-  font-size: 21px;
-}
-.filters {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 18px 22px;
-  border-bottom: 1px solid var(--border);
-}
-.filters select {
-  font-size: 13px;
-  max-width: 100%;
-}
-.search-field {
-  display: flex;
-  align-items: center;
-  flex: 1;
-  min-width: 180px;
-  gap: 8px;
-  height: var(--control-h);
-  background: var(--chrome);
-  border: 1px solid var(--border);
-  border-radius: var(--r-field);
-  padding: 0 10px;
-  color: var(--muted);
-}
-.search-field input {
-  min-width: 0;
-  width: 100%;
-  height: 100%;
-  background: none;
-  border: 0;
-  padding: 0;
-  font-size: 13px;
-}
-.search-field:focus-within {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.search-field input:focus {
-  outline: 0;
-}
-kbd {
-  font: 11px var(--font-ui);
-  border: 1px solid var(--border);
-  padding: 2px 4px;
-  border-radius: 3px;
-  white-space: nowrap;
-}
-.sort-note {
-  font-size: 12px;
-}
-.empty-state {
-  text-align: center;
-  padding: 40px 26px;
-  color: var(--muted);
-  font-size: 14px;
-  line-height: 1.8;
-}
-.empty-state > svg {
-  color: var(--accent);
-  margin-bottom: 15px;
-}
-.empty-state h3 {
-  color: var(--ink);
-  font-size: 21px;
-}
-.empty-state p {
-  max-width: 430px;
-  margin: 0 auto 20px;
+  overflow-wrap: anywhere;
 }
 .error-banner {
-  color: var(--error);
-  background: color-mix(in srgb, var(--error) 5%, var(--surface));
-  border: 1px solid color-mix(in srgb, var(--error) 35%, var(--border));
-  padding: 14px;
-  border-radius: 4px;
-  font-size: 13px;
-  line-height: 1.7;
-  margin: 12px 0;
-  overflow-wrap: anywhere;
-}
-.error-banner .button {
-  margin-left: 15px;
-}
-.pagination {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 18px 22px;
-  border-top: 1px solid var(--border);
-  font-size: 12px;
-  color: var(--muted);
-}
-.pagination > div {
-  display: flex;
-  gap: 8px;
-}
-.demo-notice {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  color: var(--muted);
-  font-size: 12px;
-  padding-bottom: 18px;
-  line-height: 1.6;
-}
-.page-footer {
-  display: flex;
-  justify-content: space-between;
-  gap: 15px;
-  padding: 26px 0 20px;
-  font-size: 11px;
-  color: var(--subtle);
-}
-.page-footer > span:first-child {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-.workspace-dialog {
+  border: 1px solid color-mix(in srgb, var(--error) 40%, transparent);
+  border-radius: var(--r-field);
+  background: color-mix(in srgb, var(--error) 8%, transparent);
   color: var(--ink);
-  background: var(--surface);
-  border: 1px solid var(--gold-border);
-  border-radius: 12px;
-  padding: 24px;
-  width: calc(100vw - 32px);
-  max-width: 700px;
-  max-height: 90vh;
-  overflow: auto;
-  box-shadow: var(--overlay-shadow);
 }
-.workspace-dialog::backdrop {
-  background: var(--overlay-backdrop);
-  backdrop-filter: blur(4px);
-}
-.workspace-dialog header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 20px;
-  margin-bottom: 18px;
-}
-.workspace-dialog h2 {
-  font-size: 21px;
+hr.rule {
+  position: relative;
   margin: 0;
-  line-height: 1.4;
-}
-.workspace-dialog form,
-.workspace-dialog .form-grid {
-  display: grid;
-  gap: 16px;
-}
-.workspace-dialog .form-grid {
-  grid-template-columns: 1fr 1fr;
-}
-.workspace-dialog label {
-  display: grid;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--muted);
-}
-.workspace-dialog label.check {
-  display: flex;
-  align-items: start;
-  gap: 9px;
-  line-height: 1.7;
-}
-.workspace-dialog input:not([type="checkbox"]),
-.workspace-dialog textarea,
-.workspace-dialog select {
-  width: 100%;
-  min-width: 0;
-}
-.workspace-dialog footer {
-  display: flex;
-  gap: 10px;
-  justify-content: flex-end;
-  margin-top: 20px;
+  border: 0;
+  border-top: 1px solid var(--section-rule, var(--hairline));
 }
 
-.guide-dialog {
-  width: min(1120px, calc(100vw - 32px));
-  max-width: none;
-}
-.guide-dialog > header {
-  align-items: center;
-}
-main .notes-workspace {
-  border-radius: 0;
-}
-/* 3D graph tooltips (graph3d.ts builds them with textContent). */
-.float-tooltip-kap {
-  padding: 0 !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  font: 11px var(--br-font-ui) !important;
-}
-.graph3d-tip {
-  display: grid;
-  gap: 2px;
-  max-width: 280px;
-  padding: 7px 9px;
-  border: 1px solid var(--violet);
-  background: color-mix(in srgb, var(--chrome) 92%, transparent);
-  color: var(--ink);
-  border-radius: 8px;
+/* ── Overlays: dialogs, menus, popovers ───────────────────────────────────────
+   Higher specificity than component-scoped rules keeps every overlay the same. */
+:root body :is(dialog, [role="dialog"], [role="menu"], [role="listbox"], [popover], .br-tooltip, .br-toast) {
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-menu);
+  background: color-mix(in srgb, var(--solid-panel, #1c1c1c) 94%, transparent);
   box-shadow: var(--overlay-shadow);
-}
-.graph3d-tip strong {
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-.graph3d-tip small {
-  color: var(--violet);
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  font-size: 9px;
-}
-.graph3d-tip span {
-  color: var(--muted);
-}
-.pen-controls {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-  font-size: 12px;
-  border-block: 1px solid var(--border);
-  padding: 10px 0;
-}
-@media (max-width: 1250px) {
-  main {
-    padding: 24px 18px 0;
-  }
-  .panel-heading {
-    padding: 20px 18px;
-  }
-  .content-grid.with-detail {
-    grid-template-columns: minmax(290px, 1fr) minmax(340px, 1.1fr);
-  }
-}
-@media (max-width: 1100px) {
-  .content-grid.with-detail {
-    grid-template-columns: 1fr;
-  }
-  .with-detail .detail {
-    grid-row: 1;
-  }
-  .system-date {
-    display: none;
-  }
-}
-@media (max-width: 760px) {
-  .workbench {
-    padding: 8px;
-  }
-  .system-bar {
-    padding: 0 8px;
-    gap: 8px;
-  }
-  .system-state,
-  .help-link {
-    display: none;
-  }
-  .breadcrumb {
-    display: none;
-  }
-  main {
-    padding: 18px 6px 0;
-  }
-  .page-heading {
-    margin: 10px 2px 24px;
-    flex-wrap: wrap;
-  }
-  .page-heading h1 {
-    font-size: 26px;
-  }
-  .company-mark {
-    width: 30px;
-    height: 36px;
-    font-size: 12px;
-  }
-  .panel-heading h2 {
-    font-size: 21px;
-  }
-  .panel-heading .eyebrow {
-    font-size: 9px;
-  }
-  .filters {
-    padding: 16px;
-  }
-  .search-field {
-    flex-basis: 100%;
-  }
-  .filters select {
-    flex: 1;
-    min-width: 0;
-    padding: 10px 38px 10px 12px;
-  }
-  .sort-note {
-    display: none;
-  }
-  .pagination {
-    padding: 16px;
-    flex-wrap: wrap;
-  }
-  .page-footer {
-    font-size: 10px;
-  }
-  .page-footer > span:last-child {
-    display: none;
-  }
-  .demo-notice {
-    font-size: 11px;
-    padding-inline: 4px;
-  }
-}
-/* Phone widths (well below the native window's minimum, even with display
-   scaling): the atlas stacks and the page scrolls. */
-@media (max-width: 599.98px) {
-  .workbench.atlas-home {
-    height: auto;
-    min-height: 100vh;
-  }
-}
-@media (max-width: 600px) {
-  .workspace-dialog {
-    padding: 20px;
-  }
-  .workspace-dialog .form-grid {
-    grid-template-columns: 1fr;
-  }
-}
-/* Calm Bracket's terminal decoration without replacing its controls. */
-.br-btn,
-.br-icon-btn,
-.br-control,
-.br-card,
-.br-panel,
-.br-chip,
-.br-tab {
-  border-radius: var(--br-radius-md);
-}
-.br-btn {
-  font-size: 13px;
-  letter-spacing: 0;
-  font-weight: 500;
-}
-.br-btn::before,
-.br-btn::after,
-.br-tab::before,
-.br-tab::after,
-.br-panel__header::after,
-.br-section-title::after {
-  content: none;
-}
-.br-tab,
-.br-card__title,
-.br-panel__header,
-.br-section-title,
-.br-field__label {
-  text-transform: none;
-  letter-spacing: 0;
-  font-size: 13px;
-}
-.br-control input,
-.br-control select,
-.br-control textarea {
-  font-size: 13px;
-}
-/* A Bracket field draws its own border; its inner input fills the control line. */
-.br-control :is(input, select) {
-  height: calc(var(--control-h) - 2px);
-  padding-block: 0;
-}
-.br-dialog__title {
-  font-family: var(--font-ui);
-  font-size: 20px;
-  font-weight: 600;
-}
-
-/* Higher specificity than component-scoped rules keeps every overlay coherent. */
-:root body :is(dialog, [role="dialog"], [role="menu"], [role="listbox"]),
-:root body :is([popover], .color-popover, .page-actions-menu, .br-tooltip, .br-toast) {
   color: var(--ink);
-  background: var(--surface);
-  border: 1px solid color-mix(in srgb, var(--violet) 28%, var(--border));
-  border-radius: 12px;
-  box-shadow: var(--overlay-shadow);
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
 }
 :root body dialog {
-  padding: 24px;
   max-width: calc(100vw - 24px);
   max-height: calc(100dvh - 32px);
+  padding: 22px;
   overflow: auto;
 }
-:root body :is([role="menu"], [role="listbox"], [popover], .color-popover, .page-actions-menu),
+:root body :is([role="menu"], [role="listbox"], [popover]) {
+  padding: 6px;
+}
 :root body [data-placement] > [role="dialog"] {
   padding: 12px;
-}
-:root body .confirm-dialog {
-  padding: 24px;
 }
 :root body :is(dialog, [role="dialog"]) > header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 18px;
+  margin-bottom: 14px;
 }
 :root body :is(dialog, [role="dialog"]) > :is(h2, h3),
 :root body :is(dialog, [role="dialog"]) > header :is(h2, h3) {
-  color: var(--ink);
-  font-family: var(--font-ui);
-  font-size: 21px;
-  line-height: 1.3;
-  font-weight: 600;
-  letter-spacing: -0.02em;
+  font-size: 17px;
 }
 :root body :is(dialog, [role="dialog"]) > header :is(h2, h3) {
   margin: 0;
 }
-:root body :is(dialog, [role="dialog"]) > header :is(.icon-button, .br-icon-btn) {
-  flex-shrink: 0;
-}
 :root body .br-dialog__header {
-  padding: 18px 20px;
+  padding: 16px 20px;
   margin-bottom: 0;
 }
 :root body .br-dialog__body {
@@ -1201,90 +746,126 @@ main .notes-workspace {
   padding: 14px 20px;
 }
 :root body dialog::backdrop,
-:root body :is(.modal-backdrop, .br-dialog-backdrop) {
+:root body .br-dialog-backdrop {
   background: var(--overlay-backdrop);
-  backdrop-filter: blur(6px);
+  backdrop-filter: blur(4px);
 }
 dialog[open],
 [role="dialog"],
 [role="menu"],
-[role="listbox"],
-[popover]:popover-open,
-details[open] > :is(.color-popover, .page-actions-menu) {
-  animation: kitty-overlay-in 140ms ease-out;
+[popover]:popover-open {
+  animation: rika-overlay-in var(--motion-ms, 140ms) ease-out;
 }
-@keyframes kitty-overlay-in {
+@keyframes rika-overlay-in {
   from { opacity: 0; }
-  to { opacity: 1; }
 }
-@media (max-width: 600px) {
-  :root body dialog,
-  :root body .confirm-dialog {
-    padding: 18px;
-  }
+.workspace-dialog {
+  width: 640px;
 }
-
-/* Surfaces stay still: color and fine borders carry hierarchy, not glowing shadows. */
-:where(.panel, .br-panel, .br-card) {
-  border-color: var(--border);
-  transition: border-color 160ms ease, background-color 160ms ease;
+.workspace-dialog :is(form, .form-grid) {
+  display: grid;
+  gap: 14px;
 }
-main > :is(.panel, .br-panel, .br-card) {
-  animation: kitty-overlay-in 180ms ease-out;
+.workspace-dialog .form-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
 }
-@media (hover: hover) {
-  :where(.panel, .br-panel, .br-card):hover {
-    border-color: color-mix(in srgb, var(--violet) 26%, var(--border));
-  }
+.workspace-dialog label:not(.check) {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: var(--fs-control);
 }
-/* The OS picker is the fallback; capable browsers also theme the open native menu. */
-@supports (appearance: base-select) {
-  select:not([multiple]):not([size]),
-  select[size="1"]:not([multiple]),
-  select::picker(select) {
-    appearance: base-select;
-  }
-  select::picker(select) {
-    color: var(--ink);
-    background: var(--surface);
-    border: 1px solid color-mix(in srgb, var(--violet) 28%, var(--border));
-    border-radius: 8px;
-    box-shadow: var(--overlay-shadow);
-    padding: 5px;
-  }
-  select::picker-icon { color: var(--muted); }
-  select option {
-    min-height: var(--control-h);
-    padding: 0 9px;
-    border-radius: var(--r-item);
-  }
-  select option:hover,
-  select option:focus-visible { background: var(--wash); }
+.workspace-dialog label.check {
+  display: flex;
+  align-items: start;
+  gap: 9px;
+}
+.workspace-dialog :is(input:not([type="checkbox"]), textarea, select) {
+  width: 100%;
+  min-width: 0;
+}
+.workspace-dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
 }
 
-.workspace-groups { display: flex; gap: 4px; }
-/* The Icons module (ui.icons.on): an icon beside a name, drawn only while the module is on. */
-.module-icon { display: none; }
-:root[data-icons="on"] .module-icon { display: inline-flex; align-items: center; align-self: center; flex: none; margin-right: 7px; color: var(--muted); vertical-align: -3px; }
-:root[data-icons="on"] [aria-current="page"] > .module-icon { color: inherit; }
-/* Page titles: the view's own icon (App sets --view-icon), as a mask so it takes the text colour. */
-:root[data-icons="on"] [data-kitty-panel="view"] :is(.panel-heading h2, header h1:not(.page-h1, .sr-only))::before {
-  content: "";
-  display: inline-block;
-  width: 0.8em;
-  height: 0.8em;
-  margin-right: 0.4em;
-  vertical-align: -0.06em;
-  background: var(--muted);
-  -webkit-mask: var(--view-icon) center / contain no-repeat;
-  mask: var(--view-icon) center / contain no-repeat;
+/* ── Bracket's controls, in the same terms ────────────────────────────────── */
+.br-btn::before,
+.br-btn::after,
+.br-tab::before,
+.br-tab::after,
+.br-panel__header::after,
+.br-section-title::after {
+  content: none;
 }
-.workspace-groups button { border: 0; border-radius: 999px; background: transparent; color: var(--muted); padding: 6px 14px; font: 400 15px var(--font-ui); white-space: nowrap; }
-.workspace-groups button[aria-current="page"] { color: var(--ink); background: var(--wash); }
-.workspace-groups button:hover { color: var(--ink); }
-@media (max-width: 760px) { .workspace-groups button { padding: 6px 8px; } }
+.br-tab,
+.br-control,
+.br-chip {
+  border-radius: var(--r-field);
+}
+:root body :is(.br-panel__header, .br-card__title) {
+  font: 600 var(--fs-subheading) / 1.3 var(--font-ui);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.br-tab,
+.br-control :is(input, select, textarea) {
+  font-size: var(--fs-control);
+  letter-spacing: 0;
+  text-transform: none;
+}
+/* A Bracket field draws its own border; its inner input fills the control line. */
+.br-control :is(input, select) {
+  height: calc(var(--control-h) - 2px);
+  padding-block: 0;
+}
 
-/* Settings → Appearance (lib/appearance.ts) mirrors its choices onto <html data-*>. */
+/* ── Full screen for one panel ────────────────────────────────────────────────
+   Inside the window (panelFullscreen.ts, never the browser's own). Hidden siblings cannot take focus; dialogs stay
+   usable above it. */
+html[data-panel-fullscreen] {
+  overflow: hidden;
+}
+html[data-panel-fullscreen] body * {
+  visibility: hidden;
+}
+/* A glass ancestor is the containing block of what is fixed in it: release it while its panel fills the window. */
+:root[data-panel-fullscreen] body :has([data-kitty-panel][data-panel-fullscreen]) {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+html[data-panel-fullscreen] body [data-kitty-panel][data-panel-fullscreen] {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  width: 100%;
+  height: 100dvh;
+  margin: 0;
+  overflow: auto;
+}
+html[data-panel-fullscreen] body :is(
+  [data-kitty-panel][data-panel-fullscreen],
+  [data-kitty-panel][data-panel-fullscreen] *,
+  dialog[open], dialog[open] *,
+  [role="dialog"][aria-modal="true"], [role="dialog"][aria-modal="true"] *
+) {
+  visibility: visible;
+}
+/* Bracket's Button sets an inline visibility on its label, which would show through a full-screen terminal. */
+html[data-panel-fullscreen] body .contents:not([data-kitty-panel][data-panel-fullscreen] *, dialog[open] *, [role="dialog"][aria-modal="true"] *) {
+  visibility: hidden !important;
+}
+
+/* Words the block editor suggests as tags, drawn with the Custom Highlight API: the text itself is untouched. */
+::highlight(kitty-tag-suggestion) {
+  text-decoration: underline dotted color-mix(in srgb, var(--accent) 75%, transparent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+/* Settings → Look → Motion: Off, and the system's own reduced motion. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -1301,481 +882,8 @@ main > :is(.panel, .br-panel, .br-card) {
   transition: none !important;
   animation: none !important;
 }
-:root[data-density="comfortable"] {
-  --br-text-xs: 12px;
-  --br-text-sm: 13px;
-  --control-h: 32px;
-  --control-h-lg: 36px;
-  --br-panel-p: 16px;
-  --br-gap: 11px;
-}
-:root[data-density="comfortable"] body {
-  font-size: 14px;
-}
-/* Without the motif an icon's blossom shrinks back to its plain centre dot. */
-:root[data-motif="off"] svg .blossom path {
-  display: none;
-}
-:root[data-motif="off"] svg .blossom circle {
-  fill: currentColor;
-}
-
-/* ── LearnHarness look ─────────────────────────────────────────────────────
-   Fraunces page titles, Inter labels, hairlines, pills and glass panels
-   over the theme's backdrop. Surfaces, focus, selection and motion come from the
-   theme (lib/themes/engine.css); the desktop window itself is
-   transparent when the shell marks <html data-window="transparent">. */
-:root {
-  --font-title: "Fraunces Variable", "Iowan Old Style", Georgia, serif;
-  --hairline: color-mix(in srgb, var(--br-line) 62%, transparent);
-  --glass: blur(18px) saturate(140%);
-}
-/* Appearance → Titles: Plain sets page titles in Inter. */
-:root[data-title-font="plain"] {
-  --font-title: var(--font-ui);
-}
-/* The theme's backdrop (--backdrop, lib/themes/engine.css) is painted on the root, so the
-   theme's art layer and petal drift (z-index -1) show above it; the body stays clear. */
-:root {
-  background: var(--backdrop, none), var(--solid-void, var(--br-void));
-  background-attachment: fixed;
-}
-:root body {
-  background: transparent;
-}
-:root[data-window="transparent"] {
-  background: var(--backdrop, none), color-mix(in srgb, var(--solid-void, #141414) 74%, transparent);
-}
-:root[data-window="transparent"][data-surface="quick-note"] {
-  background: transparent;
-}
-:root[data-surface="quick-note"] body {
-  overflow: hidden;
-}
-
-/* Q5: Fraunces, with its soft rounded terminals, is the page title's face only. */
-:root body h1 {
-  font-family: var(--font-title);
-  font-weight: 600;
-  font-variation-settings: "SOFT" 100, "WONK" 1;
-  font-size: var(--fs-title);
-  line-height: 1.15;
-  letter-spacing: -0.01em;
-}
-/* Every other heading is Inter: sections, dialogs, drawers, panels, cards and widgets. */
-:root body :is(h2, h3, .br-dialog__title),
-:root body :is(dialog, [role="dialog"]) > header :is(h2, h3) {
-  font-family: var(--font-ui);
-  font-weight: 600;
-  font-variation-settings: normal;
-  letter-spacing: -0.005em;
-}
-:root body :is(.br-panel__header, .br-card__title) {
-  font-family: var(--font-ui);
-  font-size: var(--fs-subheading);
-  font-weight: 600;
-  letter-spacing: 0;
-}
-/* Q4: one label voice. Eyebrows, section titles, field labels and fold-out labels
-   are Inter 600 in sentence case at the compact label size; never italic or serif. */
-:root body :is(.eyebrow, .br-section-title, .br-field__label, summary) {
-  font-family: var(--font-ui);
-  font-size: var(--fs-label);
-  font-style: normal;
-  font-weight: 600;
-  letter-spacing: 0;
-  text-transform: none;
-}
-:root body :is(.eyebrow, .br-section-title) {
-  color: var(--violet);
-}
-/* Counts and key caps are set in the text face like everything else (no mono, no tracked caps). */
-:root body :is(.count-pill, kbd) {
-  font-family: var(--font-ui);
-  font-size: var(--fs-chrome);
-  letter-spacing: 0;
-  text-transform: none;
-}
-:root body :is(.br-btn:not([data-variant="link"]), .button, .pill, .text-button, .br-tab) {
-  font-family: var(--font-ui);
-  font-size: var(--fs-control);
-  font-weight: 500;
-  letter-spacing: 0;
-  text-transform: none;
-}
-
-/* Q1: every control sits on the 28px line; the one or two primary actions of a page
-   (Bracket size="lg", or .page-action) step up to 32px. One radius per control type:
-   buttons, toggles and segments are pills; fields are --r-field. */
-:root body :is(.br-btn, .br-icon-btn, .button, .pill):not(svg *) {
-  height: var(--control-h);
-  white-space: nowrap;
-}
-:root body :is(.br-btn[data-size="lg"], .page-action) {
-  height: var(--control-h-lg);
-  min-height: var(--control-h-lg);
-  padding-inline: 14px;
-}
-:root body :is(.br-btn, .br-icon-btn, .button, .pill, .icon-button) {
-  border-radius: var(--r-control);
-}
-/* Pills with hairlines; primary is LearnHarness's light-on-dark inversion. */
-.pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 0;
-  padding: 0 12px;
-  border: 1px solid var(--hairline);
-  background: color-mix(in srgb, var(--solid-panel, #1c1c1c) 40%, transparent);
-  color: var(--ink);
-}
-.pill:hover:not(:disabled) {
-  border-color: var(--br-lineHot);
-  background: color-mix(in srgb, var(--ink) 8%, transparent);
-}
-:root body :is(.pill, .button, .br-btn[data-variant="solid"]).primary,
-:root body .br-btn[data-variant="solid"] {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: var(--solid-void, #141414);
-}
-:root body .br-btn::before,
-:root body .br-btn::after {
-  content: none;
-}
-:root body :is(.button, .br-btn):not([data-variant="solid"]):not(.primary) {
-  background: color-mix(in srgb, var(--solid-panel, #1c1c1c) 34%, transparent);
-  border-color: var(--hairline);
-}
-:root body :is(.br-btn[data-variant="ghost"], .br-btn[data-variant="link"]) {
-  background: transparent;
-  border-color: transparent;
-}
-
-/* Toggles that invert when selected keep a complete foreground/background pair
-   that the glass fill above cannot split (it would leave on-accent text on glass).
-   The doubled class also outranks a theme's own control fill (lib/themes/liquid-glass). */
-:root body .button.button[aria-pressed="true"]:not([data-variant="solid"]):not(.primary) {
-  background: var(--press-fill, var(--accent));
-  border-color: var(--press-fill, var(--accent));
-  color: var(--press-ink, var(--on-accent));
-}
-
-/* Frame: borderless top bar over a hairline, open main area, glass panels. */
-.workbench {
-  padding: 10px 16px;
-  gap: 10px;
-}
-:root body .system-bar {
-  border: 0;
-  border-bottom: 1px solid var(--hairline);
-  border-radius: 0;
-  background: transparent;
-  /* The same side margins as main's content, so the bar and the page share one left edge. */
-  padding: 0 max(26px, calc((100% - 1508px) / 2));
-}
-@media (max-width: 760px) {
-  :root body .system-bar { padding: 0 6px; }
-}
-/* Wordmark: rounded lowercase beside the cat in a filled pastel squircle. */
-:root body .wordmark {
-  gap: 8px;
-  font: 600 22px/1 var(--font-wordmark);
-  letter-spacing: 0.005em;
-}
-:root body .brand-mark {
-  border: 0;
-  border-radius: 9px;
-  background: var(--c1);
-  color: var(--solid-void, var(--br-void));
-  overflow: hidden;
-}
-/* The groups read like signage: words, no box; the current one is a quiet fill. */
-:root body .workspace-groups {
-  display: flex;
-  gap: 4px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-:root body .workspace-groups button {
-  border: 0;
-  border-radius: 999px;
-  padding: 6px 14px;
-  background: transparent;
-  color: var(--muted);
-  font: 400 15px var(--font-ui);
-}
-:root body .workspace-groups button:hover {
-  background: transparent;
-  color: var(--ink);
-}
-:root body .workspace-groups button[aria-current="page"] {
-  background: var(--select-fill, color-mix(in srgb, var(--ink) 12%, transparent));
-  color: var(--select-ink, var(--ink));
-}
-/* Rika's button is home: it keeps the theme's accent, current, hovered or not, over any theme's group colours
-   (the `header` keeps this above a theme's `:root[data-theme] body .workspace-groups button[aria-current]`). */
-:root body header.system-bar .workspace-groups button.rika-group,
-:root body header.system-bar .workspace-groups button.rika-group > .module-icon {
-  color: var(--accent);
-}
-:root body kbd {
-  border-radius: 6px;
-}
-:root body main {
-  border: 0;
-  background: transparent;
-  padding-top: 14px;
-}
-:root body main.atlas-main {
-  padding-top: 0;
-}
-/* Q2: one surface per page region (a page's main column, a side rail, a drawer).
-   `.surface` is the primitive; the shared panel classes are surfaces too. The theme owns
-   the treatment: lib/themes/engine.css paints every surface's fill, border colour, radius,
-   blur and shadow from the theme's --surface-* tokens and --r-panel. */
-.surface {
-  border: 1px solid var(--surface-border, var(--hairline));
-}
-:root body .atlas {
-  border-color: var(--hairline);
-  border-radius: var(--r-panel);
-  backdrop-filter: var(--glass);
-  -webkit-backdrop-filter: var(--glass);
-}
-/* Home and the Brain fill main edge to edge; the notice strips keep the page's side margin. */
-:root body main.atlas-main > :is(.demo-notice, .error-banner) {
-  margin-inline: 26px;
-}
-/* Inside a region, groups are sections split by a full-width hairline and a label,
-   never another bordered box: a surface nested in a surface drops its box. */
-html:root body :is(.surface, .panel, .br-panel, .br-card) :is(.surface, .panel, .br-panel, .br-card) {
-  --surface-fill: transparent;
-  --surface-border: transparent;
-  --surface-blur: none;
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-.surface-section {
-  position: relative;
-  display: grid;
-  gap: var(--br-gap);
-  padding: var(--br-panel-p);
-}
-.surface-section + .surface-section,
-hr.rule {
-  position: relative;
-  border: 0;
-  border-top: 1px solid var(--section-rule, var(--hairline));
-}
-hr.rule {
-  margin: 0;
-}
-.section-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 24px;
-  color: var(--muted);
-  font: 600 var(--fs-label) / 1.3 var(--font-ui);
-}
-:root body .atlas {
-  background: transparent;
-  overflow: hidden;
-}
-:root body :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea):not([class*="br-"]):not(.quick-note textarea) {
-  border-color: var(--hairline);
-  background: color-mix(in srgb, var(--solid-inset, #111) 45%, transparent);
-}
-/* A quiet one-line strip, not a card: muted words under the bar and a text button. */
-:root body .demo-notice {
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  padding: 0 0 10px;
-  width: auto;
-  color: var(--muted);
-  font-size: 13px;
-}
-:root body .demo-notice .text-button {
-  color: var(--muted);
-  font-size: 13px;
-}
-
-/* Overlays keep text legible over translucent content. */
-:root body :is(dialog, [role="dialog"], [role="menu"], [role="listbox"]),
-:root body :is([popover], .color-popover, .page-actions-menu, .br-tooltip, .br-toast, .tab-menu) {
-  background: color-mix(in srgb, var(--solid-panel, #1c1c1c) 90%, transparent);
-  border-color: var(--hairline);
-  backdrop-filter: blur(24px) saturate(140%);
-  -webkit-backdrop-filter: blur(24px) saturate(140%);
-}
 @media (forced-colors: active) {
-  :root body { background: Canvas; }
-}
-
-/* The top bar and tabs stay pinned while the page scrolls; page-level sticky
-   elements offset by --workbench-top (measured in App.svelte). */
-.workbench-top {
-  position: sticky;
-  top: 0;
-  z-index: 40;
-  display: flex;
-  flex-direction: column;
-  margin: -10px -16px 0;
-  padding: 0 16px;
-  background: color-mix(in srgb, var(--solid-void, #141414) 78%, transparent);
-  backdrop-filter: blur(20px) saturate(140%);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
-}
-:root[data-window="transparent"] .workbench-top {
-  background: color-mix(in srgb, var(--solid-void, #141414) 62%, transparent);
-}
-
-/* Panel fullscreen stays inside the window; hidden siblings cannot take focus.
-   Dialogs remain usable above it. No native/browser fullscreen API is involved. */
-html[data-panel-fullscreen] {
-  overflow: hidden;
-}
-html[data-panel-fullscreen] body * {
-  visibility: hidden;
-}
-/* A glass ancestor establishes a containing block for fixed descendants.
-   Release that block only while its panel fills the viewport. */
-:root[data-panel-fullscreen] body :has([data-kitty-panel][data-panel-fullscreen]) {
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-html[data-panel-fullscreen] body [data-kitty-panel][data-panel-fullscreen] {
-  --workbench-top: 0px;
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  width: 100%;
-  height: 100dvh;
-  margin: 0;
-  padding: 16px;
-  overflow: auto;
-}
-html[data-panel-fullscreen] body :is(
-  [data-kitty-panel][data-panel-fullscreen],
-  [data-kitty-panel][data-panel-fullscreen] *,
-  dialog[open], dialog[open] *,
-  [role="dialog"][aria-modal="true"], [role="dialog"][aria-modal="true"] *
-) {
-  visibility: visible;
-}
-/* Bracket's Button sets an inline visibility on its label, which would otherwise
-   show through a transparent fullscreen panel such as the terminal. */
-html[data-panel-fullscreen] body .contents:not([data-kitty-panel][data-panel-fullscreen] *, dialog[open] *, [role="dialog"][aria-modal="true"] *) {
-  visibility: hidden !important;
-}
-
-/* The build editor (BuildEditor.svelte) is docked at the right and publishes
-   --build-editor-space; the workbench narrows beside it. */
-:root body .workbench {
-  padding-bottom: 10px;
-  margin-right: var(--build-editor-space, 0px);
-}
-/* Rika's side panel (Ctrl + R, rika/RikaDock.svelte) stands below the bar on the right and
-   publishes --rika-dock-space; the page narrows beside it, the bar keeps its full width. */
-.workbench > main {
-  margin-right: var(--rika-dock-space, 0px);
-}
-@media (max-width: 599.98px) {
-  .workbench > main { margin-right: 0; }
-}
-/* The herdr view fills its workspace tab. */
-.herdr-view {
-  height: calc(100dvh - var(--workbench-top, 0px) - 34px);
-  min-height: 240px;
-}
-
-/* A page that fills the window (its root carries data-fills-window: the calendar) is one
-   surface from the top bar's bottom edge to the window's left, right and bottom edges: the
-   workbench and main drop their insets and frame, and the page paints its own surface. The
-   workbench is exactly the window's height and passes it down to the open view, which scrolls
-   inside itself; the page never scrolls. */
-.workbench:has(> main > [data-kitty-panel="view"]:not([hidden]) [data-fills-window]) {
-  height: 100vh;
-  height: 100dvh;
-  padding: 0;
-  gap: 0;
-}
-.workbench:has(> main > [data-kitty-panel="view"]:not([hidden]) [data-fills-window]) > .workbench-top {
-  margin: 0;
-}
-.workbench:has(> main > [data-kitty-panel="view"]:not([hidden]) [data-fills-window]) > main {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-}
-main > [data-kitty-panel="view"]:not([hidden]):has([data-fills-window]) {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
-}
-/* In panel fullscreen it fills the whole window the same way. */
-html[data-panel-fullscreen] body [data-kitty-panel][data-panel-fullscreen]:has([data-fills-window]) {
-  padding: 0;
-  overflow: hidden;
-}
-/* Auto-tags (Q13): a faint underline under keywords the block editor suggests as tags.
-   Drawn with the CSS Custom Highlight API, so the editable text itself is untouched. */
-::highlight(kitty-tag-suggestion) {
-  text-decoration: underline dotted color-mix(in srgb, var(--accent) 75%, transparent);
-  text-decoration-thickness: 2px;
-  text-underline-offset: 3px;
-}
-
-/* A view panel is what its page widgets (pageEdit/PageWidgets.svelte) are placed against. */
-[data-kitty-panel="view"] {
-  position: relative;
-}
-/* The edit modes' bar (home's and page edit mode's): one piece at the bottom of the window. */
-.edit-bar {
-  position: fixed;
-  left: 50%;
-  bottom: 26px;
-  z-index: 41;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  max-width: calc(100vw - 32px);
-  padding: 8px 10px 8px 20px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface-raised);
-  box-shadow: 0 18px 50px rgb(0 0 0 / 0.55);
-  font-size: var(--text-small, 14px);
-  transform: translateX(-50%);
-  white-space: nowrap;
-  pointer-events: auto;
-}
-.edit-bar .count {
-  font-weight: 600;
-}
-.edit-bar .rule {
-  flex: none;
-  width: 1px;
-  height: 18px;
-  margin: 0 4px;
-  background: var(--border);
-}
-@media (max-width: 640px) {
-  .edit-bar {
-    bottom: 12px;
-    flex-wrap: wrap;
-    justify-content: center;
-    border-radius: 24px;
+  :root body {
+    background: Canvas;
   }
 }

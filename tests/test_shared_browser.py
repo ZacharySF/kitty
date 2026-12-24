@@ -66,6 +66,8 @@ def test_a_tab_alone_in_its_window_is_not_activated_on_a_shared_browser_only():
     Tab(browser, "fill").activate()                    # would focus its window and blur other fills
     Tab(browser, "your-tab").activate()                # shares your window: still brought to the front
     assert browser.activated == ["your-tab"]
+    Tab(browser, "fill").activate(asked=True)          # the owner wants to see it
+    assert browser.activated == ["your-tab", "fill"]
     dedicated = Browser(own_windows=False)
     dedicated.tabs.append({"context": "fill", "clientWindow": "w1"})
     Tab(dedicated, "fill").activate()                  # kitty's own Firefox: unchanged

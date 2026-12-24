@@ -1,4 +1,4 @@
-// Settings → Backup → GitHub backup: a push-only copy of the notes in a private GitHub
+// Settings → Backup → GitHub copy: a push-only copy of the notes in a private GitHub
 // repository the owner names. Unlike device sync, this copy leaves the owner's devices.
 import { api } from "./api.ts";
 import { relativeTime } from "./devices.ts";
@@ -30,16 +30,16 @@ export interface BackupState {
   next_run: string | null;
 }
 
-/** The status line of a connected backup: "Synced 4 minutes ago · 12 pages". */
+/** The status line of a connected backup: "Copied 4 minutes ago, 12 pages". */
 export function backupStatus(state: BackupState, now: number = Date.now()): string {
-  if (state.running) return "Syncing…";
+  if (state.running) return "Copying…";
   if (state.problem) return state.problem;
   if (state.paused) return "Paused";
   const failed = state.last_run && (state.last_run.result === "offline" || state.last_run.result === "error") ? state.last_run : null;
   const synced = state.synced_at
-    ? `Synced ${relativeTime(state.synced_at, now)} · ${state.pages} ${state.pages === 1 ? "page" : "pages"}`
-    : "Not synced yet";
-  return failed ? `${synced} · last try failed: ${failed.error ?? "unknown error"}` : synced;
+    ? `Copied ${relativeTime(state.synced_at, now)}, ${state.pages} ${state.pages === 1 ? "page" : "pages"}`
+    : "Not copied yet";
+  return failed ? `${synced}; last try failed: ${failed.error ?? "unknown error"}` : synced;
 }
 
 /** True when the status line reports something wrong. */

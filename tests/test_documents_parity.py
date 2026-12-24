@@ -73,6 +73,9 @@ class Reference:
             return documents.save(conn, body)
         if path == "/api/documents/topics":
             return documents.topics(conn, body)
+        match = re.fullmatch(rf"/api/documents/({ID})/delete", path)
+        if match:
+            return documents.delete(conn, int(match[1]), body)
         match = re.fullmatch(rf"/api/documents/({ID})", path)
         if match:
             return documents.save(conn, body, int(match[1]))
@@ -265,6 +268,18 @@ def scenario(call, seeded, base, modules=MODULE_IDS):
         do(f"/api/documents/{doc}", {"title": saved["title"], "content": saved["content"] + "\n\nAppended", "format": "markdown",
                                      "notebook_id": saved["notebook_id"], "revision": saved["revision"]})
     do("/api/documents")
+    # Deletion, to Trash.
+    if allowed:
+        number, revision = blank["id"], do(f"/api/documents/{blank['id']}")["revision"]
+        do(f"/api/documents/{number}/delete", {}, 400)
+        do(f"/api/documents/{number}/delete", {"revision": revision, "extra": 1}, 400)
+        do(f"/api/documents/{number}/delete", {"revision": revision + 1}, 409)
+        do(f"/api/documents/{number}/delete", {"revision": str(revision)}, 400)
+        do("/api/documents/999/delete", {"revision": 1}, 404)
+        do(f"/api/documents/{number}/delete", {"revision": revision})
+        do(f"/api/documents/{number}", expect=404)
+        do(f"/api/documents/{number}/delete", {"revision": revision}, 404)
+        do("/api/documents")
 
     # Topics.
     text = "Mitochondria make ATP. ATP synthase is an enzyme; enzymes catalyse. Cristae, cristae! the the and https://secret.example/path"

@@ -68,17 +68,3 @@ export function currentContext(known: (view: string) => boolean): RikaContext | 
 export function focusSent(): void {
   rikaFocus.skip = false;
 }
-
-let opener: ((prompt?: string) => void | Promise<void>) | null = null;
-/** App registers how Rika opens beside the page (the side panel, or home's own panel). */
-export function onAskRika(open: (prompt?: string) => void | Promise<void>): () => void {
-  opener = open;
-  return () => { if (opener === open) opener = null; };
-}
-/**
- * Any view's "Ask Rika": opens the side panel (home and the Rika page show her already) and
- * focuses her field; with a `prompt`, sends it at once, with what is open as its context.
- */
-export function askRika(prompt?: string): void {
-  void opener?.(prompt?.trim() || undefined);
-}

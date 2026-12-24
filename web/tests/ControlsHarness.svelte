@@ -1,12 +1,12 @@
 <!-- Browser fixture for tests/controls.browser.test.mjs: every shared control on synthetic data. -->
 <script>
-  import { Button } from "@nunera/bracket";
   import Select from "/src/lib/ui/Select.svelte";
   import OverflowMenu from "/src/lib/ui/OverflowMenu.svelte";
   import Popover from "/src/lib/ui/Popover.svelte";
   import StatusDot from "/src/lib/ui/StatusDot.svelte";
   import QuickAdd from "/src/lib/ui/QuickAdd.svelte";
   import EditDrawer from "/src/lib/ui/EditDrawer.svelte";
+  import HeadHarness from "./HeadHarness.svelte";
 
   const log = window.controlsLog;
   let mode = $state("review");
@@ -33,35 +33,7 @@
 </script>
 
 <div class="harness">
-  <section class="surface" aria-label="Region">
-    <div class="surface-section">
-      <div class="section-head"><span class="eyebrow">Eyebrow</span></div>
-      <h1>Page title</h1>
-      <h2>Section heading</h2>
-      <span class="br-section-title">Section title</span>
-      <label class="br-field__label" for="probe-input">Field label</label>
-      <div class="panel nested" aria-label="Nested panel">Nested panel</div>
-    </div>
-    <div class="surface-section">
-      <details class="fold"><summary>Fold-out label</summary><p>Inside</p></details>
-    </div>
-  </section>
-
-  <div class="row" aria-label="Controls">
-    <Button>Default</Button>
-    <Button size="sm">Small</Button>
-    <Button variant="ghost">Ghost</Button>
-    <Button size="lg" variant="solid">Primary page action</Button>
-    <button class="pill primary page-action">Page action</button>
-    <button class="pill">Pill</button>
-    <button class="pill primary">Pill primary</button>
-    <button class="button">Button</button>
-    <button class="button" aria-pressed="true">Toggle</button>
-    <button class="icon-button" aria-label="Icon">×</button>
-    <input id="probe-input" placeholder="Input" />
-    <input type="search" placeholder="Search" />
-    <input type="date" aria-label="Date" />
-  </div>
+  <HeadHarness />
 
   <div class="row">
     <Select label="Study mode" options={modes} bind:value={mode} onchange={(v) => log.push(["mode", v])} />

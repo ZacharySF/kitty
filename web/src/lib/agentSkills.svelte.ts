@@ -5,15 +5,15 @@ const BASE = "/terminal/agent-skills";
 
 /**
  * The page's one copy of the agent skills catalogue (GET /api/terminal/agent-skills),
- * shared by Rika's Agents cards, the All agent skills view and the new-agent checklist.
- * The server reads nothing for a kind until its "Show agent skills and activity" is on.
+ * shared by Rika's Agents tab, the Skills page and the new-agent checklist.
+ * The server reads nothing for a kind until its switch is on.
  */
 class AgentSkillsStore {
   catalog = $state<Catalog | null>(null);
   error = $state("");
   /** The last Open file / Copy path outcome, announced in a status line. */
   status = $state("");
-  /** The kind the All agent skills view shows; a card's link sets its agent's kind. */
+  /** The kind the Skills page shows; Rika's Agents tab sets it to its agent's. */
   focus = $state<AgentKind>("omp");
   private loading: Promise<void> | null = null;
 

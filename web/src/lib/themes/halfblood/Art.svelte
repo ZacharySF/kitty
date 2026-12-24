@@ -1,9 +1,9 @@
 <script lang="ts">
   /**
    * half blood's ground: a flat ultramarine field scattered with white cloud squiggles and
-   * sparks, a heraldic sun with one open eye and a pale crescent moon low in the left
-   * gutter, a grass-green hem along the foot. The clouds drift and the sun's rays turn on
-   * the theme's motion; sun, moon and sparks are motif marks (`.ornament`).
+   * sparks, a heraldic sun with one open eye and a pale crescent moon either side of home's
+   * question, a grass-green hem along the foot. The clouds drift and the sun's rays turn on
+   * the theme's motion; sun, moon and sparks are motif marks (`data-ornament`).
    */
   const uid = $props.id();
   // Deterministic scatter (no Math.random, so every load matches).
@@ -59,16 +59,16 @@
   <rect width="1440" height="900" fill="url(#{uid}-vignette)" />
 </svg>
 <svg class="clouds" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-  <path d={CLOUDS} fill="none" stroke="#f7f4ec" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" opacity="0.52" />
-  <path class="ornament" d={SPARKS} fill="#f7f4ec" opacity="0.8" />
+  <path d={CLOUDS} fill="none" stroke="#f7f4ec" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" opacity="0.4" />
+  <path data-ornament d={SPARKS} fill="#f7f4ec" opacity="0.8" />
 </svg>
 <svg class="hem" viewBox="0 0 1440 90" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
   <path d="M0 52 Q180 40 360 48 T720 46 T1080 50 T1440 42 L1440 90 L0 90 Z" fill="#37b229" />
   <path d={BLADES} fill="#5fdc3e" stroke="#2a8f1f" stroke-width="0.6" />
 </svg>
 
-<!-- heraldic sun with an open eye, and a pale crescent moon, low in the left gutter -->
-<svg class="sun ornament" viewBox="-56 -56 112 112" aria-hidden="true">
+<!-- heraldic sun with an open eye, and a pale crescent moon -->
+<svg class="sun" data-ornament viewBox="-56 -56 112 112" aria-hidden="true">
   <g class="rays"><path d={RAYS} fill="#ffb21f" stroke="#0c1660" stroke-width="2" stroke-linejoin="round" /></g>
   <circle r="29" fill="#ff8f14" stroke="#0c1660" stroke-width="2.6" />
   <circle r="22" fill="#ffc23a" />
@@ -78,7 +78,7 @@
   <circle cx="2" cy="-1.4" r="1.2" fill="#fbf8f0" />
   <path d="M-15 -9 q15 -9 30 0" fill="none" stroke="#0c1660" stroke-width="2" stroke-linecap="round" />
 </svg>
-<svg class="moon ornament" viewBox="-34 -34 68 68" aria-hidden="true">
+<svg class="moon" data-ornament viewBox="-34 -34 68 68" aria-hidden="true">
   <path d="M3.4 -30 A30 30 0 1 0 25.6 15.6 A25 25 0 1 1 3.4 -30 Z" fill="#c9dcff" stroke="#0c1660" stroke-width="2.4" stroke-linejoin="round" />
   <path d="M-17 -3 q3 3 6 0" fill="none" stroke="#0c1660" stroke-width="2" stroke-linecap="round" />
   <path d="M-21 9 q4 2 7 -1" fill="none" stroke="#d6301f" stroke-width="1.8" stroke-linecap="round" />
@@ -94,6 +94,8 @@
   .clouds {
     inset: 0 -40px;
     width: calc(100% + 80px);
+    /* Clear of the words home sets on the open field. */
+    mask: radial-gradient(34% 40% at 57% 22%, transparent 55%, #000 100%);
     /* A pixel a step: the window-wide layer redraws every few seconds, not every frame. */
     animation: halfblood-drift calc(var(--motion-ms) * 600) steps(40) infinite alternate;
   }
@@ -102,16 +104,22 @@
     inset: auto;
     width: auto;
   }
-  /* Low on the left, where the home widgets end and page columns leave the ground open. */
+  /* Beside home's question, clear of its cards. */
   .sun {
-    left: 54px;
-    bottom: 96px;
-    height: 104px;
+    right: 72px;
+    top: 74px;
+    height: 128px;
   }
   .moon {
-    left: 176px;
-    bottom: 196px;
-    height: 58px;
+    left: 330px;
+    top: 96px;
+    height: 72px;
+  }
+  @media (max-width: 1280px) {
+    .sun,
+    .moon {
+      display: none;
+    }
   }
   .hem {
     inset: auto 0 0;
@@ -121,9 +129,6 @@
     transform-origin: center;
     transform-box: fill-box;
     animation: halfblood-turn calc(var(--motion-ms) * 500) linear infinite;
-  }
-  :global(:root[data-motif="off"]) .ornament {
-    display: none;
   }
   @keyframes halfblood-drift {
     to { transform: translateX(-40px); }

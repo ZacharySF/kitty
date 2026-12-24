@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { Button } from "@nunera/bracket";
   import { api } from "../api";
   import type { BookEntry, Rating } from "./api";
   import Ratings from "./Ratings.svelte";
@@ -11,7 +10,6 @@
    */
   let {
     entry,
-    eyebrow = "Own book",
     compact = false,
     nextLabel = "Next",
     onreviewed,
@@ -19,8 +17,7 @@
     oncancel,
   }: {
     entry: BookEntry;
-    eyebrow?: string;
-    /** The drawer's inline copy: no card frame, no 1–4 keys. */
+    /** The copy inside the Books panel's row: no name of its own, no 1–4 keys. */
     compact?: boolean;
     nextLabel?: string;
     onreviewed?: (entry: BookEntry) => void;
@@ -52,93 +49,62 @@
 </script>
 
 <div class="review" class:compact data-book-review={String(entry.id)}>
-  {#if !compact}<span class="eyebrow">{eyebrow}</span>{/if}
-  <strong class="ref">{entryLabel(entry)}</strong>
-  {#if entry.topic_title}<span class="topic">{entry.topic_title}</span>{/if}
-  <p class="previous" data-previous>
-    {#if entry.answer}Your answer last time: <b>{entry.answer}</b>{:else}No answer logged last time.{/if}
-  </p>
-  {#if done}
-    <p class="due" data-next-review>Reviewed · next {dueIn(done.card.due_at, Date.now())}</p>
-    {#if onnext}<Button size="sm" variant="solid" intent="primary" onclick={onnext}>{nextLabel}</Button>{/if}
-  {:else}
-    <p class="hint">Rework it from your book, then rate how it went.</p>
-    <label class="field">
-      <span>Update my answer</span>
-      <input bind:value={answer} placeholder={entry.answer || "Optional, e.g. 3/8"} autocomplete="off" spellcheck="false" maxlength="200" />
-    </label>
-    <Ratings keys={!compact} {busy} onrate={rate} />
-    {#if oncancel}<Button size="sm" onclick={oncancel}>Cancel</Button>{/if}
+  {#if !compact}
+    {#if entry.topic_title}<p>{entry.topic_title}</p>{/if}
+    <h2>{entryLabel(entry)}</h2>
   {/if}
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
+  <p data-previous>{#if entry.answer}Last time you got <b>{entry.answer}</b>{:else}No answer from last time{/if}</p>
+  {#if done}
+    <p data-next-review>Next review {dueIn(done.card.due_at, Date.now())}</p>
+    {#if onnext}<button type="button" class="button primary page-action" onclick={onnext}>{nextLabel}</button>{/if}
+  {:else}
+    <label>New answer<input bind:value={answer} autocomplete="off" spellcheck="false" maxlength="200" /></label>
+    <Ratings keys={!compact} {busy} onrate={rate} />
+    {#if oncancel}<button type="button" class="text-button" onclick={oncancel}>Cancel</button>{/if}
+  {/if}
+  {#if error}<p class="error-banner" role="alert">{error}</p>{/if}
 </div>
 
 <style>
   .review {
     display: grid;
     justify-items: center;
-    gap: 10px;
+    gap: 14px;
     width: min(100%, 520px);
-    box-sizing: border-box;
-    padding: 26px 30px;
-    border: 1px solid var(--border);
-    border-radius: var(--br-radius-lg, 0.8rem);
-    background: var(--surface);
     text-align: center;
   }
-  .review.compact {
-    justify-items: stretch;
-    width: 100%;
-    padding: 6px 0 2px 16px;
-    border: 0;
-    background: none;
-    text-align: left;
-  }
-  .compact > :global(.br-btn) {
-    justify-self: start;
-  }
-  .compact .ref,
-  .compact .topic {
-    display: none;
-  }
-  .eyebrow {
-    color: var(--subtle);
-    font: 500 10.5px var(--font-ui);
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-  }
-  .ref {
-    color: var(--ink);
-    font: 600 16px var(--font-ui);
-  }
-  .topic {
-    padding: 2px 9px;
-    border: 1px solid var(--hairline);
-    border-radius: 999px;
-    color: var(--muted);
-    font: 500 11px var(--font-ui);
+  h2 {
+    margin: 0;
+    font-size: calc(var(--fs-title) * 1.35);
   }
   p {
     margin: 0;
     color: var(--muted);
-    font-size: 12.5px;
+    font-size: var(--fs-control);
   }
-  .previous {
+  b {
     color: var(--ink);
-    font-size: 13.5px;
+    font-weight: 600;
   }
-  .previous b {
-    font: 600 14px var(--font-ui);
-  }
-  .field {
+  label {
     display: grid;
-    gap: 4px;
-    width: 100%;
+    gap: 6px;
+    width: min(100%, 320px);
+    margin: 10px 0;
     color: var(--muted);
-    font-size: 11.5px;
+    font-size: var(--fs-label);
     text-align: left;
   }
-  .error {
-    color: var(--warning);
+  .compact {
+    justify-items: stretch;
+    width: 100%;
+    text-align: left;
+  }
+  .compact label {
+    width: 100%;
+    margin: 0;
+  }
+  .compact .text-button {
+    justify-self: start;
   }
 </style>

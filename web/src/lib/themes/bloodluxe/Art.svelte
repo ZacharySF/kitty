@@ -1,9 +1,9 @@
 <script lang="ts">
   /**
    * BloodLuxe's ground: a marbled red, white and blue sky (a striped gradient pulled through
-   * turbulence) drifting slowly over a cream veil where page titles sit, a rose-dust ridge,
+   * turbulence) drifting slowly under a cream veil where home's words sit, a rose-dust ridge,
    * a vivid grass field and orange flame tongues that flicker on the theme's motion. The
-   * flames are motif marks (`.ornament`, hidden when the motif is off).
+   * flames are motif marks (`data-ornament`, hidden when the motif is off).
    *
    * The marble is marble.source.svg (a turbulence displacement over the window) rendered to
    * WebP by scripts/render-theme-art.mjs: as a live filter it re-ran on every frame.
@@ -34,17 +34,18 @@
 
 <svg class="scene" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
   <defs>
-    <!-- a cream veil keeps the marble vivid at the top and the sides, soft where page text sits -->
+    <!-- a cream veil keeps the marble vivid at the sides and pale where home's words sit on it -->
     <linearGradient id="{uid}-veil" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0.08" stop-color="#fbf3e8" stop-opacity="0" />
-      <stop offset="0.17" stop-color="#fbf3e8" stop-opacity="0.86" />
-      <stop offset="0.74" stop-color="#fbf3e8" stop-opacity="0.86" />
+      <stop offset="0" stop-color="#fbf3e8" stop-opacity="0.4" />
+      <stop offset="0.08" stop-color="#fbf3e8" stop-opacity="0.93" />
+      <stop offset="0.42" stop-color="#fbf3e8" stop-opacity="0.93" />
+      <stop offset="0.74" stop-color="#fbf3e8" stop-opacity="0.7" />
       <stop offset="0.82" stop-color="#fbf3e8" stop-opacity="0.2" />
     </linearGradient>
     <linearGradient id="{uid}-edges" x1="0" y1="0" x2="1" y2="0">
       <stop offset="0" stop-color="#000" />
-      <stop offset="0.08" stop-color="#fff" />
-      <stop offset="0.92" stop-color="#fff" />
+      <stop offset="0.3" stop-color="#fff" />
+      <stop offset="0.82" stop-color="#fff" />
       <stop offset="1" stop-color="#000" />
     </linearGradient>
     <mask id="{uid}-sides"><rect width="1440" height="900" fill="url(#{uid}-edges)" /></mask>
@@ -72,7 +73,7 @@
 <!-- The flames: the scene's foot (y 800–900) in a box laid out like its slice, so their
      flicker is a transform on their own layer and never repaints the veil's mask. -->
 <div class="slice">
-  <svg class="flames ornament" viewBox="0 800 1440 100" aria-hidden="true">
+  <svg class="flames" data-ornament viewBox="0 800 1440 100" aria-hidden="true">
     <defs>
       <linearGradient id="{uid}-flame" x1="0" y1="1" x2="0" y2="0">
         <stop offset="0" stop-color="#ffd23a" />
@@ -122,9 +123,6 @@
     overflow: visible;
     transform-origin: 50% 100%;
     animation: bloodluxe-flicker calc(var(--motion-ms) * 9) ease-in-out infinite alternate;
-  }
-  :global(:root[data-motif="off"]) .ornament {
-    display: none;
   }
   @keyframes bloodluxe-drift {
     to { transform: translate3d(-2.4vmax, 1.2vmax, 0) rotate(0.6deg); }

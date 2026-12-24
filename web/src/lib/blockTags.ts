@@ -1,4 +1,4 @@
-// Auto-tags in the block editor (platform design Q13). The server matches keywords on the
+// Auto-tags in the block editor. The server matches keywords on the
 // transaction path (src/kitty/core/blocks/tagging.py) and answers each transaction with
 // `suggestions` for the blocks it changed; the editor underlines them while the block's
 // text is still the text they were computed for. A block's state for one tag is its
@@ -16,10 +16,6 @@ export type Suggestions = Record<string, BlockSuggestions>;
 
 const KEY = /^tag_[0-9a-f]{32}$/;
 const ATTACHED: Record<string, true> = { manual: true, auto: true, accepted: true };
-
-export function isTagKey(key: string): boolean {
-  return KEY.test(key);
-}
 
 /** The block property that holds a block's state for one tag. */
 export function tagKey(tagId: string): string {

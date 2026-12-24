@@ -4,7 +4,6 @@
   import Select from './ui/Select.svelte';
   import { api, ApiError, apiObjectUrl, downloadApi, type TaskRecord } from './api';
   import { workshop, taskResult, fileBase64, encodeText, decodeText, type WorkshopDoc, type WorkshopIndex, type Revision, type Compile, type Settings, type Fact, type Proposal, type Preview, type Research, type BatchIndex, type AtsResult } from './workshopApi';
-  import AskRika from './rika/AskRika.svelte';
   import { useFocus } from './rika/focus.svelte';
   import RikaRemembers from './rika/RikaRemembers.svelte';
   import { takeTailorJob, type TailorJob } from './workshopHandoff';
@@ -185,9 +184,8 @@
 
 <section class="workshop" aria-label="Resume Workshop" data-open={!!doc && !starting}>
   <header class="top">
-    <h1>Resume Workshop</h1>
+    <h2>Resume Workshop</h2>
     <span class="privacy" data-on={settings.enabled} title={settings.enabled ? 'Rika may send previewed, contact-redacted requests you confirm.' : 'Nothing leaves this computer.'}><i aria-hidden="true"></i>{settings.enabled ? 'Cloud help on' : 'Local only'}</span>
-    <AskRika push />
     <OverflowMenu label="More workshop actions" items={[{ label: 'Resume files', icon: 'resumes', onselect: () => onview('resumes') }]} />
   </header>
   {#if error}<p class="message error" role="alert">{error}</p>{/if}
@@ -458,7 +456,7 @@
     --spring: var(--anim-spring, cubic-bezier(0.22, 1.25, 0.36, 1));
     display: flex; flex-direction: column; padding: 4px 0 18px; gap: 12px; color: var(--ink);
   }
-  h1 { font-family: var(--font-title, var(--font-ui)); font-size: 22px; letter-spacing: -0.015em; margin: 0; }
+  .top h2 { font-family: var(--font-title, var(--font-ui)); font-size: 22px; letter-spacing: -0.015em; margin: 0; }
   h2 { font-size: var(--fs-heading); margin: 0; }
   h3 { font-size: var(--fs-label); font-weight: 650; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 20px 0 8px; display: flex; align-items: center; gap: 8px; }
   ul, ol { list-style: none; margin: 0; padding: 0; }

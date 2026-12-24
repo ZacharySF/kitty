@@ -1,6 +1,5 @@
 /**
- * Rika's wire types (docs/rika-design.md; served by kitty.web_rika) and the pure
- * helpers the bar, its toasts and the history drawer share.
+ * Rika's wire types (docs/rika-design.md) and the pure helpers her page, her dock and her toasts share.
  */
 import type { AgentNow } from "../agentSkills";
 import type { Guarantee } from "../agents/agents";
@@ -22,9 +21,9 @@ export type RikaMessage = {
   reply_to?: Id | null;
   /** A reply paused for an approval is pending until its turn ends. */
   status?: "pending" | "done" | "failed";
-  /** How a request reached Rika: typed, spoken (Q6 C) or a brain dump's transcript (Q7 A). */
+  /** How a request reached Rika: typed, spoken or a brain dump's transcript. */
   source?: "typed" | "voice" | "dump";
-  /** Q13: what the reply cost and the tool path it took; null on user messages. */
+  /** What the reply cost and the tool path it took; null on user messages. */
   usage?: RikaUsage | null;
   created_at: string;
 };
@@ -62,11 +61,11 @@ export type RikaAgent = {
   now?: AgentNow | null;
   /** The mediation guarantee of its pane's newest launch (Settings → Agents); absent from older servers. */
   guarantee?: Guarantee;
-  /** Its session's usage (Settings → AI → Usage); null while usage is off for its kind. */
+  /** Its session's usage (Usage on her page); null while usage is off for its kind. */
   usage?: SessionUsage | null;
 };
 
-/** Q7 A: the six areas a brain dump's plan is grouped by, in order. */
+/** The six areas a brain dump's plan is grouped by, in order. */
 export const PLAN_AREAS = ["notes", "tasks", "calendar", "cards", "jobs", "agents"] as const;
 export type PlanArea = (typeof PLAN_AREAS)[number];
 export type PlanItem = {
@@ -101,7 +100,7 @@ export type RikaPlan = {
   items: PlanItem[];
   /** Seconds of talk. */
   duration: number;
-  /** Q8 A: the dump note keeping the transcript and links to what the plan made. */
+  /** The dump note keeping the transcript and links to what the plan made. */
   note: { page_id: number; title: string } | null;
   status: "pending" | "running" | "applied" | "dismissed" | "failed";
   created_at: string;
@@ -137,7 +136,7 @@ export type StreamEvent =
   | ({ type: "voice.error"; message: string } & VoiceEvent)
   /** The Whisper model downloading on first use. */
   | { type: "voice.model"; model: string; state: "downloading" | "ready" | "failed"; received: number; total: number; message?: string }
-  /** Q16: a reply draft changed (drafted, edited, scheduled, sent, cancelled, failed). */
+  /** A reply draft changed (drafted, edited, scheduled, sent, cancelled, failed). */
   | { type: "mail"; mail: RikaDraft };
 
 /** Plan items by area, in the areas' order; empty areas are left out. */
@@ -230,6 +229,80 @@ export function mergeEntries(current: Entry[], incoming: Entry[]): Entry[] {
     .map(({ entry }) => entry);
 }
 
+/** What the conversation draws, oldest first: a day, a message with what its turn did, or something that waits for you. */
+export type Block =
+  | { kind: "day"; key: string; label: string }
+  | { kind: "message"; key: string; message: RikaMessage; actions: RikaAction[] }
+  | { kind: "actions"; key: string; actions: RikaAction[] }
+  | { kind: "mail"; key: string; drafts: RikaDraft[] }
+  | { kind: "plan"; key: string; plan: RikaPlan }
+  | { kind: "approval"; key: string; approval: RikaApproval };
+
+/** "Today", "Yesterday" or "Mon, Nov 2". */
+export function dayTitle(date: Date, now: Date): string {
+  const start = (day: Date) => new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
+  const ago = Math.round((start(now) - start(date)) / 86_400_000);
+  if (ago === 0) return "Today";
+  if (ago === 1) return "Yesterday";
+  return date.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
+}
+
+/**
+ * The conversation as blocks. What a turn did goes under the reply that did it; reply drafts next to each other are one
+ * card; a reply that only repeats the question its card asks is left out, and so is a discarded draft. A conversation of
+ * one day, today, names no day.
+ */
+export function conversationBlocks(entries: Entry[], now: Date): Block[] {
+  const replies = new Set(entries.flatMap((entry) => (entry.kind === "message" ? [String(entry.id)] : [])));
+  const done = new Map<string, RikaAction[]>();
+  const asked = new Map<string, string>();
+  for (const entry of entries) {
+    if (entry.kind === "action" && replies.has(String(entry.message_id))) {
+      const key = String(entry.message_id);
+      done.set(key, [...(done.get(key) ?? []), entry]);
+    }
+    if (entry.kind === "plan" && entry.plan_kind && entry.plan_kind !== "dump") {
+      const questions = entry.items.flatMap((item) => (item.question ? [item.question.text.trim()] : []));
+      if (questions.length === 1) asked.set(String(entry.message_id), questions[0]);
+    }
+  }
+  const blocks: Block[] = [];
+  const days: { at: number; label: string }[] = [];
+  for (const entry of entries) {
+    if (entry.kind === "mail" && entry.status === "discarded") continue;
+    if (entry.kind === "action" && done.has(String(entry.message_id))) continue;
+    if (entry.kind === "message" && asked.get(String(entry.id)) === entry.text.trim() && !done.has(String(entry.id))) continue;
+    const date = new Date(entry.created_at ?? "");
+    const label = Number.isNaN(date.getTime()) ? "" : dayTitle(date, now);
+    if (label && label !== days.at(-1)?.label) days.push({ at: blocks.length, label });
+    const last = days.at(-1)?.at === blocks.length ? undefined : blocks.at(-1);
+    const key = entryKey(entry);
+    if (entry.kind === "message") blocks.push({ kind: "message", key, message: entry, actions: done.get(String(entry.id)) ?? [] });
+    else if (entry.kind === "action") last?.kind === "actions" ? last.actions.push(entry) : blocks.push({ kind: "actions", key, actions: [entry] });
+    else if (entry.kind === "mail") last?.kind === "mail" ? last.drafts.push(entry) : blocks.push({ kind: "mail", key, drafts: [entry] });
+    else if (entry.kind === "plan") blocks.push({ kind: "plan", key, plan: entry });
+    else blocks.push({ kind: "approval", key, approval: entry });
+  }
+  if (days.length === 1 && days[0].label === "Today") return blocks;
+  for (const { at, label } of days.reverse()) blocks.splice(at, 0, { kind: "day", key: `day:${blocks[at].key}`, label });
+  return blocks;
+}
+
+/** A reply that only says again the one thing it did: that line, with its Undo, is enough. */
+export const saysOnlyWhatItDid = (message: RikaMessage, actions: RikaAction[]) =>
+  actions.length === 1 && message.text.trim().replace(/\.$/, "") === actions[0].summary.trim().replace(/\.$/, "");
+
+/** An agent's state in words, and how long ago it began: "Needs you", "12 min". */
+export const AGENT_STATE: Record<AgentStatus, string> = { working: "Working", blocked: "Needs you", idle: "Idle", done: "Done" };
+export function sinceLabel(ms: number): string {
+  const minutes = Math.floor(Math.max(0, ms) / 60_000);
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 1440) return `${Math.floor(minutes / 60)} h`;
+  const days = Math.floor(minutes / 1440);
+  return `${days} day${days === 1 ? "" : "s"}`;
+}
+
 /** An approval's cost estimate; no estimate draws no cost line. */
 export function costLabel(usd: number | null | undefined): string {
   if (typeof usd !== "number" || !Number.isFinite(usd)) return "";
@@ -238,7 +311,7 @@ export function costLabel(usd: number | null | undefined): string {
   return `$${usd.toFixed(2)}`;
 }
 
-/** Q13 A: a reply's tokens and tool path, recorded by the routing memory. */
+/** A reply's tokens and tool path, recorded by the routing memory. */
 export type RikaUsage = {
   tokens_in: number | null;
   tokens_cached: number | null;
@@ -250,7 +323,7 @@ export type RikaUsage = {
 };
 
 export type MailStatus = "draft" | "scheduled" | "sent" | "cancelled" | "discarded" | "failed";
-/** Q16 B: a reply Rika drafted; history and the stream carry it as an entry of kind `mail`. */
+/** A reply Rika drafted; history and the stream carry it as an entry of kind `mail`. */
 export type RikaDraft = {
   kind: "mail";
   id: string;
@@ -280,31 +353,28 @@ export function usd(value: number | null | undefined): string {
   return `$${value.toFixed(4).replace(/(\.\d\d\d*?)0+$/, "$1")}`;
 }
 
-export type Readout = { tier: Tier | "direct"; label: string; detail: string };
 const count = (value: number) => value.toLocaleString("en");
 
 /**
- * Q13 A: the line under a reply. A deterministic or shortcut reply ran its tools with no
- * model: "Direct · <path> · 0 tokens · $0"; the demo's scripted replies say they are
- * scripted. The morning brief has no readout (its cost, if any, shows as before). A model
- * reply: its tier, the remembered tool path when the routing memory chose it, tokens in
- * (cached), out and the reported cost.
+ * What a reply cost, for its tooltip. A deterministic or shortcut reply ran its tools with no model: "Direct · <path> ·
+ * 0 tokens · $0"; the demo's scripted replies say so. A model reply: its tier, the remembered tool path when the routing
+ * memory chose it, tokens in (cached), out and the reported cost. "" for the morning brief and replies without numbers.
  */
-export function usageReadout(message: Pick<RikaMessage, "tier" | "model" | "cost_usd" | "usage">): Readout | null {
+export function usageReadout(message: Pick<RikaMessage, "tier" | "model" | "cost_usd" | "usage">): string {
   const usage = message.usage;
-  if (!usage || message.model === "brief") return null;
-  if (message.model === "demo") return { tier: "direct", label: "Demo", detail: "Scripted demo reply · 0 tokens · $0" };
+  if (!usage || message.model === "brief") return "";
+  if (message.model === "demo") return "Scripted demo reply · 0 tokens · $0";
   const path = usage.path.join(" → ");
   if (message.model === "deterministic" || message.model === "shortcut" || usage.shortcut)
-    return { tier: "direct", label: "Direct", detail: [path, "0 tokens", "$0"].filter(Boolean).join(" · ") };
+    return ["Direct", path, "0 tokens", "$0"].filter(Boolean).join(" · ");
   const tier = message.tier ?? "fast";
-  const parts = [
+  return [
+    tier[0].toUpperCase() + tier.slice(1),
     usage.remembered && path ? `remembered path ${path}` : "",
     usage.tokens_in == null ? "" : `${count(usage.tokens_in)} in${usage.tokens_cached ? ` (${count(usage.tokens_cached)} cached)` : ""}`,
     usage.tokens_out == null ? "" : `${count(usage.tokens_out)} out`,
     usd(message.cost_usd),
-  ];
-  return { tier, label: tier[0].toUpperCase() + tier.slice(1), detail: parts.filter(Boolean).join(" · ") };
+  ].filter(Boolean).join(" · ");
 }
 
 /** Whole seconds left before a held send goes out; 0 once it is not held. */

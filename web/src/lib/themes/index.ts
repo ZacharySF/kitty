@@ -59,8 +59,6 @@ function applyTokens(theme: ThemeTokens): void {
   theme.graph.forEach((color, index) => root.style.setProperty(`--c${index + 1}`, color));
   root.style.setProperty("--shadow-tint", theme.shadow);
   root.style.setProperty("--border-fine", `color-mix(in srgb, ${theme.roles.line} 70%, transparent)`);
-  root.style.setProperty("--border-colorful", `color-mix(in srgb, ${theme.roles.reference} 48%, ${theme.roles.line})`);
-  root.style.setProperty("--border-active", theme.roles.lineHot);
   root.style.setProperty("--r-panel", `${surface.radius}px`);
   root.style.colorScheme = theme.scheme;
   Object.assign(root.dataset, {

@@ -4,11 +4,9 @@
   import Icon from "../Icon.svelte";
 
   /**
-   * Q8: opening an existing item shows every field in this side drawer (creating
-   * uses QuickAdd). Generalised from the calendar's event drawer: one glass surface
-   * on the right edge, non-modal so the page behind stays visible and live, a
-   * hairline under the header and over the footer. It focuses the first field on
-   * open (unless `autofocus` is off), closes on Escape and returns focus to where it came from.
+   * An opened item's fields, at the right edge: over the page, or filling the column the page gives it (`docked`).
+   * Never modal, so the page beside it stays live. It focuses the first field on open (unless `autofocus` is off),
+   * closes on Escape and returns focus to where it came from. Creating something uses QuickAdd.
    */
   let {
     title,
@@ -16,6 +14,7 @@
     accent = "",
     closeLabel = "Close",
     autofocus = true,
+    docked = false,
     onclose,
     children,
     footer,
@@ -28,6 +27,7 @@
     closeLabel?: string;
     /** Off when the opener keeps focus: a clicked calendar event stays the target of its keys. */
     autofocus?: boolean;
+    docked?: boolean;
     onclose: () => void;
     children: Snippet;
     /** Actions, right-aligned (Cancel, Save); a destructive one may lead. */
@@ -41,12 +41,18 @@
   export function focusField() {
     drawer?.querySelector<HTMLElement>("input:not([type=checkbox], [type=radio], [type=hidden]), textarea, [data-autofocus]")?.focus();
   }
-  /** Focuses the first field on open (unless the opener keeps focus) and returns focus to where it came from on close. */
+  /** Focuses the first field on open (unless the opener keeps focus) and, if focus is still in the drawer when it is gone, returns it to where it came from. */
   function focusTrail(node: HTMLElement) {
     const previous = document.activeElement as HTMLElement | null;
     drawer = node;
     if (autofocus) focusField();
-    return { destroy: () => previous?.isConnected && previous.focus({ preventScroll: true }) };
+    return {
+      destroy: () => {
+        // Closing takes a moment, in which another control may have taken focus. Focus in a removed drawer falls to the body.
+        const now = document.activeElement;
+        if (previous?.isConnected && (now === document.body || node.contains(now))) previous.focus({ preventScroll: true });
+      },
+    };
   }
 
   function keydown(event: KeyboardEvent) {
@@ -56,7 +62,7 @@
   }
 </script>
 
-<div class="edit-drawer" role="dialog" aria-modal="false" tabindex="-1" aria-labelledby={`${id}-title`} style:--tone={accent || undefined}
+<div class="edit-drawer" class:docked role="dialog" aria-modal="false" tabindex="-1" aria-labelledby={`${id}-title`} style:--tone={accent || undefined}
   use:focusTrail onkeydown={keydown} transition:fly={{ x: 40, duration: reduced ? 0 : 200 }}>
   <header>
     <div class="heading">
@@ -88,6 +94,17 @@
     -webkit-backdrop-filter: blur(24px) saturate(140%);
     box-shadow: var(--overlay-shadow);
     color: var(--ink);
+  }
+  :global(:root body) .edit-drawer.docked {
+    position: static;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: none;
   }
   :global(:root body) .edit-drawer::before {
     content: "";
@@ -121,7 +138,7 @@
   }
   .meta {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-label);
   }
   .body {
     flex: 1;

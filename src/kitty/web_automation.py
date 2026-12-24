@@ -21,7 +21,8 @@ Only core confirmation rules record submissions::
     POST /api/automation/start  {effect_id, digest, confirmed: true, watch?, background?,
                                  authorize_authentication?, authorize_recovery_ai?} -> status
     POST /api/automation/restart-firefox  {confirmed: true} -> status (phase restarting, then
-        restarted or failed): a restart_firefox: handoff's button; refused while a worker runs
+        restarted or failed): a restart_firefox: handoff's button; refused while a form is filled in
+    POST /api/automation/show  {job_id} -> status (`opened` lists the job once its tab is in front)
 
 GET /api/apply/health and POST /api/questions (logging a question) are answered by
 rika-server (server/src/insights).
@@ -34,6 +35,7 @@ import sqlite3
 import threading
 from dataclasses import asdict, dataclass
 from collections.abc import Callable
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from types import SimpleNamespace
@@ -133,6 +135,8 @@ class AutomationController:
         self._watch: Watch | None = None
         self._tabs: list[WatchedTab] = []
         self._closed = False
+        #: Whoever ended the watch goes on with the browser itself, so on_finished waits for them.
+        self._handed_over = False
         #: Set by web_learn: called with a run's fill reports, then once the run has ended.
         self.on_filled: Callable[[list], None] | None = None
         self.on_finished: Callable[[], None] | None = None
@@ -141,6 +145,7 @@ class AutomationController:
             "observed": [], "error": None, "started_at": None, "finished_at": None,
             "watched_count": 0,
             "activity": None, "last_activity_at": None,
+            "opened": [],                       # jobs whose kept tab came forward when asked
         }
 
     def snapshot(self) -> dict:
@@ -166,6 +171,7 @@ class AutomationController:
             if previous is not None:
                 self._watch.stop.set()
                 self._state["phase"] = "stopping"
+                self._handed_over = True
         if previous is not None:
             previous.join(timeout=5)
         with self._lock:
@@ -174,16 +180,19 @@ class AutomationController:
             if self._state["running"]:
                 raise _error(409, "The previous browser worker is stopping; wait for it before preparing again")
             captured = copy.deepcopy(config)
+            self._handed_over = False
             self._state = {
                 "running": True, "phase": "filling", "job_ids": list(job_ids),
                 "reports": [], "observed": [], "error": None, "started_at": _stamp(),
                 "finished_at": None, "watched_count": 0,
                 "activity": None, "last_activity_at": _stamp(),
+                "opened": [job_id for job_id in self._state["opened"] if job_id not in job_ids],
             }
             observe = watch and captured.apply.watch_hours > 0
             self._watch = Watch(
                 hours=captured.apply.watch_hours if observe else 1,
                 tabs=self._tabs, on_start=self._watching, on_applied=self._applied,
+                on_shown=self._shown,
             )
             self._thread = threading.Thread(
                 target=self._run, args=(captured, job_ids, approval, self._watch, background, observe),
@@ -272,10 +281,33 @@ class AutomationController:
             with self._lock:
                 self._state["error"] = f"Browser worker failed ({type(exc).__name__})"
         finally:
-            with self._lock:
-                phase = "failed" if self._state["error"] else "stopped" if self._state["phase"] == "stopping" else "completed"
-                self._state.update(running=False, phase=phase, finished_at=_stamp(), watched_count=0)
+            self._ended()
+
+    def _ended(self) -> None:
+        with self._lock:
+            phase = "failed" if self._state["error"] else "stopped" if self._state["phase"] == "stopping" else "completed"
+            self._state.update(running=False, phase=phase, finished_at=_stamp(), watched_count=0)
+            handed_over = self._handed_over
+        if not handed_over:
             self._hook(self.on_finished)
+
+    def drop(self, job_ids: list[int]) -> None:
+        """Another worker fills these forms now: what the last run said about them is over."""
+        with self._lock:
+            self._state["reports"] = [row for row in self._state["reports"] if row["job_id"] not in job_ids]
+            self._state["job_ids"] = [item for item in self._state["job_ids"] if item not in job_ids]
+            self._state["opened"] = [item for item in self._state["opened"] if item not in job_ids]
+
+    def end_watch(self) -> None:
+        """End a run that only watches its tabs (they stay open); a run that is filling goes on."""
+        with self._lock:
+            if not self._state["running"] or self._state["phase"] != "watching":
+                return
+            self._handed_over = True
+            self._watch.stop.set()
+            self._state["phase"] = "stopping"
+            thread = self._thread
+        thread.join(timeout=10)
 
     @staticmethod
     def _hook(hook, *args) -> None:
@@ -292,15 +324,56 @@ class AutomationController:
                 self._state["phase"] = "stopping"
             return copy.deepcopy(self._state)
 
-    def restart_firefox(self) -> dict:
-        """The owner's Restart Firefox for a `restart_firefox:` handoff (browser.restart_own_firefox).
+    def show(self, config, job_id: int) -> dict:
+        """Bring the tab kept for a job to the front: the owner checks the form there and sends it.
 
-        Only while no browser worker runs; the restart itself runs in the worker
-        thread (killing and starting Firefox takes seconds). The handoffs it
-        answers then say the job needs a new preparation plan.
+        A run that watches its tabs does it in its own session; otherwise a session of its own,
+        in the worker thread (starting Firefox takes seconds). It fills and sends nothing.
         """
         if self.settings.demo:
             raise _error(403, "Browser automation is disabled in demo mode")
+        with self._lock:
+            if self._closed:
+                raise _error(409, "Browser controller is shutting down")
+            if self._state["running"]:
+                if self._state["phase"] != "watching":
+                    raise _error(409, "Rika's Firefox is busy; open this form when she is done")
+                self._state["error"] = None
+                self._watch.front = job_id
+                return copy.deepcopy(self._state)
+            self._state.update(running=True, phase="opening", error=None, activity=None,
+                               started_at=_stamp(), finished_at=None)
+            self._thread = threading.Thread(target=self._show, args=(copy.deepcopy(config), job_id),
+                                            name="kitty-web-show-form", daemon=True)
+            self._thread.start()
+            return copy.deepcopy(self._state)
+
+    def _show(self, config, job_id: int) -> None:
+        try:
+            self._shown(job_id, filler.show_form(self.settings, config, job_id))
+        except Exception as exc:  # noqa: BLE001 - the worker reports instead of dying silently
+            with self._lock:
+                self._state["error"] = f"The form could not be opened ({type(exc).__name__})"
+        with self._lock:
+            self._state.update(running=False, phase="failed" if self._state["error"] else "opened", finished_at=_stamp())
+
+    def _shown(self, job_id: int, came: bool) -> None:
+        with self._lock:
+            self._state["opened"] = [item for item in self._state["opened"] if item != job_id] + ([job_id] if came else [])
+            if not came:
+                self._state["reports"] = [row for row in self._state["reports"] if row["job_id"] != job_id]
+                self._state["error"] = "That form's tab is closed. Fill it in again."
+
+    def restart_firefox(self) -> dict:
+        """The owner's Restart Firefox for a `restart_firefox:` handoff (browser.restart_own_firefox).
+
+        Never while a form is being filled; a run that only watches ends first. The restart
+        itself runs in the worker thread (killing and starting Firefox takes seconds). Every
+        tab goes with the old Firefox, so what was kept about them goes too (forget_all_tabs).
+        """
+        if self.settings.demo:
+            raise _error(403, "Browser automation is disabled in demo mode")
+        self.end_watch()
         with self._lock:
             if self._closed:
                 raise _error(409, "Browser controller is shutting down")
@@ -314,10 +387,13 @@ class AutomationController:
 
     def _restart(self) -> None:
         from kitty.core.apply.browser import BrowserError, restart_own_firefox
+        from kitty.core.apply.state import forget_all_tabs
 
         error = None
         try:
             restart_own_firefox(self.settings)
+            with closing(connect(self.settings.db_path)) as conn:
+                forget_all_tabs(conn)
         except BrowserError as exc:
             error = str(exc).strip().splitlines()[0][:300] if str(exc).strip() else "Firefox could not restart"
         except Exception as exc:  # noqa: BLE001 - the worker reports instead of dying silently
@@ -325,12 +401,13 @@ class AutomationController:
         with self._lock:
             if error is None:
                 self._tabs.clear()              # every tab went with the old Firefox
-                for row in self._state["reports"]:
-                    if (row.get("note") or "").startswith("restart_firefox:"):
-                        row["note"] = ("Firefox restarted: review a new preparation plan for this job "
-                                       "(Continue filling).")
+                self._state["opened"] = []
+                self._state["reports"] = [{**row, "note": None} for row in self._state["reports"]
+                                          if (row.get("note") or "").startswith("restart_firefox:")]
             self._state.update(running=False, phase="failed" if error else "restarted", error=error,
                                finished_at=_stamp())
+            self._handed_over = False
+        self._hook(self.on_finished)
 
     def close(self) -> None:
         """Wait for the session to release before deleting a temporary workspace."""
@@ -519,7 +596,7 @@ def _run(ctx: Review, effect: effects.Effect) -> dict:
     if any(job["resume"] and not job["resume"]["available"] for job in plan["jobs"]):
         raise _error(409, "A selected resume is unavailable or changed; choose a verified PDF and review the plan again")
     if options.get("authorize_recovery_ai") and plan["_recovery_model"] is None:
-        raise _error(409, "Model-assisted recovery is unavailable; review AI settings first")
+        raise _error(409, "Model-assisted recovery is unavailable; review Settings → Rika first")
     return {"plan": plan, "authentication": policy}
 
 
@@ -613,6 +690,12 @@ def get(app, conn, path: str, query: dict) -> dict | None:
     return None
 
 
+def _not_teaching(app) -> None:
+    learning = getattr(app, "learning", None)
+    if learning is not None and learning.running and app.config.apply.browser.mode != "shared":
+        raise _error(409, "Rika is learning a form in her Firefox; try again when she is done")
+
+
 def post(app, conn, path: str, body: dict) -> dict | None:
     if path in {"/api/automation/plan", "/api/automation/preflight"}:
         _keys(body, {"mode", "track", "limit", "job_ids", "authentication_mode"})
@@ -642,6 +725,11 @@ def post(app, conn, path: str, body: dict) -> dict | None:
     if path == "/api/automation/stop":
         _keys(body, set())
         return app.automation.stop()
+    if path == "/api/automation/show":
+        _keys(body, {"job_id"})
+        job_id = _positive(body.get("job_id"), "job_id", 2**53 - 1)
+        _not_teaching(app)
+        return app.automation.show(app.config, job_id)
     if path == "/api/automation/restart-firefox":
         # A restart_firefox: handoff's button: kills the rika! Firefox (requests its lost
         # session still held die unsent) and starts it without restoring tabs.
@@ -650,6 +738,7 @@ def post(app, conn, path: str, body: dict) -> dict | None:
         if app.config.apply.browser.mode == "shared":
             from kitty.core.apply.shared_browser import RESTART_REFUSED
             raise _error(409, RESTART_REFUSED)
+        _not_teaching(app)
         return app.automation.restart_firefox()
     if path == "/api/questions/refresh":
         _keys(body, set())

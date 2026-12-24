@@ -24,10 +24,8 @@ pub struct Ctx<'a> {
     pub conn: &'a Connection,
     /// The worker's active modules, frozen for its lifetime.
     pub modules: &'a [String],
-    pub demo: bool,
     /// `Settings.root`.
     pub root: &'a Path,
-    pub db_path: &'a Path,
 }
 
 impl Ctx<'_> {
@@ -134,7 +132,7 @@ pub fn answer(workspace: &Workspace, bootstrap: &Bootstrap, target: &Target, bod
             }
         }
         db::with(bootstrap.db_path(), |conn| {
-            let ctx = Ctx { conn, modules: &workspace.active, demo: bootstrap.demo(), root: bootstrap.root(), db_path: bootstrap.db_path() };
+            let ctx = Ctx { conn, modules: &workspace.active, root: bootstrap.root() };
             let call = Call { path: &target.path, query: &target.query, body: body.as_ref() };
             let before = call.mutation().then(|| events::op_log_mark(conn)).flatten();
             let result = (group.answer)(&ctx, &call)?.ok_or_else(|| fail(404, "API route not found"))?;

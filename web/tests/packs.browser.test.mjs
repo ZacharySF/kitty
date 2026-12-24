@@ -94,7 +94,7 @@ before(async () => {
   mkdirSync(join(root, "config"), { recursive: true });
   writeFileSync(join(root, "config/build.json"), JSON.stringify({ schema: 1, modules: ["workspace"] }));
   kitty = await start();
-  browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
+  browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
   if (shots) mkdirSync(shots, { recursive: true });
 });
 
@@ -157,9 +157,9 @@ async function shot(page, name) {
 describe("module packs", () => {
   test("a base install has no Brain files; home shows no Brain and Settings → Modules offers it", async () => {
     const { page, context, problems } = await open();
-    await page.locator(".home").getByRole("region", { name: "Rika" }).waitFor();
+    await page.locator(".home").waitFor();
     assert.equal(await page.getByRole("heading", { name: "Brain isn't installed" }).count(), 0, "home offers the Brain's download");
-    assert.equal(await page.getByRole("navigation", { name: "Workspace groups" }).getByRole("button", { name: "Brain" }).count(), 0, "the Brain is in the navigation");
+    assert.equal(await page.getByRole("navigation", { name: "Places" }).getByRole("button", { name: "Brain" }).count(), 0, "the Brain is in the navigation");
     if (shots) await page.screenshot({ path: join(shots, "home-brain-not-installed.png") });
     for (const name of listed) assert.equal(await asset(page, name), 404, `${name} is still served`);
     await page.goto(`${kitty.origin}/#settings/modules`);
@@ -171,7 +171,7 @@ describe("module packs", () => {
   test("first run: an answer chooses the Brain; Continue downloads it with progress, saves, and the website says to restart", async () => {
     const { page, context, problems } = await open("", { firstRun: true });
     const card = page.locator("dialog.onboarding");
-    await card.getByRole("button", { name: "Start locally" }).click();
+    await card.getByRole("button", { name: "Get started" }).click();
     await card.getByRole("heading", { name: "What will you use rika! for?" }).waitFor();
     assert.equal(await card.locator('[data-module="brain"]').count(), 0, "a download is on before anything was touched");
     await card.getByRole("button", { name: "Building with agents", exact: true }).click();
@@ -179,7 +179,7 @@ describe("module packs", () => {
     const size = megabytes(brainEntry().size);
     await row.getByText(size, { exact: true }).waitFor();
     assert.equal(await row.getByRole("switch", { name: "Brain" }).getAttribute("aria-checked"), "true");
-    assert.match((await card.locator(".total").innerText()).trim(), new RegExp(` on, ${size.replace(".", "\\.")} to download$`));
+    assert.match((await card.locator(".total").innerText()).trim(), new RegExp(`^${size.replace(".", "\\.")} to download$`));
     await shot(page, "first-run-brain-chosen");
 
     await card.getByRole("button", { name: "Continue", exact: true }).click();
@@ -198,7 +198,7 @@ describe("module packs", () => {
     for (const name of listed) assert.equal(await asset(page, name), 200, `${name} is not served from the pack`);
     await shot(page, "first-run-restart-by-hand");
     await card.getByRole("button", { name: "Continue", exact: true }).click();
-    await card.getByRole("heading", { name: "Pick a home" }).waitFor();
+    await card.getByRole("heading", { name: "Take a quick tour?" }).waitFor();
     assert.deepEqual(problems, []);
     await context.close();
     // Back to the base install for the tests below.
@@ -223,7 +223,7 @@ describe("module packs", () => {
 
     await toggle.click();
     assert.equal(await save.isDisabled(), false);
-    assert.match((await total.innerText()).trim(), new RegExp(` on, ${size.replace(".", "\\.")} to download$`));
+    assert.match((await total.innerText()).trim(), new RegExp(`^${size.replace(".", "\\.")} to download$`));
     await shot(page, "modules-brain-chosen");
     await save.click();
     const bar = row.getByRole("progressbar", { name: "Brain download" });
@@ -236,7 +236,7 @@ describe("module packs", () => {
     await shot(page, "modules-downloading");
 
     gate.open();
-    await row.getByText("Restart", { exact: true }).waitFor();
+    await row.getByText("After restart", { exact: true }).waitFor();
     assert.deepEqual((await kitty.request("/modules")).configured, ["workspace", "brain"]);
     assert.equal(await row.getByRole("button", { name: "Remove Brain download" }).count(), 0, "an enabled module's pack offers Remove");
     await modules.getByRole("status").filter({ hasText: "Restart rika! to finish" }).waitFor();
@@ -251,14 +251,11 @@ describe("module packs", () => {
     await kitty.stop();
     kitty = await start();
     const { page, context, problems } = await open();
-    await page.getByRole("navigation", { name: "Workspace groups" }).getByRole("button", { name: "Brain" }).click();
+    await page.getByRole("navigation", { name: "Places" }).getByRole("button", { name: "Brain" }).click();
     await page.waitForFunction(() => location.hash === "#brain");
-    // The Brain (WebGL in software here) or, without WebGL, the 2D map: never the card.
-    await page.locator(".atlas .stage canvas >> visible=true").first().waitFor({ timeout: 30_000 });
-    assert.equal(await page.getByRole("heading", { name: "Brain isn't installed" }).count(), 0);
-    const stage = await page.locator(".atlas .stage").getAttribute("aria-label");
-    assert.ok(["Brain of every record and edit in your workspace", "2D atlas of your workspace"].includes(stage), stage);
-    if (stage.startsWith("Brain")) await page.locator("[data-brain-stage] canvas").first().waitFor();
+    // The Brain, drawn: never the card that offers its download.
+    await page.locator("[data-brain-stage] canvas").first().waitFor({ timeout: 30_000 });
+    assert.equal(await page.locator("[data-pack-missing]").count(), 0);
     if (shots) await page.screenshot({ path: join(shots, "brain-from-pack.png") });
     assert.deepEqual(problems, []);
     await context.close();
@@ -300,9 +297,9 @@ describe("module packs", () => {
     await kitty.stop();
     kitty = await start();
     const after = await open("", { desktop: commands });
-    await after.page.getByRole("navigation", { name: "Workspace groups" }).getByRole("button", { name: "Brain" }).click();
-    await after.page.locator(".atlas .stage canvas >> visible=true").first().waitFor({ timeout: 30_000 });
-    assert.equal(await after.page.getByRole("heading", { name: "Brain isn't installed" }).count(), 0);
+    await after.page.getByRole("navigation", { name: "Places" }).getByRole("button", { name: "Brain" }).click();
+    await after.page.locator("[data-brain-stage] canvas").first().waitFor({ timeout: 30_000 });
+    assert.equal(await after.page.locator("[data-pack-missing]").count(), 0);
     assert.equal(await after.page.locator("dialog.module-download[open]").count(), 0);
     assert.deepEqual(commands, ["restart"], "rika! restarts again with nothing left to download");
     assert.deepEqual(after.problems, []);

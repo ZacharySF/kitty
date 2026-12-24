@@ -1,10 +1,8 @@
 <script lang="ts">
-  import OverflowMenu, { type OverflowItem } from "./ui/OverflowMenu.svelte";
-  import StatusDot from "./ui/StatusDot.svelte";
   import { onMount } from "svelte";
-  import { Button, Panel } from "@nunera/bracket";
   import { backendLabel, keyName, loadKeys, moveKey, removeKey, setKey, type KeyStatus, type KeysState } from "./keys";
 
+  /** Settings → Keys: one row per key with where it is kept. A value is sent once and never shown again. */
   let keysState = $state<KeysState | null>(null);
   let error = $state("");
   let notice = $state("");
@@ -42,81 +40,61 @@
     void run(() => removeKey(key.name), `${key.name} removed.`);
   }
   const uid = $props.id();
-  function more(key: KeyStatus): OverflowItem[] {
-    return [
-      ...(keysState?.keyring && key.in_file
-        ? [{ label: "Move to keyring", disabled: busy, onselect: () => void run(() => moveKey(key.name), `${key.name} moved to the OS keyring.`) }]
-        : []),
-      ...(key.backend === "keyring" || key.backend === "file" || key.in_file ? [{ label: "Remove", danger: true, disabled: busy, onselect: () => remove(key) }] : []),
-    ];
-  }
+  /** A key read from .env is removed there, by hand. */
+  const removable = (key: KeyStatus) => key.backend === "keyring" || key.backend === "file" || key.in_file;
   const stored = (key: KeyStatus) => (key.set ? backendLabel(key.backend).replace(/^./, (first) => first.toUpperCase()) : "Not set");
 </script>
 
 {#snippet entry(label: string)}
   <label class="set-label" for={`${uid}-value`}>{label}</label>
-  <input id={`${uid}-value`} type="password" autocomplete="off" spellcheck="false" bind:value={value} />
   <span class="set-end">
-    <Button size="sm" variant="ghost" onclick={close}>Cancel</Button>
-    <Button size="sm" intent="primary" type="submit" disabled={busy || !value.trim() || (editing === "+" && !keyName(newName))}>Save</Button>
+    <input id={`${uid}-value`} type="password" autocomplete="off" spellcheck="false" {@attach (field) => { if (editing !== "+") field.focus(); }} bind:value={value} />
+    <button type="button" class="button" onclick={close}>Cancel</button>
+    <button type="submit" class="button primary" disabled={busy || !value.trim() || (editing === "+" && !keyName(newName))}>Save</button>
   </span>
 {/snippet}
 
-<Panel title="Keys" aria-label="Keys">
+<section class="set-group" aria-label="Keys">
   {#if keysState}
-    {@const count = keysState.account_passwords?.count ?? 0}
     <ul class="rows">
       {#each keysState.keys as key (key.name)}
-        {@const items = more(key)}
-        <li class="set-row" data-key={key.name}>
-          <span class="set-label" title={`kitty keys run +${key.name} -- your-command starts it with ${key.env} set`}>{key.label}</span>
-          {#if key.error}<span class="set-desc bad">{key.error}</span>
-          {:else}<span class="set-desc" title={key.backend === "env" ? "Remove it from .env yourself; a key saved here takes precedence." : undefined}>{stored(key)}</span>{/if}
-          <span class="set-end">
-            <Button size="sm" disabled={busy} onclick={() => open(key.name)}>{key.set ? "Replace" : "Set"}</Button>
-            {#if items.length}<OverflowMenu label={`More actions for ${key.label}`} items={items} />{/if}
-          </span>
-        </li>
-        {#if editing === key.name}
-          <li><form class="set-row" onsubmit={(event) => { event.preventDefault(); void save(); }}>{@render entry("New value")}</form></li>
-        {/if}
-      {/each}
-      {#if editing === "+"}
-        <li><form onsubmit={(event) => { event.preventDefault(); void save(); }}>
+        <li data-key={key.name}>
           <div class="set-row">
-            <label class="set-label" for={`${uid}-name`}>Name</label>
-            <input id={`${uid}-name`} autocomplete="off" spellcheck="false" placeholder="MY_TOOL_KEY" bind:value={newName} />
+            <span class="set-label">{key.label}</span>
+            {#if key.error}<span class="set-desc bad">{key.error}</span>
+            {:else}<span class="set-desc" title={key.backend === "env" ? "Remove it from .env yourself; a key saved here takes precedence." : undefined}>{stored(key)}</span>{/if}
+            <span class="set-end">
+              {#if keysState.keyring && key.in_file}<button type="button" class="text-button" disabled={busy} onclick={() => void run(() => moveKey(key.name), `${key.name} moved to your keyring.`)}>Move to keyring</button>{/if}
+              {#if removable(key)}<button type="button" class="text-button" disabled={busy} aria-label={`Remove ${key.label}`} onclick={() => remove(key)}>Remove</button>{/if}
+              <button type="button" class="button" disabled={busy} aria-label={`${key.set ? "Replace" : "Set"} ${key.label}`} onclick={() => open(key.name)}>{key.set ? "Replace" : "Set"}</button>
+            </span>
           </div>
-          <div class="set-row">{@render entry("Value")}</div>
-        </form></li>
-      {/if}
-      <li class="set-row">
-        <span class="set-label">Stored in</span>
-        <span class="set-desc">
-          {#if keysState.keyring}{keysState.keyring_label}
-          {:else}Owner-only file <StatusDot state="unsaved" detail="No OS keyring is available: keys live in an owner-only file under .private/" />{/if}
-        </span>
-        {#if editing !== "+"}<span class="set-end"><Button size="sm" disabled={busy} onclick={() => open("+")}>Add a key</Button></span>{/if}
-      </li>
-      {#if count}
-        <li class="set-row" data-account-passwords={count}>
-          <span class="set-label">Account passwords</span>
-          <span class="set-desc" title="Generated per employer, never read from the environment">{count}</span>
-          <span class="set-end"><a href="#settings/apply-accounts">Employer accounts</a></span>
+          {#if editing === key.name}
+            <form class="set-row" onsubmit={(event) => { event.preventDefault(); void save(); }}>{@render entry(key.set ? "New value" : "Value")}</form>
+          {/if}
         </li>
-      {/if}
+      {/each}
+      <li>
+        {#if editing === "+"}
+          <form onsubmit={(event) => { event.preventDefault(); void save(); }}>
+            <div class="set-row">
+              <label class="set-label" for={`${uid}-name`}>Name</label>
+              <span class="set-end"><input id={`${uid}-name`} autocomplete="off" spellcheck="false" {@attach (field) => field.focus()} placeholder="MY_TOOL_KEY" bind:value={newName} /></span>
+            </div>
+            <div class="set-row">{@render entry("Value")}</div>
+          </form>
+        {:else}
+          <div class="set-row">
+            <span class="set-label">Another key</span>
+            <span class="set-desc">For your own tools</span>
+            <span class="set-end"><button type="button" class="button" disabled={busy} onclick={() => open("+")}>Add a key</button></span>
+          </div>
+        {/if}
+      </li>
     </ul>
-    {#each keysState.warnings ?? [] as warning (warning)}
-      <p class="set-note bad" role="alert" data-warning="account-passwords">{warning}</p>
-    {/each}
   {:else if !error}<p class="set-note" role="status">Loading…</p>{/if}
   {#if notice}<p class="set-note" role="status">{notice}</p>{/if}
   {#if error}<p class="set-note bad" role="alert">{error}</p>{/if}
-</Panel>
-
-<style>
-  ul.rows { list-style: none; }
-  .set-row { flex-wrap: wrap; }
-  .bad { color: var(--error); }
-  input { flex: 1; min-width: 10rem; height: var(--control-h); font: inherit; padding: 0 8px; }
-</style>
+</section>
+{#if keysState && !keysState.keyring}<p class="set-note">This computer has no system keyring, so keys stay in a file only you can read.</p>{/if}
+{#each keysState?.warnings ?? [] as warning (warning)}<p class="set-note warn" role="alert" data-warning="account-passwords">{warning}</p>{/each}

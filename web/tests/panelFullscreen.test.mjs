@@ -1,4 +1,4 @@
-// Q4: panel fullscreen never changes native fullscreen or steals typing.
+// Panel fullscreen never changes native fullscreen or steals typing.
 // node --experimental-strip-types --test tests/panelFullscreen.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,28 +7,25 @@ import { FULLSCREEN_ATTRIBUTE, PANEL_ATTRIBUTE, TERMINAL_ATTRIBUTE, createPanelF
 function element(tagName, { parent = null, type, editable = false, attributes = {} } = {}) {
   const attrs = new Map(Object.entries(attributes));
   return {
-    tagName: tagName.toUpperCase(), type, parentElement: parent, isConnected: true, scrollTop: 0,
+    tagName: tagName.toUpperCase(), type, parentElement: parent, isConnected: true,
     get isContentEditable() { return editable || Boolean(parent?.isContentEditable); },
     hasAttribute: name => attrs.has(name),
     setAttribute(name, value) { attrs.set(name, value); },
     removeAttribute(name) { attrs.delete(name); },
     contains(other) { for (let node = other; node; node = node.parentElement) if (node === this) return true; return false; },
     focus() { this.focused = true; },
-    getBoundingClientRect: () => ({ top: 0 }),
   };
 }
-function setup() {
+/** `page`: the panel the page on screen is as a whole, if it is one. */
+function setup({ page = () => null } = {}) {
   const root = element('html');
   const view = element('section', { attributes: { [PANEL_ATTRIBUTE]: 'view' } });
   const graph = element('div', { parent: view, attributes: { [PANEL_ATTRIBUTE]: 'graph' } });
   const terminal = element('section', { attributes: { [PANEL_ATTRIBUTE]: 'terminal', [TERMINAL_ATTRIBUTE]: '' } });
   const terminalInput = element('textarea', { parent: terminal });
-  let scroll = [0, 240];
   const state = { blocked: false };
   const panels = createPanelFullscreen({
-    root, fallbackPanel: () => view, blocked: () => state.blocked,
-    scrollPosition: () => scroll,
-    scrollTo: (x, y) => { scroll = [x, y]; }, activeElement: () => null,
+    root, view: () => view, pagePanel: () => page(graph), blocked: () => state.blocked, activeElement: () => null,
   });
   function press(key, target = view, extra = {}) {
     const event = { key, target, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false,
@@ -37,12 +34,12 @@ function setup() {
     panels.keydownCapture(event);
     return event;
   }
-  return { root, view, graph, terminal, terminalInput, panels, press, state, scroll: () => scroll };
+  return { root, view, graph, terminal, terminalInput, panels, press, state };
 }
 const chord = { ctrlKey: true, shiftKey: true };
 
-test('F takes the nearest focused panel; F or Esc restores the layout and scroll', () => {
-  const { root, view, graph, panels, press, scroll } = setup();
+test('F takes the nearest focused panel; F or Esc restores the layout', () => {
+  const { root, view, graph, panels, press } = setup();
   const child = element('button', { parent: graph });
   const enter = press('f', child);
   assert.equal(panels.active(), graph);
@@ -57,7 +54,17 @@ test('F takes the nearest focused panel; F or Esc restores the layout and scroll
   assert.equal(panels.active(), view, 'outside panels, use the active view');
   press('Escape');
   assert.equal(panels.active(), null);
-  assert.deepEqual(scroll(), [0, 240]);
+});
+
+test('a page that is one panel fills the screen without its header, wherever the focus is', () => {
+  const { view, graph, panels, press } = setup({ page: (graph) => graph });
+  const header = element('button', { parent: view });
+  for (const target of [header, view, element('body')]) {
+    press('f', target, { ctrlKey: true });
+    assert.equal(panels.active(), graph, target.tagName);
+    press('f', target, { ctrlKey: true });
+    assert.equal(panels.active(), null, `${target.tagName}: Ctrl+F leaves it`);
+  }
 });
 
 test('typing keeps bare F and Escape; Ctrl+Shift+F toggles from inside an editor', () => {
@@ -91,8 +98,7 @@ test('the visible button toggles its own panel and reports each change', () => {
   const button = element('button', { parent: view });
   const changes = [];
   const panels = createPanelFullscreen({
-    root, fallbackPanel: () => null, blocked: () => false, scrollPosition: () => [0, 0],
-    scrollTo() {}, activeElement: () => button, changed: (panel) => changes.push(panel),
+    root, view: () => null, pagePanel: () => null, blocked: () => false, activeElement: () => button, changed: (panel) => changes.push(panel),
   });
   panels.toggle(button);
   assert.equal(panels.active(), view);
@@ -105,6 +111,7 @@ test('the visible button toggles its own panel and reports each change', () => {
 test('terminal marker protects its inner textarea; Ctrl+Shift+F toggles and Esc exits', () => {
   const { terminal, terminalInput, panels, press } = setup();
   assert.equal(focusContext(terminalInput), 'terminal');
+  assert.equal(focusContext(terminal), 'other', 'the root reads no keys: Ctrl+F there leaves full screen');
   assert.equal(press('f', terminalInput).defaultPrevented, false);
   assert.equal(panels.active(), null);
   assert.equal(press('F', terminalInput, chord).stopped, true);

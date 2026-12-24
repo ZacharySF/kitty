@@ -2,7 +2,7 @@
 // node --experimental-strip-types --test tests/noteChords.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { noteChord, quickNoteTarget, newNoteClass } from '../src/lib/noteChords.ts';
+import { noteChord, newNoteClass } from '../src/lib/noteChords.ts';
 
 const key = (overrides = {}) => ({ key: ' ', code: 'Space', ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, ...overrides });
 const free = { terminal: false, modal: false };
@@ -15,13 +15,13 @@ test('Ctrl+Space goes to Math on home only; the palette everywhere else', () => 
 test('Home Ctrl+Space keeps search available when Math is disabled', () => {
   const noMath = { ...free, mathEnabled: false };
   assert.equal(noteChord(key(), 'today', noMath), 'palette');
-  assert.equal(noteChord(key({ shiftKey: true }), 'today', noMath), 'page-edit');
+  assert.equal(noteChord(key({ shiftKey: true }), 'today', noMath), 'edit-home');
   assert.equal(noteChord(key(), 'today', { ...free, mathEnabled: true }), 'math');
 });
 
-test('Ctrl+Shift+Space still arranges the page, home included', () => {
-  assert.equal(noteChord(key({ shiftKey: true }), 'today', free), 'page-edit');
-  assert.equal(noteChord(key({ shiftKey: true }), 'notes', free), 'page-edit');
+test('Ctrl+Shift+Space edits home from anywhere', () => {
+  assert.equal(noteChord(key({ shiftKey: true }), 'today', free), 'edit-home');
+  assert.equal(noteChord(key({ shiftKey: true }), 'notes', free), 'edit-home');
 });
 
 test('Ctrl+K opens the palette everywhere, home included', () => {
@@ -55,22 +55,4 @@ test('Ctrl+N tags the class picked in Study only while Study is open', () => {
   assert.equal(newNoteClass('study', 'none'), null);
   assert.equal(newNoteClass('study', 'all'), null);
   assert.equal(newNoteClass('notes', 4), null);
-});
-
-test('Ctrl+Shift+N opens the popover unless its own window is the remembered default', () => {
-  assert.equal(quickNoteTarget(false), 'popover');
-  assert.equal(quickNoteTarget(true), 'window');
-});
-
-test('Ctrl+Shift+N cannot capture when the Quick notes view is disabled, regardless of window preference', () => {
-  assert.equal(quickNoteTarget(false, false), null);
-  assert.equal(quickNoteTarget(true, false), null);
-  assert.equal(quickNoteTarget(false, true), 'popover');
-  assert.equal(quickNoteTarget(true, true), 'window');
-});
-
-test('turning the own-window preference off returns the next capture to the popover', () => {
-  assert.equal(quickNoteTarget(true), 'window');
-  assert.equal(quickNoteTarget(false), 'popover');
-  assert.equal(quickNoteTarget(true), 'window');
 });

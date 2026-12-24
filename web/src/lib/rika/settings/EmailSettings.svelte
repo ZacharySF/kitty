@@ -1,18 +1,16 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Button, Panel } from "@nunera/bracket";
   import { api, type TaskRecord } from "../../api";
+  import SettingSwitch from "../../SettingSwitch.svelte";
   import Select from "../../ui/Select.svelte";
-  import "../rika.css";
   import { holdClock, holdLeft, mailLine, type RikaDraft } from "../rika";
   import { rika } from "../session.svelte";
   import type { MailState } from "./settings";
 
   /**
-   * Q16 B: Settings → Rika → Email. The Gmail connection, one auto-send switch per kind of
-   * reply (all off until you confirm one), how long rika! holds a send before it goes, and
-   * Rika's drafts: the mail it answers, the editable reply, Send / Undo-send / Discard.
-   * Gmail's API cannot delay or unsend, so the hold happens on this machine.
+   * Settings → Rika → Email: the Gmail connection, one auto-send switch per kind of reply (all off until you confirm
+   * one), how long rika! holds a send before it goes, and Rika's drafts: each opens to the mail it answers and the
+   * editable reply. Gmail's API cannot delay or unsend, so the hold happens on this machine.
    */
   const uid = $props.id();
   let mail = $state<MailState | null>(null);
@@ -22,6 +20,8 @@
   let asking = $state<MailState["kinds"][number] | null>(null);
   let dialog = $state<HTMLDialogElement>();
   let edits = $state<Record<string, string>>({});
+  /** The draft whose mail and reply are open. */
+  let opened = $state("");
   let now = $state(Date.now());
 
   /** The page's list, overlaid with what the stream has said since about the same drafts. */
@@ -145,206 +145,153 @@
   };
 </script>
 
-<Panel title="Email" aria-label="Email">
+<section class="set-group" aria-label="Email">
+  <div class="set-head"><h2>Email</h2></div>
   {#if mail}
     {@const box = mail.mailbox}
-    <div class="rows">
-      <div class="set-row">
-        <span class="set-label">Gmail</span>
-        {#if box.demo}
-          <span class="set-desc" title="Nothing is really sent"><span class="dot demo" aria-hidden="true"></span>Demo mailbox</span>
-        {:else if box.connected}
-          <span class="set-desc"><span class="dot" aria-hidden="true"></span>{box.account ? "Connected as " : "Connected"}{#if box.account}<strong>{box.account}</strong>{/if}</span>
+    <div class="set-row">
+      <span class="set-label">Gmail</span>
+      <span class="set-desc">{box.demo ? "Demo mailbox" : box.connected ? (box.account ?? "Connected") : box.setup || "Not connected"}</span>
+      <span class="set-end">
+        {#if !box.demo && !box.connected}
+          <button type="button" class="button" disabled={busy === "connect"} onclick={connect}>{busy === "connect" ? "Connecting…" : "Connect"}</button>
         {:else}
-          <span class="set-desc">{box.setup || "Not connected."}</span>
+          <button type="button" class="button" disabled={busy === "check"} title={box.last_check ? `Last checked ${time(box.last_check)}` : undefined} onclick={check}>{busy === "check" ? "Checking…" : "Check mail now"}</button>
         {/if}
-        <span class="set-end">
-          {#if !box.demo && !box.connected}
-            <Button size="sm" intent="primary" disabled={busy === "connect"} onclick={connect}>{busy === "connect" ? "Connecting…" : "Connect"}</Button>
-          {:else}
-            {#if box.last_check}<span class="when" title="Last checked">{time(box.last_check)}</span>{/if}
-            <Button size="sm" disabled={busy === "check"} onclick={check}>{busy === "check" ? "Checking…" : "Check mail now"}</Button>
-          {/if}
-        </span>
-      </div>
-
-      <div class="set-row section">
-        <span class="set-label">Auto-send</span>
-        <span class="set-desc">Personal mail, questions and anything new always stay drafts.</span>
-      </div>
-      {#each mail.kinds as kind (kind.kind)}
-        <div class="set-row">
-          <button type="button" class="set-switch" role="switch" id={`${uid}-${kind.kind}`} aria-checked={kind.auto} aria-label={`Auto-send ${kind.label}`}
-            aria-describedby={`${uid}-${kind.kind}-hint`} disabled={busy === `kind:${kind.kind}`} onclick={() => flip(kind)}><i></i></button>
-          <label class="set-label" for={`${uid}-${kind.kind}`} title={`${kind.sent} sent`}>{kind.label}</label>
-          <span class="set-desc" id={`${uid}-${kind.kind}-hint`}>{kind.hint}</span>
-        </div>
-      {/each}
-      <div class="set-row">
-        <span class="set-label" id={`${uid}-hold`}
-          title={`Gmail's API can't delay or undo a send, so rika! holds each send on this machine for ${hold} s. If rika! closes during the hold, the mail stays a draft.`}
-          >Hold each send</span>
-        <span class="set-desc">After this, Gmail can't unsend it.</span>
-        <span class="set-end">
-          <Select label="Hold each send" value={String(hold)} options={box.hold_choices.map((seconds) => ({ value: String(seconds), label: `${seconds} s` }))} onchange={setHold} disabled={busy === "hold"} />
-        </span>
-      </div>
-
-      <div class="set-row section">
-        <span class="set-label">Drafts</span>
-      </div>
-      {#if !drafts.length}
-        <p class="set-note">No drafts yet. Rika writes one for each message needing a reply.</p>
-      {/if}
-      <ul class="drafts" aria-label="Drafts">
+      </span>
+    </div>
+    {#if note}<p class="set-note" role="status">{note}</p>{/if}
+    {#each mail.kinds as kind (kind.kind)}
+      <SettingSwitch label={`Auto-send ${kind.label.toLowerCase()}`} name={`Auto-send ${kind.label}`} note={kind.hint} checked={kind.auto} disabled={busy === `kind:${kind.kind}`} onchange={() => flip(kind)} />
+    {/each}
+    <div class="set-row">
+      <span class="set-label">Time to undo a send</span>
+      <span class="set-end">
+        <Select label="Time to undo a send" kind="list" value={String(hold)} options={box.hold_choices.map((seconds) => ({ value: String(seconds), label: seconds < 60 ? `${seconds} seconds` : seconds === 60 ? "1 minute" : `${seconds / 60} minutes` }))} onchange={setHold} disabled={busy === "hold"} />
+      </span>
+    </div>
+    {#if drafts.length}
+      <ul class="rows" aria-label="Drafts">
         {#each drafts as draft (draft.id)}
           {@const left = holdLeft(draft, now)}
           {@const editable = draft.status === "draft" || draft.status === "cancelled"}
-          <li class="draft" data-status={draft.status} aria-label={`Reply to ${draft.to}: ${draft.subject}`}>
-            <span class="to" title={mailLine(draft)}>To <strong>{draft.to}</strong></span>
-            <strong class="subject">{draft.subject}</strong>
-            {#if draft.original}
-              <blockquote class="original">
-                <span class="from"><span title={draft.original.sender_email || undefined}>{draft.original.sender}</span> <time datetime={draft.original.received_at}>{time(draft.original.received_at)}</time></span>
-                <span>{draft.original.snippet}</span>
-              </blockquote>
-            {/if}
-            {#if editable}
-              <textarea aria-label={`Reply to ${draft.to}`} rows="4" value={edits[draft.id] ?? draft.body} disabled={busy === `send:${draft.id}`}
-                oninput={(event) => (edits[draft.id] = event.currentTarget.value)} onblur={() => save(draft)}></textarea>
-            {:else}
-              <p class="body">{draft.body}</p>
-            {/if}
-            <div class="acts">
-              {#if draft.status === "scheduled"}
-                {#if left}
-                  <Button size="sm" disabled={busy === `undo:${draft.id}`} onclick={() => act(draft, "undo")}>Undo send · {holdClock(left)}</Button>
-                {:else}<span class="status">Sending…</span>{/if}
-              {:else if draft.status === "sent"}
-                <span class="status">{draft.sent_at ? `Sent ${time(draft.sent_at)}` : "Sent"}</span>
-              {:else if draft.status === "failed"}
-                <span class="status failed">{draft.error ? `Failed: ${draft.error}` : "Failed"}</span>
-              {:else if editable}
-                <Button size="sm" intent="primary" disabled={busy === `send:${draft.id}`} onclick={() => act(draft, "send")}>Send</Button>
-                <Button size="sm" variant="ghost" disabled={busy === `discard:${draft.id}`} onclick={() => act(draft, "discard")}>Discard</Button>
-                {#if draft.status === "cancelled"}<span class="status">{draft.error || "Send cancelled; still a draft"}</span>{/if}
-              {/if}
+          <li data-status={draft.status} aria-label={`Reply to ${draft.to}: ${draft.subject}`}>
+            <div class="set-row">
+              <button type="button" class="open" aria-expanded={opened === draft.id} title={mailLine(draft)} onclick={() => (opened = opened === draft.id ? "" : draft.id)}>
+                <span class="to">{draft.original?.sender || draft.to}</span><span class="subject">{draft.subject}</span>
+              </button>
+              <span class="set-end">
+                {#if draft.status === "scheduled"}
+                  {#if left}<button type="button" class="button" disabled={busy === `undo:${draft.id}`} onclick={() => act(draft, "undo")}>Undo send {holdClock(left)}</button>
+                  {:else}Sending…{/if}
+                {:else if draft.status === "sent"}{draft.sent_at ? `Sent ${time(draft.sent_at)}` : "Sent"}
+                {:else if draft.status === "failed"}<span class="bad">Not sent</span>
+                {:else if draft.status === "cancelled"}Not sent
+                {:else}Draft{/if}
+              </span>
             </div>
+            {#if opened === draft.id}
+              <div class="mail">
+                {#if draft.original}<p class="original">{draft.original.snippet}</p>{/if}
+                {#if draft.error}<p class={{ bad: draft.status === "failed" }}>{draft.error}</p>{/if}
+                {#if editable}
+                  <textarea aria-label={`Reply to ${draft.to}`} rows="4" value={edits[draft.id] ?? draft.body} disabled={busy === `send:${draft.id}`}
+                    oninput={(event) => (edits[draft.id] = event.currentTarget.value)} onblur={() => save(draft)}></textarea>
+                  <div class="acts">
+                    <button type="button" class="button" disabled={busy === `discard:${draft.id}`} onclick={() => act(draft, "discard")}>Discard</button>
+                    <button type="button" class="button primary" disabled={busy === `send:${draft.id}`} onclick={() => act(draft, "send")}>Send</button>
+                  </div>
+                {:else}<p class="body">{draft.body}</p>{/if}
+              </div>
+            {/if}
           </li>
         {/each}
       </ul>
-    </div>
+    {/if}
   {:else if !error}
     <p class="set-note" role="status">Loading email…</p>
   {/if}
-  {#if note}<p class="set-note" role="status">{note}</p>{/if}
-  {#if error}<p class="set-note" role="alert">{error} <button class="text-button" onclick={refresh}>Retry</button></p>{/if}
-</Panel>
+  {#if error}<p class="set-note bad" role="alert">{error} <button type="button" class="text-button" onclick={refresh}>Retry</button></p>{/if}
+</section>
 
 <dialog bind:this={dialog} class="workspace-dialog auto-ask" aria-labelledby={`${uid}-ask-title`} oncancel={() => (asking = null)}>
   {#if asking}
     <header><h2 id={`${uid}-ask-title`}>Auto-send {asking.label.toLowerCase()}?</h2></header>
-    <p>Rika sends these replies without asking. You get {hold} s to undo.</p>
+    <p>Rika sends these replies without asking. You get {hold} s to undo; after that Gmail can't unsend them. Every other reply stays a draft.</p>
     <footer>
-      <Button variant="ghost" onclick={closeAsk}>Cancel</Button>
-      <Button intent="primary" onclick={confirmAuto}>Turn on</Button>
+      <button type="button" class="button" onclick={closeAsk}>Cancel</button>
+      <button type="button" class="button primary" onclick={confirmAuto}>Turn on</button>
     </footer>
   {/if}
 </dialog>
 
 <style>
-  .dot {
-    display: inline-block;
-    width: 6px;
-    height: 6px;
-    margin-right: 7px;
-    border-radius: 999px;
-    background: var(--success);
-    vertical-align: 1px;
+  /* The switches' own words are longer than a setting's name. */
+  .set-group :global(.set-label) {
+    min-width: 210px;
   }
-  .dot.demo {
-    background: var(--warning);
-  }
-  strong {
-    color: var(--ink);
-    font-weight: 500;
-  }
-  .when {
-    color: var(--muted);
-    font: 11px var(--font-ui);
-    white-space: nowrap;
-  }
-  .section .set-label {
-    color: var(--muted);
-    font: 600 var(--fs-label) var(--font-ui);
-  }
-  .drafts {
-    display: grid;
-    margin: 0;
+  .open {
+    display: flex;
+    flex: 1;
+    gap: 12px;
+    min-width: 0;
+    min-height: 30px;
+    align-items: center;
     padding: 0;
-    list-style: none;
-  }
-  .draft {
-    display: grid;
-    gap: 6px;
-    margin: 0 calc(-1 * var(--br-panel-p));
-    padding: 10px var(--br-panel-p);
-    border-top: 1px solid var(--hairline);
-    font-size: 13px;
+    background: none;
+    color: var(--ink);
+    font: 500 var(--fs-control) / 1.3 var(--font-ui);
+    text-align: left;
   }
   .to {
-    min-width: 0;
+    flex: none;
+    width: 198px;
+  }
+  .to,
+  .subject {
     overflow: hidden;
-    color: var(--muted);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .subject {
-    font-weight: 600;
+    min-width: 0;
+    color: var(--muted);
+    font-weight: 400;
+  }
+  .open:hover .subject {
+    color: var(--ink);
+  }
+  .mail {
+    display: grid;
+    gap: 10px;
+    padding: 2px 0 14px;
+    font-size: var(--fs-control);
+    line-height: 1.5;
+  }
+  .mail p {
+    margin: 0;
   }
   .original {
-    display: grid;
-    gap: 2px;
-    margin: 0;
-    padding: 2px 0 2px 10px;
-    border-left: 2px solid var(--hairline);
     color: var(--muted);
-    font-size: 12.5px;
   }
-  .from {
-    color: var(--subtle);
-    font: 10.5px var(--font-ui);
+  .mail .bad {
+    color: var(--error);
+  }
+  .body {
+    white-space: pre-line;
   }
   textarea {
     width: 100%;
     min-width: 0;
+    min-height: 5.5em;
     resize: vertical;
     /* The whole reply shows where the engine sizes fields to content; elsewhere it scrolls. */
     field-sizing: content;
-    min-height: 5.5em;
-    font-size: 12.5px;
-    line-height: 1.45;
-  }
-  .body {
-    margin: 0;
-    color: var(--ink);
-    font-size: 12.5px;
-    line-height: 1.45;
-    white-space: pre-line;
   }
   .acts {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
+    justify-content: flex-end;
     gap: 8px;
-  }
-  .status {
-    color: var(--muted);
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-  }
-  .status.failed {
-    color: var(--danger);
   }
   .auto-ask {
     max-width: 460px;
@@ -352,5 +299,17 @@
   .auto-ask p {
     margin: 0;
     line-height: 1.55;
+  }
+  @container (max-width: 440px) {
+    .set-group :global(.set-label) {
+      min-width: 0;
+    }
+    .open {
+      display: grid;
+      gap: 0;
+    }
+    .to {
+      width: auto;
+    }
   }
 </style>

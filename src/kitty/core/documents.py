@@ -6,6 +6,7 @@ import binascii
 from collections import Counter
 import html
 import io
+import json
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -50,8 +51,8 @@ def notebook(conn, value):
 
 def listing(conn):
     rows = conn.execute("SELECT json_extract(properties,'$.number') AS id,text AS title,json_extract(properties,'$.format') AS format,"
-                        "json_extract(properties,'$.notebook_id') AS notebook_id,json_extract(properties,'$.revision') AS revision,updated_at "
-                        "FROM blocks WHERE type='document' AND parent_id IS NULL AND deleted_at IS NULL ORDER BY updated_at DESC,id DESC LIMIT 500")
+                        f"json_extract(properties,'$.notebook_id') AS notebook_id,json_extract(properties,'$.revision') AS revision,updated_at,{notes.SNIPPET} "
+                        "FROM blocks b WHERE type='document' AND parent_id IS NULL AND deleted_at IS NULL ORDER BY updated_at DESC,b.id DESC LIMIT 500")
     return {'documents': [dict(row) for row in rows]}
 
 
@@ -104,6 +105,17 @@ def save(conn, body, document_id=None):
                 raise notes.NotesError('Document changed in another tab; your local edits were not overwritten. Reload before saving.', 409)
             notes.apply(conn, _write_ops(doc, title, content, body['format'], nid, revision), base={doc.page_id: revision})
     return document(conn, document_id)
+
+
+def delete(conn, document_id, body):
+    """Move a document to Trash (restorable for the history retention window)."""
+    notes.keys(body, {'revision'}, {'revision'})
+    with transaction(conn, immediate=True):
+        root = notes.root_block(conn, 'document', document_id, 'Document not found')
+        if json.loads(root['properties']).get('revision') != notes.integer(body['revision']):
+            raise notes.NotesError('Document changed in another tab; reload before deleting', 409)
+        notes.apply(conn, [{'op': 'delete', 'id': root['id']}])
+    return {'ok': True}
 
 
 def decode_file(item):

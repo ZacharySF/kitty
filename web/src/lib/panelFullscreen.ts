@@ -1,4 +1,4 @@
-/** Q4 panel fullscreen is CSS-only: never request or exit native fullscreen. */
+/** Panel fullscreen is CSS-only: never request or exit native fullscreen. */
 export const PANEL_ATTRIBUTE = "data-kitty-panel";
 /**
  * Terminal views must put data-kitty-terminal on their root, including around
@@ -22,10 +22,11 @@ function isElement(target: unknown): target is FocusTarget {
 }
 export type FocusContext = "terminal" | "text" | "other";
 const NON_TEXT_INPUTS: Record<string, true> = { checkbox: true, radio: true, button: true, submit: true };
-/** Shared focus guard for letter shortcuts. Terminal wins over its textarea. */
+/** Shared focus guard for letter shortcuts. Terminal wins over its textarea; its root alone (focused when it fills the
+ *  screen from outside) reads no keys, so they stay the app's. */
 export function focusContext(target: unknown): FocusContext {
   if (!isElement(target)) return "other";
-  for (let node: FocusTarget | null = target; node; node = node.parentElement)
+  for (let node = target.parentElement; node; node = node.parentElement)
     if (node.hasAttribute(TERMINAL_ATTRIBUTE)) return "terminal";
   const tag = target.tagName.toLowerCase();
   if (tag === "textarea" || tag === "select" || target.isContentEditable) return "text";
@@ -35,10 +36,11 @@ export function focusContext(target: unknown): FocusContext {
 
 type PanelEnvironment = {
   root: Pick<HTMLElement, "setAttribute" | "removeAttribute">;
-  fallbackPanel(): HTMLElement | null;
+  /** The page on screen, header included. */
+  view(): HTMLElement | null;
+  /** The panel a page is as a whole (a terminal, the Brain): what fills the screen instead of the page around it. */
+  pagePanel(view: HTMLElement): HTMLElement | null;
   blocked(): boolean;
-  scrollPosition(): [number, number];
-  scrollTo(x: number, y: number): void;
   activeElement(): unknown;
   changed?(panel: HTMLElement | null): void;
 };
@@ -51,25 +53,23 @@ export interface PanelFullscreen {
 }
 export function createPanelFullscreen(env: PanelEnvironment): PanelFullscreen {
   let current: HTMLElement | null = null;
-  let restoreScroll: [number, number] = [0, 0];
   function exit() {
     if (!current) return;
     current.removeAttribute(FULLSCREEN_ATTRIBUTE);
     env.root.removeAttribute(FULLSCREEN_ATTRIBUTE);
     current = null;
-    env.scrollTo(...restoreScroll);
     env.changed?.(null);
   }
   function panelFor(target: unknown): HTMLElement | null {
-    for (let node = isElement(target) ? target : null; node; node = node.parentElement)
+    const view = env.view();
+    for (let node = isElement(target) ? target : null; node && node !== view; node = node.parentElement)
       if (node.hasAttribute(PANEL_ATTRIBUTE)) return node as HTMLElement;
-    return env.fallbackPanel();
+    return view && (env.pagePanel(view) ?? view);
   }
   function toggle(from: unknown) {
     if (current) { exit(); return; }
     const panel = panelFor(from);
     if (!panel?.isConnected) return;
-    restoreScroll = env.scrollPosition();
     current = panel;
     panel.setAttribute(FULLSCREEN_ATTRIBUTE, "");
     env.root.setAttribute(FULLSCREEN_ATTRIBUTE, "");
@@ -108,10 +108,9 @@ export function togglePanelFullscreen(from: Element) {
 export function installPanelFullscreen(win: Window, doc: Document) {
   const panels = createPanelFullscreen({
     root: doc.documentElement,
-    fallbackPanel: () => doc.querySelector<HTMLElement>(`[${PANEL_ATTRIBUTE}="view"]:not([hidden])`),
+    view: () => doc.querySelector<HTMLElement>(`[${PANEL_ATTRIBUTE}="view"]:not([hidden])`),
+    pagePanel: (view) => view.querySelector<HTMLElement>(`:scope > .page-body > [${PANEL_ATTRIBUTE}]`),
     blocked: () => Boolean(doc.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')),
-    scrollPosition: () => [win.scrollX, win.scrollY],
-    scrollTo: (x, y) => win.scrollTo(x, y),
     activeElement: () => doc.activeElement,
     changed: () => win.dispatchEvent(new Event(PANEL_FULLSCREEN_EVENT)),
   });

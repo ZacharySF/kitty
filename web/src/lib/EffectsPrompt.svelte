@@ -1,11 +1,12 @@
 <script lang="ts">
-  // The pending-approvals list: a non-blocking prompt for each effect an agent or connected app
-  // proposed (src/kitty/core/effects.py). It shows what would happen, who asked, and the values
-  // it was proposed against; Approve binds to that exact digest and is refused if anything
-  // changed since. Like PairingPrompt, it polls while the window is visible.
+  // What an agent or a connected app proposed and waits for you (effects.ts), above whatever page is open and never in
+  // its way: one at a time, with what would happen, who asked and the values it was proposed against. Approve binds to
+  // that exact digest and is refused if anything changed since. It polls while the window is visible.
   import { onMount } from "svelte";
   import ActorName from "./ActorName.svelte";
   import { actorName } from "./actors";
+  import Icon from "./Icon.svelte";
+  import "./rika/rika.css";
   import {
     EFFECTS_EVENT, approveEffect, conditionText, denyEffect, loadEffects, previewLines, refusalText,
     type Effect, type EffectsState,
@@ -15,6 +16,7 @@
   let busy = $state("");
   let error = $state("");
   let notice = $state("");
+  const effect = $derived(pending[0]);
 
   async function refresh() {
     try { pending = (await loadEffects()).pending; }
@@ -33,14 +35,14 @@
     };
   });
 
-  async function answer(effect: Effect, approve: boolean) {
+  async function answer(chosen: Effect, approve: boolean) {
     if (busy) return;
-    busy = effect.id; error = ""; notice = "";
+    busy = chosen.id; error = ""; notice = "";
     try {
-      const decision = approve ? await approveEffect(effect) : await denyEffect(effect);
+      const decision = approve ? await approveEffect(chosen) : await denyEffect(chosen);
       pending = decision.pending;
-      notice = !approve ? `Denied: ${effect.title}.`
-        : decision.notice ?? (decision.effect.state === "executed" ? `Done: ${effect.title}.` : "");
+      notice = !approve ? `Denied: ${chosen.title}.`
+        : decision.notice ?? (decision.effect.state === "executed" ? `Done: ${chosen.title}.` : "");
     } catch (cause) {
       error = refusalText(cause);
       await refresh();
@@ -48,46 +50,69 @@
   }
 </script>
 
-{#each pending as effect (effect.id)}
-  <div class="demo-notice effect" role="group" aria-label={`Approval request: ${effect.title}`} data-kind={effect.kind}>
-    <div class="head">
-      <strong>{effect.title}</strong>
-      <ActorName actor={effect.actor} label={actorName(effect.actor)} />
-      {#if !effect.executable}<span class="manual">You do this yourself; rika! never runs it</span>{/if}
-    </div>
-    <dl class="preview">
-      {#each previewLines(effect) as line (line.label)}<dt>{line.label}</dt><dd>{line.value}</dd>{/each}
-    </dl>
-    {#if effect.handoff}<p class="handoff">{effect.handoff}</p>{/if}
-    <details>
-      <summary>Checked again before it runs</summary>
-      <dl class="conditions">
-        {#each Object.entries(effect.preconditions) as [name, value] (name)}<dt>{name}</dt><dd class="mono">{conditionText(value)}</dd>{/each}
-        <dt>digest</dt><dd class="mono">{effect.digest}</dd>
-      </dl>
-      {#if effect.preview}<pre class="mono">{JSON.stringify(effect.preview, null, 2)}</pre>{/if}
-    </details>
-    <div class="actions">
-      <button class="text-button" disabled={!!busy} onclick={() => answer(effect, true)}
-        >{effect.executable ? "Approve" : "Approve (I'll submit it myself)"}</button>
-      <button class="text-button" disabled={!!busy} onclick={() => answer(effect, false)}>Deny</button>
-    </div>
-  </div>
-{/each}
-{#if notice}<div class="demo-notice" role="status">{notice}<button class="icon-button" aria-label="Dismiss approval message" onclick={() => (notice = "")}>×</button></div>{/if}
-{#if error}<div class="error-banner" role="alert">{error}<button class="icon-button" aria-label="Dismiss approval error" onclick={() => (error = "")}>×</button></div>{/if}
+{#if effect}
+  {#key effect.id}
+    <article class="rika-ask effect" role="group" aria-label={`Approval request: ${effect.title}`} data-kind={effect.kind}>
+      <header><h3>{effect.title}</h3><span class="state">{pending.length > 1 ? `1 of ${pending.length}` : ""}</span></header>
+      <div class="what">
+        <ActorName actor={effect.actor} label={actorName(effect.actor)} />
+        <dl>{#each previewLines(effect) as line (line.label)}<dt>{line.label}</dt><dd>{line.value}</dd>{/each}</dl>
+        {#if effect.handoff}<p>{effect.handoff}</p>{/if}
+        <details>
+          <summary>What is checked before it runs</summary>
+          <dl>
+            {#each Object.entries(effect.preconditions) as [name, value] (name)}<dt>{name}</dt><dd>{conditionText(value)}</dd>{/each}
+            <dt>Digest</dt><dd>{effect.digest}</dd>
+            {#each Object.entries(effect.preview ?? {}).filter(([, value]) => !previewLines(effect).some((line) => line.value === String(value))) as [name, value] (name)}<dt>{name}</dt><dd>{conditionText(value)}</dd>{/each}
+          </dl>
+        </details>
+      </div>
+      <footer>
+        <button type="button" class="button" disabled={!!busy} onclick={() => answer(effect, false)}>Deny</button>
+        <button type="button" class="button primary" disabled={!!busy} onclick={() => answer(effect, true)}>Approve</button>
+      </footer>
+    </article>
+  {/key}
+{/if}
+{#if notice}<div class="demo-notice" role="status">{notice}<button type="button" class="icon-button" aria-label="Dismiss" onclick={() => (notice = "")}><Icon name="close" size={14} /></button></div>{/if}
+{#if error}<div class="error-banner" role="alert">{error}<button type="button" class="icon-button" aria-label="Dismiss" onclick={() => (error = "")}><Icon name="close" size={14} /></button></div>{/if}
 
 <style>
-  .effect { flex-direction: column; align-items: stretch; gap: 6px; }
-  /* A multi-line card, not the one-line notice pill it shares its look with. */
-  :global(:root) .demo-notice.effect { border-radius: var(--r-panel); padding: 10px 14px; }
-  .head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-  .manual { color: var(--warning); }
-  .preview, .conditions { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 0; }
-  dt { color: var(--subtle); }
-  dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .handoff { margin: 0; }
-  .mono { font-family: var(--font-ui); font-size: 11px; }
-  pre { max-height: 220px; overflow: auto; margin: 6px 0 0; }
-  .actions { display: flex; gap: 8px; }
+  .effect {
+    flex: none;
+    max-height: 50%;
+    margin: 12px 12px 0;
+    overflow-y: auto;
+  }
+  .what {
+    display: grid;
+    justify-items: start;
+    gap: 8px;
+    margin-top: -6px;
+    padding: 0 14px 10px;
+    font-size: var(--fs-control);
+  }
+  dl {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 3px 16px;
+    margin: 0;
+    line-height: 1.45;
+  }
+  dt,
+  p {
+    color: var(--muted);
+  }
+  dd {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  p {
+    margin: 0;
+  }
+  details dl {
+    padding-bottom: 6px;
+    font-size: var(--fs-label);
+  }
 </style>

@@ -1,4 +1,4 @@
-// Paired outside programs (platform design Q7): the kitty Tern plugin and the browser
+// Paired outside programs (platform design Q7): rika!'s Tern plugin and the browser
 // extension. rika! approves or denies their pairing requests and revokes their tokens;
 // the programs themselves only ever call /api/ingress.
 import { api } from "./api";
@@ -47,7 +47,7 @@ export function kindLabel(kind: string): string {
 }
 
 export function scopeLabel(scopes: string[]): string {
-  return scopes.map((scope) => (Object.hasOwn(SCOPES, scope) ? SCOPES[scope as ClientScope] : scope)).join(" · ");
+  return scopes.map((scope) => (Object.hasOwn(SCOPES, scope) ? SCOPES[scope as ClientScope] : scope)).join(" and ");
 }
 
 export function loadClients(): Promise<ClientsState> {

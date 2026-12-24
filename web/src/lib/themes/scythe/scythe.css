@@ -1,6 +1,6 @@
 /* ── Scythe theme module ───────────────────────────────────────────────────
-   Engraved frames under a night sky: the engine's frame surfaces gain corner ticks, the
-   section rule becomes a blade, and list dots become crescents. Scoped to
+   Engraved frames under a night sky: the engine's double-ruled panes gain fine corner ticks,
+   the section rule becomes a blade, and list dots become crescents. Scoped to
    :root[data-theme="scythe"]; marks also to :not([data-motif="off"]). */
 
 :root[data-theme="scythe"] {
@@ -8,55 +8,31 @@
     radial-gradient(70vmax 40vmax at 50% 108%, color-mix(in srgb, var(--c2) 16%, transparent), transparent 70%),
     radial-gradient(40vmax 30vmax at 82% 8%, color-mix(in srgb, var(--c3) 7%, transparent), transparent 70%),
     linear-gradient(180deg, color-mix(in srgb, var(--c1) 5%, transparent), transparent 40%);
-  --crescent: url("./crescent.svg");
+  --hairline: color-mix(in srgb, var(--br-line) 80%, transparent);
+  /* The place you are in is marked with a blade down its edge. */
+  --place-fill: linear-gradient(var(--br-lineHot), var(--br-lineHot)) left center / 2px 100% no-repeat, var(--wash);
 }
 
-/* Corner ticks on outer frames, inside the double rule. */
-:root[data-theme="scythe"]:not([data-motif="off"]) body :is(.br-panel, .br-card):not(:is(.surface, .panel, .br-panel, .br-card) *)::after {
-  --tick: color-mix(in srgb, var(--br-lineHot) 80%, transparent);
+/* ── Motif marks ── */
+:root[data-theme="scythe"]:not([data-motif="off"]) {
+  --bullet: url("./crescent.svg") center / contain no-repeat;
+  --bullet-size: 1.6;
+  --section-rule: transparent;
+  --rule: radial-gradient(50% 1.5px at 50% 50%, color-mix(in srgb, var(--br-lineHot) 80%, transparent), color-mix(in srgb, var(--br-lineHot) 45%, transparent) 60%, transparent) center / 100% 3px no-repeat;
+}
+/* Fine ticks at a pane's corners, inside its double rule. */
+:root[data-theme="scythe"]:not([data-motif="off"]) .pane::after {
+  --tick: color-mix(in srgb, var(--br-lineHot) 85%, transparent);
   content: "";
-  position: absolute;
-  inset: 6px;
-  pointer-events: none;
-  background:
-    linear-gradient(var(--tick), var(--tick)) top left / 7px 1px no-repeat,
-    linear-gradient(var(--tick), var(--tick)) top left / 1px 7px no-repeat,
-    linear-gradient(var(--tick), var(--tick)) bottom right / 7px 1px no-repeat,
-    linear-gradient(var(--tick), var(--tick)) bottom right / 1px 7px no-repeat;
-}
-
-/* Crescent bullets. */
-:root[data-theme="scythe"]:not([data-motif="off"]) span.dot:not(.kitty-loader .dot) {
-  width: 10px;
-  height: 10px;
+  inset: 4px;
   border-radius: 0;
-  -webkit-mask: var(--crescent) center / contain no-repeat;
-  mask: var(--crescent) center / contain no-repeat;
-}
-
-/* Blade dividers: the rule tapers to points at both ends and thickens in the middle. */
-:root[data-theme="scythe"]:not([data-motif="off"]) .surface-section + .surface-section {
-  border-top-color: transparent;
-}
-:root[data-theme="scythe"]:not([data-motif="off"]) hr.rule {
-  position: relative;
-  height: 6px;
-  margin-block: 6px;
-  overflow: visible;
-  border: 0;
-  background: none;
-}
-:root[data-theme="scythe"]:not([data-motif="off"]) :is(.surface-section + .surface-section, hr.rule)::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: -1.5px;
-  height: 3px;
-  pointer-events: none;
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--br-lineHot) 70%, transparent) 50%, transparent);
-  clip-path: polygon(0 50%, 50% 0, 100% 50%, 50% 100%);
-}
-:root[data-theme="scythe"]:not([data-motif="off"]) hr.rule::before {
-  top: 1.5px;
+  background:
+    linear-gradient(var(--tick), var(--tick)) top left / 9px 1px no-repeat,
+    linear-gradient(var(--tick), var(--tick)) top left / 1px 9px no-repeat,
+    linear-gradient(var(--tick), var(--tick)) top right / 9px 1px no-repeat,
+    linear-gradient(var(--tick), var(--tick)) top right / 1px 9px no-repeat,
+    linear-gradient(var(--tick), var(--tick)) bottom left / 9px 1px no-repeat,
+    linear-gradient(var(--tick), var(--tick)) bottom left / 1px 9px no-repeat,
+    linear-gradient(var(--tick), var(--tick)) bottom right / 9px 1px no-repeat,
+    linear-gradient(var(--tick), var(--tick)) bottom right / 1px 9px no-repeat;
 }

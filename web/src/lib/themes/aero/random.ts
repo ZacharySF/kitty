@@ -1,5 +1,5 @@
 /**
- * What Kitty rolls each time it loads: which still is behind the page, how it is framed and
+ * What Kitty rolls each time it loads: which still is behind the window, how it is framed and
  * which ink the big type takes. One seed per page load; pure, so Node tests can check that a
  * seed always gives the same roll and that rolls differ.
  */
@@ -16,8 +16,6 @@ export type Roll = {
   y: number;
   /** The ink of the vertical word. */
   ink: (typeof INKS)[number];
-  /** Which edge the vertical word runs down. */
-  edge: "left" | "right";
 };
 
 /** mulberry32: small, fast and the same in every engine. */
@@ -41,7 +39,6 @@ export function roll(seed: number): Roll {
     x: Math.round(20 + next() * 60),
     y: Math.round(30 + next() * 40),
     ink: pick(INKS),
-    edge: next() < 0.75 ? "right" : "left",
   };
 }
 
@@ -49,10 +46,4 @@ export function roll(seed: number): Roll {
 export function stamp(date: Date): string {
   const two = (value: number) => String(value).padStart(2, "0");
   return `'${two(date.getFullYear() % 100)} ${two(date.getMonth() + 1)} ${two(date.getDate())}`;
-}
-
-/** The word down the edge: the page you are on, from its address (`#quick-notes/3` → QUICK NOTES). */
-export function word(hash: string): string {
-  const name = hash.replace(/^#/, "").split(/[/?]/)[0].replace(/-/g, " ").trim();
-  return (name === "today" || !name ? "rika!" : name).toUpperCase();
 }

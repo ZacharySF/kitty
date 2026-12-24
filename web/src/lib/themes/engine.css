@@ -2,7 +2,8 @@
    index.ts mirrors each theme's tokens onto <html data-theme-surface|focus|selection|
    motion|backdrop>; these rules turn them into surfaces, focus rings, selections, motion
    and the backdrop, so every theme is more than a colour swap before its motif module
-   (if any) loads. Imported by main.ts after styles.css. Typography is never set here. */
+   (if any) loads, and hold the few hooks a module sets by token (at the foot of this file).
+   Imported by main.ts after styles.css. */
 
 /* Motion: one duration and curve per style; Reduce motion (the setting or the OS) zeroes
    them, and styles.css stops every animation and transition outright. */
@@ -55,64 +56,94 @@
   --backdrop: radial-gradient(80% 40% at 50% 0%, color-mix(in srgb, var(--ink) 4%, transparent), transparent 80%);
 }
 
-/* Surfaces (Q11-A). Every preset fills --surface-*; panels and slice-1 `.surface`
-   regions read them. Glass: frosted and translucent. Paper: matte grain on the raised
-   colour, a soft shadow, no border. Flat: opaque with a hairline. Frame: square corners
-   and a double hairline over a flat ink fill. */
+/* Surfaces. Every preset fills --surface-*; the window's panes read them. Glass: translucent, frosted, lit
+   along its top edge. Paper: matte grain on the raised colour. Flat: opaque. Frame: square corners and a
+   second hairline inside the first. --surface-edge is what is drawn inside a pane's edge, --surface-shadow
+   what it casts around itself (nothing, unless a theme says so). */
 :root {
   --surface-fill: var(--br-panel);
   --surface-border: var(--hairline);
-  --surface-blur: blur(18px) saturate(140%);
+  --surface-blur: var(--glass);
+  --surface-edge: none;
   --surface-shadow: none;
 }
 :root[data-theme-surface="glass"] {
   --surface-fill:
     linear-gradient(165deg, color-mix(in srgb, var(--ink) 5%, transparent), transparent 46%),
     var(--br-panel);
-  --surface-border: var(--hairline);
   --surface-blur: blur(22px) saturate(150%);
-  --surface-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--ink) 12%, transparent),
-    0 18px 44px -20px color-mix(in srgb, var(--shadow-tint) 80%, transparent);
+  --surface-edge: inset 0 1px 0 color-mix(in srgb, var(--ink) 9%, transparent);
 }
 :root[data-theme-surface="paper"] {
   --surface-fill:
     var(--grain),
     linear-gradient(180deg, var(--solid-raised), color-mix(in srgb, var(--solid-raised) 55%, var(--solid-panel)));
-  --surface-border: transparent;
   --surface-blur: none;
-  --surface-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--ink) 6%, transparent),
-    0 1px 2px color-mix(in srgb, var(--shadow-tint) 50%, transparent),
-    0 14px 34px -14px color-mix(in srgb, var(--shadow-tint) 80%, transparent);
 }
 :root[data-theme-surface="flat"] {
   --surface-fill: var(--solid-panel);
-  --surface-border: var(--hairline);
   --surface-blur: none;
-  --surface-shadow: none;
 }
 :root[data-theme-surface="frame"] {
   --surface-fill: var(--solid-panel);
   --surface-border: color-mix(in srgb, var(--br-line) 85%, var(--ink));
   --surface-blur: none;
-  --surface-shadow:
+  --surface-edge:
     inset 0 0 0 3px var(--solid-panel),
     inset 0 0 0 4px color-mix(in srgb, var(--br-line) 75%, transparent);
 }
-/* Fill at class weight, so a component that paints its own surface keeps it. */
-:where(:root[data-theme-surface]) :is(.panel, .br-panel, .br-card, .surface) {
-  background: var(--surface-fill);
-}
-:root[data-theme-surface] body :is(.panel, .br-panel, .br-card, .surface) {
-  border-color: var(--surface-border);
+/* A pane: the sidebar, the page, Rika's dock, a card on home. The theme's surface is a layer under it,
+   not on it: a backdrop filter makes its element the containing block of everything fixed inside, and
+   pages hold fixed menus. A theme's ornament on every pane goes on `.pane::after`. */
+.pane {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
   border-radius: var(--r-panel);
-  backdrop-filter: var(--surface-blur);
-  -webkit-backdrop-filter: var(--surface-blur);
   box-shadow: var(--surface-shadow);
 }
+.pane::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border: 1px solid var(--surface-border);
+  border-radius: inherit;
+  background: var(--surface-fill);
+  box-shadow: var(--surface-edge);
+  backdrop-filter: var(--surface-blur);
+  -webkit-backdrop-filter: var(--surface-blur);
+  pointer-events: none;
+}
+.pane::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+/* A drawn window frame steps the shell inside it (--shell-inset); her card, floating over the page, steps too. */
+.dock.pane:not(.side) {
+  margin: var(--dock-inset, 0);
+}
+/* Home's cards scroll, and a blur under something that scrolls is redrawn on every frame. */
+.home-card.pane::before {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+/* On a pane a group is a hairlined card, with no fill, blur or shadow of its own; a card in a card is
+   only what it holds. */
+:root body :is(.panel, .br-panel, .br-card, .surface) {
+  border: 1px solid var(--hairline);
+  border-radius: min(10px, var(--r-panel));
+  background: none;
+  box-shadow: none;
+}
+:root body :is(.panel, .br-panel, .br-card, .surface) :is(.panel, .br-panel, .br-card, .surface) {
+  border: 0;
+  border-radius: 0;
+}
 
-/* Focus (Q11-E): always at least a 2px ring; glow, petal and bracket add an ornament drawn
+/* Focus: always at least a 2px ring; glow, petal and bracket add an ornament drawn
    around the focused control by ThemeLayer's .theme-focus overlay. */
 :root {
   --focus-ring-color: var(--accent);
@@ -150,7 +181,7 @@
   border-radius: calc(var(--focus-radius, 0px) + var(--focus-out));
   box-shadow:
     0 0 0 3px color-mix(in srgb, var(--focus-ring-color) 24%, transparent),
-    0 0 20px 2px color-mix(in srgb, var(--focus-ring-color) 40%, transparent);
+    0 0 12px 1px color-mix(in srgb, var(--focus-ring-color) 26%, transparent);
 }
 .theme-focus[data-focus-style="glow"]::after {
   content: none;
@@ -190,10 +221,10 @@
   content: none;
 }
 
-/* Selection (Q11-E): selected options, tabs and current items. Shared controls read the
-   tokens directly (apply --select-fill with `background:`, it may be a gradient); the
-   generic ARIA rule below has a single attribute's weight so a component's own selected
-   look still wins. --press-fill / --press-ink is a pressed toggle's complete colour pair. */
+/* Selection: selected options and segments. Shared controls read the tokens directly
+   (apply --select-fill with `background:`, it may be a gradient); the generic ARIA rule below has a
+   single attribute's weight so a component's own selected look still wins. --press-fill / --press-ink
+   is a pressed toggle's complete colour pair. */
 :root {
   --select-fill: color-mix(in srgb, var(--br-signal) 20%, var(--solid-panel));
   --select-ink: var(--ink);
@@ -220,10 +251,6 @@
   color: var(--select-ink);
   box-shadow: var(--select-edge);
 }
-:where(:root) :where([role="tab"]):is([aria-selected="true"]) {
-  background: var(--select-fill);
-  color: var(--select-ink);
-}
 /* Segmented controls (Bracket's ToggleGroup): the pressed segment reads as a selection. */
 :root body .toggle-group .br-btn[aria-pressed="true"] {
   background: var(--select-fill);
@@ -234,6 +261,83 @@
   background: color-mix(in srgb, var(--br-signal) 34%, transparent);
 }
 
+/* Where a theme's module puts its own colours and marks: tokens it sets on :root, each with the plain look as its
+   default. `--bullet` (a mask), `--rule` (a background round a section's hairline) and `--section-rule` are motif
+   marks: a module sets them under `:not([data-motif="off"])`. None of them may change the layout. */
+:root {
+  /* Errors are read in small type on a tinted row: the theme's red, a step toward its ink. */
+  --error: color-mix(in srgb, var(--br-danger) 60%, var(--ink));
+  /* The theme's display face: the wordmark is --font-wordmark, page titles --font-title. */
+  --font-title: var(--font-ui);
+  --title-ink: var(--ink);
+  /* The place you are in, in the sidebar. */
+  --place-fill: var(--chosen);
+  --place-ink: var(--ink);
+  --place-mark: var(--accent);
+  /* The one primary action. */
+  --primary-fill: var(--accent);
+  --primary-hover: color-mix(in srgb, var(--accent) 88%, var(--ink));
+  --primary-line: transparent;
+  --primary-ink: var(--on-accent);
+  --primary-shadow: none;
+  /* Dialogs, menus, popovers. */
+  --overlay-fill: color-mix(in srgb, var(--solid-panel) 94%, transparent);
+  --overlay-line: var(--hairline);
+}
+:root body :is(.page-head, .ask) h1,
+:root .page-head .crumb {
+  font-family: var(--font-title);
+}
+:root body :is(.page-head, .ask) h1 {
+  color: var(--title-ink);
+}
+:root body .place[aria-current="page"] {
+  background: var(--place-fill);
+  color: var(--place-ink);
+}
+:root body .place[aria-current="page"] > svg {
+  color: var(--place-mark);
+}
+:root body :is(.button, .pill, .br-btn).primary,
+:root body .br-btn[data-variant="solid"] {
+  border-color: var(--primary-line);
+  background: var(--primary-fill);
+  box-shadow: var(--primary-shadow);
+  color: var(--primary-ink);
+}
+:root body :is(.button, .pill, .br-btn).primary:hover:not(:disabled) {
+  background: var(--primary-hover);
+}
+:root body :is(dialog, [role="dialog"], [role="menu"], [role="listbox"], [popover], .br-tooltip, .br-toast) {
+  border-color: var(--overlay-line);
+  background: var(--overlay-fill);
+}
+span.dot:not(.kitty-loader .dot) {
+  mask: var(--bullet, none);
+  scale: var(--bullet-size, 1);
+}
+/* A browser clips an <hr> to its own hairline. */
+hr.rule {
+  overflow: visible;
+}
+hr.rule::before {
+  content: "";
+  position: absolute;
+  inset: -7px 0 -6px;
+  background: var(--rule, none);
+  pointer-events: none;
+}
+
+/* Settings → Look → Theme ornaments off: a module marks what is only ornament in its art and frame. */
+:root[data-motif="off"] :is(.theme-art, .theme-frame) [data-ornament] {
+  display: none;
+}
+/* A window's frame is for a window: a phone gives the page all of its width. */
+@media (max-width: 760px) {
+  .theme-frame {
+    display: none;
+  }
+}
 /* Reduced transparency: every surface turns solid. */
 @media (prefers-reduced-transparency: reduce) {
   :root[data-theme-surface][data-theme] {

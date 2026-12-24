@@ -242,7 +242,7 @@
 {#if name}<input type="hidden" {name} {value} />{/if}
 
 <style>
-  /* Closed: a 28px field with the theme's inset fill, the current dot and count, a chevron. */
+  /* Closed: a field with the theme's inset fill, the current dot and count, a chevron. */
   .select-trigger {
     display: inline-flex;
     align-items: center;
@@ -255,7 +255,7 @@
     border-radius: var(--r-field);
     background: color-mix(in srgb, var(--solid-inset, #111) 45%, transparent);
     color: var(--ink);
-    font: 400 var(--fs-control) / 1 var(--font-ui);
+    font: 400 var(--fs-control) / 1.4 var(--font-ui);
     text-align: left;
     cursor: pointer;
   }

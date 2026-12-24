@@ -322,7 +322,7 @@ impl Keys<'_> {
         let (mut count, mut in_files) = (0, 0);
         for name in self.names()? {
             if name.starts_with(ACCOUNT_PREFIX) {
-                // Listed per employer in Settings → Apply → Accounts; here only how many there
+                // Listed per employer in Settings → Accounts; here only how many there
                 // are and where they live.
                 count += 1;
                 match self.read_file(&name) {

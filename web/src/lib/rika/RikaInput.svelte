@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
+  import Icon from "../Icon.svelte";
   import Select from "../ui/Select.svelte";
   import { SpaceHold } from "./hold";
   import { activeModules } from "../modules.svelte";
@@ -10,19 +11,18 @@
   import { rika } from "./session.svelte";
 
   /**
-   * Rika's field (Q3 A, Q4 C, Q5), at the foot of the home panel and of the drawer. Type and
-   * press Enter to ask. Hold Space to talk (a tap types a space): Rika listens while it is
-   * held and sends what you said when you let go; a very long hold turns into a brain dump
-   * that keeps listening, with its transcript in the conversation, until Space is pressed
-   * again; Brain dump beside the field starts one directly. Both are the voice module's:
-   * without it Space types and there is no Brain dump. Escape drops what is being said.
-   * While Rika listens or writes, the mark turns and the field's edge takes the accent;
-   * nothing else is drawn for it. At the field's end two quiet chips choose the model Rika
-   * talks on (Auto, the tier models by request, or one model of her brain's catalog on
-   * every tier) and how hard she thinks (the levels that model accepts), on either brain
-   * (kitty.core.rika.brain), as in Claude's own apps.
+   * Rika's field, at the foot of her page and of her dock, and home's. Type and press Enter (or the arrow) to ask. Hold
+   * Space to talk (a tap types a space): Rika listens while it is held and sends what you said when you let go; a very
+   * long hold turns into a brain dump that keeps listening, with its transcript in the conversation, until Space is
+   * pressed again; the microphone starts one directly. Both are the voice module's: without it Space types and there is
+   * no microphone. Escape drops what is being said. While Rika listens or writes, the mark turns and the field's edge
+   * takes the accent. Two quiet menus choose the model Rika talks on (Auto, the tier models by request, or one model of
+   * her brain's catalog) and how hard she thinks (the levels that model accepts). `large` is home's: taller, with the
+   * grain of the theme's colours; `onsent` runs once a request (typed or spoken) is on its way.
    */
+  let { large = false, onsent }: { large?: boolean; onsent?: () => void } = $props();
   onMount(() => {
+    if (large) rika.error = "";
     brain.load().catch(() => {});
     brain.models().catch(() => {});
   });
@@ -47,7 +47,6 @@
       rika.error = (cause as Error).message;
     }
   }
-  let value = $state("");
   let input = $state<HTMLInputElement>();
   const listening = $derived(rika.listening);
   /** Without the voice module Space only types and there is no brain dump. */
@@ -71,20 +70,23 @@
   const hold = new SpaceHold({
     type: () => {
       if (!input) return;
-      typedAt = input.selectionStart ?? value.length;
-      input.setRangeText(" ", typedAt, input.selectionEnd ?? value.length, "end");
-      value = input.value;
+      typedAt = input.selectionStart ?? rika.draft.length;
+      input.setRangeText(" ", typedAt, input.selectionEnd ?? rika.draft.length, "end");
+      rika.draft = input.value;
     },
     start: () => {
       // The held press was not a space: take it back. Words typed first lead the spoken request.
-      if (typedAt !== null && value[typedAt] === " ") value = value.slice(0, typedAt) + value.slice(typedAt + 1);
+      if (typedAt !== null && rika.draft[typedAt] === " ") rika.draft = rika.draft.slice(0, typedAt) + rika.draft.slice(typedAt + 1);
       typedAt = null;
-      const typed = value.trim();
-      value = "";
+      const typed = rika.draft.trim();
+      rika.draft = "";
       void rika.listen("command", typed);
     },
     latch: () => rika.latch(),
-    stop: () => rika.finish(),
+    stop: () => {
+      rika.finish();
+      onsent?.();
+    },
   });
   // Listening that ends elsewhere (Done in the transcript, an error) frees the next Space; a
   // dump started from the conversation or Ctrl K ends with the next Space like a latched one.
@@ -94,6 +96,14 @@
   });
   onDestroy(() => hold.reset());
 
+  async function submit() {
+    const text = rika.draft.trim();
+    if (!text) return input?.focus();
+    rika.draft = "";
+    const sending = rika.send(text);
+    onsent?.();
+    if (!(await sending) && !rika.draft) rika.draft = text;
+  }
   async function keydown(event: KeyboardEvent) {
     if (event.isComposing) return;
     if (voiceOn && event.key === " " && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey) {
@@ -109,7 +119,7 @@
       const typed = rika.voice.prefix;
       hold.reset();
       rika.cancel();
-      value = typed;
+      rika.draft = typed;
       return;
     }
     if (listening) {
@@ -119,10 +129,7 @@
     }
     if (event.key !== "Enter" || event.shiftKey) return;
     event.preventDefault();
-    const text = value.trim();
-    if (!text) return;
-    value = "";
-    if (!(await rika.send(text)) && !value) value = text;
+    await submit();
   }
   /** Space is released wherever focus went (a hold may outlast the field's focus). */
   function keyup(event: KeyboardEvent) {
@@ -131,78 +138,119 @@
 </script>
 
 <svelte:window onkeyup={keyup} />
-<div class="rika-compose">
+<div class="rika-compose" class:large>
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="rika-field" data-focus-box class:working={rika.streaming || listening} data-streaming={String(rika.streaming)}
     data-listening={listening ? rika.voice.mode : undefined} onclick={(event) => { if (event.target === event.currentTarget) input?.focus(); }}>
-    <RikaMark size={16} active={rika.streaming || listening} />
-    <input bind:this={input} class="words" bind:value placeholder={heard} aria-label="Ask Rika" aria-busy={listening} spellcheck="false" autocomplete="off" onkeydown={keydown} />
-    {#if current}<span class="chips">
-      <span class="chip model" class:auto={!current.model} title="Which model Rika answers with: Auto picks the tier's model for each request">
-        <Select kind={models.length > 8 ? "search" : "list"} label="Model" value={current.model} options={models} onchange={setModel} />
-      </span>
-      <span class="chip thinking" title="How hard Rika thinks before answering">
-        <Select kind="list" label="Thinking" value={current.thinking} placeholder={THINKING_LABELS[current.thinking]} options={thinkingOptions} onchange={setThinking} />
-      </span>
-    </span>{/if}
+    {#if large}<i class="grain" aria-hidden="true"></i>{/if}
+    <RikaMark size={large ? 20 : 16} active={rika.streaming || listening} />
+    <input bind:this={input} class="words" bind:value={rika.draft} placeholder={heard} aria-label="Ask Rika" aria-busy={listening} spellcheck="false" autocomplete="off" onkeydown={keydown} />
+    <div class="tools">
+      {#if current}
+        <span class="choice model" class:auto={!current.model}><Select kind={models.length > 8 ? "search" : "list"} label="Model" value={current.model} options={models} onchange={setModel} /></span>
+        <span class="choice thinking"><Select kind="list" label="Thinking" value={current.thinking} placeholder={THINKING_LABELS[current.thinking]} options={thinkingOptions} onchange={setThinking} /></span>
+      {/if}
+      {#if voiceOn}<button type="button" class="icon-button" disabled={listening} aria-label="Brain dump" title="Brain dump: talk, then approve the plan" onclick={() => { void rika.listen("dump"); onsent?.(); }}><Icon name="voice" size={18} /></button>{/if}
+      <button type="button" class="button primary send" aria-label="Send" disabled={listening} onclick={() => void submit()}><Icon name="up" size={large ? 18 : 16} /></button>
+    </div>
   </div>
-  {#if voiceOn}<button type="button" class="pill dump" disabled={rika.listening} title="Talk as long as you like; Rika plans it for you to approve"
-    onclick={() => { rika.showDrawer("conversation"); void rika.listen("dump"); }}>Brain dump</button>{/if}
+  {#if large && rika.error}<p class="wrong" role="alert">{rika.error}</p>{/if}
 </div>
 
 <style>
   .rika-compose {
     container: rika-compose / inline-size;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-  }
-  .dump {
-    flex: none;
-    min-height: 40px;
-    padding: 0 14px;
-    font-size: 12.5px;
   }
   .rika-field {
-    flex: 1;
+    position: relative;
+    isolation: isolate;
     display: flex;
     align-items: center;
     gap: 10px;
     min-width: 0;
-    height: 44px;
-    padding: 0 6px 0 14px;
+    min-height: 48px;
+    padding: 0 7px 0 15px;
     border: 1px solid var(--hairline);
-    border-radius: 14px;
-    background: color-mix(in srgb, var(--solid-inset, #111) 45%, transparent);
+    border-radius: min(10px, var(--r-panel));
+    background: var(--sunk);
     cursor: text;
-    transition: border-color 120ms ease;
+    overflow: hidden;
+    transition: border-color var(--motion-ms, 120ms) ease;
   }
-  /* The model and thinking chips: quiet labels at the field's end, a menu when pressed. */
-  .chips {
-    flex: none;
+  /* Home has no conversation to say it in. */
+  .wrong {
+    margin: 10px 0 0;
+    color: var(--muted);
+    text-align: center;
+  }
+  .large .rika-field {
+    min-height: 60px;
+    padding-left: 20px;
+    background: var(--solid-void);
+  }
+  .rika-field:focus-within {
+    border-color: var(--br-lineHot);
+  }
+  .rika-field.working {
+    border-color: var(--accent);
+  }
+  /* Home's: grain behind the words, fading out before the field's ends and its menus. */
+  .grain {
+    position: absolute;
+    inset: 0 38% 0 3%;
+    z-index: -1;
+    background: linear-gradient(90deg, transparent, var(--tile-1) 22%, var(--tile-5) 50%, var(--tile-2) 78%, transparent);
+    mask: var(--dither-grain);
+    opacity: 0.5;
+    pointer-events: none;
+  }
+  /* The field box is the label, not the input, so the words never sit in a second box: this outranks the app's shared
+     field styles. */
+  :global(:root body) .rika-field input.words:not([class*="br-"]) {
+    flex: 1;
+    min-width: 0;
+    height: 46px;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    box-shadow: none;
+    font: var(--fs-subheading) var(--font-ui);
+  }
+  :global(:root body) .large input.words:not([class*="br-"]) {
+    height: 58px;
+    font-size: 16px;
+  }
+  input::placeholder {
+    color: var(--muted);
+  }
+  /* What Rika hears reads as live words, not as a prompt. */
+  .rika-field[data-listening] input::placeholder {
+    color: var(--ink);
+  }
+  .tools {
     display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
+    align-items: center;
+    flex: none;
     gap: 4px;
     min-width: 0;
-    max-width: 100%;
   }
-  .chip {
-    flex: none;
+  .choice {
     display: flex;
     min-width: 0;
   }
-  .chip :global(.select-trigger) {
+  .choice :global(.select-trigger) {
     min-width: 0;
     max-width: 160px;
     height: 30px;
-    padding: 0 10px;
+    padding: 0 9px;
     border-color: transparent;
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--ink) 6%, transparent);
+    background: none;
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--fs-label);
+  }
+  .choice :global(.select-trigger:hover) {
+    color: var(--ink);
   }
   .thinking :global(.select-trigger)::before {
     content: "Thinking";
@@ -213,58 +261,40 @@
     content: "Model";
     color: var(--subtle);
   }
-  .chip :global(.select-trigger:hover) {
-    color: var(--ink);
-  }
-  .rika-field:focus-within {
-    border-color: var(--br-lineHot);
-  }
-  .rika-field.working {
-    border-color: var(--accent);
-  }
-  /* Outranks the app's shared field styles (styles.css gives every field a fill, one class
-     stronger than a scoped `.rika-field input`): the field box is the label, not the input,
-     so the words never sit in a second box. */
-  :global(:root body) .rika-field input.words:not([class*="br-"]) {
-    flex: 1;
-    min-width: 0;
-    height: 100%;
+  :global(:root body) .button.send {
+    width: 36px;
+    height: 34px;
+    margin-left: 2px;
     padding: 0;
-    border: 0;
-    outline: none;
-    background: transparent;
-    box-shadow: none;
-    color: var(--ink);
-    font: 13.5px var(--font-ui);
   }
-  input::placeholder {
-    color: var(--muted);
+  :global(:root body) .large .button.send {
+    width: 48px;
+    height: 44px;
   }
-  /* What Rika hears reads as live words, not as a prompt. */
-  .rika-field[data-listening] input::placeholder {
-    color: var(--ink);
-  }
-  /* A narrow field (the home panel, the drawer) keeps the whole line for words: the chips
-   * sit on a line of their own at the field's foot, inside its edge. */
+  /* In a narrow place (her dock, a phone) the words keep the whole line; the rest stands under them. */
   @container rika-compose (max-width: 600px) {
     .rika-field {
       flex-wrap: wrap;
       row-gap: 0;
-      height: auto;
-      padding: 0 6px 6px 14px;
+      padding-bottom: 7px;
     }
     :global(:root body) .rika-field input.words:not([class*="br-"]) {
-      flex-basis: calc(100% - 26px);
-      height: 42px;
+      flex-basis: calc(100% - 40px);
+      height: 44px;
     }
-    .chips {
+    .tools {
+      flex: 1 0 calc(100% + 9px);
+      margin-left: -9px;
+    }
+    .tools > :global(button:first-of-type) {
       margin-left: auto;
     }
-  }
-  /* On a phone the field takes the whole line, its chips inside it; Brain dump goes under it. */
-  @media (max-width: 599.98px) {
-    .rika-field {
-      flex-basis: 100%;
+    .grain {
+      inset: 0 3% 40%;
+    }
+    :global(:root body) .large .button.send {
+      width: 36px;
+      height: 34px;
     }
   }
 </style>

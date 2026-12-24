@@ -14,6 +14,7 @@ use serde_json::{json, Map, Value};
 use crate::blocks::{actor::Actor, doc::PageDoc, store};
 use crate::bootstrap::Bootstrap;
 use crate::modules::{Failure, Workspace};
+use crate::notes::SNIPPET;
 use crate::ported::{db, fail, internal, py, Call, Ctx, Done, Group};
 use crate::target::Target;
 
@@ -37,8 +38,13 @@ fn number(path: &str) -> Option<i64> {
     destination(path.strip_prefix("/api/documents/")?)
 }
 
+/// `/api/documents/<number>/delete`.
+fn deletion(path: &str) -> Option<i64> {
+    number(path.strip_suffix("/delete")?)
+}
+
 fn owns(path: &str, mutation: bool) -> bool {
-    path == ROOT || number(path).is_some() || if mutation { path == TOPICS } else { path == ORIGINALS }
+    path == ROOT || number(path).is_some() || if mutation { path == TOPICS || deletion(path).is_some() } else { path == ORIGINALS }
 }
 
 /// `notes.keys`.
@@ -84,10 +90,10 @@ fn folder_id(conn: &Connection, value: Option<&Value>) -> Done<Option<i64>> {
 }
 
 fn listing(conn: &Connection) -> Done<Value> {
-    Ok(json!({"documents": db::rows(conn,
+    Ok(json!({"documents": db::rows(conn, &format!(
         "SELECT json_extract(properties,'$.number') AS id,text AS title,json_extract(properties,'$.format') AS format,\
-         json_extract(properties,'$.notebook_id') AS notebook_id,json_extract(properties,'$.revision') AS revision,updated_at \
-         FROM blocks WHERE type='document' AND parent_id IS NULL AND deleted_at IS NULL ORDER BY updated_at DESC,id DESC LIMIT 500", [])?}))
+         json_extract(properties,'$.notebook_id') AS notebook_id,json_extract(properties,'$.revision') AS revision,updated_at,{SNIPPET} \
+         FROM blocks b WHERE type='document' AND parent_id IS NULL AND deleted_at IS NULL ORDER BY updated_at DESC,b.id DESC LIMIT 500"), [])?}))
 }
 
 /// `_doc`: a live document root addressed by its number, then its chunk blocks.
@@ -166,6 +172,21 @@ fn save(conn: &Connection, body: &Map<String, Value>, id: Option<i64>) -> Done<V
     document(conn, id)
 }
 
+/// `documents.delete`: to Trash, restorable for the history retention window.
+fn delete(conn: &Connection, id: i64, body: &Map<String, Value>) -> Done<Value> {
+    keys(body, &["revision"], &["revision"])?;
+    db::transaction(conn, true, || {
+        let doc = doc(conn, id)?;
+        let root = doc.root().ok_or_else(internal)?;
+        if !py::eq_int(root.properties.get("revision").ok_or_else(internal)?, integer(&body["revision"])?) {
+            return Err(fail(409, "Document changed in another tab; reload before deleting"));
+        }
+        store::transact(conn, &json!([{"op": "delete", "id": root.id}]), None, None, false, &Actor::user())?;
+        Ok(())
+    })?;
+    Ok(json!({"ok": true}))
+}
+
 fn originals(conn: &Connection, column: &str, id: i64) -> Done<Value> {
     integer(&Value::from(id))?;
     Ok(json!({"originals": db::rows(conn, &format!(
@@ -182,6 +203,8 @@ fn answer(ctx: &Ctx, call: &Call) -> Done<Option<Value>> {
     if let Some(body) = call.body {
         return Ok(Some(if call.path == TOPICS {
             topics::topics(conn, body)?
+        } else if let Some(id) = deletion(call.path) {
+            delete(conn, id, body)?
         } else {
             save(conn, body, number(call.path))?
         }));

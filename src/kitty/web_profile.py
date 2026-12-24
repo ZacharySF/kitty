@@ -16,7 +16,6 @@ import json
 import os
 import re
 import secrets
-from contextlib import closing
 from dataclasses import asdict
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
@@ -27,8 +26,7 @@ import yaml
 from pydantic import ValidationError
 
 from kitty.config import CONFIG_FILES
-from kitty.core import doctor, importer, notify, questions, schedule, today
-from kitty.db import connect
+from kitty.core import doctor, importer, notify, questions
 
 EDITABLE_SECTIONS = frozenset({
     'profile', 'tracks', 'sources', 'watchlist', 'answers', 'skills',
@@ -401,50 +399,4 @@ def post(app, conn, path: str, body: dict) -> dict | None:
         if not hmac.compare_digest(version, result['version']):
             raise _error(409, 'CSV, mapping or workspace changed. Preview again before importing.')
         return {'stats': importer.apply_import(conn, plan), 'problems_skipped': len(plan.problems)}
-    if path == '/api/profile/schedule':
-        _keys(body, {'format', 'times', 'with_triage', 'confirm_paid'})
-        renderers = {'home-manager': schedule.home_manager, 'systemd': schedule.systemd_units,
-                     'crontab': schedule.crontab}
-        format_name = body.get('format')
-        if not isinstance(format_name, str) or format_name not in renderers:
-            raise _error(400, 'Choose home-manager, systemd or crontab')
-        times = body.get('times', list(schedule.DEFAULT_TIMES))
-        if not isinstance(times, list) or not 1 <= len(times) <= 12 or any(
-            not isinstance(t, str) or not re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]', t) for t in times
-        ):
-            raise _error(400, 'Supply 1–12 local times in HH:MM format')
-        paid = body.get('with_triage', False)
-        if type(paid) is not bool:
-            raise _error(400, 'with_triage must be a boolean')
-        if paid and body.get('confirm_paid') is not True:
-            raise _error(400, 'A paid schedule requires explicit cost approval')
-        # Core output embeds the owner-selected workspace and executable paths.
-        # Reject shell/Nix interpolation instead of returning unsafe instructions.
-        import shutil
-        for value in (str(app.settings.root), shutil.which('uv') or 'uv'):
-            if not re.fullmatch(r'[A-Za-z0-9_./!-]+', value):
-                raise _error(400, 'Schedule output requires a workspace and uv path without shell metacharacters or spaces')
-        return {'format': format_name, 'text': renderers[format_name](
-            app.settings.root, tuple(times), with_triage=paid, provider=app.config.triage.provider), 'installed': False,
-            'triage_cap': app.config.triage.max_cost_usd_per_run}
-    if path == '/api/profile/notify':
-        _keys(body, {'confirm'})
-        _confirm(body)
-        if app.settings.demo:
-            raise _error(403, 'Notifications are disabled in the demo workspace')
-        kind = notify.notifier_configured()
-        if kind is None:
-            raise _error(409, 'No notification provider is configured locally')
-        settings, config = app.settings, app.config
-
-        def work():
-            with closing(connect(settings.db_path)) as owned:
-                text = today.digest_text(today.build_digest(owned, config))
-            result = notify.send_digest(text)
-            if not result or not result.startswith('sent to '):
-                raise RuntimeError('Notification delivery failed; check the local provider configuration')
-            # Core success/error strings may include private topics or chat IDs.
-            return {'sent': True, 'provider': kind}
-
-        return {'task': app.tasks.start('profile-notify', work)}
     return None

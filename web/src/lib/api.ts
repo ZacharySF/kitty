@@ -50,13 +50,6 @@ export interface Resume {
   available: boolean;
   is_default: boolean;
 }
-export interface ResumeVersion {
-  id: string;
-  track: string;
-  status: string;
-  is_default: boolean;
-  created_at: string;
-}
 export interface Source {
   name: string;
   enabled: boolean;
@@ -306,7 +299,8 @@ export async function apiFetch(
   return fetch(`/api${path}`, { ...init, headers });
 }
 
-export async function api<T>(path: string, body?: unknown): Promise<T> {
+/** `keepalive` lets a request that is sent while the window closes arrive. */
+export async function api<T>(path: string, body?: unknown, { keepalive = false } = {}): Promise<T> {
   const response = await apiFetch(path, {
     method: body === undefined ? "GET" : "POST",
     headers:
@@ -315,6 +309,7 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
         : { "Content-Type": "application/json", "X-Kitty-Request": "1" },
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: "no-store",
+    keepalive,
   });
   const data = await response
     .json()
@@ -378,16 +373,4 @@ export function safeUrl(value: string): string | undefined {
   } catch {
     return undefined;
   }
-}
-
-export function dateLabel(value: string | null): string {
-  if (!value) return "Not provided";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? value
-    : date.toLocaleDateString(undefined, {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      });
 }

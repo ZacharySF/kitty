@@ -12,31 +12,21 @@ import { syntheticBrain } from "./brainFixture.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const BRAIN = syntheticBrain({ total: 20000 });
-const SECTION_GRAPH = {
-  nodes: [
-    { id: "notebook:1", label: "Notebook", group: "Notes", entity: "notebook", ref: 1 },
-    { id: "page:1", label: "Page", group: "Notes", entity: "page", ref: 1 },
-  ],
-  links: [{ source: "notebook:1", target: "page:1" }],
-  total: 2,
-  shown: 2,
-};
 let server;
 let browser;
 let base;
 
 before(async () => {
-  server = await createServer({ root, logLevel: "error", server: { host: "127.0.0.1", port: 0 } });
+  server = await createServer({ root, logLevel: "error", server: { host: "127.0.0.1", port: 0, hmr: false, watch: null } });
   await server.listen();
   base = server.resolvedUrls.local[0];
-  browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
+  browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
 });
 after(async () => {
   await browser?.close();
   await server?.close();
 });
 
-/** A fresh profile whose `/api/brain` answers with `brain` (or `status`), and every other API with synthetic data. */
 /**
  * A fresh profile whose `/api/brain` answers with `brain` (or `status`), and every other API with synthetic data.
  * The View panel is opened (most tests use its controls) unless `fresh` keeps the first-run view.
@@ -47,7 +37,6 @@ async function open({ reducedMotion = "reduce", brain = BRAIN, status = 200, set
     const path = new URL(route.request().url()).pathname;
     if (path === "/api/brain") return status === 200 ? route.fulfill({ json: brain }) : route.fulfill({ status, json: { error: "Not found" } });
     if (path === "/api/atlas") return route.fulfill({ json: { sections: [{ kind: "notes", label: "Notes", view: "notes", count: 3 }] } });
-    if (path.startsWith("/api/atlas/sections/")) return route.fulfill({ json: SECTION_GRAPH });
     return route.fulfill({ status: 503, json: { error: "synthetic harness" } });
   });
   // The view settings start in the harness's build (moved there from the old key, as on upgrade); the open panel is device state.
@@ -81,6 +70,8 @@ const stored = async (page) => {
 const savedBuild = (page) => page.evaluate(() => window.harnessBuild.build);
 const pointColour = (page, id) => page.evaluate((id) => window.brainHarness.pointColour(id), id);
 const stage = (page) => page.locator("[data-brain-stage]");
+const legendOf = (page) => page.getByRole("list", { name: "Legend" });
+const choose = (page, setting, choice) => page.getByRole("group", { name: setting }).getByRole("button", { name: choice }).click();
 const legendDot = (page, key) => page.getByRole("list", { name: "Legend" }).locator(`[data-key="${key}"] i`).evaluate((element) => getComputedStyle(element).backgroundColor);
 const rgb = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
 const near = (a, b, tolerance = 0.02) => a.every((value, c) => Math.abs(value - b[c]) <= tolerance);
@@ -101,12 +92,13 @@ const brainBox = (page) => page.evaluate((ids) => {
 const within = (box, area) => box.left >= area.left && box.right <= area.right && box.top >= area.top && box.bottom <= area.bottom;
 
 async function brainReady(page) {
-  await drawn(page).waitFor({ timeout: 30_000 });
+  // The first page also waits for Vite to build three.js.
+  await drawn(page).waitFor({ timeout: 90_000 });
   await page.waitForFunction(() => document.querySelector("[data-brain-stage]")?.getAttribute("data-birth") === "done", null, { timeout: 30_000 });
 }
 
 describe("brain stage", () => {
-  test("draws one point per node on a transparent WebGL canvas; Black restores the night sky", async () => {
+  test("draws one point per node on a transparent WebGL canvas; a build's Black paints the night sky", async () => {
     const { page, problems, context } = await open();
     await mount(page, "stage");
     await brainReady(page);
@@ -120,12 +112,13 @@ describe("brain stage", () => {
     assert.equal(await canvas.getAttribute("data-clear-alpha"), "0", "the renderer clears to nothing");
     const background = () => stage(page).evaluate((element) => getComputedStyle(element).backgroundColor);
     assert.equal(await background(), "rgba(0, 0, 0, 0)");
-    assert.equal(await stage(page).getAttribute("data-background"), "transparent");
-    await page.getByRole("group", { name: "Background" }).getByRole("button", { name: "Black" }).click();
-    assert.equal(await background(), "rgb(0, 0, 0)");
-    assert.equal((await stored(page)).background, "black");
     assert.deepEqual(problems, []);
     await context.close();
+    // Set in the build: a night sky, whatever the theme.
+    const night = await open({ settings: { background: "black" } });
+    await mount(night.page, "stage");
+    assert.equal(await stage(night.page).evaluate((element) => getComputedStyle(element).backgroundColor), "rgb(0, 0, 0)");
+    await night.context.close();
   });
 
   test("hovering a sphere highlights its group; clicking opens it alone; Escape returns", async () => {
@@ -144,16 +137,16 @@ describe("brain stage", () => {
     assert.equal(Number(await drawn(page).getAttribute("data-shown")), jobs, "only the jobs are shown");
     const legend = page.getByRole("list", { name: "Legend" });
     assert.ok(await legend.locator('[data-key="record:job"]').count(), "the legend lists the group's kinds");
-    assert.match(await stage(page).innerText(), /Jobs by kind/);
+    await page.getByRole("heading", { level: 1, name: "Jobs" }).waitFor();
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => !document.querySelector("[data-brain-stage]")?.hasAttribute("data-isolated"));
     assert.equal(Number(await drawn(page).getAttribute("data-shown")), BRAIN.nodes.length);
-    // The pill returns too.
+    // The header's path returns too.
     await page.mouse.move(point.x, point.y, { steps: 2 });
     await page.waitForFunction(() => document.querySelector("[data-brain-stage]")?.getAttribute("data-hover-group") === "jobs");
     await page.mouse.down();
     await page.mouse.up();
-    await page.getByRole("button", { name: /Back to all/ }).click();
+    await page.getByRole("banner").getByRole("button", { name: "Brain", exact: true }).click();
     await page.waitForFunction(() => !document.querySelector("[data-brain-stage]")?.hasAttribute("data-isolated"));
     assert.deepEqual(problems, []);
     await context.close();
@@ -179,20 +172,7 @@ describe("brain stage", () => {
     });
   }
 
-  test("hovering a legend entry shows the kinds inside it, each in its own shade", async () => {
-    const { page, context } = await open();
-    await mount(page, "stage");
-    await brainReady(page);
-    await page.getByRole("list", { name: "Legend" }).locator('[data-key="notes"]').hover();
-    const kinds = page.getByRole("list", { name: "Notes kinds" });
-    await kinds.waitFor();
-    const shades = await kinds.locator("li[data-kind] i").evaluateAll((elements) => elements.map((element) => getComputedStyle(element).backgroundColor));
-    assert.ok(shades.length >= 4, "page, notebook, folder and edit actions");
-    assert.equal(new Set(shades).size, shades.length, "every kind has its own colour");
-    await context.close();
-  });
-
-  test("a group's colour can be picked, survives a reload and a theme switch, and resets to the theme's", async () => {
+  test("a group's colour can be picked, survives a reload and a theme switch, and goes back to the theme's for good", async () => {
     const { page, problems, context } = await open();
     await mount(page, "stage");
     await brainReady(page);
@@ -205,9 +185,7 @@ describe("brain stage", () => {
     assert.notDeepEqual(await pointColour(page, "notes.page:0"), draculaPoint, "the theme recolours the brain");
 
     await page.getByRole("button", { name: "Colour of Notes" }).click();
-    const hex = page.getByRole("textbox", { name: "Hex colour" });
-    await hex.fill("#e05a9a");
-    await hex.press("Enter");
+    await page.getByLabel("Another colour").fill("#e05a9a");
     const picked = [0xe0, 0x5a, 0x9a].map((value) => value / 255);
     await page.waitForFunction((want) => getComputedStyle(document.querySelector('.legend [data-key="notes"] i')).backgroundColor === want, rgb("#e05a9a"));
     assert.ok(near(await pointColour(page, "notes.page:0"), picked), "the points take the picked colour");
@@ -222,30 +200,36 @@ describe("brain stage", () => {
     assert.equal(await legendDot(page, "notes"), rgb("#e05a9a"), "the pick survives a reload and a theme switch");
     assert.ok(near(await pointColour(page, "notes.page:0"), picked));
 
-    await page.getByRole("button", { name: "Reset colours" }).click();
+    await page.getByRole("button", { name: "Colour of Notes" }).click();
+    await page.getByRole("button", { name: "Use the theme's" }).click();
     await page.waitForFunction((want) => getComputedStyle(document.querySelector('.legend [data-key="notes"] i')).backgroundColor === want, dracula);
-    assert.ok(near(await pointColour(page, "notes.page:0"), draculaPoint, 0.001), "reset returns to the theme's colours");
+    assert.ok(near(await pointColour(page, "notes.page:0"), draculaPoint, 0.001), "the point is the theme's again");
+    await page.waitForFunction(() => !window.harnessBuild.build.ui.brain.colors.section.notes);
+    await page.waitForTimeout(300);
+    assert.equal(await legendDot(page, "notes"), dracula, "the picked colour came back once the build was saved");
     assert.deepEqual(problems, []);
     await context.close();
   });
 
-  test("the legend lists every section with its records + edits", async () => {
+  test("the legend counts every section's records and edits, and opens one as pressing it in the brain does", async () => {
     const { page, context } = await open();
     await mount(page, "stage");
     await brainReady(page);
-    const legend = page.getByRole("list", { name: "Legend" });
-    await assert.doesNotReject(legend.waitFor());
-    assert.match(await page.locator("[data-brain-stage]").innerText(), /By section/);
-    await legend.getByRole("button", { name: /more/ }).click().catch(() => {});
+    const legend = legendOf(page);
+    await legend.getByRole("button", { name: /\d+ more/ }).click({ timeout: 1000 }).catch(() => {});
     for (const section of BRAIN.sections) {
       const item = legend.locator(`[data-key="${section.id}"]`);
       const nodes = BRAIN.nodes.filter((node) => node.section === section.id);
       assert.equal(await item.locator(".name").innerText(), section.label);
-      assert.equal(Number(await item.locator(".count").innerText()), nodes.length, section.id);
+      assert.equal(await item.locator(".count").innerText(), nodes.length.toLocaleString("en-US"), section.id);
     }
-    await legend.locator('[data-key="notes"]').click();
-    assert.equal(await legend.locator('[data-key="notes"]').getAttribute("aria-pressed"), "true");
-    assert.equal(await legend.locator('[data-key="jobs"]').getAttribute("aria-pressed"), "false");
+    await legend.locator('[data-key="notes"]').press("Enter");
+    await page.getByRole("heading", { level: 1, name: "Notes" }).waitFor();
+    const kind = legend.locator('[data-key="record:page"], [data-key^="record:page@"]').first();
+    await kind.click();
+    assert.equal(await kind.getAttribute("aria-pressed"), "true", "a kind lights up inside its group");
+    await page.keyboard.press("Escape");
+    await legend.locator('[data-key="jobs"]').waitFor();
     await context.close();
   });
 
@@ -268,7 +252,7 @@ describe("brain stage", () => {
     await context.close();
   });
 
-  test("hovering a point shows its label, section, type and date", async () => {
+  test("hovering a point shows its name, type and date", async () => {
     const { page, context } = await open({ settings: { turning: false } });
     await mount(page, "stage");
     await brainReady(page);
@@ -278,31 +262,26 @@ describe("brain stage", () => {
     const tooltip = page.getByRole("tooltip");
     await tooltip.waitFor();
     assert.equal(await tooltip.locator("strong").innerText(), "Notes anchor");
-    assert.match(await tooltip.innerText(), /Notes · page · /);
+    assert.match(await tooltip.innerText(), /Page, \w+/);
     await context.close();
   });
 
-  test("reset restores the default view", async () => {
-    const { page, context } = await open();
+  test("Reset restores the default view, what the build editor set included", async () => {
+    const { page, context } = await open({ settings: { lines: true, pointSize: 2, background: "black" } });
     await mount(page, "stage");
     await brainReady(page);
-    await page.getByRole("group", { name: "Layout" }).getByRole("button", { name: "Wheel" }).click();
-    await page.getByRole("group", { name: "Group by" }).getByRole("button", { name: "Type" }).click();
-    await page.getByRole("switch", { name: "Lines" }).click();
-    await page.getByRole("slider", { name: "Point size" }).fill("2");
-    assert.match(await page.locator("[data-brain-stage]").innerText(), /By type/);
+    await choose(page, "Layout", "Wheel");
+    await choose(page, "Group by", "Type");
+    await choose(page, "Labels", "All");
     const changed = await stored(page);
-    assert.deepEqual([changed.layout, changed.groupBy, changed.lines, changed.pointSize], ["wheel", "type", true, 2]);
+    assert.deepEqual([changed.layout, changed.groupBy, changed.labels, changed.lines, changed.pointSize], ["wheel", "type", "sections", true, 2]);
     await page.getByRole("button", { name: "Reset", exact: true }).click();
-    const reset = await stored(page);
     assert.deepEqual(
-      { ...reset, panel: undefined },
+      { ...(await stored(page)), panel: undefined },
       { layout: "anatomy", groupBy: "section", labels: "hover", turning: true, speed: 0.5, lines: false, scaffold: true, pointSize: 1, background: "transparent", panel: undefined },
     );
     assert.equal(await page.getByRole("group", { name: "Layout" }).getByRole("button", { name: "Brain" }).getAttribute("aria-pressed"), "true");
-    assert.equal(await page.getByRole("switch", { name: "Lines" }).getAttribute("aria-checked"), "false");
-    assert.equal(await page.getByRole("slider", { name: "Point size" }).inputValue(), "1");
-    assert.match(await page.locator("[data-brain-stage]").innerText(), /By section/);
+    await legendOf(page).locator('[data-key="notes"]').waitFor();
     await context.close();
   });
 
@@ -320,7 +299,7 @@ describe("brain stage", () => {
     await toggle.click();
     assert.equal(await toggle.getAttribute("aria-expanded"), "true");
     assert.equal((await stored(page)).panel, true);
-    const panel = await page.locator(".panel").evaluate((element) => element.getBoundingClientRect().toJSON());
+    const panel = await page.locator(".brain-view").evaluate((element) => element.getBoundingClientRect().toJSON());
     let beside = null;
     for (let attempt = 0; attempt < 40; attempt += 1) {
       beside = await brainBox(page);
@@ -341,12 +320,17 @@ describe("brain stage", () => {
 
   test("the brain builds itself and pulses travel its network unless reduced motion is requested", async () => {
     const animated = await open({ reducedMotion: "no-preference" });
+    await animated.page.evaluate(() => {
+      window.births = new Set();
+      new MutationObserver((changes) => changes.forEach(({ target }) => window.births.add(target.getAttribute("data-birth"))))
+        .observe(document, { subtree: true, attributes: true, attributeFilter: ["data-birth"] });
+    });
     await mount(animated.page, "stage");
     await drawn(animated.page).waitFor({ timeout: 30_000 });
-    assert.equal(await animated.page.locator("[data-brain-stage]").getAttribute("data-birth"), "running");
     assert.ok(Number(await drawn(animated.page).getAttribute("data-filaments")) > 1000, "the neural network is drawn");
     assert.equal(await drawn(animated.page).getAttribute("data-pulses"), "on");
     await animated.page.waitForFunction(() => document.querySelector("[data-brain-stage]")?.getAttribute("data-birth") === "done", null, { timeout: 30_000 });
+    assert.ok(await animated.page.evaluate(() => window.births.has("running")), "it did not build itself");
     await animated.context.close();
 
     const still = await open({ reducedMotion: "reduce" });
@@ -360,61 +344,55 @@ describe("brain stage", () => {
     await still.context.close();
   });
 
-  test("an older backend without /api/brain shows a calm empty state", async () => {
-    const { page, problems, context } = await open({ status: 404 });
+  test("a Brain that could not load says why and loads on Try again", async () => {
+    const { page, problems, context } = await open({ status: 500 });
     await mount(page, "stage");
-    await page.getByText("The brain needs the newer backend").waitFor();
-    assert.equal(await drawn(page).count(), 0);
+    await page.getByRole("alert").filter({ hasText: "Not found" }).waitFor();
+    await context.route("**/api/brain**", (route) => route.fulfill({ json: BRAIN }));
+    await page.getByRole("button", { name: "Try again" }).click();
+    await brainReady(page);
     assert.deepEqual(problems, []);
     await context.close();
   });
 });
 
-describe("the Brain view is the Brain or the 2D atlas", () => {
-  test("the view opens on the Brain; its switch offers only Brain and 2D, sits beside View in the corner, and remembers the choice", async () => {
-    const { page, problems, context } = await open();
-    await mount(page, "atlas");
+describe("the Brain page is the Brain or the 2D map", () => {
+  const tabs = (page) => page.getByRole("navigation", { name: "Brain view" });
+  const current = (page) => tabs(page).locator('[aria-current="page"]').innerText();
+  const map = (page) => page.getByRole("region", { name: "Your pages, as a map" }).locator("canvas");
+
+  test("it opens on the Brain; the header's tabs choose the 2D map, which has no View settings, and the choice is remembered", async () => {
+    const { page, problems, context } = await open({ fresh: true });
+    await mount(page, "page");
     await brainReady(page);
-    const looks = page.getByRole("group", { name: "Look" });
-    assert.deepEqual(await looks.getByRole("button").allInnerTexts(), ["Brain", "2D"], "the Brain view offers no 3D");
-    assert.equal(await looks.getByRole("button", { name: "Brain" }).getAttribute("aria-pressed"), "true");
-    const [switchBox, viewBox] = await Promise.all([looks, page.getByRole("button", { name: "View" })].map((locator) => locator.evaluate((node) => node.getBoundingClientRect().toJSON())));
-    assert.ok(switchBox.right <= viewBox.left && Math.abs(switchBox.top - viewBox.top) <= 2, "the look switch is not in View's row");
-    assert.equal(await page.locator(".atlas .stage > .canvas").evaluate((element) => getComputedStyle(element).visibility), "hidden", "the paused 2D atlas never shows through the transparent brain");
-    // Finding a section from the corner's Sections popover highlights it in the Brain.
-    await page.locator(".atlas .stage").getByRole("button", { name: /^Sections \d/ }).click();
-    const search = page.getByRole("dialog", { name: "Sections" }).getByRole("searchbox", { name: "Find a section" });
-    await search.fill("Notes");
-    await search.press("Enter");
-    await page.waitForFunction(() => document.querySelector('.legend [data-key="notes"]')?.getAttribute("aria-pressed") === "true");
-    await search.press("Escape");
-    await looks.getByRole("button", { name: "2D" }).click();
-    await page.waitForFunction(() => !document.querySelector("[data-brain-stage]"));
-    await page.locator('.atlas canvas[data-graph-look="2d"]').waitFor();
-    assert.equal(await page.locator(".atlas .stage > .canvas").evaluate((element) => getComputedStyle(element).visibility), "visible");
-    assert.equal((await savedBuild(page)).ui.home.look, "2d");
-    assert.ok(!(await page.evaluate(() => window.harnessBuild.preferences.some((patch) => patch.ui?.graph))), "the view's choice leaves section graphs alone");
-    await mount(page, "atlas");
-    await page.locator('.atlas canvas[data-graph-look="2d"]').waitFor();
-    assert.equal(await page.locator("[data-brain-stage]").count(), 0, "the 2D choice is remembered");
-    await looks.getByRole("button", { name: "Brain" }).click();
+    assert.deepEqual(await tabs(page).getByRole("button").allInnerTexts(), ["Brain", "2D"]);
+    await tabs(page).getByRole("button", { name: "2D" }).click();
+    await map(page).waitFor();
+    assert.equal(await stage(page).count(), 0);
+    assert.equal(await page.getByRole("button", { name: "View", exact: true }).count(), 0);
+    assert.equal((await savedBuild(page)).ui.brain.look, "2d");
+    assert.ok(!(await page.evaluate(() => window.harnessBuild.preferences.some((patch) => patch.ui?.graph))), "the page's choice leaves other graphs alone");
+    await mount(page, "page");
+    await map(page).waitFor();
+    assert.equal(await current(page), "2D");
+    await tabs(page).getByRole("button", { name: "Brain" }).click();
     await brainReady(page);
     assert.deepEqual(problems, []);
     await context.close();
   });
 
   test("the Brain stays fitted to its stage as the window narrows and widens again", async () => {
-    const { page, problems, context } = await open({ settings: { turning: false, panel: false } });
-    await mount(page, "atlas");
+    const { page, problems, context } = await open({ settings: { turning: false }, storage: { "kitty.brain.panel": "closed" } });
+    await mount(page, "stage");
     await brainReady(page);
     const fit = async (label) => {
       await page.waitForFunction(() => {
-        const stage = document.querySelector(".atlas .stage"), canvas = stage?.querySelector("[data-brain-stage] canvas[data-points]");
+        const outer = document.querySelector("#host").getBoundingClientRect(), canvas = document.querySelector("[data-brain-stage] canvas[data-points]");
         if (!canvas?.width) return false;
-        const box = canvas.getBoundingClientRect(), outer = stage.getBoundingClientRect();
-        return Math.abs(box.width - outer.width) <= 2 && Math.abs(box.height - outer.height) <= 2 && Math.abs(canvas.width / canvas.height - box.width / box.height) < 0.02;
+        const box = canvas.getBoundingClientRect();
+        return Math.abs(box.width - outer.width) <= 2 && Math.abs(box.bottom - outer.bottom) <= 2 && Math.abs(canvas.width / canvas.height - box.width / box.height) < 0.02;
       }, null, { timeout: 20_000, polling: 200 }).catch(() => assert.fail(`${label}: the Brain is not fitted to its stage`));
-      const area = await page.locator(".atlas .stage").evaluate((node) => node.getBoundingClientRect().toJSON());
+      const area = await stage(page).evaluate((node) => node.getBoundingClientRect().toJSON());
       // The camera reframes: the brain stays whole inside the stage once it settles.
       let brain;
       for (let attempt = 0; attempt < 20; attempt += 1) {
@@ -437,10 +415,10 @@ describe("the Brain view is the Brain or the 2D atlas", () => {
   });
 
   for (const theme of ["liquid-glass", "kitty"]) {
-    test(`on ${theme}, Transparent shows the page's own backdrop behind the Brain, not a darker panel; Black stays black`, async () => {
+    test(`on ${theme}, Transparent shows the page's own backdrop behind the Brain, not a darker panel`, async () => {
       const { page, problems, context } = await open({ settings: { turning: false } });
       await page.evaluate((id) => window.brainHarness.setTheme(id), theme);
-      await mount(page, "atlas");
+      await mount(page, "stage");
       await brainReady(page);
       // Nothing between the Brain and the page paints: no colour, image, blur or shadow.
       const layers = await stage(page).evaluate((element) => {
@@ -451,7 +429,6 @@ describe("the Brain view is the Brain or the 2D atlas", () => {
         }
         return found;
       });
-      assert.ok(layers.some(({ layer }) => /\batlas\b/.test(layer)) && layers.some(({ layer }) => /\bstage\b/.test(layer)), "checks the stage and the atlas");
       for (const { layer, ...paint } of layers) assert.deepEqual(paint, { background: "rgba(0, 0, 0, 0)", image: "none", blur: "none", shadow: "none" }, layer);
       // A bright page backdrop shows through the stage's corner unchanged.
       const backdrop = [40, 170, 230];
@@ -473,40 +450,20 @@ describe("the Brain view is the Brain or the 2D atlas", () => {
       };
       const seen = await corner();
       assert.ok(seen.every((value, c) => Math.abs(value - backdrop[c]) <= 4), `the stage's corner shows ${seen}, not the backdrop ${backdrop}`);
-      await page.getByRole("group", { name: "Background" }).getByRole("button", { name: "Black" }).click();
-      const black = await corner();
-      assert.ok(black.every((value) => value <= 4), `Black paints the stage black, not ${black}`);
       assert.deepEqual(problems, []);
       await context.close();
     });
   }
 
   for (const [saved, shown] of [["3d", "brain"], ["brain", "brain"], ["2d", "2d"]]) {
-    test(`an old shared look of ${saved} opens the Brain view as ${shown}`, async () => {
+    test(`an old shared look of ${saved} opens the Brain page as ${shown}`, async () => {
       // Saved by a rika! from before builds; moved into the build on first start.
       const { page, problems, context } = await open({ storage: { "kitty.graph.look": saved } });
-      await mount(page, "atlas");
+      await mount(page, "page");
       if (shown === "brain") await brainReady(page);
-      else await page.locator('.atlas canvas[data-graph-look="2d"]').waitFor();
-      assert.equal(await page.getByRole("group", { name: "Look" }).getByRole("button", { name: shown === "brain" ? "Brain" : "2D" }).getAttribute("aria-pressed"), "true");
-      assert.equal((await savedBuild(page)).ui.home.look, shown);
-      assert.deepEqual(problems, []);
-      await context.close();
-    });
-  }
-
-  for (const kind of ["section", "schema"]) {
-    test(`a ${kind} graph keeps its own 2D/3D switch, with no Brain`, async () => {
-      const { page, problems, context } = await open();
-      await mount(page, kind, { look: "3d" });
-      await page.locator('canvas[data-graph-look="3d"]').waitFor({ timeout: 30_000 });
-      assert.equal(await page.locator("[data-brain-stage]").count(), 0);
-      const looks = page.getByRole("group", { name: "Graph look" });
-      assert.equal(await looks.getByRole("button", { name: "Brain" }).count(), 0);
-      assert.equal(await looks.getByRole("button", { name: "3D" }).getAttribute("aria-pressed"), "true");
-      await looks.getByRole("button", { name: "2D" }).click();
-      await page.locator('canvas[data-graph-look="2d"]').waitFor({ timeout: 30_000 });
-      assert.equal((await savedBuild(page)).ui.graph.look, "2d");
+      else await map(page).waitFor();
+      assert.equal(await current(page), shown === "brain" ? "Brain" : "2D");
+      assert.equal((await savedBuild(page)).ui.brain.look, shown);
       assert.deepEqual(problems, []);
       await context.close();
     });

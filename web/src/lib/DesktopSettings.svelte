@@ -1,15 +1,15 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Button, Panel } from "@nunera/bracket";
   import { api } from "./api";
+  import SettingSwitch from "./SettingSwitch.svelte";
 
+  /** Settings → Advanced, the desktop app's own controls. In a browser there are none, so nothing shows. */
   type DesktopState = { available: boolean; keep_running?: boolean | null; keep_running_available?: boolean; autostart?: boolean | null; autostart_available?: boolean };
-  type DesktopCommand = "check-updates" | "new-quick-note" | "keep-running-on" | "keep-running-off" | "autostart-on" | "autostart-off" | "quit";
+  type DesktopCommand = "check-updates" | "keep-running-on" | "keep-running-off" | "autostart-on" | "autostart-off" | "quit";
   let desktop = $state<DesktopState | null>(null);
   let pending = $state(false);
   let error = $state("");
   let notice = $state("");
-  const uid = $props.id();
 
   onMount(() => {
     let cancelled = false;
@@ -34,61 +34,40 @@
       const result = await api<DesktopState | { ok: boolean }>("/desktop/command", { command: value });
       if ("available" in result) desktop = result;
       if (value === "check-updates") notice = "Follow the desktop dialog.";
-      if (value === "new-quick-note") notice = "Opened in its own window.";
       if (value === "quit") notice = "Saving and stopping workers…";
     } catch (cause) { error = (cause as Error).message; }
     finally { pending = false; }
   }
-  const keepRunningHint = $derived(!desktop?.keep_running_available
-    ? "Needs a system tray on this desktop"
-    : desktop.keep_running
-      ? "Closing the window keeps rika! running in the system tray for monitoring and reminders"
-      : "Closing the window quits rika! and stops workers");
-  const autostartHint = $derived(!desktop?.autostart_available
-    ? "Needs a system tray and a systemd session on this desktop"
-    : "rika! starts hidden in the system tray when you log in, so reminders arrive with the window closed");
 </script>
 
-<Panel title="Desktop" aria-label="Desktop">
-  {#if desktop?.available}
-    <div class="rows">
-      <div class="set-row">
-        <span class="set-label">App updates</span>
-        <span class="set-end">
-          <Button size="sm" disabled={pending} onclick={() => command("check-updates")}
-            title="Downloads and verifies a signed update, saves your workspace, then installs and restarts">Check for updates</Button>
-        </span>
-      </div>
-      <div class="set-row">
-        <label class="set-label" for={`${uid}-keep`} title={keepRunningHint}>Keep running on close</label>
-        <span class="set-end">
-          <input id={`${uid}-keep`} type="checkbox" role="switch" class="keep" checked={desktop.keep_running === true} title={keepRunningHint}
-            disabled={pending || !desktop.keep_running_available || desktop.keep_running === null}
-            onchange={(event) => { const checked = event.currentTarget.checked; event.currentTarget.checked = desktop?.keep_running === true; void command(checked ? "keep-running-on" : "keep-running-off"); }} />
-        </span>
-      </div>
-      <div class="set-row">
-        <label class="set-label" for={`${uid}-login`} title={autostartHint}>Start at login</label>
-        <span class="set-end">
-          <input id={`${uid}-login`} type="checkbox" role="switch" class="keep" checked={desktop.autostart === true} title={autostartHint}
-            disabled={pending || !desktop.autostart_available || desktop.autostart == null}
-            onchange={(event) => { const checked = event.currentTarget.checked; event.currentTarget.checked = desktop?.autostart === true; void command(checked ? "autostart-on" : "autostart-off"); }} />
-        </span>
-      </div>
-      <div class="set-row">
-        <span class="set-label">Window</span>
-        <span class="set-end">
-          <Button size="sm" disabled={pending} onclick={() => command("new-quick-note")}>New quick note</Button>
-          <Button size="sm" disabled={pending} onclick={() => command("quit")} title="Saves your workspace and stops workers">Quit rika!</Button>
-        </span>
-      </div>
+{#if desktop?.available}
+  <section class="set-group" aria-label="Desktop app">
+    <div class="set-head"><h2>Desktop app</h2></div>
+    <SettingSwitch label="Keep running when closed" note={desktop.keep_running_available ? "Reminders go on from the tray" : "Needs a system tray"} checked={desktop.keep_running === true}
+      disabled={pending || !desktop.keep_running_available || desktop.keep_running === null} onchange={() => void command(desktop?.keep_running ? "keep-running-off" : "keep-running-on")} />
+    <SettingSwitch label="Start at login" note={desktop.autostart_available ? "" : "Needs a system tray and systemd"} checked={desktop.autostart === true}
+      disabled={pending || !desktop.autostart_available || desktop.autostart == null} onchange={() => void command(desktop?.autostart ? "autostart-off" : "autostart-on")} />
+    <div class="set-row">
+      <span class="set-label">Updates</span>
+      <span class="set-end"><button type="button" class="button" disabled={pending} onclick={() => command("check-updates")}>Check for updates</button></span>
     </div>
-  {:else if desktop}
-    <p class="set-note">These controls live in the rika! desktop app.</p>
-  {:else if !error}
-    <p class="set-note" role="status">Loading desktop settings…</p>
-  {/if}
-  {#if notice}<p class="set-note" role="status">{notice}</p>{/if}
-  {#if error}<p class="set-note" role="alert">{error}</p>{/if}
-</Panel>
+    <div class="set-row">
+      <span class="set-label">Quit rika!</span>
+      <span class="set-desc">Saves your work and stops everything it runs</span>
+      <span class="set-end"><button type="button" class="button" disabled={pending} aria-label="Quit rika!" onclick={() => command("quit")}>Quit</button></span>
+    </div>
+    {#if notice}<p class="set-note" role="status">{notice}</p>{/if}
+    {#if error}<p class="set-note bad" role="alert">{error}</p>{/if}
+  </section>
+{:else if error}<p class="set-note bad" role="alert">{error}</p>{/if}
 
+<style>
+  .set-group :global(.set-label) {
+    min-width: 200px;
+  }
+  @container (max-width: 440px) {
+    .set-group :global(.set-label) {
+      min-width: 0;
+    }
+  }
+</style>

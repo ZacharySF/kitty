@@ -1,7 +1,7 @@
 import katex from "katex";
 
 /**
- * KaTeX for the whole app (design: Rendering). Math is written between `\( … \)` or
+ * KaTeX for the whole app. Math is written between `\( … \)` or
  * `$…$` (inline) and `\[ … \]` or `$$…$$` (display), as Anki and the math prompts do.
  * A single `$` follows Pandoc's rule so prices stay text: the opening `$` is not followed
  * by a space and the closing one is not preceded by a space or followed by a digit.

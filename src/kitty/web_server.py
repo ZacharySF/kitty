@@ -368,7 +368,7 @@ class LocalHTTPServer(ThreadingHTTPServer):
         #: Behind rika-server (``kitty-web --worker``): the front's private secret, required
         #: on every request; None when this server faces the page itself.
         self.front_secret: str | None = None
-        #: The address paired programs use (Settings → Connected apps shows it for the browser extension).
+        #: The address paired programs use (Settings → Devices and apps shows it for the browser extension).
         app.origin = self.origin
 
     def server_close(self) -> None:

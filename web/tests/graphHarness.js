@@ -1,55 +1,30 @@
-// Browser fixture for tests/graphRenderers.browser.test.mjs. Mounts the shared
-// graph engine with synthetic nodes and records every callback it raises.
-import { mountGraph } from "/src/lib/graph3d.ts";
+// Browser fixture for tests/graph.browser.test.mjs: the canvas map over synthetic nodes.
+import { mountGraph } from "/src/lib/graph.ts";
 
 const GROUPS = { Plan: ["Calendar", "Reminders", "Quick notes"], Study: ["Notes", "Flashcards", "Library"], "Job search": ["Jobs", "Queue", "Pipeline"] };
-
-function sample() {
-  const nodes = [];
-  const links = [];
-  for (const [group, items] of Object.entries(GROUPS)) {
-    const hub = `group:${group}`;
-    nodes.push({ id: hub, label: group, group, kind: "hub", size: 7 });
-    for (const item of items) {
-      const id = `view:${item.toLowerCase().replace(/ /g, "-")}`;
-      nodes.push({ id, label: item, group, kind: "hub", size: 3 });
-      links.push({ source: hub, target: id });
-    }
+const data = { nodes: [], links: [{ source: "view:notes", target: "view:calendar" }] };
+for (const [group, items] of Object.entries(GROUPS)) {
+  data.nodes.push({ id: `group:${group}`, label: group, group });
+  for (const item of items) {
+    const id = `view:${item.toLowerCase().replace(/ /g, "-")}`;
+    data.nodes.push({ id, label: item, group });
+    data.links.push({ source: `group:${group}`, target: id });
   }
-  links.push({ source: "view:notes", target: "view:calendar", weight: 0.8 });
-  return { nodes, links };
 }
 
 const stage = document.getElementById("stage");
-const events = [];
-let data = sample();
-let handle = null;
+const selected = [];
+let handle;
 
 window.graphHarness = {
-  events,
-  async mount(look, options = {}) {
-    handle?.destroy();
-    events.length = 0;
-    data = sample();
+  /** Every node pressed so far. */
+  selected,
+  async mount() {
     handle = await mountGraph(stage, {
-      ...data,
-      layout: options.layout ?? "clusters",
-      reducedMotion: options.reducedMotion ?? true,
-      look,
-      onSelect: (node) => events.push(["select", node.id]),
-      onHover: (node) => events.push(["hover", node?.id ?? null]),
-      onContextMenu: (node, event) => {
-        event.preventDefault();
-        events.push(["context", node.id]);
-        if (options.deleteOnContextMenu) {
-          data = { nodes: data.nodes.filter((item) => item.id !== node.id), links: data.links.filter((link) => link.source !== node.id && link.target !== node.id) };
-          handle.update(data);
-        }
-      },
-      onDragEnd: (node, point) => events.push(["dragend", node.id, Math.round(point.clientX), Math.round(point.clientY)]),
+      ...data, layout: "clusters", physics: { repulsion: 60, spring: 0.5, damping: 0.35 }, reducedMotion: true,
+      onSelect: (node) => selected.push(node.id),
     });
     await window.graphHarness.settled();
-    return handle.look;
   },
   /** Resolves once every node's viewport position is unchanged across several frames. */
   async settled() {
@@ -64,24 +39,25 @@ window.graphHarness = {
     }
     if (stable < 6) throw new Error("graph never settled");
   },
+  async remove(id) {
+    data.nodes = data.nodes.filter((node) => node.id !== id);
+    data.links = data.links.filter((link) => link.source !== id && link.target !== id);
+    handle.update(data);
+    await window.graphHarness.settled();
+  },
   ids: () => data.nodes.map((node) => node.id),
   point: (id) => handle.nodePoint(id),
   nodeAt: (x, y) => handle.nodeAt(x, y)?.id ?? null,
-  focus: (id) => handle.focus(id),
+  async focus(id) {
+    handle.focus(id);
+    await window.graphHarness.settled();
+  },
   setActive: (active) => handle.setActive(active),
-  setLook: async (look) => { await handle.setLook(look); await window.graphHarness.settled(); return handle.look; },
-  look: () => handle.look,
-  /** Resizes the stage as a layout change would (a window resize, fullscreen). */
-  resize: async (width, height) => {
+  /** Resizes the stage as a layout change would (a window resize, full screen). */
+  async resize(width, height) {
     stage.style.width = `${width}px`;
     stage.style.height = `${height}px`;
     await window.graphHarness.settled();
   },
-  canvasKind: () => {
-    const canvas = stage.querySelector("canvas");
-    if (!canvas) return null;
-    return canvas.dataset.graphLook ?? "3d";
-  },
   stageRect: () => stage.getBoundingClientRect().toJSON(),
 };
-window.dispatchEvent(new Event("graph-harness-ready"));

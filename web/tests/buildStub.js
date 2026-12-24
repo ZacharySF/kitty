@@ -1,6 +1,6 @@
 // A stand-in for rika!'s build routes (src/kitty/web_build.py) for browser harnesses that
 // answer the API themselves: GET /api/build, POST /api/build/preferences (merged like the
-// server) and GET /api/build/history. The build survives a reload of the page (sessionStorage
+// server), POST /api/build/save (the whole file) and GET /api/build/history. The build survives a reload of the page (sessionStorage
 // plays the build file), so harness tests can check that preferences are remembered.
 import { DEFAULT_BUILD, deepMerge } from "/src/lib/buildCore.ts";
 
@@ -27,6 +27,11 @@ export function createBuildStub(initial = {}) {
           revision: "harness", active_revision: "harness", build, text: JSON.stringify(build, null, 2), problems: [],
           invalid: false, restart_required: false, safe: false, history: [], local_preferences_moved: true,
         });
+      }
+      if (path === "/api/build/save" && method === "POST") {
+        const { text } = JSON.parse(init.body);
+        sessionStorage.setItem(KEY, JSON.stringify(deepMerge(DEFAULT_BUILD, JSON.parse(text))));
+        return json({ ok: true });
       }
       if (path === "/api/build/history") return json({ history: [] });
       if (path === "/api/build/preferences" && method === "POST") {

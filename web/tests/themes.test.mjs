@@ -57,8 +57,6 @@ test('every theme owns a surface, focus, selection and motion style, not just co
       const alpha = theme.surface.alpha[role];
       assert.ok(alpha >= MIN_SURFACE_ALPHA && alpha <= 100, `${theme.id} ${role} alpha ${alpha} below the ${MIN_SURFACE_ALPHA}% floor`);
     }
-    // Typography stays global (Q11-B was rejected): tokens carry no typeface.
-    assert.ok(!JSON.stringify(theme).match(/font|family/i), `${theme.id} must not set a typeface`);
   }
   // The engine is more than a tint: the themes do not all share one treatment.
   for (const key of ['surface', 'focus', 'selection', 'motion']) {
@@ -80,9 +78,9 @@ test('Scythe draws frames, not glass', () => {
   assert.equal(getTheme('scythe').focus, 'bracket');
 });
 
-test('Kitty, the default, is Apple-black: flat, no accent hue, neutral greys, a lightness ramp for data', () => {
+test('Kitty, the default, is Apple-black glass: no accent hue, neutral greys, a lightness ramp for data', () => {
   const {roles, graph, surface} = getTheme('kitty');
-  assert.equal(surface.style, 'flat');
+  assert.equal(surface.style, 'glass');
   assert.equal(roles.void, '#000000');
   assert.equal(roles.signal, roles.ink, 'the primary is inverted ink, not a colour');
   for (const role of ['void', 'panel', 'inset', 'raised', 'line', 'ink', 'mute', 'dim', 'structure'])

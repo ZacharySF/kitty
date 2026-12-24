@@ -1,48 +1,50 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
-  import { Panel, Button, Badge } from "@nunera/bracket";
   import { api, safeUrl } from "./api";
   import { tween } from "./motion";
-  import SchemaNetwork from "./SchemaNetwork.svelte";
-  import type { GraphLayout, GraphLink, GraphNode } from "./graph3d";
-  import { useWorkspaceContext, type SaveStatus } from "./workspaceContext.svelte";
+  import { usePageMenu, useWorkspaceContext, type SaveStatus } from "./workspaceContext.svelte";
   import MindMapFeedback from "./MindMapFeedback.svelte";
   import { activeModules } from "./modules.svelte";
   import { inkOutline, lassoed, nearestBox, penAction, simplify, strokeHit, type InkPoint } from "./mapInk";
   import Icon from "./Icon.svelte";
   import CanvasPill from "./CanvasPill.svelte";
-  import Popover from "./ui/Popover.svelte";
+  import EmptyState from "./EmptyState.svelte";
+  import SidePanel from "./SidePanel.svelte";
   import OverflowMenu, { type OverflowItem } from "./ui/OverflowMenu.svelte";
   import Select from "./ui/Select.svelte";
-  import EditDrawer from "./ui/EditDrawer.svelte";
-  import QuickAdd from "./ui/QuickAdd.svelte";
-  import { fitHeight } from "./fitHeight";
-  import AskRika from "./rika/AskRika.svelte";
+  import { togglePanelFullscreen } from "./panelFullscreen";
   import { useFocus } from "./rika/focus.svelte";
   /**
-   * The one mind-map editor (Q18 D, Q19 A): Notes' Map mode (embedded, the page's own map),
-   * Study's Mind map tab and the Mind maps view (Ctrl K) all open it. Chrome: a slim top bar
-   * (map switcher, title, layout, ⋯; on Study's tab no bar: the title floats top left and opens
-   * a searchable switcher, M), the Notes canvas pill for building, a small bar on
-   * the selected topic and a zoom corner; the canvas fills the rest. Edits autosave and the
-   * save state is a dot on the tab.
+   * The one mind-map editor: a map among the notes, and a note page's own map (embedded). The canvas is the page,
+   * the map's name at its top left; a tool pill builds, one small panel edits what is selected, and everything rarer
+   * is in the header's ⋯ menu or opens in the panel at the right. Edits save themselves.
    */
   let {
     revision = 0,
     demo = false,
-    section = "schema",
     embedded = false,
     pageId = 0,
     onstatus,
+    open: wanted = null,
+    fresh = false,
+    onopened,
+    onchanged,
   }: {
     revision?: number;
     demo?: boolean;
-    section?: "schema" | "study";
-    /** Inside Notes' Map mode: no top bar or breadcrumb; the map belongs to `pageId`. */
+    /** Inside Notes' Map mode: nothing in the page's header, which is the note's; the map belongs to `pageId`. */
     embedded?: boolean;
     pageId?: number;
     /** Receives the save state instead of the tab (a host that merges it with its own). */
     onstatus?: (status: SaveStatus | null) => void;
+    /** Which map to show; null for the newest. (Not embedded: the list beside it chooses.) */
+    open?: number | null;
+    /** With `open` null: make a new map at once. */
+    fresh?: boolean;
+    /** It shows another map than it was asked for: the newest, made, imported or split off. */
+    onopened?: (id: number | null, title: string) => void;
+    /** The map's name or time changed. */
+    onchanged?: () => void;
   } = $props();
   const pane = useWorkspaceContext();
   // Importing tracked jobs reads Apply AI data; it exists only while that module is active.
@@ -62,6 +64,13 @@
     if (dirty && !blocked) await save();
     return !dirty && !blocked;
   }
+  export function discard(): void {
+    clearTimeout(autosaveTimer);
+    if (current) try { localStorage.removeItem(draftKey(current.id)); } catch { /* Optional cache. */ }
+    dirty = false;
+    blocked = false;
+    saveFailed = false;
+  }
   type Source = { kind: "subject" | "job" | "company" | "calendar_task" | "note_page"; id: number | string };
   type Node = {
     id: string;
@@ -76,12 +85,12 @@
     map_id?: number | null;
     /** Placed by hand (detached or free-positioned); the tree layout lays its branch out around it. */
     free?: boolean;
-    /** Q65 D: a theme palette slot (`c1`–`c6`); absent means the automatic branch colour. */
+    /** A theme palette slot (`c1`–`c6`); absent means the automatic branch colour. */
     color?: string;
   };
-  /** Q65 E: `cross` marks a labelled connection outside the tree; other edges may shape the tree. */
+  /** `cross` marks a labelled connection outside the tree; other edges may shape the tree. */
   type Edge = { id: string; from: string; to: string; label: string; kind?: "cross" };
-  /** Q69: pen ink attached to a node; points are [x, y, pressure] relative to the node's top-left corner. */
+  /** Pen ink attached to a node; points are [x, y, pressure] relative to the node's top-left corner. */
   type Stroke = { id: string; node: string; points: InkPoint[] };
   type Graph = { nodes: Node[]; edges: Edge[]; strokes?: Stroke[] };
   type View = { x: number; y: number; zoom: number };
@@ -115,41 +124,6 @@
     queue_state: string;
   };
   type Snapshot = { title: string; graph: Graph; viewport: View };
-  type NetworkNode = {
-    id: string;
-    kind: string;
-    label: string;
-    source: Source | null;
-    live: Live | null;
-    url: string;
-    maps: number[];
-    members: {
-      map_id: number;
-      node_id: string;
-      label: string;
-      notes: string;
-    }[];
-    degree: number;
-    cluster: number;
-  };
-  type NetworkEdge = {
-    id: string;
-    from: string;
-    to: string;
-    label: string;
-    weight: number;
-    maps: number[];
-    members: { map_id: number; edge_id: string }[];
-  };
-  type Network = {
-    mode: string | null;
-    merge_labels: boolean;
-    maps: Summary[];
-    nodes: NetworkNode[];
-    edges: NetworkEdge[];
-    clusters: { id: number; size: number; hub: string; label: string }[];
-    unified: number;
-  };
   type Point = { x: number; y: number };
   type Reference = {
     kind: string;
@@ -177,8 +151,8 @@
     flashcard_deck: "Flashcard deck",
   };
   const LIMIT = 100000;
-  // Q44: nodes are rounded pills sized to their label; parentless nodes are inverted ink root pills.
-  const PILL_H = 34, ROOT_H = 38, LABEL_MAX = 30;
+  // Nodes are small boxes sized to their label; parentless nodes are filled with ink.
+  const PILL_H = 38, ROOT_H = 48, LABEL_MAX = 30;
   const pillWidths = new Map<string, number>();
   let measurer: CanvasRenderingContext2D | null = null, uiFont = "Inter, sans-serif";
   let fontsReady = $state(0);
@@ -203,8 +177,8 @@
   function hiddenCount(n: Node) { return n.collapsed ? descendants(n.id).size - 1 : 0; }
   function box(n: Node) {
     const root = isRoot(n), fold = hiddenCount(n);
-    const text = textWidth(pillText(n), root ? `600 13px ${uiFont}` : `500 12.5px ${uiFont}`);
-    return {w: Math.round(Math.min(320, Math.max(root ? 72 : 64, text + (root ? 36 : 44) + (fold ? 26 : 0)))), h: root ? ROOT_H : PILL_H};
+    const text = textWidth(pillText(n), root ? `650 15px ${uiFont}` : `500 13.5px ${uiFont}`);
+    return {w: Math.round(Math.min(320, Math.max(root ? 96 : 64, text + (root ? 44 : 32) + (fold ? 26 : 0)))), h: root ? ROOT_H : PILL_H};
   }
   let maps = $state<Summary[]>([]),
     subjects = $state<{ id: number; name: string }[]>([]);
@@ -218,6 +192,8 @@
     saving = $state<Promise<void> | null>(null),
     saveFailed = $state(false);
   let autosaveTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Whether the list of maps has loaded (so the empty page never flashes). */
+  let listed = $state(false);
   /** Embedded: whether the page's map lookup finished (so the empty state never flashes). */
   let pageChecked = $state(false);
   /** The first non-loop, non-cross edge into each node is its tree edge; any other edge is drawn as a connection. */
@@ -226,20 +202,18 @@
   const treeEdges = $derived(new Set([...new Map(treeLinks.map(e => [e.to, e.id])).values()]));
   let error = $state(""),
     newTitle = $state(""),
-    mode = $state("study"),
+    forJobs = $state(false),
     newSubject = $state("");
   let selected = $state(""),
     selectedEdge = $state(""),
-    search = $state(""),
-    kind = $state("topic"),
-    label = $state(""),
-    subjectId = $state("");
+    search = $state("");
   let draftLabel = $state(""),
     draftNotes = $state(""),
     draftUrl = $state("");
-  // Q8: the new-map popover (and its full form), the topic details drawer and the ⋯ drawers.
-  let creating = $state(false), creatingFull = $state(false), details = $state(false);
-  let drawer = $state<"" | "links" | "jobs" | "ai">("");
+  /** What the panel at the right shows. */
+  let panel = $state<"" | "new" | "outline" | "add" | "links" | "jobs" | "ai">("");
+  /** Whether the topic's panel shows its rarer fields; its actions menu, also opened by a right click. */
+  let details = $state(false), topicMenu = $state(false);
   let importInput = $state<HTMLInputElement>();
   let history = $state<Snapshot[]>([]),
     future = $state<Snapshot[]>([]),
@@ -260,7 +234,7 @@
     /** Shift-drag on empty space draws a selection box instead of panning. */
     box?: boolean;
   } | null = null;
-  // Q65 F: further selected topics (with `selected` among them) and the selection box in map units.
+  // Further selected topics (with `selected` among them) and the selection box in map units.
   let multi = $state<string[]>([]), marquee = $state<{x0: number; y0: number; x1: number; y1: number} | null>(null);
   const picked = $derived(new Set(multi.includes(selected) ? multi : selected ? [selected] : []));
   /** Picked topics whose ancestors are not picked: what moves, reparents or detaches as a whole. */
@@ -271,14 +245,14 @@
       return true;
     });
   }
-  // Q65 B/C: the node being dragged, the pill it would snap into, whether D detached it and whether Alt places it freely.
-  let dragging = $state(""), dropTarget = $state(""), detaching = $state(false), placing = $state(false);
-  // Q65 D: the swatch row paints the node or (with Whole branch) its descendants too; copied style pastes onto others.
+  // The node being dragged, the one it would snap into and whether D detached it.
+  let dragging = $state(""), dropTarget = $state(""), detaching = $state(false);
+  // The swatch row paints the node or (with Whole branch) its descendants too; copied style pastes onto others.
   const PALETTE = ["c1", "c2", "c3", "c4", "c5", "c6"];
-  let paintBranch = $state(false), copiedStyle = $state<{color?: string} | null>(null), stageWidth = $state(0), styleWidth = $state(0);
-  // Q65 E: the topic a "Connect to…" starts from, and the cross connection whose label is being typed.
+  let paintBranch = $state(false), copiedStyle = $state<{color?: string} | null>(null), stageWidth = $state(0), stageHeight = $state(0);
+  // The topic a "Connect to…" starts from, and the cross connection whose label is being typed.
   let linking = $state(""), labelling = $state(""), edgeDraft = $state("");
-  // Q69: ink mode (pen or mouse draws), the stroke or barrel-button lasso being drawn (map units), the eraser
+  // Ink mode (pen or mouse draws), the stroke or barrel-button lasso being drawn (map units), the eraser
   // pass (with whether it has erased yet), and pen proximity: touches are palms while a pen hovers or was just used.
   const INK_WIDTH = 3.2, PALM_MS = 600, MAX_INK_POINTS = 1000;
   let inkMode = $state(false),
@@ -287,24 +261,15 @@
   let erasing: {pointer: number; erased: boolean} | null = null, penHover = false, penSeen = -Infinity;
   /** The last tap (node id, `edge:` id or `stage`), so a second tap on the same spot is a double tap. */
   let lastTap = {key: "", time: 0, x: 0, y: 0};
-  let view = $state<"edit" | "network">("edit"),
-    netLayout = $state<GraphLayout>("tree");
-  let network = $state<Network | null>(null),
-    netMode = $state(""),
-    netMaps = $state<number[]>([]),
-    mergeLabels = $state(false),
-    colorBy = $state<"map" | "kind" | "cluster">("cluster"),
-    netSelected = $state(""),
-    netBusy = $state(false),
-    netError = $state("");
   let autoLinks = $state<AutoLinks | null>(null),
-    autoPicked = $state<string[]>([]),
     autoBusy = $state(false),
     autoError = $state("");
   let autoRequestedFor = 0;
-  let outline = $state(false), recall = $state(false), revealed = $state<string[]>([]);
+  let recall = $state(false), revealed = $state<string[]>([]);
   let editing = $state(""), inlineLabel = $state("");
   let noteSearch = $state(""), notePages = $state<{id: number; title: string}[]>([]);
+  /** What a new map starts with under its first topic. */
+  const TEMPLATES: Record<string, string[]> = {Blank: [], Lecture: ["Key ideas", "Examples", "Questions"], Chapter: ["Overview", "Concepts", "Summary"], "Exam review": ["Topics", "Practice", "Gaps"]};
   let template = $state("Blank");
   const draftKey = (id: number) => `kitty.schema.draft.${id}`;
   /** Tree children of each node in edge order; cross connections never make a branch. */
@@ -420,16 +385,17 @@
     inlineLabel = value;
     const target = current?.graph.nodes.find(item => item.id === editing);
     if (!target || !value.trim() || target.label === value.trim()) return;
-    remember(); target.label = value.trim();
+    remember(`label ${target.id}`); nameTopic(target, value.trim());
     if (selected === target.id) draftLabel = target.label;
   }
   function finishInline(focus = true) {
     const target = current?.graph.nodes.find(item => item.id === editing);
     if (target && inlineLabel.trim() && target.label !== inlineLabel.trim()) {
-      remember(); target.label = inlineLabel.trim();
+      remember(); nameTopic(target, inlineLabel.trim());
       if (selected === target.id) draftLabel = target.label;
     }
     editing = "";
+    if (current?.graph.nodes.length === 1) frame();
     if (focus) focusOn(selected);
   }
   /** Adds a topic under `parent` (a root when empty), directly after the sibling `after` when given. */
@@ -472,13 +438,13 @@
     if (dirty || blocked) return;
     try {
       accepted(await api<MapItem>("/schema/add-node", {map_id: current.id, revision: current.revision, label: page.title, parent_id: parent || undefined, source: {kind: "note_page", id: page.id}}));
-      arrange("tree"); notePages = [];
+      arrange("tree"); notePages = []; noteSearch = "";
     } catch (e) { failure(e); }
   }
   function openCard(n: Node) {
     if (n.source?.kind === "note_page") {
       if (dirty && !confirm("Leave unsaved map edits?")) return;
-      sessionStorage.setItem("kitty.notes.open-page", String(n.source.id)); location.hash = "#notes";
+      location.hash = `#notes/${n.source.id}`;
     } else if (n.map_id) void open(n.map_id);
     else void editInline(n);
   }
@@ -494,7 +460,7 @@
       window.dispatchEvent(new CustomEvent("kitty-study-text", {detail: {text, purpose}}));
       location.hash = "#flashcards";
     } else {
-      recall = true; revealed = current.graph.nodes.filter(n => !ids.has(n.id)).map(n => n.id); outline = true;
+      recall = true; revealed = current.graph.nodes.filter(n => !ids.has(n.id)).map(n => n.id);
     }
   }
   async function startBranchSession() {
@@ -505,58 +471,85 @@
     if (!pane.active || dirty || blocked) return;
     window.dispatchEvent(new CustomEvent("kitty-study-focus", {detail}));
   }
-  async function subjectMap(id: number, title = "") {
-    const subject = subjects.find(s => s.id === id);
-    if (!subject) return;
-    title ||= `${subject.name} · ${template}`;
-    newTitle = title; mode = "study";
-    await create();
-    if (!current || current.title !== title) return;
-    kind = "class"; subjectId = String(id); addNode();
-    const root = selected;
-    for (const title of template === "Lecture" ? ["Key ideas", "Examples", "Questions"] : template === "Chapter" ? ["Overview", "Concepts", "Summary"] : ["Topics", "Practice", "Gaps"]) {
-      label = title; kind = "topic"; addNode();
-      current.graph.edges.push({id: crypto.randomUUID(), from: root, to: selected, label: ""});
-    }
-    arrange("tree"); await save();
+  /** Makes a map and shows it: its first topic (a class, when one is chosen) in the middle, over the template's. */
+  async function make(title: string, below: string[] = [], subject?: { id: number; name: string }, mode = "study") {
+    if (!(await flush()) && !confirm("Discard unsaved map edits?")) return null;
+    const turn = ++opening;
+    busy = true;
+    error = "";
+    try {
+      const item = await api<MapItem>("/schema/create", {title, mode});
+      if (turn !== opening) return null;
+      accepted(item);
+    } catch (e) {
+      failure(e);
+      return null;
+    } finally { if (turn === opening) busy = false; }
+    await tick();
+    const root = subject ? placeNode("class", subject.name, {kind: "subject", id: subject.id}) : placeNode("topic", title);
+    for (const text of below) current!.graph.edges.push({id: crypto.randomUUID(), from: root.id, to: placeNode("topic", text).id, label: ""});
+    touch();
+    relayout();
+    return current!.graph.nodes.find(n => n.id === root.id)!;
   }
-  async function createTemplate() {
-    const expected=newTitle.trim();
-    await create();
-    if(!current||current.title!==expected||current.graph.nodes.length)return;
-    kind="topic";label=current.title;addNode();
-    const root=selected;
-    for(const title of template === "Blank" ? [] : template==="Lecture"?["Key ideas","Examples","Questions"]:template==="Chapter"?["Overview","Concepts","Summary"]:["Topics","Practice","Gaps"]){
-      label=title;addNode();current.graph.edges.push({id:crypto.randomUUID(),from:root,to:selected,label:""});
-    }
-    arrange("tree");await save();
-    const rootNode = current?.graph.nodes.find(n => n.id === root);
-    if (rootNode) {
-      choose(rootNode);
-      await tick();
-      if (pane.active) stage?.querySelector<SVGGElement>(`[data-node="${CSS.escape(root)}"]`)?.focus();
-    }
+  /** A new map, its first topic ready to be named; the map takes that name. */
+  export async function create(): Promise<void> {
+    const root = await make("Untitled map");
+    if (!root) return;
+    await save();
+    await editInline(root, "");
   }
-  /** Q8: the new-map popover's Enter (or its full form's Create map). */
-  async function startMap(text: string) {
-    const title = text.trim();
-    if (!title) return false;
-    newTitle = title;
-    if (newSubject) await subjectMap(Number(newSubject), title); else await createTemplate();
-    if (!current || current.title !== title) return false;
-    creating = false; creatingFull = false; newSubject = "";
-    // The popover hands focus back to its + when it closes; the new root takes it instead.
-    const root = selected;
-    setTimeout(() => { if (pane.active && root) stage?.querySelector<SVGGElement>(`[data-node="${CSS.escape(root)}"]`)?.focus(); });
+  async function fromForm() {
+    const title = newTitle.trim();
+    if (!title || busy) return;
+    const root = await make(title, TEMPLATES[template], subjects.find(s => s.id === Number(newSubject)), forJobs && canImportJobs ? "jobs" : "study");
+    if (!root) return;
+    choose(root);
+    panel = ""; newTitle = ""; newSubject = ""; forJobs = false;
+    focusOn(root.id);
+    await save();
   }
+  /** What the host was last told, or asked for. */
+  let shown: number | null | undefined;
   $effect(() => {
-    if (embedded) return;
-    pane.setTrail(section, current ? [
-      {label: current.title, onclick: () => {if (pane.active) selected = "";}},
-      ...(node ? [{label: name(node), onclick: () => {if (pane.active) focusNode(node.id);}}] : []),
-    ] : [], () => {if (!pane.active || (dirty && !confirm("Discard unsaved map edits?"))) return; current = null; selected = "";});
-    return ()=>pane.clearTrail(section);
+    const id = wanted;
+    if (embedded || id === shown) return;
+    untrack(() => {
+      if (id !== null || !fresh) return void show(id);
+      shown = null;
+      void refresh().catch(failure);
+      void create();
+    });
   });
+  $effect(() => {
+    if (embedded || !current || current.id === shown) return;
+    shown = current.id;
+    untrack(() => onopened?.(current!.id, current!.title));
+  });
+  /** Shows the map asked for, or the newest one; when that one cannot be left, the host is told what stays. */
+  async function show(id: number | null) {
+    shown = id;
+    const turn = ++opening;
+    try { await refresh(); } catch (e) { failure(e); }
+    if (turn !== opening) return;
+    const next = id ?? maps[0]?.id;
+    if (next === undefined) { current = null; return; }
+    if (next !== current?.id) await open(next);
+    if (current && current.id !== next && shown === id) { shown = current.id; onopened?.(current.id, current.title); }
+  }
+  /** Names a topic. A map goes by its first topic's name until the two are told apart. */
+  function nameTopic(n: Node, label: string) {
+    if (!embedded && current && n.label === current.title && n === current.graph.nodes.find(isRoot)) current.title = label;
+    n.label = label;
+  }
+  function nameMap(value: string) {
+    const title = value.trim();
+    if (!current || !editable || !title || title === current.title) return;
+    remember("title");
+    const first = current.graph.nodes.find(isRoot);
+    if (first && !first.source && first.label === current.title) first.label = title;
+    current.title = title;
+  }
   const autoView = $derived(
     autoLinks && current && autoLinks.map_id === current.id ? autoLinks : null,
   );
@@ -565,24 +558,14 @@
       .filter((s) => s.references.some((r) => !r.linked))
       .map((s) => s.node_id) ?? [],
   );
-  const autoNew = $derived(
-    autoView?.suggestions.reduce(
-      (count, s) => count + s.references.filter((r) => !r.linked).length,
-      0,
-    ) ?? 0,
-  );
-  const netNode = $derived(network?.nodes.find((n) => n.id === netSelected));
-  const netChoices = $derived(
-    netMode ? maps.filter((m) => m.mode === netMode) : maps,
-  );
   const node = $derived(current?.graph.nodes.find((n) => n.id === selected));
-  const filtered = $derived(
-    current?.graph.nodes.filter((n) =>
-      `${name(n)} ${n.kind} ${n.notes}`
-        .toLowerCase()
-        .includes(search.toLowerCase()),
-    ) ?? [],
-  );
+  /** The outline: the topics as the map shows them, or every one that matches the search. */
+  const outlined = $derived.by(() => {
+    const wanted = search.trim().toLowerCase();
+    return wanted ? (current?.graph.nodes ?? []).filter((n) => `${name(n)} ${n.notes}`.toLowerCase().includes(wanted)) : visibleNodes;
+  });
+  const chosenEdge = $derived(current?.graph.edges.find((e) => e.id === selectedEdge));
+  const crossLinks = $derived((current?.graph.edges ?? []).filter((e) => !treeEdges.has(e.id) && (e.from === selected || e.to === selected)));
   const editable = $derived(!!current && !busy && !blocked);
   function clone<T>(value: T): T {
     return JSON.parse(JSON.stringify(value));
@@ -597,9 +580,21 @@
       viewport: current!.viewport,
     });
   }
-  function remember() {
-    history = [...history.slice(-29), snapshot()];
+  let typing = "", typedAt = 0;
+  /** One step to undo. `field` names what is being typed in, so a run of keys is one step. */
+  function remember(field = "") {
+    const now = performance.now(), same = field !== "" && field === typing && now - typedAt < 1200;
+    typing = field;
+    typedAt = now;
+    if (!same) history = [...history.slice(-29), snapshot()];
     future = [];
+    touch();
+  }
+  /** Puts a step back; where the map is looked at from stays. */
+  function restore(step: Snapshot) {
+    typing = "";
+    Object.assign(current!, clone(step), {viewport: current!.viewport});
+    selected = ""; multi = []; selectedEdge = ""; editing = ""; labelling = "";
     touch();
   }
   /** Marks a local edit; the autosave picks it up once the map is idle. */
@@ -631,7 +626,6 @@
         }
       } catch { error = "The local map draft could not be restored."; }
     }
-    if (!embedded) try { localStorage.setItem(`kitty.schema.last-map.${section}`, String(item.id)); } catch { /* Map selection is optional; SQLite remains authoritative. */ }
   }
   function failure(e: unknown) {
     error = e instanceof Error ? e.message : String(e);
@@ -643,40 +637,27 @@
     }>("/schema");
     maps = data.maps;
     subjects = data.subjects;
+    listed = true;
   }
+  /** Counts what was asked for, so an answer that comes after a newer wish is dropped. */
+  let opening = 0;
   async function open(id: number, force = false) {
-    if (busy) return;
+    const turn = ++opening;
     if (!force && !(await flush()) && !confirm("Discard unsaved map edits? Export them first to keep a copy.")) return;
     if (force && dirty && !confirm("Discard local edits and reload the saved map?")) return;
     if (force) { try { localStorage.removeItem(draftKey(id)); } catch { /* Optional cache. */ } }
     busy = true;
     error = "";
     try {
-      accepted(await api<MapItem>(`/schema/map?id=${id}`), !force);
+      const item = await api<MapItem>(`/schema/map?id=${id}`);
+      if (turn !== opening) return;
+      accepted(item, !force);
+      await tick();
+      if (outOfView()) frame();
     } catch (e) {
-      failure(e);
+      if (turn === opening) failure(e);
     } finally {
-      busy = false;
-    }
-  }
-  async function create() {
-    if (
-      busy ||
-      !newTitle.trim() ||
-      !(await flush() || confirm("Discard unsaved map edits?"))
-    )
-      return;
-    busy = true;
-    error = "";
-    try {
-      accepted(await api<MapItem>("/schema/create", { title: newTitle, mode }));
-      view = "edit";
-      newTitle = "";
-      await refresh();
-    } catch (e) {
-      failure(e);
-    } finally {
-      busy = false;
+      if (turn === opening) busy = false;
     }
   }
   /** Saves the open map in the background: editing goes on, and an edit made meanwhile keeps it dirty. */
@@ -699,7 +680,7 @@
           dirty = false;
           try { localStorage.removeItem(draftKey(item.id)); } catch { /* Saved on server. */ }
         }
-        if (!embedded) void refresh().catch(failure);
+        onchanged?.();
       } catch (e) {
         failure(e);
         saveFailed = true;
@@ -732,7 +713,6 @@
       current = null;
       history = [];
       dirty = false;
-      await refresh();
     } catch (e) {
       failure(e);
       blocked = error.includes("changed in another window");
@@ -746,11 +726,7 @@
       const previous = history[history.length - 1];
       future = [...future, snapshot()];
       history = history.slice(0, -1);
-      Object.assign(current, clone(previous));
-      touch();
-      selected = "";
-      multi = []; editing = ""; labelling = "";
-      selectedEdge = "";
+      restore(previous);
       return;
     }
     if (saving) await saving;
@@ -790,9 +766,7 @@
     const next = future[future.length - 1];
     history = [...history, snapshot()];
     future = future.slice(0, -1);
-    editing = ""; labelling = ""; selected = ""; multi = []; selectedEdge = "";
-    Object.assign(current, clone(next));
-    touch();
+    restore(next);
   }
   async function transferBranch(nodeId: string, targetId?: number) {
     if (!current || !editable || !(await flush()) || !current) return;
@@ -817,51 +791,32 @@
     draftNotes = n.notes;
     draftUrl = n.url;
   }
-  function addNode() {
-    if (!current || !editable || current.graph.nodes.length >= 300) return;
-    const subject = subjects.find((s) => s.id === Number(subjectId));
-    if (kind === "class" && !subject) {
-      error = "Choose an existing subject first. Add subjects in Study → Subjects & concepts.";
-      return;
-    }
-    if (kind !== "class" && !label.trim()) return;
-    if (
-      subject &&
-      kind === "class" &&
-      current.graph.nodes.some(
-        (n) => n.source?.kind === "subject" && n.source.id === subject.id,
-      )
-    ) {
-      error = "This class already has a node in this map.";
+  /** A new topic in the middle of what is on screen. */
+  function placeNode(kind: string, label: string, source: Source | null = null) {
+    const rect = stage?.getBoundingClientRect(), v = current!.viewport;
+    const n: Node = {id: crypto.randomUUID(), kind, label, notes: "", url: "", source,
+      x: clampPosition(((rect?.width ?? 700) / 2 - v.x) / v.zoom - 60), y: clampPosition(((rect?.height ?? 500) / 2 - v.y) / v.zoom - PILL_H / 2)};
+    current!.graph.nodes.push(n);
+    return n;
+  }
+  /** Adds a study class under the selected topic, or on its own. */
+  function addClass(id: string) {
+    const subject = subjects.find((s) => s.id === Number(id));
+    if (!current || !editable || !subject || current.graph.nodes.length >= 300) return;
+    if (current.graph.nodes.some((n) => n.source?.kind === "subject" && n.source.id === subject.id)) {
+      error = "This class is already in this map.";
       return;
     }
     remember();
-    const rect = stage?.getBoundingClientRect(),
-      view = current.viewport;
-    const n: Node = {
-      id: crypto.randomUUID(),
-      kind,
-      label: kind === "class" ? subject!.name : label.trim(),
-      notes: "",
-      url: "",
-      source: kind === "class" ? { kind: "subject", id: subject!.id } : null,
-      x: Math.max(
-        -100000,
-        Math.min(100000, ((rect?.width ?? 700) / 2 - view.x) / view.zoom - 60),
-      ),
-      y: Math.max(
-        -100000,
-        Math.min(100000, ((rect?.height ?? 500) / 2 - view.y) / view.zoom - PILL_H / 2),
-      ),
-    };
-    current.graph.nodes.push(n);
-    label = "";
+    const parent = selected, n = placeNode("class", subject.name, {kind: "subject", id: subject.id});
+    if (parent) current.graph.edges.push({id: crypto.randomUUID(), from: parent, to: n.id, label: ""});
+    relayout();
     choose(n);
   }
   function updateNode() {
     if (!node || !editable || !draftLabel.trim()) return;
-    remember();
-    node.label = draftLabel.trim();
+    remember(`topic ${node.id}`);
+    nameTopic(node, draftLabel.trim());
     node.notes = draftNotes;
     node.url = draftUrl.trim();
   }
@@ -876,15 +831,16 @@
     selected = "";
     multi = [];
   }
-  function deleteAtPointer(event: MouseEvent, target: Node) {
-    if ((event.target as Element).closest('input,textarea,[contenteditable="true"]') || window.getSelection()?.toString()) return;
+  /** A right click (or the menu key) on a topic opens its actions. */
+  async function openActions(event: MouseEvent, target: Node) {
+    if ((event.target as Element).closest("input")) return;
     event.preventDefault();
-    // A pen's barrel button or a resting palm also raises this menu; with a pen near, it never deletes.
+    // A pen's barrel button, which lassoes, and a resting palm raise this too.
     if (penNear()) return;
-    if (!editable || !confirm(`Remove “${name(target)}” from this map? Linked notes, cards and jobs stay unchanged.`)) return;
     multi = [];
     choose(target);
-    deleteNode();
+    await tick();
+    topicMenu = true;
   }
   function unlink() {
     if (!node || !editable) return;
@@ -894,7 +850,7 @@
     node.source = null;
     choose(node);
   }
-  /** Q65 E: adds a labelled cross connection, which never changes the tree or its layout. */
+  /** Adds a labelled cross connection, which never changes the tree or its layout. */
   function link(from: string, to: string, text: string) {
     if (!current || !editable || current.graph.edges.length >= 600 ||
       !current.graph.nodes.some(n => n.id === from) || !current.graph.nodes.some(n => n.id === to)) return "";
@@ -932,12 +888,11 @@
     current.graph.edges = current.graph.edges.filter((e) => e.id !== id);
     selectedEdge = "";
   }
-  function editEdge(id: string, field: "label" | "from" | "to", value: string) {
-    if (!current || !editable) return;
-    const e = current.graph.edges.find((e) => e.id === id);
-    if (!e) return;
+  function labelEdge(id: string, value: string) {
+    const e = current?.graph.edges.find((e) => e.id === id);
+    if (!e || !editable || e.label === value.trim()) return;
     remember();
-    e[field] = value;
+    e.label = value.trim();
   }
   /** Siblings in display order: the children of the same parent, or the parentless roots. */
   function siblingIds(id: string) {
@@ -971,7 +926,7 @@
       if (e.shiftKey) redo(); else void undo();
       return;
     }
-    if (pane.active && current && view === "edit" && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s") {
+    if (pane.active && current && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s") {
       e.preventDefault();
       finishInline(false);
       void save();
@@ -999,7 +954,14 @@
       else if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); e.stopPropagation(); choose(n); reorder(n, e.key === "ArrowUp" ? -1 : 1); }
       return;
     }
-    if (e.key === "Escape" && multi.length) { e.preventDefault(); e.stopPropagation(); multi = []; return; }
+    if (e.key === "Escape" && selected) { e.preventDefault(); e.stopPropagation(); if (multi.length) multi = []; else selected = ""; return; }
+    if (e.key === "Tab" && e.shiftKey) return;
+    if (e.key === "F2") {
+      e.preventDefault();
+      choose(n);
+      void tick().then(() => container?.querySelector<HTMLInputElement>(".topic .name")?.focus());
+      return;
+    }
     // Shift+arrows extend the selection to the topic the arrow moves to.
     const extend = e.shiftKey && e.key.startsWith("Arrow");
     if (!extend) choose(n);
@@ -1025,7 +987,7 @@
       } else if (target) { choose(target); focusOn(target.id); }
     } else if (e.key.length === 1) { e.preventDefault(); e.stopPropagation(); void editInline(n, e.key); }
   }
-  /** Q69: whether a pen hovers over the map or was used within PALM_MS; touches are then resting palms. */
+  /** Whether a pen hovers over the map or was used within PALM_MS; touches are then resting palms. */
   function penNear() {
     return penHover || performance.now() - penSeen < PALM_MS;
   }
@@ -1090,7 +1052,7 @@
     remember();
     current.graph.strokes = [...current.graph.strokes ?? [], {id: crypto.randomUUID(), node: owner.id, points: points.map(([x, y, p]): InkPoint => [local(x - owner.x), local(y - owner.y), p])}];
   }
-  /** Selects every shown topic whose centre lies inside the barrel-button loop (the Q65 multi-selection). */
+  /** Selects every shown topic whose centre lies inside the barrel-button loop. */
   function finishLasso(loop: [number, number][]) {
     const ids = new Set(lassoed(visibleNodes.map(n => ({id: n.id, x: n.x, y: n.y, ...box(n)})), loop));
     const hits = visibleNodes.filter(n => ids.has(n.id));
@@ -1165,8 +1127,7 @@
     gesture.moved = true;
     if (gesture.node) {
       const branch = gesture.branch, origin = gesture.before.graph.nodes.find((n) => n.id === gesture!.node)!;
-      placing = e.altKey && !detaching;
-      const target = detaching || placing ? undefined : dropCandidate(e, branch);
+      const target = detaching || e.altKey ? undefined : dropCandidate(e, branch);
       let ox = dx / current.viewport.zoom, oy = dy / current.viewport.zoom;
       if (target) {
         // Preview the drop: the branch snaps to where it would land, after the target's last child.
@@ -1200,8 +1161,13 @@
   /** Breaks a node (and its branch) off its parent as a floating root that keeps its place. */
   function detachBranch(n: Node) {
     if (!current) return;
+    const before = box(n);
     current.graph.edges = current.graph.edges.filter(e => !(treeEdges.has(e.id) && e.to === n.id));
     n.free = true;
+    // A topic on its own is drawn larger: it grows around its middle.
+    const after = box(n);
+    n.x = clampPosition(n.x - (after.w - before.w) / 2);
+    n.y = clampPosition(n.y - (after.h - before.h) / 2);
   }
   function detachSelected() {
     if (!current || !node || !editable || isRoot(node)) return;
@@ -1209,7 +1175,7 @@
     detachBranch(node);
     relayout(false);
   }
-  /** Q65 C: a freely placed node rejoins the automatic layout. */
+  /** A freely placed node rejoins the automatic layout. */
   function resetPosition() {
     if (!current || !node?.free || !editable) return;
     remember();
@@ -1228,16 +1194,6 @@
     }
     if (!gesture || !current || gesture.pointer !== e.pointerId) return;
     if (gesture.moved) lastTap.key = "";
-    const mergeTarget = !cancel && gesture.node && gesture.moved
-      ? Number(document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-merge-map]")?.getAttribute("data-merge-map")) : 0;
-    if (mergeTarget && isRoot(current.graph.nodes.find(n => n.id === gesture!.node)!)) {
-      const id = gesture.node;
-      Object.assign(current, clone(gesture.before));
-      gesture = null; dragging = ""; dropTarget = ""; detaching = false; placing = false;
-      if (stage?.hasPointerCapture(e.pointerId)) stage.releasePointerCapture(e.pointerId);
-      void transferBranch(id, mergeTarget);
-      return;
-    }
     const target = dropTarget;
     // Every picked branch moves when a picked topic is dragged; otherwise just the dragged one.
     const tops = (picked.has(gesture.node) ? pickedTops() : [gesture.node]).map(id => current!.graph.nodes.find(n => n.id === id)!).filter(Boolean);
@@ -1269,13 +1225,14 @@
       if (multi.length) multi = []; // A plain click picks just that topic.
       const tapped = current.graph.nodes.find(n => n.id === gesture!.node);
       if (tapped && doubleTap(tapped.id, e)) openCard(tapped);
-    } else if (gesture.moved) {
-      history = [...history.slice(-29), gesture.before];
-      future = [];
-      touch();
-    } else if (!gesture.box && doubleTap("stage", e)) quickAdd("");
+    } else if (gesture.moved) touch();
+    else if (!gesture.box) {
+      // A press on empty space lets go of what was selected; a second one adds a topic.
+      selected = ""; multi = []; selectedEdge = "";
+      if (doubleTap("stage", e)) quickAdd("");
+    }
     gesture = null;
-    dragging = ""; dropTarget = ""; detaching = false; placing = false; marquee = null;
+    dragging = ""; dropTarget = ""; detaching = false; marquee = null;
     if (stage?.hasPointerCapture(e.pointerId))
       stage.releasePointerCapture(e.pointerId);
   }
@@ -1291,7 +1248,7 @@
         clientY === undefined
           ? (rect?.height ?? 500) / 2
           : clientY - (rect?.top ?? 0);
-    remember();
+    touch();
     const v = current.viewport,
       z = Math.max(0.1, Math.min(4, v.zoom * factor));
     const from = { x: v.x, y: v.y, zoom: v.zoom };
@@ -1306,30 +1263,42 @@
   }
   function fit() {
     if (!current || !editable) return;
-    remember();
+    touch();
     frame();
   }
-  function frame() {
-    if (!current) return;
-    const ns = current.graph.nodes,
-      rect = stage?.getBoundingClientRect();
-    if (!ns.length) {
-      current.viewport = { x: 40, y: 40, zoom: 1 };
-      return;
-    }
+  /** Where every topic can be seen at once, in the middle; null before the canvas is drawn. */
+  function whole(): View | null {
+    const ns = current?.graph.nodes ?? [], rect = stage?.getBoundingClientRect();
+    if (!ns.length || !rect) return null;
     const left = Math.min(...ns.map((n) => n.x)),
       top = Math.min(...ns.map((n) => n.y)),
       width = Math.max(...ns.map((n) => n.x + box(n).w)) - left,
       height = Math.max(...ns.map((n) => n.y + box(n).h)) - top;
-    const w = rect?.width ?? 700,
-      h = rect?.height ?? 500,
-      z = Math.max(0.1, Math.min(1.25, (w - 60) / width, (h - 60) / height));
-    current.viewport = {
-      x: (w - width * z) / 2 - left * z,
-      y: (h - height * z) / 2 - top * z,
-      zoom: z,
-    };
+    // The tool pill keeps the canvas's foot.
+    const w = rect.width, h = rect.height - 60, z = Math.max(0.1, Math.min(1.25, (w - 60) / width, (h - 40) / height));
+    return { x: (w - width * z) / 2 - left * z, y: (h - height * z) / 2 - top * z, zoom: z };
   }
+  function frame() {
+    const view = whole();
+    if (current && view) current.viewport = view;
+  }
+  /** Whether a map just opened is better seen whole: it was last looked at in another window and is cut in this one, though it fits. */
+  function outOfView() {
+    const rect = stage?.getBoundingClientRect(), v = current?.viewport, fits = whole();
+    if (!rect || !v || !fits) return false;
+    const inside = (n: Node) => {
+      const size = box(n), x = n.x * v.zoom + v.x, y = n.y * v.zoom + v.y;
+      return x >= 0 && y >= 0 && x + size.w * v.zoom <= rect.width && y + size.h * v.zoom <= rect.height;
+    };
+    return visibleNodes.length === 1 || rect.width < 500 || (fits.zoom >= 0.6 ? !visibleNodes.every(inside) : !visibleNodes.some(inside));
+  }
+  // The panel at the right takes its width from both sides of what is on screen.
+  let lastWidth = 0;
+  $effect(() => {
+    const change = stageWidth - lastWidth;
+    if (lastWidth && stageWidth && change) untrack(() => { if (current) current.viewport.x += change / 2; });
+    lastWidth = stageWidth;
+  });
   function clampPosition(value: number) {
     return Math.max(-LIMIT, Math.min(LIMIT, Math.round(value)));
   }
@@ -1354,7 +1323,7 @@
   }
   /**
    * Edge paths. A node's tree edge is a horizontal branch curve from the parent's side to the
-   * child's facing side. Other connections (Q65 E) are arcs bent off the chord (brackets round the
+   * child's facing side. Other connections are arcs bent off the chord (brackets round the
    * right side when both pills share a column), fanned apart for bidirectional or parallel
    * connections, and stacked loops for self-connections, with endpoints on the pill borders so
    * arrowheads stay visible.
@@ -1607,86 +1576,11 @@
     }
     frame();
   }
-  function mapTitle(id: number) {
-    const m =
-      network?.maps.find((m) => m.id === id) ?? maps.find((m) => m.id === id);
-    return m ? `${m.title} #${m.id}` : `Map #${id}`;
-  }
-  const netGraph = $derived.by(() => {
-    if (!network) return { nodes: [] as GraphNode[], links: [] as GraphLink[] };
-    return {
-      nodes: network.nodes.map((n): GraphNode => ({
-        id: n.id,
-        label: n.label,
-        kind: n.kind,
-        group:
-          colorBy === "kind"
-            ? n.kind
-            : colorBy === "cluster"
-              ? `cluster ${n.cluster + 1}`
-              : n.maps.length > 1
-                ? "shared across maps"
-                : mapTitle(n.maps[0]),
-        size: Math.min(10, 1 + n.degree),
-        detail: `${n.kind} / in ${n.maps.length} map${n.maps.length === 1 ? "" : "s"} / ${n.degree} connections${n.live?.missing ? " / source deleted" : ""}`,
-      })),
-      links: network.edges.map((e): GraphLink => ({
-        source: e.from,
-        target: e.to,
-        label: e.weight > 1 ? `${e.label} ×${e.weight}` : e.label,
-        directed: true,
-        weight: e.weight,
-      })),
-    };
-  });
-  let networkRequest = 0;
-  async function loadNetwork() {
-    const ticket = ++networkRequest,
-      params = new URLSearchParams();
-    if (netMode) params.set("mode", netMode);
-    const chosen = netMaps.filter((id) => netChoices.some((m) => m.id === id));
-    if (chosen.length) params.set("map_ids", chosen.join(","));
-    if (mergeLabels) params.set("merge_labels", "true");
-    netBusy = true;
-    netError = "";
-    try {
-      const result = await api<Network>(`/schema/network?${params}`);
-      if (ticket !== networkRequest) return;
-      network = result;
-      if (!result.nodes.some((n) => n.id === netSelected)) netSelected = "";
-    } catch (e) {
-      if (ticket === networkRequest)
-        netError = e instanceof Error ? e.message : String(e);
-    } finally {
-      if (ticket === networkRequest) netBusy = false;
-    }
-  }
-  $effect(() => {
-    if (view !== "network") return;
-    void [netMode, netMaps.length, mergeLabels];
-    void loadNetwork();
-  });
-  function neighbors(id: string) {
-    const edges = network?.edges ?? [];
-    return {
-      out: edges.filter((e) => e.from === id),
-      in: edges.filter((e) => e.to === id && e.from !== id),
-    };
-  }
-  function netLabel(id: string) {
-    return network?.nodes.find((n) => n.id === id)?.label ?? id;
-  }
-  /** Leave the read-only graph for the editor with the node selected, focused and in view. */
-  async function editInMap(mapId: number, nodeId: string) {
-    if (current?.id !== mapId) {
-      await open(mapId);
-      if (current?.id !== mapId) return;
-    }
-    view = "edit";
-    const n = current!.graph.nodes.find((n) => n.id === nodeId);
-    if (!n) {
-      error = "That node is no longer in the saved map. Reload the network.";
-      return;
+  /** Selects a topic, unfolds what hides it, moves the map until it is in view and focuses it. */
+  async function reveal(n: Node) {
+    for (let p = parents.get(n.id), seen = new Set<string>(); p !== undefined && !seen.has(p); seen.add(p), p = parents.get(p)) {
+      const above = current!.graph.nodes.find((item) => item.id === p);
+      if (above?.collapsed) collapse(above);
     }
     choose(n);
     await tick();
@@ -1813,7 +1707,7 @@
         }),
       );
       jobIds = [];
-      drawer = "";
+      panel = "";
       await refresh();
     } catch (e) {
       failure(e);
@@ -1832,11 +1726,6 @@
       const result = await api<AutoLinks>(`/schema/backlinks?map_id=${id}`);
       if (current?.id !== id) return;
       autoLinks = result;
-      autoPicked = autoPicked.filter((n) =>
-        result.suggestions.some(
-          (s) => s.node_id === n && s.references.some((r) => !r.linked),
-        ),
-      );
     } catch (e) {
       autoError = e instanceof Error ? e.message : String(e);
     } finally {
@@ -1855,7 +1744,6 @@
           node_ids: nodeIds,
         }),
       );
-      autoPicked = [];
       await refresh();
       await loadAutoLinks();
     } catch (e) {
@@ -1867,9 +1755,7 @@
   }
   function focusNode(id: string) {
     const n = current?.graph.nodes.find((n) => n.id === id);
-    if (!n) return;
-    view = "edit";
-    choose(n);
+    if (n) void reveal(n);
   }
   function leaveFor(e: MouseEvent) {
     if (dirty && !confirm("Leave with unsaved map edits? Save or export first."))
@@ -1877,7 +1763,7 @@
   }
   $effect(() => {
     const id = current?.id ?? 0;
-    if (drawer === "links" && id && autoRequestedFor !== id) void loadAutoLinks();
+    if (panel === "links" && id && autoRequestedFor !== id) void loadAutoLinks();
   });
   $effect(() => {
     if (!current || !dirty) return;
@@ -1885,6 +1771,20 @@
     try { localStorage.setItem(draftKey(current.id), JSON.stringify(value)); }
     catch { error = "Local draft backup is unavailable; keep this tab open until saved."; }
   });
+  /** Something in the workspace changed: takes a newer save of the open map, and otherwise only what its links say. */
+  async function follow() {
+    const item = untrack(() => current);
+    if (!item || untrack(() => dirty || busy || saving)) return;
+    try {
+      const fresh = await api<MapItem>(`/schema/map?id=${item.id}`);
+      if (current !== item || dirty || busy || saving || gesture) return;
+      if (fresh.revision === item.revision) { item.live = fresh.live; return; }
+      const chosen = selected;
+      accepted(fresh);
+      const n = fresh.graph.nodes.find((n) => n.id === chosen);
+      if (n) choose(n);
+    } catch { /* The next change, or a save, reports it. */ }
+  }
   /** Embedded in a Notes page: open the page's own map, if it has one. */
   async function loadPageMap() {
     const id = pageId;
@@ -1915,33 +1815,11 @@
     const root = current?.graph.nodes[0];
     if (root) { choose(root); focusOn(root.id); }
   }
-  /** Ctrl K hands the Mind maps view a map to open (or asks for a new one) through the session. */
-  function handoff() {
-    if (embedded || section !== "schema") return false;
-    let wanted = 0, fresh = false;
-    try {
-      wanted = Number(sessionStorage.getItem("kitty.schema.open-map"));
-      fresh = sessionStorage.getItem("kitty.schema.new-map") === "1";
-      sessionStorage.removeItem("kitty.schema.open-map");
-      sessionStorage.removeItem("kitty.schema.new-map");
-    } catch { /* Nothing handed over. */ }
-    if (wanted && maps.some(m => m.id === wanted)) void open(wanted);
-    else if (fresh) { view = "edit"; creating = true; }
-    return Boolean(wanted || fresh);
-  }
   onMount(() => {
     const fonts = getComputedStyle(document.documentElement);
     uiFont = fonts.getPropertyValue("--font-ui").trim() || uiFont;
     void document.fonts?.ready.then(() => { pillWidths.clear(); fontsReady += 1; });
-    void refresh()
-      .then(() => {
-        if (embedded || handoff()) return;
-        let lastMap = 0;
-        try { lastMap = Number(localStorage.getItem(`kitty.schema.last-map.${section}`)); } catch { /* Use the first map if storage is unavailable. */ }
-        const first = maps.find(m => m.id === lastMap) ?? maps.find(m => m.mode === "study") ?? maps[0];
-        if (first) return open(first.id);
-      })
-      .catch(failure);
+    if (embedded) void refresh().catch(failure);
     const guard = (e: BeforeUnloadEvent) => {
       if (dirty) {
         e.preventDefault();
@@ -1954,7 +1832,6 @@
       clearTimeout(autosaveTimer);
       if (dirty && !blocked) void save();
       (onstatus ?? pane.setStatus)(null);
-      if (!embedded) pane.clearTrail(section);
     };
   });
   $effect(() => {
@@ -1969,7 +1846,7 @@
     autosaveTimer = setTimeout(() => void save(), 600);
     return () => clearTimeout(autosaveTimer);
   });
-  /** Q3: the save state is the tab's dot (or the host's, when it merges its own). */
+  /** The save state is the tab's dot (or the host's, when it merges its own). */
   const saveState = $derived<SaveStatus | null>(
     !current ? null
       : blocked || saveFailed ? { state: "failed", detail: error || "Couldn't save the map" }
@@ -1986,85 +1863,35 @@
     else if (revision !== seenRevision) {
       seenRevision = revision;
       void refresh().catch(failure);
-      if (current && !dirty && !busy && !saving) void open(current.id, true);
-      if (view === "network") void loadNetwork();
+      void follow();
     }
   });
-  // Chrome (Q18 D): what the top bar, the pill, the topic bar and their menus offer.
   const otherMaps = $derived(maps.filter(m => m.id !== current?.id));
   const subjectName = $derived.by(() => {
     const n = current?.graph.nodes.find(item => item.source?.kind === "subject");
     return n ? name(n) : "";
   });
-  // Inside Notes (Map mode) and Study the host reports its page or subject instead.
-  useFocus(() => !embedded && section === "schema" && current && view !== "network"
+  // A note page's own map is reported as that page.
+  useFocus(() => !embedded && current
     ? { kind: "map", id: current.id, title: current.title || "Untitled map",
         detail: [current.mode, subjectName, `${current.graph.nodes.length} nodes`].filter(Boolean).join(" · ") }
     : null);
-  const TEMPLATES = ["Blank", "Lecture", "Chapter", "Exam review"].map(value => ({value, label: value}));
-  const MODES = [{value: "study", label: "Study"}, {value: "general", label: "General"}, {value: "jobs", label: "Jobs"}];
-  const KINDS: Record<string, string> = {topic: "Topic", class: "Study class", idea: "Idea", skill: "Skill or goal", company: "Company", job: "Job note", task: "Task"};
-  const LAYOUTS = [["tree", "Tree"], ["radial", "Radial"], ["force", "Force"]] as const;
-  let switching = $state(false), layoutOpen = $state(false), styleOpen = $state(false), draftTitle = $state("");
-  let ctxWidth = $state(0);
-  /** Study's Mind map tab (Q5 C): no bars; the open map's title floats top left and opens a searchable switcher. */
-  const floating = $derived(!embedded && section === "study");
-  let mapQuery = $state(""), renaming = $state(false), renameFrom = "";
-  const mapMatches = $derived(maps.filter(m => m.title.toLowerCase().includes(mapQuery.trim().toLowerCase())));
-  const modeLabel = (id: string) => MODES.find(m => m.value === id)?.label ?? id;
-  function pickMap(id: number) {
-    switching = false;
-    view = "edit";
-    if (id !== current?.id) void open(id);
-  }
-  function newFromSwitcher() {
-    switching = false;
-    view = "edit";
-    creating = true;
-  }
-  /** Search field: Enter opens the first match; arrows walk the rows. */
-  function switcherKey(e: KeyboardEvent) {
-    const rows = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>("input[type=search], .find-row")];
-    const at = rows.indexOf(document.activeElement as HTMLElement);
-    if (e.key === "Enter" && at === 0) {
-      e.preventDefault();
-      if (mapMatches[0]) pickMap(mapMatches[0].id);
-    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      rows[(at + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length]?.focus();
-    }
-  }
-  function startRename() {
-    if (!current || !editable) return;
-    renameFrom = current.title;
-    renaming = true;
-  }
-  function endRename(keep: boolean) {
-    if (!renaming) return;
-    renaming = false;
-    if (!keep && current && current.title !== renameFrom) { remember(); current.title = renameFrom; }
-  }
-  /** M opens the switcher, N a new map, from anywhere on the tab except a topic (typing renames it), a field or a dialog. */
-  function mapShortcut(e: KeyboardEvent) {
-    if (!floating || !pane.active || busy || gesture || e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-    const key = e.key.toLowerCase();
-    if (key !== "m" && key !== "n") return;
-    const target = e.target as HTMLElement | null;
-    if (target?.isContentEditable || target?.closest("input, textarea, select, dialog, [role=dialog], [role=menu], [role=listbox], [data-node]")
-      || document.querySelector("dialog[open]")) return;
-    e.preventDefault();
-    if (key === "m") { creating = false; mapQuery = ""; switching = true; }
-    else newFromSwitcher();
-  }
-  /** Focuses and selects the rename field once it is drawn (after ⋯ hands focus back to its trigger). */
-  function focusField(node: HTMLInputElement) {
-    node.focus();
-    node.select();
-  }
-  const draggedRoot = $derived.by(() => {
-    const n = dragging ? current?.graph.nodes.find(item => item.id === dragging) : undefined;
-    return n && isRoot(n) ? n : undefined;
+  /** The topic's panel moves to the left when the topic itself stands at the right. */
+  const panelLeft = $derived.by(() => {
+    if (!node || !current || stageWidth < 620) return false;
+    const v = current.viewport, size = box(node), right = (node.x + size.w) * v.zoom + v.x;
+    return right > stageWidth - 290 && node.y * v.zoom + v.y < 260;
   });
+  /** On a phone it takes the canvas's width, at the end the topic does not stand in. */
+  const panelLow = $derived(!!node && !!current && node.y * current.viewport.zoom + current.viewport.y < stageHeight / 2);
+  function closePanel() {
+    panel = "";
+    search = "";
+  }
+  function endQuiz() {
+    recall = false;
+    revealed = [];
+  }
   /** Starts "Connect to…" from the selected topic: the next topic clicked (or Enter on) is the other end. */
   function startConnect() {
     if (!node || !editable) return;
@@ -2072,812 +1899,395 @@
     linking = node.id;
     focusOn(node.id);
   }
-  const mapActions = $derived<OverflowItem[]>(current ? [
-    ...(floating && view === "edit" ? [{label: "Rename map", onselect: startRename, disabled: !editable}, {separator: true} as const] : []),
-    {label: dirty ? "Export local edits" : "Export JSON", icon: "download", onselect: download},
-    {label: "Import map JSON…", onselect: () => importInput?.click(), disabled: busy},
-    {label: "Reload saved map", icon: "refresh", onselect: () => current && void open(current.id, true), disabled: busy},
+  const fullScreen: OverflowItem = {label: "Full screen", kbd: "Ctrl F", onselect: () => container && togglePanelFullscreen(container)};
+  const fromTemplate = $derived<OverflowItem>({label: "New from a template…", onselect: () => { template = "Lecture"; panel = "new"; }, disabled: busy});
+  const importMap = $derived<OverflowItem>({label: "Import…", onselect: () => importInput?.click(), disabled: busy});
+  const mapMenu = $derived<OverflowItem[]>(current ? [
+    {label: "Tree layout", onselect: () => arrange("tree"), disabled: !editable},
+    {label: "Radial layout", onselect: () => arrange("radial"), disabled: !editable},
+    {label: "Force layout", onselect: () => arrange("force"), disabled: !editable},
     {separator: true},
-    {label: autoNew ? `Linked mentions · ${autoNew} new` : "Linked mentions…", onselect: () => drawer = "links"},
-    {label: "Ask AI about this map…", icon: "ai", onselect: () => drawer = "ai"},
-    ...(current.mode === "jobs" && canImportJobs ? [{label: "Import tracked jobs…", icon: "jobs", onselect: () => { drawer = "jobs"; void findJobs(); }}] : []),
+    {label: "Outline…", onselect: () => (panel = "outline")},
+    {label: "Add a class or note…", onselect: () => (panel = "add"), disabled: !editable},
+    {label: "Mentions…", onselect: () => (panel = "links")},
+    {label: "Ask about this map…", onselect: () => (panel = "ai")},
+    {label: recall ? "End quiz" : "Quiz me", onselect: () => { if (recall) endQuiz(); else recall = true; }},
+    ...(current.mode === "jobs" && canImportJobs ? [{label: "Add tracked jobs…", onselect: () => { panel = "jobs"; void findJobs(); }}] : []),
     {separator: true},
-    {label: "Delete map…", danger: true, onselect: removeMap, disabled: !editable},
-  ] : [{label: "Import map JSON…", onselect: () => importInput?.click(), disabled: busy}]);
+    ...(embedded ? [] : [fromTemplate, importMap]),
+    {label: "Export", onselect: download},
+    // The list of notes deletes a map of its own.
+    ...(embedded ? [{separator: true} as const, {label: "Delete map…", danger: true, onselect: removeMap, disabled: !editable}] : [fullScreen]),
+  ] : [fromTemplate, importMap]);
+  if (untrack(() => !embedded)) usePageMenu(() => mapMenu);
   const topicActions = $derived<OverflowItem[]>(node && current ? [
-    {label: "Connect to…", icon: "tool-connector", onselect: startConnect, disabled: !editable},
-    {label: node.collapsed ? "Expand branch" : "Collapse branch", kbd: "Space", onselect: () => node && collapse(node)},
+    {label: "Connect to…", onselect: startConnect, disabled: !editable},
+    {label: node.collapsed ? "Expand branch" : "Collapse branch", kbd: "Space", onselect: () => node && collapse(node), disabled: !editable || !childIds.has(node.id)},
+    {label: "Detach", onselect: detachSelected, disabled: !editable || isRoot(node)},
     {label: "Reset position", onselect: resetPosition, disabled: !editable || !node.free},
+    {label: "Copy colour", kbd: "Alt C", onselect: copyStyle},
+    {label: "Paste colour", kbd: "Alt V", onselect: pasteStyle, disabled: !editable || !copiedStyle},
     {separator: true},
-    {label: "Split branch into map", onselect: () => node && void transferBranch(node.id), disabled: !editable},
-    ...(isRoot(node) ? otherMaps.slice(0, 8).map((m): OverflowItem => ({label: `Merge into “${m.title}”`, onselect: () => node && void transferBranch(node.id, m.id), disabled: !editable})) : []),
+    {label: "Make flashcards", onselect: () => void studyBranch("flashcards")},
+    {label: "Quiz this branch", onselect: () => void studyBranch("quiz")},
+    {label: "Start a session", onselect: () => void startBranchSession(), disabled: !editable},
+    ...(node.source?.kind === "note_page" || node.map_id ? [{label: node.map_id ? "Open its map" : "Open its note", onselect: () => node && openCard(node)}] : []),
     {separator: true},
-    {label: "Make flashcards", icon: "flashcards", onselect: () => void studyBranch("flashcards")},
-    {label: "Quiz this branch", icon: "questions", onselect: () => void studyBranch("quiz")},
-    {label: "Start session", icon: "study", onselect: () => void startBranchSession(), disabled: !editable},
-    ...(node.source?.kind === "note_page" || node.map_id ? [{label: node.map_id ? "Open linked map" : "Open note page", icon: "external", onselect: () => node && openCard(node)}] : []),
-    {separator: true},
-    {label: "Details…", onselect: () => details = true},
+    {label: "Move to its own map", onselect: () => node && void transferBranch(node.id), disabled: !editable},
+    {label: "All fields", checked: details, onselect: () => (details = !details)},
   ] : []);
 </script>
 
-<svelte:window onkeydowncapture={dragKey} onkeydown={mapShortcut} onpointerdowncapture={(e) => { if (!(e.target as Element).closest?.("svg.stage, .map-outline")) lastTap.key = ""; }} />
-<section class="schema" class:surface={!embedded} class:embedded class:floating aria-label="Mental schema maps" aria-busy={busy} data-save-state={saveState?.state ?? "none"} bind:this={container} use:fitHeight={420}>
-  {#snippet newMapChips()}
-    <Select label="Starting template" kind="segments" bind:value={template} options={TEMPLATES} />
-    <Select label="Map category" kind="segments" bind:value={mode} options={MODES} />
-  {/snippet}
-  {#snippet newMap(primary: boolean)}
-    <QuickAdd label="New map" placeholder="What are you learning?" bind:open={creating} bind:value={draftTitle} placement="bottom-start"
-      chips={newMapChips} onsave={startMap} onmore={(text) => { draftTitle = text; creatingFull = true; }}>
-      {#snippet trigger(props)}
-        {#if primary}<button type="button" class="pill primary page-action" {...props}><Icon name="plus" size={14} />New map</button>
-        {:else}<button type="button" class="icon-button" aria-label="New map" title={floating ? "New map (N)" : "New map"} aria-keyshortcuts={floating ? "N" : undefined} disabled={busy} {...props}><Icon name="plus" size={15} /></button>{/if}
-      {/snippet}
-    </QuickAdd>
-  {/snippet}
-  {#snippet swatches(size: "sm" | "md")}
-    <span class="swatches {size}" role="group" aria-label="Colours">
-      {#each PALETTE as slot, index (slot)}<button class="swatch" style:--dot={`var(--${slot})`} aria-label={`Colour ${index + 1}`} aria-pressed={!!node && node.color === slot}
-        title={`Colour ${index + 1}`} disabled={!editable || !picked.size} onclick={() => paint(slot)}></button>{/each}
-      <button class="swatch auto" aria-label="Automatic colour" aria-pressed={!!node && !node.color} title="Automatic branch colour" disabled={!editable || !picked.size} onclick={() => paint(undefined)}></button>
-    </span>
-  {/snippet}
+<svelte:window onkeydowncapture={dragKey} onpointerdowncapture={(e) => { if (!(e.target as Element).closest?.("svg.stage")) lastTap.key = ""; }} />
 
-  {#snippet layoutMenu(icon: boolean)}
-    <Popover bind:open={layoutOpen} label="Layout" placement="bottom-end" role="menu" class="layout-menu">
-      {#snippet trigger(props)}
-        {#if icon}<button type="button" class="icon-button" aria-label="Layout" disabled={!editable} title="Lay the map out again" {...props}><Icon name="tool-connector" size={15} /></button>
-        {:else}<button type="button" class="bar-btn" disabled={!editable} title="Lay the map out again" {...props}><Icon name="tool-connector" size={14} />Layout<span class="chev" aria-hidden="true">▾</span></button>{/if}
-      {/snippet}
-      {#each LAYOUTS as [id, text] (id)}<button type="button" role="menuitem" class="menu-item" onclick={() => { layoutOpen = false; arrange(id); }}>{text}</button>{/each}
-    </Popover>
-  {/snippet}
+{#snippet swatches()}
+  <div class="swatches" role="group" aria-label="Colours">
+    {#each PALETTE as slot, index (slot)}<button type="button" class="swatch" style:--dot={`var(--${slot})`} aria-label={`Colour ${index + 1}`} aria-pressed={!!node && node.color === slot} disabled={!editable} onclick={() => paint(slot)}></button>{/each}
+    <button type="button" class="swatch auto" aria-label="Automatic colour" title="Automatic colour" aria-pressed={!!node && !node.color} disabled={!editable} onclick={() => paint(undefined)}></button>
+    {#if picked.size > 1 || (node && childIds.has(node.id))}<button type="button" class="branch" aria-pressed={paintBranch} onclick={() => (paintBranch = !paintBranch)}>Whole branch</button>{/if}
+  </div>
+{/snippet}
 
-  {#if floating}
-    <!-- Q5 C: no bars; the title floats top left and opens the switcher, the map's actions float top right. -->
-    <div class="float left">
-      {#if renaming && current}
-        <input class="float-title" aria-label="Map title" value={current.title} maxlength="200" {@attach focusField}
-          oninput={(e) => { remember(); current!.title = e.currentTarget.value; }}
-          onkeydown={(e) => { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); e.stopPropagation(); endRename(e.key === "Enter"); } }}
-          onblur={() => endRename(true)} />
-      {:else}
-        {@const title = view === "network" ? "All maps, merged" : current ? current.title || "Untitled map" : "Maps"}
-        <Popover bind:open={switching} label="Maps" placement="bottom-start" class="map-find" onopen={() => (mapQuery = "")}>
-          {#snippet trigger(props)}
-            <button type="button" class="float-switch" aria-label={`Switch map: ${title}`} title="Switch map (M)" aria-keyshortcuts="M" disabled={busy} {...props}>
-              <Icon name="schema" size={15} /><strong>{title}</strong>{#if subjectName && current && view !== "network"}<span class="cls">{subjectName}</span>{/if}<span class="chev" aria-hidden="true">▾</span>
-            </button>
-          {/snippet}
-          <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div class="find" onkeydown={switcherKey}>
-            <label class="find-search">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"
-                ><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg
-              >
-              <input type="search" aria-label="Find a map" placeholder="Find a map" bind:value={mapQuery} />
-              <kbd>M</kbd>
-            </label>
-            <div class="find-rows">
-              {#each mapMatches as m (m.id)}
-                <button type="button" class="find-row" aria-current={m.id === current?.id && view !== "network" ? "true" : undefined} onclick={() => pickMap(m.id)}
-                  ><span class="name">{m.title || "Untitled map"}</span><span class="cls">{modeLabel(m.mode)}</span></button>
-              {:else}<p class="hint">{maps.length ? "No map matches." : "No maps yet."}</p>{/each}
-            </div>
-            <hr class="rule" />
-            {#if maps.length > 1}
-              <button type="button" class="find-row" aria-current={view === "network" ? "true" : undefined} onclick={() => { switching = false; view = "network"; }}
-                ><span class="name">All maps, merged</span></button>
-            {/if}
-            <button type="button" class="find-row" onclick={newFromSwitcher}><span class="name"><Icon name="plus" size={13} />New map</span><kbd>N</kbd></button>
+<section class="schema" data-fills-window aria-label="Mental schema maps" aria-busy={busy} data-save-state={saveState?.state ?? "none"} bind:this={container}>
+  <div class="main">
+    {#if error}
+      <p class="notice" role="alert">
+        <span>{error}</span>
+        {#if blocked && current}
+          <button type="button" class="button" onclick={download}>Export edits</button>
+          <button type="button" class="button" onclick={() => current && void open(current.id, true)}>Reload saved</button>
+        {:else if saveFailed}<button type="button" class="button" onclick={() => { saveFailed = false; error = ""; void save(); }}>Retry</button>{/if}
+        <button type="button" class="icon-button" aria-label="Dismiss" onclick={() => (error = "")}><Icon name="close" size={14} /></button>
+      </p>
+    {/if}
+    <input type="file" accept="application/json,.json" hidden bind:this={importInput} onchange={importFile} />
+
+    {#if current}
+      <div class="canvas" bind:clientWidth={stageWidth} bind:clientHeight={stageHeight}>
+        {#if !embedded}<input class="map-name" aria-label="Map name" value={current.title} maxlength="200" autocomplete="off" disabled={!editable} oninput={(e) => nameMap(e.currentTarget.value)}
+          onkeydown={(e) => { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); e.currentTarget.blur(); } }} onblur={(e) => (e.currentTarget.value = current?.title ?? "")} />{/if}
+        {#if linking}<p class="floating top" role="status">Choose the other topic</p>
+        {:else if recall}
+          <div class="floating top" role="toolbar" aria-label="Quiz">
+            <button type="button" class="tool" disabled={!node} onclick={() => (revealed = [...revealed, selected])}>Reveal</button>
+            <button type="button" class="tool" onclick={() => (revealed = current!.graph.nodes.map(n => n.id))}>Reveal all</button>
+            <button type="button" class="tool" onclick={endQuiz}>End quiz</button>
           </div>
-        </Popover>
-      {/if}
-    </div>
-    <div class="float right">
-      {#if current && view === "edit"}{@render layoutMenu(true)}{/if}
-      {#if current}{@render newMap(false)}{/if}
-      <OverflowMenu label="More map actions" items={mapActions} />
-    </div>
-  {:else if !embedded}
-    <header class="top">
-      <Popover bind:open={switching} label="Maps" placement="bottom-start" class="map-switcher">
-        {#snippet trigger(props)}
-          <button type="button" class="switcher" aria-label="Switch map" title="Switch map" disabled={busy} {...props}><Icon name="schema" size={15} /><span>Maps</span><span class="chev" aria-hidden="true">▾</span></button>
-        {/snippet}
-        <div class="switch-list">
-          {#each maps as m (m.id)}
-            <button type="button" class="switch-item" aria-current={m.id === current?.id && view !== "network" ? "true" : undefined}
-              onclick={() => { switching = false; view = "edit"; if (m.id !== current?.id) void open(m.id); }}>{m.title}<small>{m.mode}</small></button>
-          {:else}<p class="hint">No maps yet.</p>{/each}
-        </div>
-        {#if maps.length > 1}
-          <hr class="rule" />
-          <button type="button" class="switch-item" aria-current={view === "network" ? "true" : undefined} onclick={() => { switching = false; view = "network"; }}>All maps, merged</button>
         {/if}
-      </Popover>
-      {#if current}{@render newMap(false)}{/if}
-      {#if current && view !== "network"}
-        <span class="slash" aria-hidden="true">/</span>
-        <input class="title" aria-label="Map title" value={current.title} maxlength="200" disabled={!editable}
-          oninput={(e) => { remember(); current!.title = e.currentTarget.value; }} />
-        {#if subjectName}<span class="subject" title="Linked study class"><i class="dot" aria-hidden="true"></i>{subjectName}</span>{/if}
-      {/if}
-      <span class="grow"></span>
-      {#if current && view === "edit"}{@render layoutMenu(false)}{/if}
-      {#if section === "schema"}<AskRika />{/if}
-      <OverflowMenu label="More map actions" items={mapActions} />
-    </header>
-  {/if}
 
-  {#if error}
-    <div role="alert" class="map-error">
-      <span>{error}</span>
-      {#if blocked && current}
-        <button type="button" class="link" onclick={download}>Export edits</button>
-        <button type="button" class="link" onclick={() => current && void open(current.id, true)}>Reload saved</button>
-      {:else if saveFailed}<button type="button" class="link" onclick={() => { saveFailed = false; error = ""; void save(); }}>Retry</button>{/if}
-      <button type="button" class="icon-button" aria-label="Dismiss" onclick={() => error = ""}><Icon name="close" size={13} /></button>
-    </div>
-  {/if}
-  <input type="file" accept="application/json,.json" hidden bind:this={importInput} onchange={importFile} />
-
-  {#if view === "network" && !embedded}
-    <div class="views network-view">
-      <aside class="side">
-        <span class="eyebrow">Filters</span>
-        <div class="field"><span>Category</span><Select label="Category" kind="list" bind:value={netMode} disabled={netBusy} options={[{value: "", label: "All categories"}, ...MODES]} /></div>
-        <fieldset class="map-picks">
-          <legend>Maps</legend>
-          <button type="button" class="link" onclick={() => netMaps = []} disabled={!netMaps.length}>Use all maps</button>
-          {#each netChoices as m (m.id)}<label class="check"><input type="checkbox" checked={netMaps.includes(m.id)}
-              onchange={(e) => { netMaps = e.currentTarget.checked ? [...netMaps, m.id] : netMaps.filter((id) => id !== m.id); }} />{m.title}</label>
-          {:else}<p class="hint">No maps in this category yet.</p>{/each}
-        </fieldset>
-        <label class="check" title="Linked classes, jobs and companies always unify across maps; this also joins unlinked topics with the same kind and label."><input type="checkbox" bind:checked={mergeLabels} />Merge same-name topics</label>
-        <div class="field"><span>Colour by</span><Select label="Colour by" kind="segments" value={colorBy} onchange={(value) => colorBy = value as typeof colorBy}
-          options={[{value: "cluster", label: "Cluster"}, {value: "kind", label: "Kind"}, {value: "map", label: "Map"}]} /></div>
-        <Button size="sm" onclick={() => loadNetwork()} disabled={netBusy}>Refresh</Button>
-        {#if network}<p class="hint">{network.maps.length} maps · {network.nodes.length} topics · {network.clusters.length} clusters{dirty ? " · open map's unsaved edits not included" : ""}</p>{/if}
-        {#if network?.clusters.length}<ol class="clusters">
-            {#each network.clusters.slice(0, 12) as c (c.id)}<li>Cluster {c.id + 1}: {c.size} topic{c.size === 1 ? "" : "s"}, hub “{c.label}”</li>{/each}
-          </ol>{/if}
-      </aside>
-      <main class="graph-pane">
-        {#if netError}<div role="alert" class="map-error">{netError}</div>{/if}
-        {#if pane.active}
-          <SchemaNetwork title="Merged schema network" nodes={netGraph.nodes} links={netGraph.links} bind:layout={netLayout}
-            selected={netSelected || null} onSelect={(id) => { netSelected = id; }} />
+        <!-- The one place a topic or a connection is edited; it stands clear of what is selected. -->
+        {#if node && !dragging && !linking && !labelling && !editing}
+          {@const n = node}
+          <aside class="floating topic" class:left={panelLeft} class:low={panelLow} aria-label="Topic">
+            <div class="topic-head">
+              {#if picked.size > 1}<b>{picked.size} topics</b>
+              {:else}<input class="name" aria-label="Topic name" bind:value={draftLabel} maxlength="200" disabled={!editable} oninput={updateNode} onkeydown={(e) => { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); focusOn(n.id); } }} />
+                <OverflowMenu label="Topic actions" items={topicActions} bind:open={topicMenu} />{/if}
+              <button type="button" class="icon-button" aria-label={picked.size > 1 ? `Delete ${picked.size} topics` : "Delete topic"} title="Delete (Del)" disabled={!editable} onclick={deleteNode}><Icon name="trash" size={15} /></button>
+            </div>
+            {@render swatches()}
+            {#if picked.size === 1}
+              <textarea aria-label="Topic notes" placeholder="Notes" bind:value={draftNotes} maxlength="10000" rows={details ? 5 : 2} disabled={!editable} oninput={updateNode}></textarea>
+              {#each crossLinks as e (e.id)}
+                {@const other = current.graph.nodes.find(item => item.id === (e.from === n.id ? e.to : e.from))}
+                <div class="link">
+                  <span>{e.from === n.id ? "to" : "from"} {other ? name(other) : "?"}</span>
+                  <input aria-label={`Connection with ${other ? name(other) : "a topic"}`} value={e.label} maxlength="200" placeholder="Relation" disabled={!editable} onchange={(event) => labelEdge(e.id, event.currentTarget.value)} />
+                  <button type="button" class="icon-button" aria-label={`Remove the connection with ${other ? name(other) : "a topic"}`} disabled={!editable} onclick={() => removeEdge(e.id)}><Icon name="close" size={13} /></button>
+                </div>
+              {/each}
+              {#if details}
+                {@const url = safeUrl((n.source ? current.live[n.id]?.url : undefined) ?? n.url)}
+                <label class="field">Link<input type="url" bind:value={draftUrl} maxlength="4000" placeholder="https://" disabled={!editable} oninput={updateNode} /></label>
+                {#if url}<a href={url} target="_blank" rel="noopener noreferrer">Open link</a>{/if}
+                <div class="field"><span>Under</span><Select label="Move under" kind="search" value={parents.get(n.id) ?? ""} disabled={!editable} onchange={reparent}
+                  options={[{value: "", label: "Nothing"}, ...current.graph.nodes.filter(item => !descendants(n.id).has(item.id)).map(item => ({value: item.id, label: name(item)}))]} /></div>
+                {#if otherMaps.length}
+                  <div class="field"><span>Opens map</span><Select label="Opens map" kind="search" value={n.map_id ? String(n.map_id) : ""} disabled={!editable} onchange={(value) => { remember(); n.map_id = value ? Number(value) : null; }}
+                    options={[{value: "", label: "None"}, ...otherMaps.map(m => ({value: String(m.id), label: m.title}))]} /></div>
+                  {#if isRoot(n)}<div class="field"><span>Merge into</span><Select label="Merge into" kind="search" value="" placeholder="Another map" disabled={!editable} onchange={(value) => void transferBranch(n.id, Number(value))}
+                    options={otherMaps.map(m => ({value: String(m.id), label: m.title}))} /></div>{/if}
+                {/if}
+                {#if n.source}
+                  {@const live = current.live[n.id]}
+                  <div class="field"><span>Linked {n.source.kind.replace("_", " ")}</span>
+                    {#if live?.missing}<p class="warn">The source was deleted.</p>{:else if n.kind === "job"}<p>{[live?.company, live?.status ?? "No application", live?.closed_at ? "Closed" : ""].filter(Boolean).join(", ")}</p>{/if}
+                    <button type="button" class="button" disabled={!editable} onclick={unlink}>Unlink</button></div>
+                {/if}
+              {/if}
+            {/if}
+          </aside>
+        {:else if chosenEdge && !labelling}
+          {@const e = chosenEdge}
+          <aside class="floating topic" aria-label="Connection">
+            <div class="topic-head">
+              <input class="name" aria-label="Connection name" placeholder="Relation" value={e.label} maxlength="200" disabled={!editable} onchange={(event) => labelEdge(e.id, event.currentTarget.value)} />
+              <button type="button" class="icon-button" aria-label="Delete connection" title="Delete connection" disabled={!editable} onclick={() => removeEdge(e.id)}><Icon name="trash" size={15} /></button>
+            </div>
+          </aside>
         {/if}
-      </main>
-      <aside class="side">
-        {#if netNode}
-          {@const links = neighbors(netNode.id)}
-          <h2>{netNode.label}</h2>
-          <Badge label={netNode.kind} />
-          <p class="hint">Cluster {netNode.cluster + 1} · {netNode.degree} connection{netNode.degree === 1 ? "" : "s"}</p>
-          {#if netNode.source}
-            {#if netNode.live?.missing}<p class="hint warn">Source deleted; unlink it in each map below.</p>{/if}
-            {#if netNode.kind === "job" && !netNode.live?.missing}<p class="hint">{netNode.live?.company ?? "Unavailable"} · {netNode.live?.status ?? "No application"} · {netNode.live?.queue_state ?? "Unavailable"}{netNode.live?.closed_at ? " · closed" : ""}</p>{/if}
-          {/if}
-          {#if safeUrl(netNode.url)}<a href={safeUrl(netNode.url)} target="_blank" rel="noopener noreferrer">Open source ↗</a>{/if}
-          <span class="eyebrow">Appears in</span>
-          <ul class="members">
-            {#each netNode.members as m (`${m.map_id}:${m.node_id}`)}<li>
-                <strong>{mapTitle(m.map_id)}</strong> <small>as “{m.label}”</small>
-                {#if m.notes}<p class="notes">{m.notes}</p>{/if}
-                <Button size="sm" onclick={() => editInMap(m.map_id, m.node_id)} disabled={busy}>Edit in map</Button>
-              </li>{/each}
-          </ul>
-          <span class="eyebrow">Connections</span>
-          <ul class="members">
-            {#each links.out as e (e.id)}<li>→ {e.label || "(unlabeled)"} → {netLabel(e.to)} <small>×{e.weight} in {e.maps.map(mapTitle).join(", ")}</small></li>{/each}
-            {#each links.in as e (e.id)}<li>← {e.label || "(unlabeled)"} ← {netLabel(e.from)} <small>×{e.weight} in {e.maps.map(mapTitle).join(", ")}</small></li>{/each}
-            {#if !links.out.length && !links.in.length}<li class="hint">No connections.</li>{/if}
-          </ul>
-        {:else}<p class="hint">Select a topic to see where it appears.</p>{/if}
-      </aside>
-    </div>
-  {:else if current}
-    <div class="canvas" bind:clientWidth={stageWidth}>
-      {#if dragging}<p class="drag-hint" role="status">{detaching ? "Detached · drop anywhere to leave it floating · D to reattach" : placing ? "Placing freely · release to leave it here" : dropTarget ? `Drop on “${name(current.graph.nodes.find(n => n.id === dropTarget)!)}” to move it there` : "Drop on a topic to move it there · Alt places it freely · D detaches the branch"}</p>
-      {:else if linking}<p class="drag-hint" role="status">Click a topic to connect “{name(current.graph.nodes.find(n => n.id === linking)!)}” to it · Esc cancels</p>
-      {:else if inkMode}<p class="drag-hint" role="status">Ink sticks to the nearest topic · flip the pen to erase</p>{/if}
-      {#if draggedRoot && otherMaps.length}
-        <div class="merge-targets" role="group" aria-label="Merge map drop targets">
-          <span>Drop into</span>
-          {#each otherMaps.slice(0, 8) as m (m.id)}<button type="button" data-merge-map={m.id}>{m.title}</button>{/each}
-        </div>
-      {/if}
-      {#if recall}
-        <div class="recall-bar" role="toolbar" aria-label="Quiz">
-          <span>Quiz · recall the hidden topics</span>
-          <button type="button" class="cb" disabled={!node} onclick={() => revealed = [...revealed, selected]}>Reveal selected</button>
-          <button type="button" class="cb" onclick={() => revealed = current!.graph.nodes.map(n => n.id)}>Reveal all</button>
-          <button type="button" class="cb" onclick={() => { recall = false; revealed = []; }}>End quiz</button>
-        </div>
-      {/if}
-      {#if outline}
-        <div class="map-outline" role="tree" aria-label="Mind map outline">
-          {#each visibleNodes as n (n.id)}
-            <div style={`padding-left: ${depth(n.id) * 16}px`} role="treeitem" aria-level={depth(n.id) + 1} aria-selected={selected === n.id}>
-              <button type="button" class="fold-toggle" onclick={() => collapse(n)} title="Collapse branch">{n.collapsed ? "▸" : "▾"}</button>
-              <button type="button" class="outline-item" class:active={selected === n.id} oncontextmenu={event => deleteAtPointer(event, n)} onkeydown={e => nodeKey(e, n)} onclick={() => choose(n)} onpointerup={e => { if (doubleTap(`outline:${n.id}`, e)) openCard(n); }}>{hiddenLabel(n) ? "?" : name(n)}</button>
-            </div>
-          {/each}
-        </div>
-      {/if}
-      {#if !current.graph.nodes.length}<p class="canvas-empty">Press + Topic or double-click to add a first topic.</p>{/if}
-      {#if node && !dragging && !editing && !linking && !labelling && editable && visibleNodes.includes(node)}
-        {@const v = current.viewport}
-        {@const top = node.y * v.zoom + v.y + 8}
-        <!-- Q18: a small bar rides on the selected topic (under it near the stage top). -->
-        <div class="ctx-bar" class:below={top < 56} role="toolbar" aria-label="Topic" bind:offsetWidth={ctxWidth}
-          style:left={`${Math.max(8, Math.min(node.x * v.zoom + v.x, stageWidth - ctxWidth - 8))}px`}
-          style:top={`${top < 56 ? top + box(node).h * v.zoom + 8 : top - 8}px`}>
-          {#if picked.size > 1}<span class="count">{picked.size} selected</span><span class="vr" aria-hidden="true"></span>{/if}
-          <Popover bind:open={styleOpen} label="Topic style" placement="bottom-start" class="topic-style">
-            {#snippet trigger(props)}
-              <button type="button" class="cb colour" aria-label="Topic colour" title="Colour and style" {...props}><span class="swatch on" style:--dot={nodeColor(node)}></span><span class="chev" aria-hidden="true">▾</span></button>
-            {/snippet}
-            {@render swatches("md")}
-            <div class="style-row">
-              <button type="button" class="cb" aria-pressed={paintBranch} title="Colour the topic's whole branch" onclick={() => paintBranch = !paintBranch}>Whole branch</button>
-              <button type="button" class="cb" aria-keyshortcuts="Alt+C" title="Copy style (Alt+C)" onclick={copyStyle}>Copy style</button>
-              <button type="button" class="cb" aria-keyshortcuts="Alt+V" title="Paste style (Alt+V)" disabled={!copiedStyle} onclick={pasteStyle}>Paste style</button>
-            </div>
-          </Popover>
-          {#if picked.size === 1}
-            <span class="vr" aria-hidden="true"></span>
-            <button type="button" class="cb" title="Rename (Ctrl+Enter, or just type)" onclick={() => node && editInline(node)}>Rename</button>
-            <button type="button" class="cb" title="Break the branch off as a floating piece (D while dragging)" disabled={isRoot(node)} onclick={detachSelected}>Detach</button>
-            <OverflowMenu label="More topic actions" placement="bottom-start" items={topicActions} />
-          {/if}
-          <span class="vr" aria-hidden="true"></span>
-          <button type="button" class="cb icon" aria-label={picked.size > 1 ? `Delete ${picked.size} topics` : "Delete topic"} aria-keyshortcuts="Delete" title="Delete (Del)" onclick={deleteNode}><Icon name="close" size={13} /></button>
-        </div>
-      {/if}
-      <svg
-        bind:this={stage}
-        class="stage"
-        class:ink-mode={inkMode}
-        aria-label="Mind map. Drag topics to reparent, Alt-drag to place freely, drag empty space to pan, double-tap a topic to edit it. Tab adds a child, Enter a sibling, arrows move, Shift+arrows select several, Ctrl+arrows reorder, Space folds. With a pen: Ink draws, the barrel button lassoes topics, the eraser end erases ink."
-        role="group"
-        onpointerdown={(e) => down(e)}
-        onpointerover={notePen}
-        onpointerleave={notePen}
-        onpointermove={move}
-        onpointerup={(e) => end(e)}
-        onpointercancel={(e) => end(e, true)}
-        onlostpointercapture={(e) => end(e, true)}
-        onwheel={(e) => {
-          e.preventDefault();
-          zoom(e.deltaY < 0 ? 1.1 : 1 / 1.1, e.clientX, e.clientY);
-        }}
-      >
-        <defs
-          ><marker id={`${pane.id}-schema-arrow`} markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto" markerUnits="strokeWidth"
-            ><path d="M0,0 L10,4 L0,8 z" fill="var(--violet)" /></marker
-          ><marker id={`${pane.id}-schema-arrow-active`} markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto" markerUnits="strokeWidth"
-            ><path d="M0,0 L10,4 L0,8 z" fill="var(--accent)" /></marker
-          ></defs
+
+        <svg
+          bind:this={stage}
+          class="stage"
+          class:ink-mode={inkMode}
+          aria-label="Mind map. Tab adds a topic under this one, Enter one beside it, arrows move, Control with arrows reorders, Shift with arrows selects several, Space folds, F2 edits."
+          role="group"
+          onpointerdown={(e) => down(e)}
+          onpointerover={notePen}
+          onpointerleave={notePen}
+          onpointermove={move}
+          onpointerup={(e) => end(e)}
+          onpointercancel={(e) => end(e, true)}
+          onlostpointercapture={(e) => end(e, true)}
+          onwheel={(e) => {
+            e.preventDefault();
+            zoom(e.deltaY < 0 ? 1.1 : 1 / 1.1, e.clientX, e.clientY);
+          }}
         >
-        <g transform={`translate(${current.viewport.x},${current.viewport.y}) scale(${current.viewport.zoom})`}>
-          {#each shownEdges.filter(e => !(e.to === dragging && treeEdges.has(e.id) && (detaching || (dropTarget && dropTarget !== e.from)))) as e (e.id)}
-            {@const shape = geometry.get(e.id)}
-            {#if shape}<path
-                d={shape.d}
-                class="edge"
-                class:branch={shape.tree}
-                class:cross={!shape.tree}
-                class:active={selectedEdge === e.id}
-                style:--b={nodeColor(current.graph.nodes.find(n => n.id === e.to)!)}
-                marker-end={shape.tree ? undefined : selectedEdge === e.id ? `url(#${pane.id}-schema-arrow-active)` : `url(#${pane.id}-schema-arrow)`}
-              /><path d={shape.d} class="edge-hit" data-edge={e.id} />{/if}
-          {/each}
-          {#if dragging && dropTarget}<path class="snap-preview" d={snapPath(dropTarget, dragging)} />{/if}
-          <!-- Labels sit under the pills so a label never blocks a topic. -->
-          {#each shownEdges as e (e.id)}
-            {@const shape = geometry.get(e.id)}
-            {#if shape && e.label && labelling !== e.id}<text x={shape.lx} y={shape.ly} class="edge-label" class:active={selectedEdge === e.id} data-edge={e.id} text-anchor="middle"
-                >{e.label.length > 32 ? e.label.slice(0, 31) + "…" : e.label}</text
-              >{/if}
-          {/each}
-          {#each visibleNodes as n (n.id)}
-            {@const size = box(n)}
-            {@const root = isRoot(n)}
-            {@const folded = hiddenCount(n)}
-            <g
-              transform={`translate(${n.x},${n.y})`}
-              data-node={n.id}
-              id={`${pane.id}-node-${n.id}`}
-              role="button"
-              tabindex="0"
-              aria-label={`${n.kind}: ${hiddenLabel(n) ? "Recall" : name(n)}${folded ? `, ${folded} hidden` : ""}${n.free && !root ? ", placed freely" : ""}. Tab child, Enter sibling, arrows move, Control arrows reorder, Control Enter or type to rename, Space collapse.`}
-              class:selected={picked.has(n.id)}
-              class:root
-              class:drop-target={dropTarget === n.id}
-              class:dragging={dragging === n.id}
-              class:detaching={detaching && dragging === n.id}
-              class:painted={!!n.color}
-              class="graph-node"
-              style:--b={nodeColor(n)}
-              onpointerdown={(e) => down(e, n.id)}
-              onkeydown={(e) => nodeKey(e, n)}
-              oncontextmenu={(event) => deleteAtPointer(event, n)}
-            >
-              <rect class="pill" width={size.w} height={size.h} rx={size.h / 2} />
-              {#if !root}<circle class="dot" cx="16" cy={size.h / 2} r="4" />{/if}
-              <text class="label" x={root ? (size.w - (folded ? 26 : 0)) / 2 : 28} y={size.h / 2 + 4.5} text-anchor={root ? "middle" : "start"}>{pillText(n)}</text>
-              {#if folded}<g class="fold" transform={`translate(${size.w - 17},${size.h / 2})`}><circle r="9" /><text y="3.5" text-anchor="middle">{folded > 99 ? "99+" : folded}</text></g>{/if}
-              {#if editing === n.id}
-                <foreignObject x="0" y="0" width={Math.max(size.w, 180)} height={size.h}>
-                  <input id={`${pane.id}-map-inline-label`} class="inline-label" aria-label="Node label" bind:value={inlineLabel} maxlength="200"
-                    onpointerdown={e => e.stopPropagation()}
-                    oninput={e => updateInline(e.currentTarget.value)}
-                    onkeydown={(e) => {
-                      e.stopPropagation();
-                      if (e.key === "Escape") {e.preventDefault(); finishInline();}
-                      else if (e.key === "Tab") {e.preventDefault(); finishInline(false); quickAdd(selected);}
-                      else if (e.key === "Enter") {e.preventDefault(); finishInline(false); quickAdd(parents.get(selected) ?? "", selected);}
-                    }} onblur={() => {if (editing === n.id) finishInline(false);}} />
+          <defs
+            ><marker id={`${pane.id}-schema-arrow`} markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto" markerUnits="strokeWidth"
+              ><path d="M0,0 L10,4 L0,8 z" fill="var(--muted)" /></marker
+            ><marker id={`${pane.id}-schema-arrow-active`} markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto" markerUnits="strokeWidth"
+              ><path d="M0,0 L10,4 L0,8 z" fill="var(--accent)" /></marker
+            ></defs
+          >
+          <g transform={`translate(${current.viewport.x},${current.viewport.y}) scale(${current.viewport.zoom})`}>
+            {#each shownEdges.filter(e => !(e.to === dragging && treeEdges.has(e.id) && (detaching || (dropTarget && dropTarget !== e.from)))) as e (e.id)}
+              {@const shape = geometry.get(e.id)}
+              {#if shape}<path
+                  d={shape.d}
+                  class="edge"
+                  class:branch={shape.tree}
+                  class:cross={!shape.tree}
+                  class:active={selectedEdge === e.id}
+                  style:--b={nodeColor(current.graph.nodes.find(n => n.id === e.to)!)}
+                  marker-end={shape.tree ? undefined : selectedEdge === e.id ? `url(#${pane.id}-schema-arrow-active)` : `url(#${pane.id}-schema-arrow)`}
+                /><path d={shape.d} class="edge-hit" data-edge={e.id} />{/if}
+            {/each}
+            {#if dragging && dropTarget}<path class="snap-preview" d={snapPath(dropTarget, dragging)} />{/if}
+            <!-- Labels sit under the pills so a label never blocks a topic. -->
+            {#each shownEdges as e (e.id)}
+              {@const shape = geometry.get(e.id)}
+              {#if shape && e.label && labelling !== e.id}<text x={shape.lx} y={shape.ly} class="edge-label" class:active={selectedEdge === e.id} data-edge={e.id} text-anchor="middle"
+                  >{e.label.length > 32 ? e.label.slice(0, 31) + "…" : e.label}</text
+                >{/if}
+            {/each}
+            {#each visibleNodes as n (n.id)}
+              {@const size = box(n)}
+              {@const root = isRoot(n)}
+              {@const folded = hiddenCount(n)}
+              <g
+                transform={`translate(${n.x},${n.y})`}
+                data-node={n.id}
+                id={`${pane.id}-node-${n.id}`}
+                role="button"
+                tabindex="0"
+                aria-label={`${n.kind}: ${hiddenLabel(n) ? "Recall" : name(n)}${folded ? `, ${folded} hidden` : ""}${n.free && !root ? ", placed freely" : ""}`}
+                class:selected={picked.has(n.id)}
+                class:root
+                class:drop-target={dropTarget === n.id}
+                class:dragging={dragging === n.id}
+                class:naming={editing === n.id}
+                class:detaching={detaching && dragging === n.id}
+                class:painted={!!n.color}
+                class="graph-node"
+                style:--b={nodeColor(n)}
+                onpointerdown={(e) => down(e, n.id)}
+                onkeydown={(e) => nodeKey(e, n)}
+                oncontextmenu={(event) => openActions(event, n)}
+              >
+                <rect class="box" width={size.w} height={size.h} />
+                <text class="label" x={root ? (size.w - (folded ? 26 : 0)) / 2 : 16} y={size.h / 2 + 5} text-anchor={root ? "middle" : "start"}>{pillText(n)}</text>
+                {#if folded}<text class="fold" x={size.w - 10} y={size.h / 2 + 4} text-anchor="end">+{folded}</text>{/if}
+                {#if editing === n.id}
+                  <foreignObject x="0" y="0" width={Math.max(size.w, 160)} height={size.h}>
+                    <input id={`${pane.id}-map-inline-label`} class="inline-label" aria-label="Node label" bind:value={inlineLabel} maxlength="200"
+                      onpointerdown={e => e.stopPropagation()}
+                      oninput={e => updateInline(e.currentTarget.value)}
+                      onkeydown={(e) => {
+                        e.stopPropagation();
+                        if (e.key === "Escape") {e.preventDefault(); finishInline();}
+                        else if (e.key === "Tab") {e.preventDefault(); finishInline(false); quickAdd(selected);}
+                        else if (e.key === "Enter") {e.preventDefault(); finishInline(false); quickAdd(parents.get(selected) ?? "", selected);}
+                      }} onblur={() => {if (editing === n.id) finishInline(false);}} />
+                  </foreignObject>
+                {/if}
+              </g>
+            {/each}
+            {#if labelling}
+              {@const e = shownEdges.find(e => e.id === labelling)}
+              {@const shape = e && geometry.get(e.id)}
+              {#if e && shape}
+                <foreignObject x={shape.lx - 80} y={shape.ly - 17} width="160" height="26">
+                  <input id={`${pane.id}-edge-label`} class="inline-label" aria-label="Connection label" placeholder="Relation" bind:value={edgeDraft} maxlength="200"
+                    onpointerdown={event => event.stopPropagation()}
+                    onkeydown={(event) => {
+                      event.stopPropagation();
+                      if (event.key === "Enter" || event.key === "Escape") {event.preventDefault(); finishLabel(event.key === "Enter", true);}
+                    }} onblur={() => {if (labelling) finishLabel();}} />
                 </foreignObject>
               {/if}
-            </g>
-          {/each}
-          {#if labelling}
-            {@const e = shownEdges.find(e => e.id === labelling)}
-            {@const shape = e && geometry.get(e.id)}
-            {#if e && shape}
-              <foreignObject x={shape.lx - 80} y={shape.ly - 17} width="160" height="26">
-                <input id={`${pane.id}-edge-label`} class="inline-label edge-input" aria-label="Connection label" placeholder="relationship" bind:value={edgeDraft} maxlength="200"
-                  onpointerdown={event => event.stopPropagation()}
-                  onkeydown={(event) => {
-                    event.stopPropagation();
-                    if (event.key === "Enter" || event.key === "Escape") {event.preventDefault(); finishLabel(event.key === "Enter", true);}
-                  }} onblur={() => {if (labelling) finishLabel();}} />
-              </foreignObject>
             {/if}
-          {/if}
-          {#if current.graph.strokes?.length || inking}
-            <!-- Q69: ink sits over the pills, each stroke placed at its topic so it moves and folds with it. -->
-            <g class="ink" aria-hidden="true">
-              {#each current.graph.strokes ?? [] as s (s.id)}
-                {@const owner = shownById.get(s.node)}
-                {#if owner}<path transform={`translate(${owner.x},${owner.y})`} d={inkOutline(s.points, INK_WIDTH)} data-stroke={s.id} data-ink-node={s.node} />{/if}
-              {/each}
-              {#if inking}<path class="live" d={inkOutline(inking.points, INK_WIDTH)} />{/if}
-            </g>
-          {/if}
-          {#if lassoLoop}<path class="lasso" d={`M${lassoLoop.points.map(p => p.join(",")).join(" L")} Z`} />{/if}
-          {#if marquee}<rect class="marquee" x={marquee.x0} y={marquee.y0} width={marquee.x1 - marquee.x0} height={marquee.y1 - marquee.y0} rx="6" />{/if}
-          <!-- The dragged pill is redrawn on top so it stays visible over the pill it snaps into. -->
-          {#if dragging}<use href={`#${pane.id}-node-${dragging}`} class="drag-ghost" />{/if}
-        </g>
-      </svg>
-
-      <!-- Q18 D: the building tools are the Notes canvas pill itself, with map tools swapped in. -->
-      <CanvasPill label="Map tools" id={`${pane.id}-map-tools`} storageKey="kitty.schema.map-tools" moreLabel="More map tools" menuLabel="Map options">
-        <button class="pill-btn" aria-label="Select" title="Select and drag" aria-pressed={!inkMode && !linking} onclick={() => { inkMode = false; linking = ""; }}><Icon name="tool-select" size={18} /></button>
-        <button class="pill-btn" aria-label="Connect topics" title="Connect the selected topic to another" aria-pressed={!!linking} disabled={!editable || !node} onclick={() => linking ? (linking = "") : startConnect()}><Icon name="tool-connector" size={18} /></button>
-        <button class="pill-btn" aria-label="Ink" title="Draw pressure-sensitive ink; each stroke sticks to the nearest topic" aria-pressed={inkMode} disabled={!editable} onclick={() => { inkMode = !inkMode; linking = ""; }}><Icon name="tool-pen" size={18} /></button>
-        <span class="pill-rule" aria-hidden="true"></span>
-        <button class="pill-btn pill-word" title="Add child (Tab)" aria-keyshortcuts="Tab" disabled={!editable} onclick={() => quickAdd()}>{node ? "+ Child" : "+ Topic"}</button>
-        <button class="pill-btn pill-word" title="Add sibling (Enter)" aria-keyshortcuts="Enter" disabled={!editable || !node} onclick={() => quickAdd(parents.get(selected) ?? "", selected)}>+ Sibling</button>
-        <span class="pill-rule" aria-hidden="true"></span>
-        {@render swatches("sm")}
-        <span class="pill-rule" aria-hidden="true"></span>
-        <button class="pill-btn" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!editable || (!history.length && (!current.can_undo || dirty))} onclick={() => void undo()}><Icon name="undo" size={17} /></button>
-        <button class="pill-btn" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!editable || (!future.length && (!current.can_redo || dirty))} onclick={() => void redo()}><Icon name="redo" size={17} /></button>
-        {#snippet more(close)}
-          <span class="eyebrow">View</span>
-          <button type="button" class="pill-menu-item" aria-pressed={outline} onclick={() => outline = !outline}><Icon name="menu" size={14} />Outline</button>
-          <button type="button" class="pill-menu-item" aria-pressed={recall} onclick={() => { recall = !recall; revealed = []; close(); }}><Icon name="questions" size={14} />{recall ? "End quiz" : "Quiz me"}</button>
-          <span class="eyebrow">Add</span>
-          <form class="menu-form" onsubmit={(e) => { e.preventDefault(); addNode(); }}>
-            <Select label="Topic type" kind="list" bind:value={kind} options={Object.entries(KINDS).filter(([id]) => id !== "task").map(([value, text]) => ({value, label: text}))} disabled={!editable} />
-            {#if kind === "class"}
-              <Select label="Study class" kind="search" bind:value={subjectId} placeholder="Choose a class" options={subjects.map(s => ({value: String(s.id), label: s.name}))} disabled={!editable} />
-            {:else}
-              <input aria-label="Topic label" placeholder="Label" bind:value={label} maxlength="200" disabled={!editable} />
+            {#if current.graph.strokes?.length || inking}
+              <!-- Ink sits over the pills, each stroke placed at its topic so it moves and folds with it. -->
+              <g class="ink" aria-hidden="true">
+                {#each current.graph.strokes ?? [] as s (s.id)}
+                  {@const owner = shownById.get(s.node)}
+                  {#if owner}<path transform={`translate(${owner.x},${owner.y})`} d={inkOutline(s.points, INK_WIDTH)} data-stroke={s.id} data-ink-node={s.node} />{/if}
+                {/each}
+                {#if inking}<path class="live" d={inkOutline(inking.points, INK_WIDTH)} />{/if}
+              </g>
             {/if}
-            <button type="submit" class="pill-menu-item" disabled={!editable || (current?.graph.nodes.length ?? 0) >= 300 || (kind === "class" ? !subjectId : !label.trim())}><Icon name="plus" size={14} />Add topic</button>
-          </form>
-          <input type="search" aria-label="Find note pages" placeholder="Link a note page…" bind:value={noteSearch} oninput={findNoteCards} />
-          {#each notePages.slice(0, 6) as page (page.id)}<button type="button" class="pill-menu-item" disabled={!editable} onclick={() => { close(); void addNoteCard(page); }}>▤ {page.title}</button>{/each}
-          {#if current?.mode === "jobs" && canImportJobs}<button type="button" class="pill-menu-item" onclick={() => { close(); drawer = "jobs"; void findJobs(); }}><Icon name="jobs" size={14} />Import tracked jobs…</button>{/if}
-          <span class="eyebrow">Find</span>
-          <input type="search" aria-label="Find a topic" placeholder="Topic, kind or note…" bind:value={search} />
-          {#if search}{#each filtered.slice(0, 8) as n (n.id)}<button type="button" class="pill-menu-item" onclick={() => { close(); choose(n); focusOn(n.id); }}>{hiddenLabel(n) ? "?" : name(n)}</button>{:else}<p class="hint">No topic matches.</p>{/each}{/if}
-          {#if embedded}
-            <span class="eyebrow">Layout</span>
-            <div class="pill-menu-row">
-              {#each LAYOUTS as [id, text] (id)}<button type="button" class="pill-menu-item" disabled={!editable} onclick={() => { close(); arrange(id); }}>{text}</button>{/each}
-            </div>
-            <span class="eyebrow">Map</span>
-            {#each mapActions as item, index (index)}
-              {#if !("separator" in item)}<button type="button" class="pill-menu-item" class:danger={item.danger} disabled={item.disabled} onclick={() => { close(); item.onselect(); }}>{item.label}</button>{/if}
-            {/each}
-          {/if}
-        {/snippet}
-      </CanvasPill>
+            {#if lassoLoop}<path class="lasso" d={`M${lassoLoop.points.map(p => p.join(",")).join(" L")} Z`} />{/if}
+            {#if marquee}<rect class="marquee" x={marquee.x0} y={marquee.y0} width={marquee.x1 - marquee.x0} height={marquee.y1 - marquee.y0} rx="6" />{/if}
+            <!-- The dragged pill is redrawn on top so it stays visible over the pill it snaps into. -->
+            {#if dragging}<use href={`#${pane.id}-node-${dragging}`} class="drag-ghost" />{/if}
+          </g>
+        </svg>
 
-      <div class="corner" role="group" aria-label="Zoom">
-        <button type="button" class="z" aria-label="Zoom out" disabled={!editable} onclick={() => zoom(1 / 1.2)}>−</button>
-        <span class="pct">{Math.round(current.viewport.zoom * 100)}%</span>
-        <button type="button" class="z" aria-label="Zoom in" disabled={!editable} onclick={() => zoom(1.2)}>+</button>
-        <span class="vr" aria-hidden="true"></span>
-        <button type="button" class="z fit" aria-label="Fit map" title="Fit the map in view" disabled={!editable} onclick={fit}>Fit</button>
+        <CanvasPill label="Map tools" id={`${pane.id}-map-tools`} storageKey="kitty.schema.map-tools">
+          <button type="button" class="pill-btn" aria-label="Ink" title="Ink" aria-pressed={inkMode} disabled={!editable} onclick={() => { inkMode = !inkMode; linking = ""; }}><Icon name="tool-pen" size={18} /></button>
+          <button type="button" class="pill-btn" aria-label="Connect topics" title="Connect topics" aria-pressed={!!linking} disabled={!editable || !node} onclick={() => linking ? (linking = "") : startConnect()}><Icon name="tool-connector" size={18} /></button>
+          <button type="button" class="pill-btn pill-word" title={node ? "Add a topic under this one (Tab)" : "Add a topic"} disabled={!editable} onclick={() => quickAdd()}>+ Topic</button>
+          <span class="pill-rule" aria-hidden="true"></span>
+          <button type="button" class="pill-btn" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!editable || (!history.length && (!current.can_undo || dirty))} onclick={() => void undo()}><Icon name="undo" size={17} /></button>
+          <button type="button" class="pill-btn" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!editable || (!future.length && (!current.can_redo || dirty))} onclick={() => void redo()}><Icon name="redo" size={17} /></button>
+          <span class="pill-rule" aria-hidden="true"></span>
+          <button type="button" class="pill-btn" aria-label="Zoom out" title="Zoom out" disabled={!editable} onclick={() => zoom(1 / 1.2)}><Icon name="minus" size={17} /></button>
+          <button type="button" class="pill-btn" aria-label="Fit map" title="Fit map" disabled={!editable} onclick={fit}><Icon name="zoom-fit" size={17} /></button>
+          <button type="button" class="pill-btn" aria-label="Zoom in" title="Zoom in" disabled={!editable} onclick={() => zoom(1.2)}><Icon name="plus" size={17} /></button>
+          {#if embedded}<OverflowMenu label="Map actions" placement="top-end" items={mapMenu} />{/if}
+        </CanvasPill>
       </div>
-    </div>
-  {:else if embedded}
-    {#if pageChecked}
-      <div class="empty-state">
-        <p>This page has no map yet.</p>
-        <button type="button" class="pill primary page-action" disabled={busy || !pageId} onclick={createPageMap}><Icon name="plus" size={14} />Create map</button>
+    {:else if embedded ? pageChecked : listed && !busy}
+      <div class="empty">
+        <EmptyState title={embedded ? "No map yet" : "No maps yet"} level={2}>
+          {#snippet actions()}
+            {#if embedded}<button type="button" class="button primary" disabled={busy || !pageId} onclick={createPageMap}><Icon name="plus" size={15} />Create map</button>{/if}
+          {/snippet}
+        </EmptyState>
       </div>
     {/if}
-  {:else}
-    <div class="empty-state">
-      <p>{maps.length ? "Open a map from Maps, or start a new one." : "No maps yet. Start one to think in branches."}</p>
-      {@render newMap(true)}
-    </div>
-  {/if}
+  </div>
 
-  {#if creatingFull}
-    <EditDrawer title="New map" closeLabel="Close new map" onclose={() => creatingFull = false}>
-      <form id={`${pane.id}-new-map`} class="drawer-form" onsubmit={(e) => { e.preventDefault(); void startMap(draftTitle); }}>
-        <label class="field">Title<input bind:value={draftTitle} maxlength="200" placeholder="What are you learning?" required /></label>
-        <div class="field"><span>Starting template</span><Select label="Starting template" kind="segments" bind:value={template} options={TEMPLATES} /></div>
-        <div class="field"><span>Category</span><Select label="Map category" kind="segments" bind:value={mode} options={MODES} /></div>
-        {#if subjects.length}<div class="field"><span>Start from a subject</span><Select label="Start from a subject" kind="search" bind:value={newSubject}
-          options={[{value: "", label: "No subject"}, ...subjects.map(s => ({value: String(s.id), label: s.name}))]} /></div>{/if}
-        <button type="button" class="link" onclick={() => importInput?.click()}>Import a map JSON instead…</button>
+  {#if panel === "new"}
+    <SidePanel title="From a template" closeLabel="Close new map" onclose={closePanel}>
+      <form id={`${pane.id}-new-map`} onsubmit={(e) => { e.preventDefault(); void fromForm(); }}>
+        <label class="field">Name<input bind:value={newTitle} maxlength="200" required autocomplete="off" /></label>
+        <div class="field"><span>Start from</span><Select label="Start from" kind="list" bind:value={template} options={Object.keys(TEMPLATES).filter(value => value !== "Blank").map(value => ({value, label: value}))} /></div>
+        {#if subjects.length}<div class="field"><span>Class</span><Select label="Class" kind="search" bind:value={newSubject} options={[{value: "", label: "No class"}, ...subjects.map(s => ({value: String(s.id), label: s.name}))]} /></div>{/if}
+        {#if canImportJobs}<label class="check"><input type="checkbox" bind:checked={forJobs} />Map tracked jobs</label>{/if}
       </form>
       {#snippet footer()}
-        <Button variant="ghost" onclick={() => creatingFull = false}>Cancel</Button>
-        <Button intent="primary" type="submit" form={`${pane.id}-new-map`} disabled={busy || !draftTitle.trim()}>Create map</Button>
+        <button type="button" class="button" onclick={closePanel}>Cancel</button>
+        <button type="submit" class="button primary" form={`${pane.id}-new-map`} disabled={busy || !newTitle.trim()}>Create</button>
       {/snippet}
-    </EditDrawer>
-  {/if}
-
-  {#if details && node && current}
-    {@const n = node}
-    <EditDrawer title={name(n)} meta={`${KINDS[n.kind] ?? n.kind}${n.source ? " · linked" : ""}`} closeLabel="Close topic details" onclose={() => details = false}>
-      <div class="drawer-form">
-        <label class="field">{n.source ? "Fallback label" : "Label"}<input bind:value={draftLabel} maxlength="200" disabled={!editable}
-          oninput={e => {draftLabel = e.currentTarget.value; updateNode();}} /></label>
-        <label class="field">Notes<textarea bind:value={draftNotes} maxlength="10000" rows="6" disabled={!editable}
-          oninput={e => {draftNotes = e.currentTarget.value; updateNode();}}></textarea></label>
-        <label class="field">Reference URL<input bind:value={draftUrl} type="url" maxlength="4000" disabled={!editable} placeholder="https://…"
-          oninput={e => {draftUrl = e.currentTarget.value; updateNode();}} /></label>
-        {#if safeUrl((n.source ? current.live[n.id]?.url : undefined) ?? n.url)}<a href={safeUrl((n.source ? current.live[n.id]?.url : undefined) ?? n.url)} target="_blank" rel="noopener noreferrer">Open source ↗</a>{/if}
-        <div class="field"><span>Move under</span><Select label="Move under" kind="search" value={parents.get(n.id) ?? ""} disabled={!editable} onchange={reparent}
-          options={[{value: "", label: "No parent (root topic)"}, ...current.graph.nodes.filter(item => !descendants(n.id).has(item.id)).map(item => ({value: item.id, label: name(item)}))]} /></div>
-        {#if otherMaps.length}<div class="field"><span>Linked map</span><Select label="Linked map" kind="list" value={n.map_id ? String(n.map_id) : ""} disabled={!editable}
-          onchange={(value) => { remember(); n.map_id = value ? Number(value) : null; }} options={[{value: "", label: "None"}, ...otherMaps.map(m => ({value: String(m.id), label: m.title}))]} /></div>{/if}
-        {#if n.source}
-          <span class="eyebrow">Linked {n.source.kind.replace("_", " ")}</span>
-          {#if current.live[n.id]?.missing}<p class="hint warn">The source was deleted. Unlink to keep this topic.</p>{/if}
-          {#if n.kind === "job"}<p class="hint">{current.live[n.id]?.company ?? "Unavailable"} · {current.live[n.id]?.status ?? "No application"} · {current.live[n.id]?.queue_state ?? "Unavailable"}{current.live[n.id]?.closed_at ? " · closed" : ""}</p>{/if}
-          <Button size="sm" onclick={unlink} disabled={!editable}>Unlink, keep as a map note</Button>
-        {/if}
-        <span class="eyebrow">Connections</span>
-        <ul class="links">
-          {#each current.graph.edges.filter(e => e.from === n.id || e.to === n.id) as e (e.id)}
-            {@const other = current.graph.nodes.find(item => item.id === (e.from === n.id ? e.to : e.from))}
-            <li>
-              <span>{e.from === n.id ? "→" : "←"} {other ? name(other) : "?"}</span>
-              <input aria-label={`Label of the connection with ${other ? name(other) : "a topic"}`} value={e.label} maxlength="200" placeholder="relationship" disabled={!editable}
-                onchange={(event) => editEdge(e.id, "label", event.currentTarget.value)} />
-              <button type="button" class="icon-button" aria-label={`Remove the connection with ${other ? name(other) : "a topic"}`} disabled={!editable} onclick={() => removeEdge(e.id)}><Icon name="close" size={13} /></button>
-            </li>
-          {:else}<li class="hint">No connections.</li>{/each}
-        </ul>
-      </div>
-      {#snippet footer()}
-        <Button variant="ghost" disabled={!editable} onclick={() => { details = false; deleteNode(); }}>Delete topic</Button>
-      {/snippet}
-    </EditDrawer>
-  {/if}
-
-  {#if drawer === "links" && current}
-    <EditDrawer title="Linked mentions" meta={autoNew ? `${autoNew} new` : ""} closeLabel="Close linked mentions" onclose={() => drawer = ""}>
-      <div class="drawer-form">
-        <div class="row">
-          <Button size="sm" onclick={loadAutoLinks} disabled={autoBusy}>{autoBusy ? "Scanning…" : "Rescan"}</Button>
-          <Button size="sm" intent="primary" onclick={() => applyAutoLinks(autoPicked)} disabled={!editable || dirty || !autoPicked.length}>Link selected ({autoPicked.length})</Button>
-          <Button size="sm" onclick={() => applyAutoLinks(autoPending)} disabled={!editable || dirty || !autoPending.length}>Link all ({autoNew})</Button>
-        </div>
-        {#if autoError}<div role="alert" class="map-error">{autoError}</div>{/if}
-        {#if autoView && autoView.revision !== current.revision}<p class="hint">The map changed since this scan; rescan to refresh.</p>{/if}
-        {#if autoView && !autoView.suggestions.length}<p class="hint">No mentions yet. Write <code>[[Topic]]</code> in a note to link one.</p>{/if}
-        <ul class="mentions">
-          {#each autoView?.suggestions ?? [] as s (s.node_id)}
-            {@const fresh = s.references.filter((r) => !r.linked).length}
-            <li class="hub">
-              <div class="hub-head">
-                <label class="check"><input type="checkbox" checked={autoPicked.includes(s.node_id)} disabled={busy || !fresh}
-                  onchange={(e) => { autoPicked = e.currentTarget.checked ? [...autoPicked, s.node_id] : autoPicked.filter((id) => id !== s.node_id); }}
-                /><span class="sr-only">Link mentions of {s.label}</span></label>
-                <button type="button" class="hub-node" onclick={() => focusNode(s.node_id)}>{s.label}</button>
-                <Badge label={(fresh ? `${fresh} new / ${s.references.length}` : `all ${s.references.length} linked`) + (s.truncated ? " · more not shown" : "")} />
-              </div>
-              <ul class="branches">
-                {#each s.references as r (`${r.kind}:${r.id}`)}
-                  <li class:linked={r.linked} class:explicit={r.match === "wikilink"}>
-                    <a href={`#${r.view}`} onclick={leaveFor}><span class="ref-kind">{REF_KINDS[r.kind] ?? r.kind}{r.match === "wikilink" ? " · [[link]]" : ""}{r.linked ? " · linked" : ""}</span>{r.title}</a>
-                    {#if r.snippet}<small>{r.snippet}</small>{/if}
-                  </li>
-                {/each}
-              </ul>
-            </li>
+    </SidePanel>
+  {:else if panel === "outline" && current}
+    <SidePanel title="Outline" onclose={closePanel}>
+      <input type="search" aria-label="Find a topic" placeholder="Find a topic" bind:value={search} />
+      <ul class="rows">
+        {#each outlined as n (n.id)}
+          <li><button type="button" class="row" aria-current={selected === n.id ? "true" : undefined} style:--depth={search.trim() ? 0 : depth(n.id)} onclick={() => reveal(n)}>{hiddenLabel(n) ? "?" : name(n)}</button></li>
+        {:else}<li class="muted">No matches</li>{/each}
+      </ul>
+    </SidePanel>
+  {:else if panel === "add" && current}
+    <SidePanel title="Add from rika!" closeLabel="Close" onclose={closePanel}>
+      {#if subjects.length}<div class="field"><span>Class</span><Select label="Add a class" kind="search" value="" placeholder="Choose a class" disabled={!editable} options={subjects.map(s => ({value: String(s.id), label: s.name}))} onchange={addClass} /></div>{/if}
+      <label class="field">Note page<input type="search" placeholder="Find a page" bind:value={noteSearch} oninput={findNoteCards} /></label>
+      <ul class="rows">{#each noteSearch.trim() ? notePages.slice(0, 20) : [] as page (page.id)}<li><button type="button" class="row" disabled={!editable} onclick={() => void addNoteCard(page)}>{page.title}</button></li>{/each}</ul>
+    </SidePanel>
+  {:else if panel === "links" && current}
+    <SidePanel title="Mentions" onclose={closePanel}>
+      {#if autoError}<p class="problem" role="alert">{autoError}</p>{/if}
+      {#if autoBusy && !autoView}<p class="muted">Looking for mentions…</p>
+      {:else if autoView && !autoView.suggestions.length}<p class="muted">Nothing mentions these topics yet.</p>{/if}
+      {#each autoView?.suggestions ?? [] as s (s.node_id)}
+        {@const fresh = s.references.some((r) => !r.linked)}
+        <section class="mention">
+          <div class="mention-head"><button type="button" class="row" onclick={() => focusNode(s.node_id)}>{s.label}</button>{#if fresh}<button type="button" class="button" disabled={!editable || dirty} onclick={() => void applyAutoLinks([s.node_id])}>Link</button>{/if}</div>
+          {#each s.references as r (`${r.kind}:${r.id}`)}
+            <a href={`#${r.view}`} onclick={leaveFor}><span>{r.title}</span><small>{REF_KINDS[r.kind] ?? r.kind}{r.linked ? ", linked" : ""}</small></a>
           {/each}
-        </ul>
-      </div>
-    </EditDrawer>
-  {/if}
-
-  {#if drawer === "jobs" && current?.mode === "jobs" && canImportJobs}
-    <EditDrawer title="Import tracked jobs" closeLabel="Close job import" onclose={() => drawer = ""}>
-      <div class="drawer-form">
-        <form class="row" onsubmit={(e) => { e.preventDefault(); void findJobs(); }}>
-          <input type="search" aria-label="Search title or company" placeholder="Title or company…" bind:value={jobSearch} maxlength="200" />
-          <Button size="sm" type="submit" disabled={busy}>Search</Button>
-        </form>
-        <ul class="jobs">
-          {#each jobs as job (job.id)}<li>
-              <label class="check"><input type="checkbox" checked={jobIds.includes(job.id)} disabled={busy || (!jobIds.includes(job.id) && jobIds.length >= 50)}
-                onchange={(e) => { jobIds = e.currentTarget.checked ? [...jobIds, job.id] : jobIds.filter((id) => id !== job.id); }}
-              /><span>{job.title} / {job.company}<small>{job.status ?? "No application"} · {job.queue_state}</small></span></label>
-            </li>{/each}
-        </ul>
-        <div class="row">
-          <Button size="sm" onclick={() => findJobs(Math.max(0, jobOffset - 50))} disabled={busy || jobOffset === 0}>Previous</Button>
-          <Button size="sm" onclick={() => findJobs(jobOffset + 50)} disabled={busy || !moreJobs}>Next</Button>
-        </div>
-      </div>
+          {#if s.truncated}<small>More not shown</small>{/if}
+        </section>
+      {/each}
       {#snippet footer()}
-        <Button intent="primary" onclick={importJobs} disabled={!editable || dirty || !jobIds.length}>Import {jobIds.length} selected</Button>
+        <button type="button" class="button lead" onclick={() => void loadAutoLinks()} disabled={autoBusy}>{autoBusy ? "Looking…" : "Look again"}</button>
+        <button type="button" class="button primary" onclick={() => void applyAutoLinks(autoPending)} disabled={!editable || dirty || !autoPending.length}>Link all</button>
       {/snippet}
-    </EditDrawer>
-  {/if}
-
-  {#if drawer === "ai" && current}
-    <EditDrawer title="Ask AI about this map" closeLabel="Close map feedback" onclose={() => drawer = ""}>
+    </SidePanel>
+  {:else if panel === "jobs" && current?.mode === "jobs" && canImportJobs}
+    <SidePanel title="Tracked jobs" onclose={closePanel}>
+      <form class="find" onsubmit={(e) => { e.preventDefault(); void findJobs(); }}><input type="search" aria-label="Search title or company" placeholder="Title or company" bind:value={jobSearch} maxlength="200" /></form>
+      <div>
+        {#each jobs as job (job.id)}
+          <label class="check"><input type="checkbox" checked={jobIds.includes(job.id)} disabled={busy || (!jobIds.includes(job.id) && jobIds.length >= 50)} onchange={(e) => { jobIds = e.currentTarget.checked ? [...jobIds, job.id] : jobIds.filter((id) => id !== job.id); }} /><span>{job.title}<small>{job.company}</small></span></label>
+        {:else}{#if !busy}<p class="muted">No jobs found.</p>{/if}{/each}
+      </div>
+      {#if moreJobs || jobOffset}
+        <div class="pages">
+          <button type="button" class="button" onclick={() => findJobs(Math.max(0, jobOffset - 50))} disabled={busy || jobOffset === 0}>Previous</button>
+          <button type="button" class="button" onclick={() => findJobs(jobOffset + 50)} disabled={busy || !moreJobs}>Next</button>
+        </div>
+      {/if}
+      {#snippet footer()}<button type="button" class="button primary" onclick={importJobs} disabled={!editable || dirty || !jobIds.length}>Import {jobIds.length || ""}</button>{/snippet}
+    </SidePanel>
+  {:else if panel === "ai" && current}
+    <SidePanel title="Ask about this map" closeLabel="Close map feedback" onclose={closePanel}>
       <MindMapFeedback title={current.title} {demo}
         graph={{
           nodes: current.graph.nodes.map(n => ({id: n.id, label: name(n), notes: n.notes})),
           edges: current.graph.edges.map(e => ({from: e.from, to: e.to, label: e.label})),
         }} />
-    </EditDrawer>
+    </SidePanel>
   {/if}
 </section>
 
 <style>
-  /* Q18: one surface that fills its tab (or its host, embedded in Notes). */
   .schema {
     position: relative;
     display: flex;
-    flex-direction: column;
-    height: var(--map-height, var(--fit-h, calc(100dvh - var(--workbench-top, 0px) - 34px)));
-    min-height: 420px;
-    overflow: hidden;
-    color: var(--ink);
-    font: 400 var(--fs-control) / 1.35 var(--font-ui);
-  }
-  .schema.embedded {
+    min-width: 0;
     height: 100%;
     min-height: 0;
-  }
-
-  /* ── slim top bar ── */
-  .top {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-shrink: 0;
-    min-height: 46px;
-    padding: 0 10px 0 8px;
-    border-bottom: 1px solid var(--hairline);
-  }
-  .top > * { flex-shrink: 0; }
-  .grow { flex: 1; }
-  .switcher,
-  .bar-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    height: var(--control-h);
-    min-height: 0;
-    padding: 0 10px;
-    border: 0;
-    border-radius: var(--r-control);
-    background: transparent;
-    color: var(--muted);
-    font: 500 var(--fs-control) / 1 var(--font-ui);
-  }
-  .switcher:hover:not(:disabled),
-  .switcher[aria-expanded="true"],
-  .bar-btn:hover:not(:disabled),
-  .bar-btn[aria-expanded="true"] { background: var(--wash); color: var(--ink); }
-  .chev { color: var(--subtle); font-size: 10px; }
-  .slash { color: var(--subtle); }
-  .top .title {
-    flex: 0 1 auto;
-    width: min(36ch, 40%);
-    min-width: 8ch;
-    height: var(--control-h);
-    padding: 0 8px;
-    border: 1px solid transparent;
-    border-radius: 7px;
-    background: transparent;
-    box-shadow: none;
     color: var(--ink);
-    font: 600 14px / 1.2 var(--font-ui);
-    text-overflow: ellipsis;
   }
-  .top .title:hover:not(:disabled) { border-color: var(--hairline); }
-  .top .title:focus { border-color: var(--accent); outline: none; }
-  .subject { display: inline-flex; align-items: center; gap: 6px; color: var(--subtle); font-size: 12px; white-space: nowrap; }
-  .subject .dot { width: 6px; height: 6px; border-radius: 999px; background: var(--c3); }
-  .vr { flex-shrink: 0; width: 1px; height: 18px; margin: 0 4px; background: var(--hairline); }
-  :global(.kitty-popover.map-switcher) { min-width: 240px; }
-  .switch-list { display: grid; gap: 1px; max-height: 50dvh; overflow: auto; }
-  .switch-item,
-  .menu-item {
+  .main {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    width: 100%;
-    min-height: 0;
-    padding: 6px 10px;
-    border: 0;
-    border-radius: 8px;
-    background: transparent;
-    color: var(--ink);
-    font: 500 var(--fs-control) / 1.3 var(--font-ui);
-    text-align: left;
-  }
-  .switch-item small { margin: 0; color: var(--subtle); font: 500 var(--fs-chrome) / 1 var(--font-ui); text-transform: uppercase; letter-spacing: 0.08em; }
-  .switch-item:hover,
-  .menu-item:hover,
-  .menu-item:focus-visible { background: var(--wash); }
-  .switch-item[aria-current="true"] { color: var(--accent); }
-
-  /* ── Q5 C (Study): no bars; the title and the map's actions float over the canvas ── */
-  .float {
-    position: absolute;
-    top: 12px;
-    z-index: 3;
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    min-width: 0;
-    padding: 3px;
-    border: 1px solid var(--hairline);
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--solid-raised) 86%, transparent);
-    backdrop-filter: var(--glass);
-    -webkit-backdrop-filter: var(--glass);
-  }
-  /* The title gives way to the actions on the right (three 28px controls at most). */
-  .float.left { left: 12px; max-width: calc(100% - 148px); }
-  .float.right { right: 12px; }
-  .float-switch {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-    max-width: 100%;
-    height: var(--control-h);
-    min-height: 0;
-    padding: 0 12px 0 10px;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    color: var(--muted);
-  }
-  .float-switch > :global(svg),
-  .float-switch .chev { flex-shrink: 0; }
-  .float-switch strong {
-    min-width: 0;
-    overflow: hidden;
-    color: var(--ink);
-    font: 600 14px / 1.2 var(--font-ui);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .float-switch:hover:not(:disabled),
-  .float-switch[aria-expanded="true"] { background: var(--wash); }
-  .cls { flex-shrink: 0; color: var(--subtle); font: 500 var(--fs-chrome) / 1 var(--font-mono); white-space: nowrap; }
-  .float-title {
-    width: min(36ch, 100%);
-    height: var(--control-h);
-    min-height: 0;
-    padding: 0 10px;
-    border: 1px solid var(--accent);
-    border-radius: 999px;
-    background: transparent;
-    box-shadow: none;
-    color: var(--ink);
-    font: 600 14px / 1.2 var(--font-ui);
-  }
-  :global(:root body .kitty-popover.map-find) { width: 300px; padding: 8px; }
-  .find { display: grid; gap: 6px; }
-  .find-search {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    height: var(--control-h);
-    box-sizing: border-box;
-    padding: 0 8px 0 10px;
-    border: 1px solid var(--hairline);
-    border-radius: var(--r-field);
-    background: color-mix(in srgb, var(--solid-void) 30%, transparent);
-    color: var(--subtle);
-  }
-  .find-search:focus-within { border-color: var(--accent); }
-  .find-search input {
     flex: 1;
+    flex-direction: column;
     min-width: 0;
-    height: 100%;
     min-height: 0;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    box-shadow: none;
-    color: var(--ink);
-    font: 400 var(--fs-control) var(--font-ui);
-    outline: none; /* The field's border turns accent instead (:focus-within above). */
   }
-  .find-search input::placeholder { color: var(--subtle); }
-  .find-search input::-webkit-search-cancel-button { display: none; }
-  .find kbd {
-    padding: 1px 6px;
-    border: 1px solid var(--hairline);
-    border-radius: 5px;
-    color: var(--muted);
-    font: 500 var(--fs-chrome) var(--font-mono);
-  }
-  .find-rows { display: grid; gap: 1px; max-height: 50dvh; overflow: auto; }
-  .find .hint { padding: 6px 8px; }
-  .find .rule { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--hairline); }
-  .find-row {
+  .notice {
+    max-width: none;
     display: flex;
     align-items: center;
+    flex: none;
     gap: 8px;
-    width: 100%;
-    height: 32px;
-    min-height: 0;
-    padding: 0 8px;
-    border: 0;
-    border-radius: var(--r-item);
-    background: transparent;
-    color: var(--muted);
-    text-align: left;
-    font: 500 var(--fs-control) var(--font-ui);
+    margin: 0;
+    padding: 8px 12px 8px var(--page-x);
+    border-bottom: 1px solid var(--hairline);
+    overflow-wrap: anywhere;
   }
-  .find-row:hover,
-  .find-row:focus-visible { background: var(--wash); color: var(--ink); }
-  .find-row[aria-current="true"] { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--ink); font-weight: 600; }
-  .find-row .name { display: inline-flex; align-items: center; gap: 6px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* Pieces that sat at the canvas top move under the floating title and actions. */
-  .floating .map-outline { top: 56px; max-height: calc(100% - 140px); }
-  .floating .network-view { padding-top: 52px; }
+  .notice span {
+    flex: 1;
+  }
+  .empty {
+    display: grid;
+    flex: 1;
+    place-items: center;
+  }
 
-  /* ── canvas ── */
+  /* ── The canvas ── */
   .canvas {
     position: relative;
     flex: 1;
     min-height: 0;
     overflow: hidden;
-    container-type: size;
-    background-color: color-mix(in srgb, var(--solid-void) 55%, transparent);
-    background-image: radial-gradient(color-mix(in srgb, var(--ink) 9%, transparent) 1px, transparent 1px);
-    background-size: 22px 22px;
   }
   .stage {
     position: absolute;
@@ -2889,91 +2299,76 @@
     user-select: none;
     cursor: grab;
   }
-  .canvas-empty,
-  .empty-state p { margin: 0; color: var(--muted); }
-  .canvas-empty {
-    position: absolute;
-    left: 50%;
-    top: 40%;
-    transform: translateX(-50%);
-    pointer-events: none;
-  }
-  .empty-state {
-    flex: 1;
-    display: grid;
-    place-content: center;
-    justify-items: center;
-    gap: 14px;
-    padding: 40px;
-  }
-  .map-error {
-    position: absolute;
-    left: 12px;
-    right: 12px;
-    top: 58px;
-    z-index: 6;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 6px 6px 6px 12px;
-    border: 1px solid color-mix(in srgb, var(--error) 50%, var(--hairline));
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--solid-raised) 92%, var(--error));
-    color: var(--ink);
-    overflow-wrap: anywhere;
-  }
-  .embedded .map-error { top: 12px; }
-  .map-error > span { flex: 1; }
-  .views .map-error,
-  .drawer-form .map-error { position: static; }
-  .link {
-    min-height: 0;
-    padding: 2px 6px;
-    border: 0;
-    background: none;
-    color: var(--accent);
-    font: 500 var(--fs-control) / 1.3 var(--font-ui);
-    text-decoration: underline;
-    text-underline-offset: 2px;
+  .stage.ink-mode {
+    cursor: crosshair;
   }
 
-  /* Q44: rounded pills with a branch-coloured dot; parentless nodes are inverted ink roots. */
-  .graph-node { cursor: move; outline: none; }
-  .graph-node .pill {
-    fill: color-mix(in srgb, var(--b) 14%, var(--solid-panel));
-    stroke: color-mix(in srgb, var(--b) 55%, transparent);
-    stroke-width: 1.2;
-    transition: fill 160ms;
+  /* Topics: soft, each in its branch's colour; the ones with no parent are larger and fuller. */
+  .graph-node {
+    cursor: move;
+    outline: none;
   }
-  .graph-node:hover .pill { fill: color-mix(in srgb, var(--b) 26%, var(--solid-panel)); }
-  .graph-node.selected .pill,
-  .graph-node:focus-visible .pill {
-    stroke: var(--b);
+  .box {
+    rx: min(12px, var(--r-card));
+    fill: color-mix(in srgb, var(--b) 17%, var(--solid-panel));
+    stroke: transparent;
     stroke-width: 2;
-    filter: drop-shadow(0 0 8px color-mix(in srgb, var(--b) 45%, transparent));
+    transition: fill var(--motion-ms, 140ms) ease;
   }
-  .graph-node .dot { fill: var(--b); }
-  .graph-node .label { fill: var(--ink); font: 500 12.5px var(--font-ui); pointer-events: none; }
-  .graph-node.root .pill { fill: var(--ink); stroke: none; }
-  .graph-node.root:hover .pill { fill: color-mix(in srgb, var(--ink) 88%, var(--solid-void)); }
-  .graph-node.root.selected .pill,
-  .graph-node.root:focus-visible .pill { stroke: var(--accent); stroke-width: 2.5; filter: drop-shadow(0 0 8px color-mix(in srgb, var(--accent) 45%, transparent)); }
-  .graph-node.root .label { fill: var(--solid-void); font: 600 13px var(--font-ui); }
-  .graph-node .fold circle { fill: color-mix(in srgb, var(--b) 40%, var(--solid-panel)); }
-  .graph-node.root .fold circle { fill: var(--solid-void); }
-  .graph-node .fold text { fill: var(--ink); font: 600 9px var(--font-ui); pointer-events: none; }
-  .graph-node.root.painted .pill { fill: var(--b); }
-  .graph-node.drop-target .pill {
+  .graph-node:hover .box {
+    fill: color-mix(in srgb, var(--b) 26%, var(--solid-panel));
+  }
+  .graph-node:is(.selected, :focus-visible) .box {
+    stroke: var(--b);
+  }
+  .label {
+    fill: var(--ink);
+    font: 500 13.5px var(--font-ui);
+    pointer-events: none;
+  }
+  .root .box {
+    rx: min(15px, var(--r-card));
+    fill: color-mix(in srgb, var(--b) 38%, var(--solid-panel));
+  }
+  .root:hover .box {
+    fill: color-mix(in srgb, var(--b) 46%, var(--solid-panel));
+  }
+  .root .label {
+    font: 650 15px var(--font-ui);
+  }
+  .naming :is(.box, .label, .fold) {
+    visibility: hidden;
+  }
+  .fold {
+    fill: var(--muted);
+    font: 500 11px var(--font-ui);
+    pointer-events: none;
+  }
+  .graph-node.drop-target .box {
     stroke: var(--accent);
     stroke-width: 2.5;
-    filter: drop-shadow(0 0 10px color-mix(in srgb, var(--accent) 60%, transparent));
   }
-  .graph-node.dragging { opacity: 0.88; cursor: grabbing; }
-  .graph-node.detaching .pill { stroke: var(--b); stroke-width: 1.6; stroke-dasharray: 5 4; }
-  .graph-node.root.detaching .pill { stroke: var(--accent); }
-  .snap-preview { fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-dasharray: 6 5; pointer-events: none; }
-  .drag-ghost { pointer-events: none; opacity: 0.7; }
-  .marquee, .lasso {
+  .graph-node.dragging {
+    opacity: 0.85;
+    cursor: grabbing;
+  }
+  .graph-node.detaching .box {
+    stroke: var(--accent);
+    stroke-dasharray: 5 4;
+  }
+  .snap-preview {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 1.6;
+    stroke-dasharray: 6 5;
+    pointer-events: none;
+  }
+  .drag-ghost {
+    pointer-events: none;
+    opacity: 0.7;
+  }
+  .marquee,
+  .lasso {
     fill: color-mix(in srgb, var(--accent) 10%, transparent);
     stroke: var(--accent);
     stroke-width: 1;
@@ -2981,315 +2376,319 @@
     vector-effect: non-scaling-stroke;
     pointer-events: none;
   }
-  /* Q69: pen ink is filled outlines whose width follows pressure; it never takes pointer hits from the pills. */
-  .ink { fill: var(--ink); opacity: 0.88; pointer-events: none; }
-  .ink .live { opacity: 0.75; }
-  .stage.ink-mode { cursor: crosshair; }
-  .inline-label {
-    width: 100%;
-    height: 100%;
-    box-sizing: border-box;
-    padding: 0 14px;
-    border: 1.5px solid var(--accent);
-    border-radius: 999px;
-    color: var(--ink);
-    background: var(--solid-panel);
-    font: 500 12.5px var(--font-ui);
-  }
-  .edge { fill: none; stroke: var(--violet); stroke-width: 2; pointer-events: none; }
-  /* Q65 E: cross connections are dashed violet arcs outside the tree. */
-  .edge.cross { stroke-width: 1.6; stroke-dasharray: 6 5; stroke-linecap: round; }
-  .edge-input { padding: 0 10px; border-color: var(--violet); font-size: 11.5px; }
-  .edge.branch { stroke: var(--b); stroke-width: 1.6; stroke-opacity: 0.6; }
-  .edge.active { stroke: var(--accent); stroke-width: 3; }
-  .edge-hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; }
-  .edge-label {
+  /* Ink is a filled outline, as wide as the pen pressed; it never takes the pointer from a topic. */
+  .ink {
     fill: var(--ink);
-    font: 10px var(--font-ui);
+    opacity: 0.88;
+    pointer-events: none;
+  }
+  .edge {
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 1.4;
+    pointer-events: none;
+  }
+  .edge.cross {
+    stroke-dasharray: 5 5;
+  }
+  .edge.branch {
+    stroke: color-mix(in srgb, var(--b) 55%, transparent);
+  }
+  .edge.active {
+    stroke: var(--accent);
+    stroke-width: 2.4;
+  }
+  .edge-hit {
+    fill: none;
+    stroke: transparent;
+    stroke-width: 14;
+    pointer-events: stroke;
+    cursor: pointer;
+  }
+  .edge-label {
+    fill: var(--muted);
+    font: 500 11px var(--font-ui);
     paint-order: stroke;
-    stroke: var(--solid-void);
+    stroke: var(--solid-panel);
     stroke-width: 5px;
     cursor: pointer;
   }
-  .edge-label.active { fill: var(--accent); }
-  @media (prefers-reduced-motion: reduce) { .graph-node .pill { transition: none; } }
+  .edge-label.active {
+    fill: var(--accent);
+  }
+  :global(:root body) .inline-label:not([class*="br-"]) {
+    width: 100%;
+    height: 100%;
+    padding: 0 12px;
+    border: 1.5px solid var(--accent);
+    border-radius: min(12px, var(--r-card));
+    outline: none;
+    background: var(--solid-panel);
+    font: 500 13.5px var(--font-ui);
+  }
+  /* The map's name stands on the canvas, quiet until it is edited. */
+  :global(:root body) .map-name:not([class*="br-"]) {
+    position: absolute;
+    top: 14px;
+    left: 14px;
+    z-index: 2;
+    width: min(420px, calc(100% - 28px));
+    height: 36px;
+    padding: 0 10px;
+    border-color: transparent;
+    background: none;
+    font: 650 20px / 1.3 var(--font-ui);
+    letter-spacing: -0.01em;
+    text-overflow: ellipsis;
+  }
+  :global(:root body) .map-name:not([class*="br-"]):is(:hover, :focus) {
+    background: color-mix(in srgb, var(--ink) 5%, var(--solid-panel));
+  }
 
-  /* Floating glass pieces over the canvas. */
-  .drag-hint,
-  .merge-targets,
-  .recall-bar,
-  .ctx-bar,
-  .corner,
-  .map-outline {
+  /* ── What floats over it: one hairlined sheet each ── */
+  .floating {
     position: absolute;
     z-index: 2;
     border: 1px solid var(--hairline);
-    background: color-mix(in srgb, var(--solid-raised) 86%, transparent);
-    backdrop-filter: var(--glass);
-    -webkit-backdrop-filter: var(--glass);
+    border-radius: var(--r-menu);
+    background: var(--solid-panel);
   }
-  .drag-hint {
-    left: 50%;
+  .top {
     top: 12px;
-    transform: translateX(-50%);
+    left: 50%;
+    display: flex;
+    gap: 2px;
     margin: 0;
-    padding: 5px 12px;
-    border-radius: 999px;
-    color: var(--muted);
-    font-size: 12px;
+    padding: 4px;
+    transform: translateX(-50%);
     white-space: nowrap;
+  }
+  p.top {
+    padding: 8px 14px;
+    color: var(--muted);
     pointer-events: none;
   }
-  .merge-targets {
-    left: 50%;
-    top: 52px;
-    z-index: 3;
-    transform: translateX(-50%);
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    max-width: calc(100% - 24px);
-    padding: 4px 4px 4px 12px;
-    border-radius: 999px;
+  .tool {
+    height: var(--control-h);
+    padding: 0 11px;
+    border-radius: var(--r-item);
+    background: none;
     color: var(--muted);
-    white-space: nowrap;
-    overflow-x: auto;
+    font: 500 var(--fs-control) / 1 var(--font-ui);
   }
-  .merge-targets button {
-    min-height: 0;
-    height: 26px;
-    padding: 0 12px;
-    border: 1px dashed var(--hairline);
-    border-radius: 999px;
-    background: transparent;
+  .tool:hover:not(:disabled) {
+    background: var(--wash);
     color: var(--ink);
-    font: 500 12px / 1 var(--font-ui);
   }
-  .merge-targets button:hover { border-color: var(--accent); background: var(--wash); }
-  .recall-bar {
-    left: 50%;
+  .topic {
     top: 12px;
-    transform: translateX(-50%);
+    right: 12px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    width: 264px;
+    max-height: calc(100% - 84px);
+    padding: 10px;
+    overflow: auto;
+    animation: topic-in var(--motion-ms, 140ms) var(--motion-ease, ease);
+  }
+  .topic.left {
+    right: auto;
+    left: 12px;
+    top: 58px;
+  }
+  @keyframes topic-in {
+    from {
+      opacity: 0;
+    }
+  }
+  .topic-head {
     display: flex;
     align-items: center;
     gap: 2px;
-    padding: 3px 4px 3px 12px;
-    border-radius: 999px;
+  }
+  .topic-head b {
+    flex: 1;
+    padding-left: 4px;
+    font-weight: 600;
+  }
+  /* Outranks the shared field: the name reads as the panel's title until it is edited. */
+  :global(:root body) .topic-head .name:not([class*="br-"]) {
+    flex: 1;
+    min-width: 0;
+    padding: 0 6px;
+    border-color: transparent;
+    background: none;
+    font-weight: 600;
+    text-overflow: ellipsis;
+  }
+  :global(:root body) .topic-head .name:not([class*="br-"]):is(:hover, :focus) {
+    border-color: var(--hairline);
+  }
+  .topic textarea {
+    width: 100%;
+    resize: vertical;
+  }
+  .topic .field {
+    display: grid;
+    gap: 5px;
+    min-width: 0;
     color: var(--muted);
+    font: 500 var(--fs-label) / 1.3 var(--font-ui);
+  }
+  .topic .field :global(:is(input, .select-trigger)) {
+    width: 100%;
+    font-weight: 400;
+  }
+  .link {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted);
+    font-size: var(--fs-label);
+  }
+  .link span {
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .map-outline {
-    left: 12px;
-    top: 12px;
-    display: grid;
-    align-content: start;
-    gap: 1px;
-    width: min(260px, calc(100% - 24px));
-    max-height: calc(100% - 96px);
-    overflow: auto;
-    padding: 8px;
-    border-radius: 12px;
+  .link input {
+    min-width: 0;
   }
-  .map-outline [role="treeitem"] { display: flex; align-items: center; gap: 2px; }
-  .fold-toggle,
-  .outline-item {
-    min-height: 0;
-    padding: 3px 6px;
-    border: 0;
-    border-radius: 6px;
+  .swatches {
+    display: flex;
+    align-items: center;
+    gap: 0;
+  }
+  /* A square of colour in a target large enough to press. */
+  .swatch {
+    position: relative;
+    flex: none;
+    width: 24px;
+    height: 30px;
+    padding: 0;
+    background: none;
+  }
+  .swatch::before {
+    content: "";
+    position: absolute;
+    inset: 9px 6px;
+    border-radius: min(3px, var(--r-panel));
+    background: var(--dot);
+  }
+  .swatch.auto::before {
+    border: 1px solid var(--muted);
+    background: none;
+  }
+  .swatch:is(:hover, [aria-pressed="true"])::before {
+    outline: 1px solid var(--ink);
+    outline-offset: 2px;
+  }
+  .branch {
+    height: var(--control-h);
+    margin-left: auto;
+    padding: 0 8px;
+    border-radius: var(--r-item);
     background: none;
     color: var(--muted);
-    font: 500 12.5px / 1.3 var(--font-ui);
-    text-align: left;
-  }
-  .fold-toggle { width: 20px; padding: 3px 0; color: var(--subtle); font-size: 10px; }
-  .outline-item { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .outline-item:hover,
-  .outline-item.active { background: var(--wash); color: var(--ink); }
-
-  /* Q18: the contextual bar on the selected topic. 30px tall, it ends at the topic's top edge and
-     stays clear of the centre of the sibling above, which a tap may still pick. */
-  .ctx-bar {
-    display: flex;
-    align-items: center;
-    gap: 1px;
-    height: 30px;
-    box-sizing: border-box;
-    padding: 0 4px;
-    border-radius: 999px;
-    box-shadow: 0 10px 26px -14px color-mix(in srgb, var(--shadow-tint) 85%, transparent);
-    transform: translateY(-100%);
+    font: 500 var(--fs-label) / 1 var(--font-ui);
     white-space: nowrap;
   }
-  .ctx-bar.below { transform: none; }
-  .ctx-bar .vr { height: 16px; margin: 0 3px; }
-  .ctx-bar :global(.overflow-trigger) { width: 24px; height: 24px; min-height: 0; }
-  .cb {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 24px;
-    min-height: 0;
-    padding: 0 9px;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    color: var(--muted);
-    font: 500 12px / 1 var(--font-ui);
-    white-space: nowrap;
-  }
-  .cb:hover:not(:disabled),
-  .cb[aria-pressed="true"],
-  .cb[aria-expanded="true"] { background: var(--wash); color: var(--ink); }
-  .cb:disabled { opacity: 0.45; cursor: default; }
-  .cb.icon { width: 24px; padding: 0; justify-content: center; }
-  .cb.colour { padding: 0 6px 0 3px; }
-  .count { padding: 0 6px; color: var(--ink); font: 600 12px var(--font-ui); }
-  .style-row { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 6px; }
-  :global(.kitty-popover.topic-style) { padding: 8px; }
-
-  /* Q65 D: round theme-slot swatches (the pill's colour row and the topic style popover). */
-  .swatches { display: inline-flex; align-items: center; gap: 2px; }
-  .swatch {
-    flex-shrink: 0;
-    width: 20px;
-    height: 20px;
-    min-height: 0;
-    padding: 0;
-    border: 2px solid transparent;
-    border-radius: 50%;
-    background: var(--dot) content-box;
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 20%, transparent);
-    cursor: pointer;
-    transition: transform 140ms ease;
-  }
-  .swatches.sm .swatch { width: 18px; height: 18px; }
-  span.swatch { display: inline-block; width: 18px; height: 18px; cursor: inherit; }
-  .swatch:hover:not(:disabled) { transform: scale(1.12); }
-  .swatch:disabled { opacity: 0.4; cursor: default; }
-  .swatch[aria-pressed="true"],
-  .swatch.on { border-color: var(--dot); }
-  .swatch.auto {
-    --dot: var(--muted);
-    background: conic-gradient(var(--c1), var(--c2), var(--c3), var(--c4), var(--c5), var(--c6), var(--c1)) content-box;
-  }
-  @media (prefers-reduced-motion: reduce) { .swatch { transition: none; } }
-
-  /* Zoom: a small corner control (the top right when the canvas is narrow, clear of the pill). */
-  .corner {
-    right: 12px;
-    bottom: 12px;
-    display: flex;
-    align-items: center;
-    height: 28px;
-    box-sizing: border-box;
-    padding: 0 3px;
-    border-radius: 999px;
-  }
-  @container (max-width: 980px) { .corner { top: 12px; bottom: auto; } .floating .corner { top: 56px; } }
-  @container (max-width: 760px) {
-    .floating .drag-hint,
-    .floating .recall-bar { top: 56px; }
-    .floating .merge-targets { top: 96px; }
-  }
-  .z {
-    display: grid;
-    place-items: center;
-    min-width: 22px;
-    height: 22px;
-    min-height: 0;
-    padding: 0 4px;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    color: var(--muted);
-    font: 500 14px / 1 var(--font-ui);
-  }
-  .z.fit { padding: 0 7px; font-size: 11.5px; }
-  .z:hover:not(:disabled) { background: var(--wash); color: var(--ink); }
-  .pct { min-width: 38px; color: var(--muted); font: 500 var(--fs-chrome) / 1 var(--font-ui); text-align: center; }
-  .corner .vr { height: 14px; margin: 0 2px; }
-
-  /* The pill's ⋯ panel: small forms and searches. */
-  .menu-form { display: grid; gap: 6px; }
-  :global(.pill-menu) input[type="search"],
-  .menu-form input { width: 100%; box-sizing: border-box; }
-  .pill-menu-item.danger { color: var(--error); }
-  .hint { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
-  .hint.warn { color: var(--warning); }
-
-  /* Graph and merged-network views: the graph fills the canvas, an inspector rides on the right. */
-  .views {
-    flex: 1;
-    min-height: 0;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(230px, 280px);
-  }
-  .network-view { grid-template-columns: minmax(220px, 260px) minmax(0, 1fr) minmax(230px, 280px); }
-  .graph-pane { position: relative; min-width: 0; min-height: 0; padding: 0; border: 0; }
-  .side {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    min-width: 0;
-    padding: 14px;
-    overflow: auto;
-    border-left: 1px solid var(--hairline);
-  }
-  .network-view .side:first-child { border-left: 0; border-right: 1px solid var(--hairline); }
-  .side h2 { margin: 0; font-size: var(--fs-heading); overflow-wrap: anywhere; }
-  .field { display: grid; gap: 5px; color: var(--muted); font-size: var(--fs-label); }
-  fieldset { display: grid; gap: 6px; max-height: 260px; margin: 0; padding: 0; overflow: auto; border: 0; }
-  legend { padding: 0 0 4px; color: var(--muted); font-size: var(--fs-label); }
-  label.check { display: flex; align-items: center; gap: 8px; color: var(--ink); }
-  label.check input { width: auto; }
-  .members,
-  .clusters,
-  .links,
-  .jobs,
-  .mentions { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 12px; }
-  .clusters { color: var(--muted); font-size: 11px; }
-  .members li { display: grid; gap: 6px; padding: 8px 0; border-top: 1px solid var(--hairline); overflow-wrap: anywhere; }
-  .notes { margin: 4px 0; color: var(--muted); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
-  small { display: block; margin-top: 3px; color: var(--muted); font-size: 11px; }
-  a { display: block; color: var(--violet); overflow-wrap: anywhere; }
-
-  /* Drawers (Q8): every field of a topic, linked mentions, job import, AI feedback, a new map. */
-  .drawer-form { display: grid; gap: 12px; }
-  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-  .drawer-form input:not([type="checkbox"]),
-  .drawer-form textarea { width: 100%; box-sizing: border-box; }
-  .drawer-form textarea { resize: vertical; }
-  .links li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; gap: 6px; }
-  .links li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .jobs li { padding: 6px 0; border-top: 1px solid var(--hairline); }
-  .jobs label { align-items: start; }
-  .hub-head { display: flex; align-items: center; gap: 8px; }
-  .hub-node {
-    flex: 1;
-    min-width: 0;
-    min-height: 0;
-    padding: 6px 10px;
-    border: 1px solid var(--accent);
-    border-radius: 999px;
-    background: transparent;
+  .branch:is(:hover, [aria-pressed="true"]) {
+    background: var(--wash);
     color: var(--ink);
-    font: 600 12.5px / 1.3 var(--font-ui);
+  }
+
+  /* ── The right panel's lists ── */
+  .rows {
+    margin: 0 -8px;
+    padding: 0;
+    list-style: none;
+  }
+  .rows .muted {
+    padding: 6px 8px;
+  }
+  .row {
+    display: block;
+    width: 100%;
+    min-height: var(--control-h);
+    padding: 5px 8px 5px calc(8px + var(--depth, 0) * 14px);
+    border-radius: var(--r-item);
+    background: none;
+    color: var(--ink);
+    font: 400 var(--fs-control) / 1.4 var(--font-ui);
     text-align: left;
     overflow-wrap: anywhere;
   }
-  .branches { display: grid; gap: 6px; margin: 0 0 0 14px; padding: 6px 0 0 12px; border-left: 2px solid var(--violet); list-style: none; }
-  .branches li { padding: 6px 8px; border-radius: 8px; background: var(--wash); overflow-wrap: anywhere; }
-  .branches li.linked { opacity: 0.62; }
-  .branches a { margin: 0; color: var(--ink); text-decoration: none; }
-  .branches a:hover,
-  .branches a:focus-visible { color: var(--accent); }
-  .ref-kind { display: block; margin-bottom: 2px; color: var(--violet); font: 500 var(--fs-chrome) / 1.2 var(--font-ui); letter-spacing: 0.06em; text-transform: uppercase; }
-  code { color: var(--violet); }
-  @media (max-width: 900px) {
-    .views,
-    .network-view { grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(320px, auto); overflow: auto; }
-    .side,
-    .network-view .side:first-child { border: 0; border-top: 1px solid var(--hairline); }
+  .row:is(:hover, [aria-current="true"]) {
+    background: var(--wash);
+  }
+  .mention {
+    display: grid;
+    gap: 2px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .mention:last-of-type {
+    border-bottom: 0;
+  }
+  .mention-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: -8px;
+  }
+  .mention-head .row {
+    flex: 1;
+    font-weight: 600;
+  }
+  .mention a {
+    display: grid;
+    padding: 4px 0;
+    color: var(--ink);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+  .mention a:hover span {
+    color: var(--accent);
+  }
+  small {
+    display: block;
+    color: var(--muted);
+    font-size: var(--fs-label);
+  }
+  .pages {
+    display: flex;
+    gap: 8px;
+  }
+  .find input {
+    width: 100%;
+  }
+  p.muted,
+  .warn,
+  .field p {
+    margin: 0;
+  }
+  .warn {
+    color: var(--warning);
+  }
+  @media (max-width: 760px) {
+    .notice {
+      flex-wrap: wrap;
+      padding-left: 14px;
+    }
+    .topic,
+    .topic.left {
+      right: 8px;
+      left: 8px;
+      top: 56px;
+      width: auto;
+      max-height: 42%;
+    }
+    .topic.low {
+      top: auto;
+      bottom: 62px;
+    }
   }
 </style>

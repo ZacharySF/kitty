@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { Button } from "@nunera/bracket";
+  import Icon from "../Icon.svelte";
   import { api } from "../api";
   import { BLANK, type Lesson, type TextbookList, type Verdict } from "./api";
   import { echo, readAnswer } from "./answer";
@@ -11,22 +11,21 @@
   import TextbookCard from "./TextbookCard.svelte";
 
   /**
-   * A topic lesson (design Q2 B): a worked example, the same kind of problem with its later
-   * steps faded to blanks you fill, then solo problems. It ends early after a run of misses.
-   * Mastery comes from the graded solo answers; guided blanks never count. Its Textbook
-   * section lists the topic's Grinstead & Snell exercises to work from the book.
+   * A topic's lesson: a worked example, the same kind of problem with later steps left for you, then problems on your own.
+   * It ends early after a run of misses. Only the solo answers count towards mastery. The topic's Grinstead & Snell
+   * exercises stand below the example.
    */
   let {
     topicId,
     demo = false,
-    titles = {},
+    titles,
     onchange,
     ondone,
   }: {
     topicId: string;
     demo?: boolean;
     /** Topic titles by id, for a textbook exercise's linked topics. */
-    titles?: Record<string, string>;
+    titles: Record<string, string>;
     /** A graded answer may have moved the topic's mastery. */
     onchange: () => void;
     ondone: () => void;
@@ -66,6 +65,7 @@
 
   const stageIndex = $derived(stage === "Done" ? 3 : STAGES.indexOf(stage));
   const guided = $derived(lesson?.guided[step]);
+  const typed = $derived(readAnswer(blank));
   const stopping = $derived(!!lesson && streak >= lesson.stop_after_misses);
   const right = $derived(results.filter((result) => result === true).length);
 
@@ -89,9 +89,8 @@
   }
 
   async function go(next: Stage) {
-    stage = next;
-    if (next !== "Done") reached = Math.max(reached, STAGES.indexOf(next));
-    if (next === "Guided" && lesson && !lesson.guided.length) stage = "Solo";
+    stage = next === "Guided" && !lesson?.guided.length ? "Solo" : next;
+    if (stage !== "Done") reached = Math.max(reached, STAGES.indexOf(stage));
     if (stage === "Guided") {
       shown = performance.now();
       await tick();
@@ -106,7 +105,7 @@
     try {
       const verdict = await api<Verdict>("/math/answers", { problem_id: guided.problem_id, answer: blank.trim(), elapsed_ms: Math.round(performance.now() - shown) });
       if (verdict.correct) {
-        note = `Right: ${blank.trim()}.`;
+        note = "Right.";
         await nextStep();
       } else if (verdict.correct === null) {
         note = verdict.feedback || "Couldn't read that: try a number or a fraction like 3/7.";
@@ -162,126 +161,91 @@
 </script>
 
 <section class="lesson" aria-label="Lesson">
-  {#if error}
-    <p class="error" role="alert">{error}</p>
-  {:else if !lesson}
-    <p class="muted" role="status">Opening the lesson…</p>
-  {:else}
-    <ol class="strip" aria-label="Lesson stages">
-      {#each STAGES as name, index (name)}
-        <li>
-          <button type="button" aria-current={name === stage ? "step" : undefined} class:past={index < stageIndex}
-            disabled={index > reached || stage === "Done"} onclick={() => go(name)}>
-            <span class="n">{index < stageIndex ? "✓" : index + 1}</span>
-            <span class="t"><b>{name}</b><small>{name === "Example" ? "watch it solved" : name === "Guided" ? "fill the faded steps" : `${lesson.solo_count} on your own`}</small></span>
-          </button>
-        </li>
-      {/each}
-    </ol>
+  {#if error}<p class="error-banner" role="alert">{error}</p>{/if}
+  {#if lesson && working}
+    <button type="button" class="text-button" onclick={() => (working = "")}>Back to the lesson</button>
+    {#key working}<TextbookCard exerciseId={working} {titles} ongraded={() => void loadTextbook()} />{/key}
+  {:else if lesson}
+    <header>
+      <h2>{lesson.title}</h2>
+      <ol aria-label="Lesson stages">
+        {#each STAGES as name, index (name)}
+          <li><button type="button" class="choice" class:on={name === stage} aria-current={name === stage ? "step" : undefined} disabled={index > reached || stage === "Done"} onclick={() => go(name)}
+            >{#if index < stageIndex}<Icon name="check" size={13} />{/if}{name}</button></li>
+        {/each}
+      </ol>
+    </header>
 
-    {#if working}
-      <div class="sheet working">
-        {#key working}<TextbookCard exerciseId={working} {titles} ongraded={() => void loadTextbook()} />{/key}
-        <Button size="sm" onclick={() => (working = "")}>Back to the lesson</Button>
+    {#if stage === "Example"}
+      <div class="question"><MathText text={lesson.example.prompt_md} /></div>
+      <ol class="steps">{#each lesson.example.steps as line, index (index)}<li><MathText text={line} inline /></li>{/each}</ol>
+      <div class="foot"><button type="button" class="button primary page-action" onclick={() => go("Guided")}>Try one</button></div>
+    {:else if stage === "Guided"}
+      {#if guided}
+        <div class="question"><MathText text={guided.prompt_md} /></div>
+        <ol class="steps">
+          {#each guided.steps.slice(0, guided.blank_step) as line, index (index)}<li><MathText text={line} inline /></li>{/each}
+          {#if guided.steps[guided.blank_step] !== undefined}
+            {@const [before, after = ""] = guided.steps[guided.blank_step].split(BLANK)}
+            <li class="active" data-blank>
+              <MathText text={before} inline />
+              {#if revealed}<b><MathText text={revealed} inline /></b>
+              {:else}<form onsubmit={checkBlank}><input bind:this={blankInput} class:miss bind:value={blank} aria-label="Fill the blank" autocomplete="off" oninput={() => { miss = false; }} /></form>{/if}
+              <MathText text={after} inline />
+            </li>
+          {/if}
+        </ol>
+        <div class="foot">
+          {#if revealed}<button type="button" class="button primary page-action" onclick={nextStep}>Continue</button>
+          {:else}<button type="button" class="button primary page-action" disabled={checking || !blank.trim()} onclick={checkBlank}>Check</button>{/if}
+          <span class:bad={miss} aria-live="polite">{note}{#if typed && typed.kind !== "integer"}<small>{echo(typed)}</small>{/if}</span>
+        </div>
+      {:else}
+        <p>Every step is right.</p>
+        <div class="foot"><button type="button" class="button primary page-action" onclick={() => go("Solo")}>Go solo</button></div>
+      {/if}
+    {:else if stage === "Solo"}
+      <div class="run">
+        <span class="marks" role="img" aria-label={`Problem ${solo + 1} of ${lesson.solo_count}, ${right} right`}>
+          {#each results as result, index (index)}<i class:cur={index === solo} class:right={result === true} class:wrong={result === false}></i>{/each}
+        </span>
+        {#if streak > 1 || stopping}<span class="bad">{streak} of {lesson.stop_after_misses} misses</span>{/if}
+      </div>
+      <div class="solo">
+        {#key solo}
+          <ProblemCard {topicId} {demo} title={`Problem ${solo + 1} of ${lesson.solo_count}`} nextLabel={stopping ? "End the lesson" : solo < lesson.solo_count - 1 ? "Next" : "Finish"} ongraded={graded} onnext={nextSolo} />
+        {/key}
       </div>
     {:else}
-    <div class="sheet">
-      {#if stage === "Example"}
-        <span class="eyebrow">Worked example · {lesson.title}</span>
-        <div class="q"><MathText text={lesson.example.prompt_md} /></div>
-        <ol class="steps">
-          {#each lesson.example.steps as line, index (index)}<li><MathText text={line} inline /></li>{/each}
-        </ol>
-        <div class="foot"><Button variant="solid" intent="primary" onclick={() => go("Guided")}>I follow, try one</Button></div>
-      {:else if stage === "Guided"}
-        <span class="eyebrow">Guided · {lesson.title}</span>
-        {#if guided}
-          <div class="q"><MathText text={guided.prompt_md} /></div>
-          <ol class="steps">
-            {#each guided.steps.slice(0, guided.blank_step) as line, index (index)}<li><MathText text={line} inline /></li>{/each}
-            {#if guided.steps[guided.blank_step] !== undefined}
-              {@const [before, after = ""] = guided.steps[guided.blank_step].split(BLANK)}
-              <li class="active" data-blank>
-                <MathText text={before} inline />
-                {#if revealed}<span class="got shown"><MathText text={revealed} inline /></span>
-                {:else}
-                  <form class="blank-form" onsubmit={checkBlank}>
-                    <input bind:this={blankInput} class="blank" class:miss bind:value={blank} aria-label="Fill the blank" placeholder="?" autocomplete="off"
-                      oninput={() => { miss = false; }} />
-                  </form>
-                {/if}
-                <MathText text={after} inline />
-              </li>
-            {/if}
-            {#each Array(lesson.guided.length - step - 1) as _, index (index)}<li class="faded" aria-hidden="true"><span class="placeholder">…</span></li>{/each}
-          </ol>
-          <div class="foot">
-            {#if revealed}
-              <Button variant="solid" intent="primary" onclick={nextStep}>Continue</Button>
-            {:else}
-              <Button variant="solid" intent="primary" disabled={checking || !blank.trim()} onclick={checkBlank}>Check <kbd>↵</kbd></Button>
-            {/if}
-            <span class="note" class:bad={miss} aria-live="polite">
-              {note || `Step ${guided.blank_step + 1} is yours.`} {#if blank.trim() && readAnswer(blank)}<span class="echo">{echo(readAnswer(blank))}</span>{/if}
-            </span>
-          </div>
-        {:else}
-          <p class="note ok">{note} Every step is right.</p>
-          <div class="foot"><Button variant="solid" intent="primary" onclick={() => go("Solo")}>Go solo</Button></div>
-        {/if}
-      {:else if stage === "Solo"}
-        <div class="solo-head">
-          <span class="eyebrow">Solo · problem {solo + 1} of {lesson.solo_count}</span>
-          <span class="dots" aria-label={`${right} of ${lesson.solo_count} right`}>
-            {#each results as result, index (index)}<span class="dot" class:cur={index === solo} class:right={result === true} class:wrong={result === false}></span>{/each}
-          </span>
-          {#if streak > 0}<span class="misses">{streak} of {lesson.stop_after_misses} misses in a row end it</span>{/if}
-        </div>
-        {#key solo}
-          <ProblemCard {topicId} {demo} eyebrow={`Solo · ${lesson.title}`} nextLabel={stopping ? "End the lesson" : solo < lesson.solo_count - 1 ? "Next problem" : "Finish"}
-            ongraded={graded} onnext={nextSolo} />
-        {/key}
-      {:else}
-        <span class="eyebrow">{endedEarly ? "Lesson ended early" : "Lesson done"} · {lesson.title}</span>
-        <p class="result" data-lesson-result>{right} of {results.filter((result) => result !== null).length} right</p>
-        {#if endedEarly}
-          <p class="note bad">Three misses in a row end a lesson. Take a break, then retry.</p>
-        {/if}
-        {#if mastery}
-          <p class="note" data-mastery={mastery.state}>
-            {lesson.title}: {mastery.state === "learning" ? `learning · ${Math.round((mastery.progress ?? 0) * 100)}%` : mastery.state}
-            {#if mastery.state === "mastered" && mastery.due_at} · next review {new Date(mastery.due_at).toLocaleDateString([], { day: "numeric", month: "short" })}{/if}
-          </p>
-        {/if}
+      <div class="done">
+        <h2 data-lesson-result>{right} of {results.filter((result) => result !== null).length} right</h2>
+        <p data-mastery={mastery?.state}>{endedEarly ? "Take a break and try again." : mastery?.state === "mastered" ? "Mastered" : mastery ? `${Math.round((mastery.progress ?? 0) * 100)}% learned` : ""}</p>
         <div class="foot">
-          <Button variant="solid" intent="primary" onclick={ondone}>Next up</Button>
-          <Button onclick={restart}>Start this lesson again</Button>
+          <button type="button" class="button" onclick={restart}>Start again</button>
+          <button type="button" class="button primary" onclick={ondone}>Next</button>
         </div>
-      {/if}
-    </div>
+      </div>
+    {/if}
+
     {#if (stage === "Example" || stage === "Done") && (textbook?.exercises.length || textbookError)}
       <section class="book" aria-label="Textbook">
-        <span class="eyebrow">Textbook · {textbook?.source.short ?? "Grinstead & Snell"}{#if textbook}{` · ${textbook.exercises.length} exercise${textbook.exercises.length === 1 ? "" : "s"}`}{/if}</span>
-        {#if textbookError}<p class="note">{textbookError}</p>{/if}
+        <h3>Exercises</h3>
+        {#if textbookError}<p>{textbookError}</p>{/if}
         {#if textbook}
           <ul>
             {#each exercises as exercise (exercise.id)}
               <li data-exercise={exercise.id}>
-                <b class="label">{exercise.label}</b>
-                <span class="what">{exercise.section_title}{#if exercise.program}{" · a program"}{/if}</span>
-                <span class="kind">{exercise.graded === "number" ? "answer checked" : "self-check"}</span>
-                {#if exercise.card?.due}<span class="due">due</span>{:else if exercise.card}<span class="kind">next {dueIn(exercise.card.due_at, Date.now())}</span>{/if}
-                <Button size="sm" onclick={() => (working = exercise.id)}>Work {exercise.label}</Button>
+                <button type="button" onclick={() => (working = exercise.id)}>
+                  <b>{exercise.label}</b><span>{exercise.section_title}{exercise.program ? ", a program" : ""}</span>
+                  {#if exercise.card}<small class:due={exercise.card.due}>{exercise.card.due ? "Due" : dueIn(exercise.card.due_at, Date.now())}</small>{/if}
+                </button>
               </li>
             {/each}
           </ul>
-          {#if textbook.exercises.length > FEW}
-            <Button size="sm" onclick={() => (allExercises = !allExercises)}>{allExercises ? "Show fewer" : `Show all ${textbook.exercises.length}`}</Button>
-          {/if}
-          <p class="credit">{textbook.source.title} · {textbook.source.version} · {textbook.source.licence}</p>
+          {#if textbook.exercises.length > FEW}<button type="button" class="text-button" onclick={() => (allExercises = !allExercises)}>{allExercises ? "Show fewer" : `Show all ${textbook.exercises.length}`}</button>{/if}
+          <p class="credit">{textbook.source.title}, {textbook.source.version}, {textbook.source.licence}</p>
         {/if}
       </section>
-    {/if}
     {/if}
   {/if}
 </section>
@@ -289,262 +253,201 @@
 <style>
   .lesson {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     align-content: start;
-    gap: 14px;
-    width: min(100%, 760px);
+    gap: 24px;
+    width: min(100%, 720px);
   }
-  .strip {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 8px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
+  .lesson > .text-button {
+    justify-self: start;
   }
-  .strip button {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    width: 100%;
-    padding: 10px 14px;
-    border: 1px solid var(--hairline);
-    border-radius: 12px;
-    background: color-mix(in srgb, var(--solid-panel, var(--surface)) 45%, transparent);
-    color: var(--muted);
-    text-align: left;
-    cursor: pointer;
-  }
-  .strip button:disabled {
-    cursor: default;
-  }
-  .strip button[aria-current="step"] {
-    border-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
-    color: var(--ink);
-  }
-  .n {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 26px;
-    height: 26px;
-    border: 1px solid currentColor;
-    border-radius: 999px;
-    font: 600 12px var(--font-ui);
-  }
-  .past .n {
-    border-color: var(--success);
-    color: var(--success);
-  }
-  .t {
-    display: grid;
-  }
-  .t b {
-    font-size: 14px;
-  }
-  .t small {
-    color: var(--subtle);
-    font-size: 11.5px;
-  }
-  .sheet {
-    display: grid;
-    align-content: start;
-    justify-items: start;
-    gap: 14px;
-    padding: 22px 28px;
-    border: 1px solid var(--hairline);
-    border-radius: 16px;
-    background: color-mix(in srgb, var(--solid-panel, var(--surface)) 55%, transparent);
-  }
-  .sheet > :global(.problem) {
+  .lesson > :global(.textbook) {
     justify-self: center;
   }
-  .eyebrow {
-    color: var(--subtle);
-    font: 500 10.5px var(--font-ui);
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 20px;
   }
-  .q {
-    max-width: 72ch;
-    color: var(--ink);
-    font-size: 16px;
+  h2 {
+    margin: 0;
+    font-size: calc(var(--fs-title) * 1.35);
   }
-  .steps {
-    display: grid;
-    gap: 8px;
-    width: 100%;
+  h3,
+  p {
+    margin: 0;
+  }
+  ol,
+  ul {
     margin: 0;
     padding: 0;
     list-style: none;
-    font-size: 17px;
+  }
+  header ol {
+    display: flex;
+    gap: 2px;
+  }
+  header button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 11px;
+    border-radius: var(--r-control);
+    background: none;
+    color: var(--muted);
+    font: 500 var(--fs-control) / 1 var(--font-ui);
+  }
+  header button.on {
+    color: var(--ink);
+  }
+  .question {
+    font-size: calc(var(--fs-title) * 1.1);
+    line-height: 1.6;
   }
   .steps li {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 10px;
-    padding: 8px 12px;
-    border-radius: 10px;
+    min-height: 56px;
+    padding: 10px 0;
+    border-top: 1px solid var(--hairline);
+    font-size: var(--fs-title);
   }
-  .steps li.active {
-    background: color-mix(in srgb, var(--accent) 10%, transparent);
-    box-shadow: inset 3px 0 0 var(--accent);
+  .steps li:last-child {
+    border-bottom: 1px solid var(--hairline);
   }
-  .steps li.faded {
-    opacity: 0.45;
+  .steps b {
+    color: var(--success);
   }
-  .placeholder {
-    color: var(--subtle);
-    font: 500 14px var(--font-ui);
-  }
-  .blank-form {
+  .steps form {
     display: contents;
   }
-  .blank {
-    width: 104px;
-    padding: 3px 8px;
-    border: 2px dashed var(--accent);
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
-    color: var(--ink);
-    font: 600 17px var(--font-ui);
+  :global(:root body) .steps input {
+    width: 110px;
+    height: 36px;
+    border-color: var(--accent);
+    font-size: var(--fs-title);
     text-align: center;
-    outline: none;
   }
-  .blank:focus {
-    border-style: solid;
-  }
-  .blank.miss {
+  :global(:root body) .steps input.miss {
     border-color: var(--error);
-    background: color-mix(in srgb, var(--error) 12%, transparent);
-  }
-  .got {
-    color: var(--success);
-    font: 600 17px var(--font-ui);
   }
   .foot {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
-  }
-  .foot :global(kbd) {
-    color: inherit;
-    font: 500 10.5px var(--font-ui);
-    opacity: 0.7;
-  }
-  .note {
-    margin: 0;
+    gap: 8px 14px;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-subheading);
   }
-  .note.bad {
+  .foot small {
+    margin-left: 10px;
+    color: var(--subtle);
+    font-size: var(--fs-control);
+  }
+  p {
+    color: var(--muted);
+    font-size: var(--fs-subheading);
+  }
+  .bad {
     color: var(--error);
   }
-  .note.ok {
-    color: var(--success);
-  }
-  .echo {
-    color: var(--subtle);
-    font-family: var(--font-ui);
-  }
-  .solo-head {
+  .run {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 14px;
-    width: 100%;
+    justify-content: space-between;
+    min-height: 20px;
+    font-size: var(--fs-label);
   }
-  .dots {
+  .marks {
     display: flex;
     gap: 6px;
   }
-  .dot {
-    width: 12px;
-    height: 12px;
-    border: 1.5px solid var(--border);
-    border-radius: 999px;
+  .marks i {
+    width: 28px;
+    height: 6px;
+    border: 1px solid var(--hairline);
+    border-radius: min(2px, var(--r-panel));
   }
-  .dot.cur {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
+  .marks .cur {
+    border-color: var(--ink);
   }
-  .dot.right {
-    border-color: var(--success);
+  .marks .right {
+    border-color: transparent;
     background: var(--success);
   }
-  .dot.wrong {
-    border-color: var(--error);
+  .marks .wrong {
+    border-color: transparent;
     background: var(--error);
   }
-  .misses {
-    margin-left: auto;
-    color: var(--warning);
-    font: 500 11px var(--font-ui);
-  }
-  .result {
-    margin: 0;
-    color: var(--ink);
-    font: 600 40px/1.1 var(--font-ui);
-  }
-  .muted {
-    color: var(--muted);
-  }
-  .error {
-    color: var(--warning);
-  }
-  .working {
+  .solo {
+    display: grid;
     justify-items: center;
+    padding: 40px 0;
+  }
+  .done {
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+    padding: 48px 0;
+  }
+  .done h2 {
+    font-size: calc(var(--fs-title) * 2);
+  }
+  .done .foot {
+    margin-top: 16px;
   }
   .book {
     display: grid;
-    gap: 8px;
-    padding: 14px 18px;
-    border: 1px solid var(--hairline);
-    border-radius: 14px;
-  }
-  .book ul {
-    display: grid;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .book li {
-    display: flex;
-    align-items: center;
     gap: 10px;
-    padding: 6px 0;
-    font-size: 13px;
+    margin-top: 24px;
   }
-  .book li + li {
-    border-top: 1px solid color-mix(in srgb, var(--hairline) 60%, transparent);
-  }
-  .book .label {
-    min-width: 52px;
-    color: var(--ink);
-    font: 600 13px var(--font-ui);
-  }
-  .book .what {
-    flex: 1;
-    min-width: 0;
-    color: var(--ink);
-  }
-  .book .kind {
-    color: var(--subtle);
-    font: 500 11px var(--font-ui);
-  }
-  .book .due {
-    color: var(--warning);
-    font: 600 11px var(--font-ui);
-  }
-  .book > :global(.br-btn) {
+  .book > .text-button {
     justify-self: start;
   }
-  .book .credit,
-  .book .note {
-    margin: 0;
+  .book li {
+    border-top: 1px solid var(--hairline);
+  }
+  .book li button {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 8px;
+    background: none;
+    font-size: var(--fs-subheading);
+    text-align: left;
+  }
+  .book li button:hover {
+    background: var(--wash);
+  }
+  .book b {
+    min-width: 52px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  .book li span {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .book small {
+    color: var(--muted);
+    font-size: var(--fs-label);
+  }
+  .book small.due {
+    color: var(--warning);
+  }
+  .credit {
     color: var(--subtle);
-    font-size: 11px;
+    font-size: var(--fs-chrome);
   }
 </style>

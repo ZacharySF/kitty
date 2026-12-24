@@ -1,4 +1,4 @@
-"""Optional Google identity connection (Settings → Account).
+"""Optional Google identity connection (Settings → Accounts).
 
 ``GET /api/account`` and ``POST /api/account/onboarding`` (the welcome and tutorial flags)
 are answered by rika-server (server/src/account.rs), which learns ``configured`` from this

@@ -1,5 +1,6 @@
-<!-- One tag's name, keywords, aliases, mode and short-term opt-in (Settings → Tags and tag pages). -->
+<!-- One tag's name, keywords, aliases, mode and short-term opt-in (Settings → Advanced and tag pages). -->
 <script lang="ts">
+  import Select from "./ui/Select.svelte";
   import { MODE_LABELS, parseTerms, shortTerms, termsText, updateTag, type TagMode, type TagRecord } from "./tags";
 
   let { tag, globalMode, onsaved }: { tag: TagRecord; globalMode: TagMode; onsaved: (tag: TagRecord) => void } = $props();
@@ -42,30 +43,21 @@
 </script>
 
 <form class="tag-editor" aria-label={`Edit tag ${tag.name}`} onsubmit={save}>
-  <label>Name <input bind:value={name} maxlength="100" required /></label>
-  <label>Keywords <input bind:value={keywords} placeholder="comma-separated, e.g. pandas, numpy" /></label>
-  <label>Aliases <input bind:value={aliases} placeholder="other names; #alias also tags" /></label>
-  <label>Mode
-    <select bind:value={mode}>
-      <option value="">Follow the Tags setting ({MODE_LABELS[globalMode]})</option>
-      <option value="suggest">Suggest</option>
-      <option value="always">Always attach</option>
-    </select>
-  </label>
-  <label class="check"><input type="checkbox" bind:checked={short} /> Also match terms shorter than 3 characters</label>
-  {#if ignored.length}<p class="muted">Not matched (shorter than 3 characters): {ignored.join(", ")}</p>{/if}
-  {#if error}<p role="alert">{error}</p>{/if}
-  <div class="actions"><button type="submit" disabled={saving}>{saving ? "Saving…" : "Save tag"}</button></div>
+  <label>Name<input bind:value={name} maxlength="100" required /></label>
+  <label>Keywords<input bind:value={keywords} placeholder="pandas, numpy" /></label>
+  <label>Other names<input bind:value={aliases} placeholder="py, python3" /></label>
+  <div class="field"><span>When a keyword appears</span><Select label="When a keyword appears" kind="list" bind:value={() => mode, (next) => (mode = next as "" | TagMode)}
+    options={[{ value: "", label: `Same as every tag (${MODE_LABELS[globalMode]})` }, { value: "suggest", label: MODE_LABELS.suggest }, { value: "always", label: MODE_LABELS.always }]} /></div>
+  <label class="check"><input type="checkbox" bind:checked={short} />Match words under 3 letters</label>
+  {#if ignored.length}<p class="muted">Too short to match: {ignored.join(", ")}</p>{/if}
+  {#if error}<p class="error" role="alert">{error}</p>{/if}
+  <div><button class="button" type="submit" disabled={saving}>Save tag</button></div>
 </form>
 
 <style>
-  .tag-editor { display: grid; gap: .5rem; font-size: 13px; }
-  label { display: grid; gap: .2rem; color: var(--muted); font-size: 12px; }
-  label.check { display: flex; align-items: center; gap: .4rem; color: var(--ink); }
-  input:not([type=checkbox]), select { font: inherit; font-size: 13px; color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; }
-  .muted { margin: 0; color: var(--muted); font-size: 12px; }
-  .actions { display: flex; gap: .5rem; }
-  button { font: inherit; font-size: 12px; cursor: pointer; color: var(--on-accent, #fff); background: var(--accent); border: 0; border-radius: 6px; padding: 5px 10px; }
-  button:disabled { opacity: .6; cursor: default; }
-  [role=alert] { margin: 0; color: var(--error); }
+  .tag-editor { display: grid; gap: 10px; padding-block: 6px 10px; }
+  label, .field { display: grid; gap: 5px; color: var(--muted); font-size: var(--fs-label); }
+  .check { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: var(--fs-control); }
+  p { margin: 0; font-size: var(--fs-label); }
+  .error { color: var(--error); }
 </style>

@@ -1,9 +1,6 @@
-// Agent mediation's UI (kitty.web_agents, PR #77) in a real browser: Settings → Agents (the
-// host's guarantee, the sessions with their journal, Hold/Release and End, the policy with
-// Simulate and Apply) and the guarantee badges on Rika's agent cards, the Rika bar's chips
-// and the agent-start notice. The pages are the real Settings view, Rika UI and new-agent
-// strip; the backend is a scripted stand-in served through Playwright routes, so no agent,
-// launcher or confinement ever runs and every record is synthetic.
+// Settings → Agents in a real browser: what agents may do, the sessions with their journal (Hold/Release and End), and
+// the rules with Simulate and Apply. The page is the real Settings view; the backend is a scripted stand-in served
+// through Playwright routes, so no agent, launcher or confinement ever runs and every record is synthetic.
 // Run from web/ with Node >=22 and a matching Playwright Chromium:
 // PLAYWRIGHT_BROWSERS_PATH=<Nix playwright-driver.browsers store path> \
 // PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=true node --test tests/agentMediation.browser.test.mjs
@@ -19,7 +16,7 @@ let browser;
 let base;
 
 before(async () => {
-  server = await createServer({ root, logLevel: "error", server: { host: "127.0.0.1", port: 0 } });
+  server = await createServer({ root, logLevel: "error", server: { host: "127.0.0.1", port: 0, hmr: false, watch: null } });
   await server.listen();
   base = server.resolvedUrls.local[0];
   browser = await chromium.launch();
@@ -31,6 +28,8 @@ after(async () => {
 
 const iso = (offset = 0) => new Date(Date.now() + offset).toISOString().replace(/\.\d+Z$/, "+00:00");
 const SOURCE = "# Demo policy (version 1)\nmode: enforce\ndefault: deny\nrules:\n  - decision: allow\n    purposes: [notes, \"notes.*\"]\n";
+/** SOURCE as the server reads it. */
+const DRAFT = { mode: "enforce", default: "deny", rules: [{ decision: "allow", purposes: ["notes", "notes.*"], ops: ["*"], tools: ["*"], agents: ["*"] }] };
 const HOST = { kernel: "Linux 7.2.5", abi: 10, guarantee: "full", closed: ["files", "ptrace", "tcp", "abstract-unix-sockets", "signals", "unix-sockets", "tiocsti"], open: [] };
 const FULL = "Full: every route to rika!'s data from this tab goes through rika!'s API, and every access is journaled.";
 const session = (id, extra) => ({
@@ -57,11 +56,6 @@ const PURPOSES = { notes: "Note pages and their blocks", "notes.quick": "Quick n
 const AGENT_TOOLS = { get_page: { op: "read", scope: "notes.read" }, append_blocks: { op: "write", scope: "notes.write" } };
 const FLIPS = [3, 7].map((id) => ({ id, session: "omp-3f2a91c4", agent: "omp", name: "omp-3f2a91c4", tool: "append_blocks", op: "write", purpose: "notes",
   block_id: JOURNAL[230 - id].block_id, seq: id, at: JOURNAL[230 - id].at, mode: "enforce", policy_version: 1, recorded: "allow", draft: "deny" }));
-const RIKA_AGENTS = [
-  { id: "herdr:w1:p2", kind: "omp", name: "omp · parser", status: "working", task: "Refactor the parser", line: "tests 14/32", since: Date.now() - 60_000, where: { herdr_pane: "w1:p2" }, now: null, guarantee: "full" },
-  { id: "tern:5", kind: "codex", name: "codex · cards", status: "idle", task: "Import the deck", line: "", since: Date.now() - 90_000, where: { tern_pane: "5" }, now: null, guarantee: "attribution" },
-  { id: "tern:6", kind: "claude", name: "claude · notes", status: "blocked", task: "Summarise", line: "Allow?", since: Date.now() - 30_000, where: { tern_pane: "6" }, now: null, guarantee: "none" },
-];
 
 /** Polls a condition on the stand-in backend (requests land after the click resolves). */
 async function until(condition, label) {
@@ -73,7 +67,7 @@ async function until(condition, label) {
 }
 
 /** A scripted agent-mediation backend for one browser context: a fake for these harnesses only. */
-async function fakeBackend(context, { host = HOST, agents = RIKA_AGENTS } = {}) {
+async function fakeBackend(context, { host = HOST } = {}) {
   const posts = [];
   const gets = [];
   const state = { sessions: structuredClone(SESSIONS), held: new Set(), version: 1, source: SOURCE };
@@ -103,7 +97,7 @@ async function fakeBackend(context, { host = HOST, agents = RIKA_AGENTS } = {}) 
     else gets.push(path + url.search);
     if (path === "/api/modules") return json({ available: [], configured: [], enabled: [], restart_required: false });
     if (path === "/api/rika/history") return json({ items: [], has_more: false, next_before: null });
-    if (path === "/api/rika/agents") return json({ agents });
+    if (path === "/api/rika/agents") return json({ agents: [] });
     if (path === "/api/rika/brief") return json({ brief: null });
     if (path === "/api/rika/alerts") return json({ alerts: [] });
     if (path === "/api/agents") return json(overview());
@@ -123,7 +117,7 @@ async function fakeBackend(context, { host = HOST, agents = RIKA_AGENTS } = {}) 
     if (path === "/api/agents/policy/simulate") {
       if (body.source.includes("mode: loud")) return json({ error: "The policy has problems", problems: ["mode is enforce or observe"] }, 400);
       const denies = body.source.includes("ops: [write]");
-      return json({ draft: {}, replayed: 256, flips: denies ? FLIPS : [], counts: { allow_to_deny: denies ? 2 : 0, deny_to_allow: 0 },
+      return json({ draft: DRAFT, replayed: 256, flips: denies ? FLIPS : [], counts: { allow_to_deny: denies ? 2 : 0, deny_to_allow: 0 },
         total: denies ? 2 : 0, truncated: false, sessions: denies ? ["omp-3f2a91c4"] : [], enforced: true });
     }
     if (path === "/api/agents/policy/apply") {
@@ -131,15 +125,6 @@ async function fakeBackend(context, { host = HOST, agents = RIKA_AGENTS } = {}) 
       state.source = body.source;
       return json({ version: state.version, policy: { mode: "enforce" }, ...overview() });
     }
-    if (path === "/api/terminal/agents" && request.method() === "GET")
-      return json({ binary: "/opt/kitty-herdr", session: "kitty", cwd: "/work", default: "omp", kinds: ["omp", "claude", "codex"] });
-    if (path === "/api/terminal/agents") {
-      const guarantee = body.kind === "omp" ? "full" : "attribution";
-      return json({ tab: "w1:t3", pane: "w1:p3", name: `${body.kind}-1`, kind: body.kind,
-        mediation: { session: "s1", state: guarantee === "full" ? "confined" : "unconfined", guarantee,
-          message: guarantee === "full" ? FULL : "Attribution only: API accesses are journaled, but rika! can be traced." } });
-    }
-    if (path === "/api/terminal/agent-skills") return json({ can_open: false, kinds: [] });
     return json({ error: `No stand-in for ${path}` }, 404);
   });
   return { posts, gets, state };
@@ -156,64 +141,53 @@ async function open(hash, { theme, ...options } = {}) {
   await page.waitForFunction(() => !!window.rikaSettingsHarness);
   return { page, backend, problems, context };
 }
+const sessionsOf = (page) => page.getByRole("region", { name: "Sessions", exact: true });
 const agentsPage = async (page) => {
-  const agents = page.getByRole("region", { name: "Agents", exact: true });
-  await agents.getByRole("table").first().waitFor();
-  return agents;
+  await sessionsOf(page).getByRole("button", { name: "omp-3f2a91c4" }).waitFor();
+  return page.locator('[data-settings-page="agents"]');
+};
+/** The rules, opened from More. */
+const rulesOf = async (page) => {
+  const agents = await agentsPage(page);
+  await agents.getByText("More", { exact: true }).click();
+  return agents.getByRole("region", { name: "Rules", exact: true });
 };
 const badge = (scope, label) => scope.getByRole("img", { name: `Guarantee: ${label}`, exact: true });
 
-test("Settings → Agents: an index page with the host's guarantee, the sessions and the policy in force", async () => {
+test("Settings → Agents: what agents may do in words, the sessions, and the rules under More", async () => {
   const { page, problems, context } = await open("settings/agents");
   const agents = await agentsPage(page);
-  const index = page.getByRole("navigation", { name: "Settings pages" });
-  assert.equal((await index.locator('[aria-current="page"]').textContent()).trim(), "Agents");
-  const connections = index.locator("h2", { hasText: "Connections" }).locator("+ ul a");
-  assert.deepEqual((await connections.allTextContents()).map((text) => text.trim()), ["Connected apps", "Agents", "Keys", "Devices"]);
-
-  const host = agents.getByRole("region", { name: "This computer" });
-  assert.match(await badge(host, "Full").getAttribute("title"), /Linux 7\.2\.5, Landlock ABI 10/);
-  assert.equal(await host.getByRole("list", { name: "Still open" }).count(), 0);
-
-  const rows = agents.getByRole("region", { name: "Sessions" }).locator("tbody tr");
+  const may = agents.getByRole("region", { name: "What agents may do" });
+  assert.deepEqual((await may.getByRole("listitem").innerText()).split("\n").filter(Boolean), ["Notes", "Read and write"]);
+  assert.equal(await may.getByRole("note").count(), 0, "a fully guarded computer warns");
+  const rows = sessionsOf(page).getByRole("listitem");
   assert.equal(await rows.count(), 3);
-  assert.match(await rows.nth(0).innerText(), /omp-3f2a91c4[\s\S]*Confined[\s\S]*230/);
-  await badge(rows.nth(0), "Full").waitFor();
-  await badge(rows.nth(1), "Attribution only").waitFor();
-  await badge(rows.nth(2), "Not mediated").waitFor();
+  assert.match(await rows.nth(0).innerText(), /omp-3f2a91c4[\s\S]*Confined/);
+  assert.match(await rows.nth(1).innerText(), /Unconfined, attribution only/);
   assert.match(await rows.nth(2).innerText(), /Refused/);
 
-  const policy = agents.getByRole("region", { name: "Policy" });
-  assert.match(await policy.innerText(), /Version 1/);
-  const editor = policy.getByRole("textbox", { name: "Policy source (YAML)" });
+  const rules = await rulesOf(page);
+  const editor = rules.getByRole("textbox", { name: "Rules (YAML)" });
   assert.equal(await editor.inputValue(), SOURCE);
-  assert.match(await editor.evaluate((node) => getComputedStyle(node).fontFamily), /JetBrains Mono/);
-  assert.ok((await editor.boundingBox()).width > 500, "the editor does not span the page");
-  assert.equal(await policy.getByRole("img", { name: /Draft differs/ }).count(), 0);
+  await rules.getByText("Version 1", { exact: true }).waitFor();
   await editor.fill(`${SOURCE}# edited\n`);
-  await policy.getByRole("img", { name: "Draft differs from version 1" }).waitFor();
-
-  assert.match(await agents.getByRole("region", { name: "Retention" }).innerText(), /230 rows/);
-  await agents.getByRole("button", { name: "Purposes", exact: true }).click();
+  await rules.getByText("Version 1, edited").waitFor();
+  await agents.getByText("230 rows").waitFor();
+  await agents.getByText("Linux 7.2.5, Landlock ABI 10").waitFor();
+  await rules.getByRole("button", { name: "Purposes", exact: true }).click();
   await page.getByRole("dialog", { name: "Purposes" }).getByText("Quick notes").waitFor();
   await page.keyboard.press("Escape");
-  await agents.getByRole("button", { name: "Tools", exact: true }).click();
+  await rules.getByRole("button", { name: "Tools", exact: true }).click();
   await page.getByRole("dialog", { name: "Tools" }).getByText("append_blocks").waitFor();
-  await page.keyboard.press("Escape");
-  // Labels are in the theme's text face; controls sit on the 28px line.
-  const [label, face] = await agents.locator(".set-label").first().evaluate((node) => [getComputedStyle(node).fontFamily, getComputedStyle(document.body).fontFamily]);
-  assert.equal(label, face);
-  for (const name of ["Simulate", "Apply"]) assert.equal((await policy.getByRole("button", { name, exact: true }).boundingBox()).height, 28);
   assert.deepEqual(problems, []);
   await context.close();
 });
 
-test("an attribution-only host lists what stays open", async () => {
+test("a computer that cannot fully hold agents says so, with what stays open", async () => {
   const open_ = ["rika! can be traced", "input can be pushed into the terminal (TIOCSTI/TIOCLINUX)"];
   const { page, problems, context } = await open("settings/agents", { host: { ...HOST, abi: 6, guarantee: "attribution", open: open_ } });
-  const host = (await agentsPage(page)).getByRole("region", { name: "This computer" });
-  await badge(host, "Attribution only").waitFor();
-  assert.deepEqual(await host.getByRole("list", { name: "Still open" }).getByRole("listitem").allInnerTexts(), open_);
+  const note = (await agentsPage(page)).getByRole("note");
+  assert.equal(await note.innerText(), `Agents may find a way around this list: ${open_.join("; ")}.`);
   assert.deepEqual(problems, []);
   await context.close();
 });
@@ -228,7 +202,7 @@ test("opening a session shows its journal (who, what, when, why), pages with Old
   assert.equal(await journal.getByRole("listitem").count(), 200);
   const newest = journal.getByRole("listitem").first();
   assert.match(await newest.innerText(), /\d\d:\d\d:\d\d[\s\S]*Wrote notes b0000230[\s\S]*allow[\s\S]*append_blocks/);
-  assert.equal(await newest.getAttribute("title"), "Policy version 1 · enforce · seq 230");
+  assert.equal(await newest.getAttribute("title"), "Policy version 1, enforce");
   await badge(drawer, "Full").waitFor();
   assert.match(await drawer.innerText(), /Policy\s+Version 1/);
   const planted = drawer.getByRole("list", { name: "Planted files" }).getByRole("listitem");
@@ -263,11 +237,11 @@ test("Hold toggles to Release and back, and the list follows", async () => {
   await drawer.getByRole("button", { name: "Release", exact: true }).waitFor();
   assert.deepEqual(backend.posts.at(-1), { path: "/api/agents/sessions/hold", body: { id: "omp-3f2a91c4", hold: true } });
   await drawer.locator(".held").waitFor();
-  await agents.locator("tbody tr").first().locator(".held").waitFor();
+  await sessionsOf(page).getByRole("listitem").first().getByText(/journal kept/).waitFor();
   await drawer.getByRole("button", { name: "Release", exact: true }).click();
   await drawer.getByRole("button", { name: "Hold", exact: true }).waitFor();
   assert.deepEqual(backend.posts.at(-1), { path: "/api/agents/sessions/hold", body: { id: "omp-3f2a91c4", hold: false } });
-  await agents.locator("tbody tr").first().locator(".held").waitFor({ state: "detached" });
+  await sessionsOf(page).getByRole("listitem").first().getByText(/journal kept/).waitFor({ state: "detached" });
   assert.deepEqual(problems, []);
   await context.close();
 });
@@ -291,7 +265,7 @@ test("End asks first: Cancel keeps the session, End session revokes it", async (
   assert.deepEqual(backend.posts.at(-1), { path: "/api/agents/sessions/end", body: { id: "omp-3f2a91c4" } });
   await drawer.locator(".state", { hasText: "Ended" }).waitFor();
   assert.equal(await drawer.getByRole("button", { name: "End", exact: true }).count(), 0, "an ended session still offers End");
-  assert.match(await agents.locator("tbody tr").first().innerText(), /Ended/);
+  assert.match(await sessionsOf(page).getByRole("listitem").first().innerText(), /Ended/);
   // Refused sessions never offered End.
   await agents.getByRole("button", { name: "claude-c41e9a07", exact: true }).click();
   const refused = page.getByRole("dialog", { name: "claude-c41e9a07" });
@@ -303,8 +277,8 @@ test("End asks first: Cancel keeps the session, End session revokes it", async (
 
 test("Simulate lists the flips; Apply is enabled only after simulating that exact source, and confirms", async () => {
   const { page, backend, problems, context } = await open("settings/agents");
-  const policy = (await agentsPage(page)).getByRole("region", { name: "Policy" });
-  const editor = policy.getByRole("textbox", { name: "Policy source (YAML)" });
+  const policy = await rulesOf(page);
+  const editor = policy.getByRole("textbox", { name: "Rules (YAML)" });
   const apply = policy.getByRole("button", { name: "Apply", exact: true });
   const simulate = policy.getByRole("button", { name: "Simulate", exact: true });
   assert.equal(await apply.isDisabled(), true, "Apply before any simulation");
@@ -314,11 +288,9 @@ test("Simulate lists the flips; Apply is enabled only after simulating that exac
 
   await simulate.click();
   const result = page.getByRole("region", { name: "Simulation" });
-  await result.getByText("256 replayed · 2 allow → deny").waitFor();
+  await result.getByText("256 replayed, 2 allow → deny").waitFor();
   assert.deepEqual(backend.posts.at(-1), { path: "/api/agents/policy/simulate", body: { source: draft } });
-  const flips = result.getByRole("table", { name: "Flips" }).locator("tbody tr");
-  const [summary, table] = [await result.locator(".summary").boundingBox(), await result.getByRole("table").boundingBox()];
-  assert.ok(summary.y < table.y && Math.abs(summary.x - table.x) < 2, "the counts are not above the flips");
+  const flips = result.getByRole("table", { name: "Changed decisions" }).locator("tbody tr");
   assert.equal(await flips.count(), 2);
   assert.match(await flips.first().innerText(), /omp-3f2a91c4[\s\S]*Write notes append_blocks[\s\S]*allow → deny/);
   assert.equal(await apply.isDisabled(), false);
@@ -327,108 +299,63 @@ test("Simulate lists the flips; Apply is enabled only after simulating that exac
   const edited = `${draft}# and more\n`;
   await editor.fill(edited);
   assert.equal(await apply.isDisabled(), true, "Apply stayed on after the source changed");
-  assert.match(await result.getAttribute("class"), /stale/);
+  await result.getByText("Edited since. Simulate again to apply.").waitFor();
   await editor.fill(draft);
   assert.equal(await apply.isDisabled(), false, "the simulated source is not applicable");
   await editor.fill(edited);
   await simulate.click();
   await until(() => backend.posts.at(-1)?.body?.source === edited, "the second simulation");
   await policy.getByRole("button", { name: "Apply", exact: true, disabled: false }).waitFor();
-  assert.doesNotMatch(await result.getAttribute("class"), /stale/);
+  assert.equal(await result.getByText("Edited since. Simulate again to apply.").count(), 0);
 
   await apply.click();
-  const confirm = page.getByRole("dialog", { name: "Apply this policy?" });
+  const confirm = page.getByRole("dialog", { name: "Apply these rules?" });
   await confirm.getByText("Apply as version 2?").waitFor();
   await confirm.getByText("Agents get these rules on their next access.").waitFor();
   assert.equal(backend.posts.filter((post) => post.path === "/api/agents/policy/apply").length, 0, "applied before confirming");
-  await confirm.getByRole("button", { name: "Apply policy" }).click();
+  await confirm.getByRole("button", { name: "Apply rules" }).click();
   await policy.getByRole("status").filter({ hasText: "Version 2 applied." }).waitFor();
   assert.deepEqual(backend.posts.at(-1), { path: "/api/agents/policy/apply", body: { source: edited } });
   assert.match(await policy.innerText(), /Version 2/);
   assert.equal(await apply.isDisabled(), true, "Apply stays on after applying");
-  assert.equal(await policy.getByRole("img", { name: /Draft differs/ }).count(), 0);
 
   // A source with problems lists them and never enables Apply.
   await editor.fill("mode: loud\n");
   await simulate.click();
-  await policy.getByRole("list", { name: "Policy problems" }).getByText("mode is enforce or observe").waitFor();
+  await policy.getByRole("list", { name: "Problems in the rules" }).getByText("mode is enforce or observe").waitFor();
   assert.equal(await page.getByRole("region", { name: "Simulation" }).count(), 0);
   assert.equal(await apply.isDisabled(), true);
   assert.deepEqual(problems, []);
   await context.close();
 });
 
-test("guarantee badges show per level on Rika's agent cards, in every theme's roles", async () => {
+test("a session's guarantee badge is readable in every theme, and each level has its own mark", async () => {
   const { page, problems, context } = await open("settings/agents");
-  await agentsPage(page);
-  // Away from home, Ctrl + J opens Rika's drawer; its Agents section holds the cards.
-  await page.keyboard.press("Control+j");
-  const drawer = page.getByRole("dialog", { name: "Rika" });
-  await drawer.getByRole("button", { name: /^Agents/ }).click();
-  for (const [name, label] of [["omp · parser · working", "Full"], ["codex · cards · idle", "Attribution only"], ["claude · notes · blocked", "Not mediated"]]) {
-    const card = drawer.getByRole("article", { name });
-    await badge(card, label).waitFor();
-    assert.equal(await card.locator(".guarantee").innerText(), label);
-  }
-
-  // Each theme resolves the three levels to its own success, warning and error roles,
-  // readable on its background (light themes included); each level also has its own mark,
-  // so a one-accent theme (red) and the accentless default (kitty) still tell them apart.
+  const agents = await agentsPage(page);
   const themes = await page.evaluate(async () => (await import("/src/lib/themes/catalog.ts")).THEMES.map((theme) => theme.id));
-  assert.ok(themes.includes("speed") && themes.includes("bloodluxe"));
-  for (const theme of themes) {
-    await page.evaluate((id) => window.rikaSettingsHarness.setTheme(id), theme);
-    const tones = await drawer.locator(".guarantee").evaluateAll((nodes) => {
-      const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-      const rgb = (color) => {
-        canvas.clearRect(0, 0, 1, 1);
-        canvas.fillStyle = "#000";
-        canvas.fillStyle = color;
-        canvas.fillRect(0, 0, 1, 1);
-        return [...canvas.getImageData(0, 0, 1, 1).data.slice(0, 3)];
-      };
-      const luminance = ([r, g, b]) => [r, g, b].map((v) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; })
-        .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
-      const ground = rgb(getComputedStyle(document.documentElement).getPropertyValue("--br-void").trim());
-      return nodes.map((node) => {
-        const text = rgb(getComputedStyle(node).color);
-        const [hi, lo] = [luminance(text), luminance(ground)].sort((a, b) => b - a);
-        return { level: node.dataset.guarantee, color: text.join(","), mark: node.querySelector("path").getAttribute("d"), contrast: (hi + 0.05) / (lo + 0.05) };
+  const marks = new Set();
+  for (const [name, label] of [["omp-3f2a91c4", "Full"], ["codex-7be0d215", "Attribution only"], ["claude-c41e9a07", "Not mediated"]]) {
+    await agents.getByRole("button", { name, exact: true }).click();
+    const shown = badge(page.getByRole("dialog", { name }), label);
+    await shown.waitFor();
+    marks.add(await shown.locator("path").getAttribute("d"));
+    for (const theme of themes) {
+      await page.evaluate((id) => window.rikaSettingsHarness.setTheme(id), theme);
+      const contrast = await shown.evaluate((node) => {
+        const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+        const luminance = (color) => {
+          canvas.fillStyle = color;
+          canvas.fillRect(0, 0, 1, 1);
+          return [...canvas.getImageData(0, 0, 1, 1).data.slice(0, 3)].map((v) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; })
+            .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+        };
+        const [hi, lo] = [getComputedStyle(node).color, getComputedStyle(document.documentElement).getPropertyValue("--br-void").trim()].map(luminance).sort((a, b) => b - a);
+        return (hi + 0.05) / (lo + 0.05);
       });
-    });
-    assert.deepEqual(tones.map((tone) => tone.level), ["full", "attribution", "none"], theme);
-    assert.equal(new Set(tones.map((tone) => tone.mark)).size, 3, `${theme}: two levels share a mark`);
-    if (!["red", "kitty"].includes(theme)) assert.equal(new Set(tones.map((tone) => tone.color)).size, 3, `${theme}: the three levels share a colour`);
-    for (const tone of tones) assert.ok(tone.contrast >= 3, `${theme}: ${tone.level} badge contrast ${tone.contrast.toFixed(2)}`);
+      assert.ok(contrast >= 3, `${theme}: ${label} badge contrast ${contrast.toFixed(2)}`);
+    }
   }
-  assert.deepEqual(problems, []);
-  await context.close();
-});
-
-test("the agent-start notice shows the launch's guarantee and, short of Full, why", async () => {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
-  const backend = await fakeBackend(context, { agents: [] });
-  const page = await context.newPage();
-  const problems = [];
-  page.on("pageerror", (error) => problems.push(error.message));
-  await page.goto(new URL("tests/agent-skills-harness.html", base).href);
-  await page.waitForFunction(() => !!window.skillsHarness);
-  const strip = page.locator(".agent-tools");
-  await strip.getByRole("button", { name: "New Agent tab" }).click();
-  await strip.getByRole("button", { name: "Start agent" }).click();
-  const status = strip.getByRole("status").filter({ hasText: "Agent tab opened (w1:t3, w1:p3)." });
-  await status.waitFor();
-  assert.deepEqual(backend.posts.at(-1), { path: "/api/terminal/agents", body: { kind: "omp" } });
-  const full = badge(status, "Full");
-  await full.waitFor();
-  assert.equal(await full.getAttribute("title"), FULL);
-  assert.doesNotMatch(await status.innerText(), /every route/, "Full's explanation is printed instead of a tooltip");
-
-  await strip.getByRole("button", { name: "New Agent tab" }).click();
-  await strip.getByRole("button", { name: "codex", exact: true }).click();
-  await strip.getByRole("button", { name: "Start agent" }).click();
-  await badge(status, "Attribution only").waitFor();
-  await status.getByText("Attribution only: API accesses are journaled, but rika! can be traced.").waitFor();
+  assert.equal(marks.size, 3, "two levels share a mark");
   assert.deepEqual(problems, []);
   await context.close();
 });

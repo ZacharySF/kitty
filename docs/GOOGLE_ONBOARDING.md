@@ -97,27 +97,23 @@ never provisions them automatically.
 
 ## Onboarding and tutorial
 
-The welcome is one portrait card: a still of the 3D Brain (`web/public/art/brain-dark.webp`
-and `brain-light.webp`, rendered from the Brain pack so a base install without the pack
-still shows it), then **Continue with Google** and **Start locally**. A theme picker
-and **Skip** sit above the image. Without a Google client the Google button is disabled
-and links this document. After either choice, **Show me around** starts a highlighted
-guide over the actual application:
+The first run is one small window: **Get started** (and **Sign in with Google** once a
+Google client is set up; Settings → Accounts links this document until then), what you
+will use rika! for, which chooses the modules, a restart when that needs one, and the
+offer of a tour. **Skip setup** or Escape ends it. **Show me around** points at one thing
+of the real window at a time:
 
-1. Workspace tabs and focused panels.
-2. Modules in Settings (restart-only activation, preserved data, and the Brain
-   download while the Brain is off).
-3. AI providers: optional, your own key and budget, each paid request reviewed.
-4. Home.
-5. Quick notes, or an explanation of how to enable their module.
-6. Study, or an explanation of how to enable its module.
-7. Rika.
+1. The places on the left (on a phone, the bar at the foot).
+2. Rika's field.
+3. The next step, with study tools on (not on a phone).
+4. Home's cards.
+5. Modules in Settings.
 
 Every step has Back/Next and a skip control. Escape skips the guide. Finishing
 or skipping records dismissal in the workspace database, so an ephemeral desktop
 port, browser reload or restart does not repeat onboarding. Closing mid-tour
 before dismissal starts the tour again next time. Reopen it at any time with
-**Settings → Account → Take the tour**. Reopening a completed
+**Settings → Accounts → Take the tour**. Reopening a completed
 tour does not reset its stored completion flag. Google is never required to
 finish, skip or reopen onboarding. No applicant profile facts are inferred from
 the Google identity or changed by this guide.

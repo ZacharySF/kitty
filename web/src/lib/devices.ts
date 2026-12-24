@@ -1,4 +1,4 @@
-// Settings → Devices: device-to-device sync (platform design Q16). Two devices pair once with
+// Settings → Devices and apps: device-to-device sync (platform design Q16). Two devices pair once with
 // a short code; afterwards they find each other on the local network or at an address the
 // user sets (for example a Tailscale name) and sync notes directly, end-to-end encrypted.
 import { api } from "./api.ts";

@@ -1,34 +1,24 @@
 // Deleting calendar events in a real browser against a real rika! server (`kitty-web --demo`:
-// a disposable synthetic workspace; tests/kittyServer.js). An x in an event's top-right corner
+// a disposable synthetic workspace; tests/app.mjs). An x in an event's top-right corner
 // on hover or keyboard focus; a click selects the event (and still opens its drawer) so Delete
 // or Backspace removes it; the keys are the text field's while typing; a read-only calendar's
-// events offer neither; a single event goes at once with an Undo toast, a repeating one asks.
+// events offer neither; a single event goes at once with an Undo toast, a repeating one asks which.
 // Run from web/ with Node >=22, uv and a matching Playwright Chromium:
 // PLAYWRIGHT_BROWSERS_PATH=<Nix playwright-driver.browsers store path> \
 // PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=true node --test tests/calendarDelete.browser.test.mjs
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { chromium } from "playwright-core";
-import { routeBuild } from "./buildRoutes.mjs";
-import { startHarness, startKitty } from "./kittyServer.js";
+import { startApp } from "./app.mjs";
 
+let app;
 let kitty;
-let vite;
-let browser;
-let base;
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
 before(async () => {
-  kitty = await startKitty();
-  vite = await startHarness(kitty.origin);
-  base = vite.resolvedUrls.local[0];
-  browser = await chromium.launch();
+  app = await startApp();
+  kitty = app.kitty;
 });
-after(async () => {
-  await browser?.close();
-  await vite?.close();
-  await kitty?.stop();
-});
+after(() => app?.stop());
 
 /** Today at `hour`:`minute` local time, as an ISO instant. */
 function at(hour, minute = 0, dayOffset = 0) {
@@ -37,9 +27,9 @@ function at(hour, minute = 0, dayOffset = 0) {
   d.setHours(hour, minute, 0, 0);
   return d.toISOString();
 }
-/** Creates an event through the real API, early in the day where the demo has none. */
+/** Creates an event through the real API, early in the day where the demo has none; without a reminder, whose toast would lie over the grid. */
 const addEvent = (title, hour, extra = {}) =>
-  kitty.request("/calendar/events", { calendar_id: "personal", timezone: zone, title, start: at(hour), end: at(hour + 1), ...extra });
+  kitty.request("/calendar/events", { calendar_id: "personal", timezone: zone, title, start: at(hour), end: at(hour + 1), reminders: [], ...extra });
 /** The server's events of the weeks around today with this title. */
 async function saved(title) {
   const query = new URLSearchParams({ start: at(0, 0, -8), end: at(0, 0, 40), timezone: zone, hidden: "1" });
@@ -62,32 +52,19 @@ async function until(check, what) {
   assert.fail(`timed out waiting until ${what}`);
 }
 
-/** The calendar of a returning user, on this week. `setup(context)` adds routes before the first load. */
+/** The calendar on this week. `setup(context)` adds routes before the first load. */
 async function calendar(setup) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 850 } });
-  await kitty.authorize(context);
-  await context.route("**/api/account", (route) =>
-    route.request().method() === "GET"
-      ? route.fulfill({ json: { configured: false, identity: null, onboarding: { welcome_completed: true, tutorial_completed: true } } })
-      : route.continue());
-  await routeBuild(context);
-  // The demo's urgent Rika match would toast over the bottom-right corner.
-  await context.route("**/api/rika/alerts", (route) => route.fulfill({ json: { alerts: [] } }));
-  await setup?.(context);
-  const page = await context.newPage();
-  page.setDefaultTimeout(8000);
-  const problems = [];
-  page.on("pageerror", (error) => problems.push(error.message));
-  await page.goto(new URL("#calendar", base).href, { timeout: 90000 });
-  await week(page).waitFor({ timeout: 60000 });
-  return { page, context, problems };
+  const opened = await app.open("calendar", { setup });
+  opened.page.setDefaultTimeout(8000);
+  await week(opened.page).waitFor({ timeout: 60000 });
+  return opened;
 }
 const week = (page) => page.getByRole("region", { name: "Week calendar" });
 const block = (page, title) => week(page).getByRole("group", { name: title, exact: true });
 const edit = (page, title) => block(page, title).getByRole("button", { name: new RegExp(`^Edit ${title},`) });
 const remove = (scope, title) => scope.getByRole("button", { name: `Delete ${title}`, exact: true });
-const drawer = (page) => page.getByRole("dialog", { name: "Event details" });
-const view = (page, name) => page.getByRole("navigation", { name: "Calendar view" }).getByRole("button", { name, exact: true }).click();
+const drawer = (page) => page.getByRole("dialog", { name: "Event", exact: true });
+const view = (page, name) => page.getByRole("navigation", { name: "Calendar views" }).getByRole("button", { name, exact: true }).click();
 const shown = (locator) => locator.evaluate((node) => getComputedStyle(node).opacity === "1" && getComputedStyle(node).pointerEvents !== "none");
 /** Whether `inner` lies in the top-right quarter of `outer`, to half a pixel. */
 function inTopRight(inner, outer) {
@@ -119,7 +96,6 @@ test("hovering an event shows Delete in its top-right corner; pressing it remove
   await until(async () => (await saved("Hover target")).length === 0, "the event is gone from GET /api/calendar");
   assert.equal(await page.evaluate(() => window.drawerSeen), false, "the x opened the event drawer");
   assert.equal(await drawer(page).count(), 0);
-  assert.equal(await page.getByRole("status").filter({ hasText: /^Drop to/ }).count(), 0, "the x started a drag");
   assert.deepEqual(problems, []);
   await context.close();
 });
@@ -139,6 +115,32 @@ test("clicking an event selects it and still opens its drawer; Delete then remov
   await block(page, "Press Delete").waitFor({ state: "detached" });
   await drawer(page).waitFor({ state: "detached" });
   await until(async () => (await saved("Press Delete")).length === 0, "the event is gone from GET /api/calendar");
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("clicking one event after another leaves the keys to the second: typing edits it, Delete removes it", async () => {
+  await clearEvents();
+  await addEvent("First click", 2);
+  await addEvent("Second click", 4);
+  const { page, context, problems } = await calendar();
+  const both = async () => {
+    await edit(page, "First click").click();
+    await drawer(page).waitFor();
+    await edit(page, "Second click").click();
+    // The first event's editor has slid away by then.
+    await page.waitForTimeout(300);
+  };
+  await both();
+  await page.keyboard.press("Delete");
+  await until(async () => (await saved("Second click")).length === 0, "the second event is gone");
+  assert.equal((await saved("First click")).length, 1, "Delete removed the event clicked before");
+  await page.getByRole("list", { name: "Calendar changes" }).getByRole("button", { name: "Undo" }).click();
+  await block(page, "Second click").waitFor();
+  await both();
+  await page.keyboard.type("y");
+  await week(page).waitFor();
+  assert.equal(await drawer(page).getByRole("textbox", { name: "Title" }).inputValue(), "Second clicky");
   assert.deepEqual(problems, []);
   await context.close();
 });
@@ -196,7 +198,7 @@ test("while typing, Backspace and Delete edit the text and no event", async () =
   await page.keyboard.press("Delete");
   assert.equal(await title.inputValue(), "Stays put");
   // The quick add, opened from the keyboard so the event stays selected.
-  await page.getByRole("toolbar", { name: "Calendar range" }).getByRole("button", { name: "New event", exact: true }).focus();
+  await page.getByRole("button", { name: "New event", exact: true }).focus();
   await page.keyboard.press("Enter");
   const phrase = page.getByRole("dialog", { name: "New event" }).getByRole("textbox", { name: "New event" });
   await phrase.waitFor();
@@ -277,41 +279,55 @@ test("a single event goes at once with an Undo toast; Undo brings it back", asyn
   await context.close();
 });
 
-test("a repeating event asks first and loses only the chosen occurrence", async () => {
+test("a repeating event asks which of its days go; Keep and Escape take none", async () => {
   // Today and the two days after: at least today's occurrence is in this week.
   await addEvent("Standup", 22, { rrule: "FREQ=DAILY;COUNT=3" });
   const { page, context, problems } = await calendar();
   assert.equal((await saved("Standup")).length, 3);
-  const asked = [];
-  let answer = false;
-  page.on("dialog", (dialog) => { asked.push(dialog.message()); void (answer ? dialog.accept() : dialog.dismiss()); });
-  const first = block(page, "Standup").first();
-  await first.getByRole("button", { name: /^Edit Standup,/ }).click();
-  await drawer(page).waitFor();
-  await page.keyboard.press("Delete");
-  await until(() => asked.length === 1, "the repeating event asks");
-  assert.match(asked[0], /this occurrence of .Standup./);
+  const asked = page.getByRole("dialog", { name: "Delete “Standup”?" });
+  const ask = async () => {
+    await block(page, "Standup").first().getByRole("button", { name: /^Edit Standup,/ }).focus();
+    await page.keyboard.press("Delete");
+    await asked.waitFor();
+  };
+  await ask();
+  await asked.getByRole("button", { name: "Keep" }).click();
+  await asked.waitFor({ state: "detached" });
+  await ask();
+  await page.keyboard.press("Escape");
+  await asked.waitFor({ state: "detached" });
   await page.waitForTimeout(300);
   assert.equal((await saved("Standup")).length, 3, "declining still deleted");
-  answer = true;
-  await first.getByRole("button", { name: /^Edit Standup,/ }).click();
-  await page.keyboard.press("Delete");
+  await ask();
+  await asked.getByRole("button", { name: "This one" }).click();
   await until(async () => (await saved("Standup")).length === 2, "one occurrence is gone");
-  assert.equal(asked.length, 2);
+  await page.getByRole("list", { name: "Calendar changes" }).getByRole("button", { name: "Undo" }).click();
+  await until(async () => (await saved("Standup")).length === 3, "Undo brings it back");
+  await block(page, "Standup").first().getByRole("button", { name: /^Edit Standup,/ }).click();
+  const title = drawer(page).getByRole("textbox", { name: "Title" });
+  await title.fill("Standup moved");
+  await drawer(page).getByRole("button", { name: "Delete", exact: true }).click();
+  await asked.waitFor();
+  await page.keyboard.press("Escape");
+  await asked.waitFor({ state: "detached" });
+  await page.waitForTimeout(300);
+  assert.equal(await title.inputValue(), "Standup moved", "Escape on the question also closed the editor");
+  await drawer(page).getByRole("button", { name: "Delete", exact: true }).click();
+  await asked.getByRole("button", { name: "All of them" }).click();
+  await until(async () => (await saved("Standup")).length === 0, "the series is gone");
+  await drawer(page).waitFor({ state: "detached" });
   assert.deepEqual(problems, []);
   await context.close();
 });
 
-test("month chips, agenda rows, the day plan and the selected-day list carry the same x", async () => {
+test("month chips, agenda rows and the day plan carry the same x", async () => {
   await clearEvents();
   await addEvent("Everywhere", 9);
-  // The selected-day list is in the side panel, which starts folded.
-  const { page, context, problems } = await calendar((context) => context.addInitScript(() => localStorage.setItem("kitty.calendar.side", "1")));
+  const { page, context, problems } = await calendar();
   const places = [
     ["Month", page.getByRole("grid", { name: "Month calendar" })],
     ["Agenda", page.getByRole("region", { name: "Agenda" })],
     ["Plan", page.getByRole("region", { name: "Day plan" })],
-    ["Day", page.getByRole("complementary", { name: "Selected date plan" })],
   ];
   for (const [name, place] of places) {
     await view(page, name);
@@ -327,8 +343,8 @@ test("month chips, agenda rows, the day plan and the selected-day list carry the
       `${name}: the x ${JSON.stringify(corner)} is not at the right end of ${JSON.stringify(whole)}`);
     assert.ok(corner.y <= whole.y + 0.5, `${name}: the x is not at the top of its event`);
   }
-  // From the list beside the grid it deletes as anywhere else.
-  await remove(places[3][1], "Everywhere").click();
+  // From the plan it deletes as anywhere else.
+  await remove(places[2][1], "Everywhere").click();
   await until(async () => (await saved("Everywhere")).length === 0, "the event is gone from GET /api/calendar");
   assert.deepEqual(problems, []);
   await context.close();
@@ -336,11 +352,11 @@ test("month chips, agenda rows, the day plan and the selected-day list carry the
 
 test("the second press of a double-click does not delete the event that moved under the pointer", async () => {
   await clearEvents();
-  // No reminders: one that is due (any event earlier today) brings a toast, which would lie over the list.
-  await addEvent("First of two", 13, { reminders: [] });
-  await addEvent("Second of two", 14, { reminders: [] });
-  const { page, context, problems } = await calendar((context) => context.addInitScript(() => localStorage.setItem("kitty.calendar.side", "1")));
-  const list = page.getByRole("complementary", { name: "Selected date plan" });
+  await addEvent("First of two", 13);
+  await addEvent("Second of two", 14);
+  const { page, context, problems } = await calendar();
+  await view(page, "Agenda");
+  const list = page.getByRole("region", { name: "Agenda" });
   const first = remove(list, "First of two");
   await list.locator("[data-event]").filter({ has: remove(page, "First of two") }).hover();
   await until(() => shown(first), "the x shows on hover");

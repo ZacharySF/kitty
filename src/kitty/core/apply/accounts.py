@@ -1,7 +1,7 @@
 """Employer accounts, unattended (proposal-07 Step 4): registry, grants, secrets, caps.
 
 A tenant is one ATS origin (``https://acme.wd5.myworkdayjobs.com``). When the
-owner has granted its family (kitty.core.apply.grants; Settings → Apply →
+owner has granted its family (kitty.core.apply.grants; Settings →
 Accounts or ``kitty apply accounts grant``), kitty may create an account there,
 read the tenant's listed verification sender, sign in and reset the password.
 
@@ -447,7 +447,7 @@ def keyring_blocker(conn: sqlite3.Connection, settings: Settings) -> str | None:
 
 
 def listing(conn: sqlite3.Connection, settings: Settings, config: Config) -> dict:
-    """Settings → Apply → Accounts: registry rows and grants, never a secret."""
+    """Settings → Accounts: registry rows and grants, never a secret."""
     store = _keys(settings)
     status = store.status()
     granted = granted_families(conn)

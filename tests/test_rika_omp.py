@@ -242,7 +242,7 @@ def test_the_demo_never_runs_omp(workspace, fake_omp):
     assert fake_omp.requests == []
 
 
-# Settings → AI over HTTP -------------------------------------------------------------
+# Settings → Rika over HTTP -------------------------------------------------------------
 
 def test_the_brain_is_read_and_chosen_over_http(tmp_path, fake_omp):
     from terminal_support import make_root, site

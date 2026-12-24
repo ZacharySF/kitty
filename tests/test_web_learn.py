@@ -140,6 +140,31 @@ def test_dedicated_firefox_never_teaches_and_prepares_at_once(app, workspace, fa
     _wait(app.learning)
 
 
+def test_teaching_ends_a_run_that_only_watches_and_takes_what_was_waiting(app, workspace, fake_learning, monkeypatch):
+    calls, release = fake_learning
+    release.set()
+    asked, waiting = _job(workspace.conn, 1), _job(workspace.conn, 2)
+    for job_id in (asked, waiting):
+        _attempt(workspace.conn, job_id, "unsupported", "custom_controls")
+    stop = threading.Event()
+    app.automation._watch = SimpleNamespace(stop=stop)
+    app.automation._state.update(running=True, phase="watching", reports=[{"job_id": asked}], opened=[asked])
+
+    def watching():
+        stop.wait(3)
+        app.automation._ended()
+
+    app.automation._thread = threading.Thread(target=watching)
+    app.automation._thread.start()
+    app.learning._waiting = [waiting]
+
+    web_learn.post(app, workspace.conn, "/api/learn/start", {"job_ids": [asked], "confirmed": True})
+    _wait(app.learning)
+    assert calls == [{"job_ids": [asked, waiting], "agents": 1}]          # one run, not two that collide
+    state = app.automation.snapshot()
+    assert (state["running"], state["reports"], state["opened"]) == (False, [], [])      # the lesson says more now
+
+
 def test_a_teacher_question_waits_for_your_answer(app):
     answer = {}
     asking = threading.Thread(target=lambda: answer.setdefault("text", app.learning._ask(

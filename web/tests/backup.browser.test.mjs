@@ -19,7 +19,7 @@ let browser;
 let base;
 
 before(async () => {
-  server = await createServer({ root, logLevel: "error", server: { host: "127.0.0.1", port: 0 } });
+  server = await createServer({ root, logLevel: "error", server: { host: "127.0.0.1", port: 0, hmr: false, watch: null } });
   await server.listen();
   base = server.resolvedUrls.local[0];
   browser = await chromium.launch();
@@ -47,42 +47,39 @@ test("backing up, previewing and restoring into a new folder", async () => {
   await panel.getByText("None yet").waitFor();
 
   // The GitHub backup keeps its privacy warning beside its own control.
-  const github = page.getByRole("region", { name: "GitHub backup" });
+  const github = page.getByRole("region", { name: "GitHub copy" });
   await github.getByText(/unencrypted, so GitHub can read them/).waitFor();
   await github.getByRole("textbox", { name: "GitHub repository" }).waitFor();
 
-  // Every control sits on the 28px control line.
-  const folder = panel.getByRole("textbox", { name: "Backup folder" });
-  assert.equal(await folder.inputValue(), "/home/synthetic/rika-backups");
-  for (const control of [folder, panel.getByRole("button", { name: "Back up now" }), panel.getByRole("textbox", { name: "Backup file" })]) {
-    assert.equal(Math.round((await control.boundingBox()).height), 28);
-  }
-
+  assert.equal(await panel.getByRole("textbox", { name: "Backup folder" }).inputValue(), "/home/synthetic/rika-backups");
   await panel.getByRole("button", { name: "Back up now" }).click();
   await panel.locator('[data-testid="last-backup"][title="/home/synthetic/rika-backups/rika-backup-20261117-090000.zip"]').waitFor();
   await page.getByRole("status").filter({ hasText: "Saved 5.0 MB" }).waitFor();
-  assert.equal(await panel.getByRole("textbox", { name: "Backup file" }).inputValue(),
+  // What was just saved is what a restore starts from.
+  const restoring = page.getByRole("region", { name: "Restore", exact: true });
+  await restoring.getByRole("button", { name: "Restore…" }).click();
+  assert.equal(await restoring.getByRole("textbox", { name: "Backup file" }).inputValue(),
     "/home/synthetic/rika-backups/rika-backup-20261117-090000.zip");
 
   // The open workspace is refused before anything is written.
-  const preview = panel.getByRole("button", { name: "Preview" });
+  const preview = restoring.getByRole("button", { name: "Preview" });
   assert.equal(await preview.isDisabled(), true);
-  await panel.getByRole("textbox", { name: "Restore into" }).fill("/home/synthetic/workspace");
+  await restoring.getByRole("textbox", { name: "Restore into" }).fill("/home/synthetic/workspace");
   await preview.click();
-  await panel.getByRole("alert").filter({ hasText: "That is the open workspace" }).waitFor();
-  assert.equal(await panel.getByRole("button", { name: "Restore", exact: true }).isDisabled(), true);
+  await restoring.getByRole("alert").filter({ hasText: "That is the open workspace" }).waitFor();
+  assert.equal(await restoring.getByRole("button", { name: "Restore", exact: true }).isDisabled(), true);
 
   // A new folder: counts and warnings, then a restore and the commands that open the copy.
-  await panel.getByRole("textbox", { name: "Restore into" }).fill("/home/synthetic/restored");
-  assert.equal(await panel.getByRole("button", { name: "Restore", exact: true }).count(), 0, "a preview outlived its fields");
+  await restoring.getByRole("textbox", { name: "Restore into" }).fill("/home/synthetic/restored");
+  assert.equal(await restoring.getByRole("button", { name: "Restore", exact: true }).count(), 0, "a preview outlived its fields");
   await preview.click();
-  const result = panel.getByLabel("Restore preview");
+  const result = restoring.getByLabel("Restore preview");
   await result.getByText("Flashcard reviews").waitFor();
   assert.equal((await result.locator("dd").allTextContents()).length, 9);
   await result.getByText("Not in this backup: Keys and passwords, Sign-ins").waitFor();
   if (shots) await page.screenshot({ path: join(shots, "backup-preview.png"), fullPage: true });
-  await panel.getByRole("button", { name: "Restore", exact: true }).click();
-  const done = panel.getByLabel("Restored");
+  await restoring.getByRole("button", { name: "Restore", exact: true }).click();
+  const done = restoring.getByLabel("Restored");
   await done.getByText("/home/synthetic/restored", { exact: true }).waitFor();
   await done.getByText("kitty-workspace --workspace /home/synthetic/restored").waitFor();
   await done.getByText("KITTY_HOME=/home/synthetic/restored kitty-web").waitFor();

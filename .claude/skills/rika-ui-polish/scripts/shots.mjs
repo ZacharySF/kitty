@@ -25,7 +25,7 @@ const MOTION = ["no-preference", "reduce"];
 const axePath = `${root}web/node_modules/axe-core/axe.min.js`;
 const axeSource = existsSync(axePath) ? readFileSync(axePath, "utf8") : null;
 
-const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
+const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
 const page = await browser.newPage({ viewport: SIZES[0], deviceScaleFactor: 1 });
 const report = { out, routes: [], pageErrors: [], axe: axeSource ? "on" : "off: add axe-core to web devDependencies" };
 page.on("pageerror", (e) => report.pageErrors.push(e.message));

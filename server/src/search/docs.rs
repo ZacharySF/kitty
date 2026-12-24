@@ -189,11 +189,6 @@ fn id_text(row: &Row) -> Result<String> {
     })
 }
 
-/// The source kinds besides blocks, in `search.SOURCES` order.
-pub const SOURCES: &[&str] = &[
-    "study_subject", "study_project", "study_task", "calendar_event", "calendar_task", "flashcard_deck", "flashcard_note", "job",
-];
-
 /// The documents of one source kind: every record, or the named ones.
 pub fn source(conn: &Connection, kind: &str, refs: Option<&[String]>, out: &mut Vec<Doc>) -> Result<()> {
     match kind {

@@ -1,97 +1,131 @@
 <script lang="ts">
-  import { buildStore } from "../build.svelte";
+  import { onMount, tick } from "svelte";
   import Icon from "../Icon.svelte";
-  import RikaPanel from "./RikaPanel.svelte";
+  import RikaConversation from "./RikaConversation.svelte";
+  import RikaFocus from "./RikaFocus.svelte";
+  import RikaInput from "./RikaInput.svelte";
+  import { rika } from "./session.svelte";
+  import { standsForRika } from "./standIn.svelte";
 
   /**
-   * Rika over any page (Ctrl + R, owned by App.svelte): home's own Rika panel. It opens
-   * floating in the bottom-right corner, over the page, which keeps its width. "Dock to the
-   * side" (`docked`, by `ondock`) stands it on the right below the top bar at the width Rika's
-   * column has on home, and the page narrows beside it (it publishes --rika-dock-space, which
-   * styles.css takes off main). One component in both places, so a draft survives the switch.
-   * While it shows, it stands in for the drawer and the reply toasts, as home's panel does.
-   * Escape inside it, Close or Ctrl + R again closes it (`onclose`).
+   * Rika over any page (Ctrl + R): a card in the bottom-right corner, over the page, which keeps its width; "Dock to
+   * the side" stands her beside the page, which narrows for her. One component in both places, so a draft survives the
+   * move. Opened by hand it takes focus; opened by itself (an approval, a plan, a brain dump) it leaves focus where it
+   * was. Escape, Close or Ctrl + R again closes it and gives focus back. `onpage` opens her own page.
    */
-  let { docked, ondock, onclose }: { docked: boolean; ondock: (docked: boolean) => void; onclose: () => void } = $props();
-  // Home's column: `ui.home.rika` of home's content box (main less home's 26px sides, at most 1560px), or its default.
-  const share = $derived(buildStore.build.ui.home.rika);
-  const width = $derived(!docked
-    ? "clamp(340px, 28vw, 420px)"
-    : share
-      ? `calc((min(100vw - 32px - var(--build-editor-space, 0px), 1560px) - 52px) * ${share})`
-      : "clamp(340px, 30vw, 460px)");
+  let { onpage }: { onpage: () => void } = $props();
+  let field = $state<RikaInput>();
+  let width = $state(0);
+  const side = $derived(rika.dock.side);
+  const waiting = $derived(rika.pending.length + rika.pendingPlans.length);
+  standsForRika({ active: () => true, focus: () => field?.focus(), conversation: () => true });
+
+  onMount(() => {
+    const back = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+    if (!rika.dock.auto) field?.focus();
+    return () => void tick().then(() => {
+      if (document.activeElement !== document.body) return;
+      if (back?.isConnected && back.getClientRects().length) back.focus({ preventScroll: true });
+      else document.getElementById("main-content")?.focus({ preventScroll: true });
+    });
+  });
+  // Toasts stand beside her, not under her (ui/ToastStack.svelte).
   $effect(() => {
-    if (!docked) return;
-    // Home's 48px gap between the page and Rika; main's own 26px side padding is part of it.
-    document.documentElement.style.setProperty("--rika-dock-space", `calc(${width} + 48px)`);
-    return () => document.documentElement.style.removeProperty("--rika-dock-space");
+    document.documentElement.style.setProperty("--dock-w", `${width + 8}px`);
+    return () => document.documentElement.style.removeProperty("--dock-w");
   });
   function keydown(event: KeyboardEvent) {
     if (event.key !== "Escape" || event.defaultPrevented) return;
     event.preventDefault();
-    onclose();
+    rika.closeDock();
   }
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<aside class="rika-dock" class:floating={!docked} aria-label={docked ? "Rika side panel" : "Rika floating panel"} style:width onkeydown={keydown}>
-  <RikaPanel id="rika-dock" active>
-    {#snippet tail()}<span class="controls">
-        {#if docked}<button type="button" class="icon-button" aria-label="Float" title="Float in the corner" onclick={() => ondock(false)}>
-            <Icon name="float" size={16} />
-          </button>
-        {:else}<button type="button" class="icon-button" aria-label="Dock to the side" title="Dock to the side" onclick={() => ondock(true)}>
-            <Icon name="dock-side" size={16} />
-          </button>{/if}
-        <button type="button" class="icon-button" aria-label="Close Rika" title="Close · Ctrl R or Escape" onclick={onclose}>
-          <Icon name="close" size={16} />
-        </button>
-      </span>{/snippet}
-  </RikaPanel>
+<aside class="dock pane" class:side bind:offsetWidth={width} aria-label={side ? "Rika side panel" : "Rika floating panel"} onkeydown={keydown}>
+  <header>
+    <h2>Rika</h2>
+    {#if waiting}<span class="waiting">{waiting} waiting</span>{/if}
+    <span class="tools">
+      <button type="button" class="icon-button" aria-label="Open Rika's page" title="Open her page" onclick={onpage}><Icon name="expand" size={16} /></button>
+      <button type="button" class="icon-button place" aria-label={side ? "Float" : "Dock to the side"} title={side ? "Float in the corner" : "Dock to the side"} onclick={() => (rika.dock.side = !side)}><Icon name={side ? "float" : "dock-side"} size={16} /></button>
+      <button type="button" class="icon-button" aria-label="Close Rika" title="Close · Ctrl R" onclick={() => rika.closeDock()}><Icon name="close" size={16} /></button>
+    </span>
+  </header>
+  <div class="scroll"><RikaConversation brief /></div>
+  <div class="foot"><RikaFocus /><RikaInput bind:this={field} /></div>
 </aside>
 
 <style>
-  /* Docked: where home's Rika column stands. Home's 12px top and the workbench's 10px gap below
-     the bar, the workbench's 16px and home's 26px sides, the workbench's 10px foot. */
-  .rika-dock {
-    position: fixed;
-    top: calc(var(--workbench-top, 0px) + 22px);
-    right: calc(var(--build-editor-space, 0px) + 42px);
-    bottom: 10px;
-    z-index: 30;
+  .dock {
     display: flex;
     flex-direction: column;
+    min-height: 0;
   }
-  /* Floating: a card in the bottom-right corner, over the page. */
-  .rika-dock.floating {
-    top: auto;
+  .side {
+    width: clamp(320px, 27vw, 420px);
+  }
+  .dock:not(.side) {
+    position: fixed;
     right: calc(var(--build-editor-space, 0px) + 20px);
     bottom: 20px;
-    height: min(560px, calc(100dvh - var(--workbench-top, 0px) - 40px));
-    box-sizing: border-box;
-    padding: 6px 14px 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--r-panel, 16px);
-    background: var(--solid-panel, var(--surface-raised));
-    box-shadow: var(--overlay-shadow, 0 18px 44px color-mix(in srgb, #000 30%, transparent));
+    z-index: 30;
+    width: clamp(340px, 28vw, 420px);
+    height: min(560px, calc(100dvh - 40px));
   }
-  .rika-dock :global(.rika-panel) {
-    width: 100%;
+  /* Over the page she is an overlay: solid enough to read, lifted off it. */
+  .dock:not(.side)::before {
+    background: var(--solid-panel);
+    box-shadow: var(--overlay-shadow);
   }
-  .controls {
+  header {
     display: flex;
-    align-self: center;
-    gap: 2px;
+    align-items: center;
+    flex: none;
+    gap: 10px;
+    min-height: 52px;
+    padding: 0 8px 0 16px;
+    border-bottom: 1px solid var(--hairline);
   }
-  /* Phone widths: no room beside the page, so Rika covers it on the theme's raised surface. */
-  @media (max-width: 599.98px) {
-    .rika-dock {
-      left: 10px;
-      right: 10px;
-      width: auto !important;
-      padding: 0 12px;
-      background: var(--surface-raised);
-      border-radius: var(--r-panel);
+  h2 {
+    margin: 0;
+  }
+  .waiting {
+    color: var(--warning);
+    font-size: var(--fs-label);
+  }
+  .tools {
+    display: flex;
+    gap: 2px;
+    margin-left: auto;
+  }
+  .scroll {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 0;
+    padding: 14px 16px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .foot {
+    flex: none;
+    padding: 0 12px 12px;
+  }
+  @media (max-width: 760px) {
+    .dock.dock {
+      position: fixed;
+      inset: var(--gap);
+      z-index: 38;
+      width: auto;
+      height: auto;
+    }
+    .place {
+      display: none;
+    }
+    .dock.dock::before {
+      background: var(--solid-panel);
     }
   }
 </style>

@@ -2,7 +2,7 @@
 // node --test tests/searchHits.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hitIcon, hitLabel, hitTarget, oneLine, plain, searchPath } from '../src/lib/searchHits.ts';
+import { hitIcon, hitLabel, hitTarget, markName, nameRank, oneLine, paletteGroups, plain, searchPath } from '../src/lib/searchHits.ts';
 
 const hit = (kind, id, view = 'notes') => ({ kind, id, title: 'T', title_marks: [['T', false]], snippet: [], view, match: 'word' });
 
@@ -25,8 +25,31 @@ test('every kind has a label and an icon', () => {
 test('a hit opens its record: a note page by link, a job in its drawer, a card through the session', () => {
   assert.deepEqual(hitTarget(hit('note_page', 12)), { hash: '#notes/12' });
   assert.deepEqual(hitTarget(hit('job', 7, 'jobs')), { job: 7 });
-  assert.deepEqual(hitTarget(hit('tag', 'abc', 'settings')), { hash: '#settings/tags' });
+  assert.deepEqual(hitTarget(hit('tag', 'abc', 'settings')), { hash: '#settings/advanced' });
   assert.deepEqual(hitTarget(hit('flashcard_note', 3, 'flashcards')),
     { view: 'flashcards', storage: ['kitty.flashcards.open-note', '3'] });
+  assert.deepEqual(hitTarget(hit('study_task', 9, 'study')), { view: 'study', storage: ['kitty.study.open-task', '9'] });
   assert.deepEqual(hitTarget(hit('calendar_event', 'evt', 'calendar')), { view: 'calendar' });
+});
+
+const row = (group, label, rank) => ({ group, label, rank, meta: '', icon: '', run: () => {}, marks: [] });
+
+test('a name fits best from its start, then from a word, then anywhere', () => {
+  assert.deepEqual(['Calendar', 'My calendar', 'Recalled', 'Notes'].map((name) => nameRank(name, 'cal')), [0, 1, 2, -1]);
+});
+
+test('the typed letters are marked where the name matched', () => {
+  assert.deepEqual(markName('My calendar', 'cal'), [['My ', false], ['cal', true], ['endar', false]]);
+  assert.deepEqual(markName('Recall call', 'call'), [['Recall ', false], ['call', true]]);
+  assert.deepEqual(markName('Notes', 'zz'), [['Notes', false]]);
+});
+
+test('the group with the best match leads, and every group keeps a share of the rows', () => {
+  const pages = Array.from({ length: 8 }, (_, index) => row('Pages', `Page ${index}`, index ? 2 : 1));
+  const found = Array.from({ length: 6 }, (_, index) => row('Your things', `Note ${index}`));
+  const groups = paletteGroups([...pages, ...found, row('Actions', 'New card', 0), row('Actions', 'Other', -1)], 9);
+  assert.deepEqual(groups.map((group) => [group.label, group.rows.length]), [['Actions', 1], ['Pages', 5], ['Your things', 3]]);
+  assert.equal(groups[1].rows[0].label, 'Page 0');
+  assert.deepEqual(paletteGroups(found, 4).map((group) => group.rows.length), [4]);
+  assert.deepEqual(paletteGroups([], 9), []);
 });

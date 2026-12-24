@@ -1,16 +1,17 @@
-/* Kitty, the default theme (design-lab Round 1): Apple's product-page black. Flat surfaces separated by hairlines
-   and one-step greys; no accent, so the primary is inverted (white on black); the only frosted surface is the top
-   bar. Type is TeX Gyre Heros, an open Helvetica. Scoped to :root[data-theme="kitty"] (theme contract). */
+/* Kitty, the default theme: Apple's product-page black. No accent, so the primary is inverted (white on
+   black); the only colour is what a card's band and a count are drawn in, and the same colours, very faint, in
+   the nebula behind the glass (Art.svelte). Type is TeX Gyre Heros, an open Helvetica. Scoped to
+   :root[data-theme="kitty"] (theme contract). */
 @font-face {
   font-family: "TeX Gyre Heros";
-  src: url("./fonts/texgyreheros-regular.otf") format("opentype");
+  src: url("./fonts/heros-regular.woff2") format("woff2");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: "TeX Gyre Heros";
-  src: url("./fonts/texgyreheros-bold.otf") format("opentype");
+  src: url("./fonts/heros-bold.woff2") format("woff2");
   font-weight: 700;
   font-style: normal;
   font-display: swap;
@@ -18,85 +19,55 @@
 
 :root[data-theme="kitty"] {
   --font-ui: "TeX Gyre Heros", "Helvetica Neue", Helvetica, Arial, sans-serif;
-  --br-font-ui: var(--font-ui);
-  --br-font-display: var(--font-ui);
-  /* Design labs (Type): bigger, more readable sizes; controls keep their 28px line. */
+  /* Helvetica draws small: every size is a step over the shared ones. */
   --br-text-xs: 12px;
-  --br-text-sm: 14px;
-  --fs-title: 32px;
-  --fs-heading: 19px;
-  --fs-subheading: 16px;
-  --fs-label: 13.5px;
+  --br-text-sm: 13.5px;
+  --fs-title: 19px;
+  --fs-heading: 17px;
+  --fs-subheading: 15.5px;
+  --fs-label: 13px;
   --fs-control: 14px;
   --fs-chrome: 12px;
-  /* Home tiles (design decisions, 18 Nov): the chrome stays black and white, and what a tile
-     counts is drawn in colour. rika!'s own six: blossom, sky, mint, violet, amber, coral.
-     A tile also carries a wash of its own colour, and its label takes it. */
+  /* Blossom, sky, mint, violet, amber, coral. */
   --tile-1: #ff7eb6;
   --tile-2: #6cc8ff;
   --tile-3: #5ee6a8;
   --tile-4: #b18cff;
   --tile-5: #ffc15e;
   --tile-6: #ff8a65;
-  --tile-wash: 1;
+  --hue-1: var(--tile-1);
+  --hue-2: var(--tile-2);
+  --hue-3: var(--tile-3);
+  --hue-4: var(--tile-4);
+  --hue-5: var(--tile-5);
+  --hue-6: var(--tile-6);
+  --hairline: rgb(245 245 247 / 0.15);
+  --backdrop:
+    radial-gradient(58vmax 44vmax at 82% -6%, color-mix(in srgb, var(--tile-4) 13%, transparent), transparent 70%),
+    radial-gradient(46vmax 40vmax at 30% 104%, color-mix(in srgb, var(--tile-2) 9%, transparent), transparent 70%),
+    radial-gradient(40vmax 34vmax at 104% 78%, color-mix(in srgb, var(--tile-1) 8%, transparent), transparent 70%);
+  /* The dust behind it is meant to be seen through the panes, so nothing is blurred. */
+  --surface-blur: none;
 }
 :root[data-theme="kitty"] body {
-  font-size: 16px;
-  line-height: 1.45;
+  font-size: 15px;
 }
 /* Text size: Larger is one step up from Standard. */
 :root[data-theme="kitty"][data-density="comfortable"] {
   --br-text-xs: 13px;
-  --br-text-sm: 15px;
-  --fs-title: 36px;
-  --fs-heading: 21px;
-  --fs-subheading: 17.5px;
-  --fs-label: 15px;
+  --br-text-sm: 14.5px;
+  --fs-title: 20px;
+  --fs-heading: 18px;
+  --fs-subheading: 16.5px;
+  --fs-label: 14px;
   --fs-control: 15px;
   --fs-chrome: 13px;
 }
 :root[data-theme="kitty"][data-density="comfortable"] body {
-  font-size: 18px;
-}
-/* Taste (design labs): no tracked-caps labels ("CALENDAR / JOB / SOON"). Words keep their own case
-   and normal spacing; the terminal and code keep theirs. */
-:root[data-theme="kitty"] body :where(*:not(code, pre, samp, .xterm, .xterm *)) {
-  text-transform: none !important;
-  letter-spacing: normal !important;
+  font-size: 16px;
 }
 
-/* The one frosted surface: the top bar, over whatever scrolls beneath it. */
-:root[data-theme="kitty"] body .system-bar {
-  background: color-mix(in srgb, #000000 72%, transparent);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
-  backdrop-filter: saturate(180%) blur(20px);
-  border-bottom: 1px solid #2c2c2e;
-}
-
-/* The welcome card's Brain still was rendered in Blossom's colours; here it is shown in greys. */
+/* The welcome's Brain still was rendered in Blossom's colours; here it is shown in greys. */
 :root[data-theme="kitty"] body img.brain {
   filter: grayscale(1) contrast(1.08);
-}
-
-/* Views are part of the app (design review): a view's own root region, and a Settings page, is the page,
-   not a card floating on it. No fill, frame or radius; content keeps main's page margins. Side rails,
-   drawers and widgets inside keep their surfaces. Glass themes keep their panels. A section page's root
-   sits beside its shared rail (SectionRail.svelte), one level down. */
-:root[data-theme="kitty"] body :is([data-kitty-panel="view"], [data-settings-page], [data-kitty-panel="view"] > .section-shell > .section-page) > :is(.surface, .panel, .br-panel),
-:root[data-theme="kitty"] body :is([data-kitty-panel="view"], [data-kitty-panel="view"] > .section-shell > .section-page) > .content-grid > .panel {
-  --surface-fill: transparent;
-  --surface-border: transparent;
-  --surface-blur: none;
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  padding-inline: 0;
-}
-
-/* Design labs (Type): page titles in the text face at regular weight; size carries the hierarchy. */
-:root[data-theme="kitty"] body h1 {
-  font-weight: 400;
 }

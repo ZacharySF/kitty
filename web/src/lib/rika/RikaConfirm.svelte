@@ -1,17 +1,17 @@
 <script lang="ts">
   import CalendarDateTime from "../CalendarDateTime.svelte";
+  import OverflowMenu from "../ui/OverflowMenu.svelte";
   import { otherDate, radioStep, type PlanChoice, type PlanItem, type RikaPlan } from "./rika";
   import { rika } from "./session.svelte";
 
   /**
-   * Rika's follow-ups, under the reply that asks them.
+   * A question of Rika's, as one card.
    *
-   * A date question ("Is “Lab report” on Fri 20 Nov or Fri 27 Nov?"): before adding a dated
-   * item whose date is not clear, Rika offers each reading as a chip, plus Another date.
-   * Pick one and Add; the item is then added with Undo. Not now adds nothing.
+   * A date question ("Is “Lab report” on Fri 20 Nov or Fri 27 Nov?"): before adding a dated item whose date is not
+   * clear, Rika offers each reading, plus another date. Pick one and Add; the item is then added with Undo.
    *
-   * A check-in ("Did you finish “X”?"): Done, Tomorrow, Another day and Drop each apply at
-   * once, with Undo. Not now leaves the task as it is.
+   * A check-in ("Did you finish “X”?"): Done and Tomorrow apply at once, with Undo; another day, Drop and Not now
+   * (which leaves the task as it is) are in ⋯.
    */
   let { plan }: { plan: RikaPlan } = $props();
   type Pick = number | "other";
@@ -24,12 +24,10 @@
   let other = $state<Record<string, string>>(Object.fromEntries(plan.items.map((item) => [item.id, ""])));
   let busy = $state(false);
 
-  /** The chips of one question, in order: its choices, with the other date before a check-in's Drop. */
-  function chips(item: PlanItem): { value: Pick; label: string }[] {
+  /** A date question's choices, in order, then another date. */
+  function dates(item: PlanItem): { value: Pick; label: string }[] {
     const choices = (item.question?.choices ?? []).map((label, value) => ({ value: value as Pick, label }));
-    if (!item.date) return choices;
-    const another = { value: "other" as Pick, label: checkin ? "Another day" : "Another date" };
-    return checkin ? [...choices.slice(0, -1), another, ...choices.slice(-1)] : [...choices, another];
+    return item.date ? [...choices, { value: "other", label: "Another date" }] : choices;
   }
   function choice(item: PlanItem): PlanChoice | null {
     const pick = picked[item.id];
@@ -44,15 +42,20 @@
     await rika.decidePlan(plan.id, decision, plan.items.map((item) => item.id), choices);
     busy = false;
   }
-  function pick(item: PlanItem, value: Pick) {
+  /** A check-in's answer applies at once; another day waits for its date. */
+  function reply(item: PlanItem, value: Pick) {
     picked[item.id] = value;
-    // A check-in's answer applies at once; another day waits for its date.
-    if (checkin && value !== "other") void send("approve");
+    if (value !== "other") void send("approve");
   }
+  const rest = (item: PlanItem) => [
+    ...(item.date ? [{ label: "Another day…", onselect: () => reply(item, "other") }] : []),
+    ...(item.question?.choices ?? []).slice(2).map((label, index) => ({ label, onselect: () => reply(item, index + 2) })),
+    { separator: true as const },
+    { label: "Not now", onselect: () => void send("dismiss") },
+  ];
   /** Arrow keys move the choice within a question; Enter adds. */
   function keys(event: KeyboardEvent, item: PlanItem) {
-    if (checkin) return;
-    const options = chips(item);
+    const options = dates(item);
     const at = options.findIndex((option) => option.value === picked[item.id]);
     if (event.key === "Enter") {
       event.preventDefault();
@@ -65,10 +68,6 @@
     picked[item.id] = options[next].value;
     (event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>("button")[next]?.focus();
   }
-  /** The date field comes into view when it opens. */
-  function reveal(node: HTMLElement) {
-    node.scrollIntoView({ block: "nearest" });
-  }
   /** What was answered, once it was. */
   function answer(item: PlanItem): string {
     if (plan.status === "dismissed") return "Not now";
@@ -77,102 +76,86 @@
   }
 </script>
 
-<article class="confirm" data-kind={plan.plan_kind} data-status={plan.status} aria-label={checkin ? "Check-in" : "Date question"}>
-  {#each asked as item (item.id)}
-    <div class="item">
-      {#if asked.length > 1}<p>{item.question?.text}</p>{/if}
-      {#if pending}
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="chips" role={checkin ? "group" : "radiogroup"} aria-label={item.question?.text} onkeydown={(event) => keys(event, item)}>
-          {#each chips(item) as option (option.value)}
+{#if !pending}
+  <div role="article" aria-label={checkin ? "Check-in" : "Date question"} data-status={plan.status}>
+    {#each asked as item (item.id)}<p class="rika-settled"><span>{item.question?.text}</span><span class:failed={item.result?.status === "failed"}>{answer(item)}</span></p>{/each}
+  </div>
+{:else}
+  <article class="rika-ask" class:checkin aria-label={checkin ? "Check-in" : "Date question"} data-status={plan.status}>
+    {#each asked as item (item.id)}
+      <header><h3>{item.question?.text}</h3></header>
+      {#if !checkin}
+        <div class="dates" role="radiogroup" tabindex="-1" aria-label={item.question?.text} onkeydown={(event) => keys(event, item)}>
+          {#each dates(item) as option (option.value)}
             {@const on = picked[item.id] === option.value}
-            {#if checkin}
-              <button type="button" class="pill" class:primary={on && option.value === "other"} aria-pressed={option.value === "other" ? on : undefined}
-                disabled={busy} onclick={() => pick(item, option.value)}>{option.label}</button>
-            {:else}
-              <button type="button" class="pill" class:primary={on} role="radio" aria-checked={on} tabindex={on ? 0 : -1}
-                disabled={busy} onclick={() => pick(item, option.value)}>{option.label}</button>
-            {/if}
+            <button type="button" class="button" class:on role="radio" aria-checked={on} tabindex={on ? 0 : -1} disabled={busy} onclick={() => (picked[item.id] = option.value)}>{option.label}</button>
           {/each}
         </div>
-        {#if picked[item.id] === "other"}
-          <div class="other" use:reveal>
-            <CalendarDateTime bind:value={other[item.id]} label={checkin ? "New" : "On"} timed={!checkin && item.area === "calendar"} />
-            {#if checkin}<button type="button" class="pill primary" disabled={busy || !choice(item)} onclick={() => send("approve")}>Move</button>{/if}
-          </div>
-        {/if}
-      {:else}
-        <p class="answer" class:failed={item.result?.status === "failed"}>{answer(item)}</p>
       {/if}
-    </div>
-  {/each}
-  {#if pending}
-    <footer>
-      <button type="button" class="text-button" disabled={busy} onclick={() => send("dismiss")}>Not now</button>
-      {#if !checkin}<button type="button" class="pill primary" disabled={busy || !ready} onclick={() => send("approve")}>Add</button>{/if}
-    </footer>
-  {/if}
-</article>
+      {#if picked[item.id] === "other"}
+        <div class="other"><CalendarDateTime bind:value={other[item.id]} label={checkin ? "New" : "On"} timed={!checkin && item.area === "calendar"} /></div>
+      {/if}
+      {#if checkin}
+        <footer>
+          <OverflowMenu items={rest(item)} label="More answers" />
+          {#if picked[item.id] === "other"}
+            <button type="button" class="button" disabled={busy} onclick={() => (picked[item.id] = 0)}>Cancel</button>
+            <button type="button" class="button primary" disabled={busy || !choice(item)} onclick={() => send("approve")}>Move</button>
+          {:else}
+            {#if item.question?.choices[1]}<button type="button" class="button" disabled={busy} onclick={() => reply(item, 1)}>{item.question.choices[1]}</button>{/if}
+            <button type="button" class="button primary" disabled={busy} onclick={() => reply(item, 0)}>{item.question?.choices[0]}</button>
+          {/if}
+        </footer>
+      {/if}
+    {/each}
+    {#if !checkin}
+      <footer>
+        <button type="button" class="button" disabled={busy} onclick={() => send("dismiss")}>Not now</button>
+        <button type="button" class="button primary" disabled={busy || !ready} onclick={() => send("approve")}>Add</button>
+      </footer>
+    {/if}
+  </article>
+{/if}
 
 <style>
-  /* Sits under the reply that asks, in line with its text; no card of its own. */
-  .confirm {
-    display: grid;
-    gap: 10px;
-    margin-left: 21px;
+  /* A check-in is one line while there is room: the question, then its answers. */
+  .checkin {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
   }
-  .item {
-    display: grid;
-    gap: 8px;
+  .checkin header {
+    flex: 1 1 15rem;
   }
-  p {
-    margin: 0;
-    font-size: 13px;
-    line-height: 1.45;
-    overflow-wrap: anywhere;
+  .checkin footer {
+    margin-left: auto;
+    padding: 8px 14px 8px 0;
   }
-  .answer {
-    color: var(--muted);
+  .checkin .other {
+    order: 1;
+    width: 100%;
+    max-width: none;
   }
-  .answer.failed {
-    color: var(--danger);
-  }
-  .chips {
+  .dates {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
+    padding: 0 14px 14px;
   }
-  .pill {
-    min-height: 30px;
-    padding: 4px 13px;
-    font-size: 13px;
+  .button {
     font-variant-numeric: tabular-nums;
   }
+  :global(:root body) .dates .button.on:not(.primary) {
+    border-color: var(--ink);
+    background: var(--wash);
+  }
   .other {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: end;
-    gap: 8px;
-    max-width: 22rem;
-    font-size: 12px;
+    max-width: 24rem;
+    padding: 0 14px 14px;
     color: var(--muted);
+    font-size: var(--fs-label);
   }
-  .other :global(.date-time-field) {
-    flex: 1;
-  }
-  footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding-top: 8px;
-    border-top: 1px solid var(--hairline);
-  }
-  footer .text-button {
-    color: var(--muted);
-    font-size: 13px;
-  }
-  footer .text-button:hover {
-    color: var(--ink);
+  .failed {
+    color: var(--error);
   }
 </style>

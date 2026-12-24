@@ -1,4 +1,4 @@
-"""Agent usage over HTTP (kitty.core.agent_usage): Settings → AI → Usage, the usage line
+"""Agent usage over HTTP (kitty.core.agent_usage): Usage on Rika's page, the usage line
 on live agent cards and home's session widget.
 
 GET  /api/usage?days=1-90 (default 30)

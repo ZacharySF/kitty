@@ -28,7 +28,7 @@ import re
 import sqlite3
 import time
 import tempfile
-from contextlib import ExitStack, suppress
+from contextlib import ExitStack, closing, suppress
 from dataclasses import dataclass, field
 from enum import Enum
 from datetime import datetime, timezone
@@ -79,7 +79,7 @@ from kitty.core.apply import resolve as resolve_core
 from kitty.core.apply.preflight import advance, inspect_page, wait_for_page
 from kitty.core.apply import attempts as attempts_core
 from kitty.core.apply import shared_browser
-from kitty.core.apply.state import record_attempt
+from kitty.core.apply.state import forget_tab, record_attempt
 from kitty.core.apply.watch import (
     CONTEXT_MARKER, RULES, SubmitLearner, Watch, WatchedTab, look, owned_context, reattach, watch_tabs,
 )
@@ -1566,6 +1566,32 @@ def _retained_tab(bidi: Bidi, job: Job) -> Tab | None:
     return None
 
 
+def bring_forward(bidi: Bidi, conn: sqlite3.Connection, job_id: int, *, wait: float = 0) -> bool:
+    """Show the owner the tab kept for a job, whatever page it is on now; it fills and sends nothing.
+
+    False when the tab is closed (it is then forgotten, so the form can be filled again).
+    `wait`: seconds a Firefox that just started gets to restore its tabs.
+    """
+    job = jobs_core.get_job(conn, job_id)
+    context = None
+    if job is not None and job.fill_context_id and job.fill_url:
+        from kitty.config import _authentication_origin
+        origins = {_authentication_origin(job.fill_url), _authentication_origin(job.apply_url or job.url)} - {None}
+
+        def owned(tree: list[dict]) -> dict | None:
+            return owned_context(bidi, tree, job.fill_context_id, origins)
+
+        context = owned(bidi.command("browsingContext.getTree", {}).get("contexts", []))
+        if context is None and (restore_discarded_tab(bidi, job.fill_url) or wait):
+            context = _reappeared(bidi, owned, wait or 5.0)
+    if context is None:
+        if job is not None:
+            forget_tab(conn, job_id)
+        return False
+    Tab(bidi, context["context"]).activate(asked=True)
+    return True
+
+
 #: Stops that leave no tab for the owner: a closed posting or a browser failure.
 _NOT_WAITING = frozenset({"closed", "tab_closed", "browser_frame", "browser_connection", "browser_error"})
 
@@ -1795,7 +1821,7 @@ def _fill_and_watch(
     try:
         watch_tabs(lambda tab: look(bidi, tab), conn, config, watch, say,
                    observe=lambda tab, confirmed: attempts_core.observe(conn, bidi, tab, confirmed=confirmed),
-                   learner=learner)
+                   learner=learner, show=lambda job_id: bring_forward(bidi, conn, job_id))
     except BidiError as exc:              # Firefox quit or the connection broke
         say(f"stopped watching: {str(exc).strip().splitlines()[0][:200]}")
     return reports
@@ -1862,6 +1888,17 @@ class _Firefox:
             self._stack.close()
         elif self.bidi is not None:
             self.bidi.close()
+
+
+def show_form(settings: Settings, config: Config, job_id: int) -> bool:
+    """`bring_forward` in a session of its own, for when no run holds the browser."""
+    with closing(connect(settings.db_path)) as conn:
+        firefox = _Firefox(settings, attempts_core.Run(), lambda message: None, headless=False,
+                           shared=shared_browser.from_config(config))
+        try:
+            return bring_forward(firefox.start(), conn, job_id, wait=5.0)
+        finally:
+            firefox.close()
 
 
 def fill_jobs(

@@ -11,7 +11,7 @@ import {
   type Build, type BuildResponse, type BuildSnapshot, type BuildTheme, type HistoryEntry, type PreferencePatch,
 } from "./buildCore";
 import { onLive, type LiveMessage } from "./live";
-import { appearanceOf, applyAppearance } from "./appearance";
+import { applyAppearance } from "./appearance";
 import { applyBuildLook } from "./themes";
 import type { ThemeId } from "./themes/catalog";
 
@@ -58,9 +58,7 @@ export function onBuildChange(listener: (next: Build, previous: Build) => void):
 let appliedLook = "";
 let lookReady: Promise<void> = Promise.resolve();
 function applyLook() {
-  applyAppearance(appearanceOf(buildStore.build.ui.appearance));
-  document.documentElement.dataset.icons = buildStore.build.ui.icons.on ? "on" : "off";
-  document.documentElement.dataset.rikaText = buildStore.build.ui.rika.text;
+  applyAppearance(buildStore.build.ui.appearance);
   void setAnimations(buildStore.build.ui.animations.on);
   const look = buildStore.preview ?? buildStore.build.theme;
   const key = JSON.stringify([look, buildStore.safe]);

@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { Button } from "@nunera/bracket";
   import { api } from "../api";
   import { useWorkspaceContext } from "../workspaceContext.svelte";
   import type { Problem, Verdict } from "./api";
@@ -10,20 +9,20 @@
   import MathText from "./MathText.svelte";
 
   /**
-   * One generated problem, checked by the engine. The first decided answer is the graded
-   * one (the backend counts it); retries are allowed until it is right or revealed.
-   * A wrong answer offers "Explain my mistake".
+   * One generated problem in the middle of the page, checked by the engine. The first decided answer is the graded one
+   * (the server counts it); it can be tried again until it is right or shown. A wrong answer offers an explanation.
    */
   let {
     topicId,
-    eyebrow,
+    title,
     demo = false,
-    nextLabel = "Next problem",
+    nextLabel = "Next",
     ongraded,
     onnext,
   }: {
     topicId: string;
-    eyebrow: string;
+    /** The topic it practises. */
+    title: string;
     demo?: boolean;
     nextLabel?: string;
     ongraded?: (correct: boolean, verdict: Verdict) => void;
@@ -83,72 +82,38 @@
 <svelte:window onkeydown={onkey} />
 
 <div class="problem" data-problem={problem ? String(problem.problem_id) : undefined}>
-  <span class="eyebrow">{eyebrow}</span>
+  <p class="topic">{title}</p>
   {#if problem}
     <div class="prompt"><MathText text={problem.prompt_md} /></div>
     <AnswerInput bind:this={box} kind={problem.answer_kind} choices={problem.choices} disabled={finished} {busy} onsubmit={submit} />
+    {#if finished && onnext}<button type="button" class="button primary page-action" onclick={onnext}>{nextLabel}</button>{/if}
     {#if lines.length}<Feedback {lines} />{/if}
-    <div class="actions">
-      {#if graded === false && !explaining}
-        <Button size="sm" onclick={() => (explaining = true)}>Explain my mistake</Button>
-      {/if}
-      {#if finished && onnext}
-        <Button size="sm" variant="solid" intent="primary" onclick={onnext}>{nextLabel} <kbd>↵</kbd></Button>
-      {/if}
-    </div>
+    {#if graded === false && !explaining}<button type="button" class="text-button" onclick={() => (explaining = true)}>Explain my mistake</button>{/if}
     {#if explaining}<ExplainMistake problemId={problem.problem_id} {demo} />{/if}
-  {:else if error}
-    <p class="error" role="alert">{error}</p>
-  {:else}
-    <p class="rule" role="status">Dealing a problem…</p>
   {/if}
-  {#if problem && error}<p class="error" role="alert">{error}</p>{/if}
+  {#if error}<p class="error-banner" role="alert">{error}</p>{/if}
 </div>
 
 <style>
   .problem {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     justify-items: center;
-    gap: 14px;
-    width: min(100%, 560px);
-    box-sizing: border-box;
-    padding: 26px 30px;
-    border: 1px solid var(--border);
-    border-radius: var(--br-radius-lg, 0.8rem);
-    background: var(--surface);
+    gap: 20px;
+    width: min(100%, 640px);
     text-align: center;
   }
-  .eyebrow {
-    color: var(--subtle);
-    font: 500 10.5px var(--font-ui);
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
+  p {
+    margin: 0;
+  }
+  .topic {
+    color: var(--muted);
+    font-size: var(--fs-control);
   }
   .prompt {
-    color: var(--ink);
-    font-size: 16px;
+    margin-bottom: 8px;
+    font-size: calc(var(--fs-title) * 1.35);
     line-height: 1.5;
-  }
-  .rule {
-    margin: 0;
-    color: var(--subtle);
-    font-size: 12.5px;
-  }
-  .actions {
-    display: flex;
-    gap: 8px;
-  }
-  .actions:empty {
-    display: none;
-  }
-  .actions :global(kbd) {
-    color: inherit;
-    font: 500 10.5px var(--font-ui);
-    opacity: 0.7;
-  }
-  .error {
-    margin: 0;
-    color: var(--warning);
-    font-size: 13px;
+    text-wrap: pretty;
   }
 </style>

@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * The build editor (Q9): config/build.json in a pane docked at the right of the
+   * The build editor: config/build.json in a pane docked at the right of the
    * workbench. Every pause in typing is checked by the server and its look shown in
    * this window at once; valid text saves itself. Problems are marked at their lines.
    */
@@ -49,7 +49,7 @@
       checked = { text: snapshot, ok: result.ok };
       problems = result.problems;
       previewLook(result.ok && result.build ? result.build.theme : null);
-      status = result.ok ? (dirty ? "Valid · not saved yet" : status) : `${result.problems.length} problem${result.problems.length === 1 ? "" : "s"} · not saved; the last good build stays applied`;
+      status = result.ok ? (dirty ? "Valid, not saved yet" : status) : `${result.problems.length} problem${result.problems.length === 1 ? "" : "s"}; not saved, the last good build stays applied`;
       return result.ok;
     } catch (cause) {
       status = `Could not check: ${(cause as Error).message}`;
@@ -75,7 +75,7 @@
       await api("/build/save", { text: snapshot, base });
       saved = snapshot;
       base = (await revisionOf(snapshot)) ?? base;
-      status = "Saved · every window updated";
+      status = "Saved";
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 409) {
         conflict = true;
@@ -117,7 +117,7 @@
     try {
       await reloadBuild();
     } catch (cause) {
-      status = `Could not reach kitty: ${(cause as Error).message}`;
+      status = `Could not reach rika!: ${(cause as Error).message}`;
       return;
     }
     base = buildStore.revision;
@@ -148,7 +148,7 @@
       problems = fileProblems;
       checked = null;
       previewLook(null);
-      status = buildStore.invalid ? "Changed elsewhere with an error · the last good build stays applied" : "Changed elsewhere · reloaded";
+      status = buildStore.invalid ? "Changed elsewhere with an error; the last good build stays applied" : "Changed elsewhere, reloaded";
     });
   });
 
@@ -193,7 +193,10 @@
     document.documentElement.style.setProperty("--build-editor-space", `${width}px`);
   });
   onMount(() => {
+    // The caret starts at the top, not after the last line.
+    field?.setSelectionRange(0, 0);
     field?.focus();
+    if (field) field.scrollTop = 0;
     return () => {
       clearTimeout(checkTimer);
       clearTimeout(saveTimer);
@@ -210,8 +213,7 @@
     aria-valuenow={width} aria-valuemin={MIN_WIDTH} tabindex="0"
     onpointerdown={dragStart} onpointermove={dragMove} onpointerup={dragEnd} onpointercancel={dragEnd} onkeydown={dividerKey}></div>
   <header>
-    <h2>Build editor</h2>
-    <span class="file">config/build.json</span>
+    <h2>Build file</h2>
     <button class="text-button" onclick={() => void save()} disabled={!dirty || saving || conflict} title="Ctrl+S">Save</button>
     <button class="icon-button" aria-label="Close build editor" onclick={onclose}>×</button>
   </header>
@@ -222,7 +224,7 @@
       <button class="text-button" onclick={() => void keepMine()}>Keep mine</button>
     </div>
   {/if}
-  {#if buildStore.restartRequired}<p class="note" role="status">Module changes apply after restarting kitty.</p>{/if}
+  {#if buildStore.restartRequired}<p class="note" role="status">Module changes apply after a restart.</p>{/if}
   <div class="body">
     <div class="gutter" aria-hidden="true">
       <div style:transform={`translateY(${-scrollTop}px)`}>
@@ -301,8 +303,7 @@
     padding: 10px 12px 8px;
     border-bottom: 1px solid var(--hairline);
   }
-  h2 { margin: 0; font-size: 0.95rem; }
-  .file { flex: 1; color: var(--muted); font: 11px var(--font-ui); }
+  h2 { flex: 1; margin: 0; font-size: var(--fs-heading); }
   .conflict, .note {
     display: flex;
     flex-wrap: wrap;
@@ -335,6 +336,7 @@
     border-right: 1px solid var(--border-fine, var(--border));
     user-select: none;
   }
+  .body:focus-within { border-color: var(--accent); }
   .number { height: 20px; padding-left: 6px; }
   .number.error { color: var(--danger, #ee928c); font-weight: 700; box-shadow: inset 3px 0 var(--danger, #ee928c); }
   .text { position: relative; flex: 1; min-width: 0; }
@@ -356,7 +358,6 @@
     margin: 0;
     padding: 8px;
     border: 0;
-    outline: none;
     resize: none;
     background: transparent;
     color: var(--ink);
@@ -365,6 +366,8 @@
     overflow: auto;
     tab-size: 2;
   }
+  /* The box around it shows the focus. */
+  :global(:root body) .text textarea { border: 0; background: transparent; outline: none; }
   footer { padding: 0 12px 10px; max-height: 35%; overflow: auto; }
   .status { margin: 0 0 6px; color: var(--muted); font-size: 0.8rem; }
   .problems { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }

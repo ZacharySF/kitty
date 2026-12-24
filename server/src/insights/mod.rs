@@ -1,4 +1,4 @@
-//! ApplyAI's local insight routes and Settings → AI's local half, as the deleted handlers of
+//! ApplyAI's local insight routes and Settings → Rika's local half, as the deleted handlers of
 //! `kitty.web_insights`, `web_automation` and `web_ai` answered them over the retained core:
 //!
 //! ```text

@@ -10,18 +10,17 @@
   }
   const TITLE: Record<Tone, string> = {
     equal: "Correct",
-    mistake: "Not quite · common mistake",
+    mistake: "A common mistake",
     different: "Not quite",
     undecided: "Couldn't decide",
   };
-  const ICON: Record<Tone, string> = { equal: "✓", mistake: "✗", different: "✗", undecided: "?" };
 </script>
 
 <script lang="ts">
   import MathText from "./MathText.svelte";
   import { asMath } from "./tex";
 
-  /** Feedback lines (design Q4 B), newest first; older ones fade. */
+  /** What the checker said of each answer, newest first; older ones fade. */
   let { lines }: { lines: FeedbackLine[] } = $props();
 </script>
 
@@ -29,18 +28,10 @@
   {#each lines as line, index (lines.length - index)}
     {@const tone = toneOf(line.verdict)}
     <div class="line {tone}" class:old={index > 0} data-tone={tone}>
-      <span class="icon" aria-hidden="true">{ICON[tone]}</span>
-      <div class="body">
-        <p>
-          <b>{TITLE[tone]}</b>
-          <span class="wrote">(you wrote <MathText inline text={line.kind === "expression" ? `$${line.answer}$` : line.answer.replace(/\$/g, "\\$")} />)</span>
-        </p>
-        {#if line.verdict.feedback}<p class="why"><MathText inline text={line.verdict.feedback} /></p>{/if}
-        {#if tone === "undecided" && !line.verdict.feedback}<p class="why">Nothing was marked: check it yourself or write it another way.</p>{/if}
-        {#if line.verdict.canonical && (line.verdict.correct || line.verdict.revealed)}
-          <p class="why answer">{line.verdict.correct ? "Exactly" : "The answer"}: <MathText inline text={asMath(line.verdict.canonical)} /></p>
-        {/if}
-      </div>
+      <p><b>{TITLE[tone]}</b> <span class="wrote"><MathText inline text={line.kind === "expression" ? `$${line.answer}$` : line.answer.replace(/\$/g, "\\$")} /></span></p>
+      {#if line.verdict.feedback}<p><MathText inline text={line.verdict.feedback} /></p>
+      {:else if tone === "undecided"}<p>Nothing was marked. Write it another way.</p>{/if}
+      {#if line.verdict.canonical && (line.verdict.correct || line.verdict.revealed)}<p class="answer">{line.verdict.correct ? "Exactly" : "The answer is"} <MathText inline text={asMath(line.verdict.canonical)} /></p>{/if}
     </div>
   {/each}
 </div>
@@ -48,18 +39,17 @@
 <style>
   .feed {
     display: grid;
-    gap: 8px;
-    width: 100%;
+    width: min(100%, 520px);
   }
   .line {
     --tone: var(--error);
-    display: flex;
-    gap: 10px;
-    padding: 9px 12px;
-    border: 1px solid color-mix(in srgb, var(--tone) 55%, transparent);
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--tone) 10%, transparent);
+    display: grid;
+    gap: 4px;
+    padding: 12px 0;
     text-align: left;
+  }
+  .line + .line {
+    border-top: 1px solid var(--hairline);
   }
   .line.equal {
     --tone: var(--success);
@@ -70,29 +60,17 @@
   .line.old {
     opacity: 0.55;
   }
-  .icon {
-    color: var(--tone);
-    font: 700 15px/1.4 var(--font-ui);
-  }
-  .body {
-    display: grid;
-    gap: 3px;
-    min-width: 0;
-  }
   p {
     margin: 0;
-    color: var(--ink);
-    font-size: 13.5px;
+    color: var(--muted);
+    font-size: var(--fs-subheading);
   }
   b {
     color: var(--tone);
+    font-weight: 600;
   }
-  .wrote,
-  .why {
-    color: var(--muted);
-  }
-  .why {
-    font-size: 12.5px;
+  .wrote {
+    margin-left: 6px;
   }
   .answer {
     color: var(--ink);

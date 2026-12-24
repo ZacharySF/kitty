@@ -1,5 +1,4 @@
-// The one validation and duplicate check behind both ways of adding a flashcard:
-// the inline add row in the card browser and the quick-add popover (N / Ctrl K).
+// The validation and duplicate check behind the New card dialog.
 // node --experimental-strip-types --test tests/newCard.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';

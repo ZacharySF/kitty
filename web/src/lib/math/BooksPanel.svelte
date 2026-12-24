@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button } from "@nunera/bracket";
+  import OverflowMenu from "../ui/OverflowMenu.svelte";
   import { api } from "../api";
   import type { BookEntry, BookList, Id } from "./api";
   import BookForm, { type BookFields } from "./BookForm.svelte";
@@ -8,13 +8,13 @@
   import { dueIn, entryLabel } from "./review";
 
   /**
-   * The Books drawer (design step 9): log problems you worked from your own books and
-   * review them on the same spaced schedule; due ones first. Each is a reference (book,
+   * Problems you worked from your own books, reviewed on the same schedule; due ones first. Each is a reference (book,
    * section, number) with your answer; rika! never stores the book's text.
    */
   let { books, topics, error = "", onchange }: { books: BookList | null; topics: Topic[]; error?: string; onchange: () => Promise<void> } = $props();
 
   let open = $state<{ id: Id; what: "review" | "edit" | "delete" } | null>(null);
+  let logging = $state(false);
   let failure = $state("");
   let busy = $state(false);
   const path = (id: Id) => `/math/books/${encodeURIComponent(String(id))}`;
@@ -25,11 +25,12 @@
     failure = "";
   }
 
-  // Saved means the form can clear at once; the list reloads behind it (its errors show above the list).
+  // Saved means the form can go at once; the list reloads behind it (its errors show above the list).
   async function add(fields: BookFields) {
     await api<BookEntry>("/math/books", {
       book: fields.book, problem: fields.problem, confidence: fields.confidence, section: fields.section, answer: fields.answer, topic_id: fields.topic_id || null,
     });
+    logging = false;
     void onchange();
   }
   async function edit(entry: BookEntry, fields: BookFields) {
@@ -52,146 +53,99 @@
   }
 </script>
 
-<h4>Books</h4>
-<p class="lead">Problems from your own books, on the same spaced reviews.</p>
-<BookForm label="Log a book problem" saveLabel="Log it" books={books?.books ?? []} {topics} onsave={add} />
-{#if error}<p class="note" role="alert">{error}</p>{/if}
-{#if failure}<p class="note" role="alert">{failure}</p>{/if}
+{#if logging}<BookForm label="Log a book problem" saveLabel="Log it" books={books?.books ?? []} {topics} onsave={add} oncancel={() => (logging = false)} />
+{:else}<button type="button" class="button" onclick={() => (logging = true)}>Log a problem</button>{/if}
+{#if error || failure}<p class="error-banner" role="alert">{error || failure}</p>{/if}
 {#if books?.problems.length}
-  <div class="head">
-    <span class="eyebrow">Logged · {books.problems.length}</span>
-    {#if books.due}<span class="due-count">{books.due} due</span>{/if}
-  </div>
-  <ul class="entries" aria-label="Logged book problems">
+  <ul aria-label="Logged book problems">
     {#each books.problems as entry (entry.id)}
       <li data-entry={String(entry.id)} data-due={entry.card.due || undefined}>
         <div class="row">
-          <span class="mark" class:due={entry.card.due} aria-hidden="true"></span>
-          <span class="what">
-            <strong>{entryLabel(entry)}</strong>
-            <small>{#if entry.card.due}<b class="due-tag">Due</b>{:else}Next {dueIn(entry.card.due_at, Date.now())}{/if}{#if entry.topic_title}{" · "}{entry.topic_title}{/if}{#if entry.answer}{" · "}{entry.answer}{/if}</small>
-          </span>
-        </div>
-        <div class="actions">
-          <Button size="sm" variant={entry.card.due ? "solid" : undefined} intent={entry.card.due ? "primary" : undefined} aria-pressed={opened(entry, "review")}
-            onclick={() => toggle(entry, "review")}>Review</Button>
-          <Button size="sm" aria-pressed={opened(entry, "edit")} onclick={() => toggle(entry, "edit")}>Edit</Button>
-          <Button size="sm" aria-pressed={opened(entry, "delete")} onclick={() => toggle(entry, "delete")}>Delete</Button>
+          <button type="button" class="what" aria-expanded={opened(entry, "review")} onclick={() => toggle(entry, "review")}>
+            <span>{entryLabel(entry)}</span>
+            <small class:due={entry.card.due}>{entry.card.due ? "Due" : `Next ${dueIn(entry.card.due_at, Date.now())}`}{entry.topic_title ? `, ${entry.topic_title}` : ""}</small>
+          </button>
+          <OverflowMenu label={`${entryLabel(entry)} actions`} items={[
+            { label: "Edit", onselect: () => toggle(entry, "edit") },
+            { label: "Delete…", danger: true, onselect: () => toggle(entry, "delete") },
+          ]} />
         </div>
         {#if opened(entry, "review")}
-          <BookReview {entry} compact onreviewed={() => { open = null; void onchange(); }} oncancel={() => (open = null)} />
+          <BookReview {entry} compact onreviewed={() => { open = null; void onchange(); }} />
         {:else if opened(entry, "edit")}
           <BookForm label={`Edit ${entryLabel(entry)}`} saveLabel="Save" confidence={false} books={books.books} {topics}
             initial={{ book: entry.book, section: entry.section, problem: entry.problem, answer: entry.answer, topic_id: entry.topic_id ?? "" }}
             onsave={(fields) => edit(entry, fields)} oncancel={() => (open = null)} />
         {:else if opened(entry, "delete")}
           <div class="confirm" role="group" aria-label="Confirm delete">
-            <span>Delete this entry and its reviews?</span>
-            <Button size="sm" onclick={() => (open = null)}>Keep</Button>
-            <Button size="sm" variant="solid" intent="danger" disabled={busy} onclick={() => remove(entry)}>Delete it</Button>
+            <span>Delete it and its reviews?</span>
+            <button type="button" class="button" onclick={() => (open = null)}>Keep</button>
+            <button type="button" class="button danger" disabled={busy} onclick={() => remove(entry)}>Delete</button>
           </div>
         {/if}
       </li>
     {/each}
   </ul>
-{:else if books}
-  <p class="note">Nothing logged yet.</p>
-{:else if !error}
-  <p class="note" role="status">Reading your books…</p>
 {/if}
 
 <style>
-  h4 {
+  .button:not(.confirm *) {
+    justify-self: start;
+  }
+  p {
     margin: 0;
-    font-size: 14px;
   }
-  .lead,
-  .note {
-    margin: 0;
-    color: var(--muted);
-    font-size: 12px;
-  }
-  .head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding-top: 6px;
-    border-top: 1px solid var(--hairline);
-  }
-  .eyebrow {
-    color: var(--subtle);
-    font: 500 10px var(--font-ui);
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-  }
-  .due-count {
-    color: var(--warning);
-    font: 500 11px var(--font-ui);
-  }
-  .entries {
-    display: grid;
+  ul {
     margin: 0;
     padding: 0;
     list-style: none;
   }
-  .entries li {
+  li {
     display: grid;
-    gap: 6px;
-    padding: 9px 0;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding: 4px 0;
+    border-top: 1px solid var(--hairline);
   }
-  .entries li + li {
-    border-top: 1px solid color-mix(in srgb, var(--hairline) 60%, transparent);
+  li:has(.row + *) {
+    padding-bottom: 16px;
   }
   .row {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 8px;
-  }
-  .mark {
-    flex: none;
-    width: 8px;
-    height: 8px;
-    margin-top: 5px;
-    border: 1.5px solid var(--border);
-    border-radius: 50%;
-  }
-  .mark.due {
-    border-color: var(--warning);
-    background: var(--warning);
   }
   .what {
     display: grid;
+    flex: 1;
+    gap: 2px;
     min-width: 0;
+    padding: 8px 0;
+    background: none;
+    text-align: left;
   }
-  .what strong {
+  .what span {
     overflow-wrap: anywhere;
-    color: var(--ink);
-    font: 500 12.5px var(--font-ui);
+    font-size: var(--fs-subheading);
   }
-  .what small {
-    overflow-wrap: anywhere;
+  small {
     color: var(--muted);
-    font-size: 11px;
+    font-size: var(--fs-label);
   }
-  .due-tag {
+  small.due {
     color: var(--warning);
-    font-weight: 600;
-  }
-  .actions {
-    display: flex;
-    gap: 4px;
-    padding-left: 16px;
-  }
-  .entries li > :global(.book-form) {
-    padding-left: 16px;
   }
   .confirm {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
-    padding-left: 16px;
-    color: var(--ink);
-    font-size: 12px;
+    gap: 8px;
+    font-size: var(--fs-control);
+  }
+  .confirm span {
+    flex: 1;
+  }
+  .danger {
+    color: var(--error);
   }
 </style>

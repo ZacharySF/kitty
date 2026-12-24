@@ -1,27 +1,31 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Panel } from "@nunera/bracket";
   import { api, ApiError } from "../api";
-  import EmptyState from "../EmptyState.svelte";
   import Popover from "../ui/Popover.svelte";
-  import StatusDot from "../ui/StatusDot.svelte";
   import AgentSessionDrawer from "./AgentSessionDrawer.svelte";
-  import GuaranteeBadge from "./GuaranteeBadge.svelte";
-  import { GUARANTEE_HINTS, GUARANTEE_LABELS, STATE_LABELS, canApply, flipSummary, guaranteeOf, shortId, type AgentsOverview, type Simulation } from "./agents";
+  import { GUARANTEE_LABELS, STATE_LABELS, canApply, flipSummary, guaranteeOf, permissions, shortId, type AgentPolicy, type AgentsOverview, type Guarantee, type Simulation } from "./agents";
 
   /**
-   * Settings → Agents (kitty.web_agents): what this computer can guarantee an agent tab,
-   * the agent sessions (one opens in the side drawer with its journal), and the policy in
-   * force with its source. Simulate replays the journal under the edited source and lists
-   * every decision it would flip; Apply puts exactly that simulated source in force after
-   * a confirmation. Retention sits in a tooltip; purposes and tools in popovers.
+   * Settings → Agents: what coding agents may do with your data, in words; the sessions, each opening to its journal;
+   * and under More the rules themselves. Simulate replays the journal under the edited rules and lists every decision
+   * they would flip; Apply puts exactly what was simulated in force, after a confirmation.
    */
   const FLIPS_SHOWN = 50;
+  const SESSIONS_SHOWN = 5;
+  /** What each guarantee means for the rows below it. */
+  const HOLDS: Record<Guarantee, string> = {
+    full: "Agents reach your data only as listed here",
+    attribution: "Agents may find a way around this list",
+    none: "This computer cannot hold agents to this list",
+  };
   const LINE = 20;
   let overview = $state<AgentsOverview | null>(null);
   let error = $state("");
   let selected = $state<string | null>(null);
   let source = $state("");
+  /** The rules in force as the server reads them. */
+  let policy = $state<AgentPolicy | null>(null);
+  let allSessions = $state(false);
   let simulation = $state<Simulation | null>(null);
   /** The source the shown simulation replayed; Apply needs it to equal the editor's text. */
   let simulated = $state<string | null>(null);
@@ -42,13 +46,6 @@
   const flips = $derived(simulation ? (allFlips ? simulation.flips : simulation.flips.slice(0, FLIPS_SHOWN)) : []);
   const names = $derived(new Map((overview?.sessions ?? []).map((session) => [session.id, session.name])));
   const REASONS: Record<string, string> = { replay_window: "Replay window", pinned_citation: "Pinned citations", user_hold: "Holds" };
-  /** The host's kernel and Landlock, with what its guarantee means, as the badge's tooltip. */
-  const hostDetail = $derived.by(() => {
-    if (!overview) return "";
-    const { host } = overview;
-    const level = guaranteeOf(host.guarantee);
-    return `${GUARANTEE_LABELS[level]}: ${GUARANTEE_HINTS[level]}\n${host.kernel}, Landlock ${host.abi ? `ABI ${host.abi}` : "not available"}`;
-  });
   /** Where compaction stops and why, as the journal row's tooltip. */
   const retentionDetail = $derived.by(() => {
     if (!overview) return "";
@@ -61,12 +58,18 @@
     ].join("\n");
   });
 
+  /** The rules in words come from the server's own reading of them: a simulation of the source in force. */
+  async function read(text: string) {
+    policy = (await api<Simulation>("/agents/policy/simulate", { source: text })).draft;
+  }
   async function refresh() {
     try {
       const next = await api<AgentsOverview>("/agents");
+      const known = policy && overview?.policy.version === next.policy.version;
       // The editor keeps a draft; it follows the policy only while it shows the policy.
       if (!overview || source === overview.policy.source) source = next.policy.source;
       overview = next;
+      if (!known) await read(next.policy.source);
       error = "";
     } catch (cause) {
       error = (cause as Error).message;
@@ -103,6 +106,7 @@
     const result = await api<AgentsOverview & { version: number }>("/agents/policy/apply", { source: simulated });
     overview = result;
     source = result.policy.source;
+    policy = simulation?.draft ?? null;
     simulation = null;
     simulated = null;
     notice = `Version ${result.version} applied.`;
@@ -119,298 +123,164 @@
   const count = (value: number) => value.toLocaleString("en");
 </script>
 
-<Panel title="Agents" aria-label="Agents">
+<section class="set-group" aria-label="What agents may do">
+  <div class="set-head"><h2>What agents may do</h2></div>
   {#if overview}
-    {@const host = overview.host}
-    <div class="rows">
-      <section class="group" aria-label="This computer">
-        <div class={["set-row", { top: host.open.length > 0 }]}>
-          <span class="set-label">This computer</span>
-          {#if host.open.length}
-            <ul class="open set-desc" aria-label="Still open" title="Still open">
-              {#each host.open as route (route)}<li>{route}</li>{/each}
-            </ul>
-          {/if}
-          <span class="set-end"><GuaranteeBadge guarantee={host.guarantee} detail={hostDetail} /></span>
-        </div>
-      </section>
+    {@const level = guaranteeOf(overview.host.guarantee)}
+    {#if level !== "full"}
+      <p class={["set-note", level === "none" ? "bad" : "warn"]} role="note">{HOLDS[level]}{overview.host.open.length ? `: ${overview.host.open.join("; ")}` : ""}.</p>
+    {/if}
+    {#if policy?.mode === "observe"}<p class="set-note warn" role="note">These rules are only written down, not enforced: agents can reach everything.</p>{/if}
+    {#if policy}
+      <ul class="rows">
+        {#each permissions(policy, Object.keys(overview.purposes)) as item (item.area)}
+          <li class="set-row">
+            <span class="set-label">{item.area}</span>
+            {#if item.except.length}<span class="set-desc">{item.except.map((other) => `${other.agent}: ${other.access.toLowerCase()}`).join(", ")}</span>{/if}
+            <span class="set-end"><span class={{ may: item.access !== "No access" }}>{item.access}</span></span>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  {:else if !error}<p class="set-note" role="status">Loading…</p>{/if}
+  {#if error}<p class="set-note bad" role="alert">{error} <button type="button" class="text-button" onclick={refresh}>Retry</button></p>{/if}
+</section>
 
-      <section class="group" aria-label="Sessions">
-        <div class="set-row section"><span class="set-label">Sessions</span></div>
-        {#if overview.sessions.length}
-          <div class="set-row table">
-            <table>
-              <thead><tr><th>Agent</th><th>State</th><th>Guarantee</th><th>Started</th><th class="n">Accesses</th></tr></thead>
-              <tbody>
-                {#each overview.sessions as session (session.id)}
-                  <tr class:selected={session.id === selected} data-state={session.state}>
-                    <td>
-                      <button type="button" class="open-session" aria-label={session.name} aria-expanded={session.id === selected} onclick={() => (selected = session.id)}
-                        title={[session.kind, session.host, session.pane].filter(Boolean).join(" · ")}><strong>{session.name}</strong></button>
-                    </td>
-                    <td>{STATE_LABELS[session.state] ?? session.state}{#if session.held}<span class="held" title="Kept past the History window">Held</span>{/if}</td>
-                    <td><GuaranteeBadge guarantee={session.guarantee} detail={session.message ?? ""} /></td>
-                    <td class="when">{stamp(session.created_at)}</td>
-                    <td class="n">{count(session.accesses)}</td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
-          </div>
-        {:else}
-          <div class="set-row empty">
-            <EmptyState level={3} title="No agent sessions yet">
-              <p>Each Agent tab rika! starts appears here with its journal.</p>
-            </EmptyState>
-          </div>
-        {/if}
-      </section>
+{#if overview}
+  {@const sessions = allSessions ? overview.sessions : overview.sessions.slice(0, SESSIONS_SHOWN)}
+  <section class="set-group" aria-label="Sessions">
+    <div class="set-head"><h2>Sessions</h2></div>
+    <ul class="rows">
+      {#each sessions as session (session.id)}
+        {@const level = guaranteeOf(session.guarantee)}
+        <li>
+          <button type="button" class="set-row session choice" data-state={session.state} aria-label={session.name} aria-expanded={session.id === selected} onclick={() => (selected = session.id)}>
+            <span class="set-label">{session.name}</span>
+            <span class="set-desc">{STATE_LABELS[session.state] ?? session.state}{#if level !== "full" && session.state !== "refused"}, {GUARANTEE_LABELS[level].toLowerCase()}{/if}{#if session.held}, journal kept{/if}</span>
+            <span class="set-end">{stamp(session.created_at)}</span>
+          </button>
+        </li>
+      {:else}<li class="set-row"><span class="set-desc">None yet. Each Agent tab rika! starts appears here.</span></li>{/each}
+      {#if overview.sessions.length > sessions.length}
+        <li class="set-row"><button type="button" class="text-button" onclick={() => (allSessions = true)}>Show all {overview.sessions.length}</button></li>
+      {/if}
+    </ul>
+  </section>
 
-      <section class="group" aria-label="Policy">
-        <div class="set-row section">
-          <span class="set-label">Policy</span>
-          <span class="set-desc num" title={`${overview.policy.mode === "observe" ? "Observe" : "Enforce"}, ${overview.policy.version === 0 ? "built in" : applied ? `applied ${stamp(applied)}` : "applied"}`}
-            >Version {overview.policy.version}</span>
-          {#if dirty}<StatusDot state="unsaved" detail={`Draft differs from version ${overview.policy.version}`} />{/if}
-        </div>
-        <div class="set-row editor-row">
-          <div class="editor">
-            <div class="gutter" aria-hidden="true">
-              <div style:transform={`translateY(${-scrollTop}px)`}>
-                {#each { length: lines } as _, index (index)}<div class="number" style:height={`${LINE}px`}>{index + 1}</div>{/each}
-              </div>
-            </div>
-            <textarea bind:value={source} aria-label="Policy source (YAML)" aria-invalid={problems.length > 0} spellcheck="false" autocomplete="off" wrap="off"
-              rows={Math.min(Math.max(lines, 8), 22)} oninput={() => (problems = [])} onscroll={(event) => (scrollTop = event.currentTarget.scrollTop)}></textarea>
-          </div>
-        </div>
-        {#if problems.length}
-          <ul class="problems" aria-label="Policy problems">
-            {#each problems as problem (problem)}<li>{problem}</li>{/each}
-          </ul>
-        {/if}
-        <div class="set-row actions">
-          {#if dirty}<button type="button" class="text-button" disabled={!!busy} onclick={revert}>Revert</button>{/if}
-          <span class="set-end">
-            <button type="button" class="pill" disabled={!!busy} onclick={simulate}>{busy === "simulate" ? "Simulating…" : "Simulate"}</button>
-            <Popover bind:open={applying} label="Apply this policy?" placement="top-end" class="agent-confirm">
-              {#snippet trigger(props)}<button type="button" class="pill primary" disabled={!applicable} title={applicable ? "" : "Simulate this source first"} {...props}
-                  >{busy === "apply" ? "Applying…" : "Apply"}</button>{/snippet}
-              <div class="confirm">
-                <strong>Apply as version {(overview.versions[0]?.version ?? 0) + 1}?</strong>
-                <p>Agents get these rules on their next access.</p>
-                {#if simulation}<p class="num">{flipSummary(simulation)}</p>{/if}
-                <div class="confirm-actions">
-                  <button type="button" class="pill" onclick={() => (applying = false)}>Cancel</button>
-                  <button type="button" class="pill primary" onclick={apply}>Apply policy</button>
-                </div>
-              </div>
-            </Popover>
-          </span>
-        </div>
-        {#if notice}<p class="set-note" role="status">{notice}</p>{/if}
-        {#if simulation}
-          <div class="set-row table simulation" class:stale={simulated !== source} role="region" aria-label="Simulation"
-            title={simulated !== source ? "Edited since this simulation: simulate again to apply" : undefined}>
-            <p class="summary num">{flipSummary(simulation)}{#if !simulation.enforced} · observe mode{/if}</p>
-            {#if simulation.flips.length}
-              <table aria-label="Flips">
-                <thead><tr><th>When</th><th>Agent</th><th>Access</th><th>Block</th><th class="end">Change</th></tr></thead>
-                <tbody>
-                  {#each flips as flip (flip.id)}
-                    <tr data-draft={flip.draft}>
-                      <td class="when">{stamp(flip.at)}</td>
-                      <td title={flip.session}>{names.get(flip.session) ?? flip.name}</td>
-                      <td><strong>{flip.op === "write" ? "Write" : "Read"}</strong> {flip.purpose} <code>{flip.tool}</code></td>
-                      <td><code title={flip.block_id ?? ""}>{shortId(flip.block_id) || "—"}</code></td>
-                      <td class="end change">{flip.recorded} → <b>{flip.draft}</b></td>
-                    </tr>
-                  {/each}
-                </tbody>
-              </table>
-              {#if simulation.flips.length > flips.length}
-                <button type="button" class="text-button" onclick={() => (allFlips = true)}>Show all {count(simulation.flips.length)}</button>
-              {/if}
-              {#if simulation.truncated}<p class="set-note">Listing the first {count(simulation.flips.length)} of {count(simulation.total)}.</p>{/if}
-            {/if}
-          </div>
-        {/if}
-      </section>
-
-      <section class="group" aria-label="Retention">
+  <section class="set-group" aria-label="More">
+    <details class="set-more">
+      <summary>More</summary>
+      <section aria-label="Rules">
         <div class="set-row">
-          <span class="set-label">Journal</span>
-          <span class="set-end num" title={retentionDetail}>{count(overview.retention.journal_rows)} rows</span>
-        </div>
-      </section>
-
-      <div class="group">
-        <div class="set-row">
-          <span class="set-label">Reference</span>
+          <span class="set-label">Rules</span>
+          <span class="set-desc" title={applied ? `Applied ${stamp(applied)}` : undefined}>Version {overview.policy.version}{dirty ? ", edited" : ""}</span>
           <span class="set-end">
             <Popover bind:open={showPurposes} label="Purposes" placement="top-end" focus="panel">
               {#snippet trigger(props)}<button type="button" class="text-button" {...props}>Purposes</button>{/snippet}
               <dl class="pairs">
-                {#each Object.entries(overview.purposes) as [purpose, description] (purpose)}<dt><code>{purpose}</code></dt><dd>{description}</dd>{/each}
+                {#each Object.entries(overview!.purposes) as [purpose, description] (purpose)}<dt>{purpose}</dt><dd>{description}</dd>{/each}
               </dl>
             </Popover>
             <Popover bind:open={showTools} label="Tools" placement="top-end" focus="panel">
               {#snippet trigger(props)}<button type="button" class="text-button" {...props}>Tools</button>{/snippet}
-              <dl class="pairs tools">
-                {#each Object.entries(overview.tools) as [tool, about] (tool)}<dt><code>{tool}</code></dt><dd>{about.op}</dd><dd>{about.scope}</dd>{/each}
+              <dl class="pairs">
+                {#each Object.entries(overview!.tools) as [tool, about] (tool)}<dt>{tool}</dt><dd>{about.op}, {about.scope}</dd>{/each}
               </dl>
             </Popover>
           </span>
         </div>
-      </div>
-    </div>
-  {:else if !error}
-    <p class="set-note" role="status">Loading agents…</p>
-  {/if}
-  {#if error}<p class="set-note" role="alert">{error} <button class="text-button" onclick={refresh}>Retry</button></p>{/if}
-</Panel>
+        <div class="editor">
+          <div class="gutter" aria-hidden="true">
+            <div style:transform={`translateY(${-scrollTop}px)`}>
+              {#each { length: lines } as _, index (index)}<div class="number" style:height={`${LINE}px`}>{index + 1}</div>{/each}
+            </div>
+          </div>
+          <textarea bind:value={source} aria-label="Rules (YAML)" aria-invalid={problems.length > 0} spellcheck="false" autocomplete="off" wrap="off"
+            rows={Math.min(Math.max(lines, 8), 22)} oninput={() => (problems = [])} onscroll={(event) => (scrollTop = event.currentTarget.scrollTop)}></textarea>
+        </div>
+        {#if problems.length}
+          <ul class="problems" aria-label="Problems in the rules">
+            {#each problems as problem (problem)}<li>{problem}</li>{/each}
+          </ul>
+        {/if}
+        <div class="actions">
+          {#if notice}<span class="done" role="status">{notice}</span>{/if}
+          {#if dirty}<button type="button" class="text-button" disabled={!!busy} onclick={revert}>Revert</button>{/if}
+          <button type="button" class="button" disabled={!!busy} onclick={simulate}>{busy === "simulate" ? "Simulating…" : "Simulate"}</button>
+          <Popover bind:open={applying} label="Apply these rules?" placement="top-end" class="agent-confirm">
+            {#snippet trigger(props)}<button type="button" class="button primary" disabled={!applicable} title={applicable ? undefined : "Simulate the edited rules first"} {...props}
+                >{busy === "apply" ? "Applying…" : "Apply"}</button>{/snippet}
+            <div class="confirm">
+              <strong>Apply as version {(overview.versions[0]?.version ?? 0) + 1}?</strong>
+              <p>Agents get these rules on their next access.</p>
+              {#if simulation}<p>{flipSummary(simulation)}</p>{/if}
+              <div class="confirm-actions">
+                <button type="button" class="button" onclick={() => (applying = false)}>Cancel</button>
+                <button type="button" class="button primary" onclick={apply}>Apply rules</button>
+              </div>
+            </div>
+          </Popover>
+        </div>
+        {#if simulation}
+          <div class="simulation" class:stale={simulated !== source} role="region" aria-label="Simulation">
+            <p class="summary">{flipSummary(simulation)}{#if !simulation.enforced}, not enforced{/if}</p>
+            {#if simulated !== source}<p class="summary">Edited since. Simulate again to apply.</p>{/if}
+            {#if simulation.flips.length}
+              <table aria-label="Changed decisions">
+                <thead><tr><th>When</th><th>Agent</th><th>Access</th><th>Block</th><th class="end">Change</th></tr></thead>
+                <tbody>
+                  {#each flips as flip (flip.id)}
+                    <tr>
+                      <td class="quiet">{stamp(flip.at)}</td>
+                      <td title={flip.session}>{names.get(flip.session) ?? flip.name}</td>
+                      <td>{flip.op === "write" ? "Write" : "Read"} {flip.purpose} <span class="quiet">{flip.tool}</span></td>
+                      <td class="quiet" title={flip.block_id ?? ""}>{shortId(flip.block_id) || "—"}</td>
+                      <td class="end"><span class="quiet">{flip.recorded} →</span> <b class={flip.draft}>{flip.draft}</b></td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+              {#if simulation.flips.length > flips.length}<button type="button" class="text-button" onclick={() => (allFlips = true)}>Show all {count(simulation.flips.length)}</button>{/if}
+              {#if simulation.truncated}<p class="summary">Listing the first {count(simulation.flips.length)} of {count(simulation.total)}.</p>{/if}
+            {/if}
+          </div>
+        {/if}
+      </section>
+      <div class="set-row"><span class="set-label">Journal</span><span class="set-desc">{overview.retention.over_cap.length ? "Its oldest rows were let go" : "Kept for the History window"}</span><span class="set-end" title={retentionDetail}>{count(overview.retention.journal_rows)} rows</span></div>
+      <div class="set-row"><span class="set-label">This computer</span><span class="set-desc">{overview.host.kernel}, Landlock {overview.host.abi ? `ABI ${overview.host.abi}` : "not available"}</span><span class="set-end">{GUARANTEE_LABELS[guaranteeOf(overview.host.guarantee)]}</span></div>
+    </details>
+  </section>
+{/if}
 
 {#if selected && overview}
   <AgentSessionDrawer id={selected} purposes={overview.purposes} onclose={() => (selected = null)} onchange={() => void refresh()} />
 {/if}
 
 <style>
-  .group {
-    display: contents;
-  }
-  .group:first-child > .set-row:first-child {
-    border-top: 0;
-  }
-  .section .set-label {
-    color: var(--muted);
-    font: 600 var(--fs-label) var(--font-ui);
-  }
-  /* `.group >` outranks Settings' own `.page .set-row` (same specificity, later in the bundle). */
-  .group > .set-row.top {
-    align-items: start;
-  }
-  .mono,
-  code {
-    font: 11px var(--font-ui);
-  }
-  .num {
-    color: var(--muted);
-    font: 11px var(--font-ui);
-    font-variant-numeric: tabular-nums;
-  }
-  ul,
-  dl {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .open {
-    display: grid;
-    gap: 3px;
+  .may {
     color: var(--ink);
-    font-size: 12.5px;
-    line-height: 1.4;
   }
-  .group > .set-row.table,
-  .group > .set-row.empty {
-    display: block;
-    overflow-x: auto;
-    padding-top: 4px;
-    padding-bottom: 8px;
-  }
-  .group > .set-row.empty {
-    display: grid;
-    justify-items: center;
-  }
-  .empty p {
-    margin: 0;
-    color: var(--muted);
-    font-size: 12.5px;
-  }
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 12.5px;
-  }
-  th {
-    padding: 6px 8px 6px 0;
-    color: var(--muted);
-    font: 600 var(--fs-label) var(--font-ui);
+  :global(:root .settings-rows) button.session {
+    width: calc(100% + 2 * var(--br-panel-p));
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-size: var(--fs-control);
     text-align: left;
-    white-space: nowrap;
   }
-  td {
-    padding: 6px 8px 6px 0;
-    border-top: 1px solid color-mix(in srgb, var(--hairline) 60%, transparent);
-    color: var(--ink);
-    vertical-align: middle;
+  button.session:focus-visible {
+    outline-offset: -2px;
   }
-  .n {
-    font: 11px var(--font-ui);
-    font-variant-numeric: tabular-nums;
-    text-align: right;
-    white-space: nowrap;
-  }
-  th.n {
-    font: 600 var(--fs-label) var(--font-ui);
-  }
-  .end {
-    padding-right: 0;
-    text-align: right;
-  }
-  .when {
-    color: var(--muted);
-    white-space: nowrap;
-  }
-  tbody tr:hover td,
-  tr.selected td {
-    background: color-mix(in srgb, var(--ink) 4%, transparent);
-  }
-  tr.selected td:first-child {
-    box-shadow: inset 2px 0 var(--accent);
-  }
-  .open-session {
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--ink);
-    font: 600 12.5px var(--font-ui);
-    text-align: left;
-    cursor: pointer;
-  }
-  .open-session:hover strong {
-    text-decoration: underline;
-    text-underline-offset: 2px;
-  }
-  .open-session:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-  tr[data-state="ended"] .open-session,
-  tr[data-state="refused"] .open-session,
-  tr[data-state="expired"] .open-session {
+  button.session:is([data-state="ended"], [data-state="refused"], [data-state="expired"]) .set-label {
     color: var(--muted);
   }
-  .held {
-    margin-left: 6px;
-    padding: 0 6px;
-    border: 1px solid var(--hairline);
-    border-radius: 999px;
-    font: 600 10px var(--font-ui);
-    cursor: help;
-  }
-  .group > .set-row.editor-row {
-    display: block;
-    padding-top: 8px;
-    padding-bottom: 4px;
-  }
-  /* The build editor's look (BuildEditor.svelte): mono 12.5/20 on the inset fill, a line gutter. */
   .editor {
     display: flex;
     min-width: 0;
     overflow: hidden;
-    border: 1px solid var(--border-fine, var(--border));
-    border-radius: var(--r-field, 8px);
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-field);
+    background: var(--sunk);
     font: 12.5px / 20px var(--font-code);
   }
   .gutter {
@@ -418,29 +288,20 @@
     min-width: 3.2em;
     padding: 8px 6px 8px 0;
     overflow: hidden;
-    border-right: 1px solid var(--border-fine, var(--border));
-    background: var(--solid-inset, #111111);
-    color: var(--muted);
+    border-right: 1px solid var(--hairline);
+    color: var(--subtle);
     text-align: right;
     user-select: none;
   }
-  .number {
-    padding-left: 6px;
-  }
   :global(:root body) .editor textarea {
     flex: 1;
-    display: block;
     min-width: 0;
-    height: auto;
-    margin: 0;
     padding: 8px;
     border: 0;
     border-radius: 0;
     outline: none;
     resize: vertical;
-    background: var(--solid-inset, #111111);
-    box-shadow: none;
-    color: var(--ink);
+    background: none;
     font: inherit;
     white-space: pre;
     overflow: auto;
@@ -453,56 +314,78 @@
   .problems {
     display: grid;
     gap: 2px;
-    padding: 4px 0;
-    color: color-mix(in srgb, var(--error) 75%, var(--ink));
-    font-size: 12px;
+    margin: 0;
+    padding: 8px 0 0;
+    color: var(--error);
+    font-size: var(--fs-label);
+    list-style: none;
   }
-  .problems li::before {
-    content: "";
-    display: inline-block;
-    width: 6px;
-    height: 6px;
-    margin-right: 7px;
-    border-radius: 999px;
-    background: var(--error);
-    vertical-align: 1px;
+  .actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    padding: 10px 0 12px;
   }
-  .group > .set-row.actions {
-    border-top: 0;
-    min-height: 40px;
+  .done {
+    margin-right: auto;
+    color: var(--muted);
+    font-size: var(--fs-label);
   }
-  .summary {
-    margin: 4px 0 6px;
+  .simulation {
+    padding-bottom: 12px;
+    overflow-x: auto;
   }
-  .stale {
+  .stale table {
     opacity: 0.55;
   }
-  .change {
+  .summary {
+    margin: 0 0 6px;
     color: var(--muted);
+    font-size: var(--fs-label);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--fs-label);
+  }
+  :is(th, td) {
+    padding: 7px 10px 7px 0;
+    text-align: left;
     white-space: nowrap;
   }
-  tr[data-draft="deny"] .change b {
-    color: color-mix(in srgb, var(--error) 75%, var(--ink));
+  th {
+    color: var(--muted);
+    font-weight: 500;
   }
-  tr[data-draft="allow"] .change b {
-    color: color-mix(in srgb, var(--success) 75%, var(--ink));
+  td {
+    border-top: 1px solid var(--hairline);
+    font-variant-numeric: tabular-nums;
+  }
+  :is(th, td).end {
+    padding-right: 0;
+    text-align: right;
+  }
+  .quiet {
+    color: var(--muted);
+  }
+  b.deny {
+    color: var(--error);
+  }
+  b.allow {
+    color: var(--success);
   }
   .pairs {
     display: grid;
     grid-template-columns: max-content minmax(0, 1fr);
-    gap: 3px 16px;
+    gap: 4px 16px;
+    margin: 0;
     padding: 6px 8px;
-    font-size: 12.5px;
-  }
-  .pairs dt {
-    color: var(--ink);
+    font-size: var(--fs-label);
   }
   .pairs dd {
     margin: 0;
     color: var(--muted);
-  }
-  .pairs.tools {
-    grid-template-columns: max-content max-content minmax(0, 1fr);
   }
   .confirm {
     display: grid;
@@ -513,7 +396,7 @@
   .confirm p {
     margin: 0;
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--fs-label);
   }
   .confirm-actions {
     display: flex;

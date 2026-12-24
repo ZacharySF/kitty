@@ -1,4 +1,4 @@
-// Settings → Apply → Accounts (proposal-07 Step 4): the employer account registry and the
+// Settings → Accounts: the employer account registry and the
 // owner's ATS-family grants. The server never sends a password, only where it is stored.
 import { api } from "./api.ts";
 
@@ -55,7 +55,7 @@ export function stateLabel(state: AccountState): string {
   return STATES[state] ?? state;
 }
 
-/** States that need the owner before kitty tries again. */
+/** States that need the owner before rika! tries again. */
 export function needsOwner(state: AccountState): boolean {
   return state === "rejected" || state === "locked" || state === "manual";
 }

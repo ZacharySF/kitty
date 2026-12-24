@@ -1,14 +1,15 @@
 import { api } from "./api";
+import type { Settings } from "./study/types";
 
 export type Timer = {
   revision: number;
   status: "idle" | "running" | "paused";
-  phase: "priming" | "focus" | "short_break";
+  phase: "focus" | "short_break";
   phase_id: string | null;
   session_id: string | null;
   completed_at: string | null;
   completed_phase_id: string | null;
-  completed_phase: "priming" | "focus" | "short_break" | null;
+  completed_phase: "focus" | "short_break" | null;
   deadline_at: string | null;
   remaining_seconds: number;
   duration_seconds?: number;
@@ -18,9 +19,11 @@ export type Timer = {
 export type TimerResult = {
   timer: Timer;
   server_now: string;
-  settings?: { sound: boolean; notifications: boolean; focus_seconds?: number };
+  settings?: Settings;
 };
 
+/** This device's time zone: whose midnight a study day ends at. */
+export const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 const CACHE = "kitty-study-focus-bar";
 
 /**
@@ -36,8 +39,10 @@ class StudyTimer {
   offset = $state(0);
   busy = $state(false);
   offline = $state(false);
+  /** Why the last press did nothing; the next press or answer from the server clears it. */
   error = $state("");
   #loading = false;
+  #zone: Promise<void> | null = null;
   #users = 0;
   #release: (() => void) | null = null;
 
@@ -48,7 +53,17 @@ class StudyTimer {
       : Math.ceil(timer?.remaining_seconds || 0);
   });
   clock = $derived(`${Math.floor(this.remaining / 60).toString().padStart(2, "0")}:${(this.remaining % 60).toString().padStart(2, "0")}`);
-  phase = $derived(this.result?.timer.phase === "priming" ? "Priming" : this.result?.timer.phase === "focus" ? "Focus" : "Break");
+  phase = $derived(this.result?.timer.phase === "short_break" ? "Break" : "Focus");
+
+  /** Saves this device's zone for study when another is set. Asked for by whatever shows study first, tried once a page load. */
+  followZone(): Promise<void> {
+    return this.#zone ??= (async () => {
+      try {
+        const { settings } = await api<TimerResult>("/study/timer");
+        if (settings && settings.timezone !== deviceZone) await api("/study/settings", { ...settings, timezone: deviceZone });
+      } catch { /* What reads or starts study names the zone itself; the next page load tries again. */ }
+    })();
+  }
 
   async load() {
     if (this.#loading) return;
@@ -56,32 +71,36 @@ class StudyTimer {
     try {
       const result = await api<TimerResult>("/study/timer");
       this.result = result;
-      this.offset = Date.parse(result.server_now) - Date.now();
+      this.now = Date.now();
+      this.offset = Date.parse(result.server_now) - this.now;
       this.offline = false;
+      this.error = "";
       this.loads += 1;
       try { localStorage.setItem(CACHE, JSON.stringify(result)); } catch { /* Server remains authoritative. */ }
-    } catch (cause) {
+    } catch {
       this.offline = true;
-      this.error = (cause as Error).message;
     } finally {
       this.#loading = false;
     }
   }
 
   async act(action: string) {
-    if (!this.result || this.busy || this.offline) return;
+    if (!this.result || this.busy) return;
     if (action === "stop" && !confirm("Discard unfinished focus time? Completed sessions remain saved.")) return;
     // The click is the gesture that lets the top bar's sound play.
     window.dispatchEvent(new CustomEvent("kitty-study-unlock-sound"));
     this.busy = true;
     this.error = "";
     try {
-      await api("/study/timer", { action, revision: this.result.timer.revision, request_id: crypto.randomUUID() });
+      // Saving the zone moves an idle timer's revision, so a start asks for the one that stands after it.
+      if (action === "start") await this.followZone();
+      const { timer } = action === "start" ? await api<TimerResult>("/study/timer") : this.result;
+      await api("/study/timer", { action, revision: timer.revision, request_id: crypto.randomUUID(), ...(action === "start" ? { timezone: deviceZone } : {}) });
       await this.load();
       window.dispatchEvent(new CustomEvent("kitty-study-changed"));
     } catch (cause) {
-      this.error = (cause as Error).message;
       await this.load();
+      this.error = (cause as Error).message;
     } finally {
       this.busy = false;
     }
@@ -106,6 +125,7 @@ class StudyTimer {
       }
     } catch { /* Ignore a malformed cache. */ }
     void this.load();
+    void this.followZone();
     // The clock only moves while a phase runs; an idle timer is asked for far less often
     // (starting it anywhere raises `kitty-study-changed`, and focus refreshes it too).
     const tick = window.setInterval(() => {

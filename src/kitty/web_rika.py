@@ -27,7 +27,7 @@ POST /api/rika/agents/<id>/open {}  ->  {ok, window, view}
     Focuses the agent's pane in a Tern window; ``view`` asks the page to open a view
     instead (the herdr view when Tern is not installed).
 GET  /api/rika/voice  ->  {engine, model, models, installed, downloading, speech}
-POST /api/rika/voice {model}  ->  the same; chooses the Whisper model (Settings → AI)
+POST /api/rika/voice {model}  ->  the same; chooses the Whisper model (Settings → Rika)
 POST /api/rika/voice/model {}  ->  {started}; downloads the chosen model now
 GET  /api/rika/speech/<message id>  ->  {text, audio}
     A short summary of a reply to a spoken request and, with a local engine, its
@@ -35,7 +35,7 @@ GET  /api/rika/speech/<message id>  ->  {text, audio}
 GET  /api/rika/brain  ->  {provider: openrouter|omp, models: {fast, standard, deep}, model, thinking, thinking_levels,
                            defaults, omp_installed}
 POST /api/rika/brain {provider, models?, model?, thinking?}  ->  the same
-    What Rika thinks with on this computer (kitty.core.rika.brain, Settings → AI):
+    What Rika thinks with on this computer (kitty.core.rika.brain, Settings → Rika):
     OpenRouter, or omp's own sign-in. ``models`` are omp's tier models ('' is the
     default in ``defaults``); OpenRouter's tier models stay in POST /api/ai/settings.
     ``model`` pins Rika's chat to one model of GET /api/rika/models on every tier ('' is

@@ -1,7 +1,8 @@
 import type { ThemeModule } from "../contract";
+import Art from "./Art.svelte";
 import "./kitty.css";
 
-/** Kitty, the default: Apple-black, no motif art; the generic empty state and loader stand in. */
-const kitty: ThemeModule = {};
+/** Kitty, the default: Apple-black glass over a faint nebula; the generic empty state and loader stand in. */
+const kitty: ThemeModule = { Art };
 
 export default kitty;

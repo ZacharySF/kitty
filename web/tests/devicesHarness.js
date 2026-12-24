@@ -2,6 +2,7 @@
 // stand-in /api/devices that follows the route contract; no sync listener is involved.
 import { mount } from "svelte";
 import "/src/styles.css";
+import "/src/lib/settingsRows.css";
 import { loadBuild } from "/src/lib/build.svelte.ts";
 import { createBuildStub } from "./buildStub.js";
 import Devices from "/src/lib/Devices.svelte";

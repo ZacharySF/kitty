@@ -1,16 +1,11 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Panel } from "@nunera/bracket";
   import { api } from "../api";
-  import { buildStore, setPreferences } from "../build.svelte";
   import Select from "../ui/Select.svelte";
   import { GROUPS, change, chosen, type Group } from "./customise";
   import type { MemoryState, Preference } from "./settings/settings";
 
-  /**
-   * Customise: how Rika answers (kept as preference sentences in her memory, where each can
-   * still be edited or forgotten) and how large her conversation reads on this build.
-   */
+  /** How Rika answers, kept as preference sentences in her memory, where each can still be edited or forgotten. */
   let preferences = $state<Preference[] | null>(null);
   let error = $state("");
   let busy = $state(false);
@@ -33,26 +28,16 @@
   }
 </script>
 
-<Panel title="Customise" aria-label="Customise Rika">
-  <div class="rows">
-    {#each GROUPS as group (group.id)}
-      <div class="set-row">
-        <span class="set-label">{group.label}</span>
-        <span class="set-end">
-          <Select label={group.label} kind="segments" disabled={!preferences || busy} value={preferences ? chosen(group, preferences).id : ""}
-            options={group.choices.map((choice) => ({ value: choice.id, label: choice.label }))} onchange={(id) => pick(group, id)} />
-        </span>
-      </div>
-    {/each}
+<section class="set-group" aria-label="How she answers">
+  <div class="set-head"><h2>How she answers</h2></div>
+  {#each GROUPS as group (group.id)}
     <div class="set-row">
-      <span class="set-label">Text size</span>
+      <span class="set-label">{group.label}</span>
       <span class="set-end">
-        <Select label="Text size" kind="segments" value={buildStore.build.ui.rika.text}
-          options={[{ value: "normal", label: "Normal" }, { value: "large", label: "Large" }]}
-          onchange={(text) => void setPreferences({ ui: { rika: { text: text as "normal" | "large" } } })} />
+        <Select label={group.label} kind="segments" disabled={!preferences || busy} value={preferences ? chosen(group, preferences).id : ""}
+          options={group.choices.map((choice) => ({ value: choice.id, label: choice.label }))} onchange={(id) => void pick(group, id)} />
       </span>
     </div>
-  </div>
-  <p class="set-note">Replies and tone are kept in Memory as sentences you can edit. They apply from Rika's next message.</p>
-  {#if error}<p class="set-note" role="alert">{error}</p>{/if}
-</Panel>
+  {/each}
+  {#if error}<p class="set-note bad" role="alert">{error}</p>{/if}
+</section>

@@ -122,8 +122,14 @@ class LearnController:
             raise _error(409, str(exc)) from None
         shared = config.apply.browser.mode == "shared"
         automation = getattr(self.app, "automation", None)
-        if not shared and automation is not None and automation.snapshot()["running"]:
-            raise _error(409, "Stop preparation first: kitty's Firefox takes one session at a time")
+        if not shared and automation is not None:
+            automation.end_watch()
+            if automation.snapshot()["running"]:
+                raise _error(409, "Stop preparation first: kitty's Firefox takes one session at a time")
+            with self._lock:                 # what learn.auto left for the end of that run comes along
+                waiting, self._waiting = self._waiting, []
+            job_ids = list(dict.fromkeys([*job_ids, *waiting]))
+            labels = {**_labels(settings, waiting), **labels}
         workers = max(1, min(learn.DEFAULT_AGENTS if shared else 1, len(job_ids)))
         with self._lock:
             if self._state["running"]:
@@ -140,6 +146,8 @@ class LearnController:
             self._thread = threading.Thread(target=self._run, args=(settings, config.apply.learn, job_ids, workers),
                                             name="kitty-web-learn", daemon=True)
             self._thread.start()
+        if automation is not None:
+            automation.drop(job_ids)
         return self.snapshot()
 
     def _run(self, settings, options, job_ids: list[int], workers: int) -> None:
@@ -249,13 +257,13 @@ class LearnController:
         if not config.apply.learn.auto or self.app.settings.demo:
             return
         ids = self._teachable([report.job_id for report in reports if report.status != "ready"])
-        if not ids:
-            return
         if config.apply.browser.mode == "shared":
-            self._auto_start(ids)
+            if ids:
+                self._auto_start(ids)
         else:
+            done = {report.job_id for report in reports}
             with self._lock:
-                self._waiting = ids
+                self._waiting = [*(job_id for job_id in self._waiting if job_id not in done), *ids]
 
     def finished(self) -> None:
         """The preparation run (and its watching) ended: start what learn.auto left waiting."""

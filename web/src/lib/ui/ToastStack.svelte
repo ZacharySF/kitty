@@ -1,12 +1,12 @@
 <script lang="ts" generics="T extends { id: number; left: number }">
-  import { onMount, type Snippet } from "svelte";
+  import type { Snippet } from "svelte";
 
   /**
-   * Q60: the app's toast stack, bottom-right. Toasts overlap as a deck;
+   * The app's toast stack, bottom-right. Toasts overlap as a deck;
    * pointer or keyboard focus inside fans it out and pauses every countdown. Each toast's
    * `left` (ms) counts down in place and its life line shrinks with it; at zero it is
    * dismissed. The notification stack and Rika's reply stack share this look.
-   * Content classes for `toast`: .top (.dot, .when, .x), strong, .body, .acts (.pill).
+   * Content classes for `toast`: .top (.dot, .when, .x), strong, .body, .acts.
    */
   let {
     items,
@@ -40,9 +40,11 @@
   const TICK = 100;
   let list = $state<HTMLElement>();
 
-  onMount(() => {
+  const counting = $derived(items.length > 0 && !paused);
+  $effect(() => {
+    if (!counting) return;
     const timer = setInterval(() => {
-      if (paused || document.hidden || !items.length) return;
+      if (document.hidden) return;
       for (const item of items) if (!hold?.(item)) item.left -= TICK;
       for (const item of items.filter((item) => item.left <= 0)) ondismiss(item);
     }, TICK);
@@ -90,13 +92,12 @@
 <style>
   .toasts {
     position: fixed;
-    /* Rika's drawer, while open, keeps the stack beside it rather than under it. */
-    right: calc(16px + var(--rika-drawer, 0px));
-    transition: right 200ms;
-    bottom: calc(16px + var(--offset));
+    /* Rika's dock, while open, keeps the stack beside it rather than under it. */
+    right: calc(var(--dock-w, 0px) + 20px);
+    bottom: calc(20px + var(--offset));
     z-index: 40;
     display: grid;
-    width: min(320px, calc(100vw - 32px));
+    width: min(330px, calc(100vw - 32px));
     margin: 0;
     padding: 0;
     list-style: none;
@@ -108,15 +109,12 @@
     align-self: end;
     display: grid;
     gap: 3px;
-    padding: 10px 12px 12px;
+    padding: 8px 8px 12px 14px;
     overflow: hidden;
     border: 1px solid var(--hairline);
-    border-left: 2px solid var(--tone);
-    border-radius: 14px;
-    background: color-mix(in srgb, var(--solid-raised) 88%, transparent);
+    border-radius: var(--r-panel);
+    background: var(--solid-raised);
     box-shadow: var(--overlay-shadow);
-    backdrop-filter: var(--glass);
-    -webkit-backdrop-filter: var(--glass);
     transform: translateY(calc(var(--d) * -12px)) scale(calc(1 - var(--d) * 0.05));
     opacity: calc(1 - var(--d) * 0.28);
     z-index: calc(10 - var(--d));
@@ -136,75 +134,55 @@
   .toast :global(.top) {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     color: var(--muted);
-    font: 9.5px var(--font-ui);
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
+    font-size: var(--fs-label);
   }
   .toast :global(.when) {
-    margin-left: auto;
     color: var(--subtle);
   }
   .toast :global(.dot) {
-    width: 7px;
-    height: 7px;
+    width: 6px;
+    height: 6px;
     flex-shrink: 0;
-    border-radius: 999px;
+    border-radius: min(2px, var(--r-panel));
     background: var(--tone);
-    box-shadow: 0 0 6px color-mix(in srgb, var(--tone) 70%, transparent);
   }
   .toast :global(.x) {
-    margin-left: 4px;
-    padding: 0 2px;
-    border: 0;
-    background: transparent;
-    color: var(--muted);
-    font-size: 15px;
-    line-height: 1;
-    cursor: pointer;
-  }
-  .toast :global(.top span:not(.when) + .x) {
+    width: 26px;
+    height: 26px;
     margin-left: auto;
   }
   .toast :global(strong) {
     overflow: hidden;
-    color: var(--ink);
-    font: 600 13.5px var(--font-ui);
+    font: 600 var(--fs-control) var(--font-ui);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .toast :global(.body) {
+    padding-right: 8px;
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--fs-label);
   }
   .toast :global(.acts) {
     display: flex;
-    justify-content: end;
-    gap: 5px;
-    margin-top: 4px;
+    gap: 6px;
+    margin-top: 8px;
   }
-  .toast :global(.acts .pill) {
-    min-height: 24px;
-    padding: 2px 10px;
-    font-size: 9.5px;
-  }
+  /* Its time left. */
   .life {
     position: absolute;
-    left: 0;
-    bottom: 0;
-    width: 100%;
+    inset: auto 0 0;
     height: 2px;
     background: var(--tone);
     transform: scaleX(var(--left));
     transform-origin: left;
     transition: transform 100ms linear;
   }
-  @media (prefers-reduced-motion: reduce) {
-    .toast,
-    .life {
-      transition: none;
-      animation: none;
+  @media (max-width: 760px) {
+    .toasts {
+      right: 16px;
+      bottom: calc(76px + env(safe-area-inset-bottom) + var(--offset));
     }
   }
 </style>

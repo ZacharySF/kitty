@@ -83,16 +83,16 @@ shared by two modules downloads once. Activation stays at start-up.
 | `documents` | Documents & PDF | PDF engine |
 | `maps` | Mind maps | – |
 | `calendar` | Calendar, tasks, Google Calendar sync | – |
-| `study` | Study timer, guide, plans, exams, progress | – |
+| `study` | Study timer, plans, exams, progress | – |
 | `flashcards` | FSRS flashcards, Anki import | – |
 | `math` | Topics, lessons, sprints, answer checking | sympy worker (until replaced) |
 | `learnharness` | LearnHarness | LearnHarness app (275 MB) |
 | `opportunities`, `goals` | Opportunities, goals | – |
-| `brain` | Brain/atlas home, the 3D graph look | its views and the 3D engine (1.6 MB of web code); **built**, the first pack |
+| `brain` | The Brain page | its views and the 3D engine (1.6 MB of web code); **built**, the first pack |
 | `mail` | Rika's Gmail drafts | – |
 | `voice` | Rika voice input and speech | speech engine and models |
 | `devices` | Pairing and sync | – |
-| `terminal` | herdr dock, Tern, agent tabs | herdr (29 MB) |
+| `terminal` | herdr, Tern, agent tabs | herdr (29 MB) |
 | `applyai` | Job search and applications | discovery worker (python-jobspy) |
 
 Build format 1 selections are upgraded when read: `workspace` becomes notes,
@@ -275,15 +275,14 @@ selection: base only.
    *Built:* the module registry is one file, `src/kitty/modules.json` (ids, labels, the packs
    each module needs), read by `kitty.modules` and compiled into rika-server;
    `tests/test_modules.py` fails if the build schema, `api.ts` or `buildCore.ts` drift from it.
-   A new module `brain` (the atlas home, 3D and 2D, and the 3D graph look) needs pack `brain`
+   A new module `brain` (the Brain page) needs pack `brain`
    and is off by default: `DEFAULT_MODULES` (a workspace without a selection) is every module
    needing no download; `kitty-web --demo` turns every module on. `/api/brain` is now the
-   brain module's route. Without the module, or with its files missing, the home's stage is
-   one "Brain isn't installed · Download" widget leading to Settings → Modules, and the
-   home-look and 3D-look switches are hidden (2D only); every other view is unchanged.
+   brain module's route. Without the module, or with its files missing, the sidebar has no
+   Brain; every other view is unchanged.
 
    Pack format: `web/vite.config.ts` marks every chunk holding a module of a pack's patterns
-   (for the Brain: `src/lib/brain/`, `three`, `3d-force-graph`) and the chunks only those reach,
+   (for the Brain: `src/lib/brain/`, `three`) and the chunks only those reach,
    fails the build if the base imports one statically, and writes `dist/pack-files.json`.
    `scripts/build-packs.py` (run by `scripts/build-desktop.sh` after the web build) writes
    `rika-pack-<id>-<version>.tar.gz` (a `pack.json` plus `web/<files>`, reproducible), removes
@@ -317,8 +316,7 @@ selection: base only.
    `ModuleDownload`'s cover, then asks the desktop app to restart (a browser tab reloads);
    it tries nothing while the index cannot be fetched. The static route serves a missing
    website file from an installed pack. `POST /api/modules` refuses (409) to turn on a module
-   whose pack is not ready; the CLI's `kitty modules enable` does not check (the home then shows
-   the card). Packs live under `$XDG_DATA_HOME/kitty/packs/`. `KITTY_PACKS_URL` and
+   whose pack is not ready; the CLI's `kitty modules enable` does not check. Packs live under `$XDG_DATA_HOME/kitty/packs/`. `KITTY_PACKS_URL` and
    `KITTY_PACKS_KEY` are test-only overrides; the test harnesses point the index at a closed
    loopback port so no test reaches GitHub.
 
@@ -334,7 +332,7 @@ selection: base only.
    removal).
 
    Measured (this build): the website the installer carries went from 11,928,862 to
-   10,291,704 bytes (−1,637,158, 13.7 %: seven chunks, three.js and 3d-force-graph included);
+   10,291,704 bytes (−1,637,158, 13.7 %: seven chunks, three.js included);
    the installers carry the website twice (the backend's `_internal/website` and Tauri's
    embedded `frontendDist`), so the base install drops at least 1.6 MB, and the pack download is
    a 0.5 MB archive. A full `.deb` was not rebuilt for this change (the installed size is
@@ -376,7 +374,7 @@ selection: base only.
    `modules.missing`. A module on without its pack degrades like the Brain: its routes
    (`/api/math`, `/api/extensions/learnharness`, `/api/rika/voice`, `/api/terminal` but Tern
    and agent skills) answer 409 "<pack> isn't installed: download it in Settings > Modules,
-   then restart rika!", its views show the "… isn't installed · Download" card
+   then restart rika!", its views show "… isn't installed" with Download
    (`PackMissing.svelte`), voice input answers `voice.error`, and the JobSpy source reports an
    error instead of an empty result. Worker packs are loaded at start, so a download needs a
    restart. The desktop shell no longer bundles herdr, and LearnHarness's licences and
@@ -445,9 +443,7 @@ selection: base only.
    calendar saves against `save_task` and `save_calendar`, the snapshot, reminders and source
    dates against `occurrences`, `tasks`, `activity`, `due_reminders` and `import_jobs` with and
    without ApplyAI, wall times against `datetime` itself, the read-only refusals against
-   `create_event` and `edit_event`, and the `record_events` rows. The calendar tests of
-   `web/tests/workbench.browser.test.mjs` (the one calendar suite that starts a real server)
-   pass through the front.
+   `create_event` and `edit_event`, and the `record_events` rows.
 
    Deliberate differences: zones are the database compiled into the binary (jiff-tzdb, 2026f
    now), not the one Python reads (the system's, else its `tzdata` package), and a name must
@@ -526,8 +522,8 @@ selection: base only.
 
    Measured on one synthetic workspace (6 subjects, 200 sessions, 40 goals; median of 200
    fresh-connection GETs; the commit before this port with its Python handlers against this
-   one, release builds, run alternately twice): `GET /api/study/timer` (polled while the
-   Study screen or the Focus widget is open) went from 4.93 / 4.63 ms to 0.55 / 0.48 ms and
+   one, release builds, run alternately twice): `GET /api/study/timer` (polled for the
+   sidebar's timer) went from 4.93 / 4.63 ms to 0.55 / 0.48 ms and
    `GET /api/study` from 8.33 / 8.54 ms to 2.82 / 3.12 ms, while a still-forwarded route
    (`/api/flashcards`) stayed at 5.1 to 5.5 ms. In the same runs the already-ported
    `GET /api/goals` took 12.2 to 12.7 ms (each of the 40 goals sums the 200 sessions) and
@@ -1079,7 +1075,7 @@ selection: base only.
      the override the runtime holds, a capture is a quick note through the block engine).
    - Agent skills (`/api/terminal/agent-skills`, `/settings`, `/open`): the per-kind opt-in
      and the five-second catalogue cache are the worker's `AgentSkills`, which the Agent-tab
-     launch (hooks and the skill checklist), Rika's roster and the dock's `now` read in memory,
+     launch (hooks and the skill checklist) and Rika's roster read in memory,
      and in the demo the opt-in exists only there (nothing is written); `/open` needs the
      desktop opener the worker holds. They move with the launch path and the roster.
 
@@ -1314,7 +1310,7 @@ selection: base only.
    both. The release binary grew from 22.04 to 22.24 MB (22,044,240 to 22,242,256 bytes).
    Start-up and memory were not measured.
 
-   *Built (ApplyAI's insights and Settings → AI):* rika-server answers ApplyAI's local insight
+   *Built (ApplyAI's insights and the AI settings):* rika-server answers ApplyAI's local insight
    routes (`server/src/insights/`): `GET /api/reports` (`stats.response_report` by resume,
    track, source and tier, and `report_summary`'s eight weeks, week, month and streak on the
    test clock, `reports.rs`), `GET /api/reports/export?format=&dataset=` (`export.QUERIES` as
@@ -1326,7 +1322,7 @@ selection: base only.
    /api/questions` (`questions.log_question`, the `norm_question` hash included) and `GET
    /api/apply/health` (`apply.health.report` with its Wilson intervals, causes and field
    correctness, `health.rs`; a core path only ApplyAI's extension answered, so a 404 without
-   ApplyAI); and Settings → AI's local half (`ai.rs`): `GET /api/ai/status` and `POST
+   ApplyAI); and the local half of Settings → Rika → Model (`ai.rs`): `GET /api/ai/status` and `POST
    /api/ai/settings`, the key through the front's key store (crate::keys, now also read and
    written for other routes), the rest through `project.editing` into the build file's
    `settings.ai` and `ai_settings` (`crate::builds::edit_settings`). The daily budget is read
@@ -1465,7 +1461,7 @@ selection: base only.
      library), generation (rendering in a task), the coach (pypdf), promotion, rejection and
      rollback (they write the immutable version store generation writes) and the downloads
      (`web_resumes.download`).
-   - Settings → Apply → Accounts (`web_apply_accounts.py`): not plain local state, the listing
+   - Settings → Accounts, employers (`web_apply_accounts.py`): not plain local state, the listing
      reads each account's password location through `kitty.core.keys` (a Secret Service lookup
      per origin, the keyring's lock probe, the owner-only file warnings) with
      `apply.authentication`, and the grant answers with that listing.

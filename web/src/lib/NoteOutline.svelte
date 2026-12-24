@@ -8,7 +8,9 @@
   };
 </script>
 <script lang="ts">
+  import { tick, type Snippet } from "svelte";
   import { api } from "./api";
+  import Icon from "./Icon.svelte";
   import BlockEditor, { type OutlineBlock, type PageRef } from "./BlockEditor.svelte";
   import NoteBlockText, { pinnedCites, type Citation } from "./NoteBlockText.svelte";
   import { onBlockChange } from "./live";
@@ -21,7 +23,7 @@
   // A note page's writing view: rika!'s block editor plus Notes' reference tools
   // (live ((references)), citation contexts, [[page]] and #tag topics, tag pages, unlinked mentions).
   let {
-    pageId, pages, references, counts, focusBlock = "", mirror = false,
+    pageId, pages, references, counts, focusBlock = "", mirror = false, outline = false, head,
     onpage, onopen, onopenpage, oncreatepage, onrevision, onerror, onclosemirror = () => {}, onblocks,
   }: {
     pageId: number;
@@ -29,8 +31,12 @@
     references: Record<string, string>;
     counts: Record<string, number>;
     focusBlock?: string;
-    /** Show the Mirror pane (Q11) beside the page. */
+    /** Show the mirrored browser tab beside the page. */
     mirror?: boolean;
+    /** Show the page's headings beside it. */
+    outline?: boolean;
+    /** The page's title and what stands under it, at the top of the writing column. */
+    head?: Snippet;
     onpage: (title: string) => void;
     onopen: (id: number, blockId?: string) => void;
     onopenpage: (pageBlockId: string) => void;
@@ -38,10 +44,15 @@
     onrevision: (from: number, to: number, own: boolean) => void;
     onerror: (message: string) => void;
     onclosemirror?: () => void;
-    /** The page's text-flow blocks after every change (Notes' floating "On this page" outline, find). */
+    /** The page's text-flow blocks after every change (find in page, the word count). */
     onblocks?: (blocks: OutlineBlock[]) => void;
   } = $props();
 
+  /** The page's headings, each opening at its block. */
+  let headings = $state.raw<{ id: string; label: string; level: number }[]>([]);
+  let revealed = $state("");
+  const focused = $derived(revealed || focusBlock);
+  $effect(() => { void focusBlock; revealed = ""; });
   let editor = $state<ReturnType<typeof BlockEditor>>();
   type CitationContext = { id: string; page_id: number | null; title: string; text: string; count: number; contexts: { id: string; page_id: number; title: string; text: string; parent_text?: string }[]; next_offset: number | null };
   type TopicContext = { kind: string; topic: string; blocks: { id: string; page_id: number; title: string; text: string }[]; count: number; next_offset: number | null };
@@ -61,6 +72,7 @@
   let citeTimer: ReturnType<typeof setTimeout> | undefined;
 
   export function flush(): Promise<void> { return editor?.flush() ?? Promise.resolve(); }
+  export function focusStart() { editor?.focusStart(); }
   export function pending(): boolean { return editor?.pending() ?? false; }
   export function exclusive(write: () => Promise<number | null>): Promise<void> { return editor ? editor.exclusive(write) : write().then(() => undefined); }
   export function moveToPage(ids: string[], page: PageRef): Promise<boolean> { return editor?.moveToPage(ids, page) ?? Promise.resolve(false); }
@@ -92,6 +104,8 @@
   }
   function blocksChanged(list: OutlineBlock[]) {
     onblocks?.(list);
+    headings = list.filter((block) => block.type.startsWith("heading_") && block.text.trim())
+      .map((block) => ({ id: block.id, label: block.text.replace(/[`*[\]]/g, "").trim(), level: Number(block.type.slice(-1)) }));
     const found = [...new Set(list.flatMap((block) => pinnedCites(block.text)))];
     if (found.join() !== cites.join()) { cites = found; checkCitations(); }
   }
@@ -99,6 +113,9 @@
     const stop = onBlockChange(() => { if (cites.length) checkCitations(); });
     return () => { clearTimeout(citeTimer); stop(); };
   });
+  async function jump(id: string) { revealed = ""; await tick(); revealed = id; }
+  const panelOpen = $derived(Boolean(context || topic || tagId || source));
+  function closePanel() { context = null; topic = null; tagId = null; source = null; }
   function showSource(citation: Citation) { source = citation; context = null; topic = null; tagId = null; }
 
   async function citations(id: string) { try { context = await api(`/notes/blocks/${id}/contexts`); topic = null; tagId = null; source = null; error = ""; } catch (cause) { error = (cause as Error).message; } }
@@ -156,96 +173,113 @@
 
 {#snippet extras(block: BlockData)}
   {#if /\[\[|#\S|\(\(|\{\{embed:/.test(block.text)}
-    <div class="inline-preview"><NoteBlockText text={block.text} {references} citations={pinned} {onpage} ontopic={showTopic} onreference={citations} oncitation={showSource} /></div>
+    <div class="inline-preview" class:links={!/\(\(|\{\{embed:/.test(block.text)}><NoteBlockText text={block.text} linksOnly={!/\(\(|\{\{embed:/.test(block.text)} {references} citations={pinned} {onpage} ontopic={showTopic} onreference={citations} oncitation={showSource} /></div>
   {/if}
-  <div class="block-tools">
-    <button title="Copy block reference" aria-label="Copy block reference" onclick={() => void copyReference(`((${block.id}))`)}>⧉</button>
-    <button title="Copy live embed" aria-label="Copy live block embed" onclick={() => void copyReference(`{{embed:${block.id}}}`)}>↪</button>
-    <button class="citations" title="Referencing block contexts" onclick={() => void citations(block.id)}>{counts[block.id] || 0} citations</button>
-  </div>
+  {#if counts[block.id]}<button class="citations" onclick={() => void citations(block.id)}>{counts[block.id]} {counts[block.id] === 1 ? "citation" : "citations"}</button>{/if}
 {/snippet}
 
 <div class="text-note">
-  {#if error}<p role="alert">{error}</p>{/if}
-  <div class="text-layout">
-    <article class="outline" aria-label="Text note outline">
-      <BlockEditor bind:this={editor} target={{ type: "page", number: pageId }} label="Text note blocks"
-        pages={pages.filter((page) => page.id !== pageId).map((page) => ({ number: page.id, title: page.title }))}
-        {focusBlock} {extras} {onrevision} {onerror} {onopenpage} {oncreatepage} onblocks={blocksChanged} ontag={openTag} />
-      {#if mentions.length}
-        <section class="mentions"><h3>Unlinked title mentions</h3>
-          {#each mentions as mention (`${mention.block_id}:${mention.page_id}`)}
-            <div><span>{mention.text.slice(0, 160)}</span><button onclick={() => link(mention)}>Link [[{mention.title}]]</button></div>
-          {/each}
-          {#if mentionsMore}<p class="more">More mentions than these {mentions.length}; link some to see the rest.</p>{/if}
-        </section>
+  <div class="page-scroll">
+    <div class="sheet">
+      {#if outline && headings.length > 3 && !panelOpen && !mirror}
+        <nav class="toc" aria-label="On this page">
+          {#each headings as heading (heading.id)}<button style:--level={heading.level - 1} aria-current={focused === heading.id ? "true" : undefined} title={heading.label} onclick={() => void jump(heading.id)}>{heading.label}</button>{/each}
+        </nav>
       {/if}
-    </article>
-    {#if context || topic || tagId || source}
-      <aside class="contexts" aria-label="Reference contexts">
-        <button class="close" onclick={() => { context = null; topic = null; tagId = null; source = null; }}>Close ×</button>
-        {#if tagId}
-          <TagPage {tagId} onopen={(page, block) => onopen(page, block)} />
-        {:else if context}
-          <h3>{context.count} citations</h3>
-          {#if context.page_id}<button class="context original" onclick={() => context?.page_id && onopen(context.page_id, context.id)}><strong>Original · {context.title}</strong><span>{context.text}</span></button>{:else}<p class="original">{context.text}</p>{/if}
-          {#each context.contexts as item}
-            <button class="context" onclick={() => onopen(item.page_id, item.id)}>
-              <strong>{item.title}</strong>{#if item.parent_text}<small>{item.parent_text}</small>{/if}<span>{item.text}</span>
-            </button>
-          {:else}<p>No blocks reference this original yet.</p>{/each}
-          {#if context.next_offset !== null}<button onclick={() => void moreContexts()}>Show more citation contexts ({context.contexts.length} of {context.count})</button>{/if}
-        {:else if topic}
-          <h3>{topic.kind === "tag" ? "#" : "[["}{topic.topic}{topic.kind === "tag" ? "" : "]]"}</h3>
-          {#if topic.kind === "tag"}<button class="make-tag" onclick={() => topic && void makeTag(topic.topic)}>Make #{topic.topic} a tag with keywords</button>{/if}
-          {#each topic.blocks as item}<button class="context" onclick={() => onopen(item.page_id, item.id)}><strong>{item.title}</strong><span>{item.text}</span></button>{:else}<p>No matching blocks.</p>{/each}
-          {#if topic.next_offset !== null}<button onclick={() => void moreTopics()}>Show more topic blocks ({topic.blocks.length} of {topic.count})</button>{/if}
-        {:else if source}
-          <section class="source" aria-label="Source changed since" data-status={source.status}>
-            <h3><span class="dot" aria-hidden="true"></span>{source.status === "changed" ? "Source changed since cited" : source.status === "deleted" ? "Source in Trash since cited" : "Source removed since cited"}</h3>
-            <p class="meta">Cited at seq {source.cited_seq} · {source.status === "changed" ? `changed at seq ${source.seq}` : source.status === "deleted" ? `moved to Trash at seq ${source.seq}` : `removed for good at seq ${source.seq}`}</p>
-            <p class="diff" aria-label="What changed">{#each source.diff as part, at (at)}{#if part.op === "equal"}<span>{part.text}</span>{:else if part.op === "delete"}<del>{part.text}</del>{:else}<ins>{part.text}</ins>{/if}{/each}</p>
-            <button class="make-tag" onclick={() => source && void citations(source.id)}>Open the source's citation contexts</button>
+      <article aria-label="Text note outline">
+        {@render head?.()}
+        {#if error}<p class="error" role="alert">{error}</p>{/if}
+        <BlockEditor bind:this={editor} target={{ type: "page", number: pageId }} label="Text note blocks"
+          pages={pages.filter((page) => page.id !== pageId).map((page) => ({ number: page.id, title: page.title }))}
+          focusBlock={focused} {extras} {onrevision} {onerror} {onopenpage} {oncreatepage} onblocks={blocksChanged} ontag={openTag}
+          actions={(block) => [
+            { label: "Copy reference", onselect: () => void copyReference(`((${block.id}))`) },
+            { label: "Copy embed", onselect: () => void copyReference(`{{embed:${block.id}}}`) },
+            { label: "Citations", onselect: () => void citations(block.id) },
+          ]} />
+        {#if mentions.length}
+          <section class="mentions" aria-label="Unlinked mentions"><h3>Unlinked mentions</h3>
+            {#each mentions as mention (`${mention.block_id}:${mention.page_id}`)}
+              <div class="mention"><span>{mention.text.slice(0, 160)}</span><button class="text-button" aria-label={`Link ${mention.title}`} onclick={() => link(mention)}>Link “{mention.title}”</button></div>
+            {/each}
+            {#if mentionsMore}<p class="muted">Link some to see the rest.</p>{/if}
           </section>
         {/if}
-      </aside>
-    {/if}
-    {#if mirror}<MirrorPane onquote={quoteMirror} onclose={onclosemirror} />{/if}
+      </article>
+    </div>
   </div>
+  {#if panelOpen}
+    <aside class="side" aria-label="Reference contexts">
+      <button class="icon-button close" aria-label="Close" title="Close" onclick={closePanel}><Icon name="close" size={14} /></button>
+      {#if tagId}
+        <TagPage {tagId} onopen={(page, block) => onopen(page, block)} />
+      {:else if context}
+        <h3>{context.count === 1 ? "1 citation" : `${context.count} citations`}</h3>
+        {#if context.page_id}<button class="context" onclick={() => context?.page_id && onopen(context.page_id, context.id)}><strong>{context.title}</strong><span>{context.text}</span></button>{:else}<p class="context">{context.text}</p>{/if}
+        {#each context.contexts as item (item.id)}
+          <button class="context" onclick={() => onopen(item.page_id, item.id)}>
+            <strong>{item.title}</strong>{#if item.parent_text}<small>{item.parent_text}</small>{/if}<span>{item.text}</span>
+          </button>
+        {/each}
+        {#if context.next_offset !== null}<button class="text-button" onclick={() => void moreContexts()}>Show more</button>{/if}
+      {:else if topic}
+        <h3>{topic.kind === "tag" ? `#${topic.topic}` : topic.topic}</h3>
+        {#each topic.blocks as item (item.id)}<button class="context" onclick={() => onopen(item.page_id, item.id)}><strong>{item.title}</strong><span>{item.text}</span></button>{:else}<p class="muted">No other block mentions it.</p>{/each}
+        {#if topic.next_offset !== null}<button class="text-button" onclick={() => void moreTopics()}>Show more</button>{/if}
+        {#if topic.kind === "tag"}<button class="button" onclick={() => topic && void makeTag(topic.topic)}>Make it a tag with keywords</button>{/if}
+      {:else if source}
+        <section class="source" aria-label="Source changed since" data-status={source.status}>
+          <h3><span class="dot" aria-hidden="true"></span>{source.status === "changed" ? "Source changed since cited" : source.status === "deleted" ? "Source in Trash since cited" : "Source removed since cited"}</h3>
+          <p class="diff" aria-label="What changed">{#each source.diff as part, at (at)}{#if part.op === "equal"}<span>{part.text}</span>{:else if part.op === "delete"}<del>{part.text}</del>{:else}<ins>{part.text}</ins>{/if}{/each}</p>
+          <button class="text-button" onclick={() => source && void citations(source.id)}>Show its citations</button>
+        </section>
+      {/if}
+    </aside>
+  {/if}
+  {#if mirror}<MirrorPane onquote={quoteMirror} onclose={onclosemirror} />{/if}
 </div>
 
 <style>
-  .text-note { min-height: 500px; }
-  .text-layout { display: flex; min-width: 0; }
-  .outline { flex: 1; min-width: 0; max-width: 950px; margin: 0 auto; padding: 16px 24px 80px 0; }
-  .inline-preview { white-space: pre-wrap; font-size: 13px; line-height: 1.6; color: var(--muted); padding: 2px 4px 8px; }
-  .block-tools { position: absolute; top: 4px; right: 0; display: flex; align-items: center; gap: 4px; font-size: 10px; opacity: 0; background: var(--surface); border-radius: 4px; }
-  :global(.block-row:hover) .block-tools, :global(.block-row:focus-within) .block-tools { opacity: 1; }
-  button { font: inherit; color: inherit; cursor: pointer; background: none; border: 0; border-radius: 4px; padding: 4px 6px; }
-  button:hover { background: var(--surface-raised); }
-  .citations { white-space: nowrap; color: var(--accent); }
-  /* The word diff reads as running text: removed words struck through on a danger wash, added ones on a success wash. */
-  .source h3 { display: flex; align-items: center; gap: 7px; margin: 0 0 4px; font: 600 13px/1.3 var(--font-ui); }
-  .source .dot { width: 6px; height: 6px; border-radius: 999px; background: var(--warning); flex-shrink: 0; }
+  .text-note { position: relative; display: flex; height: 100%; min-width: 0; }
+  .page-scroll { min-width: 0; container-type: inline-size; }
+  /* The writing column stands in the middle; the headings take the room at its right. */
+  .sheet { --gutter: 44px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 652px) minmax(0, 1fr); padding: 34px 0 96px; }
+  article { grid-area: 1 / 2; min-width: 0; }
+  .toc { grid-area: 1 / 3; position: sticky; top: 34px; align-self: start; display: grid; gap: 1px; max-height: calc(100cqh - 68px); margin: 4px 14px 0 26px; overflow: auto; }
+  .toc button { min-width: 0; padding: 5px 8px 5px calc(8px + var(--level) * 12px); overflow: hidden; border-radius: var(--r-item); background: none; color: var(--subtle); font: 400 var(--fs-label) / 1.4 var(--font-ui); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+  .toc button:is(:hover, [aria-current="true"]) { background: var(--wash); color: var(--ink); }
+  @container (max-width: 760px) {
+    .sheet { --gutter: 30px; grid-template-columns: var(--gutter) minmax(0, 1fr) 18px; padding-block: 24px 72px; }
+  }
+  /* The block editor's handles hang in the margin, so the writing lines up with the title. */
+  article > :global(.block-editor) { margin-left: calc(-1 * var(--gutter)); }
+  .error { color: var(--error); }
+  /* A block with references is shown again with their text in place; one with links or tags only offers those. */
+  .inline-preview { padding: 0 0 6px; color: var(--muted); font-size: var(--fs-control); line-height: 1.6; white-space: pre-wrap; }
+  .inline-preview.links { display: flex; flex-wrap: wrap; gap: 2px 10px; padding-bottom: 4px; white-space: normal; }
+  .citations { padding: 0 0 4px; background: none; color: var(--subtle); font-size: var(--fs-label); }
+  .citations:hover { color: var(--accent); }
+  .mentions { margin-top: 48px; border-top: 1px solid var(--hairline); }
+  .mentions h3 { margin: 14px 0 4px; color: var(--muted); font-size: var(--fs-label); }
+  .mention { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 40px; border-bottom: 1px solid var(--hairline); color: var(--muted); }
+  .mention span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mention .text-button { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .side { position: relative; flex: none; width: 320px; padding: 18px; overflow: auto; border-left: 1px solid var(--hairline); }
+  .side .close { position: absolute; top: 12px; right: 10px; }
+  .side h3 { margin: 0 32px 10px 0; font-size: var(--fs-heading); overflow-wrap: anywhere; }
+  .context { display: grid; gap: 4px; width: 100%; margin: 0; padding: 10px 0; border-bottom: 1px solid var(--hairline); background: none; color: var(--muted); font: 400 var(--fs-control) / 1.5 var(--font-ui); text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .context strong { color: var(--ink); font-weight: 500; }
+  .context small { color: var(--subtle); font-size: var(--fs-label); }
+  button.context:hover { color: var(--ink); }
+  .side > :is(.text-button, .button) { margin-top: 12px; }
+  .source h3 { display: flex; align-items: center; gap: 8px; }
+  .source .dot { flex: none; width: 6px; height: 6px; border-radius: min(2px, var(--r-panel)); background: var(--warning); }
   .source:not([data-status="changed"]) .dot { background: var(--error); }
-  .source .meta { margin: 0 0 10px; font: 500 11.5px/1.4 var(--font-ui); color: var(--muted); }
-  .source .diff { margin: 0 0 8px; padding: 10px 0; border-block: 1px solid var(--hairline, var(--border)); font-size: 13px; line-height: 1.7; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
-  .source del, .source ins { padding: 1px 2px; border-radius: 3px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-  .source del { color: color-mix(in srgb, var(--error) 62%, var(--ink)); background: color-mix(in srgb, var(--error) 12%, transparent);
-    text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--error) 70%, transparent); }
-  .source ins { color: color-mix(in srgb, var(--success) 62%, var(--ink)); background: color-mix(in srgb, var(--success) 14%, transparent); text-decoration: none;
-    box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--success) 55%, transparent); }
-  .contexts { width: 280px; flex-shrink: 0; border-left: 1px solid var(--border); padding: 16px; max-height: 75vh; overflow: auto; background: var(--chrome); }
-  .contexts h3 { font-size: 14px; }
-  .context { display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 12px 4px; text-align: left; border-bottom: 1px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; }
-  .context span, .original { font-size: 12px; line-height: 1.6; }
-  .context small { color: var(--muted); }
-  .close { float: right; font-size: 11px; }
-  .make-tag { color: var(--accent); font-size: 12px; padding: 4px 0; }
-  .mentions { margin: 50px 0 0 44px; border-top: 1px solid var(--border); padding-top: 15px; font-size: 12px; color: var(--muted); }
-  .mentions h3 { font-size: 12px; }
-  .mentions div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; }
-  .mentions button { color: var(--accent); }
-  @media (max-width: 900px) { .contexts { width: 220px; } .outline { padding: 12px 8px 60px 0; } }
-  @media (max-width: 650px) { .text-layout { flex-direction: column; } .contexts { width: auto; border-left: 0; border-top: 1px solid var(--border); } }
+  /* The word diff reads as running text: removed words struck through, added ones on their own wash. */
+  .diff { margin: 0 0 8px; padding: 10px 0; border-block: 1px solid var(--hairline); line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+  del, ins { padding: 1px 2px; border-radius: 3px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  del { background: color-mix(in srgb, var(--error) 12%, transparent); color: color-mix(in srgb, var(--error) 62%, var(--ink)); text-decoration: line-through; }
+  ins { background: color-mix(in srgb, var(--success) 14%, transparent); color: color-mix(in srgb, var(--success) 62%, var(--ink)); text-decoration: none; }
+  @media (max-width: 760px) { .side { position: absolute; inset: 0; z-index: 4; width: auto; border-left: 0; background: var(--solid-panel); } }
 </style>

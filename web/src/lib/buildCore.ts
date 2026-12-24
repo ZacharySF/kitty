@@ -4,25 +4,21 @@
  * The server owns validation; these only shape what the client applies.
  */
 import type { Problem } from "./api";
+import type { GraphLayout, GraphPhysics } from "./graph";
 
 export type HistoryEntry = { id: string; saved_at: string; reason: string; source: string; name: string; valid: boolean; revision: string };
-export type GraphPreference = {
-  look: "2d" | "3d";
-  layout: "tree" | "clusters" | "sphere" | "force";
-  physics: { repulsion: number; spring: number; damping: number };
-};
 export type BuildTheme = { base: string; tokens: Record<string, string>; css: string };
-/** Settings → Appearance (Q59), mirrored onto <html data-*> by appearance.ts. */
+/** Settings → Look (Q59), mirrored onto <html data-*> by appearance.ts. */
 export type AppearancePreference = {
-  title_font: "fraunces" | "plain";
   density: "compact" | "comfortable";
   motion: "full" | "reduced";
   motif: boolean;
   background: "nebula" | "petals";
 };
 export type BrainGrouping = "section" | "group" | "type";
-/** The Brain's View panel (brain/brainSettings.ts); whether the panel is open stays per device. */
+/** The Brain page: the Brain or the 2D map (`look`), and its View panel (brain/brainSettings.ts); whether the panel is open stays per device. */
 export type BrainPreference = {
+  look: "brain" | "2d";
   layout: "anatomy" | "spheres" | "wheel";
   group_by: BrainGrouping;
   labels: "off" | "sections" | "hover";
@@ -38,37 +34,22 @@ export type BrainPreference = {
 /** Quiet hours (Q60) in minutes of the local day. */
 export type QuietPreference = { enabled: boolean; from: number; to: number; let_calendar: boolean; digest: boolean };
 export type BuildUi = {
-  graph: GraphPreference;
-  atlas: { hidden: string[] };
+  /** The Brain's 2D map: its arrangement, and how firmly points push and pull (Aspire's map uses that too). */
+  graph: { layout: GraphLayout; physics: GraphPhysics };
   notes: { pen_only: boolean };
   terminal: { coding_agent: "omp" | "claude" | "codex" };
   appearance: AppearancePreference;
-  /** `columns`/`hidden`: home's widgets, `widths`/`rika`: the columns' shares, `rika_side`: where Rika's panel stands, `heights` and `spans` the widgets' sizes, `density`/`frame`/`corners` home's look (home/layout.ts); `start`: home opens on its widgets or on Rika alone (home/templates.ts); `template_offered`: Rika made its one offer. */
-  home: { look: "brain" | "2d"; columns: string[][]; hidden: string[]; widths: number[]; rika: number; rika_side: "left" | "middle" | "right" | "top" | "floating"; /** A floating Rika's window, `x,y,w,h` (home/layout.ts). */ rika_float: string; start: "widgets" | "chat"; /** A chat start's look, what follows its first message, the way to its widgets (home/templates.ts). */ chat_look: "centred" | "composer" | "rail" | "cards" | "command"; chat_after: "stay" | "widgets" | "rail"; chat_widgets: "button" | "below" | "key"; /** The template last used (home/templates.ts). */ template: string; template_offered: boolean; /** The template gallery's view and how it draws a template (home/templatePick.ts). */ template_view: "grid" | "list" | "carousel" | "pick"; template_preview: "wireframe" | "blocks" | "names"; /** Colour-coded widgets (home/tones.ts). */ tones: string[]; heights: string[];
-    spans: string[]; density: "compact" | "comfortable" | "spacious"; frame: "open" | "panel" | "outline"; corners: "square" | "rounded" | "round";
-    /** The Widget looks module (home/looks/): widgets drawn in another look, each `widget:look`, and the tile system every widget shares. */ looks: string[]; tile: string };
+  /** Home's modes and the one in use (home/modes.ts). */
+  home: { modes: HomeMode[]; mode: string };
   brain: BrainPreference;
   notifications: { quiet: QuietPreference };
-  flashcards: { look: "tiles" | "graph" };
-  study: { guide_view: "columns" | "rail"; plans_view: "timeline" | "days" };
   /** The Themes module: the extra themes kept in the picker (themes/installed.ts). */
   themes: { installed: string[] };
-  /** The Icons module: icons beside names (`<html data-icons>`, shown by `.module-icon`). */
-  icons: { on: boolean };
-  /** The Widget looks module: each home widget's Style and home's Look picked in edit mode (home/looks/registry.ts). */
-  looks: { on: boolean };
   /** The Animations module (motion.ts, the `animations` pack). */
   animations: { on: boolean };
-  /** Page edit mode: the blocks moved or resized on each page (pageEdit/moves.ts) and the home widgets placed on it (pageEdit/widgets.ts). */
-  pages: { moves: string[]; widgets: string[] };
-  /** Rika's conversation text size (`<html data-rika-text>`, rika.css). */
-  rika: { text: "normal" | "large" };
-  /** Modes (home/modes.ts): named homes, each from a template; the current one's home is `ui.home`, the others keep theirs in `home`. */
-  modes: BuildModes;
 };
-/** A mode: its name, the template it started from and, while another mode is current, its own home. */
-export type BuildMode = { id: string; name: string; template: string; home?: Partial<BuildUi["home"]> };
-export type BuildModes = { list: BuildMode[]; current: string };
+/** One of home's modes and the cards it shows, in order. */
+export type HomeMode = { id: string; name: string; cards: string[] };
 export type Build = {
   schema: number;
   kitty_version: string;
@@ -114,27 +95,24 @@ export const DEFAULT_BUILD: Build = {
   settings: {},
   theme: { base: "kitty", tokens: {}, css: "" },
   ui: {
-    graph: { look: "2d", layout: "tree", physics: { repulsion: 60, spring: 0.5, damping: 0.35 } },
-    atlas: { hidden: [] },
+    graph: { layout: "tree", physics: { repulsion: 60, spring: 0.5, damping: 0.35 } },
     notes: { pen_only: false },
     terminal: { coding_agent: "omp" },
-    appearance: { title_font: "plain", density: "compact", motion: "full", motif: true, background: "nebula" },
-    home: { look: "brain", columns: [["agenda", "note"], ["next", "agents"]], hidden: [], widths: [1, 1], rika: 0, rika_side: "left", rika_float: "", start: "widgets", chat_look: "centred", chat_after: "stay", chat_widgets: "button", template: "", template_offered: false, template_view: "grid", template_preview: "wireframe", tones: [], heights: [],
-      spans: [], density: "comfortable", frame: "open", corners: "rounded", looks: [], tile: "standby-glass" },
+    appearance: { density: "compact", motion: "full", motif: true, background: "nebula" },
+    home: {
+      modes: [
+        { id: "student", name: "Student", cards: ["today", "todo", "note", "study", "flashcards", "goals"] },
+        { id: "work", name: "Work", cards: ["today", "todo", "note", "jobs", "applications", "agents"] },
+      ],
+      mode: "student",
+    },
     brain: {
-      layout: "anatomy", group_by: "section", labels: "hover", turning: true, speed: 0.5, lines: false,
+      look: "brain", layout: "anatomy", group_by: "section", labels: "hover", turning: true, speed: 0.5, lines: false,
       scaffold: true, point_size: 1, background: "transparent", colors: { section: {}, group: {}, type: {} },
     },
     notifications: { quiet: { enabled: false, from: 1320, to: 450, let_calendar: true, digest: true } },
-    flashcards: { look: "tiles" },
-    study: { guide_view: "columns", plans_view: "timeline" },
     themes: { installed: [] },
-    icons: { on: false },
-    looks: { on: false },
     animations: { on: false },
-    pages: { moves: [], widgets: [] },
-    rika: { text: "normal" },
-    modes: { list: [{ id: "student", name: "Student", template: "student" }, { id: "work", name: "Work", template: "job-search" }], current: "student" },
   },
 };
 
@@ -159,7 +137,6 @@ export const LEGACY_KEYS = [
   "kitty.graph.default-layout",
   "kitty.atlas.physics",
   "kitty.graph.tree-default.v2",
-  "kitty.atlas.hidden",
   "kitty.notes.pen-only",
   "kitty.coding-agent",
   "kitty.appearance",
@@ -167,9 +144,6 @@ export const LEGACY_KEYS = [
   "kitty.brain.view",
   "kitty.brain.colors",
   "kitty.notify.quiet",
-  "kitty.flashcards.deck-look",
-  "kitty.study.guide-view",
-  "kitty.study.plan-view",
 ] as const;
 
 type Reader = Pick<Storage, "getItem">;
@@ -197,8 +171,6 @@ export function collectLegacy(storage: Reader): { patch: { ui?: Record<string, u
   if (theme && /^[a-z0-9][a-z0-9-]{0,39}$/.test(theme)) patch.theme = { base: theme };
 
   const graph: Record<string, unknown> = {};
-  const look = read("kitty.graph.look");
-  if (look === "2d" || look === "3d") graph.look = look;
   // Before tree-default.v2 the stored layout was an automatic Sphere, not a choice.
   const layout = read("kitty.graph.default-layout");
   if (read("kitty.graph.tree-default.v2") === "1" && ["tree", "clusters", "sphere", "force"].includes(layout ?? ""))
@@ -214,12 +186,6 @@ export function collectLegacy(storage: Reader): { patch: { ui?: Record<string, u
   }
   if (Object.keys(graph).length) ui.graph = graph;
 
-  const hidden = parse(read("kitty.atlas.hidden"));
-  if (Array.isArray(hidden)) {
-    const ids = [...new Set(hidden.filter((item): item is string => typeof item === "string" && /^[a-z][a-z0-9-]{0,39}$/.test(item)))];
-    ui.atlas = { hidden: ids.slice(0, 100) };
-  }
-
   const penOnly = read("kitty.notes.pen-only");
   if (penOnly === "true" || penOnly === "false") ui.notes = { pen_only: penOnly === "true" };
 
@@ -229,7 +195,6 @@ export function collectLegacy(storage: Reader): { patch: { ui?: Record<string, u
   const appearance = parse(read("kitty.appearance"));
   if (isObject(appearance)) {
     ui.appearance = {
-      title_font: oneOf(appearance.titleFont, ["fraunces", "plain"] as const, "plain"),
       density: oneOf(appearance.density, ["compact", "comfortable"] as const, "compact"),
       motion: oneOf(appearance.motion, ["full", "reduced"] as const, "full"),
       motif: typeof appearance.motif === "boolean" ? appearance.motif : true,
@@ -237,11 +202,10 @@ export function collectLegacy(storage: Reader): { patch: { ui?: Record<string, u
     };
   }
 
-  // Home's choice used to share the graph look: an old "2d" stays 2D, "3d" becomes the Brain.
-  const home = read("kitty.home.look") ?? (look === "2d" ? "2d" : null);
-  if (home === "brain" || home === "2d") ui.home = { look: home };
-
   const brain: Record<string, unknown> = {};
+  // The Brain page's choice used to share the graph look: an old "2d" stays 2D, "3d" becomes the Brain.
+  const atlas = read("kitty.home.look") ?? (read("kitty.graph.look") === "2d" ? "2d" : null);
+  if (atlas === "brain" || atlas === "2d") brain.look = atlas;
   const view = parse(read("kitty.brain.view"));
   if (isObject(view)) {
     // `panel` (whether the View panel is open) stays on this device.
@@ -284,15 +248,6 @@ export function collectLegacy(storage: Reader): { patch: { ui?: Record<string, u
       },
     };
   }
-
-  const deckLook = read("kitty.flashcards.deck-look");
-  if (deckLook === "tiles" || deckLook === "graph") ui.flashcards = { look: deckLook };
-  const study: Record<string, unknown> = {};
-  const guide = read("kitty.study.guide-view");
-  if (guide === "columns" || guide === "rail") study.guide_view = guide;
-  const plans = read("kitty.study.plan-view");
-  if (plans === "timeline" || plans === "days") study.plans_view = plans;
-  if (Object.keys(study).length) ui.study = study;
 
   if (Object.keys(ui).length) patch.ui = ui;
   return { patch, keys };

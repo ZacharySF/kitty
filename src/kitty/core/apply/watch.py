@@ -192,6 +192,8 @@ class Watch:
     tabs: list[WatchedTab] = field(default_factory=list)
     on_start: Callable[[int], None] = _ignore                         # number of tabs watched
     on_applied: Callable[[WatchedTab], None] = _ignore                # a tab was just recorded
+    front: int | None = None                                          # a job whose tab to bring forward (watch_tabs clears it)
+    on_shown: Callable[[int, bool], object] = lambda job_id, shown: None    # ... and whether it came
 
 
 #: Reads what the confirmation rules need from the top document (sandbox realm, read-only).
@@ -443,6 +445,18 @@ class SubmitLearner:
         self._subscriptions, self._preloads = [], []
 
 
+def _rest(watch: Watch, seconds: float, show: Callable[[int], bool] | None) -> None:
+    """Wait for the next round, answering `watch.front` within a quarter second."""
+    until = time.monotonic() + seconds
+    while True:
+        job_id, watch.front = watch.front, None
+        if job_id is not None and show is not None:
+            watch.on_shown(job_id, show(job_id))
+        left = until - time.monotonic()
+        if left <= 0 or watch.stop.wait(min(left, 0.25)):
+            return
+
+
 def watch_tabs(
     looker: Callable[[WatchedTab], PageView | None],
     conn: sqlite3.Connection,
@@ -453,6 +467,7 @@ def watch_tabs(
     poll_seconds: float = POLL_SECONDS,
     observe: Callable[[WatchedTab, bool], None] | None = None,
     learner: SubmitLearner | None = None,
+    show: Callable[[int], bool] | None = None,
 ) -> None:
     """Look at every tab in `watch.tabs` each round until none is left, stop is set or time is up.
 
@@ -461,6 +476,7 @@ def watch_tabs(
     runs after each look at an open tab, before a confirmation is recorded
     (attempts.observe: value hashes for per-field correctness, read-only).
     `learner` (SubmitLearner) passively learns the submit endpoint at a confirmation.
+    `show(job_id)` brings a job's tab forward (False: it is closed) when `watch.front` asks for it between looks.
     """
     deadline = time.monotonic() + watch.hours * 3600
     if learner is not None:
@@ -488,7 +504,7 @@ def watch_tabs(
                     if record_submission(conn, config, tab, url, say):
                         watch.on_applied(tab)
             if watch.tabs:
-                watch.stop.wait(poll_seconds)
+                _rest(watch, poll_seconds, show)
     finally:
         if learner is not None:
             learner.stop()

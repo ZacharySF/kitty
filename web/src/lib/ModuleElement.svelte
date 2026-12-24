@@ -1,14 +1,17 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Button, Panel } from "@nunera/bracket";
   import { api, type ExternalView } from "./api";
+  import EmptyState from "./EmptyState.svelte";
   import { modulePath } from "./externalModules";
   import Loader from "./Loader.svelte";
 
   /**
    * An add-on module's page drawn by its own custom element: the module's script
    * (same-origin, served by rika!) defines `view.tag`. The element gets `rika`, a bridge
-   * that reaches only the module's own API routes, before it is attached.
+   * that reaches only the module's own API routes, before it is attached. The page is the
+   * element's alone; the app draws its title. Add-ons rely on this markup: the element is in
+   * `.host` in `.module-view[data-module]`, right under `.page-body`, and one that marks its
+   * `.module-view` with `data-fills-window` gets the pane to its edges, without the page's padding.
    */
   let { view }: { view: ExternalView } = $props();
   const TIMEOUT_MS = 10_000;
@@ -62,19 +65,41 @@
 </script>
 
 <section class="module-view" aria-label={view.label} data-module={view.module}>
-  {#if phase === "loading"}<Loader kind="view" label={`Loading ${view.label}…`} />{/if}
-  {#if phase === "failed"}
-    <Panel title={`${view.label} is unavailable`}>
-      <p role="alert">{problem}</p>
-      <p class="hint">Try again, or check this add-on in Settings → Modules.</p>
-      <Button intent="primary" onclick={retry}>Try again</Button>
-    </Panel>
+  {#if phase !== "ready"}
+    <div class="wait">
+      {#if phase === "loading"}<Loader kind="view" label={`Loading ${view.label}…`} />
+      {:else}
+        <EmptyState title={`${view.label} is unavailable`}>
+          <p role="alert">{problem}</p>
+          {#snippet actions()}<button type="button" class="button primary" onclick={retry}>Try again</button>{/snippet}
+        </EmptyState>
+      {/if}
+    </div>
   {/if}
   <div class="host" bind:this={host} hidden={phase !== "ready"}></div>
 </section>
 
 <style>
-  .module-view { display: flex; flex-direction: column; gap: .8rem; min-width: 0; }
-  .host { min-width: 0; }
-  .hint { color: var(--muted); line-height: 1.5; }
+  .module-view {
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+  }
+  .host {
+    flex: 1;
+    min-width: 0;
+  }
+  .module-view:global([data-fills-window]) > .host {
+    min-height: 0;
+    overflow: auto;
+    border-radius: 0 0 var(--r-panel) var(--r-panel);
+  }
+  .host[hidden] {
+    display: none;
+  }
+  .wait {
+    display: grid;
+    flex: 1;
+    place-items: center;
+  }
 </style>

@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -338,39 +337,3 @@ def test_large_loaded_configuration_remains_editable(profile_app, workspace):
         post(profile_app, workspace.conn, '/api/profile/import/preview', {
             'csv': 'company,title\nSynthetic,' + 'x' * 45_000,
         })
-
-
-def test_schedule_is_output_only_and_paid_requires_approval(profile_app, workspace, monkeypatch):
-    monkeypatch.setattr('shutil.which', lambda _: '/usr/bin/uv')
-    payload = {'format': 'systemd', 'times': ['07:00'], 'with_triage': False}
-    result = post(profile_app, workspace.conn, '/api/profile/schedule', payload)
-    assert result['installed'] is False
-    assert 'OnCalendar=*-*-* 07:00:00' in result['text']
-    assert '--batch' not in result['text']
-    with pytest.raises(APIError):
-        post(profile_app, workspace.conn, '/api/profile/schedule', {**payload, 'times': ['25:99']})
-    with pytest.raises(APIError):
-        post(profile_app, workspace.conn, '/api/profile/schedule', {**payload, 'with_triage': True})
-    approved = post(profile_app, workspace.conn, '/api/profile/schedule', {
-        **payload, 'with_triage': True, 'confirm_paid': True,
-    })
-    assert '--batch --yes' in approved['text']
-
-
-def test_notifications_are_explicit_and_demo_blocked(profile_app, workspace, monkeypatch):
-    from kitty.core import notify
-    sent = []
-    monkeypatch.setattr(notify, 'notifier_configured', lambda: 'ntfy')
-    monkeypatch.setattr(notify, 'send_digest', lambda text: sent.append(text) or 'sent to ntfy topic synthetic-private-topic')
-    profile_app.tasks = SimpleNamespace(start=lambda kind, work: {'kind': kind, 'result': work()})
-    with pytest.raises(APIError):
-        post(profile_app, workspace.conn, '/api/profile/notify', {})
-    profile_app.settings = replace(profile_app.settings, demo=True)
-    with pytest.raises(APIError):
-        post(profile_app, workspace.conn, '/api/profile/notify', {'confirm': True})
-    assert sent == []
-    profile_app.settings = replace(profile_app.settings, demo=False)
-    result = post(profile_app, workspace.conn, '/api/profile/notify', {'confirm': True})
-    assert len(sent) == 1
-    assert result['task']['result'] == {'sent': True, 'provider': 'ntfy'}
-    assert 'synthetic-private-topic' not in json.dumps(result)

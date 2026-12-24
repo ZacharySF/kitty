@@ -1,7 +1,7 @@
 /**
- * The math topic graph (design Q3 B): a prerequisite DAG whose topics are locked until
+ * The math topic graph: a prerequisite DAG whose topics are locked until
  * their prerequisites are mastered, then ready, learning and mastered, with a spaced
- * review date once mastered. This lays it out top to bottom for the Topics drawer.
+ * review date once mastered. This lays it out top to bottom for the Topics panel.
  */
 export type TopicState = "locked" | "ready" | "learning" | "mastered";
 export type Topic = {
@@ -21,13 +21,13 @@ export type GraphEdge = { from: string; to: string; d: string; live: boolean };
 
 export const NODE_R = 13;
 const COLUMN = 88;
-const ROW = 92;
+const ROW = 98;
 /** Room for a node's two-line label; edges leave below it. */
-const LABEL = 30;
+const LABEL = 36;
 const PAD = 34;
-/** Wider layers wrap so the graph keeps to the drawer's width. */
+/** Wider layers wrap so the graph keeps to the panel's width. */
 const PER_ROW = 4;
-/** Past this many topics the drawer opens on one strand: the whole graph is too tall to read. */
+/** Past this many topics the panel opens on one strand: the whole graph is too tall to read. */
 const WHOLE = 30;
 export const STRANDS: Record<string, string> = {
   arithmetic: "Arithmetic and estimation",

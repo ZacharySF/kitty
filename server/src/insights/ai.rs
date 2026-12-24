@@ -1,4 +1,4 @@
-//! Settings → AI's local half (`kitty.web_ai`): `GET /api/ai/status` (the settings row, whether
+//! Settings → Rika's local half (`kitty.web_ai`): `GET /api/ai/status` (the settings row, whether
 //! an OpenRouter key is stored, today's spend from the `ai_reviews` ledger, Rika's tier models
 //! and the refreshed catalogue) and `POST /api/ai/settings` (the key into the key store, the
 //! rest into the build file's `settings.ai`, projected into `ai_settings`).

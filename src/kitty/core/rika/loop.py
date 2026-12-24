@@ -720,7 +720,7 @@ class Rika:
             approval = self._approve(
                 turn, "openrouter", {"model": model, "tier": tier},
                 f"Spend up to ${call.maximum_cost:.4f} on {model}",
-                "This request is over today's remaining AI budget (Settings → AI). The cost is a ceiling at the "
+                "This request is over today's remaining AI budget (Settings → Rika). The cost is a ceiling at the "
                 "model's listed prices; the reported cost replaces it afterwards.", call.maximum_cost)
             if approval["status"] != "approved":
                 self._token(turn, "I stopped there: the next model request was over today's AI budget and was not approved.")

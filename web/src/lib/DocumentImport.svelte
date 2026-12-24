@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { Button } from '@nunera/bracket';
   import Select from './ui/Select.svelte';
   import { api, followApiLink, type TaskRecord } from './api';
   let { notebookId, onimport, documentId = 0, documentRevision = 0, onbeforeimport, ondocumentimport, onimportstate }: {
@@ -27,6 +26,8 @@
     }
   });
   const available = $derived(folder === 'all' ? books : books.filter(book => String(book.folder_id ?? '') === folder));
+  /** The notebook imports go to unless another is chosen; made by the first one. */
+  const implicit = $derived(available.find(book => book.title === 'Imported documents'));
   const bytesLimit = 12 * 1024 * 1024;
   onMount(() => { void load(); });
   async function load() {
@@ -126,32 +127,141 @@
   }
   function open(id: number) {
     if (onimport) onimport(id);
-    else { try { sessionStorage.setItem('kitty.notes.open-page', String(id)); } catch { /* Event remains available. */ } location.hash = '#notes'; window.dispatchEvent(new CustomEvent('kitty-open-note', {detail: {page_id: id}})); }
+    else location.hash = `#notes/${id}`;
   }
 </script>
 
 <section class="document-import" onpaste={paste} aria-label="Import documents">
-  <h3>Import documents</h3>
-  {#if documentId}<div class="field"><span>Import destination</span><Select label="Import destination" bind:value={importMode} disabled={busy} options={[{ value: 'notes', label: 'New notes' }, { value: 'document', label: 'Append to open document' }]} /></div>{/if}
-  <p class="hint">UTF-8 Markdown / text and text-bearing PDF. Folder imports preserve their relative folders under your destination. No proprietary binary formats or scanned-PDF OCR.</p>
-  {#if importMode === 'notes' || !documentId}<div class="destinations">
-    <div class="field"><span>Destination folder</span><Select label="Destination folder" kind="list" bind:value={folder} disabled={busy} onchange={() => {destination = ''; matches = [];}}
-      options={[{ value: 'all', label: 'All notebooks / root folder' }, { value: '', label: 'Root folder' }, ...folders.map(item => ({ value: String(item.id), label: folderLabel(item.id) }))]} /></div>
-    <div class="field"><span>Destination notebook</span><Select label="Destination notebook" kind="search" bind:value={destination} disabled={busy} onchange={() => matches = []}
-      options={[{ value: '', label: 'Create / use “Imported documents” in chosen folder' }, ...available.map(book => ({ value: String(book.id), label: book.title, hint: book.folder_id ? folderLabel(book.folder_id) : 'root' }))]} /></div>
-  </div>{:else}<p class="hint">Text extracted from every selected file is appended to this document. Existing document content and its notebook / folder are preserved; original files remain downloadable.</p>{/if}
+  {#if documentId}<div class="field"><span>Import into</span><Select label="Import into" bind:value={importMode} disabled={busy} options={[{ value: 'notes', label: 'New notes' }, { value: 'document', label: 'This document' }]} /></div>{/if}
+  {#if importMode === 'notes' || !documentId}
+    <div class="field"><span>Folder</span><Select label="Destination folder" kind="list" bind:value={folder} disabled={busy} onchange={() => {destination = ''; matches = [];}}
+      options={[{ value: 'all', label: 'All folders' }, { value: '', label: 'No folder' }, ...folders.map(item => ({ value: String(item.id), label: folderLabel(item.id) }))]} /></div>
+    <div class="field"><span>Notebook</span><Select label="Destination notebook" kind="search" bind:value={destination} disabled={busy} onchange={() => matches = []}
+      options={[...(implicit && destination ? [] : [{ value: '', label: 'Imported documents' }]), ...available.filter(book => book !== implicit || destination).map(book => ({ value: String(book.id), label: book.title, hint: book.folder_id ? folderLabel(book.folder_id) : undefined }))]} /></div>
+  {/if}
   <div class="actions">
-    <label class="picker">Choose files<input type="file" multiple accept=".md,.markdown,.txt,.pdf" disabled={busy} onchange={event => {void choose(Array.from(event.currentTarget.files || [])); event.currentTarget.value = '';}} /></label>
-    <label class="picker">Choose Markdown folder<input type="file" multiple webkitdirectory disabled={busy} onchange={event => {void choose(Array.from(event.currentTarget.files || [])); event.currentTarget.value = '';}} /></label>
-    <Button size="sm" variant="ghost" disabled={busy} onclick={clipboard}>Read clipboard</Button>
+    <label class="button picker">Choose files<input type="file" multiple accept=".md,.markdown,.txt,.pdf" disabled={busy} onchange={event => {void choose(Array.from(event.currentTarget.files || [])); event.currentTarget.value = '';}} /></label>
+    <label class="button picker">Choose a folder<input type="file" multiple webkitdirectory disabled={busy} onchange={event => {void choose(Array.from(event.currentTarget.files || [])); event.currentTarget.value = '';}} /></label>
+    <button type="button" class="button" disabled={busy} onclick={clipboard}>Read clipboard</button>
   </div>
-  {#if uploads.length}<p>{uploads.length} file(s) selected. Preview shows {uploads[0].name}; all files are validated before any note is saved.</p><Button size="sm" variant="ghost" disabled={busy} onclick={() => {uploads = []; preview = ''; matches = [];}}>Clear files</Button>{:else}<label>Note title<input bind:value={title} maxlength="200" disabled={busy} /></label><label>Paste text or a PDF file<textarea bind:value={pasted} disabled={busy} rows="6" placeholder="Paste Markdown, plain text, or a clipboard PDF file here"></textarea></label>{/if}
-  <div class="actions"><Button size="sm" variant="ghost" disabled={busy || (!uploads.length && !pasted.trim())} onclick={findMatches}>Preview & match topics in destination</Button><Button size="sm" disabled={busy || (!uploads.length && !pasted.trim())} onclick={save}>{busy ? 'Working locally…' : importMode === 'document' && documentId ? 'Append to open document' : 'Save as new notes'}</Button></div>
+  {#if uploads.length}
+    <p class="chosen"><span>{uploads.length === 1 ? uploads[0].name : `${uploads.length} files`}</span><button type="button" class="text-button" disabled={busy} onclick={() => {uploads = []; preview = ''; matches = [];}}>Clear</button></p>
+  {:else}
+    <label class="field">Text<textarea bind:value={pasted} disabled={busy} rows="5" placeholder="Paste text or a PDF"></textarea></label>
+    {#if pasted.trim() && !(importMode === 'document' && documentId)}<label class="field">Note title<input bind:value={title} maxlength="200" disabled={busy} /></label>{/if}
+  {/if}
   {#if error}<p role="alert" class="error">{error}</p>{/if}
-  {#if preview}<section class="preview" aria-label="Extracted text preview"><span class="section-head">Extracted text preview</span><pre>{preview}</pre></section>{/if}
-  {#if preview}<h4>Matching local notes</h4>{#if !matches.length}<p class="hint">No shared topic keywords found in the selected destination.</p>{/if}{#each matches as match}<article><button onclick={() => open(match.page_id)}>{match.title}</button><p>{match.snippet}</p><small>{match.terms.join(' · ')}</small></article>{/each}{/if}
-  {#each results as result}<article class="saved"><button onclick={() => open(result.page_id)}>Open imported note: {result.title}</button>{#if result.original_id}<a href={`/api/documents/originals/${result.original_id}`} download onclick={followApiLink}>Download retained original</a>{/if}{#each result.matches as match}<p><button onclick={() => open(match.page_id)}>{match.title}</button> — {match.snippet}</p>{/each}</article>{/each}
+  {#if uploads.length || pasted.trim()}
+    <div class="actions">
+      <button type="button" class="button primary" disabled={busy} onclick={save}>{busy ? 'Importing…' : 'Import'}</button>
+      <button type="button" class="button" disabled={busy} onclick={findMatches}>Preview</button>
+    </div>
+  {/if}
+  {#if preview}
+    <section class="found" aria-label="Extracted text preview"><h3>Preview</h3><pre>{preview}</pre></section>
+    {#if matches.length}<section class="found" aria-label="Matching notes"><h3>Matching notes</h3>{#each matches as match}<button type="button" class="match" onclick={() => open(match.page_id)}><b>{match.title}</b><span>{match.snippet}</span></button>{/each}</section>{/if}
+  {/if}
+  {#if results.length}
+    <section class="found" aria-label="Imported notes"><h3>Imported</h3>
+      {#each results as result}
+        <div class="result"><button type="button" class="text-button" onclick={() => open(result.page_id)}>{result.title}</button>{#if result.original_id}<a href={`/api/documents/originals/${result.original_id}`} download onclick={followApiLink}>Original</a>{/if}</div>
+        {#each result.matches as match}<button type="button" class="match" onclick={() => open(match.page_id)}><b>{match.title}</b><span>{match.snippet}</span></button>{/each}
+      {/each}
+    </section>
+  {/if}
 </section>
+
 <style>
-.document-import{display:grid;gap:12px;min-width:0}h3,h4,p{margin:0}h3{font-size:16px}h4{font-size:13px}.hint,small{color:var(--muted);font-size:12px;line-height:1.6}.destinations{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}label,.field{display:grid;gap:5px;font-size:12px;color:var(--muted)}.preview{display:grid;gap:6px;padding-top:10px;border-top:1px solid var(--hairline)}input,textarea{background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:8px;min-width:0;font:inherit}textarea{font-family:var(--font-ui);resize:vertical}.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.picker{position:relative;display:inline-flex;overflow:hidden;border:1px solid var(--border);border-radius:7px;padding:8px;color:var(--text);cursor:pointer}.picker input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto;background:var(--surface);padding:12px;font-size:12px;border-radius:7px}article{display:grid;gap:6px;padding:10px;border:1px solid var(--border);border-radius:7px}article button{border:0;background:none;padding:0;text-align:left;font:inherit;color:var(--accent);cursor:pointer}article p{font-size:12px;line-height:1.6}a{font-size:12px;color:var(--accent)}.error{color:var(--danger,#c44);font-size:13px}.saved{background:var(--surface)}
+  .document-import {
+    display: grid;
+    gap: 14px;
+    min-width: 0;
+  }
+  .field {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+    color: var(--muted);
+    font: 500 var(--fs-label) / 1.3 var(--font-ui);
+  }
+  .field :global(:is(input, textarea, .select-trigger)) {
+    width: 100%;
+    font-weight: 400;
+  }
+  textarea {
+    resize: vertical;
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  /* The file input covers its button, so a click, a drop and the keyboard all reach it. */
+  .picker {
+    position: relative;
+    overflow: hidden;
+    cursor: pointer;
+  }
+  .picker:focus-within {
+    outline: 2px solid var(--focus-ring-color, var(--accent));
+    outline-offset: 2px;
+  }
+  .picker input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    opacity: 0;
+    cursor: pointer;
+  }
+  p {
+    margin: 0;
+  }
+  .chosen,
+  .result {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    overflow-wrap: anywhere;
+  }
+  .error {
+    color: var(--error);
+  }
+  .found {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+    padding-top: 14px;
+    border-top: 1px solid var(--hairline);
+  }
+  h3 {
+    margin: 0;
+  }
+  pre {
+    max-height: 220px;
+    margin: 0;
+    overflow: auto;
+    font: 400 var(--fs-label) / 1.6 var(--font-ui);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .match {
+    display: grid;
+    gap: 2px;
+    padding: 6px 8px;
+    border-radius: var(--r-item);
+    background: none;
+    font-size: var(--fs-label);
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .match:hover {
+    background: var(--wash);
+  }
+  .match b {
+    font-weight: 500;
+  }
+  .match span {
+    color: var(--muted);
+  }
 </style>

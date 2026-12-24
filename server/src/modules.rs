@@ -218,7 +218,7 @@ impl Workspace {
         };
         let checked = document::check(&source).map_err(|_| Err(()))?;
         let Some(build) = checked.build.as_ref() else {
-            let hint = "fix it in Settings > Build or any editor; rika! checks every save";
+            let hint = "fix it in Settings > Advanced or any editor; rika! checks every save";
             return Err(Ok(errors(&checked)
                 .map(|p| config_problem(&path, Some(p.line), &lossy(&p.path), &lossy(&p.message), hint))
                 .collect::<Vec<_>>()

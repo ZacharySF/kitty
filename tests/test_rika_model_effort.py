@@ -1,6 +1,6 @@
 """Choosing Rika's model and effort beside her field: the pinned model in the brain choice,
 the catalog of models this computer's brain can use (omp's `omp models --json`, OpenRouter's
-Settings → AI list), thinking on both providers in `llm.prepare` and its reservation, the
+Settings → Rika list), thinking on both providers in `llm.prepare` and its reservation, the
 loop on a pinned model, and the HTTP routes."""
 from __future__ import annotations
 

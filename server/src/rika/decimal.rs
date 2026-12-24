@@ -152,7 +152,7 @@ impl Decimal {
         text.parse().ok()
     }
 
-    /// `float(self)`: the value correctly rounded (Settings → AI's spend today).
+    /// `float(self)`: the value correctly rounded (Settings → Rika's spend today).
     pub fn to_f64(self) -> Option<f64> {
         format!("{}e{}", self.coefficient, self.exponent).parse().ok()
     }

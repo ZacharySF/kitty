@@ -453,7 +453,7 @@ SAVED = json.dumps({
                  "tags": {"mode": "always"}, "history": {"retention_days": 7},
                  "tern": {"plugin": False}, "notes": {"allow_ai": True, "attachment_retention_days": 14}},
     "theme": {"base": "dracula", "tokens": {"ink": "#ff00ff"}, "css": ".tabs { gap: 3px }"},
-    "ui": {"graph": {"look": "2d"}}}, indent=1, ensure_ascii=False)
+    "ui": {"graph": {"layout": "clusters"}}}, indent=1, ensure_ascii=False)
 INCOMING = json.dumps({
     "schema": 1, "name": "Shared", "author": "someone", "modules": ["workspace"],
     "theme": {"base": "nord", "tokens": {"void": "#101010"}, "css": ".tabs { gap: 2px }"},
@@ -541,18 +541,18 @@ def scenario(call, base):
     checkpoint()
     # Settings screens' preferences.
     for refused in ({"keys": {}}, {"ui": 5}, {"ui": []}, {"theme": {"css": "x"}}, {"theme": "nord"},
-                    {"ui": {"graph": {"look": "4d"}}}, {"ui": {"brain": {"speed": 9}}}, {"name": 5}, {"name": "x" * 201}):
+                    {"ui": {"graph": {"layout": "ring"}}}, {"ui": {"brain": {"speed": 9}}}, {"name": 5}, {"name": "x" * 201}):
         do("/api/build/preferences", refused, 400)
     do("/api/build/preferences", {"theme": {"base": "nope"}})  # an unknown theme is a warning
-    do("/api/build/preferences", {"author": "Someone", "ui": {"graph": {"look": "3d"}}, "theme": {"base": "nord"}, "name": "Desk"})
+    do("/api/build/preferences", {"author": "Someone", "ui": {"graph": {"layout": "sphere"}}, "theme": {"base": "nord"}, "name": "Desk"})
     do("/api/build/preferences", {})
     # A lone surrogate cannot be written as UTF-8: Python's last-resort 500, nothing written.
     do("/api/build/preferences", {"description": "\ud83d lone"}, 500)
-    do("/api/build/preferences", {"description": "Main desk \U0001F600", "ui": {"study": {"guide_view": "rail"}}})
+    do("/api/build/preferences", {"description": "Main desk \U0001F600", "ui": {"brain": {"layout": "wheel"}}})
     # The one-time move of a browser's local preferences.
     do("/api/build/local", {"ui": 5}, 400)
-    do("/api/build/local", {"ui": {"graph": {"look": "2d"}, "appearance": {"density": "comfortable"}, "home": {"look": "2d"},
-                                   "study": {"guide_view": "columns", "plans_view": "days"},
+    do("/api/build/local", {"ui": {"graph": {"layout": "tree"}, "appearance": {"density": "comfortable"}, "home": {"mode": "work"},
+                                   "brain": {"look": "2d"},
                                    "notifications": {"quiet": {"enabled": True, "from": 1380, "to": 420}}},
                             "theme": {"base": "liquid-glass"}})
     do("/api/build/local", {"theme": {"base": "dracula"}})

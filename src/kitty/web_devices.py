@@ -1,4 +1,4 @@
-"""Settings → Devices (platform design Q16): pair kittys and see how their sync is doing.
+"""Settings → Devices and apps (platform design Q16): pair kittys and see how their sync is doing.
 
 Page routes (behind the normal page guard; mutations behind the mutation guard)::
 

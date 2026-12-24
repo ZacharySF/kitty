@@ -174,7 +174,7 @@ def load_modules(config_dir: Path) -> tuple[str, ...]:
     if not checked.ok:
         raise ConfigError([
             ConfigProblem(file=str(path), line=problem.line, location=problem.path, message=problem.message,
-                          hint="fix it in Settings > Build or any editor; rika! checks every save")
+                          hint="fix it in Settings > Advanced or any editor; rika! checks every save")
             for problem in checked.errors
         ])
     return tuple(checked.build["modules"])  # type: ignore[index]

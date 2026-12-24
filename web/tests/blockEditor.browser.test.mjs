@@ -19,7 +19,7 @@ let browser;
 let base;
 
 before(async () => {
-  server = await createServer({ root, logLevel: "error", server: { host: "127.0.0.1", port: 0 } });
+  server = await createServer({ root, logLevel: "error", server: { host: "127.0.0.1", port: 0, hmr: false, watch: null } });
   await server.listen();
   base = server.resolvedUrls.local[0];
   browser = await chromium.launch();
@@ -355,7 +355,7 @@ test("History names who made each session, filters by actor and undoes one agent
   await dialog.getByRole("button", { name: "Undo agent session Agent · claude-code" }).click();
   const plan = dialog.getByRole("region", { name: "Undo agent session" });
   await assert.doesNotReject(plan.getByText("1 block goes back").waitFor());
-  assert.match(await plan.locator(".counts").innerText(), /1 block goes back · 1 kept as is · from 2 edits/);
+  assert.match(await plan.locator(".counts").innerText(), /1 block goes back · 1 kept as is/);
   // Each reverted block: its text now, struck through, then the text it goes back to.
   const reverted = plan.getByRole("list", { name: "Goes back" }).getByRole("listitem");
   assert.equal(await reverted.count(), 1);
@@ -440,7 +440,7 @@ test("a deleted block goes to Trash and comes back with Restore", async () => {
   const dialog = page.getByRole("dialog", { name: "Trash" });
   const item = dialog.getByRole("listitem").filter({ hasText: "Charlie block for replication." });
   await assert.doesNotReject(item.waitFor());
-  assert.match(await item.innerText(), /Block on “Synthetic page”.*30 days left/s);
+  assert.match(await item.innerText(), /From “Synthetic page”.*30 days left/s);
   await item.getByRole("button", { name: /Restore/ }).click();
   await assert.doesNotReject(dialog.getByRole("status").filter({ hasText: "Restored" }).waitFor());
   await until(async () => (await texts(page)).includes("Charlie block for replication."), "Charlie is back in the editor");

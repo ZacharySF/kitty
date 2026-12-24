@@ -306,7 +306,7 @@ Stage 1: done.
 - Built-in modules: the core shell, settings, AI-provider/budget controls and local
   storage infrastructure are always available. `applyai` owns career workflows;
   `workspace` owns notes/documents/study/planning; `terminal` owns kitty!'s bundled,
-  pinned herdr session (`docs/terminal-dock-design.md`). They do not depend on each
+  pinned herdr session. They do not depend on each
   other. The `modules` list of `config/build.json` (`docs/platform-design.md` Q8;
   a legacy `config/modules.yaml` is migrated into it on first open) stores a
   restart-only selection; absent means every
@@ -328,29 +328,20 @@ Stage 1: done.
   chosen at start-up, which joins CSP `frame-src` and the desktop navigation guard
   (announced over the owner pipe) for that run only. A module that fails to load is
   reported and never stops rika! starting. LearnHarness keeps its fixed 3210 frame.
-- Terminal dock (`docs/terminal-dock-design.md` Q1, Q3, Q8, Q10): a window-bottom
-  dock shows herdr's real client (transparent, Harness colours) or herdr's own
-  per-workspace agent states at a fixed S/M/L height the page ends above (no
-  dragged height); hidden, only a thin handle. Float turns it into a bottom-right
-  glass card that takes no page space (header drag, corner-grip resize, committed
-  on release; hidden, a small pill). Its view, height step, float choice, card
-  size and position are kept in the build (`ui.dock` of `config/build.json`). The herdr view is an
-  atlas node under Plan that opens the full
-  session in a workspace tab. Reading agent states never starts herdr.
-- Agents in kitty! (`docs/terminal-dock-design.md` Q2, Q9): either terminal surface
-  can open a labelled Agent tab running the chosen installed coding agent (omp by
-  default; also Claude and Codex), with the pinned runtime's own skill. Agent
-  selection is remembered locally; startup never sends a task or installs global
-  configuration. Failed startup preserves the tab for inspection. External agents
-  use the displayed named-session CLI commands to create their own labelled tabs
-  and target returned pane IDs. The activity strip reads herdr's own detected
-  states; it does not infer completion from a launch receipt.
+- Agents in kitty!: the Terminal page shows herdr's real client and can open a
+  labelled Agent tab running the chosen installed coding agent (omp by
+  default; also Claude and Codex), with the pinned runtime's own skill. The choice
+  is a build setting (`ui.terminal.coding_agent`); startup never sends a task or
+  installs global configuration. Failed startup preserves the tab for inspection.
+  External agents use named-session CLI commands to create their own labelled tabs
+  and target returned pane IDs. Agent states are herdr's own detected ones, not
+  inferred from a launch receipt, and reading them never starts herdr.
 - Study includes LearnHarness, a contained cross-origin frame of the independent
   AGPL-3.0-only upstream app at fixed `http://127.0.0.1:3210`. Native Study tools
   remain separate; upstream app code is unchanged. Provider logins use the
   explicit new-tab link.
 - Desktop packages include a production Next standalone server and Node.js.
-  **Start LearnHarness** invokes protected
+  **Start** invokes protected
   `POST /api/extensions/learnharness/start` with an empty body; it accepts no URL,
   settings or credentials. Missing/incomplete packages report a reinstall error,
   not source-only setup commands. **Reconnect** remains a read-only probe.
@@ -383,7 +374,7 @@ Stage 1: done.
   documented; the breaking suggested downgrade is not applied. Setup refuses
   unknown revisions/conflicting local lockfiles. There is no automatic startup;
   the installed app instead offers the explicit Start action.
-- 2026-10-27: Quick notes (Study → Quick notes) are plain-text scratch notes in the
+- 2026-10-27: Quick notes (in Notes) are plain-text scratch notes in the
   `quick_notes` table (body ≤64 KiB, tint rose/lilac/sky/mint/honey/frost, pinned,
   revision). Autosave sends the last-seen revision; a stale revision gets HTTP 409
   and never overwrites or deletes. API: `GET /api/quick-notes[/:id]`,
@@ -391,66 +382,11 @@ Stage 1: done.
   single note; the desktop shell opens only that same-origin route as a transparent,
   undecorated, always-on-top window (from the page, the tray's "New quick note" or
   `kitty-workspace --quick-note`), with the main window's navigation guard and no IPC.
-- 2026-10-27: The UI follows LearnHarness's look: default "Harness" theme
-  (#141414/#1c1c1c/#434343 with kitty pink accents), mono uppercase chrome, CMU Serif
-  Bold titles, pill controls and translucent panels over a theme-colored glow. The
-  desktop windows are transparent; a pre-page init script marks
-  `<html data-window="transparent">` so browser tabs stay opaque.
-- 2026-10-27: Graph node colors are harmonized: every `--c2..--c6` color is pulled
-  halfway toward the theme accent `--c1` (`web/src/lib/graphPalette.ts`), so groups
-  stay distinguishable but read as one family across all themes.
-- 2026-10-27: The top bar and workspace tabs are pinned (`.workbench-top`, sticky
-  with a glass backdrop). Its measured height is published as `--workbench-top`;
-  page-level sticky panels (job detail, mind-map toolbar) offset by it.
-- 2026-10-28: Graphs default to a fresh 2D canvas renderer with theme-colored group
-  regions, pill labels that fade with zoom, and a constant-size hover glow. Settings
-  → Schemas and every graph's 2D/3D buttons share one remembered browser preference;
-  existing 3D layouts remain available where WebGL is supported. This covers the
-  atlas, section graphs, saved mind-map graphs and merged schema networks. Both
-  renderers expose viewport-coordinate `nodeAt`, `nodePoint` and drag-end callbacks
-  for graph interactions. No LearnHarness source or assets are included.
-  Shared browser behavior checks run with
-  `PLAYWRIGHT_BROWSERS_PATH=<browser-store-path> PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=true node --test web/tests/graphRenderers.browser.test.mjs`;
+- The interface is specified in `docs/design-decisions.md`, sections **One window** and
+  **Softer**. The Brain's 2D map (`web/src/lib/placeMap.ts`) draws the sidebar's places
+  on the canvas graph Aspire also uses (`web/src/lib/graph.ts`). Browser checks run with
+  `PLAYWRIGHT_BROWSERS_PATH=<browser-store-path> PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=true node --test web/tests/<name>.browser.test.mjs`;
   NixOS browsers are supplied by `nix shell nixpkgs#playwright-driver.browsers`.
-- 2026-10-28: The atlas draws only the sections you choose (terminal-dock design
-  Q13). Drag a node onto the Sections list to hide it; drag a dimmed row onto the
-  graph to show it again; each row's `⋯` menu (also on right-click) offers Open and
-  Show/Hide for keyboard and touch. The choice is one browser preference
-  (`kitty.atlas.hidden`, `web/src/lib/atlasNodes.ts`) shared live by the atlas in
-  every tab. Hidden ids for a disabled module are kept but never drawn, so turning the
-  module back on does not resurrect them; unknown or malformed entries are ignored.
-  Both renderers run the same checks:
-  `node --test web/tests/atlasNodes.browser.test.mjs` (same browser variables as
-  above) and `node --experimental-strip-types --test web/tests/atlasNodes.test.mjs`.
-- 2026-10-31: The atlas fits the window above the dock. The workbench, tab panel
-  and atlas pass `min-height: 0` down the flex/grid chain, the sidebar scrolls on its
-  own, and a graph still showing its automatic fit refits whenever its stage resizes
-  (dock shown/hidden, F/Escape, window resize); a view the user panned, zoomed or
-  focused keeps its position. The atlas stacks (and the page scrolls) only below
-  600 CSS px, so the 760×500 native minimum stays side by side even with display
-  scaling. Selected `.button` toggles (Jobs Map/List) and fullscreen drawing tools
-  keep a complete accent/on-accent pair that the glass button fill cannot split.
-  Checked in the real app against the synthetic backend:
-  `node --test web/tests/workbench.browser.test.mjs` (same browser variables as
-  above; `KITTY_TEST_PORT` optionally pins the backend port and Vite one above it).
-- 2026-10-31: The Notes editor is one compact hierarchy (audit V5). The library is
-  the only notebook/page navigator (the duplicate notebook strip is gone); one header
-  row carries the page tabs, save state, a labelled **Views** panel and canvas
-  fullscreen; one editor toolbar carries mode, title, Save and Find; infrequent page
-  actions and keyboard help sit in a labelled **More** panel. Writing starts directly
-  under the toolbar at the default (1280×850) and minimum (760×500) native sizes.
-  Checks: `node --test web/tests/notes.browser.test.mjs` (same browser variables as
-  above).
-- 2026-11-02: Home holds only widgets (fidelity design Q13): Today and Quick note
-  on the left, Agents and Up next on the right. The Sections list left the rail for a
-  **Sections** popover in the stage's top-left corner (search, grouped list, each
-  row's ⋯: Open, Show on the map, Hide/Show); a 2D node dropped on **Sections** hides
-  it and a dimmed row dragged onto the graph shows it. The Brain/2D switch sits beside
-  **View** in the stage's top-right corner. The right rail folds to an 18px strip by
-  its inner-edge chevron or `]` (`kitty.home.rail`, shared live by every home) and the
-  Brain or 2D atlas refits to the wider stage. Checks:
-  `node --test web/tests/workbench.browser.test.mjs web/tests/brain.browser.test.mjs
-  web/tests/atlasNodes.browser.test.mjs` (same browser variables as above).
 - 2026-11-03: Agents reach notes as blocks (platform design, "Block API"). With the
   workspace module, `kitty mcp` adds notes tools (list/get/search/backlinks/tags; create,
   append, insert, update, move, delete to Trash, Inbox, quick note, tag) and the CLI adds
@@ -608,7 +544,7 @@ Stage 1: done.
   Firefox (both directions). `learn.auto` hands a preparation run's teachable stops to it
   (shared: when the fills end; dedicated: when the run ends). Checks: `uv run pytest
   tests/test_web_learn.py tests/test_learn.py tests/test_web_automation.py`.
-- 2026-11-29: Sheets (Study → Sheets). A sheet is a `sheet` root block (title as its text;
+- 2026-11-29: Sheets (in Notes). A sheet is a `sheet` root block (title as its text;
   `number`, `revision`, ordered typed `columns`, optional `subject_id` and `template` as
   properties) with one `sheet_row` child block per row (`cells` keyed by column id; the
   row's text is its cells joined, so search, `[[links]]`, `((references))`, History and
@@ -639,17 +575,15 @@ Stage 1: done.
   (null clears), `GET /api/notes?subject_id=<id>|none`, `POST /api/quick-notes/create|save
   {subject_id}` and `GET /api/quick-notes?subject_id=<id>|none`; an unknown class is a 404,
   a malformed one a 400. Study gains a Notes tab: pages, quick notes and sheets filtered by
-  class (All, No class or one class) with a quick-note field that files under the selected
-  class. Chords (`web/src/lib/noteChords.ts`): Ctrl+Space opens Study → Math on home only and
-  search elsewhere; Ctrl/⌘+K is search everywhere; Ctrl+N makes a note page (tagged with
-  Study's selected class while Study is open) and opens it; Ctrl+Shift+N opens a quick-note
-  capture dialog with a class picker and "Open in its own window", or the floating window
-  directly when "Quick notes open in their own window" is on (remembered per browser).
+  the class chosen in Study, or all of them. Chords (`web/src/lib/noteChords.ts`): Ctrl+Space
+  opens Math on home only and search elsewhere; Ctrl/⌘+K is search everywhere; Ctrl+N makes a
+  note page (tagged with Study's selected class while Study is open) and opens it;
+  Ctrl+Shift+N opens a quick-note dialog with a class picker, which can float in its own window.
 - 2026-11-29: Claude through omp for the remaining AI features. The Instagram story frame
   reader takes `options.provider: omp` (default: triage.yaml's, so it follows triage on omp):
   `kitty.core.triage.omp`'s Anthropic-shaped gateway client with Haiku 5.5, no key; the base64
   image block reaches `/v1/messages` unchanged and a plain-string `system` survives the
-  structured-answer retry. Settings → AI's reviewed requests (`kitty.web_ai`, the Python
+  structured-answer retry. Reviewed AI requests (`kitty.web_ai`, the Python
   worker sends them; rika-server's `ai.rs` only answers `/api/ai/status` and
   `/api/ai/settings`) and model-assisted application recovery follow Rika's brain on this
   computer (`kitty.core.rika.brain`): on omp they go through `kitty.core.rika.omp` on the
@@ -667,13 +601,14 @@ Stage 1: done.
   the default. Checks: `uv run pytest tests/test_discovery_instagram_stories.py
   tests/test_triage_omp.py tests/test_web_ai.py tests/test_application_recovery.py
   tests/test_doctor_and_stats.py`.
-- 2026-11-29: Learning is visible and on by default. `learn.auto` defaults to true (a preparation
+- 2026-11-29: Learning is on by default. `learn.auto` defaults to true (a preparation
   run's teachable stops are taught without asking; on kitty's own Firefox after the run ends).
-  Prepare applications always shows a Learning section: lessons learned (`learned`: lessons with
+  The switch, **Learn from forms I correct**, and the lessons are in Jobs → ⋯ → Form answers;
+  `GET /api/learn/status` gives lessons learned (`learned`: lessons with
   code changes whose run did not drop them), the newest 20 runs from `data/learn/<job>/<run>/
-  outcome.json` (`history`), stops waiting for preparation to end (`waiting`, with Stop watching
-  and teach now), the reason teaching cannot start (`blocked`: the demo, `learn.teacher` not on
-  PATH, or `learn.check_checkout`; cached 10 s) and the Learn automatically switch
+  outcome.json` (`history`), stops waiting for preparation to end (`waiting`),
+  the reason teaching cannot start (`blocked`: the demo, `learn.teacher` not on
+  PATH, or `learn.check_checkout`; cached 10 s) and the switch
   (`POST /api/learn/auto {enabled}`, saved to `config/apply.yaml` through the profile editor's
   versioned save). The demo seeds one finished lesson. Checks: `uv run pytest
   tests/test_web_learn.py`.

@@ -1,5 +1,5 @@
 /**
- * A mental-math sprint run in the browser (design Q2). The backend deals the problems
+ * A mental-math sprint run in the browser. The backend deals the problems
  * from a seed; answers are checked here so the next problem appears at once.
  * Typed (Zetamac): a right answer is taken the instant it is typed, wrong ones cost
  * nothing, and the score is the number right. Multiple choice: +1 right, −1 wrong.

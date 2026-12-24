@@ -166,7 +166,7 @@ def scenario(call):
     ):
         do(path, body, expect=400)
 
-    # The timer: priming, focus with a pause, the break, and what a late window observes.
+    # The timer: a focus with a pause, the break, and what a late window observes.
     revision = do("/api/study/timer")["timer"]["revision"]
     do("/api/study/timer", {"action": "dance", "revision": revision, "request_id": "bad-3"}, expect=400)
     do("/api/study/timer", {"action": "stop", "revision": revision + 1, "request_id": "bad-4"}, expect=409)
@@ -177,9 +177,9 @@ def scenario(call):
     do("/api/study/timer", start, now=BASE + timedelta(seconds=40))  # the same request again: the first answer
     do("/api/study/timer", {**start, "notes": "other"}, now=BASE + timedelta(seconds=40), expect=409)
     do("/api/study/timer", {"action": "start", "revision": started["revision"], "request_id": "start-2"}, now=BASE + timedelta(seconds=40), expect=409)
-    primed = BASE + timedelta(seconds=305, milliseconds=250)
-    focus = do("/api/study/timer", now=primed)["timer"]
-    paused_at = primed + timedelta(seconds=600, milliseconds=100)
+    seen = BASE + timedelta(seconds=305, milliseconds=250)
+    focus = do("/api/study/timer", now=seen)["timer"]
+    paused_at = seen + timedelta(seconds=600, milliseconds=100)
     paused = do("/api/study/timer", {"action": "pause", "revision": focus["revision"], "request_id": "pause-1", "distractions": " phone "}, now=paused_at)["timer"]
     do("/api/study/timer", {"action": "pause", "revision": paused["revision"], "request_id": "pause-2"}, now=paused_at, expect=409)
     resumed_at = paused_at + timedelta(minutes=3)

@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { costLabel, entryKey, holdLeft, holdClock, mergeEntries, mailLine, rikaSocketUrl, usageReadout, usd, voiceEnabled } from '../src/lib/rika/rika.ts';
-import { compactTokens, trendPath, trendRange } from '../src/lib/rika/settings/settings.ts';
+import { conversationBlocks, costLabel, dayTitle, entryKey, holdLeft, holdClock, mergeEntries, mailLine, rikaSocketUrl, saysOnlyWhatItDid, sinceLabel, usageReadout, usd, voiceEnabled } from '../src/lib/rika/rika.ts';
 
 test('voice is the voice module with its pack installed: otherwise Rika is text only', () => {
   assert.equal(voiceEnabled({ enabled: ['workspace', 'voice'] }), true);
@@ -149,32 +148,61 @@ test('a plan groups its items by area in the fixed order and labels its approval
 const usage = (extra = {}) => ({ tokens_in: 1180, tokens_cached: 960, tokens_out: 64, path: ['find_deck', 'add_card'], signature: 'add-card', remembered: true, shortcut: false, ...extra });
 
 test('a model reply reads tier, remembered path, tokens in (cached), out and cost', () => {
-  assert.deepEqual(usageReadout({ tier: 'fast', model: 'demo/fast', cost_usd: 0.0002, usage: usage() }),
-    { tier: 'fast', label: 'Fast', detail: 'remembered path find_deck → add_card · 1,180 in (960 cached) · 64 out · $0.0002' });
+  assert.equal(usageReadout({ tier: 'fast', model: 'demo/fast', cost_usd: 0.0002, usage: usage() }),
+    'Fast · remembered path find_deck → add_card · 1,180 in (960 cached) · 64 out · $0.0002');
   // A first-time kind of request has no remembered path; nothing cached prints no cached part.
-  assert.deepEqual(usageReadout({ tier: 'standard', model: 'demo/standard', cost_usd: 0.0041, usage: usage({ remembered: false, tokens_in: 6240, tokens_cached: 0, tokens_out: 610 }) }),
-    { tier: 'standard', label: 'Standard', detail: '6,240 in · 610 out · $0.0041' });
+  assert.equal(usageReadout({ tier: 'standard', model: 'demo/standard', cost_usd: 0.0041, usage: usage({ remembered: false, tokens_in: 6240, tokens_cached: 0, tokens_out: 610 }) }),
+    'Standard · 6,240 in · 610 out · $0.0041');
   // No cost reported yet: the tokens still show.
-  assert.equal(usageReadout({ tier: 'deep', model: 'demo/deep', cost_usd: null, usage: usage({ remembered: false, tokens_cached: null }) }).detail, '1,180 in · 64 out');
+  assert.equal(usageReadout({ tier: 'deep', model: 'demo/deep', cost_usd: null, usage: usage({ remembered: false, tokens_cached: null }) }), 'Deep · 1,180 in · 64 out');
 });
 
 test('deterministic and shortcut replies read Direct · path · 0 tokens · $0', () => {
   const direct = { tokens_in: 0, tokens_cached: 0, tokens_out: 0, path: ['move_event'], signature: 'move', remembered: false, shortcut: false };
-  assert.deepEqual(usageReadout({ tier: 'fast', model: 'deterministic', cost_usd: null, usage: direct }), { tier: 'direct', label: 'Direct', detail: 'move_event · 0 tokens · $0' });
-  assert.deepEqual(usageReadout({ tier: 'fast', model: 'shortcut', cost_usd: null, usage: { ...direct, path: ['find_deck', 'add_card'], shortcut: true } }),
-    { tier: 'direct', label: 'Direct', detail: 'find_deck → add_card · 0 tokens · $0' });
-  assert.equal(usageReadout({ tier: 'fast', model: 'deterministic', cost_usd: null, usage: { ...direct, path: [] } }).detail, '0 tokens · $0');
-  // Without usage (a user message, an older reply) there is no readout.
-  assert.equal(usageReadout({ tier: 'fast', model: 'demo/fast', cost_usd: 0.001, usage: null }), null);
-  assert.equal(usageReadout({ tier: 'fast', model: 'demo/fast' }), null);
+  assert.equal(usageReadout({ tier: 'fast', model: 'deterministic', cost_usd: null, usage: direct }), 'Direct · move_event · 0 tokens · $0');
+  assert.equal(usageReadout({ tier: 'fast', model: 'shortcut', cost_usd: null, usage: { ...direct, path: ['find_deck', 'add_card'], shortcut: true } }),
+    'Direct · find_deck → add_card · 0 tokens · $0');
+  assert.equal(usageReadout({ tier: 'fast', model: 'deterministic', cost_usd: null, usage: { ...direct, path: [] } }), 'Direct · 0 tokens · $0');
+  // Without usage (a user message, an older reply) there is no readout; the morning brief has none either.
+  assert.equal(usageReadout({ tier: 'fast', model: 'demo/fast', cost_usd: 0.001, usage: null }), '');
+  assert.equal(usageReadout({ tier: 'fast', model: 'brief', cost_usd: 0.0003, usage: usage() }), '');
+  assert.equal(usageReadout({ tier: 'fast', model: 'demo', cost_usd: null, usage: direct }), 'Scripted demo reply · 0 tokens · $0');
 });
 
-test('a scripted demo reply says so with no tier; the morning brief has no token readout', () => {
-  const none = { tokens_in: 0, tokens_cached: 0, tokens_out: 0, path: [], signature: '', remembered: false, shortcut: false };
-  assert.deepEqual(usageReadout({ tier: 'fast', model: 'demo', cost_usd: null, usage: none }), { tier: 'direct', label: 'Demo', detail: 'Scripted demo reply · 0 tokens · $0' });
-  // The brief is written without a model by default: no readout, so only a cost it reports shows.
-  assert.equal(usageReadout({ tier: null, model: 'brief', cost_usd: null, usage: null }), null);
-  assert.equal(usageReadout({ tier: 'fast', model: 'brief', cost_usd: 0.0003, usage: none }), null);
+const at = (day, hour = 9) => new Date(2026, 10, day, hour).toISOString();
+const NOON = new Date(2026, 10, 14, 12);
+const said = (id, text, day = 14, extra = {}) => ({ kind: 'message', id, role: 'rika', text, status: 'done', created_at: at(day), ...extra });
+const mail = (id, status = 'draft', day = 14) => ({ kind: 'mail', id, status, to: 'a@example.test', subject: 'Re', body: '', reply_kind: 'thanks', auto: false, send_after: null, sent_at: null, error: null, created_at: at(day) });
+const did = (id, message_id, day = 14) => ({ kind: 'action', id, message_id, tool: 'add_task', summary: `did ${id}`, reversible: true, status: 'done', created_at: at(day) });
+
+test('the conversation puts what a turn did under its reply, and drafts beside each other on one card', () => {
+  const blocks = conversationBlocks([said('m1', 'Added both'), did('a1', 'm1'), did('a2', 'm1'), mail('d1'), mail('gone', 'discarded'), mail('d2', 'sent'), said('m2', 'Hi'), mail('d3'), did('a3', 'elsewhere')], NOON);
+  assert.deepEqual(blocks.map((block) => block.kind), ['message', 'mail', 'message', 'mail', 'actions']);
+  assert.deepEqual(blocks[0].actions.map((action) => action.id), ['a1', 'a2']);
+  assert.deepEqual(blocks[1].drafts.map((draft) => draft.id), ['d1', 'd2']);
+  assert.deepEqual(blocks[2].actions, []);
+});
+
+test('a reply that only says the one thing it did is that one line', () => {
+  assert.equal(saysOnlyWhatItDid(said('m', 'did a1.'), [did('a1', 'm')]), true);
+  assert.equal(saysOnlyWhatItDid(said('m', 'did a1. Anything else?'), [did('a1', 'm')]), false);
+  assert.equal(saysOnlyWhatItDid(said('m', 'did a1'), [did('a1', 'm'), did('a2', 'm')]), false);
+});
+
+test('a reply that only repeats the question on its card is left out; one that says more stays', () => {
+  const ask = (id, message_id) => ({ kind: 'plan', id, plan_kind: 'checkin', message_id, status: 'pending', created_at: at(14), items: [{ id: 'i', question: { text: 'Did you finish it?', choices: ['Done'] } }] });
+  assert.deepEqual(conversationBlocks([said('m1', 'Did you finish it?'), ask('p1', 'm1'), said('m2', 'One more: did you finish it?'), ask('p2', 'm2')], NOON).map((block) => block.key), ['plan:p1', 'message:m2', 'plan:p2']);
+});
+
+test('days are named once there is more than today; drafts of two days are two cards', () => {
+  const blocks = conversationBlocks([said('m1', 'Old', 2), mail('d1', 'draft', 13), mail('d2', 'draft', 14), said('m2', 'New')], NOON);
+  assert.deepEqual(blocks.map((block) => (block.kind === 'day' ? block.label : block.key)), [dayTitle(new Date(2026, 10, 2), NOON), 'message:m1', 'Yesterday', 'mail:d1', 'Today', 'mail:d2', 'message:m2']);
+  assert.equal(conversationBlocks([said('m1', 'Now')], NOON).length, 1);
+  assert.match(dayTitle(new Date(2025, 10, 2), NOON), /2025/);
+});
+
+test('how long an agent has been in its state reads in one unit', () => {
+  assert.deepEqual([-5, 59_000, 60_000, 59 * 60_000, 90 * 60_000, 30 * 3_600_000, 72 * 3_600_000].map(sinceLabel), ['now', 'now', '1 min', '59 min', '1 h', '1 day', '3 days']);
 });
 
 test('readout dollars keep sub-cent precision', () => {
@@ -205,24 +233,6 @@ test('a mail item names the kind of reply and whether Rika sends it on its own',
   assert.equal(mailLine(draft({ status: 'sent', auto: true, sent_at: '2026-11-03T10:00:30Z' })), 'Auto-sent · scheduling');
   assert.equal(mailLine(draft({ status: 'scheduled', auto: true })), 'Auto-send · scheduling');
   assert.equal(mailLine(draft({ status: 'scheduled', auto: false, reply_kind: 'question' })), 'Reply · question');
-});
-
-test('routing memory numbers: compact tokens and a 14-day trend line', () => {
-  assert.equal(compactTokens(0), '0');
-  assert.equal(compactTokens(640), '640');
-  assert.equal(compactTokens(1180), '1.2k');
-  assert.equal(compactTokens(12_400), '12k');
-  const trend = [0.006, 0.004, 0.002].map((avg_cost_usd, index) => ({ day: `2026-11-0${index + 1}`, requests: 3, avg_cost_usd }));
-  // From zero to the highest day, so a falling cost is drawn to scale.
-  assert.equal(trendPath(trend, 200, 48), 'M0,4 L100,18 L200,32');
-  assert.equal(trendPath([], 200, 48), '');
-  // Days without requests are gaps, not free days; one day draws a level line.
-  assert.equal(trendPath([{ day: '2026-11-01', requests: 0, avg_cost_usd: 0 }], 200, 48), '');
-  assert.equal(trendPath([{ day: '2026-11-01', requests: 0, avg_cost_usd: 0 }, { day: '2026-11-02', requests: 2, avg_cost_usd: 0.001 }], 200, 48), 'M0,4 L200,4');
-  assert.equal(trendPath([{ day: 'a', requests: 1, avg_cost_usd: 0.002 }, { day: 'b', requests: 0, avg_cost_usd: 0 }, { day: 'c', requests: 1, avg_cost_usd: 0.001 }], 200, 48), 'M0,4 L200,25');
-  // Days without requests are skipped for the from → to range.
-  assert.deepEqual(trendRange([{ day: 'a', requests: 0, avg_cost_usd: 0 }, ...trend]), { from: 0.006, to: 0.002 });
-  assert.equal(trendRange([]), null);
 });
 
 import { askedAt, otherDate, radioStep } from '../src/lib/rika/rika.ts';

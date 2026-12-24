@@ -4,7 +4,7 @@
    * at their edges, a white gothic cathedral is drawn over one of them, black ink pools and
    * drips down the lower left (where the pages leave paper showing), teal-green blooms and
    * splatter scatter across, and a crimson wheel is sketched three times over with speed
-   * lines. Faint gear rings turn at the top right; a crimson stamp signs the bottom corner.
+   * lines. Faint gear rings turn at the top right; a crimson stamp signs the corner under them.
    * The washes stay pale enough for dim text read over them; the black ink sits where no
    * text does. Original drawing, nothing traced.
    *
@@ -95,9 +95,9 @@
   }
   .stamp {
     position: absolute;
-    left: 26px;
-    bottom: 14px;
-    width: 220px;
+    right: 18px;
+    bottom: 6px;
+    width: 200px;
     height: auto;
     transform: rotate(-4deg);
     opacity: 0.86;

@@ -1,24 +1,28 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Button, Panel } from "@nunera/bracket";
   import { api } from "./api";
+  import EmptyState from "./EmptyState.svelte";
+  import Loader from "./Loader.svelte";
+  import PageActions from "./PageActions.svelte";
   import TernPanes from "./TernPanes.svelte";
   import { ternPluginState, type TernPluginStatus, type TernStatus } from "./terminal";
+  import { usePageMenu } from "./workspaceContext.svelte";
 
   /**
-   * Stencil Tern beside herdr (docs/terminal-dock-design.md, Tern). A truthful status
-   * panel, never a terminal: Tern's web client needs WebGPU, which rika!'s desktop web
-   * view lacks, so the terminal itself opens in Tern's own window on rika!'s daemon.
-   * Reading the status never starts Tern.
+   * Stencil Tern beside herdr: whether it is here, rika!'s session in it, its panes and rika!'s plugin, a row each.
+   * Never a terminal: Tern's web client needs WebGPU, which rika!'s desktop web view lacks, so the terminal itself
+   * opens in Tern's own window on rika!'s daemon. Reading the status never starts Tern.
    */
   const POLL_MS = 3000;
   let status = $state<TernStatus | null>(null);
   let error = $state("");
   let busy = $state(false);
+  let copied = $state(false);
   let path = $state("");
   let editedPath = false;
-  /** A broken saved path opens the executable section; it stays open until closed. */
+  /** The executable's own row, from the ⋯ menu; a broken saved path opens it. */
   let showPath = $state(false);
+  usePageMenu(() => status ? [{ label: "Tern executable…", onselect: () => (showPath = true) }] : []);
 
   function adopt(next: TernStatus) {
     status = next;
@@ -46,14 +50,27 @@
       busy = false;
     }
   }
-    const windowsLabel = (count: number) => (count ? `${count} Tern window${count === 1 ? "" : "s"} open` : "No Tern window open");
+  async function savePath(next: string) {
+    await act("settings", { path: next });
+    if (!error && status?.installed) showPath = false;
+  }
+  /** What a script reaches rika!'s session with. */
+  async function copyCommand(socket: string) {
+    try {
+      await navigator.clipboard.writeText(`TERN_DAEMON_SOCKET=${socket} tern ls`);
+      copied = true;
+      setTimeout(() => (copied = false), 1600);
+    } catch { error = `Could not copy. The socket is ${socket}`; }
+  }
+  const session = (tern: TernStatus) => !tern.running ? "Not running" : tern.windows ? `${tern.windows} ${tern.windows === 1 ? "window" : "windows"} open` : "Running, no window open";
 
-  /** The rika! plugin for Tern (platform design Q1). Reading it runs `tern plugin`, so it is read
-   *  once per detected Tern and after each action, not on every status poll. */
+  /** rika!'s plugin for Tern. Reading it runs `tern plugin`, so it is read once per detected Tern and after each
+   *  action, not on every status poll. */
   let plugin = $state<TernPluginStatus | null>(null);
   let pluginError = $state("");
   let pluginBusy = $state(false);
   let pluginFor: string | null = null;
+  const shown = $derived(plugin ? ternPluginState(plugin) : null);
   async function pluginAct(action: "install" | "remove" | null) {
     pluginBusy = true;
     pluginError = "";
@@ -80,88 +97,134 @@
   });
 </script>
 
-<section class="tern" aria-label="Stencil Tern">
-  <header>
-    <h1>Tern</h1>
-    {#if status?.installed}
-      <Button intent="primary" size="sm" disabled={busy} onclick={() => act("open")}>Open in Tern</Button>
-    {/if}
-  </header>
+<PageActions>
+  {#if status?.installed}<button type="button" class="button primary" disabled={busy} onclick={() => act("open")}>Open in Tern</button>{/if}
+</PageActions>
 
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
-
-  {#if !status}
-    {#if !error}<p class="muted" role="status">Looking for Tern…</p>{/if}
-  {:else if !status.installed}
-    <Panel title={status.problem ? "Tern cannot be used" : "Tern is not installed"}>
-      {#if status.problem}<p class="error" role="alert">{status.problem}</p>{/if}
-      <p>rika! never bundles Tern: it is Stencil's closed-beta app and needs your own installation and Stencil account.
-        Install it from <a href={status.install_url} target="_blank" rel="noopener noreferrer">stencil.so/tern</a>,
-        then choose Check again. herdr stays rika!'s built-in terminal.</p>
-      <Button size="sm" disabled={busy} onclick={load}>Check again</Button>
-    </Panel>
-  {:else}
-    <div class="row" role="status" aria-label="Tern state">
-      <span>Tern {status.version} · {status.source === "settings" ? "From settings" : "On PATH"} <code>{status.path}</code>
-        · Session {status.running ? "running" : "not running"} · {windowsLabel(status.windows)}</span>
-      {#if !status.running}
-        <Button size="sm" disabled={busy} title={`Starts rika!'s Tern session in ${status.workspace} without a window`}
-          onclick={() => act("start")}>Start session</Button>
-      {/if}
+<section class="tern page-fill" data-fills-window aria-label="Stencil Tern">
+  {#if error}<p class="problem" role="alert">{error}</p>{/if}
+  {#if status && (showPath || status.installed)}
+    <div class="page-scroll">
+      <ul class="row-list" aria-label="Tern">
+        {#if status.installed}
+          <li>
+            <strong>Tern</strong>
+            <span class="detail" title={status.path}><span>{status.version}</span> {status.path}</span>
+          </li>
+          <li>
+            <strong>Session</strong>
+            <span class="detail" role="status" aria-label="Session">{session(status)}</span>
+            {#if status.running}<button type="button" class="button" title="The command a script reaches this session with" onclick={() => copyCommand(status!.socket)}>{copied ? "Copied" : "Copy command"}</button>
+            {:else}<button type="button" class="button" disabled={busy} title={`Starts in ${status.workspace}, without a window`} onclick={() => act("start")}>Start</button>{/if}
+          </li>
+          <li>
+            <strong>rika! plugin</strong>
+            {#if plugin && shown}
+              <span class="detail" role="status" data-plugin-state={shown.action ?? (plugin.installed ? "installed" : "unavailable")}>{shown.label}{#if shown.problem}<em role="alert">{shown.problem}</em>{/if}{#if pluginError}<em role="alert">{pluginError}</em>{/if}</span>
+              {#if plugin.installed}<button type="button" class="button" disabled={pluginBusy} onclick={() => pluginAct("remove")}>Remove</button>{/if}
+              {#if shown.action}<button type="button" class="button" disabled={pluginBusy} onclick={() => pluginAct("install")}
+                title="The first time, Tern asks to pair: approve its code when rika! shows it">{shown.action === "update" ? "Update" : "Install"}</button>{/if}
+            {:else}<span class="detail">{#if pluginError}<em role="alert">{pluginError}</em>{:else}Checking…{/if}</span>{/if}
+          </li>
+        {/if}
+        {#if showPath}
+          <li>
+            <form onsubmit={(event) => { event.preventDefault(); void savePath(path.trim()); }}>
+              <label for="tern-path">Executable</label>
+              <input id="tern-path" type="text" spellcheck="false" placeholder="/home/you/.local/bin/tern" bind:value={path} oninput={() => { editedPath = true; }} />
+              <button class="button" disabled={busy || !path.trim()}>Save</button>
+              <button type="button" class="button" disabled={busy} onclick={() => { path = ""; if (status?.override) void savePath(""); else showPath = false; }}>{status.override ? "Use tern on PATH" : "Cancel"}</button>
+            </form>
+          </li>
+        {/if}
+      </ul>
+      {#if status.installed}<TernPanes tern={status} onstatus={adopt} />
+      {:else}{@render missing(status)}{/if}
     </div>
-    {#if status.running}<p class="muted"><code>TERN_DAEMON_SOCKET={status.socket} tern ls</code></p>{/if}
-    <TernPanes tern={status} onstatus={adopt} />
-    <div class="row">
-      <span>rika! plugin ·
-        {#if plugin}
-          {@const shown = ternPluginState(plugin)}
-          <span role="status" data-plugin-state={shown.action ?? (plugin.installed ? "installed" : "unavailable")}>{shown.label}{plugin.installed && plugin.tern_status ? ` · Tern reports: ${plugin.tern_status}` : ""}</span>
-        {:else if !pluginError}
-          <span class="muted" role="status">Checking…</span>
-        {/if}
-      </span>
-      {#if plugin}
-        {@const shown = ternPluginState(plugin)}
-        {#if shown.action}
-          <Button intent="primary" size="sm" disabled={pluginBusy} onclick={() => pluginAct("install")}
-            title="Adds rika! Inbox commands and block to your Tern. The first time, Tern asks to pair: approve its code in rika!'s bar or Settings → Connected apps.">
-            {shown.action === "update" ? "Update" : "Install"}</Button>
-        {/if}
-        {#if plugin.installed}
-          <Button size="sm" variant="ghost" disabled={pluginBusy} onclick={() => pluginAct("remove")}>Remove</Button>
-        {/if}
-      {/if}
-    </div>
-    {#if pluginError}<p class="error" role="alert">{pluginError}</p>{/if}
-    {#if plugin && ternPluginState(plugin).problem}<p class="error" role="alert">{ternPluginState(plugin).problem}</p>{/if}
-  {/if}
-
-  {#if status}
-    <details bind:open={showPath}>
-      <summary>Tern executable</summary>
-      <label class="path">Tern executable path
-        <input type="text" spellcheck="false" placeholder="/home/you/.local/bin/tern" bind:value={path} oninput={() => { editedPath = true; }} />
-      </label>
-      <div class="actions">
-        <Button size="sm" disabled={busy || !path.trim()} onclick={() => act("settings", { path: path.trim() })}>Save path</Button>
-        <Button size="sm" variant="ghost" disabled={busy || !status.override} onclick={() => { path = ""; void act("settings", { path: "" }); }}>Use tern on PATH</Button>
-      </div>
-    </details>
+  {:else if status}
+    <div class="centre">{@render missing(status)}</div>
+  {:else if !error}
+    <div class="centre"><Loader kind="view" label="Looking for Tern…" /></div>
   {/if}
 </section>
 
+{#snippet missing(tern: TernStatus)}
+  <EmptyState title={tern.problem ? "Tern cannot be used" : "Tern is not installed"}>
+    {#if tern.problem}<p role="alert">{tern.problem}</p>{:else}<p>A separate terminal app that needs a Stencil account.</p>{/if}
+    {#snippet actions()}<a class="button primary" href={tern.install_url} target="_blank" rel="noopener noreferrer">Get Tern</a>{/snippet}
+  </EmptyState>
+{/snippet}
+
 <style>
-  .tern { display: flex; flex-direction: column; gap: .8rem; min-width: 0; max-width: 960px; margin: 0 auto; }
-  header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; }
-  h1 { margin: 0; font-size: 1.6rem; }
-  .actions { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap; }
-  .row { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap; font-size: .9rem; }
-  .row > span:first-child { margin-right: auto; min-width: 0; }
-  .muted { color: var(--muted); font-size: .85rem; line-height: 1.5; margin: 0; }
-  .error { color: var(--br-danger, var(--danger, #e5484d)); margin: 0; }
-  details { padding: .8rem; border: 1px solid var(--border); border-radius: .5rem; display: grid; gap: .6rem; }
-  summary { cursor: pointer; }
-  .path { display: grid; gap: .35rem; font-size: .85rem; }
-  .path input { font: 13px var(--font-ui); padding: .45rem .6rem; }
-  code { overflow-wrap: anywhere; }
+  li strong {
+    flex: none;
+    width: 132px;
+    font: 500 var(--fs-control) / 1.4 var(--font-ui);
+  }
+  .detail {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--subtle);
+    font-size: var(--fs-control);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .detail > span {
+    margin-right: 10px;
+    color: var(--muted);
+  }
+  .detail em {
+    display: block;
+    color: var(--error);
+    font-style: normal;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .button {
+    flex: none;
+  }
+  form {
+    display: flex;
+    align-items: center;
+    flex: 1;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+  }
+  label {
+    flex: none;
+    width: 136px;
+    font: 500 var(--fs-control) / 1.4 var(--font-ui);
+  }
+  input {
+    flex: 1;
+    min-width: 0;
+  }
+  .problem {
+    flex: none;
+    max-width: none;
+    margin: 0;
+    padding: 10px var(--page-x);
+    border-bottom: 1px solid var(--hairline);
+    color: var(--error);
+    font-size: var(--fs-control);
+  }
+  .centre {
+    display: grid;
+    flex: 1;
+    place-items: center;
+  }
+  @media (max-width: 760px) {
+    .page-fill {
+      --page-x: 14px;
+    }
+    li strong {
+      width: 84px;
+    }
+    label,
+    input {
+      flex: 1 0 100%;
+    }
+  }
 </style>
