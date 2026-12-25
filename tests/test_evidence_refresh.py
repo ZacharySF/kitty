@@ -260,6 +260,50 @@ def test_snippets_old_and_empty_observations_cannot_erase_authoritative_facts(wo
     assert chosen_facts(workspace.conn, job.id)["jd_text"]["source"] == "greenhouse"
 
 
+def _observations(workspace, job, field):
+    return [tuple(row) for row in workspace.conn.execute(
+        "SELECT source, value_json, observed_at, accepted FROM source_facts WHERE job_id = ? AND field = ? ORDER BY id",
+        (job.id, field))]
+
+
+def test_a_posting_checked_every_day_keeps_one_row_a_source_and_value(workspace):
+    job = add(workspace, jd_text="Required: must have junior standing.")
+    for day in range(2, 7):
+        for source, text in (("greenhouse", "Open to freshmen."), ("jobspy", "Snippet…")):
+            jobs_core.merge_source_facts(workspace.conn, job.id, source=source,
+                                         observed_at=f"2026-12-0{day}T00:00:00Z", jd_text=text)
+    rows = _observations(workspace, job, "jd_text")
+    assert rows[-2:] == [("greenhouse", '"Open to freshmen."', "2026-12-06T00:00:00Z", 1),
+                         ("jobspy", '"Snippet\\u2026"', "2026-12-06T00:00:00Z", 0)]
+    assert len(rows) == len({(source, value, accepted) for source, value, _, accepted in rows})
+    chosen = chosen_facts(workspace.conn, job.id)["jd_text"]
+    assert (chosen["value"], chosen["observed_at"]) == ("Open to freshmen.", "2026-12-06T00:00:00Z")
+
+
+def test_a_value_that_comes_back_is_the_chosen_one_again(workspace):
+    job = add(workspace, location="Austin, TX")
+    for day, source, place in ((2, "greenhouse", "Austin, TX"), (3, "lever", "Remote"), (4, "greenhouse", "Austin, TX"),
+                               (5, "lever", "Remote"), (6, "greenhouse", "Austin, TX")):
+        jobs_core.merge_source_facts(workspace.conn, job.id, source=source,
+                                     observed_at=f"2026-12-0{day}T00:00:00Z", location=place)
+        assert jobs_core.get_job(workspace.conn, job.id).location == place
+        assert chosen_facts(workspace.conn, job.id)["location"]["value"] == place
+    assert len([row for row in _observations(workspace, job, "location") if row[2] >= "2026-12"]) == 2
+
+
+def test_repeats_an_earlier_version_left_go_with_the_next_observation(workspace):
+    job = add(workspace, title="Systems Intern")
+    jobs_core.merge_source_facts(workspace.conn, job.id, source="greenhouse", observed_at="2026-12-01T00:00:00Z", title="Systems Intern")
+    workspace.conn.execute(
+        "INSERT INTO source_facts(job_id,field,source,source_url,observed_at,authority,value_json,accepted) "
+        "SELECT job_id,field,source,source_url,observed_at,authority,value_json,accepted FROM source_facts, "
+        "(SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3) WHERE source = 'greenhouse' AND field = 'title'")
+    assert len(_observations(workspace, job, "title")) > 3
+    jobs_core.merge_source_facts(workspace.conn, job.id, source="greenhouse", observed_at="2026-12-02T00:00:00Z", title="Systems Intern")
+    dated = [row for row in _observations(workspace, job, "title") if row[0] == "greenhouse"]
+    assert dated == [("greenhouse", '"Systems Intern"', "2026-12-02T00:00:00Z", 1)]
+
+
 def test_source_dates_do_not_replace_personal_reminders_or_notes(workspace):
     job = add(workspace, deadline_at="2026-05-01T00:00:00Z")
     jobs_core.set_deadline(workspace.conn, job.id, "2026-04-02T00:00:00Z")
