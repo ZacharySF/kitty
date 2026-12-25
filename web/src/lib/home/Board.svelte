@@ -130,13 +130,17 @@
       if (!same(next, held!.items)) held = { ...held!, items: next };
       follow();
     };
-    /** Near the page's top or bottom edge the piece takes the page along, as far as the board goes. */
+    /** Near the page's top or bottom edge the piece takes the page along, as far as the board goes. The wheel scrolls under it. */
+    let seen = page.scrollTop;
     const roll = () => {
       frame = requestAnimationFrame(roll);
       const box = page.getBoundingClientRect();
       const pull = hand.y < box.y + 60 ? -1 : hand.y > box.bottom - 60 ? 1 : 0;
       if (!pull) away = true;
-      else if (away && (pull < 0 || board!.getBoundingClientRect().bottom > box.bottom - 60)) { page.scrollTop += pull * 9; place(); }
+      else if (away && (pull < 0 || board!.getBoundingClientRect().bottom > box.bottom - 60)) page.scrollTop += pull * 9;
+      if (page.scrollTop === seen) return;
+      seen = page.scrollTop;
+      place();
     };
     beginDrag(event, {
       start: (x, y) => { hand = { x, y }; held = { id, items: base, sizing: false }; roll(); },

@@ -250,6 +250,14 @@ describe("editing", () => {
     assert.ok(Math.abs(held.x - (x + 15 * column)) < 3 && Math.abs(held.y - (y + 20)) < 3, `the card is at ${held.x}, ${held.y}, not under the pointer`);
     await page.waitForTimeout(400);
     assert.equal((await places(page)).todo, before.today, "To do did not take the place that became free");
+    // The wheel scrolls the page under the card, which stays in the hand.
+    await page.mouse.wheel(0, 120);
+    await page.waitForFunction(() => document.querySelector(".page-body").scrollTop > 60);
+    await page.waitForTimeout(100);
+    const after = await rect(card(page, "today"));
+    assert.ok(Math.abs(after.x - held.x) < 3 && Math.abs(after.y - held.y) < 3, `scrolling took the card to ${after.x}, ${after.y}`);
+    await page.mouse.wheel(0, -400);
+    await page.waitForFunction(() => document.querySelector(".page-body").scrollTop === 0);
     await page.keyboard.press("Escape");
     await page.mouse.up();
     await page.waitForTimeout(400);
