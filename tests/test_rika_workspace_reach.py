@@ -4,8 +4,10 @@ opportunities and the Brain, plus the views open_view can open. Synthetic data o
 from __future__ import annotations
 
 import json
+import re
 import threading
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
@@ -72,9 +74,17 @@ def test_open_view_reaches_the_brain_math_and_rika(ctx):
     assert run(off, "open_view", view="rika").data == {"view": "rika"}
 
 
-def test_open_view_has_no_opportunities_page(ctx):
+def test_rika_knows_the_apps_pages_by_their_names_on_screen_and_the_modules_they_need(ctx):
     from kitty.core.rika.focus import VIEW_LABELS
-    assert "opportunities" not in VIEWS and "opportunities" not in VIEW_LABELS
+    source = (Path(__file__).parents[1] / "web/src/lib/workspace.ts").read_text(encoding="utf-8")
+    pages = re.findall(r'\{ id: "([^"]+)", label: "([^"]+)", icon: "[^"]+", module: (?:"([^"]+)"|null) \}', source)
+    assert len(pages) > 20
+    assert VIEW_LABELS == {view: label for view, label, _ in pages}
+    assert VIEWS == {view: module or None for view, _, module in pages}
+    # "open <what the page is called>" works for every page.
+    assert {view_for(label) for label in VIEW_LABELS.values()} == set(VIEW_LABELS)
+    # Pages that are gone still open what took their place when asked for by name.
+    assert view_for("ai settings") == "settings" and view_for("career overview") == "jobs"
     with pytest.raises(ToolError):
         run(ctx, "open_view", view="opportunities")
 

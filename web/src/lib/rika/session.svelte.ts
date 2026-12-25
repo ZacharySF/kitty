@@ -7,13 +7,12 @@ import { NOTICE_EVENT, sendSystem } from "../systemNotify";
 import { Mic, MicError } from "./mic";
 import { askedAt, mergeEntries, rikaSocketUrl, voiceEnabled, type Entry, type History, type Id, type PlanChoice, type RikaAction, type RikaAgent, type RikaApproval, type RikaDraft, type RikaMessage, type RikaPlan, type Segment, type StreamEvent, type VoiceMode } from "./rika";
 
-/** How long a finished reply's toast stays before it leaves for the drawer. */
+/** How long a finished reply's toast stays before only the conversation has it. */
 export const RIKA_TOAST_MS = 9000;
 const MAX_TOASTS = 3;
 const RETRY_MS = [500, 1000, 2000, 5000, 10_000];
 
 export type RikaToast = { id: number; message: string; left: number };
-export type DrawerSection = "conversation" | "agents";
 /**
  * Voice input: `starting` while the microphone opens, `loading` while the backend gets
  * its model ready (downloading it on first use), `listening`, then `finishing` while the
@@ -32,8 +31,8 @@ const IDLE: VoiceState = { phase: "idle", mode: "command", session: "", partial:
 
 /**
  * The browser side of Rika (docs/rika-design.md Q2 D, Q3–Q8, Q19, Q20): the conversation,
- * its actions, approvals and brain-dump plans, voice input, the live worker agents, the
- * home panel, and elsewhere the reply toasts and the drawer. One socket (`/api/rika/stream`) carries every
+ * its actions, approvals and brain-dump plans, voice input, the live worker agents, her
+ * dock over any page and her reply toasts. One socket (`/api/rika/stream`) carries every
  * live event and the microphone's audio; REST loads history and agents and sends
  * requests, dumps, decisions, undos and opens.
  */
@@ -43,11 +42,15 @@ export class RikaSession {
   toasts = $state<RikaToast[]>([]);
   hasMore = $state(false);
   error = $state("");
+  /** What is typed to her and not sent yet, the same in every field of hers: home's, her page's, her dock's. */
+  draft = $state("");
   connected = $state(false);
-  drawer = $state<{ open: boolean; section: DrawerSection; auto: boolean }>({ open: false, section: "conversation", auto: false });
-  /** Home panels on screen (the active tab's home). While one is, it stands in for the drawer and the toasts. */
+  /** Rika over the page (RikaDock.svelte): floating in the corner, or beside the page; `auto` when she opened by herself. */
+  dock = $state<{ open: boolean; side: boolean; auto: boolean }>({ open: false, side: false, auto: false });
+  /** Conversations on screen (her page, her dock): while there is one, replies raise no toast. */
   private panels = $state(0);
-  /** Bumped to ask the visible panel to focus its field. */
+  /** Her fields on screen, and the count bumped to ask the visible one to take focus. */
+  private fields = $state(0);
   focusRequest = $state(0);
   voice = $state<VoiceState>({ ...IDLE });
   /** The Whisper model's first-use download, while it runs. */
@@ -282,7 +285,7 @@ export class RikaSession {
   /**
    * Opens the microphone and streams it to the backend (Q3 A, Q5 A). A command is sent as
    * a spoken request when it ends; a brain dump (Q7 A) shows its live transcript in the
-   * drawer, which opens by itself, and is planned when it ends.
+   * dock, which opens by itself, and is planned when it ends.
    */
   async listen(mode: VoiceMode, prefix = "") {
     // Without the voice module Rika is text only.
@@ -308,7 +311,7 @@ export class RikaSession {
     else this.voice = { ...this.voice, phase: "loading" };
   }
 
-  /** A held command became a brain dump: keep listening, with the transcript in the drawer. */
+  /** A held command became a brain dump: keep listening, with the transcript in the dock. */
   latch() {
     if (!this.listening || this.voice.mode === "dump") return;
     this.voice = { ...this.voice, mode: "dump" };
@@ -444,31 +447,30 @@ export class RikaSession {
     this.onnavigate(view);
   }
 
-  /** A home panel came into view: it holds the conversation, so the drawer and toasts go. Returns its removal. */
-  showPanel(): () => void {
+  /** The conversation came into view, so its toasts go. Returns its removal. */
+  showConversation(): () => void {
     this.panels += 1;
     this.toasts = [];
-    if (this.drawer.open) this.drawer = { ...this.drawer, open: false, auto: false };
-    let shown = true;
-    return () => {
-      if (shown) this.panels -= 1;
-      shown = false;
-    };
+    return () => { this.panels -= 1; };
+  }
+  /** A field to ask her came into view (home's, her page's, her dock's). Returns its removal. */
+  showField(): () => void {
+    this.fields += 1;
+    return () => { this.fields -= 1; };
   }
 
-  /** Opens the drawer on `section`; with the home panel in view, the panel shows it and takes focus instead. */
-  showDrawer(section: DrawerSection = this.drawer.section) {
-    if (this.panelVisible) {
-      this.drawer = { ...this.drawer, section };
-      this.focusRequest += 1;
-    } else this.drawer = { open: true, section, auto: false };
+  /** Brings Rika up: the field already on screen takes focus, else her dock opens in the corner. */
+  show() {
+    if (this.fields) this.focusRequest += 1;
+    else this.dock = { open: true, side: false, auto: false };
   }
-  closeDrawer() {
-    this.drawer = { ...this.drawer, open: false, auto: false };
+  closeDock() {
+    this.dock = { ...this.dock, open: false, auto: false };
   }
-  toggleDrawer() {
-    if (this.drawer.open) this.closeDrawer();
-    else this.showDrawer();
+  /** Ctrl + R: closes her dock, or brings her up. */
+  toggle() {
+    if (this.dock.open) this.closeDock();
+    else this.show();
   }
 
   dismiss(id: number) {
@@ -483,32 +485,31 @@ export class RikaSession {
     return this.entries.find((entry): entry is Entry & { kind: "message" } => entry.kind === "message" && String(entry.id) === String(id));
   }
 
-  /** Q20 A: a pending approval opens the drawer by itself; deciding the last one closes what it opened. */
+  /** Q20 A: a pending approval opens the dock by itself; deciding the last one closes what it opened. */
   private approval(approval: RikaApproval) {
     this.upsert({ kind: "approval", ...approval });
     if (approval.status === "pending") this.openAuto();
     else this.releaseAuto();
   }
 
-  /** Q20 A: a brain dump's plan opens the drawer by itself too, and deciding it closes what that opened. */
+  /** Q20 A: a brain dump's plan opens the dock by itself too, and deciding it closes what that opened. */
   private plan(plan: RikaPlan) {
     this.upsert({ kind: "plan", ...plan, created_at: askedAt(plan, this.message(plan.message_id)) });
-    // A plan or a date question answers something you just asked: it opens the drawer. A
+    // A plan or a date question answers something you just asked: it opens the dock. A
     // check-in is Rika's own question; it waits in the conversation and never opens anything.
     if (plan.status === "pending" && plan.plan_kind !== "checkin") this.openAuto();
     else this.releaseAuto();
   }
 
   private openAuto() {
-    if (!this.drawer.open && !this.panelVisible) this.drawer = { open: true, section: "conversation", auto: true };
-    else if (this.drawer.section !== "conversation") this.drawer = { ...this.drawer, section: "conversation" };
+    if (!this.dock.open && !this.panelVisible) this.dock = { open: true, side: false, auto: true };
   }
 
-  /** Closes a drawer that opened by itself once nothing in it waits for the user. */
+  /** Closes a dock that opened by itself once nothing in it waits for the user. */
   private releaseAuto() {
     const dumping = this.listening && this.voice.mode === "dump";
     const asked = this.pendingPlans.some((plan) => plan.plan_kind !== "checkin");
-    if (this.drawer.open && this.drawer.auto && !this.pending.length && !asked && !dumping) this.closeDrawer();
+    if (this.dock.open && this.dock.auto && !this.pending.length && !asked && !dumping) this.closeDock();
   }
 
   /** Q6 C: a reply to something said aloud is spoken back as a short summary, when a local engine can. */
@@ -541,7 +542,7 @@ export class RikaSession {
 
   /** One toast per live reply, newest last; finished replies count down. */
   private raise(message: Id) {
-    // The home panel shows the reply itself.
+    // The conversation on screen shows the reply itself.
     if (this.panelVisible) return;
     const key = String(message);
     if (this.toasts.some((toast) => toast.message === key)) {

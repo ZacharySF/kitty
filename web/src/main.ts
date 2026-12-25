@@ -4,10 +4,9 @@ import QuickNoteWindow from "./QuickNoteWindow.svelte";
 import BuildStatus from "./lib/BuildStatus.svelte";
 import { loadBuild, lookApplied, toggleSafe } from "./lib/build.svelte";
 import { isSafeShortcut } from "./lib/buildCore";
+import { installDither } from "./lib/dither";
 import { keepLive } from "./lib/live";
-import "@nunera/bracket/styles.css";
 import "@fontsource-variable/inter";
-import "@fontsource-variable/fraunces/full.css";
 import "@fontsource-variable/fredoka";
 import "@fontsource-variable/jetbrains-mono";
 // KaTeX's fonts are bundled here, so math (cards, Math, MathLive) never fetches a font.
@@ -24,6 +23,7 @@ window.addEventListener("keydown", (event) => {
 }, true);
 
 async function start() {
+  installDither();
   // The build carries the theme, appearance and interface preferences: load it before the first paint.
   await loadBuild();
   // The theme's motif module (a small lazy chunk) is in before the first paint too.

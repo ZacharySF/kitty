@@ -116,8 +116,7 @@
     <label class="field">
       <span>File</span>
       <input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        aria-describedby={`${id}-limits`} disabled={busy} onchange={pick} />
-      <small id={`${id}-limits`}>UTF-8 CSV up to 2 MiB, XLSX up to 5 MiB.</small>
+        disabled={busy} onchange={pick} />
     </label>
     {#if error}<p class="problem" role="alert">{error}</p>{/if}
 
@@ -181,8 +180,8 @@
     {/if}
 
     <footer>
-      <button type="button" class="pill" onclick={onclose}>Cancel</button>
-      <button type="submit" class="pill primary" disabled={!ready || busy}>
+      <button type="button" class="button" onclick={onclose}>Cancel</button>
+      <button type="submit" class="button primary" disabled={!ready || busy}>
         {preview ? `Import ${preview.total_rows} ${preview.total_rows === 1 ? "row" : "rows"}` : "Import"}
       </button>
     </footer>
@@ -206,11 +205,10 @@
     font-weight: 600;
     color: var(--muted);
   }
-  .field small,
   .summary {
     margin: 0;
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--fs-label);
   }
   .row {
     display: flex;
@@ -240,7 +238,7 @@
   }
   table {
     border-collapse: collapse;
-    font-size: 13px;
+    font-size: var(--fs-control);
   }
   th,
   td {
@@ -255,7 +253,7 @@
     z-index: 1;
     display: table-cell;
     min-width: 150px;
-    background: var(--surface);
+    background: var(--solid-panel);
     border-bottom: 1px solid var(--hairline);
   }
   th .name {
@@ -273,16 +271,12 @@
   }
   td.number {
     text-align: right;
-    font-family: var(--font-code);
     font-variant-numeric: tabular-nums;
   }
   .warnings {
     margin: 0;
     padding-left: 18px;
     color: var(--warning);
-    font-size: 12px;
-  }
-  footer .pill {
-    min-height: var(--control-h);
+    font-size: var(--fs-label);
   }
 </style>

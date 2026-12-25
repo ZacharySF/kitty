@@ -3,9 +3,9 @@
   import { agentSkills } from "./agentSkills.svelte";
 
   /**
-   * One agent kind's skills (docs/agent-skills-design.md Q2 B, Q5): name and description,
-   * a "now" tag on the ones running agents use, and Open file / Copy path per row. Open
-   * file uses the desktop app's opener; a plain website offers Copy path only.
+   * One agent kind's skills, a row each: name, description, whether a running agent is using it, and on hover what can
+   * be done with its SKILL.md. Opening it needs the desktop app's opener; a plain website offers its path only.
+   * `--list-x` is the rows' own side padding, for a list that runs to a page's edges.
    */
   let { kind, skills, used = [], canOpen, onuse }: {
     kind: AgentKind;
@@ -20,92 +20,109 @@
 {#if skills.length}
   <ul class="skill-list">
     {#each skills as skill (skill.name)}
-      <li data-skill={skill.name} class:used={used.includes(skill.name)}>
-        <span class="name">{skill.name}{#if used.includes(skill.name)}<em>now</em>{/if}</span>
-        <span class="desc" title={skill.description}>{skill.description || "No description"}</span>
+      <li data-skill={skill.name}>
+        <span class="name">{skill.name}{#if used.includes(skill.name)}<em>In use</em>{/if}</span>
+        <span class="desc" title={skill.description}>{skill.description}</span>
         <span class="end">
-          {#if onuse}<button type="button" class="row-button" aria-label={`Use ${skill.name} in this session`} onclick={() => onuse(skill)}>Use</button>{/if}
-          {#if canOpen}<button type="button" class="row-button" aria-label={`Open ${skill.name}'s SKILL.md`} onclick={() => agentSkills.open(kind, skill.path)}>Open file</button>{/if}
-          <button type="button" class="row-button" aria-label={`Copy the path of ${skill.name}'s SKILL.md`} title={skill.path} onclick={() => agentSkills.copy(skill.path)}>Copy path</button>
+          {#if onuse}<button type="button" aria-label={`Use ${skill.name} in this session`} onclick={() => onuse(skill)}>Use</button>{/if}
+          {#if canOpen}<button type="button" aria-label={`Open ${skill.name}'s SKILL.md`} onclick={() => agentSkills.open(kind, skill.path)}>Open</button>{/if}
+          <button type="button" aria-label={`Copy the path of ${skill.name}'s SKILL.md`} title={skill.path} onclick={() => agentSkills.copy(skill.path)}>Copy path</button>
         </span>
       </li>
     {/each}
   </ul>
 {:else}
-  <p class="empty">No agent skills found in the folders this agent loads.</p>
+  <p class="empty">No skills in its folders.</p>
 {/if}
 
 <style>
   .skill-list {
-    display: grid;
+    container-type: inline-size;
     margin: 0;
     padding: 0;
     list-style: none;
   }
   li {
+    position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: 2px 10px;
-    padding: 7px 2px;
-    border-top: 1px solid var(--hairline);
+    gap: 0 16px;
+    padding: 8px var(--list-x, 0px);
+    border-bottom: 1px solid var(--hairline);
+    font-size: var(--fs-control);
   }
-  li:first-child {
-    border-top: 0;
+  li:hover {
+    background: var(--wash);
   }
   .name {
     color: var(--ink);
-    font: 500 12px var(--font-ui);
+    font-weight: 500;
     overflow-wrap: anywhere;
   }
   em {
-    margin-left: 8px;
-    padding: 0 6px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--violet) 22%, transparent);
-    color: var(--ink);
-    font: 500 9px/1.6 var(--font-ui);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: 10px;
+    color: var(--muted);
+    font-size: var(--fs-label);
     font-style: normal;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    vertical-align: 1px;
+    font-weight: 400;
+  }
+  em::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: min(2px, var(--r-panel));
+    background: var(--accent);
   }
   .desc {
-    grid-column: 1;
     min-width: 0;
     overflow: hidden;
     color: var(--muted);
-    font-size: 11.5px;
-    line-height: 1.35;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .end {
-    grid-column: 2;
-    grid-row: 1 / 3;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
+    display: flex;
+    grid-area: 1 / 2 / 3;
+    gap: 14px;
   }
-  :global(:root body) .row-button {
-    min-height: 24px;
-    height: auto;
-    margin: 0;
-    padding: 2px 10px;
-    border: 1px solid var(--hairline);
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--solid-panel, #1c1c1c) 40%, transparent);
+  .end button {
+    min-height: 30px;
+    padding: 0;
+    background: none;
+    color: var(--muted);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .end button:hover {
     color: var(--ink);
-    font: 500 10.5px var(--font-ui);
-    cursor: pointer;
   }
-  :global(:root body) .row-button:hover {
-    border-color: var(--br-lineHot);
-    background: color-mix(in srgb, var(--ink) 10%, transparent);
+  /* With room, one line: the name, what it does, and the actions at the right while pointed at. */
+  @container (min-width: 620px) {
+    li {
+      grid-template-columns: minmax(160px, 240px) minmax(0, 1fr) auto;
+      min-height: 46px;
+    }
+    .end {
+      grid-area: auto;
+      opacity: 0;
+    }
+    li:is(:hover, :focus-within) .end {
+      opacity: 1;
+    }
+  }
+  @media (hover: none) {
+    li .end {
+      opacity: 1;
+    }
   }
   .empty {
-    margin: 4px 0;
-    color: var(--subtle);
-    font-size: 11.5px;
+    margin: 0;
+    padding: 12px var(--list-x, 0px);
+    color: var(--muted);
+    font-size: var(--fs-control);
   }
 </style>

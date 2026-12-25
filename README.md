@@ -25,16 +25,20 @@ The thing you're looking for is always in the other app. The note is in one plac
 
 In rika!, a paragraph can belong to a project, a question and next Tuesday's study session all at once. You don't have to file it right the first time. Write it down, link it when you know where it goes, and **home shows you what's next**:
 
-<img src="docs/screenshots/readme/home.jpg" width="100%" alt="The rika! home dashboard on black: the Rika panel on the left with three drafted replies waiting for Send; today's schedule, a quick note and a focus timer in the middle; up next and an agent session on the right.">
+<img src="docs/screenshots/readme/home.jpg" width="100%" alt="The rika! home on black: a sidebar of places with the next task at its top; beside it the question 'What do you want to do?' over one large field, and six equal cards for today, to-dos, a quick note, study, flashcards and goals.">
 
 <table>
   <tr>
-    <td width="50%" valign="top"><img src="docs/screenshots/readme/brain.jpg" width="100%" alt="The Brain view: a glowing neural-network brain threaded in red, orange, yellow, green and blue, above a legend counting calendar, applications, jobs, reminders and flashcards."><br><b>See all of it at once.</b> Every record and every edit is a point in the Brain, and a flat map shows how the sections connect.</td>
-    <td width="50%" valign="top"><img src="docs/screenshots/readme/calendar.jpg" width="100%" alt="The calendar's week view: one row of controls, a hairline grid of grey events and today's date in a filled circle, with a small month and the selected day's agenda on the right."><br><b>Give it a time.</b> A calendar, tasks and goals, with flashcards beside what you're learning.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/readme/notes.jpg" width="100%" alt="Notes: one list of pages, a document, a map, a sheet and quick notes on the left; the open page, 'Hash tables and collisions', on the right."><br><b>Write it down.</b> Pages, drawings, mind maps, sheets, documents and quick notes, in one list, newest first.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/readme/study.jpg" width="100%" alt="Study: three class cards, each with its hours this week and a play button; beside them the to-do list and a bar for each day of the week."><br><b>Pick a class, press play.</b> The timer runs, and its tasks, exams and hours are on the same page.</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="docs/screenshots/readme/rika.jpg" width="100%" alt="Rika's page: the conversation with three drafted email replies on the left, and on the right four coding agents with their task, context, tokens, cost and state."><br><b>Replies, already drafted.</b> Rika writes them and watches your coding agents. No reply is sent until you say so.</td>
-    <td width="50%" valign="top"><img src="docs/screenshots/readme/edit.jpg" width="100%" alt="Edit mode on the Find jobs page: a clock and a quick note dragged onto the page, a dashed outline with a grip around the quick note, and a small bar at the bottom with Widgets, Parent, Remove widget, Reset page and Done."><br><b>Move anything.</b> Drag a block, stretch it, drop in a clock or a quick note, on any page.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/readme/calendar.jpg" width="100%" alt="The calendar's week view: Day, Week, Month, Agenda, Year and Plan as tabs in one header row with the range and New event; below it a hairline grid of softly tinted events and a line marking the time now."><br><b>Give it a time.</b> A calendar, tasks and goals, with flashcards beside what you're learning.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/readme/brain.jpg" width="100%" alt="The Brain: a glass brain threaded in red, orange, yellow, green and blue, above a legend that counts notes, applications, jobs, calendar, study, sheets and more."><br><b>See all of it at once.</b> Every record and every edit is a point in the Brain, and a flat map shows how the sections connect.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/screenshots/readme/rika.jpg" width="100%" alt="Rika's page: Chat, Agents, Memory and Usage as tabs, and a conversation in which three drafted email replies wait for Send."><br><b>Replies, already drafted.</b> Rika writes them and watches your coding agents. No reply is sent until you say so.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/readme/aero.jpg" width="100%" alt="The same home in the Kitty theme: deep blue with yellow, over a blurred photograph of a road."><br><b>Make it yours.</b> A home for class and one for work, each with the cards you want, in any of eighteen themes.</td>
   </tr>
 </table>
 
@@ -50,7 +54,7 @@ In rika!, a paragraph can belong to a project, a question and next Tuesday's stu
 
 1. Get the latest release above.
 2. Install the `.deb` with your software installer, or run the AppImage.
-3. Open rika! and choose **Start locally**. You don't need an account.
+3. Open rika! and press **Get started**. You don't need an account.
 
 <details>
 <summary><b>Updating, backing up, and other computers</b></summary>
@@ -69,9 +73,9 @@ In rika!, a paragraph can belong to a project, a question and next Tuesday's stu
 
 ## How it works
 
-**Catch the thought.** Write in blocks. Link a page with `[[wiki]]` links, or point at one exact passage with `((block))` references. Follow the backlinks, spread an idea across a canvas, or turn it into a mind map. Documents, PDFs and floating quick notes live in the same workspace.
+**Catch the thought.** Write in blocks. Link a page with `[[wiki]]` links, or point at one exact passage with `((block))` references. Follow the backlinks, spread an idea across a canvas, or turn it into a mind map. Sheets, documents, PDFs and floating quick notes sit in the same list, so you don't have to know where an idea belongs before you write it down.
 
-**Give it somewhere to go.** Keep flashcards beside the material you're learning. Put the next step on your calendar or task list, set a goal, and see what moves it.
+**Give it somewhere to go.** Press play on a class and the timer runs. Keep flashcards beside the material you're learning, put the next step on your calendar or task list, set a goal, and see what moves it. The one thing to do next stays at the top of the sidebar, wherever you are.
 
 **Follow the thread.** The Brain is a map of everything you've written, studied and planned. If you'd rather have flat ground, the 2D map shows your sections and how they connect.
 
@@ -92,69 +96,59 @@ Rika thinks with a cloud model through [OpenRouter](https://openrouter.ai), on y
 own key, so what you ask her and what she reads to answer goes there. It's optional:
 without a key she still runs simple commands, and notes, plans and study don't need one.
 
-She has a page of her own for everything else: the coding agents working for
-you (what each is doing, how full its context is, what it has cost), the skills
-you can drag onto one, what she remembers, and what all of it has used.
+She has a page of her own for everything else: the conversation, the coding agents
+working for you (what each is doing, how full its context is, what it has cost), what
+she remembers, and what all of it has used.
 
 </details>
 
 <details>
-<summary><b>A home you arrange.</b> Start from a ready-made layout, then rearrange any page.</summary>
+<summary><b>A home for each part of your day.</b> One for class, one for work, and any you make.</summary>
 
-Press **Ctrl + Shift + Space** on any page. Drag a block where you want it, pull
-an edge to resize it, and open **Widgets** to drag in a clock, a quick note or
-your goals. Press Done and the page stays that way.
+A **mode** is a home: a name and the cards on it. rika! starts you with **Student** and
+**Work**, and **Ctrl + Shift + M** switches between them.
 
-Home goes further: forty-one templates to start from (six open on one question to Rika,
-like "What do you want to learn?"), widgets in the order you like, Rika on the left, in the
-middle or on the right, and six quiet tones to tell them apart. That's the source as it
-is now. The v0.3.44 download has eighteen, and none of the question ones.
+Press **Ctrl + Shift + Space** to drag the cards where you want them, take some off, add
+others, or make a mode of your own. Press Done and it stays that way.
 
 </details>
 
 <details>
 <summary><b>Themes.</b> Black by default. Seventeen more when you want them.</summary>
 
-rika! opens in **Black**: white type, hairlines, nothing glowing. Turn Themes on
-for seventeen more, from Nord and Gruvbox to **Kitty**, a record sleeve from
-about 1999 with one of three film stills behind it, framed afresh each time you open it.
-Press **Ctrl + Y** to slide through them live; Enter keeps one, Esc puts yours back.
+rika! opens in **Black**: white type and hairlines. There are seventeen more, from Nord
+and Gruvbox to **Kitty**, a record sleeve from about 1999 with a different film still
+behind it every time you open it. Choose the ones you like in **Settings › Look**, then
+press **Ctrl + Y** to slide through them live; Enter keeps one, Esc puts yours back.
 
-Turn **Animations** on and pages turn instead of blinking: they slide in the
-order of the bar, grow out of what you pressed, and the marker of where you are
-glides over. Everything stops if your system asks for less motion.
+Set **Motion** to Lively and pages rise into place while the marker of where you are glides
+over. Everything stops if your system asks for less motion.
 
-<table>
-  <tr>
-    <td width="50%" valign="top"><img src="docs/screenshots/readme/kitty.jpg" width="100%" alt="The Kitty theme: the same home in heavy capitals and tube yellow over a green, grainy film still of a corridor, with the page's name running down the edge."><br><b>Kitty.</b> The same home on a different night.</td>
-    <td width="50%" valign="top"><img src="docs/screenshots/readme/themes.jpg" width="100%" alt="The theme carousel: five theme cards in a row over a blurred, blossom-pink preview of the page, with Blossom raised in the middle and the hint 'Ctrl + Y next, Enter keep, Esc undo' beneath."><br><b>Ctrl + Y.</b> Sliding through them, with Blossom up next.</td>
-  </tr>
-</table>
+<img src="docs/screenshots/readme/themes.jpg" width="100%" alt="The theme carousel: a row of theme cards across the page, which already wears the one in the middle.">
 
 </details>
 
 <details>
 <summary><b>Modules.</b> Every part past the core, one switch each.</summary>
 
-<img src="docs/screenshots/readme/modules.jpg" width="72%" alt="Settings, Modules: switches for ApplyAI, Workspace, Math, LearnHarness, Terminal, Voice, Brain, Themes, Animations and Icons, each with one line saying what it does.">
+<img src="docs/screenshots/readme/modules.jpg" width="100%" alt="Settings, Modules: a switch for each of ApplyAI, Workspace, Math, LearnHarness, Terminal, Voice and Brain, with a few words on what it does.">
 
 | Module | What it brings |
 | --- | --- |
 | **Core** · always on | Home, Rika, tabs, search, settings and module selection. |
-| **Workspace** | Notes and block references, documents and PDFs, canvas, mind maps, flashcards, study, calendar, tasks, goals and floating quick notes. |
+| **Workspace** | Notes, drawings, sheets, mind maps, documents and floating quick notes; flashcards, study, calendar, tasks and goals. |
 | **Terminal** · download | Your own [herdr](https://github.com/herdrdev/herdr) session in a tab. Open omp, Claude or Codex in labelled agent tabs with live activity. |
-| **ApplyAI** · optional | Career: Find, Saved and Track in one bar. It fills forms but **never submits an application** and never invents facts about the applicant. |
+| **ApplyAI** · optional | Career: Jobs and Resumes. It fills forms but **never submits an application** and never invents facts about the applicant. |
 | **Math**, **LearnHarness**, **Voice** · download | Checked math practice, the LearnHarness app inside Study, and talking to Rika. Each fetches what it needs when you turn it on. |
 | **Brain** · download | Your workspace as a 3D brain or a 2D map, as its own view. |
-| **Themes**, **Animations** · download | Seventeen more looks, and motion for pages, widgets and menus. Off until you ask. |
-| **Icons** | An icon beside every name, if you like them there. |
 
 The installer carries the window, Rika and the core. Everything heavier is a **pack**: it downloads from the release
 when you switch its module on, is checked against a signed list, and is removed when you switch it off and say so.
+More themes and livelier motion are packs too: ask for them in **Settings › Look**.
 
 Disabled modules disappear from navigation, routes, workers and MCP tools;
 **their data stays intact**. Install add-ons from a GitHub release in
-**Settings → Modules**, checked against the release's SHA-256.
+**Settings › Modules**, checked against the release's SHA-256.
 The [module guide](docs/MODULES.md) explains the format and how to publish one.
 
 </details>
@@ -174,13 +168,13 @@ focus a pane, or capture one to a quick note.
 <details>
 <summary><b>Looking for work.</b> It finds jobs and fills in the forms. It never presses Submit.</summary>
 
-**Career** keeps the search in one place: **Find** what's open, keep what you
-like in **Saved**, and follow what you sent in **Track**, with Rika in a column
-beside it. **Ready to apply** narrows Find to the jobs you can fill in now.
+Three steps, three tabs. **Find** a job and say Apply or Skip. Under **Apply**, rika! fills in
+the forms of the ones you picked. Then **Track** what you sent, from applied to offer, with
+the emails that answer.
 
-<img src="docs/screenshots/readme/jobs.jpg" width="100%" alt="Career's Find jobs page: Find, Saved and Track across the top, a list of ranked jobs with two ticked, and a small bar at the bottom offering Save, Change, Check and Fill in 2 forms.">
+<img src="docs/screenshots/readme/jobs.jpg" width="100%" alt="Jobs with the tabs Find, Apply and Track: a short list of new jobs, and the open one with two buttons, Apply and Skip.">
 
-Tick the jobs and press Fill. rika! fills in what it knows, never makes up anything about you, and stops before Submit every time.
+It fills in what it knows, never makes up anything about you, and stops before Submit every time.
 
 </details>
 
@@ -190,15 +184,15 @@ Tick the jobs and press Fill. rika! fills in what it knows, never makes up anyth
 
 | Keys | What they do |
 | --- | --- |
-| <kbd>Ctrl</kbd> <kbd>Space</kbd> or <kbd>Ctrl</kbd> <kbd>K</kbd> | Search commands, sections and jobs. From Home with Math on, use <kbd>Ctrl</kbd> <kbd>K</kbd> |
-| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> | Edit the page you're on |
-| <kbd>Ctrl</kbd> <kbd>R</kbd> | Rika over the page; again or Esc to close |
-| <kbd>Ctrl</kbd> <kbd>J</kbd> | Ask Rika from anywhere but a terminal |
-| <kbd>Ctrl</kbd> <kbd>O</kbd> | Every open tab as a card: arrows or 1–9, Enter to open |
-| <kbd>Ctrl</kbd> <kbd>Tab</kbd> · <kbd>Ctrl</kbd> <kbd>T</kbd> · <kbd>Ctrl</kbd> <kbd>W</kbd> | Next tab · new tab · close tab |
+| <kbd>Ctrl</kbd> <kbd>K</kbd> | Search pages, notes, jobs and commands |
+| <kbd>Ctrl</kbd> <kbd>R</kbd> | Rika over the page; again or Esc closes her |
+| <kbd>Ctrl</kbd> <kbd>←</kbd> <kbd>→</kbd> · <kbd>←</kbd> <kbd>→</kbd> | Next place in the sidebar · next tab of the page |
+| <kbd>[</kbd> | Fold the sidebar |
+| <kbd>Ctrl</kbd> <kbd>N</kbd> · <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd> | New note · quick note |
+| <kbd>Ctrl</kbd> <kbd>Tab</kbd> · <kbd>Ctrl</kbd> <kbd>T</kbd> · <kbd>Ctrl</kbd> <kbd>W</kbd> · <kbd>Ctrl</kbd> <kbd>O</kbd> | Next tab · new tab · close tab · every open tab |
+| <kbd>Ctrl</kbd> <kbd>F</kbd> | Fill the screen with the page |
 | <kbd>Ctrl</kbd> <kbd>Y</kbd> | Slide through your themes live |
-| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>F</kbd> | Fill the window with the focused panel |
-| <kbd>?</kbd> | Every shortcut for the screen you're on |
+| <kbd>?</kbd> | Every shortcut |
 
 <br>
 
@@ -358,6 +352,7 @@ their features belongs to their authors.
 | [herdr](https://github.com/herdrdev/herdr) | Apache-2.0 | The terminal multiplexer behind the Terminal module, downloaded as a pack at a pinned version. |
 | [LearnHarness](https://github.com/amosblomqvist/learnharness) | AGPL-3.0 | The upstream learning app opened from Study, run as a separate local server in a cross-origin frame. Its licence and corresponding source ship in its pack. |
 | [Grinstead and Snell's *Introduction to Probability*](https://math.dartmouth.edu/~doyle/docs/prob/) | GNU FDL | Its exercises, used as a textbook source in Math, ship with their licence and source note in `third_party/grinstead-snell/`. |
-| [Tauri](https://tauri.app), [Svelte](https://svelte.dev), [Textual](https://textual.textualize.io), [3d-force-graph](https://github.com/vasturiano/3d-force-graph) | MIT (Tauri: MIT or Apache-2.0) | The desktop shell, the interface, the TUI and the 3D graph views. |
+| [Tauri](https://tauri.app), [Svelte](https://svelte.dev), [Textual](https://textual.textualize.io), [three.js](https://threejs.org) | MIT (Tauri: MIT or Apache-2.0) | The desktop shell, the interface, the TUI and the Brain. |
+| [Lucide](https://lucide.dev), [Geist Pixel](https://vercel.com/font) | ISC, SIL OFL 1.1 | The icons, and the big numbers on Home. Their licences: [Lucide](web/public/licences/lucide-ISC.txt), [Geist](web/public/licences/geist-OFL.txt). |
 
 </details>

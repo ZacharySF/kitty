@@ -116,10 +116,27 @@ export function textRange(element: HTMLElement, start: number, end: number): Ran
   return range;
 }
 
+/** Brings out the brackets of the links the caret (or a selection) touches and puts the others' away; without one, all of them. */
+export function openRefs(element: HTMLElement, start = -1, end = start): void {
+  for (const ref of element.querySelectorAll("[data-ref]")) {
+    const from = offsetOf(element, ref, 0);
+    ref.toggleAttribute("data-open", start <= from + lengthOf(ref) && end >= from);
+  }
+}
+
+/** Whether `element` is drawn as `html` would be, whichever of its links are open. */
+export function drawnAs(element: HTMLElement, html: string): boolean {
+  const wanted = element.ownerDocument.createElement("div");
+  wanted.innerHTML = html;
+  return element.innerHTML.replaceAll(' data-open=""', "") === wanted.innerHTML;
+}
+
 /** Put the caret (or a selection) at text offsets inside `element`. */
 export function setCaret(element: HTMLElement, start: number, end = start): void {
   const selection = element.ownerDocument.getSelection();
   if (!selection) return;
+  // The caret cannot stand in brackets that are put away.
+  openRefs(element, start, end);
   const range = element.ownerDocument.createRange();
   const from = position(element, start);
   const to = end === start ? from : position(element, end);

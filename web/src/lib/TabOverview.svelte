@@ -2,9 +2,8 @@
   import Icon from "./Icon.svelte";
 
   /**
-   * Ctrl + O: every open tab laid out as a card over the dimmed page, as a tiling compositor's
-   * overview does. Arrow keys walk the cards, 1–9 pick one, Enter or a click opens it, and
-   * Escape (or a click beside the cards) leaves things as they were.
+   * Ctrl + O: every open tab as a card. Arrow keys walk the cards, 1–9 pick one, Enter or a click opens it, and Escape
+   * (or a click beside them) leaves things as they were.
    */
   type Tab = { id: string; label: string; icon: string };
   let { tabs, activeId, onselect, onclose }: {
@@ -44,89 +43,52 @@
   }
 </script>
 
-<dialog bind:this={dialog} class="tab-overview" aria-label="All tabs"
-  oncancel={(event) => { event.preventDefault(); onclose(); }}
-  onclick={(event) => { if (event.target === dialog) onclose(); }}
-  onkeydown={key}>
+<dialog bind:this={dialog} class="tab-overview" aria-label="Open tabs" oncancel={(event) => { event.preventDefault(); onclose(); }} onclick={(event) => { if (event.target === dialog) onclose(); }} onkeydown={key}>
+  <header><h2>Open tabs</h2></header>
   <div class="cards">
     {#each tabs as tab, index (tab.id)}
-      <button type="button" class="card" data-tab-card aria-current={tab.id === activeId ? "page" : undefined}
-        aria-label={`Go to ${tab.label}`} onclick={() => onselect(tab.id)}>
-        <span class="icon"><Icon name={tab.icon} size={34} /></span>
+      <button type="button" class="card choice" data-tab-card aria-current={tab.id === activeId ? "page" : undefined} aria-label={`Go to ${tab.label}`} onclick={() => onselect(tab.id)}>
+        <Icon name={tab.icon} size={26} />
         <span class="name">{tab.label}</span>
-        {#if index < 9}<kbd>{index + 1}</kbd>{/if}
+        {#if index < 9}<span class="number" aria-hidden="true">{index + 1}</span>{/if}
       </button>
     {/each}
   </div>
-  <p class="hint">Arrows to move · Enter to open · Esc to stay</p>
 </dialog>
 
 <style>
   :global(:root body) dialog.tab-overview {
-    position: fixed;
-    inset: 0;
-    width: 100vw;
-    height: 100dvh;
-    max-width: none;
-    max-height: none;
-    margin: 0;
-    padding: 48px;
-    box-sizing: border-box;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-    color: var(--ink);
-  }
-  .tab-overview[open] {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 28px;
-  }
-  .tab-overview::backdrop {
-    background: color-mix(in srgb, var(--canvas, #000) 72%, transparent);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
+    width: fit-content;
+    min-width: min(420px, calc(100vw - 24px));
+    max-width: min(760px, calc(100vw - 24px));
+    padding: 18px;
   }
   .cards {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 22px;
-    max-width: min(1200px, calc(100vw - 96px));
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(170px, 36vw), 1fr));
+    gap: var(--gap);
   }
   .card {
     position: relative;
-    display: grid;
-    place-items: center;
-    align-content: center;
-    gap: 14px;
-    width: 220px;
-    height: 150px;
-    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 34px;
+    min-width: min(170px, 36vw);
+    padding: 14px;
     border: 1px solid var(--hairline);
-    border-radius: 18px;
-    background: color-mix(in srgb, var(--solid-panel, #1c1c1c) 88%, transparent);
-    box-shadow: var(--overlay-shadow);
-    color: var(--ink);
-    font: 600 15px var(--font-ui);
-    cursor: pointer;
-    transition: transform 140ms ease, border-color 140ms ease;
-  }
-  .card:hover,
-  .card:focus-visible {
-    outline: none;
-    border-color: var(--ink);
-    transform: translateY(-3px) scale(1.03);
-  }
-  .card[aria-current="page"] {
-    border-color: color-mix(in srgb, var(--accent) 70%, var(--hairline));
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent), var(--overlay-shadow);
-  }
-  .icon {
+    border-radius: min(10px, var(--r-panel));
+    background: none;
     color: var(--muted);
+    font: 500 var(--fs-control) / 1.3 var(--font-ui);
+    text-align: left;
+  }
+  .card:is(:hover, :focus-visible, [aria-current="page"]) {
+    color: var(--ink);
+  }
+  .card:is(:hover, :focus-visible) {
+    background: var(--wash);
   }
   .name {
     max-width: 100%;
@@ -134,22 +96,11 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  kbd {
+  .number {
     position: absolute;
-    top: 10px;
-    right: 12px;
+    top: 12px;
+    right: 14px;
     color: var(--subtle);
-    font: 500 11px var(--font-ui);
-  }
-  .hint {
-    margin: 0;
-    color: var(--muted);
-    font-size: 13px;
-    text-align: center;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .card {
-      transition: none;
-    }
+    font-size: var(--fs-label);
   }
 </style>

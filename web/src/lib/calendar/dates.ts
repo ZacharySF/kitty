@@ -1,5 +1,4 @@
 /** Calendar date arithmetic and layout: pure functions of their arguments, no component state. */
-import type { DayLoad } from "./plan.ts";
 
 /** Noon UTC on `YYYY-MM-DD`: day arithmetic on it never crosses a date line. */
 export const dateAt = (day: string) => new Date(`${day}T12:00:00Z`);
@@ -111,24 +110,20 @@ export function placeTimed<T extends { start: string; end: string }>(items: T[],
   return placements;
 }
 
-/** Event counts and booked minutes per local date in `zone`; timed events split across midnight, all-day ones book no time. */
-export function dayLoad(events: { start: string; end: string; all_day: boolean }[], zone: string): DayLoad {
-  const result: DayLoad = {};
-  const add = (day: string, minutes: number, count: number) => {
-    const entry = (result[day] ??= { minutes: 0, events: 0 });
-    entry.minutes += minutes;
-    entry.events += count;
-  };
+/** Booked minutes per local date in `zone`; timed events split across midnight, all-day ones book no time. */
+export function dayLoad(events: { start: string; end: string; all_day: boolean }[], zone: string): Record<string, number> {
+  const result: Record<string, number> = {};
+  const add = (day: string, minutes: number) => { result[day] = (result[day] ?? 0) + minutes; };
   for (const event of events) {
-    if (event.all_day) { add(event.start, 0, 1); continue; }
+    if (event.all_day) continue;
     const start = wallParts(event.start, zone);
     const end = wallParts(event.end, zone);
     const startMinute = start.hour * 60 + start.minute;
     const endMinute = end.hour * 60 + end.minute;
-    if (start.date === end.date) { add(start.date, endMinute - startMinute, 1); continue; }
-    add(start.date, 1440 - startMinute, 1);
-    for (let day = addDays(start.date, 1); day < end.date; day = addDays(day, 1)) add(day, 1440, 0);
-    if (endMinute) add(end.date, endMinute, 0);
+    if (start.date === end.date) { add(start.date, endMinute - startMinute); continue; }
+    add(start.date, 1440 - startMinute);
+    for (let day = addDays(start.date, 1); day < end.date; day = addDays(day, 1)) add(day, 1440);
+    if (endMinute) add(end.date, endMinute);
   }
   return result;
 }

@@ -1,5 +1,5 @@
-// Rika's home panel, its drawer and toasts (docs/rika-design.md Q2 D, Q4 C, Q19, Q20)
-// in a real browser. The page is the real Rika UI; the backend is a scripted
+// Rika's page, her dock and her toasts (docs/rika-design.md) in a real browser. The page is the real Rika UI; the
+// backend is a scripted
 // stand-in served through Playwright routes and a routed WebSocket, so nothing reaches
 // OpenRouter, herdr or Tern.
 // Run from web/ with Node >=22 and a matching Playwright Chromium:
@@ -8,7 +8,6 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
-import { mkdir } from "node:fs/promises";
 import { createServer } from "vite";
 import { chromium } from "playwright-core";
 
@@ -18,7 +17,7 @@ let browser;
 let base;
 
 before(async () => {
-  server = await createServer({ root, logLevel: "error", server: { host: "127.0.0.1", port: 0 } });
+  server = await createServer({ root, logLevel: "error", server: { host: "127.0.0.1", port: 0, hmr: false, watch: null } });
   await server.listen();
   base = server.resolvedUrls.local[0];
   // A fake microphone (a steady tone) that needs no permission prompt.
@@ -67,10 +66,10 @@ const LINKS = { i1: ["[[CS 220 · Final project idea]]"], i2: ["[Orgo midterm (F
 /**
  * A scripted Rika backend for one browser context: a fake for this test harness only.
  * "add a task …" applies a reversible action; "start an agent" waits for an approval.
- * `hold` keeps a turn streaming (or its approval back) until `release()`. With `brain`
+ * `brief` is today's morning brief and `memory` what she remembers. `hold` keeps a turn streaming (or its approval back) until `release()`. With `brain`
  * (and `catalog`) it answers /api/rika/brain and /api/rika/models as kitty.web_rika does.
  */
-async function fakeRika(context, { agents = AGENTS, history = [], brain = null, catalog = null } = {}) {
+async function fakeRika(context, { agents = AGENTS, history = [], brain = null, catalog = null, brief = null, memory = null } = {}) {
   const posts = [];
   const gets = [];
   let plan = null;
@@ -163,6 +162,9 @@ async function fakeRika(context, { agents = AGENTS, history = [], brain = null, 
     else gets.push(path);
     if (request.method() === "GET" && path === "/api/rika/history") return route.fulfill({ json: { items: history, has_more: false, next_before: null } });
     if (request.method() === "GET" && path === "/api/rika/agents") return route.fulfill({ json: { agents } });
+    if (path === "/api/rika/brief") return route.fulfill({ json: { brief } });
+    if (path === "/api/rika/brief/seen") { brief = { ...brief, seen: true }; return route.fulfill({ json: { brief } }); }
+    if (memory && /^\/api\/rika\/(memory|preferences|learnings)/.test(path)) return route.fulfill({ json: memory(request.method(), path, body, new URL(request.url()).searchParams.get("q")) });
     if (brain && path === "/api/rika/brain") {
       if (request.method() === "POST") Object.assign(brain, body, { model: body.model ?? (body.provider === brain.provider ? brain.model : "") });
       return route.fulfill({ json: brain });
@@ -254,275 +256,420 @@ async function fakeRika(context, { agents = AGENTS, history = [], brain = null, 
   };
 }
 
-/**
- * The Rika harness page. `panel` mounts the home's Rika panel (on screen) in the page;
- * `modules` are the active modules (voice input is the voice module's).
- */
-async function harness({ reducedMotion, panel = false, modules = ["voice"], ...options } = {}) {
-  const context = await browser.newContext({ viewport: { width: 1200, height: 800 }, reducedMotion });
+/** The Rika harness page (RikaHarness.svelte): her dock and toasts over a page, or with `onpage` her own page. `modules` are the active modules (voice input is the voice module's). */
+async function harness({ reducedMotion, onpage = false, modules = ["voice"], viewport = { width: 1200, height: 800 }, setup, ...options } = {}) {
+  const context = await browser.newContext({ viewport, reducedMotion });
   const rika = await fakeRika(context, options);
+  await setup?.(context);
   // Spoken replies are recorded instead of played.
   await context.addInitScript(() => {
     window.__played = [];
     HTMLMediaElement.prototype.play = function play() { window.__played.push(this.src); return Promise.resolve(); };
   });
   const page = await context.newPage();
+  page.setDefaultTimeout(15_000);
   const problems = [];
   page.on("pageerror", (error) => problems.push(error.message));
   const query = new URLSearchParams({ modules: modules.join(",") });
-  if (panel) query.set("panel", "");
-  await page.goto(new URL(`tests/rika-harness.html?${query}`, base).href);
-  await page.waitForFunction(() => !!window.rikaHarness);
-  await page.waitForFunction(() => window.rikaHarness.connected());
+  if (onpage) query.set("page", "");
+  await page.goto(new URL(`tests/rika-harness.html?${query}`, base).href, { timeout: 90_000 });
+  await page.waitForFunction(() => window.rikaHarness?.connected(), null, { timeout: 60_000 });
   return { page, rika, problems, context };
 }
-const drawer = (page) => page.getByRole("dialog", { name: "Rika" });
+const dock = (page) => page.getByRole("complementary", { name: /^Rika (floating|side) panel$/ });
 const field = (page) => page.getByRole("textbox", { name: "Ask Rika" });
 const toasts = (page) => page.getByRole("list", { name: "Rika replies" });
-/** Types into Rika's field, opening the drawer (Ctrl + J) first when no field is on screen. */
+const tab = (page, name) => page.getByRole("navigation", { name: "Rika" }).getByRole("button", { name }).click();
+/** Types into Rika's field, bringing her dock up (Ctrl + R) first when no field is on screen. */
 const ask = async (page, text) => {
-  if (!(await field(page).count())) await page.keyboard.press("Control+j");
+  if (!(await field(page).count())) await page.keyboard.press("Control+r");
   await field(page).fill(text);
   await field(page).press("Enter");
 };
+const messagePosts = (rika) => rika.posts.filter((post) => post.path === "/api/rika/messages").map((post) => post.body);
 
-test("no bar: the page keeps the whole window; Ctrl + J opens the drawer with Ask Rika… focused at its foot", async () => {
-  const { page, problems, context } = await harness();
-  assert.equal(await page.locator(".rika-bar").count(), 0, "a Rika bar is still drawn");
-  assert.equal(await field(page).count(), 0, "a Rika field is drawn outside the drawer");
-  const view = await page.locator("#view").boundingBox();
-  assert.equal(Math.round(view.y + view.height), 800, "the page does not reach the window's foot");
-  await page.keyboard.press("Control+j");
-  await drawer(page).waitFor();
-  assert.equal(await field(page).getAttribute("placeholder"), "Ask Rika…");
-  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Ask Rika", "the field is not focused");
-  const [box, input] = await Promise.all([drawer(page).boundingBox(), field(page).boundingBox()]);
-  assert.ok(input.y > box.y + box.height - 80, "the field is not at the drawer's foot");
-  assert.equal(await drawer(page).locator("kbd").count(), 0);
+test("Ctrl + R brings her dock up with her field focused, again closes it and gives focus back; Escape closes it too", async () => {
+  const { page, rika, problems, context } = await harness();
+  assert.equal(await field(page).count(), 0, "a Rika field is drawn outside the dock");
+  await page.locator("#main-content").focus();
+  await page.keyboard.press("Control+r");
+  await dock(page).waitFor();
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Ask Rika");
+  await dock(page).getByRole("group", { name: "Suggestions" }).getByRole("button", { name: "Plan my day" }).click();
+  await until(() => messagePosts(rika).length === 1, "the suggestion");
+  assert.deepEqual(messagePosts(rika)[0], { text: "Plan my day" });
+  await dock(page).getByRole("group", { name: "Suggestions" }).waitFor({ state: "detached" });
+  await page.keyboard.press("Control+r");
+  await dock(page).waitFor({ state: "detached" });
+  await page.waitForFunction(() => document.activeElement?.id === "main-content");
+  await page.keyboard.press("Control+r");
+  await dock(page).getByRole("button", { name: "Close Rika" }).focus();
+  await page.keyboard.press("Escape");
+  await dock(page).waitFor({ state: "detached" });
   assert.deepEqual(problems, []);
   await context.close();
 });
 
-test("Enter sends; the reply lands as a toast with its tier beside the drawer, which holds the exchange", async () => {
+test("Enter sends; the dock holds the exchange with what it did, one Undo each, and what it cost in a tooltip only", async () => {
   const { page, rika, problems, context } = await harness();
-  await ask(page, "Add a task buy milk");
-  const toast = toasts(page).getByRole("listitem").filter({ hasText: "Added “buy milk” to your tasks." });
-  await toast.waitFor();
-  assert.deepEqual(rika.posts.map(({ path, body, header }) => [path, body, header]), [["/api/rika/messages", { text: "Add a task buy milk" }, "1"]]);
+  await ask(page, "Move my study block to 2");
+  await dock(page).getByText("Move my study block to 2").waitFor();
+  // A reply that only says what it did is that one line, with its Undo.
+  const reply = dock(page).getByRole("list", { name: "What Rika did" });
+  await reply.getByText("Moved “Study: React deck” to 14:00").waitFor();
+  assert.equal(await dock(page).getByText(/^Moved “Study: React deck” to 14:00/).count(), 1, "it is said twice");
+  assert.deepEqual(rika.posts.map(({ path, body, header }) => [path, body, header]), [["/api/rika/messages", { text: "Move my study block to 2" }, "1"]]);
   assert.equal(await field(page).inputValue(), "");
-  assert.equal((await toast.locator("[data-tier]").innerText()).toLowerCase(), "fast");
-  assert.ok(await toast.getByRole("button", { name: "Undo" }).isVisible());
-  await toast.evaluate((node) => Promise.all(node.getAnimations().map((animation) => animation.finished)));
-  const [card, side] = await Promise.all([toast.boundingBox(), drawer(page).boundingBox()]);
-  assert.ok(card.x + card.width <= side.x, "the toast is under the drawer");
-  const history = drawer(page);
-  await history.getByText("Add a task buy milk").waitFor();
-  await history.getByText("Added “buy milk” to your tasks.").waitFor();
-  const action = history.getByRole("article").filter({ hasText: "Added the task “buy milk”" });
-  assert.ok(await action.getByRole("button", { name: "Undo" }).isVisible());
+  assert.match(await reply.getAttribute("title"), /Direct · move_event · 0 tokens · \$0$/);
+  assert.doesNotMatch(await dock(page).innerText(), /tokens|Direct/);
+  await ask(page, "Add a task buy milk");
+  const did = dock(page).getByRole("list", { name: "What Rika did" }).last();
+  await did.getByText("Added the task “buy milk”").waitFor();
+  await did.getByRole("button", { name: /^Undo/ }).click();
+  await did.getByText("Undone").waitFor();
+  assert.equal(rika.posts.at(-1).path, "/api/rika/actions/7/undo");
+  assert.equal(await did.getByRole("button").count(), 0);
+  assert.equal(await toasts(page).count(), 0, "a toast showed beside the conversation");
   assert.deepEqual(problems, []);
   await context.close();
 });
 
-test("Undo reverts the action, from the toast or the drawer", async () => {
+test("with her dock closed a reply lands as a toast, which can undo what it did", async () => {
   const { page, rika, problems, context } = await harness();
+  rika.holdTurns();
   await ask(page, "Add a task buy milk");
-  const toast = toasts(page).getByRole("listitem").filter({ hasText: "buy milk" });
+  await until(() => messagePosts(rika).length === 1, "the request");
+  await dock(page).getByText("Added").waitFor();
+  await page.keyboard.press("Control+r");
+  await dock(page).waitFor({ state: "detached" });
+  rika.release();
+  const toast = toasts(page).getByRole("listitem").filter({ hasText: "Added “buy milk” to your tasks." });
   await toast.getByRole("button", { name: "Undo" }).click();
   await toast.getByText("Undone").waitFor();
-  assert.deepEqual(rika.posts.at(-1), { path: "/api/rika/actions/7/undo", body: {}, header: "1" });
-  assert.equal(await toast.getByRole("button", { name: "Undo" }).count(), 0);
-  const action = drawer(page).getByRole("article").filter({ hasText: "Added the task “buy milk”" });
-  await action.getByText("Undone").waitFor();
-  assert.equal(await action.getByRole("button", { name: "Undo" }).count(), 0);
   assert.deepEqual(problems, []);
   await context.close();
 });
 
-test("an approval opens the drawer by itself without taking focus; Approve continues the turn and the drawer closes", async () => {
+test("an approval brings her dock up by itself, leaves focus alone, and closes it again once decided", async () => {
   const { page, rika, problems, context } = await harness();
   rika.holdTurns();
   await ask(page, "Start an agent");
-  await page.keyboard.press("Escape");
-  await drawer(page).waitFor({ state: "detached" });
-  const before = await page.evaluate(() => document.activeElement?.tagName);
+  await dock(page).getByText("Starting omp needs your approval.").waitFor();
+  await page.keyboard.press("Control+r");
+  await dock(page).waitFor({ state: "detached" });
+  await page.locator("#main-content").focus();
   rika.release();
-  const history = drawer(page);
-  await history.waitFor();
-  const card = history.getByRole("article").filter({ hasText: "Start omp in a herdr pane" });
+  const card = dock(page).getByRole("article", { name: "Start omp in a herdr pane" });
   await card.waitFor();
   assert.match(await card.innerText(), /omp runs shell commands in ~\/projects\/kitty and spends tokens\./);
   assert.match(await card.innerText(), /\$0\.42/);
-  assert.equal(await page.evaluate(() => document.activeElement?.tagName), before, "opening by itself took focus");
+  assert.equal(await page.evaluate(() => document.activeElement?.id), "main-content", "opening by itself took focus");
   await card.getByRole("button", { name: "Approve" }).click();
-  await history.waitFor({ state: "detached" });
+  await dock(page).waitFor({ state: "detached" });
   assert.deepEqual(rika.posts.at(-1), { path: "/api/rika/approvals/9", body: { decision: "approve" }, header: "1" });
   await toasts(page).getByText("omp is running.").waitFor();
-  await page.keyboard.press("Control+j");
-  await drawer(page).getByRole("article").filter({ hasText: "Start omp in a herdr pane" }).getByText("Approved").waitFor();
-  await drawer(page).getByText("Started omp in herdr pane w1:p3").waitFor();
+  await page.keyboard.press("Control+r");
+  const settled = dock(page).getByRole("article", { name: "Start omp in a herdr pane" });
+  await settled.getByText("Approved").waitFor();
+  assert.equal(await settled.getByRole("button").count(), 0);
+  await dock(page).getByText("Started omp in herdr pane w1:p3").waitFor();
   assert.deepEqual(problems, []);
   await context.close();
 });
 
-test("a check-in waits in the conversation without opening the drawer; a date question opens it", async () => {
-  const { page, rika, problems, context } = await harness();
-  await page.waitForFunction(() => true);
-  const question = (id, kind, text, choices) => ({
-    id, plan_kind: kind, status: "pending", decided_at: null, duration: 0, note: null, message_id: id + 100, request_id: id + 200, created_at: new Date().toISOString(),
-    items: [{ id: "q1", area: "tasks", title: text, detail: "", source: "", outward: false, count: null, picked: true, choice: 0, question: { text, choices }, result: null }],
-  });
-  // Rika's own question: nothing opens by itself.
-  rika.send({ type: "plan", plan: question(81, "checkin", "Did you finish “Email the lab report”?", ["Done", "Tomorrow", "Another day", "Drop"]) });
-  await page.waitForTimeout(400);
-  assert.equal(await drawer(page).count(), 0, "a check-in opened the drawer by itself");
-  // The answer to something just asked: the drawer opens, and the check-in is there too.
-  rika.send({ type: "plan", plan: question(82, "confirm", "Is “Lab report” on Fri 20 Nov or Fri 27 Nov?", ["Fri 20 Nov", "Fri 27 Nov"]) });
-  const history = drawer(page);
-  await history.getByRole("article", { name: "Date question" }).waitFor();
-  await history.getByRole("article", { name: "Check-in" }).getByRole("button", { name: "Tomorrow" }).waitFor();
-  // Once the date question is settled, the check-in alone does not hold the drawer open.
-  rika.send({ type: "plan", plan: { ...question(82, "confirm", "Is “Lab report” on Fri 20 Nov or Fri 27 Nov?", ["Fri 20 Nov", "Fri 27 Nov"]), status: "applied", decided_at: new Date().toISOString() } });
-  await history.waitFor({ state: "detached" });
-  assert.deepEqual(problems, []);
-  await context.close();
-});
-
-test("a drawer you opened yourself stays open after Reject, which the turn reports", async () => {
+test("a dock you opened yourself stays open after Reject, which the turn reports", async () => {
   const { page, rika, problems, context } = await harness();
   await ask(page, "Start an agent");
-  const card = drawer(page).getByRole("article").filter({ hasText: "Start omp in a herdr pane" });
+  const card = dock(page).getByRole("article", { name: "Start omp in a herdr pane" });
   await card.getByRole("button", { name: "Reject" }).click();
   await card.getByText("Rejected").waitFor();
   assert.deepEqual(rika.posts.at(-1).body, { decision: "reject" });
-  await drawer(page).getByText("I did not start it.").waitFor();
-  assert.ok(await drawer(page).isVisible(), "a drawer opened by hand closed by itself");
+  await dock(page).getByText("I did not start it.").waitFor();
   assert.deepEqual(problems, []);
   await context.close();
 });
 
-test("Agents lists every running agent with its state; a card opens its Tern window", async () => {
+const question = (id, kind, text, choices, extra = {}) => ({
+  id, plan_kind: kind, status: "pending", decided_at: null, duration: 0, note: null, message_id: id + 100, request_id: id + 200, created_at: now(),
+  items: [{ id: "q1", area: "tasks", title: text, detail: "", source: "", outward: false, count: 1, picked: true, choice: 0, question: { text, choices }, result: null, date: { time: false } }], ...extra,
+});
+
+test("a check-in waits in the conversation without bringing her up; a date question brings her up", async () => {
   const { page, rika, problems, context } = await harness();
-  await page.keyboard.press("Control+j");
-  const sections = drawer(page).getByRole("group", { name: "Rika sections" });
-  await sections.getByRole("button", { name: /^Agents/ }).click();
-  const section = drawer(page).getByRole("region", { name: "Agents" });
-  await section.getByRole("article").first().waitFor();
-  assert.equal(await section.getByRole("article").count(), 3);
+  rika.send({ type: "plan", plan: question(81, "checkin", "Did you finish “Email the lab report”?", ["Done", "Tomorrow", "Drop"]) });
+  await page.waitForTimeout(400);
+  assert.equal(await dock(page).count(), 0, "a check-in brought her up by itself");
+  const asked = question(82, "confirm", "Is “Lab report” on Fri 20 Nov or Fri 27 Nov?", ["Fri 20 Nov", "Fri 27 Nov"]);
+  rika.send({ type: "plan", plan: asked });
+  const dates = dock(page).getByRole("article", { name: "Date question" });
+  await dates.getByRole("radio", { name: "Fri 27 Nov" }).click();
+  await dock(page).getByRole("article", { name: "Check-in" }).getByRole("button", { name: "Tomorrow" }).waitFor();
+  // Once the date question is settled, the check-in alone does not hold her up.
+  rika.send({ type: "plan", plan: { ...asked, status: "applied", decided_at: now() } });
+  await dock(page).waitFor({ state: "detached" });
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("a check-in asks once, answers in one press, and keeps the rarer answers in its menu", async () => {
+  const text = "Did you finish “Email the lab report”?";
+  const decided = [];
+  const { page, problems, context } = await harness({ onpage: true, history: [
+    { kind: "message", id: 181, role: "rika", text, status: "done", created_at: now() },
+    { kind: "plan", ...question(81, "checkin", text, ["Done", "Tomorrow", "Drop"]) },
+  ] });
+  await context.route("**/api/rika/plans/81", (route) => {
+    decided.push(route.request().postDataJSON());
+    const plan = question(81, "checkin", text, ["Done", "Tomorrow", "Drop"], { status: "applied" });
+    plan.items[0].choice = decided.at(-1).choices.q1;
+    return route.fulfill({ json: { plan } });
+  });
+  const card = page.getByRole("article", { name: "Check-in" });
+  await card.waitFor();
+  assert.equal(await page.getByText(text).count(), 1, "the question is said twice");
+  assert.deepEqual((await card.getByRole("button").allInnerTexts()).filter(Boolean), ["Tomorrow", "Done"]);
+  await card.getByRole("button", { name: "More answers" }).click();
+  assert.deepEqual(await page.getByRole("menuitem").allInnerTexts(), ["Another day…", "Drop", "Not now"]);
+  await page.getByRole("menuitem", { name: "Another day…" }).click();
+  assert.ok(await card.getByRole("button", { name: "Move" }).isDisabled(), "Move works before a day is picked");
+  await card.getByRole("button", { name: "Cancel" }).click();
+  await card.getByRole("button", { name: "Tomorrow" }).click();
+  await until(() => decided.length === 1, "the answer");
+  assert.deepEqual(decided[0], { decision: "approve", items: ["q1"], choices: { q1: 1 } });
+  await card.getByRole("button", { name: "Tomorrow" }).waitFor({ state: "detached" });
+  await card.getByText("Tomorrow", { exact: true }).waitFor();
+  assert.equal(await card.getByRole("button").count(), 0);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("Agents: a row per agent with its state in words and for how long; a row opens its session, its menu its skills", async () => {
+  const { page, rika, problems, context } = await harness({ onpage: true });
+  await tab(page, "Agents");
+  const section = page.getByRole("region", { name: "Agents" });
+  await section.getByRole("listitem").first().waitFor();
+  assert.equal(await section.getByRole("listitem").count(), 3);
   rika.send({ type: "agents", agents: MORE });
-  await section.getByRole("article").nth(4).waitFor();
-  assert.equal(await section.getByRole("article").count(), 5);
-  const blocked = section.getByRole("article").filter({ hasText: "Tailor the CV for Lumen" });
-  assert.match(await blocked.innerText(), /blocked/i);
-  assert.match(await blocked.innerText(), /Allow writing resumes\/lumen\.pdf\? \[y\/n\]/);
-  assert.match(await blocked.innerText(), /\d+:\d\d/);
-  await blocked.getByRole("button", { name: "Open window" }).click();
-  await until(() => rika.posts.length === 1, "the open request from the Agents card");
-  assert.equal(rika.posts.at(-1).path, "/api/rika/agents/herdr%3Aw1%3Ap2/open");
+  await section.getByRole("listitem").nth(4).waitFor();
+  const blocked = section.getByRole("listitem").filter({ hasText: "claude" });
+  const said = await blocked.innerText();
+  assert.match(said, /Needs you/);
+  assert.match(said, /Allow writing resumes\/lumen\.pdf\? \[y\/n\]/);
+  assert.match(said, /\d+ min/);
+  await section.getByRole("button", { name: "claude, Needs you" }).click();
+  await until(() => rika.posts.length === 1, "the open request");
+  assert.equal(rika.posts[0].path, "/api/rika/agents/herdr%3Aw1%3Ap2/open");
+  await section.getByRole("button", { name: "More for claude" }).click();
+  await page.getByRole("menuitem", { name: "Skills" }).click();
+  await page.getByRole("heading", { name: "claude skills" }).waitFor();
+  await page.locator(".page-head").getByRole("button", { name: "Rika" }).click();
+  await section.getByRole("listitem").first().waitFor();
   assert.deepEqual(problems, []);
   await context.close();
 });
 
-const working = (page) => page.locator(".rika-field").evaluate((node) => {
-  const ring = node.querySelector(".rika-mark .ring");
-  return { streaming: node.dataset.streaming === "true", accent: node.classList.contains("working"), animation: getComputedStyle(ring).animationName,
-    glow: getComputedStyle(node).boxShadow };
-});
+const working = (page) => page.locator(".rika-field").evaluate((node) => ({
+  streaming: node.dataset.streaming === "true", accent: node.classList.contains("working"), animation: getComputedStyle(node.querySelector(".rika-mark .ring")).animationName,
+}));
 
-test("while Rika writes, its mark turns and the field takes the accent, with no glow; then it rests", async () => {
-  const { page, rika, problems, context } = await harness();
-  await page.keyboard.press("Control+j");
-  assert.deepEqual(await working(page), { streaming: false, accent: false, animation: "none", glow: "none" });
-  rika.holdTurns();
-  await ask(page, "Add a task buy milk");
-  await page.waitForFunction(() => document.querySelector(".rika-field")?.dataset.streaming === "true");
-  const lit = await working(page);
-  assert.ok(lit.accent && lit.animation !== "none" && lit.glow === "none", JSON.stringify(lit));
-  rika.release();
-  await toasts(page).getByText("Added “buy milk” to your tasks.").waitFor();
-  await page.waitForFunction(() => document.querySelector(".rika-field")?.dataset.streaming === "false");
-  assert.equal((await working(page)).animation, "none");
-  assert.deepEqual(problems, []);
-  await context.close();
-});
+for (const reducedMotion of ["no-preference", "reduce"]) {
+  test(`while Rika writes the field takes the accent and her mark ${reducedMotion === "reduce" ? "stays still" : "turns"}; then it rests`, async () => {
+    const { page, rika, problems, context } = await harness({ reducedMotion });
+    await page.keyboard.press("Control+r");
+    assert.deepEqual(await working(page), { streaming: false, accent: false, animation: "none" });
+    rika.holdTurns();
+    await ask(page, "Add a task buy milk");
+    await page.waitForFunction(() => document.querySelector(".rika-field")?.dataset.streaming === "true");
+    const lit = await working(page);
+    assert.ok(lit.accent);
+    assert.equal(lit.animation === "none", reducedMotion === "reduce");
+    rika.release();
+    await dock(page).getByText("Added “buy milk” to your tasks.").waitFor();
+    await page.waitForFunction(() => document.querySelector(".rika-field")?.dataset.streaming === "false");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+}
 
-test("under Reduce motion the mark stays still while Rika writes", async () => {
-  const { page, rika, problems, context } = await harness({ reducedMotion: "reduce" });
-  rika.holdTurns();
-  await ask(page, "Add a task buy milk");
-  await page.waitForFunction(() => document.querySelector(".rika-field")?.dataset.streaming === "true");
-  const lit = await working(page);
-  assert.ok(lit.accent, "the field does not show that Rika is writing");
-  assert.equal(lit.animation, "none");
-  rika.release();
-  assert.deepEqual(problems, []);
-  await context.close();
-});
-
-test("Rika opening a view navigates; the shortcut toggles the drawer and Escape closes it", async () => {
+test("Rika opening a view navigates", async () => {
   const { page, rika, problems, context } = await harness();
   rika.send({ type: "navigate", view: "calendar" });
   await page.waitForFunction(() => window.rikaHarness.navigations.length === 1);
   assert.deepEqual(await page.evaluate(() => window.rikaHarness.navigations), ["calendar"]);
-  await page.keyboard.press("Control+j");
-  await drawer(page).waitFor();
-  await page.keyboard.press("Control+j");
-  await drawer(page).waitFor({ state: "detached" });
-  await page.keyboard.press("Control+j");
-  await drawer(page).getByRole("button", { name: "Close Rika" }).focus();
-  await page.keyboard.press("Escape");
-  await drawer(page).waitFor({ state: "detached" });
   assert.deepEqual(problems, []);
   await context.close();
 });
 
-test("earlier history loads into the drawer, oldest first", async () => {
-  const history = [
-    { kind: "message", id: 1, role: "user", text: "What's due before Lumen's interview?", created_at: "2026-11-02T11:05:00Z" },
-    { kind: "message", id: 2, role: "rika", text: "3 flashcard decks and the CUDA take-home.", tier: "standard", status: "done", reply_to: 1, created_at: "2026-11-02T11:05:04Z" },
-  ];
-  const { page, problems, context } = await harness({ history });
-  await page.keyboard.press("Control+j");
-  const texts = await drawer(page).locator("[data-entry]").allInnerTexts();
-  assert.match(texts[0], /What's due before Lumen's interview\?/);
-  assert.match(texts[1], /3 flashcard decks and the CUDA take-home\./);
-  assert.match(texts[1], /standard/i);
+test("a long history opens at its end with its days named, follows what is written, and lets you read back undisturbed", async () => {
+  const history = Array.from({ length: 30 }, (_, index) => ({ kind: "message", id: index + 1, role: index % 2 ? "rika" : "user", text: `Line ${index + 1}\nand more of it`, status: "done", created_at: new Date(Date.UTC(2026, 10, 2 + Math.floor(index / 15), 11, index)).toISOString() }));
+  const { page, rika, problems, context } = await harness({ onpage: true, history });
+  await page.getByText("Line 30").waitFor();
+  const scroller = page.locator(".page-scroll");
+  const below = () => scroller.evaluate((node) => Math.round(node.scrollHeight - node.scrollTop - node.clientHeight));
+  await page.waitForFunction(() => { const node = document.querySelector(".page-scroll"); return node.scrollTop > 0 && node.scrollHeight - node.scrollTop - node.clientHeight < 3; });
+  assert.equal(await page.locator(".conversation h3").count(), 2);
+  assert.equal(await page.evaluate(() => document.scrollingElement.scrollTop), 0, "the window scrolled");
   assert.equal(await toasts(page).count(), 0, "history raised toasts");
+  rika.send({ type: "token", message_id: 500, text: "One\ntwo\nthree\nfour\nfive\nsix" });
+  await page.getByText("three").waitFor();
+  await page.waitForTimeout(100);
+  assert.ok((await below()) < 3, "words being written run out of sight");
+  await scroller.evaluate((node) => { node.scrollTop = 0; });
+  await page.waitForTimeout(100);
+  rika.send({ type: "token", message_id: 500, text: "\nseven\neight" });
+  await page.getByText("eight").waitFor({ state: "attached" });
+  await page.waitForTimeout(100);
+  assert.equal(await scroller.evaluate((node) => node.scrollTop), 0, "reading back was interrupted");
   assert.deepEqual(problems, []);
   await context.close();
 });
 
-// The home panel ---------------------------------------------------------------------
-
-test("on screen, the home panel holds the conversation: replies land in it, never as toasts or a drawer", async () => {
-  const { page, rika, problems, context } = await harness({ panel: true });
-  const panel = page.getByRole("region", { name: "Rika" });
-  await panel.waitFor();
-  const [box, input] = await Promise.all([panel.boundingBox(), field(page).boundingBox()]);
-  assert.ok(input.y + input.height >= box.y + box.height - 12, "the field is not at the panel's foot");
-  await panel.getByText("Ask anything below. Hold Space to talk.").waitFor();
-  await ask(page, "Add a task buy milk");
-  await panel.getByText("Added “buy milk” to your tasks.").waitFor();
-  await panel.getByRole("article").filter({ hasText: "Added the task “buy milk”" }).getByRole("button", { name: "Undo" }).waitFor();
-  assert.equal(await toasts(page).count(), 0, "a toast showed beside the panel");
-  // An approval waits in the panel, not in a drawer.
+test("on her page an approval waits in the conversation, never in a dock, and Ctrl + R focuses her field", async () => {
+  const { page, problems, context } = await harness({ onpage: true });
+  await page.getByText("Ask anything. Hold Space to talk.").waitFor();
   await ask(page, "Start an agent");
-  const card = panel.getByRole("article").filter({ hasText: "Start omp in a herdr pane" });
-  await card.waitFor();
-  assert.equal(await drawer(page).count(), 0, "the approval opened the drawer over the panel");
-  assert.match(await panel.locator("header").first().innerText(), /1 waiting/);
+  const card = page.getByRole("article", { name: "Start omp in a herdr pane" });
   await card.getByRole("button", { name: "Approve" }).click();
   await card.getByText("Approved").waitFor();
-  // Ctrl + J focuses the panel's field instead of opening the drawer.
-  await page.locator("body").click({ position: { x: 10, y: 10 } });
-  await page.keyboard.press("Control+j");
+  assert.equal(await dock(page).count(), 0);
+  assert.equal(await toasts(page).count(), 0);
+  await tab(page, "Usage");
+  await page.keyboard.press("Control+r");
   await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Ask Rika");
-  assert.equal(await drawer(page).count(), 0);
+  assert.equal(await dock(page).count(), 0);
   assert.deepEqual(problems, []);
   await context.close();
 });
 
-// The model and thinking chips beside the field (kitty.core.rika.brain) ------------------
+test("on her page's other tabs a reply still lands as a toast", async () => {
+  const { page, rika, problems, context } = await harness({ onpage: true });
+  rika.holdTurns();
+  await ask(page, "Add a task buy milk");
+  await until(() => messagePosts(rika).length === 1, "the request");
+  await tab(page, "Memory");
+  rika.release();
+  await toasts(page).getByRole("listitem").filter({ hasText: "Added “buy milk” to your tasks." }).waitFor();
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("today's morning brief is rows that open their goal", async () => {
+  const match = (id, title) => ({ id, goal_id: 2, goal_title: "Land an internship", kind: "job", ref: String(id), title, detail: "Copper Fox", score: 1, urgent: false, due_at: null, classified_by: "keywords", status: "new", view: "jobs", created_at: now() });
+  const { page, problems, context } = await harness({ onpage: true,
+    history: [{ kind: "message", id: "m1", role: "rika", model: "brief", text: "Good morning. I found 2 things for your goals:\n• Trading Intern\n• Ops Intern", status: "done", created_at: now() }],
+    brief: { day: "2026-11-14", created_at: now(), seen: false, message_id: "m1", mail: { drafted: 0, scheduled: 0, sent: 0 }, notes: [], items: [match(1, "Trading Intern"), match(2, "Ops Intern")] } });
+  await page.getByText("Good morning. I found 2 things for your goals:").waitFor();
+  assert.equal(await page.getByText("• Trading Intern").count(), 0, "the brief is listed twice");
+  assert.equal(await page.getByRole("link", { name: /Trading Intern/ }).getAttribute("href"), "#goals/2");
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("Memory: a line is changed where it stands, one is added and forgotten, learned ones are pinned, and searching finds the rest", async () => {
+  const saved = [];
+  const state = {
+    prefs: [{ id: 1, text: "Keep replies short", source: "added", created_at: "t", updated_at: "t" }],
+    learned: Array.from({ length: 10 }, (_, index) => ({ id: index + 1, kind: "posting_skill", key: `s${index}`, text: `Skill ${index}`, weight: 1, evidence: [], detail: { postings: index + 1 }, pinned: false, created_at: "t", updated_at: "t" })),
+  };
+  const index = { total: 5, sources: [{ source: "page", label: "Pages", items: 5, refreshed_at: "2026-11-02T10:00:00Z" }] };
+  const memory = (method, path, body, q) => {
+    if (method === "POST") saved.push([path, body]);
+    if (path === "/api/rika/learnings") return { learnings: state.learned, jobs: {}, refreshed_at: null, forgotten: 0 };
+    const learned = path.match(/learnings\/(\d+)\/(pin|forget)/);
+    if (learned) {
+      const item = state.learned.find((entry) => entry.id === Number(learned[1]));
+      if (learned[2] === "pin") item.pinned = body.pinned;
+      else state.learned = state.learned.filter((entry) => entry !== item);
+      return { ok: true };
+    }
+    if (path === "/api/rika/preferences") {
+      state.prefs.push({ id: 9, text: body.text, source: "added", created_at: "t", updated_at: "t" });
+      return { preference: state.prefs.at(-1) };
+    }
+    const pref = path.match(/preferences\/(\d+)(\/delete)?/);
+    if (pref) {
+      const id = Number(pref[1]);
+      if (pref[2]) { state.prefs = state.prefs.filter((item) => item.id !== id); return { deleted: id }; }
+      const item = state.prefs.find((entry) => entry.id === id);
+      item.text = body.text;
+      return { preference: { ...item } };
+    }
+    return { preferences: state.prefs, index, notes_shared: false, results: q ? [{ source: "oplog", ref: "1", title: "notes block save", snippet: "", view: null }, { source: "page", ref: "4", title: "Cell biology", snippet: "short notes", view: "notes" }] : [] };
+  };
+  const { page, problems, context } = await harness({ onpage: true, modules: ["applyai"], memory });
+  await tab(page, "Memory");
+  const about = page.getByRole("list", { name: "About you" });
+  await about.getByRole("button", { name: "Keep replies short", exact: true }).click();
+  const edit = about.getByRole("textbox", { name: "What Rika remembers" });
+  await edit.fill("Keep replies to one line");
+  await edit.press("Enter");
+  await about.getByRole("button", { name: "Keep replies to one line", exact: true }).waitFor();
+  // Escape leaves a line as it was.
+  await about.getByRole("button", { name: "Keep replies to one line", exact: true }).click();
+  await edit.fill("nonsense");
+  await edit.press("Escape");
+  await about.getByRole("button", { name: "Keep replies to one line", exact: true }).waitFor();
+  await about.getByRole("textbox", { name: "Tell Rika something to remember" }).fill("No meetings on Friday");
+  await page.keyboard.press("Enter");
+  await about.getByText("No meetings on Friday").waitFor();
+  await about.getByRole("button", { name: "Forget “No meetings on Friday”" }).click();
+  await about.getByText("No meetings on Friday").waitFor({ state: "detached" });
+  assert.deepEqual(saved, [["/api/rika/preferences/1", { text: "Keep replies to one line" }], ["/api/rika/preferences", { text: "No meetings on Friday" }], ["/api/rika/preferences/9/delete", {}]]);
+
+  const learned = page.getByRole("list", { name: "From your job search" });
+  assert.equal(await learned.getByText(/^Skill \d$/).count(), 8);
+  await learned.getByRole("button", { name: "Show all 10" }).click();
+  assert.equal(await learned.getByText(/^Skill \d$/).count(), 10);
+  await learned.getByRole("button", { name: "Pin “Skill 3”" }).click();
+  await learned.getByRole("listitem").filter({ hasText: "Skill 3" }).getByText("Pinned").waitFor();
+  await learned.getByRole("button", { name: "Forget “Skill 9”" }).click();
+  await learned.getByText("Skill 9").waitFor({ state: "detached" });
+
+  await page.getByRole("searchbox", { name: "Search what Rika knows" }).fill("SHORT");
+  assert.equal(await about.count(), 0, "a line that does not match stays");
+  const found = page.getByRole("list", { name: "In your things" });
+  assert.equal(await found.getByRole("link", { name: /Cell biology/ }).getAttribute("href"), "#notes");
+  assert.equal(await found.getByRole("listitem").count(), 1, "her own record of edits is listed");
+  await page.getByRole("searchbox", { name: "Search what Rika knows" }).fill("one line");
+  await about.getByText("Keep replies to one line").waitFor();
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("Usage: today, 30 days and the daily limit; the menu chooses whose logs are counted", async () => {
+  const none = { input: 0, cache_read: 0, cache_write: 0, output: 0, cost_usd: 0 };
+  const kinds = [{ kind: "omp", label: "omp", enabled: true }, { kind: "codex", label: "Codex", enabled: false }];
+  const posts = [];
+  const usage = () => ({ scanning: false, skipped: 0, kinds, models: [], sessions: [], total: { ...none, cost_usd: 12.5 },
+    days: ["2026-11-13", "2026-11-14"].map((day, index) => ({ day, sources: { rika: none, ai: none, claude: none, codex: none, omp: { ...none, input: 1000, cost_usd: index + 1 } } })) });
+  const { page, problems, context } = await harness({ onpage: true, setup: async (context) => {
+    await context.route("**/api/usage", (route) => route.fulfill({ json: usage() }));
+    await context.route("**/api/ai/status", (route) => route.fulfill({ json: { spent_today: 0.25, daily_budget_usd: 1 } }));
+    await context.route("**/api/usage/settings", (route) => {
+      posts.push(route.request().postDataJSON());
+      kinds.find((item) => item.kind === posts.at(-1).kind).enabled = posts.at(-1).enabled;
+      return route.fulfill({ json: usage() });
+    });
+  } });
+  await tab(page, "Usage");
+  const section = page.getByRole("region", { name: "Usage" });
+  await section.getByText("$0.25 of $1.00").waitFor();
+  const said = await section.innerText();
+  assert.match(said, /Today\s+\$2\.00/);
+  assert.match(said, /30 days\s+\$12\.50/);
+  await section.getByRole("img", { name: "Tokens per day for 2 days" }).focus();
+  await page.keyboard.press("ArrowLeft");
+  await section.getByText("Nov 14 · 1k tokens · $2.00").waitFor();
+  await page.getByRole("button", { name: "More" }).click();
+  assert.equal(await page.getByRole("menuitemradio", { name: "Count omp" }).getAttribute("aria-checked"), "true");
+  await page.getByRole("menuitemradio", { name: "Count Codex" }).click();
+  await until(() => posts.length === 1, "the choice");
+  assert.deepEqual(posts, [{ kind: "codex", enabled: true }]);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+// The model and thinking menus in the field ------------------
 
 const LEVELS = ["off", "low", "medium", "high", "max"];
 const TIER_MODELS = { fast: "", standard: "", deep: "" };
@@ -536,25 +683,20 @@ const OMP_CATALOG = { provider: "omp", auto: ["off", "low", "high"], models: [
 ] };
 const chip = (page, name) => page.getByRole("combobox", { name });
 const menuOptions = async (page, name) => (await page.getByRole("listbox", { name }).getByRole("option").allInnerTexts()).map((text) => text.replace(/\s+/g, " ").trim());
-/** Waits for the menus' open and close transitions. */
-const settled = (page) => page.evaluate(() => Promise.all(document.getAnimations().filter((animation) => animation.effect?.getTiming().iterations !== Infinity).map((animation) => animation.finished)));
 const brainPosts = (rika) => rika.posts.filter((post) => post.path === "/api/rika/brain").map((post) => post.body);
 
 test("with omp, the Model chip lists Auto and omp's models; a model that lacks the effort takes the nearest it has", async () => {
-  const { page, rika, problems, context } = await harness({ panel: true, brain: brainOf("omp"), catalog: OMP_CATALOG });
+  const { page, rika, problems, context } = await harness({ onpage: true, viewport: { width: 560, height: 800 }, brain: brainOf("omp"), catalog: OMP_CATALOG });
   await chip(page, "Model").waitFor();
   // Show the saved effort honestly even when Auto's catalog has since changed.
   assert.equal((await chip(page, "Model").innerText()).trim(), "Auto");
   assert.equal((await chip(page, "Thinking").innerText()).trim(), "Medium");
-  // In the narrow home panel the chips take a line of their own: the words keep the field's width.
+  // In a narrow place the menus take a line of their own: the words keep the field's width.
   const [box, input] = await Promise.all([page.locator(".rika-field").boundingBox(), field(page).boundingBox()]);
   assert.ok(input.width > box.width * 0.8, `the chips squeeze the field's words (${input.width} of ${box.width})`);
   await chip(page, "Model").click();
   assert.deepEqual(await menuOptions(page, "Model"), ["Auto by request ✓", "Claude Opus 5.5 anthropic/claude-opus-5-5",
     "Claude Sonnet 5.5 anthropic/claude-sonnet-5-5", "Claude Haiku 5.5 anthropic/claude-haiku-5-5", "GPT-5 Codex openai-codex/gpt-5-codex"]);
-  await mkdir("/tmp/rika-model-effort", { recursive: true });
-  await settled(page);
-  await page.screenshot({ path: "/tmp/rika-model-effort/model-menu.png" });
   await page.getByRole("option", { name: /Claude Opus 5\.5/ }).click();
   await until(() => brainPosts(rika).length === 1, "the model choice");
   assert.deepEqual(brainPosts(rika)[0], { provider: "omp", models: TIER_MODELS, model: "anthropic/claude-opus-5-5", thinking: "medium" });
@@ -575,15 +717,13 @@ test("with omp, the Model chip lists Auto and omp's models; a model that lacks t
   await chip(page, "Thinking").click();
   assert.deepEqual(await menuOptions(page, "Thinking"), ["Off", "Low", "High ✓"]);
   await page.keyboard.press("Escape");
-  await settled(page);
-  await page.screenshot({ path: "/tmp/rika-model-effort/chips.png" });
   assert.deepEqual(problems, []);
   await context.close();
 });
 
 test("with OpenRouter both chips show too; a long catalog is searchable", async () => {
   const models = Array.from({ length: 12 }, (_, index) => ({ id: `vendor/model-${index}`, label: `Vendor: Model ${index}`, thinking: index % 2 ? ["off"] : ["off", "low", "medium", "high"] }));
-  const { page, rika, problems, context } = await harness({ panel: true, brain: brainOf("openrouter", { thinking: "off" }),
+  const { page, rika, problems, context } = await harness({ onpage: true, viewport: { width: 560, height: 800 }, brain: brainOf("openrouter", { thinking: "off" }),
     catalog: { provider: "openrouter", auto: LEVELS, models } });
   await chip(page, "Model").waitFor();
   assert.equal((await chip(page, "Thinking").innerText()).trim(), "Off");
@@ -600,17 +740,17 @@ test("with OpenRouter both chips show too; a long catalog is searchable", async 
   await context.close();
 });
 
-test("the panel names what is open and sends it with each message; a suggestion sends at once and × skips one message", async () => {
-  const { page, rika, problems, context } = await harness({ panel: true });
-  const panel = page.getByRole("region", { name: "Rika" });
+test("her dock names what is open and sends it with each message; a suggestion sends at once and × skips one message", async () => {
+  const { page, rika, problems, context } = await harness();
+  await page.keyboard.press("Control+r");
+  const panel = dock(page);
   await panel.waitFor();
-  assert.equal(await panel.getByText("Looking at").count(), 0, "a chip shows with nothing open");
+  assert.equal(await panel.locator(".rika-focus").count(), 0, "it names something with nothing open");
   const deck = { kind: "deck", id: 7, title: "Cell biology", detail: "3 cards due" };
   await page.evaluate((item) => window.rikaHarness.focus("flashcards", item), deck);
-  await panel.getByText("Cell biology").waitFor();
-  assert.match(await panel.locator(".rika-focus").innerText(), /Looking at · Cell biology/);
+  await panel.getByText("Looking at Cell biology").waitFor();
   await panel.getByRole("group", { name: "Ask about this" }).getByRole("button", { name: "Quiz me on this deck" }).click();
-  const sent = () => rika.posts.filter((post) => post.path === "/api/rika/messages").map((post) => post.body);
+  const sent = () => messagePosts(rika);
   await until(() => sent().length === 1, "the suggestion");
   assert.deepEqual(sent()[0], { text: "Quiz me on this deck", context: { view: "flashcards", item: deck } });
   // × leaves the item out of the next message only.
@@ -634,29 +774,27 @@ test("the panel names what is open and sends it with each message; a suggestion 
 });
 
 test("without the voice module Rika is text only: Space types, no Brain dump, no hint", async () => {
-  const { page, rika, problems, context } = await harness({ panel: true, modules: [] });
-  const panel = page.getByRole("region", { name: "Rika" });
-  await panel.getByText("Ask anything below.", { exact: true }).waitFor();
+  const { page, rika, problems, context } = await harness({ onpage: true, modules: [] });
+  await page.getByText("Ask anything.", { exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: "Brain dump" }).count(), 0);
   await field(page).focus();
   await page.keyboard.down(" ");
   await page.waitForTimeout(500);
   await page.keyboard.up(" ");
   assert.equal(await field(page).inputValue(), " ", "a held Space did not type");
-  assert.equal(rika.voice.controls.length, 0, "the microphone was opened");
   await page.evaluate(async () => (await import("/src/lib/rika/session.svelte.ts")).rika.listen("dump"));
   assert.equal(rika.voice.controls.length, 0, "a brain dump started without the voice module");
   assert.deepEqual(problems, []);
   await context.close();
 });
 
-// Voice and brain dumps (Q3 A, Q4 C, Q5 A, Q6 C, Q7 A, Q8 A, Q20 A) ------------------
+// Voice and brain dumps ------------------------------------------------------------------
 
 const listeningMode = (page) => page.evaluate(() => document.querySelector(".rika-field")?.dataset.listening ?? null);
 
 test("with voice on, Space types the moment it goes down, and a letter pressed before it comes up is typing, not talking", async () => {
   const { page, rika, problems, context } = await harness();
-  await page.keyboard.press("Control+j");
+  await page.keyboard.press("Control+r");
   await field(page).fill("hi");
   await page.keyboard.down(" ");
   assert.equal(await field(page).inputValue(), "hi ", "the space waited for the key to come up");
@@ -673,7 +811,7 @@ test("with voice on, Space types the moment it goes down, and a letter pressed b
 
 test("a Space tap types a space; a hold past 0.3 s listens, the mark turns, and letting go sends it spoken", async () => {
   const { page, rika, problems, context } = await harness();
-  await page.keyboard.press("Control+j");
+  await page.keyboard.press("Control+r");
   await field(page).fill("hi");
   await field(page).press("Space");
   assert.equal(await field(page).inputValue(), "hi ", "a tap did not type its space");
@@ -687,20 +825,18 @@ test("a Space tap types a space; a hold past 0.3 s listens, the mark turns, and 
   await until(() => rika.voice.bytes > 16000, "microphone audio on the socket");
   assert.deepEqual(rika.voice.controls[0], { type: "voice.start", session: rika.voice.controls[0].session, mode: "command" });
   await page.waitForFunction(() => document.querySelector('[aria-label="Ask Rika"]').placeholder.startsWith("Add a task"));
-  // Q5: no keycap, even while listening.
-  assert.equal(await drawer(page).locator("kbd").count(), 0);
   assert.equal(await field(page).inputValue(), "", "holding typed spaces");
   await page.keyboard.up(" ");
   await until(() => rika.posts.some((post) => post.path === "/api/rika/messages"), "the spoken request");
   assert.deepEqual(rika.posts.at(-1).body, { text: "Add a task buy milk", spoken: true });
   assert.ok(rika.voice.controls.some((control) => control.type === "voice.stop"));
-  await toasts(page).getByText("Added “buy milk” to your tasks.").waitFor();
+  await dock(page).getByText("Added “buy milk” to your tasks.").waitFor();
   assert.equal(await listeningMode(page), null);
-  // Q6 C: the reply to a spoken request is spoken back.
+  // The reply to a spoken request is spoken back.
   await page.waitForFunction(() => window.__played.length === 1);
   assert.ok(rika.gets.some((path) => /^\/api\/rika\/speech\/\d+$/.test(path)));
   assert.match(await page.evaluate(() => window.__played[0]), /^data:audio\/wav;base64,/);
-  await drawer(page).locator(".you").getByText("spoken", { exact: true }).waitFor();
+  assert.match(await dock(page).getByText("Add a task buy milk", { exact: true }).getAttribute("title"), /spoken/);
   assert.deepEqual(problems, []);
   await context.close();
 });
@@ -708,7 +844,7 @@ test("a Space tap types a space; a hold past 0.3 s listens, the mark turns, and 
 test("a typed request is never spoken; Escape drops what is being said", async () => {
   const { page, rika, problems, context } = await harness();
   await ask(page, "Add a task buy milk");
-  await toasts(page).getByText("Added “buy milk” to your tasks.").waitFor();
+  await dock(page).getByText("Added “buy milk” to your tasks.").waitFor();
   await field(page).fill("remind me");
   await page.keyboard.down(" ");
   await page.waitForFunction(() => document.querySelector(".rika-field")?.dataset.listening === "command");
@@ -726,15 +862,15 @@ test("a typed request is never spoken; Escape drops what is being said", async (
   await context.close();
 });
 
-test("a long hold becomes a brain dump: the live transcript follows in the drawer, the plan arrives grouped by area", async () => {
+test("a long hold becomes a brain dump: the live transcript follows in her dock, the plan arrives grouped by area", async () => {
   const { page, rika, problems, context } = await harness();
-  await page.keyboard.press("Control+j");
+  await page.keyboard.press("Control+r");
   await field(page).focus();
   await page.keyboard.down(" ");
   await page.waitForFunction(() => document.querySelector(".rika-field")?.dataset.listening === "dump", null, { timeout: 12_000 });
   await page.keyboard.up(" ");
   assert.ok(rika.voice.controls.some((control) => control.type === "voice.mode" && control.mode === "dump"));
-  const history = drawer(page);
+  const history = dock(page);
   const transcript = history.getByRole("region", { name: "Brain dump transcript" });
   await transcript.getByText("Make me cards on SN1 and SN2.").waitFor({ timeout: 10_000 });
   assert.equal(await listeningMode(page), "dump", "letting go ended the dump");
@@ -750,28 +886,29 @@ test("a long hold becomes a brain dump: the live transcript follows in the drawe
     ["Notes", "Calendar", "Cards", "Agents"]);
   assert.equal(await plan.getByRole("checkbox", { checked: true }).count(), 9);
   assert.ok(await plan.getByRole("button", { name: "Approve all 5" }).isVisible());
-  assert.match(await plan.innerText(), /Rika asks|Which Tuesday\?/);
+  await plan.getByRole("group", { name: "Rika asks: Which Tuesday?" }).waitFor();
   assert.match(await plan.innerText(), /Approving starts it/);
   // Untick the worker and choose next Tuesday, then approve the rest.
   await plan.getByRole("checkbox", { name: "omp on the habit tracker" }).uncheck();
   await plan.getByRole("button", { name: "Next Tue 10 Nov" }).click();
   await plan.getByRole("button", { name: "Approve 4 of 5" }).click();
   assert.deepEqual(rika.posts.at(-1), { path: "/api/rika/plans/77", body: { decision: "approve", items: ["i1", "i2", "i3", "i4"], choices: { i3: 1 } }, header: "1" });
-  const done = drawer(page).getByRole("article", { name: "Brain dump plan" });
+  const done = dock(page).getByRole("article", { name: "Brain dump plan" });
   await done.getByText("Done", { exact: true }).waitFor();
   assert.match(await done.innerText(), /Study group \(Tue 10 Nov, 19:00\)/);
-  assert.match(await done.innerText(), /SN1 or SN2\? · E1 or E2\?/);
-  assert.match(await done.innerText(), /Dump note: Brain dump · Tue 3 Nov, 21:14/);
+  assert.equal(await done.getByRole("button", { name: "E1 or E2?" }).count(), 1);
+  assert.doesNotMatch(await done.innerText(), /habit tracker/, "what was left out is still listed");
+  assert.equal(await done.getByRole("link", { name: "Brain dump · Tue 3 Nov, 21:14" }).getAttribute("href"), "#notes/5");
   await done.getByRole("button", { name: "Orgo midterm (Fri 6 Nov, 10:00)" }).click();
   await page.waitForFunction(() => window.rikaHarness.navigations.includes("calendar"));
   assert.deepEqual(problems, []);
   await context.close();
 });
 
-test("Brain dump from the drawer keeps listening until Make plan; ticking an area off and Dismiss make nothing", async () => {
+test("Brain dump from her dock keeps listening until Make plan; ticking an area off and Dismiss make nothing", async () => {
   const { page, rika, problems, context } = await harness();
-  await page.keyboard.press("Control+j");
-  const history = drawer(page);
+  await page.keyboard.press("Control+r");
+  const history = dock(page);
   await history.getByRole("button", { name: "Brain dump" }).click();
   await page.waitForFunction(() => document.querySelector(".rika-field")?.dataset.listening === "dump");
   await until(() => rika.voice.controls.length > 0, "voice.start");
@@ -785,77 +922,57 @@ test("Brain dump from the drawer keeps listening until Make plan; ticking an are
   await plan.getByRole("button", { name: "Dismiss" }).click();
   assert.deepEqual(rika.posts.at(-1).body, { decision: "dismiss" });
   await plan.getByText("Dismissed").waitFor();
-  assert.ok(await history.isVisible(), "a drawer opened by hand closed by itself");
+  assert.ok(await history.isVisible(), "a dock opened by hand closed by itself");
   assert.deepEqual(problems, []);
   await context.close();
 });
 
-test("each reply carries its readout: tier, remembered path, tokens in (cached), out and cost; no model reads Direct", async () => {
-  const history = [
-    { kind: "message", id: 1, role: "user", text: "Add a card: a closure is a function plus its scope", created_at: "2026-11-02T11:05:00Z" },
-    { kind: "message", id: 2, role: "rika", text: "Added to “JavaScript interview”.", tier: "fast", model: "demo/fast", cost_usd: 0.0002, status: "done", reply_to: 1, created_at: "2026-11-02T11:05:02Z",
-      usage: { tokens_in: 1180, tokens_cached: 960, tokens_out: 64, path: ["find_deck", "add_card"], signature: "add-card", remembered: true, shortcut: false } },
-    { kind: "message", id: 3, role: "user", text: "Add a card: hoisting moves declarations up", created_at: "2026-11-02T11:06:00Z" },
-    { kind: "message", id: 4, role: "rika", text: "Added to “JavaScript interview”.", tier: "fast", model: "shortcut", cost_usd: null, status: "done", reply_to: 3, created_at: "2026-11-02T11:06:01Z",
-      usage: { tokens_in: 0, tokens_cached: 0, tokens_out: 0, path: ["find_deck", "add_card"], signature: "add-card", remembered: true, shortcut: true } },
-  ];
-  const { page, problems, context } = await harness({ history });
-  await page.keyboard.press("Control+j");
-  const replies = drawer(page).locator('[data-entry="message"] .said');
-  await replies.first().waitFor();
-  const model = replies.nth(0);
-  assert.equal((await model.locator(".rika-chip").innerText()).toLowerCase(), "fast");
-  await model.getByText("remembered path find_deck → add_card · 1,180 in (960 cached) · 64 out · $0.0002").waitFor();
-  const shortcut = replies.nth(1);
-  assert.equal(await shortcut.locator(".rika-chip").getAttribute("data-tier"), "direct");
-  assert.equal((await shortcut.locator(".rika-chip").innerText()).toLowerCase(), "direct");
-  await shortcut.getByText("find_deck → add_card · 0 tokens · $0").waitFor();
-  // A live deterministic reply: its toast's chip says Direct too.
-  await ask(page, "Move my study block to 2");
-  const toast = toasts(page).getByRole("listitem").filter({ hasText: "Moved “Study: React deck” to 14:00." });
-  await toast.waitFor();
-  assert.equal((await toast.locator("[data-tier]").innerText()).toLowerCase(), "direct");
-  assert.equal(await toast.locator("[data-tier]").getAttribute("title"), "Direct · move_event · 0 tokens · $0");
-  await drawer(page).getByText("move_event · 0 tokens · $0").waitFor();
-  assert.deepEqual(problems, []);
-  await context.close();
+const mail = (id, extra) => ({
+  kind: "mail", id: id.padEnd(32, "0"), mail_id: `m-${id}`, message_id: null, thread_id: null, to: "Maya Chen <maya@example.test>", subject: "Re: Onsite interview: pick a time",
+  body: "Hi Maya,\n\nTuesday after 1pm or Thursday morning both work.\n\nBest,\nAlex", reply_kind: "scheduling", status: "draft", auto: false,
+  send_after: null, sent_at: null, error: null, original: null, created_at: now(), updated_at: now(), ...extra,
 });
 
-test("a mail item: who and what, Auto-send · scheduling with an Undo-send countdown, and once sent Gmail can't unsend it", async () => {
-  const mail = (id, extra) => ({
-    kind: "mail", id: id.padEnd(32, "0"), mail_id: `m-${id}`, message_id: null, thread_id: null, to: "Maya Chen <maya@example.test>", subject: "Re: Onsite interview: pick a time",
-    body: "Hi Maya,\n\nTuesday after 1pm or Thursday morning both work.\n\nBest,\nAlex", reply_kind: "scheduling", status: "scheduled", auto: true,
-    send_after: new Date(Date.now() + 25_000).toISOString(), sent_at: null, error: null, original: null, created_at: now(), updated_at: now(), ...extra,
-  });
-  const held = mail("a", {});
-  const waiting = mail("b", { to: "Prof. Okafor <okafor@example.test>", subject: "Re: TA cover for Thursday lab?", reply_kind: "question", status: "draft", auto: false, send_after: null, body: "Yes, I can cover Thursday's 3–5 lab." });
-  const { page, rika, problems, context } = await harness({ history: [held, waiting] });
-  await page.keyboard.press("Control+j");
-  const card = drawer(page).getByRole("article", { name: /Reply to Maya Chen/ });
+test("one reply to send shows its words; an automatic one counts down with Undo, then says it was sent", async () => {
+  const held = mail("a", { status: "scheduled", auto: true, send_after: new Date(Date.now() + 25_000).toISOString() });
+  const { page, rika, problems, context } = await harness({ onpage: true, history: [held] });
+  const card = page.getByRole("article", { name: /Reply to Maya Chen/ });
   await card.waitFor();
-  const text = await card.innerText();
-  assert.match(text, /Maya Chen <maya@example\.test>/);
-  assert.match(text, /Re: Onsite interview: pick a time/);
-  assert.match(text, /Tuesday after 1pm/);
-  assert.match(text, /auto-send · scheduling/i);
-  const undo = card.getByRole("button", { name: /^Undo send 0:2\d$/ });
-  await undo.waitFor();
-  const first = await undo.innerText();
-  await page.waitForFunction((before) => [...document.querySelectorAll("button")].some((node) => /^Undo send /.test(node.textContent.trim()) && node.textContent.trim() !== before), first);
-  await undo.click();
-  await card.getByText("Cancelled").waitFor();
+  assert.match(await card.innerText(), /Maya Chen <maya@example\.test>\s+Re: Onsite interview: pick a time[\s\S]+Tuesday after 1pm/);
+  const left = card.getByText(/^Sends in 0:2\d$/);
+  const first = await left.innerText();
+  await page.waitForFunction((before) => [...document.querySelectorAll(".state")].some((node) => /^Sends in /.test(node.textContent) && node.textContent !== before), first);
+  await card.getByRole("button", { name: "Undo" }).click();
+  await card.getByText("Not sent").waitFor();
   assert.deepEqual(rika.posts.at(-1), { path: `/api/rika/mail/drafts/${"a".padEnd(32, "0")}/undo`, body: {}, header: "1" });
-  // A draft waits for one tap; Send holds it with the countdown.
-  const okafor = drawer(page).getByRole("article", { name: /Reply to Prof\. Okafor/ });
-  assert.match(await okafor.innerText(), /Reply · question/i);
-  await okafor.getByRole("button", { name: "Send", exact: true }).click();
-  await okafor.getByRole("button", { name: /^Undo send 0:(2\d|30)$/ }).waitFor();
-  assert.deepEqual(rika.posts.at(-1), { path: `/api/rika/mail/drafts/${"b".padEnd(32, "0")}/send`, body: {}, header: "1" });
-  // The stream says it went out: no more Undo, and the copy says it can't be unsent.
+  await card.getByRole("button", { name: "Send", exact: true }).click();
+  await card.getByText(/^Sends in 0:(2\d|30)$/).waitFor();
   rika.send({ type: "mail", mail: { ...held, status: "sent", send_after: null, sent_at: now(), updated_at: now() } });
-  await card.getByText("Sent. Gmail can't unsend it.").waitFor();
-  assert.match(await card.innerText(), /Auto-sent · scheduling/i);
+  await card.getByText("Sent automatically").waitFor();
   assert.equal(await card.getByRole("button").count(), 0);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("several replies are rows of one card: each opens to its words, and Send all leaves out one you pulled back", async () => {
+  const history = [mail("a", {}), mail("b", { to: "Prof. Okafor <okafor@example.test>", subject: "Re: TA cover", body: "Yes, I can cover Thursday." }), mail("c", { to: "Jo <jo@example.test>" }), mail("d", { to: "Kim <kim@example.test>" })];
+  const { page, rika, problems, context } = await harness({ onpage: true, history });
+  const card = page.getByRole("article", { name: "Replies to send" });
+  await card.getByText("4 replies to send").waitFor();
+  assert.equal(await card.getByText("Yes, I can cover Thursday.").count(), 0);
+  await card.getByRole("button", { name: /Prof\. Okafor/ }).click();
+  await card.getByText("Yes, I can cover Thursday.").waitFor();
+  await card.getByRole("button", { name: "Send", exact: true }).click();
+  await card.getByRole("button", { name: /^Undo: reply to Prof\. Okafor/ }).click();
+  await card.getByText("Not sent").waitFor();
+  await card.getByRole("button", { name: /Kim/ }).click();
+  await card.getByRole("button", { name: "Discard", exact: true }).click();
+  await card.getByText("2 replies to send").waitFor();
+  const before = rika.posts.length;
+  await card.getByRole("button", { name: "Send all" }).click();
+  await until(() => rika.posts.length === before + 2, "both sends");
+  assert.deepEqual(rika.posts.slice(before).map((post) => post.path), ["a", "c"].map((id) => `/api/rika/mail/drafts/${id.padEnd(32, "0")}/send`));
+  await card.getByRole("button", { name: /^Undo: reply to Jo/ }).waitFor();
   assert.deepEqual(problems, []);
   await context.close();
 });

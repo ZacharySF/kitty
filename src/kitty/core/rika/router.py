@@ -9,7 +9,7 @@ Routing is a local heuristic, so the router itself costs no tokens. The loop the
 escalates one tier when a tool call fails validation or a reply is incomplete
 (:func:`escalate`). A per-request override always wins.
 
-Tiers map to OpenRouter models chosen in Settings → AI (``ai_settings.rika_*_model``);
+Tiers map to OpenRouter models chosen in Settings → Rika (``ai_settings.rika_*_model``);
 an empty setting uses the default for the provider family of the main model.
 """
 from __future__ import annotations
@@ -19,7 +19,7 @@ import sqlite3
 from dataclasses import dataclass
 
 TIERS = ("fast", "standard", "deep")
-#: Default models per provider family (the prefix of the main Settings → AI model);
+#: Default models per provider family (the prefix of the main Settings → Rika model);
 #: "" is the family-less default used before a main model is chosen.
 DEFAULTS: dict[str, dict[str, str]] = {
     "anthropic": {"fast": "anthropic/claude-haiku-4.5", "standard": "anthropic/claude-sonnet-4.5",
@@ -71,7 +71,7 @@ def escalate(tier: str) -> str | None:
 
 
 def configured(conn: sqlite3.Connection) -> dict[str, str]:
-    """The tier models saved in Settings → AI; '' means the family default."""
+    """The tier models saved in Settings → Rika; '' means the family default."""
     row = conn.execute("SELECT rika_fast_model,rika_standard_model,rika_deep_model FROM ai_settings WHERE id=1").fetchone()
     return dict(zip(TIERS, tuple(row)))
 

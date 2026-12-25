@@ -1,13 +1,11 @@
-<!-- Imports & Google: ICS/CSV import and export, reminder notifications, Google Calendar sync and the
-     reviewed resource editor. Mounted with the calendar so a running Google task keeps polling (and
+<!-- Import and sync: ICS and CSV files, and Google Calendar with its reviewed requests. Mounted with the calendar so a running Google task keeps polling (and
      refreshing the calendar) while another section is open; the panels render only when `visible`. -->
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import { Button } from "@nunera/bracket";
   import { api, type TaskRecord } from "../api";
   import GoogleConflict, { type ConflictEvent } from "../GoogleConflict.svelte";
-  import { notifier } from "../notifications.svelte";
-  import type { ThemeTokens } from "../themes/contract";
+  import { currentTheme, THEME_EVENT } from "../themes";
+  import { getTheme } from "../themes/catalog";
   import Select from "../ui/Select.svelte";
   import { useWorkspaceContext } from "../workspaceContext.svelte";
   import { addDays } from "./dates";
@@ -15,14 +13,13 @@
   import type { Cal, CalendarEvent } from "./types";
 
   type Painted = Pick<CalendarEvent, "calendar_id" | "subject_id" | "color">;
-  let { visible, active, demo, tz, anchor, theme, paint, run, load, onerror, onnotice, onundo }: {
+  let { visible, active, demo, tz, anchor, paint, run, load, onerror, onnotice, onundo }: {
     visible: boolean;
     /** The calendar is the active pane: Escape closes a pending operation review only then. */
     active: boolean;
     demo: boolean;
     tz: string;
     anchor: string;
-    theme: ThemeTokens;
     paint: (item: Painted) => string;
     /** The calendar's save wrapper: clears the error and notice, counts pending work, reports failures. */
     run: (work: () => Promise<unknown>) => Promise<unknown>;
@@ -216,7 +213,7 @@
         confirmed: true,
         items: importRows.filter((v) => v.selected),
       });
-      onnotice(`Imported ${result.created.length}; skipped ${result.duplicates.length} duplicates.`);
+      onnotice(`Imported ${result.created.length}.${result.duplicates.length ? ` ${result.duplicates.length} were already here.` : ""}`);
       onundo(result.undo_ids.at(-1) || null);
       clearImport();
       await load();
@@ -228,7 +225,7 @@
         "/calendar/import-jobs",
         {},
       );
-      onnotice(`Refreshed ${result.changed} linked dates. ${result.review_errors.length} source dates need review.`);
+      onnotice(`${result.changed} linked dates changed.${result.review_errors.length ? ` ${result.review_errors.length} need a look below.` : ""}`);
       if (result.review_errors.length) googleResult = result.review_errors;
       await load();
     });
@@ -310,6 +307,22 @@
     });
     input.value = "";
   }
+  const disconnect = (revoke: boolean) => run(async () => {
+    if (!window.confirm(revoke ? "Take back rika!'s access at Google and forget it here?" : "Forget the Google connection here? Your events stay.")) return;
+    await api("/calendar/google/disconnect", { confirmed: true, revoke });
+    await loadGoogle();
+  });
+  const unlink = (c: Cal) => run(async () => {
+    if (!window.confirm(`Unlink ${c.name}? Its events stay here and at Google.`)) return;
+    await api("/calendar/google/unselect", { calendar_id: c.id, revision: c.revision, confirmed: true });
+    await loadGoogle();
+    await load();
+  });
+  /** Every pending write, deleted events included, and who Google may email. */
+  const previewSync = () => run(async () => {
+    syncPreview = await api<SyncPreview>("/calendar/google/preview", { calendar_ids: linked, send_updates: sendUpdates });
+    syncApproved = false;
+  });
   function template() {
     const allowed = resourceActions[resource];
     if (!allowed.includes(action)) action = allowed[0];
@@ -521,9 +534,7 @@
     operationRequest = null;
     operationReview = null;
     operationApproved = false;
-    onnotice(
-      "Copied the returned ID and ETag. Prepare the operation to review the exact request and live recipients.",
-    );
+    onnotice("ID and ETag filled in.");
   }
   $effect(() => {
     syncDirection;
@@ -535,11 +546,20 @@
     });
   });
 
+  let theme = $state(getTheme(currentTheme()));
   onMount(() => {
     void loadGoogle();
     const timer = setInterval(() => void pollTask(), 1200);
-    return () => clearInterval(timer);
+    const syncTheme = () => (theme = getTheme(currentTheme()));
+    window.addEventListener(THEME_EVENT, syncTheme);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener(THEME_EVENT, syncTheme);
+    };
   });
+  const connected = $derived(!!googleStatus?.authorized);
+  /** Google takes one request at a time, and none in the demo. */
+  const busy = $derived(demo || googleTask?.status === "running");
 </script>
 
 <svelte:window onkeydown={(e) => {
@@ -547,273 +567,140 @@
 }} />
 
 {#if visible}
-    <section class="panel" aria-labelledby={`${pane.id}-imports-title`}>
-      <h2 id={`${pane.id}-imports-title`}>Import / export</h2>
+  <div class="page">
+    <section aria-labelledby={`${pane.id}-imports-title`}>
+      <h2 id={`${pane.id}-imports-title`}>Files</h2>
       <!-- The native pickers stay hidden; plain buttons open them and the picked file's name follows. -->
       <input type="file" hidden accept=".ics,text/calendar" bind:this={icsInput} onchange={(e) => importFile(e.currentTarget, "ics")} />
       <input type="file" hidden accept=".csv,text/csv" bind:this={csvInput} onchange={(e) => importFile(e.currentTarget, "csv")} />
       <div class="controls">
-        <Button size="sm" title="Preview events from an .ics file before importing" onclick={() => icsInput?.click()}>Import ICS…</Button>
-        <Button size="sm" title="CSV headers: title,date; optional job_id,kind,timezone,url,description" onclick={() => csvInput?.click()}>Import CSV…</Button>
-        <Button size="sm" onclick={exportFile}>Export ICS</Button>
-        <Button size="sm" title="Re-read dates from linked applications and opportunities" onclick={refreshSources}>Refresh linked dates</Button>
-        {#if importName}<span class="picked">{importName}</span>{/if}
+        <button type="button" class="button" onclick={() => icsInput?.click()}>Import ICS…</button>
+        <button type="button" class="button" title="Columns: title, date; optional job_id, kind, timezone, url, description" onclick={() => csvInput?.click()}>Import CSV…</button>
+        <button type="button" class="button" onclick={exportFile}>Export ICS</button>
+        <button type="button" class="button" title="Read the dates of linked applications again" onclick={refreshSources}>Refresh linked dates</button>
+        {#if importName}<span class="muted">{importName}</span>{/if}
       </div>
-      {#if importRows.length}<p>{importNotice}</p>
-        <div class="import-review">
-          {#each importRows as row}<label
-              ><input
-                type="checkbox"
-                bind:checked={row.selected}
-                disabled={!!row.error || !!row.duplicate}
-              /><span
-                >{row.row ? `Row ${row.row}: ` : ""}{row.event?.title ||
-                  row.error}{row.duplicate
-                  ? " · existing UID/source, skipped"
-                  : ""}<small
-                  >{String(row.event?.start || "")} → {String(
-                    row.event?.end || "",
-                  )}
-                  {String(row.event?.timezone || "")}
-                  {String(row.event?.rrule || "")}</small
-                ></span
-              ></label
-            >{/each}
+      {#if importRows.length}
+        <ul class="lines">
+          {#each importRows as row}
+            <li><label><input type="checkbox" bind:checked={row.selected} disabled={!!row.error || !!row.duplicate} />
+              <span class="grow">{row.event?.title || row.error}{#if row.duplicate}<small>Already here</small>{/if}</span>
+              <small>{[row.event?.start, row.event?.end].filter(Boolean).join(" – ")}</small></label></li>
+          {/each}
+        </ul>
+        {#if importNotice}<p>{importNotice}</p>{/if}
+        <div class="controls">
+          <button type="button" class="button primary" onclick={applyImport} disabled={!importRows.some((v) => v.selected)}>Import selected</button>
+          <button type="button" class="button" onclick={clearImport}>Cancel</button>
         </div>
-        <div class="controls">
-          <Button size="sm" onclick={applyImport} disabled={!importRows.some((v) => v.selected)}>Import selected</Button>
-          <Button size="sm" variant="ghost" onclick={clearImport}>Cancel</Button>
-        </div>{/if}
+      {/if}
     </section>
-    <section class="panel">
-      <h2 title="Due reminders arrive as toasts and in the bell while rika! runs; quiet hours live in Settings">Reminder notifications</h2>
-      <label
-        ><input
-          type="checkbox"
-          checked={notifier.system}
-          onchange={(event) => {
-            event.currentTarget.checked = notifier.system;
-            void notifier.toggleSystem();
-          }}
-        />Also show system notifications</label
-      >
-    </section>
-    <section class="panel" aria-labelledby={`${pane.id}-google-title`}>
+
+    <section aria-labelledby={`${pane.id}-google-title`}>
       <h2 id={`${pane.id}-google-title`}>Google Calendar</h2>
-      {#if demo}<p class="notice">Demo mode: Google calls are blocked.</p>{/if}{#if googleStatus}
-        <p class="status">{googleStatus.authorized
-          ? googleStatus.tasks_authorized ? "Connected · Tasks too" : "Connected"
-          : googleStatus.client_present ? "Client uploaded · not connected" : "Not connected"}</p>
-        <details>
-          <summary>How to set up</summary>
-          <ol>
-            {#each googleStatus.steps as step}<li>{step}</li>{/each}
-          </ol>
-          {#if googleStatus.notice}<p class="hint">{googleStatus.notice}</p>{/if}
-          <h4>Limits</h4>
-          <p class="hint">Available: {googleStatus.capabilities.google.join(", ")}.</p>
-          <p class="hint">Depends on your account: {googleStatus.capabilities.account_dependent.join(", ")}. Google denials are reported, never simulated.</p>
-          {#each Object.entries(googleStatus.capabilities.unsupported) as [name, reason]}<p class="hint"><strong>{name}:</strong> {reason}</p>{/each}
-          {#each googleStatus.limits as limit}<p class="hint">{limit}</p>{/each}
-        </details>
-        <input type="file" hidden accept=".json,application/json" bind:this={clientInput} onchange={(e) => uploadClient(e.currentTarget)} />
+      {#if googleStatus}
+        <p>{demo ? "Off in the demo" : connected ? googleStatus.tasks_authorized ? "Connected, with Tasks" : "Connected" : googleStatus.client_present ? "Ready to connect" : "Not connected"}</p>
+        {#if !connected}
+          <details>
+            <summary>How to set up</summary>
+            <ol>{#each googleStatus.steps as step}<li>{step}</li>{/each}</ol>
+            {#if googleStatus.notice}<p>{googleStatus.notice}</p>{/if}
+            {#each [...Object.values(googleStatus.capabilities.unsupported), ...googleStatus.limits] as limit}<p>{limit}</p>{/each}
+          </details>
+          <input type="file" hidden accept=".json,application/json" bind:this={clientInput} onchange={(e) => uploadClient(e.currentTarget)} />
+          <div class="controls">
+            <button type="button" class="button" title="The Desktop app OAuth client from Google Cloud" disabled={demo} onclick={() => clientInput?.click()}>Upload client JSON…</button>
+            <button type="button" class="button" disabled={busy || !googleStatus.client_present}
+              onclick={() => googleWork("/calendar/google/authorize", { confirmed: true, include_tasks: includeTasks })}>Connect…</button>
+            <label><input type="checkbox" bind:checked={includeTasks} disabled={demo} />Include Google Tasks</label>
+          </div>
+        {:else}
+          <div class="controls">
+            <button type="button" class="button" disabled={busy} onclick={() => googleWork("/calendar/google/operation", { resource: "calendarList", action: "list" })}>Find calendars</button>
+            <button type="button" class="button" title="Forget the connection here; Google keeps the access you gave" disabled={busy} onclick={() => disconnect(false)}>Disconnect</button>
+            <button type="button" class="button" title="Also take the access back at Google" disabled={busy} onclick={() => disconnect(true)}>Revoke access</button>
+          </div>
+        {/if}
+      {/if}
+      {#if remoteCalendars.length || (connected && googleStatus?.selected.length)}
+        <ul class="lines">
+          {#each googleStatus?.selected ?? [] as c (c.id)}
+            <li><label><input type="checkbox" checked={linked.includes(c.id)}
+              onchange={() => (linked = linked.includes(c.id) ? linked.filter((id) => id !== c.id) : [...linked, c.id])} /><span class="grow">{c.name}</span></label>
+              <button type="button" class="text-button" aria-label={`Unlink ${c.name}`} disabled={busy} onclick={() => unlink(c)}>Unlink</button></li>
+          {/each}
+          {#each remoteCalendars.filter((c) => !googleStatus?.selected.some((selected) => selected.google_id === c.id)) as c (c.id)}
+            <li><span class="grow">{String(c.summary)}</span>
+              <button type="button" class="text-button" aria-label={`Link ${String(c.summary)}`} disabled={busy || !connected}
+                onclick={() => googleWork("/calendar/google/select", { google_id: c.id, confirmed: true })}>Link</button></li>
+          {/each}
+        </ul>
+      {/if}
+      {#if connected && googleStatus?.selected.length}
+        <div class="fields">
+          <label>Direction<Select label="Direction" bind:value={syncDirection} options={[{ value: "pull", label: "From Google" }, { value: "both", label: "Both ways" }]} /></label>
+          {#if syncDirection === "both"}<label>Email guests<Select label="Email guests" bind:value={sendUpdates}
+            options={[{ value: "none", label: "None" }, { value: "all", label: "All" }, { value: "externalOnly", label: "External" }]} /></label>{/if}
+        </div>
+        {#if syncPreview}<details open><summary>What would change</summary><pre>{JSON.stringify({ calendars: syncPreview.calendars, events: syncPreview.events }, null, 2)}</pre></details>{/if}
+        <label><input type="checkbox" bind:checked={syncApproved} disabled={syncDirection === "both" && !syncPreview} />{syncDirection === "both" ? "Approve these changes and emails" : "Approve fetching from Google"}</label>
         <div class="controls">
-          <Button size="sm" title="The Desktop app OAuth client JSON from Google Cloud" disabled={demo || googleStatus.authorized}
-            onclick={() => clientInput?.click()}>Upload client JSON…</Button>
-          <label title="Also request the Google Tasks scope"><input type="checkbox" bind:checked={includeTasks} />Include Tasks</label>
-          <Button size="sm" title="Review the separate Calendar consent in your browser"
-            disabled={demo || !googleStatus.client_present || googleTask?.status === "running"}
-            onclick={() => googleWork("/calendar/google/authorize", { confirmed: true, include_tasks: includeTasks })}>Authorize…</Button>
-          <Button size="sm" variant="ghost" title="Remove the Calendar token here; Google access stays granted" disabled={demo || !googleStatus.authorized}
-            onclick={() =>
-              run(async () => {
-                if (window.confirm("Remove the separate Calendar token? Local data and Gmail token stay unchanged.")) {
-                  await api("/calendar/google/disconnect", { confirmed: true, revoke: false });
-                  await loadGoogle();
-                }
-              })}>Disconnect</Button>
-          <Button size="sm" variant="ghost" disabled={demo || !googleStatus.authorized}
-            onclick={() =>
-              run(async () => {
-                if (window.confirm("Revoke this separate Calendar authorization at Google and remove its token?")) {
-                  await api("/calendar/google/disconnect", { confirmed: true, revoke: true });
-                  await loadGoogle();
-                }
-              })}>Revoke access</Button>
-        </div>{/if}
-      <h3>Sync</h3>
-      <div class="controls">
-        <Button size="sm" disabled={demo || !googleStatus?.authorized || googleTask?.status === "running"}
-          onclick={() => googleWork("/calendar/google/operation", { resource: "calendarList", action: "list" })}>Find calendars</Button>
-      </div>
-      {#each remoteCalendars as c}<div class="free-row">
-          <span>{String(c.summary)} · {String(c.accessRole || "")}</span>
-          <Button size="sm" title="Link it to a local calendar; nothing is sent to Google"
-            disabled={demo || !googleStatus?.authorized || googleTask?.status === "running" ||
-              googleStatus?.selected.some((selected) => selected.google_id === c.id)}
-            onclick={() => googleWork("/calendar/google/select", { google_id: c.id, confirmed: true })}>Link</Button>
-        </div>{/each}
-      <div class="controls">
-        {#each googleStatus?.selected || [] as c}<label
-            ><input type="checkbox" checked={linked.includes(c.id)}
-              onchange={() => (linked = linked.includes(c.id) ? linked.filter((id) => id !== c.id) : [...linked, c.id])}
-            />{c.name}</label>
-          <Button size="sm" variant="ghost" disabled={demo || googleTask?.status === "running"}
-            onclick={() =>
-              run(async () => {
-                if (!window.confirm(`Unlink ${c.name}? Local events remain; no Google deletion is made.`)) return;
-                await api("/calendar/google/unselect", { calendar_id: c.id, revision: c.revision, confirmed: true });
-                await loadGoogle();
-                await load();
-              })}>Unlink {c.name}</Button>{/each}
-      </div>
-      <div class="controls">
-        <label title="Pull reviews local conflicts; Pull + push also sends local changes"
-          >Direction<Select label="Direction" bind:value={syncDirection}
-            options={[{ value: "pull", label: "Pull from Google" }, { value: "both", label: "Pull + push" }]} /></label
-        ><label title="Google may still notify on its own"
-          >Attendee emails<Select label="Attendee emails" bind:value={sendUpdates}
-            options={[{ value: "none", label: "None" }, { value: "all", label: "All attendees" }, { value: "externalOnly", label: "External only" }]} /></label
-        >
-        <Button size="sm" title="Every pending write, including deleted events, and who Google may email"
-          disabled={demo || !googleStatus?.authorized || !linked.length || googleTask?.status === "running"}
-          onclick={() =>
-            run(async () => {
-              syncPreview = await api<SyncPreview>("/calendar/google/preview", { calendar_ids: linked, send_updates: sendUpdates });
-              syncApproved = false;
-            })}>Preview changes</Button>
-      </div>
-      {#if syncPreview}<details open>
-          <summary>Preview</summary>
-          <pre class="results">{JSON.stringify({ calendars: syncPreview.calendars, events: syncPreview.events }, null, 2)}</pre>
-        </details>{/if}
-      <div class="controls">
-        <label><input type="checkbox" bind:checked={syncApproved} disabled={syncDirection === "both" && !syncPreview}
-          />{syncDirection === "both" ? "Approve these changes and emails" : "Approve fetching from Google (nothing is sent)"}</label>
-        <Button size="sm"
-          disabled={demo || !googleStatus?.authorized || (syncDirection === "both" && !syncPreview) || !linked.length || !syncApproved || googleTask?.status === "running"}
-          onclick={() => googleWork("/calendar/google/sync", syncRequest())}>Sync</Button>
-        <Button size="sm" variant="ghost"
-          disabled={demo || !googleStatus?.authorized || (syncDirection === "both" && !syncPreview) || !linked.length || !syncApproved || googleTask?.status === "running"}
-          onclick={() => googleWork("/calendar/google/sync", syncRequest(true))}>Full refresh</Button>
-      </div>
-      {#each googleStatus?.calendar_conflicts || [] as conflict}<article
-          class="conflict"
-        >
-          <h3>Calendar settings conflict</h3>
+          {#if syncDirection === "both"}<button type="button" class="button" disabled={busy || !linked.length} onclick={previewSync}>Preview changes</button>{/if}
+          <button type="button" class="button" disabled={busy || !linked.length || !syncApproved} onclick={() => googleWork("/calendar/google/sync", syncRequest())}>Sync</button>
+          <button type="button" class="button" disabled={busy || !linked.length || !syncApproved} onclick={() => googleWork("/calendar/google/sync", syncRequest(true))}>Sync everything again</button>
+        </div>
+      {/if}
+      {#each googleStatus?.calendar_conflicts || [] as conflict}
+        <article class="conflict">
+          <h3>{conflict.local.name}: settings differ</h3>
           <ul class="setting-diff" aria-label="Settings that differ">
-            {#each [["Name", "name"], ["Timezone", "timezone"], ["Colour", "color"]] as const as [label, key]}
-              {#if conflict.local[key] !== conflict.remote.values[key]}<li>
-                  <span>{label}</span><span>kitty: {conflict.local[key]}</span><span>Google: {conflict.remote.values[key]}</span>
-                </li>{/if}
+            {#each [["Name", "name"], ["Time zone", "timezone"], ["Colour", "color"]] as const as [label, key]}
+              {#if conflict.local[key] !== conflict.remote.values[key]}<li><span>{label}</span><span>Here: {conflict.local[key]}</span><span>Google: {conflict.remote.values[key]}</span></li>{/if}
             {/each}
           </ul>
-          {#each [["local", "Keep local settings (push later)"], ["remote", "Use Google settings"]] as [choice, title]}
-            <button
-              disabled={demo || googleTask?.status === "running"}
-              onclick={() => {
-                if (window.confirm(`${title}?`))
-                  void googleWork("/calendar/google/resolve-calendar", {
-                    calendar_id: conflict.calendar_id,
-                    revision: conflict.local.revision,
-                    choice,
-                    confirmed: true,
-                  });
-              }}>{title}</button
-            >{/each}
-        </article>{/each}
-      {#if googleConflicts.length}<h3 title="Never silently overwritten">Conflicts</h3>
-        {#each googleConflicts as c (c.id)}{@const fill = paint(c.local)}<GoogleConflict
-            conflict={c}
-            {fill}
-            ink={blockText(theme, fill)}
-            disabled={demo || googleTask?.status === "running"}
-            onresolve={(choice) =>
-              void googleWork("/calendar/google/resolve", {
-                id: c.id,
-                revision: c.local.revision,
-                choice,
-                confirmed: true,
-              })}
-          />{/each}{/if}
-      <details class="google-tools">
-        <summary title="List or get first, copy the returned ID and ETag, edit exact JSON, then review"
-          >Google resource editor</summary
-        >
-        <div class="controls">
-          <label
-            >Resource<Select kind="list" label="Resource" bind:value={resource} onchange={template}
-              options={Object.keys(resourceActions).map((r) => ({ value: r, label: r }))} /></label
-          ><label
-            >Action<Select kind="list" label="Action" bind:value={action} onchange={template}
-              options={(resourceActions[resource] ?? []).map((a) => ({ value: a, label: actionLabels[a] || a }))} /></label
-          ><button onclick={template}>Fill example for resource</button>
-        </div>
-        <div class="form-grid">
-          <label
-            >Source calendar ID / source Tasklist ID<input
-              bind:value={remoteCalendarId}
-            /></label
-          ><label
-            >Exact resource / event / task / ACL ID<input
-              bind:value={remoteId}
-            /></label
-          ><label>ETag from latest read<input bind:value={remoteEtag} /></label
-          ><label
-            ><input
-              type="checkbox"
-              bind:checked={meet}
-              disabled={resource !== "events" ||
-                !["create", "update", "replace", "import"].includes(action)}
-            />Generate Google Meet (event create/update/replace/import)</label
-          ><label
-            ><input
-              type="checkbox"
-              bind:checked={notifySharing}
-              disabled={resource !== "acl" || ["list", "get"].includes(action)}
-            />Send sharing notifications (ACL changes)</label
-          >
-        </div>
-        {#if googleResult && typeof googleResult === "object" && !Array.isArray(googleResult) && "etag" in googleResult && pendingGoogle.resource === resource}
-          <button onclick={useGoogleResult}
-            >Copy returned ID & ETag into this editor</button
-          >{/if}
-        <p class="hint">Changes are previewed against live Google and sent only after approval.</p>
-        {#if action === "watch"}<p class="hint">Needs your own public HTTPS webhook; channels expire unrenewed.</p>
-          <label><input type="checkbox" bind:checked={webhookConfirmed} />I run the HTTPS receiver in data.address</label>{/if}
-        {#if resource === "events" && action === "quickAdd"}<p class="hint">Google has no dry run; sent without attendees or notifications.</p>{/if}
-        <label title="Move: params.destination (Calendar) or destinationTasklist/parent/previous (Tasks). Import needs iCalUID, start and end. Clear is not undoable locally."
-          >Exact resource data (JSON)<textarea
-            rows="10"
-            bind:value={remoteData}
-            spellcheck="false"
-          ></textarea></label
-        ><label
-          >Query parameters (JSON)<textarea
-            rows="3"
-            bind:value={remoteParams}
-            spellcheck="false"
-          ></textarea></label
-        ><button
-          disabled={demo ||
-            !googleStatus?.authorized ||
-            googleTask?.status === "running"}
-          onclick={reviewOperation}
-          >{["list", "get", "instances", "freebusy"].includes(action)
-            ? "Run read-only request"
-            : "Prepare exact change for review"}</button
-        >{#if !googleStatus?.authorized}<p class="hint">
-            {demo
-              ? "External Google calls are disabled in demo mode."
-              : "Not connected: authorize Calendar above first."}
-          </p>{/if}{#if operationReview && operationRequest}<div
+          <div class="controls">
+            {#each [["local", "Keep these"], ["remote", "Use Google's"]] as [choice, title]}
+              <button type="button" class="button" disabled={busy}
+                onclick={() => googleWork("/calendar/google/resolve-calendar", { calendar_id: conflict.calendar_id, revision: conflict.local.revision, choice, confirmed: true })}>{title}</button>
+            {/each}
+          </div>
+        </article>
+      {/each}
+      {#if googleConflicts.length}
+        <h3>Changed in both places</h3>
+        {#each googleConflicts as c (c.id)}{@const fill = paint(c.local)}<GoogleConflict conflict={c} {fill} ink={blockText(theme, fill)} disabled={busy}
+          onresolve={(choice) => void googleWork("/calendar/google/resolve", { id: c.id, revision: c.local.revision, choice, confirmed: true })} />{/each}
+      {/if}
+      {#if connected}
+        <details>
+          <summary>Advanced requests</summary>
+          <div class="fields">
+            <label>Resource<Select kind="list" label="Resource" bind:value={resource} onchange={template}
+              options={Object.keys(resourceActions).map((r) => ({ value: r, label: r }))} /></label>
+            <label>Action<Select kind="list" label="Action" bind:value={action} onchange={template}
+              options={(resourceActions[resource] ?? []).map((a) => ({ value: a, label: actionLabels[a] || a }))} /></label>
+            <label>Calendar or task list ID<input bind:value={remoteCalendarId} /></label>
+            <label>Item ID<input bind:value={remoteId} /></label>
+            <label>ETag<input bind:value={remoteEtag} /></label>
+          </div>
+          {#if resource === "events" && ["create", "update", "replace", "import"].includes(action)}<label><input type="checkbox" bind:checked={meet} />Add a Google Meet link</label>{/if}
+          {#if resource === "acl" && !["list", "get"].includes(action)}<label><input type="checkbox" bind:checked={notifySharing} />Email who it is shared with</label>{/if}
+          {#if action === "watch"}<label><input type="checkbox" bind:checked={webhookConfirmed} />I run the HTTPS receiver in data.address</label>{/if}
+          {#if resource === "events" && action === "quickAdd"}<p>Google has no dry run for this. It is sent without guests or emails.</p>{/if}
+          <label class="stack">Data (JSON)<textarea rows="8" bind:value={remoteData} spellcheck="false"></textarea></label>
+          <label class="stack">Query parameters (JSON)<textarea rows="3" bind:value={remoteParams} spellcheck="false"></textarea></label>
+          <div class="controls">
+            <button type="button" class="button" disabled={busy} onclick={reviewOperation}>{["list", "get", "instances", "freebusy"].includes(action) ? "Read" : "Review the change"}</button>
+            <button type="button" class="button" onclick={template}>Fill in an example</button>
+            {#if googleResult && typeof googleResult === "object" && !Array.isArray(googleResult) && "etag" in googleResult && pendingGoogle.resource === resource}
+              <button type="button" class="button" onclick={useGoogleResult}>Use the returned ID and ETag</button>{/if}
+          </div>
+          {#if operationReview && operationRequest}<div
             class="review"
             role="group"
             aria-labelledby={`${pane.id}-operation-review-title`}
           >
-            <h4 id={`${pane.id}-operation-review-title`}>
-              Frozen request prepared from live Google state
-            </h4>
+            <h3 id={`${pane.id}-operation-review-title`}>Exactly what would be sent</h3>
             <dl>
               <dt>Request</dt>
               <dd>
@@ -844,11 +731,11 @@
                   </ul>{:else}none listed{/if}
               </dd>
             </dl>
-            <p>Exact request body:</p>
+            <p>Body</p>
             <pre>{operationReview.body === null
                 ? "(empty body)"
                 : JSON.stringify(operationReview.body, null, 2)}</pre>
-            {#each operationReview.notes as note}<p class="hint">
+            {#each operationReview.notes as note}<p>
                 {note}
               </p>{/each}
             {#if operationReview.action === "clear"}<p>
@@ -865,9 +752,9 @@
                 </ol>
                 <label><input type="checkbox" bind:checked={clearConfirmed} />Clear all {operationReview.items.length} items listed above</label
                 >{/if}{/if}
-            <label title="Paid services and attachment permissions stay provider-controlled"
+            <label
               ><input type="checkbox" bind:checked={operationApproved} />I approve this exact request, its recipients, sharing and any Google emails</label
-            ><button
+            ><button type="button" class="button primary"
               disabled={!operationApproved ||
                 googleTask?.status === "running" ||
                 (operationReview.items.length > 0 && !clearConfirmed)}
@@ -875,204 +762,161 @@
               >Send reviewed request</button
             >
           </div>{/if}
-      </details>
-      {#if googleTask}<p role="status">
-          Google: {googleTask.kind} · {googleTask.status}{googleTask.status === "running" ? " · waiting for Google or browser consent" : ""}
-        </p>{/if}{#if googleResult}<details open>
-          <summary>Last result</summary>
-          <pre class="results">{JSON.stringify(googleResult, null, 2)}</pre>
-        </details>{/if}
-      <a href="https://calendar.google.com/calendar/u/0/r" target="_blank" rel="noreferrer"
-        title="For Google-only features such as appointment schedules">Open Google Calendar</a>
+        </details>
+      {/if}
+      {#if googleTask}<p role="status">{googleTask.status === "running" ? "Waiting for Google…" : googleTask.status === "failed" ? "Google refused the last request." : "Done."}</p>{/if}
+      {#if googleResult}<details><summary>Last result</summary><pre>{JSON.stringify(googleResult, null, 2)}</pre></details>{/if}
     </section>
+  </div>
 {/if}
 
 <style>
+  .page {
+    max-width: 760px;
+    padding: 20px var(--page-x) 40px;
+  }
+  section {
+    display: grid;
+    gap: 14px;
+    min-width: 0;
+  }
+  section + section {
+    margin-top: 28px;
+    padding-top: 24px;
+    border-top: 1px solid var(--hairline);
+  }
   h2,
   h3,
-  h4,
-  p {
-    margin: 0 0 0.65rem;
+  p,
+  pre {
+    margin: 0;
   }
-  h2 {
-    font-size: 1.1rem;
+  p,
+  small,
+  ol {
+    color: var(--muted);
   }
-  h3 {
-    margin-top: 1.2rem;
-  }
-  button,
-  input,
-  textarea {
-    font: inherit;
-    color: var(--ink);
-  }
-  button {
-    background: var(--surface-raised);
-    border: 1px solid var(--border);
-    border-radius: 0.45rem;
-    padding: 0.45rem 0.65rem;
-    cursor: pointer;
-  }
-  button:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-  button:hover:not(:disabled) {
-    border-color: var(--accent);
-  }
-  button:focus-visible,
-  input:focus-visible,
-  textarea:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-  input,
-  textarea {
-    border: 1px solid var(--border);
-    background: var(--surface);
-    border-radius: 0.4rem;
-    padding: 0.5rem;
-    max-width: 100%;
-    box-sizing: border-box;
+  small {
+    margin-left: 8px;
+    font-size: var(--fs-label);
   }
   label {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-  }
-  .google-tools > label {
-    display: flex;
-    align-items: stretch;
-    flex-direction: column;
-    margin: 0.75rem 0;
-  }
-  textarea {
-    resize: vertical;
+    gap: 9px;
+    min-width: 0;
   }
   .controls {
     display: flex;
     align-items: center;
-    gap: 0.55rem;
     flex-wrap: wrap;
+    gap: 8px;
   }
-  .hint {
-    color: var(--muted);
-    font-size: 0.85rem;
-  }
-  .notice,
-  .panel {
-    padding: 1rem;
-    border-radius: 0.65rem;
-    border: 1px solid var(--border);
-    background: var(--surface);
-  }
-  .free-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 0.7rem;
-    padding: 0.55rem 0;
-    border-bottom: 1px solid var(--border);
-  }
-  .conflict {
-    padding: 0.8rem;
-    border: 1px solid var(--warning);
-    border-radius: 0.5rem;
-    margin: 0.6rem 0;
-  }
-  /* The picked file's name, beside the buttons that opened it. */
-  .picked {
-    color: var(--muted);
-    font-size: 0.85rem;
+  .grow {
+    flex: 1;
+    min-width: 0;
     overflow-wrap: anywhere;
   }
-  .status {
+  .lines {
+    margin: 0;
+    padding: 0;
+    border-top: 1px solid var(--hairline);
+    list-style: none;
+  }
+  .lines li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 42px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .lines label {
+    flex: 1;
+    min-height: 42px;
+  }
+  .fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+    gap: 14px;
+  }
+  .fields label,
+  .stack {
+    display: grid;
+    gap: 6px;
     color: var(--muted);
+    font-size: var(--fs-label);
   }
-  .import-review + .controls {
-    margin-top: 0.65rem;
+  .fields :global(.select-trigger),
+  .fields input,
+  textarea {
+    width: 100%;
   }
-  .import-review {
-    max-height: 24rem;
-    overflow: auto;
+  details[open] {
+    display: grid;
+    gap: 12px;
   }
-  .import-review label {
-    padding: 0.5rem;
-    border-bottom: 1px solid var(--border);
+  details > :not(summary) {
+    margin-top: 12px;
   }
-  small {
-    display: block;
-    color: var(--muted);
-    margin-top: 0.3rem;
+  ol {
+    padding-left: 1.3em;
   }
-  .panel ol {
-    font-size: 0.9rem;
-    padding-left: 1.3rem;
+  li + li {
+    margin-top: 4px;
   }
-  .panel li {
-    margin: 0.45rem 0;
+  .lines li,
+  .setting-diff li {
+    margin: 0;
   }
-  details {
-    margin: 0.8rem 0;
-  }
-  summary {
-    cursor: pointer;
-    font-weight: 600;
+  textarea,
+  pre {
+    font-family: var(--font-code);
+    font-size: var(--fs-label);
   }
   pre {
+    max-height: 420px;
+    padding: 12px;
+    overflow: auto;
+    border-radius: var(--r-field);
+    background: var(--sunk);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    background: var(--canvas);
-    padding: 0.8rem;
-    border-radius: 0.4rem;
-    font-size: 13px;
-    max-height: 28rem;
-    overflow: auto;
+  }
+  .conflict,
+  .review {
+    display: grid;
+    gap: 12px;
+    padding: 14px 0;
+    border-block: 1px solid var(--hairline);
   }
   .setting-diff {
     display: grid;
-    gap: 0.3rem;
-    margin: 0.5rem 0;
+    gap: 6px;
+    margin: 0;
     padding: 0;
     list-style: none;
   }
   .setting-diff li {
     display: grid;
-    grid-template-columns: 6rem 1fr 1fr;
-    gap: 0.6rem;
-    font-size: 0.85rem;
+    grid-template-columns: 90px 1fr 1fr;
+    gap: 12px;
+    overflow-wrap: anywhere;
   }
-  .review {
-    border: 1px solid var(--accent);
-    padding: 1rem;
-    margin-top: 1rem;
-    border-radius: 0.5rem;
+  dl {
+    margin: 0;
+    overflow-wrap: anywhere;
   }
-  .review button {
-    margin-top: 0.8rem;
+  dt {
+    margin-top: 8px;
+    color: var(--muted);
+    font-size: var(--fs-label);
   }
-  .form-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.7rem;
-  }
-  .form-grid label {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .form-grid label:has(input[type="checkbox"]) {
-    flex-direction: row;
-    align-items: center;
-  }
-  a {
-    color: var(--accent);
+  dd {
+    margin: 2px 0 0;
   }
   @media (max-width: 760px) {
-    .form-grid {
-      grid-template-columns: 1fr;
-    }
-    .controls label {
-      flex-wrap: wrap;
+    .page {
+      padding-inline: 14px;
     }
   }
 </style>

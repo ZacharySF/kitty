@@ -372,7 +372,7 @@ class Keys:
         accounts = {"count": 0, "in_file": 0}
         for name in self.names():
             if name.startswith(ACCOUNT_PREFIX):
-                # Employer account passwords are listed per tenant in Settings → Apply
+                # Employer account passwords are listed per tenant in Settings → Accounts
                 # → Accounts; here only how many there are and where they live.
                 accounts["count"] += 1
                 try:

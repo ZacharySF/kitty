@@ -35,7 +35,7 @@ export type Session = {
   distractions: string;
   period_seconds: number;
 };
-export type Phase = "priming" | "focus" | "short_break";
+export type Phase = "focus" | "short_break";
 export type Timer = {
   revision: number;
   status: "idle" | "running" | "paused";
@@ -79,7 +79,7 @@ export type Stats = {
   subjects: SubjectTotal[];
   goals: { id: number; seconds: number; goal_seconds: number }[];
   history: {
-    period: "week" | "month";
+    period: string;
     start: string;
     end: string;
     previous: string;
@@ -89,12 +89,6 @@ export type Stats = {
     days: StudyDay[];
     subjects: SubjectTotal[];
   };
-};
-export type GuideState = { checked: boolean[]; responses: string[]; reflection: string; next_review: string };
-/** `subject_id` is the session's subject; `return_step` is the spaced return's rung on the ladder. */
-export type Guide = {
-  id: string; revision: number; created_at: string; ended_at: string | null;
-  subject_id: number | null; return_step: number; state: GuideState;
 };
 export type Workspace = {
   timer: Timer;
@@ -108,14 +102,8 @@ export type Workspace = {
   exams: Item[];
   plans: Item[];
   sessions: Session[];
-  guide: Guide | null;
-  guides: Guide[];
 };
 export type Collection = "subjects" | "projects" | "targets" | "tasks" | "exams";
-/** The Tools tab's rail: study history and the three helpers. */
-export type StudyTool = "history" | "recall" | "reflect" | "ai";
 
-export const minutesLabel = (seconds: number) => `${Math.round(seconds / 60)} min`;
-export const phaseLabel = (phase: string) => phase === "priming" ? "Priming" : phase === "focus" ? "Focus" : "Break";
-/** Fallback tint for unassigned study, matching the backend's default subject colour. */
-export const UNASSIGNED_COLOR = "var(--muted)";
+/** The tint of study without a class. */
+export const UNASSIGNED_COLOR = "var(--subtle)";

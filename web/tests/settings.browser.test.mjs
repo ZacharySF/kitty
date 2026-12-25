@@ -1,434 +1,255 @@
-// Settings as a left index of short pages (Q23), in the real app against the disposable
-// synthetic backend (`kitty-web --demo`); no private workspace is read.
-// Run from web/ with Node >=22, uv and a matching Playwright Chromium:
-// PLAYWRIGHT_BROWSERS_PATH=<Nix playwright-driver.browsers store path> \
-// PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=true node --test tests/settings.browser.test.mjs
+// Settings: ten short pages beside a list of them, in the real app over the disposable synthetic workspace.
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { createServer as createNetServer } from "node:net";
-import { fileURLToPath } from "node:url";
-import { createServer } from "vite";
-import { chromium } from "playwright-core";
-import { routeBuild } from "./buildRoutes.mjs";
-import { announcement, authorize, exchange } from "./kittyServer.js";
+import { DESKTOP, PHONE, prefIs, startApp } from "./app.mjs";
 
-const root = fileURLToPath(new URL("..", import.meta.url));
-const repository = fileURLToPath(new URL("../..", import.meta.url));
-const DEFAULT = { width: 1280, height: 850 };
-const GUIDE = "https://github.com/ZacharySF/kitty/blob/main/docs/GOOGLE_ONBOARDING.md";
-const PAGES = ["Appearance", "Desktop", "Quiet hours", "Build", "Account", "Modules", "Graphs", "Tags", "Backup", "Connected apps", "Agents", "Keys", "Devices"];
-const APPLY_PAGES = ["Employer accounts"];
-const RIKA_PAGES = ["Routing memory", "Email", "Memory"];
-/** A page's own region: its component keeps its name (Build's is "Build settings", Employer accounts' is "Accounts"). */
-const regionOf = (name) => ({ Build: "Build settings", "Employer accounts": "Accounts" })[name] ?? name;
-const REGIONS = [...PAGES, "Accounts", ...RIKA_PAGES, "Build settings"];
-
-let backend;
-let secret;
-let server;
-let browser;
-let base;
-
-// KITTY_TEST_PORT pins the demo backend (and Vite, one above) for shared machines.
-const pinnedPort = Number(process.env.KITTY_TEST_PORT) || 0;
-
-function freePort() {
-  if (pinnedPort) return Promise.resolve(pinnedPort);
-  return new Promise((resolve, reject) => {
-    const probe = createNetServer().once("error", reject).listen(0, "127.0.0.1", () => {
-      const { port } = probe.address();
-      probe.close(() => resolve(port));
-    });
-  });
-}
-
+const PAGES = ["Look", "Modules", "Notifications", "Rika", "Accounts", "Keys", "Devices and apps", "Agents", "Backup", "Advanced"];
+let app;
+let open;
 before(async () => {
-  backend = spawn("uv", ["run", "--quiet", "kitty-web", "--demo", "--port", String(await freePort())], {
-    cwd: repository,
-    stdio: ["ignore", "pipe", "pipe"],
-    // Module packs' download list (server/src/packs.rs): a closed loopback port, never GitHub.
-    env: { ...process.env, KITTY_PACKS_URL: "http://127.0.0.1:9/" },
-  });
-  const { origin, code } = await new Promise((resolve, reject) => {
-    let output = "";
-    const timer = setTimeout(() => reject(new Error(`demo backend did not start:\n${output}`)), 120_000);
-    const read = (chunk) => {
-      output += chunk;
-      const found = announcement(output);
-      if (found) { clearTimeout(timer); resolve(found); }
-    };
-    backend.stdout.on("data", read);
-    backend.stderr.on("data", read);
-    backend.once("exit", (code) => { clearTimeout(timer); reject(new Error(`demo backend exited (${code}):\n${output}`)); });
-  });
-  // The link's one-time code, spent as a browser tab spends it; pages get the secret as rika!'s windows do.
-  secret = await exchange(origin, code);
-  server = await createServer({
-    root,
-    logLevel: "error",
-    server: {
-      host: "127.0.0.1",
-      port: pinnedPort ? pinnedPort + 1 : 0,
-      strictPort: Boolean(pinnedPort),
-      proxy: {
-        "/api": {
-          target: origin,
-          changeOrigin: true,
-          ws: true,
-          // Rika's stream upgrades through the same proxy; the backend compares Origin exactly.
-          configure: (proxy) => { for (const event of ["proxyReq", "proxyReqWs"]) proxy.on(event, (request) => request.setHeader("Origin", origin)); },
-        },
-      },
-    },
-  });
-  await server.listen();
-  base = server.resolvedUrls.local[0];
-  browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
+  app = await startApp();
+  open = app.open;
 });
-after(async () => {
-  await browser?.close();
-  await server?.close();
-  backend?.kill();
-});
-
-/** Opens a fresh returning-user profile on `hash`. */
-async function open(hash, { viewport = DEFAULT } = {}) {
-  const context = await browser.newContext({ viewport });
-  await authorize(context, secret);
-  await context.route("**/api/account", (route) =>
-    route.request().method() === "GET"
-      ? route.fulfill({ json: { configured: false, identity: null, onboarding: { welcome_completed: true, tutorial_completed: true } } })
-      : route.continue(),
-  );
-  const prefs = await routeBuild(context);
-  const page = await context.newPage();
-  const problems = [];
-  page.on("pageerror", (error) => problems.push(error.message));
-  await page.goto(new URL(`#${hash}`, base).href);
-  return { page, problems, context, prefs };
-}
+after(() => app?.stop());
 
 const index = (page) => page.getByRole("navigation", { name: "Settings pages" });
-const current = (page) => index(page).locator('[aria-current="page"]');
-const region = (page, name) => page.getByRole("region", { name, exact: true });
-/** The one page shown beside the index: every page region the settings view renders. */
-const shownPages = (page) => page.evaluate((names) =>
-  [...document.querySelectorAll("section[aria-label]")]
-    .filter((node) => names.includes(node.getAttribute("aria-label")) && node.getClientRects().length)
-    .map((node) => node.getAttribute("aria-label")), REGIONS);
+const current = async (page) => (await index(page).locator('[aria-current="page"]').textContent()).trim();
+const group = (page, name) => page.getByRole("region", { name, exact: true });
+const shows = (page, slug) => page.locator(`[data-settings-page="${slug}"]`).waitFor();
+/** Answers `path` from `json` (or `json(body)` for a POST) and returns the POST bodies. */
+async function serve(context, path, json) {
+  const posts = [];
+  await context.route(`**/api${path}`, (route) => {
+    const body = route.request().postDataJSON();
+    if (body) posts.push(body);
+    return route.fulfill({ json: typeof json === "function" ? json(body) : json });
+  });
+  return posts;
+}
 
-/** Elements inside `scope` drawn as their own box: a visible border all round over a painted fill. */
-const nestedBoxes = (locator) => locator.evaluate((scope) => {
-  const painted = (color) => {
-    const alpha = /rgba?\([^)]*?,\s*([\d.]+)\)/.exec(color)?.[1];
-    return color !== "transparent" && (alpha === undefined ? true : Number(alpha) > 0.02);
-  };
-  const boxes = [];
-  for (const node of scope.querySelectorAll("*")) {
-    // Controls (buttons, fields, switches, segments) and the appearance preview may draw their own chrome.
-    if (node.closest("button, input, select, textarea, label, a, [role=switch], [role=img], [role=slider]")) continue;
-    const box = node.getBoundingClientRect();
-    if (box.width < 120 || box.height < 40) continue;
-    const style = getComputedStyle(node);
-    const sides = ["Top", "Right", "Bottom", "Left"].every((side) =>
-      parseFloat(style[`border${side}Width`]) > 0 && style[`border${side}Style`] !== "none" && painted(style[`border${side}Color`]));
-    const fill = painted(style.backgroundColor) || style.backgroundImage !== "none";
-    if (sides && fill) boxes.push(`${node.tagName.toLowerCase()}.${[...node.classList].join(".")}`);
-  }
-  return boxes;
-});
-
-describe("settings index", () => {
-  test("a title in the text face, a sentence-case grouped index of the derived pages, and one page at a time", async () => {
+describe("the pages", () => {
+  test("ten of them, one at a time; a link, the keyboard and Back each open the right one", async () => {
     const { page, problems, context } = await open("settings");
     await index(page).waitFor();
-    const title = page.getByRole("heading", { level: 1, name: "Settings" });
-    assert.equal(await title.evaluate((node) => getComputedStyle(node).fontFamily === getComputedStyle(document.body).fontFamily), true, "the title is not in the text face");
-    const items = index(page).locator("a, button");
-    await page.waitForFunction(() => document.querySelectorAll('nav[aria-label="Settings pages"] :is(a, button)').length === 19);
-    assert.deepEqual(await items.allTextContents().then((texts) => texts.map((text) => text.trim())),
-      [...PAGES, "Profile & saved answers", "AI & privacy", ...APPLY_PAGES, ...RIKA_PAGES]);
-    for (const item of await items.all()) assert.equal(await item.locator("svg").count(), 1, "index item without its icon");
-    const groups = await index(page).locator("h2").evaluateAll((nodes) => nodes.map((node) => {
-      const style = getComputedStyle(node);
-      return { text: node.textContent.trim(), family: style.fontFamily, weight: style.fontWeight, transform: style.textTransform, italic: style.fontStyle };
-    }));
-    assert.deepEqual(groups.map((group) => group.text), ["General", "Workspace", "Connections", "Career", "Rika"]);
-    for (const group of groups) {
-      assert.match(group.family, /^"?TeX Gyre Heros/, `${group.text} is not in the text face`);
-      assert.equal(group.weight, "600");
-      assert.equal(group.transform, "none");
-      assert.equal(group.italic, "normal");
-    }
-    // No slug: Appearance, alone.
-    assert.equal((await current(page).textContent()).trim(), "Appearance");
-    await region(page, "Appearance").waitFor();
-    assert.deepEqual(await shownPages(page), ["Appearance"]);
-    assert.equal(await page.locator('[data-tutorial="modules"]').count(), 1, "the tour cannot find Modules from Appearance");
-
-    // Choosing a page shows only it and deep-links it.
+    assert.deepEqual((await index(page).getByRole("link").allTextContents()).map((text) => text.trim()), PAGES);
+    assert.equal(await current(page), "Look");
     await index(page).getByRole("link", { name: "Modules" }).click();
-    await region(page, "Modules").waitFor();
+    await shows(page, "modules");
     assert.equal(await page.evaluate(() => location.hash), "#settings/modules");
-    assert.deepEqual(await shownPages(page), ["Modules"]);
-    assert.equal((await current(page).textContent()).trim(), "Modules");
-
-    // Keyboard: Tab reaches the index and Enter opens a page.
-    await index(page).getByRole("link", { name: "Graphs" }).focus();
+    assert.equal(await page.locator("[data-settings-page]").count(), 1);
+    await index(page).getByRole("link", { name: "Backup" }).focus();
     await page.keyboard.press("Enter");
-    await region(page, "Graphs").waitFor();
-    assert.equal(await page.evaluate(() => location.hash), "#settings/graphs");
-
-    // Back returns to the previous page, and then to the first one.
+    await shows(page, "backup");
     await page.goBack();
-    await region(page, "Modules").waitFor();
-    assert.equal(await page.evaluate(() => location.hash), "#settings/modules");
-    assert.deepEqual(await shownPages(page), ["Modules"]);
+    await shows(page, "modules");
     await page.goBack();
-    await region(page, "Appearance").waitFor();
-    assert.deepEqual(await shownPages(page), ["Appearance"]);
-    await page.goForward();
-    await region(page, "Modules").waitFor();
-
-    // Careers pages are their own views.
-    await index(page).getByRole("button", { name: "AI & privacy" }).click();
-    await page.waitForFunction(() => location.hash === "#ai");
+    await shows(page, "look");
     assert.deepEqual(problems, []);
     await context.close();
   });
 
-  test("a deep link opens its page directly; Find a setting filters the index by name and keyword", async () => {
-    const { page, problems, context } = await open("settings/graphs");
-    await region(page, "Graphs").waitFor();
-    assert.deepEqual(await shownPages(page), ["Graphs"]);
-    assert.equal((await current(page).textContent()).trim(), "Graphs");
-    const find = page.getByRole("searchbox", { name: "Find a setting" });
-    const names = () => index(page).locator("a, button").allTextContents().then((texts) => texts.map((text) => text.trim()));
-    await find.fill("quiet");
-    assert.deepEqual(await names(), ["Quiet hours"]);
-    await find.fill("physics");
-    assert.deepEqual(await names(), ["Graphs"]);
-    assert.deepEqual(await index(page).locator("h2").allTextContents(), ["Workspace"], "an empty group kept its label");
-    await find.fill("zzzz");
-    assert.deepEqual(await names(), []);
-    await page.getByText("No setting matches “zzzz”.").waitFor();
-    await find.fill("google");
-    assert.deepEqual(await names(), ["Account"]);
-    await find.press("Enter");
-    await region(page, "Account").waitFor();
-    assert.equal(await page.evaluate(() => location.hash), "#settings/account");
-    await find.fill("");
-    assert.equal((await names()).length, 19);
+  test("links to pages that moved still open where their settings are now", async () => {
+    const { page, problems, context } = await open("settings/quiet-hours");
+    await shows(page, "notifications");
+    for (const [old, now] of [["appearance", "look"], ["account", "accounts"], ["apply-accounts", "accounts"], ["connected-apps", "devices"],
+      ["rika-routing", "rika"], ["rika-email", "rika"], ["desktop", "advanced"], ["build", "advanced"], ["tags", "advanced"]]) {
+      await page.evaluate((slug) => { location.hash = `#settings/${slug}`; }, old);
+      await shows(page, now);
+    }
     assert.deepEqual(problems, []);
     await context.close();
   });
+
+  for (const [name, viewport] of [["a desktop window", DESKTOP], ["a phone", PHONE]])
+    test(`in ${name} nothing scrolls sideways, controls end on one line and the app is called rika!`, async () => {
+      const { page, problems, context } = await open("settings", { viewport });
+      await index(page).waitFor();
+      for (const name of PAGES) {
+        await index(page).getByRole("link", { name, exact: true }).click();
+        await page.waitForFunction((name) => document.querySelector('nav[aria-label="Settings pages"] [aria-current]')?.textContent.trim() === name, name);
+        await page.locator("[data-settings-page] .set-row").first().waitFor();
+        await page.waitForTimeout(400);
+        const found = await page.locator("[data-settings-page]").evaluate((body) => ({
+          wide: body.scrollWidth > body.clientWidth,
+          // Every control group ends at its card's padding.
+          ragged: [...body.querySelectorAll(".set-row > .set-end")].filter((end) => end.getClientRects().length).filter((end) => {
+            const row = end.parentElement;
+            return Math.abs(row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight) - end.getBoundingClientRect().right) > 1.5;
+          }).map((end) => end.parentElement.textContent.trim().slice(0, 40)),
+          kitty: /\bkitty\b/.test(body.innerText),
+        }));
+        assert.deepEqual(found, { wide: false, ragged: [], kitty: false }, name);
+        // The page's name is in reach in the list even where the list scrolls.
+        const [item, list] = [await index(page).locator("[aria-current]").boundingBox(), await index(page).boundingBox()];
+        assert.ok(item.x >= list.x - 1 && item.x + item.width <= list.x + list.width + 1, `${name} is scrolled out of the list`);
+      }
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
 });
 
-describe("settings pages", () => {
-  test("Modules: one switch and one description per module; Save and Discard appear with a change", async () => {
+describe("what they do", () => {
+  test("Look: a theme and the switches apply at once; Choose themes picks which are offered", async () => {
+    const { page, problems, context, prefs } = await open("settings/look", { setup: (context) => serve(context, "/packs", { version: "1", index: {}, packs: [] }) });
+    const offered = page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio");
+    await offered.first().waitFor();
+    const before = await offered.count();
+    await page.getByRole("switch", { name: "Theme ornaments" }).click();
+    await prefIs(() => prefs.ui?.appearance?.motif, false, "the ornaments switch is not saved");
+    await page.getByRole("button", { name: "Choose themes" }).click();
+    const kept = page.getByRole("group", { name: "Themes to keep" });
+    const nord = kept.getByRole("checkbox", { name: "Nord" });
+    const was = await nord.isChecked();
+    await nord.click();
+    await page.waitForFunction((was) => document.querySelector('input[name="look-kept"][value="nord"]').checked !== was, was);
+    await page.getByRole("button", { name: "Done" }).click();
+    assert.equal(await offered.count(), before + (was ? -1 : 1));
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("Modules: one switch each; Save and Discard show only with a change", async () => {
     const { page, problems, context } = await open("settings/modules");
-    const modules = region(page, "Modules");
-    await modules.getByRole("switch").first().waitFor();
-    const available = await page.evaluate(async () => (await (await fetch("/api/modules", { headers: { "X-Kitty-Secret": window.__KITTY_UI_SECRET__ } })).json()).available);
-    assert.ok(available.length >= 3);
-    const text = await modules.evaluate((node) => node.innerText);
-    for (const item of available) {
-      assert.equal(text.split(item.description).length - 1, 1, `${item.label}'s description is not printed exactly once`);
-      const toggle = modules.getByRole("switch", { name: item.label, exact: true });
-      assert.equal(await toggle.count(), 1);
-    }
-    assert.doesNotMatch(text, /Not active now|Active now/, "the running state still prints as a sentence per row");
-    const save = modules.getByRole("button", { name: "Save", exact: true });
-    const discard = modules.getByRole("button", { name: /^Discard/ });
-    assert.equal(await save.count(), 0, "Save shows with nothing to save");
-    const toggle = modules.getByRole("switch", { name: available.at(-1).label, exact: true });
-    const before = await toggle.getAttribute("aria-checked");
-    await toggle.click();
-    assert.notEqual(await toggle.getAttribute("aria-checked"), before);
-    assert.equal(await save.isDisabled(), false);
-    // Unsaved state is a dot beside the tab switcher, not a sentence.
-    await page.locator(".tab-switcher").getByRole("img", { name: /Unsaved/ }).waitFor();
-    assert.equal(await modules.getByText("Unsaved selection.").count(), 0);
-    await discard.click();
-    assert.equal(await toggle.getAttribute("aria-checked"), before);
-    assert.equal(await save.count(), 0, "Save stays after Discard");
+    const modules = group(page, "Modules");
+    const math = modules.getByRole("switch", { name: "Math", exact: true });
+    await math.waitFor();
+    assert.equal(await modules.getByRole("button", { name: "Save" }).count(), 0);
+    const before = await math.getAttribute("aria-checked");
+    // The name turns the switch too.
+    await modules.getByText("Math", { exact: true }).click();
+    assert.notEqual(await math.getAttribute("aria-checked"), before);
+    assert.equal(await modules.getByRole("button", { name: "Save" }).isEnabled(), true);
+    // The choice survives a look at another page.
+    await index(page).getByRole("link", { name: "Keys" }).click();
+    await index(page).getByRole("link", { name: "Modules" }).click();
+    assert.notEqual(await math.getAttribute("aria-checked"), before);
+    await modules.getByRole("button", { name: "Discard" }).click();
+    assert.equal(await math.getAttribute("aria-checked"), before);
+    assert.equal(await modules.getByRole("button", { name: "Save" }).count(), 0);
     assert.deepEqual(problems, []);
     await context.close();
   });
 
-  test("Graphs: segmented default layout; slider explanations are tooltips and descriptions, not visible text", async () => {
-    const { page, problems, context, prefs } = await open("settings/graphs");
-    const graphs = region(page, "Graphs");
-    await graphs.waitFor();
-    const layout = graphs.getByRole("button", { name: "Force", exact: true });
-    await layout.click();
-    assert.equal(await layout.getAttribute("aria-pressed"), "true");
-    for (let attempt = 0; attempt < 50 && prefs.ui?.graph?.layout !== "force"; attempt += 1) await page.waitForTimeout(50);
-    assert.equal(prefs.ui?.graph?.layout, "force", "the default layout is not saved to the build");
-    for (const name of ["Repulsion", "Spring", "Damping"]) {
-      const slider = graphs.getByRole("slider", { name, exact: true });
-      const help = await slider.evaluate((input) => {
-        const node = document.getElementById(input.getAttribute("aria-describedby") ?? "");
-        if (!node) return null;
-        const box = node.getBoundingClientRect();
-        const style = getComputedStyle(node);
-        return { text: node.textContent.trim(), area: box.width * box.height, clipped: style.clip !== "auto" || style.clipPath !== "none" };
-      });
-      assert.ok(help && help.text.split(" ").length >= 5, `${name} has no description`);
-      assert.ok(help.area <= 1 && help.clipped, `${name}'s explanation is visible text (${help.area}px²)`);
-      const tip = graphs.locator(`[title="${help.text}"]`);
-      assert.equal(await tip.count(), 1, `${name} has no tooltip`);
-      assert.ok((await tip.boundingBox()).width > 0, `${name}'s tooltip is on nothing shown`);
-      // Nothing else draws the explanation.
-      const drawn = await graphs.evaluate((scope, text) => [...scope.querySelectorAll("*")].filter((node) =>
-        [...node.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && child.textContent.includes(text))
-        && node.getBoundingClientRect().width * node.getBoundingClientRect().height > 1).length, help.text);
-      assert.equal(drawn, 0, `${name}'s explanation is printed`);
-    }
-    const spring = graphs.getByRole("slider", { name: "Spring", exact: true });
-    // A slider is a bare track, not a field box.
-    const track = await spring.evaluate((node) => {
-      const style = getComputedStyle(node);
-      return { border: style.borderTopWidth, fill: style.backgroundColor };
-    });
-    assert.deepEqual(track, { border: "0px", fill: "rgba(0, 0, 0, 0)" });
-    await spring.fill("0.2");
-    for (let attempt = 0; attempt < 50 && prefs.ui?.graph?.physics?.spring !== 0.2; attempt += 1) await page.waitForTimeout(50);
-    assert.equal(prefs.ui.graph.physics.spring, 0.2);
-    assert.equal(await graphs.getByText(/Saved · open schemas/).count(), 0);
-    await graphs.getByRole("button", { name: "Reset to defaults" }).click();
-    for (let attempt = 0; attempt < 50 && prefs.ui?.graph?.layout !== "tree"; attempt += 1) await page.waitForTimeout(50);
-    assert.equal(prefs.ui.graph.layout, "tree");
+  test("Notifications: quiet hours are a switch and two times; a cleared time comes back", async () => {
+    const { page, problems, context, prefs } = await open("settings/notifications", { build: { ui: { notifications: { quiet: { enabled: false, from: 1320, to: 450, let_calendar: true, digest: true } } } } });
+    const quiet = page.getByRole("switch", { name: "Quiet hours" });
+    await quiet.waitFor();
+    assert.equal(await page.getByLabel("Quiet from").count(), 0);
+    await quiet.click();
+    await page.getByLabel("Quiet from").fill("23:15");
+    await prefIs(() => prefs.ui?.notifications?.quiet, { enabled: true, from: 1395, to: 450, let_calendar: true, digest: true }, "the hours are not saved");
+    await page.getByLabel("Quiet until").fill("");
+    assert.equal(await page.getByLabel("Quiet until").inputValue(), "07:30");
+    await page.getByRole("switch", { name: "Let calendar events through" }).click();
+    await prefIs(() => prefs.ui.notifications.quiet.let_calendar, false, "the calendar switch is not saved");
+    await page.getByRole("switch", { name: "System alerts" }).waitFor();
     assert.deepEqual(problems, []);
     await context.close();
   });
 
-  test("Account: Google, Microsoft, Slack and the tour are rows of one page, with the setup guide link and no fold-out", async () => {
-    const { page, problems, context } = await open("settings/account");
-    const account = region(page, "Account");
-    await account.getByRole("button", { name: "Connect Google" }).waitFor();
-    const guide = account.getByRole("link", { name: /Setup guide/ });
-    assert.equal(await guide.getAttribute("href"), GUIDE);
-    assert.equal(await guide.getAttribute("target"), "_blank");
-    assert.match(await guide.getAttribute("rel"), /noreferrer/);
-    assert.equal(await account.locator("details, summary").count(), 0);
-    await account.locator(".set-label").filter({ hasText: "Slack" }).waitFor();
-    assert.deepEqual((await account.locator(".set-label").allTextContents()).map((text) => text.trim()), ["Google", "Microsoft", "Slack", "Guided tour"]);
-    assert.doesNotMatch(await account.innerText(), /does not sync your data|OAuth|KITTY_GOOGLE/);
-    await account.getByRole("button", { name: "Take the tour" }).waitFor();
+  test("Rika: only what the chosen provider needs; pressing Save is the approval", async () => {
+    const brain = { provider: "omp", models: { fast: "", standard: "", deep: "" }, model: "", thinking: "low", thinking_levels: ["low"], defaults: { fast: "a", standard: "b", deep: "c" }, omp_installed: false };
+    const status = { configured: false, model: "", models: [{ id: "x/one", name: "One", prompt_price: "0.000001", completion_price: "0.000002" }], max_output_tokens: 2048, routing: "latency",
+      daily_budget_usd: 1, spent_today: 0, revision: 4, rika_tiers: { fast: "", standard: "", deep: "" }, rika_tier_defaults: { fast: "f", standard: "s", deep: "d" } };
+    let saved;
+    let thinks;
+    const { page, problems, context } = await open("settings/rika", { setup: async (context) => {
+      thinks = await serve(context, "/rika/brain", (body) => Object.assign(brain, body));
+      await serve(context, "/ai/status", status);
+      await serve(context, "/rika/models", { provider: "omp", models: [], auto: [] });
+      saved = await serve(context, "/ai/settings", (body) => ({ ...status, revision: 5, configured: true, daily_budget_usd: body.daily_budget_usd ?? 1 }));
+    } });
+    const model = group(page, "Model");
+    await model.getByRole("alert").filter({ hasText: "omp is not installed" }).waitFor();
+    assert.equal(await model.getByLabel("Key", { exact: true }).count(), 0);
+    await model.getByRole("button", { name: "OpenRouter" }).click();
+    await model.getByLabel("Key", { exact: true }).waitFor();
+    assert.equal(thinks[0].provider, "openrouter");
+    assert.equal(await model.getByRole("button", { name: "Save" }).count(), 0, "Save shows with nothing to save");
+    await model.getByLabel("Key", { exact: true }).fill("sk-synthetic-0001");
+    await model.getByLabel("Daily limit").fill("2.5");
+    await model.getByRole("button", { name: "Save" }).click();
+    await model.getByRole("button", { name: /^Sav/ }).waitFor({ state: "detached" });
+    assert.deepEqual(saved, [{ revision: 4, model: "", routing: "latency", max_output_tokens: 2048, daily_budget_usd: 2.5, rika_tiers: { fast: "", standard: "", deep: "" }, key: "sk-synthetic-0001", confirmed: true }]);
+    assert.equal(await model.getByLabel("Key", { exact: true }).inputValue(), "", "the key stays on the page");
+    // Removing the key asks first.
+    page.once("dialog", (dialog) => void dialog.dismiss());
+    await model.getByRole("button", { name: "Remove OpenRouter key" }).click();
+    assert.equal(saved.length, 1);
+    page.once("dialog", (dialog) => void dialog.accept());
+    await model.getByRole("button", { name: "Remove OpenRouter key" }).click();
+    await page.waitForTimeout(200);
+    assert.deepEqual(saved[1], { revision: 5, remove_key: true, confirmed: true });
     assert.deepEqual(problems, []);
     await context.close();
   });
 
-  test("every page sits on the page ground with hairline sections, no boxes and no native select", async () => {
-    const { page, problems, context } = await open("settings");
-    await index(page).waitFor();
-    for (const name of [...PAGES, ...APPLY_PAGES, ...RIKA_PAGES]) {
-      await index(page).getByRole("link", { name, exact: true }).click();
-      const label = regionOf(name);
-      const shown = region(page, label);
-      await shown.waitFor();
-      await page.waitForTimeout(150);
-      assert.deepEqual(await shownPages(page), [label]);
-      const surface = await shown.evaluate((node) => {
-        const style = getComputedStyle(node);
-        return { border: parseFloat(style.borderTopWidth), radius: parseFloat(style.borderTopLeftRadius) };
-      });
-      // In Kitty a view is part of the app: no card around a settings page (one-row pass).
-      assert.ok(surface.border === 0, `${name} is drawn in its own card`);
-      assert.deepEqual(await nestedBoxes(shown), [], `${name} draws boxes`);
-      assert.equal(await page.locator(".settings-workspace select, main select").count(), 0, `${name} renders a native select`);
-      assert.equal(await shown.locator("details").count(), 0, `${name} keeps a fold-out`);
-    }
-    assert.deepEqual(problems, []);
-    await context.close();
-  });
-
-  test("Desktop and Quiet hours keep their controls with tooltips instead of paragraphs", async () => {
-    const { page, problems, context } = await open("settings/quiet-hours");
-    const quiet = region(page, "Quiet hours");
-    await quiet.getByRole("slider", { name: "Quiet from" }).waitFor();
-    for (const name of ["Quiet hours", "Let calendar events through", "Morning digest"])
-      await quiet.getByRole("switch", { name, exact: true }).waitFor();
-    assert.doesNotMatch(await quiet.innerText(), /kitty checks reminders only while it runs/);
-    await page.goto(new URL("#settings/desktop", base).href);
-    const desktop = region(page, "Desktop");
-    await desktop.waitFor();
-    await desktop.getByText(/desktop app/).waitFor();
-    const words = (await desktop.locator(".br-panel__header ~ *").innerText()).trim().split(/\s+/).length;
-    assert.ok(words <= 12, `Desktop prints ${words} words in the browser`);
-    assert.deepEqual(problems, []);
-    await context.close();
-  });
-
-  test("Rika pages and the drawer readout show the demo's own routing memory, mailbox, index and replies", async () => {
-    const { page, problems, context } = await open("settings/rika-routing");
-    const routing = region(page, "Routing memory");
-    const card = routing.locator("tbody tr").filter({ hasText: "Add card" }).first();
-    await card.waitFor();
-    assert.equal(await card.locator(".shortcut").count(), 1, "the demo's shortcut has no badge");
-    assert.match(await routing.getByRole("img").getAttribute("aria-label"), /over 14 days|No requests in the last 14 days/);
-    assert.match(await routing.getByRole("status").filter({ hasText: "Today" }).locator("[title]").getAttribute("title"), /\d+% cache hits/);
-
-    await index(page).getByRole("link", { name: "Email", exact: true }).click();
-    const email = region(page, "Email");
-    await email.getByText("Demo mailbox", { exact: true }).waitFor();
-    for (const name of ["Scheduling", "Confirmations", "Thanks"])
-      assert.equal(await email.getByRole("switch", { name: `Auto-send ${name}` }).getAttribute("aria-checked"), "false");
+  test("Rika: the demo's drafts open to the reply, and a learned shortcut can be forgotten", async () => {
+    const { page, problems, context } = await open("settings/rika");
+    const email = group(page, "Email");
     const maya = email.getByRole("listitem", { name: /Re: Onsite interview: pick a time/ });
-    await maya.waitFor();
-    assert.match(await maya.innerText(), /Maya Chen/);
+    await maya.getByRole("button", { name: /Maya Chen/ }).click();
+    await maya.getByRole("textbox").waitFor();
     assert.equal(await maya.getByRole("button", { name: "Send", exact: true }).count(), 1);
-    assert.match(await email.getByText("Hold each send", { exact: true }).getAttribute("title"), /Gmail's API can't delay or undo a send/);
-
-    await index(page).getByRole("link", { name: "Memory", exact: true }).click();
-    const memory = region(page, "Memory");
-    await memory.getByRole("list", { name: "Preferences" }).getByRole("textbox").first().waitFor();
-    await memory.getByRole("searchbox", { name: "Search what Rika knows" }).fill("intern");
-    await memory.getByRole("list", { name: "Search results" }).getByRole("listitem").filter({ hasText: /jobs/i }).first().waitFor();
-    assert.match(await memory.getByText("Index", { exact: true }).getAttribute("title"), /Note text stays local|Notes AI sharing is on/);
-
-    // A deterministic demo reply reads Direct · its tool · 0 tokens · $0 in the drawer.
-    await page.keyboard.press("Control+j");
-    const ask = page.getByRole("dialog", { name: "Rika" }).getByRole("textbox", { name: "Ask Rika" });
-    await ask.fill("add a task review the Rika readout");
-    await ask.press("Enter");
-    await page.getByRole("list", { name: "Rika replies" }).getByText("Added the task review the Rika readout.").waitFor();
-    const reply = page.getByRole("dialog", { name: "Rika" }).locator(".said").filter({ hasText: "Added the task review the Rika readout." });
-    await reply.getByText("create_task · 0 tokens · $0").waitFor();
-    assert.equal(await reply.locator(".rika-chip").getAttribute("data-tier"), "direct");
+    const learned = group(page, "Learned shortcuts").getByRole("listitem").filter({ hasText: "Add card" }).first();
+    assert.match(await learned.innerText(), /Without a model, used \d+ times/);
     assert.deepEqual(problems, []);
     await context.close();
   });
 
-  test("Agents shows the demo's synthetic sessions: every guarantee, a paged journal, a held session with a planted file, a replay", async () => {
+  test("Accounts: each service is a row with one action", async () => {
+    const { page, problems, context } = await open("settings/accounts");
+    const signedIn = group(page, "Signed in");
+    await signedIn.locator('[data-provider="slack"]').getByRole("button", { name: "Set up" }).click();
+    await signedIn.getByLabel("Client ID").waitFor();
+    await signedIn.getByRole("button", { name: "Connect Google" }).waitFor();
+    assert.equal(await signedIn.getByRole("link", { name: "Setup guide" }).getAttribute("target"), "_blank");
+    await group(page, "Job sites").getByRole("switch", { name: "Workday grant" }).waitFor();
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("Keys: a value is sent once and never shown; Remove asks", async () => {
+    const key = { name: "GITHUB", label: "GitHub token", env: "GITHUB_TOKEN", custom: false, set: false, backend: null, in_file: false, error: null };
+    const reply = () => ({ keys: [key], keyring: true, keyring_label: "Keyring", store: "keyring", account_passwords: { count: 0, in_file: 0 }, warnings: [] });
+    let sets;
+    let removes;
+    const { page, problems, context } = await open("settings/keys", { setup: async (context) => {
+      await serve(context, "/keys", reply);
+      sets = await serve(context, "/keys/set", () => { Object.assign(key, { set: true, backend: "keyring" }); return reply(); });
+      removes = await serve(context, "/keys/remove", () => { Object.assign(key, { set: false, backend: null }); return reply(); });
+    } });
+    const row = page.locator('[data-key="GITHUB"]');
+    await row.getByRole("button", { name: "Set GitHub token" }).click();
+    await page.keyboard.type("ghp_synthetic");
+    await page.keyboard.press("Enter");
+    await row.getByText("OS keyring").waitFor();
+    assert.deepEqual(sets, [{ name: "GITHUB", value: "ghp_synthetic" }]);
+    assert.ok(!(await page.content()).includes("ghp_synthetic"));
+    page.once("dialog", (dialog) => void dialog.accept());
+    await row.getByRole("button", { name: "Remove GitHub token" }).click();
+    await row.getByText("Not set").waitFor();
+    assert.deepEqual(removes, [{ name: "GITHUB" }]);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("Agents: the demo's rules in words, its sessions, and the rules behind More", async () => {
     const { page, problems, context } = await open("settings/agents");
-    const agents = region(page, "Agents");
-    const sessions = agents.getByRole("region", { name: "Sessions" });
-    const rows = sessions.locator("tbody tr");
-    await rows.first().waitFor();
-    assert.equal(await rows.count(), 5);
-    for (const label of ["Full", "Attribution only", "Not mediated"])
-      assert.ok(await sessions.getByRole("img", { name: `Guarantee: ${label}`, exact: true }).count() >= 1, `no ${label} session`);
-    await agents.getByRole("region", { name: "This computer" }).getByRole("img", { name: /^Guarantee: / }).waitFor();
-    await agents.getByRole("button", { name: "omp-3f2a91c4", exact: true }).click();
+    const may = group(page, "What agents may do").getByRole("listitem");
+    await may.first().waitFor();
+    assert.deepEqual((await may.first().innerText()).split("\n").filter(Boolean), ["Notes", "codex: read only", "Read and write"]);
+    assert.match(await may.filter({ hasText: "Email" }).innerText(), /No access/);
+    await group(page, "Sessions").getByRole("button", { name: "omp-3f2a91c4" }).click();
     const drawer = page.getByRole("dialog", { name: "omp-3f2a91c4" });
-    const journal = drawer.getByRole("list", { name: "Journal" });
-    await journal.waitFor();
-    assert.equal(await journal.getByRole("listitem").count(), 200);
-    await drawer.getByRole("button", { name: "Older" }).click();
-    await page.waitForFunction(() => document.querySelectorAll('[aria-label="Journal"] li').length === 230);
-    const planted = drawer.getByRole("list", { name: "Planted files" });
-    assert.match(await planted.innerText(), /^\.envrc\s+created$/);
-    assert.match(await planted.locator("code").getAttribute("title"), /\/projects\/parser\/\.envrc$/);
-    await drawer.getByRole("button", { name: "Release", exact: true }).waitFor();
+    await drawer.getByRole("list", { name: "Journal" }).waitFor();
     await drawer.getByRole("button", { name: "Close session" }).click();
-    const policy = agents.getByRole("region", { name: "Policy" });
-    assert.match(await policy.innerText(), /Version 1/);
-    await policy.getByRole("button", { name: "Simulate", exact: true }).click();
-    await page.getByRole("region", { name: "Simulation" }).getByText("256 replayed · no decision changes").waitFor();
-    assert.equal(await policy.getByRole("button", { name: "Apply", exact: true }).isDisabled(), true);
+    const more = group(page, "More");
+    assert.equal(await more.getByRole("textbox").isVisible(), false);
+    await more.getByText("More", { exact: true }).click();
+    await more.getByRole("button", { name: "Simulate" }).click();
+    await group(page, "Simulation").getByText("256 replayed, no decision changes").waitFor();
+    assert.equal(await more.getByRole("button", { name: "Apply", exact: true }).isDisabled(), true);
     assert.deepEqual(problems, []);
     await context.close();
   });

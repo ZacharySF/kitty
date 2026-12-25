@@ -18,31 +18,29 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from kitty.core import calendar, flashcards, note_blocks, notes, schema_maps, study
+from kitty.core.rika.focus import VIEW_LABELS
 from kitty.core.rika.tools import Context, Result, Tool, ToolError, boolean, integer, number, obj, string
 
 #: Views Rika may open (web/src/lib/workspace.ts) and the module that owns each.
 VIEWS: dict[str, str | None] = {
-    "today": None, "ai": None, "settings": None, "goals": None, "rika": None, "brain": "brain", "math": "math",
-    "calendar": "workspace", "study": "workspace", "learnharness": "learnharness",
-    "flashcards": "workspace", "notes": "workspace", "quick-notes": "workspace", "documents": "workspace",
-    "sheets": "workspace",
-    "schema": "workspace",
-    "herdr": "terminal", "tern": "terminal", "agent-skills": "terminal",
-    "career": "applyai", "inbox": "applyai", "queue": "applyai", "jobs": "applyai", "pipeline": "applyai",
-    "applications": "applyai",
-    "favorites": "applyai", "reminders": "applyai", "sources": "applyai", "resumes": "applyai",
-    "workshop": "applyai",
-    "profile": "applyai", "finder": "applyai", "reports": "applyai", "mail": "applyai", "triage": "applyai",
-    "questions": "applyai",
+    "today": None, "calendar": "workspace", "goals": None, "aspire": "workspace", "study": "workspace",
+    "learnharness": "learnharness", "notes": "workspace", "quick-notes": "workspace", "sheets": "workspace",
+    "schema": "workspace", "documents": "workspace", "flashcards": "workspace", "math": "math", "jobs": "applyai",
+    "queue": "applyai", "pipeline": "applyai", "profile": "applyai", "questions": "applyai", "sources": "applyai",
+    "reports": "applyai", "workshop": "applyai", "resumes": "applyai", "rika": None, "brain": "brain",
+    "herdr": "terminal", "tern": "terminal", "agent-skills": "terminal", "settings": None,
 }
-#: Spoken names of views, for "open my mind maps" and the like.
+#: Other names people use for views, for "open my mind maps" and the like; the names on screen come from focus.py.
 VIEW_ALIASES = {
-    "atlas": "today", "home": "today", "ai settings": "ai", "mind maps": "schema", "mind map": "schema",
-    "maps": "schema", "canvas": "notes", "notes": "notes", "cards": "flashcards", "terminal": "tern",
-    "agent skills": "agent-skills", "all agent skills": "agent-skills",
-    "jobs": "jobs", "applications": "pipeline", "career": "career", "career overview": "career",
-    "documents": "documents", "pdf": "documents", "goal": "goals",
-    "resume workshop": "workshop", "resume editor": "workshop", "maths": "math", "mathematics": "math",
+    **{label.casefold(): view for view, label in VIEW_LABELS.items()},
+    "atlas": "today", "home": "today", "ai settings": "settings", "mind maps": "schema", "mind map": "schema",
+    "maps": "schema", "canvas": "notes", "cards": "flashcards", "terminal": "tern",
+    "all agent skills": "agent-skills", "career": "jobs", "career overview": "jobs", "pdf": "documents", "goal": "goals",
+    "inbox": "jobs", "new jobs": "jobs", "all jobs": "jobs", "saved jobs": "jobs", "favorites": "jobs",
+    "job queue": "queue", "applications": "pipeline", "application board": "pipeline", "application list": "pipeline",
+    "reminders": "pipeline", "status emails": "pipeline", "application questions": "questions",
+    "find companies": "sources", "reports": "reports", "job profile": "profile",
+    "resume editor": "workshop", "maths": "math", "mathematics": "math",
     "math practice": "math", "rika chat": "rika", "chat": "rika", "spreadsheets": "sheets", "spreadsheet": "sheets",
     "sheet": "sheets", "tricks log": "sheets",
 }
@@ -609,13 +607,11 @@ def _undo_task_change(ctx: Context, undo: dict) -> None:
 # Navigation and search --------------------------------------------------------
 
 def view_for(name: str) -> str | None:
-    """The view id for a view id or spoken name, with or without "my" or "the"."""
+    """The view a spoken name means, with or without "my" or "the": its name on screen, another name for it, or its id."""
     key = " ".join(name.casefold().replace("-", " ").split())
-    if key.replace(" ", "-") in VIEWS:
-        return key.replace(" ", "-")
     bare = key.removeprefix("my ").removeprefix("the ")
     found = VIEW_ALIASES.get(key) or VIEW_ALIASES.get(bare)
-    return found or (bare.replace(" ", "-") if bare.replace(" ", "-") in VIEWS else None)
+    return found or next((said.replace(" ", "-") for said in (key, bare) if said.replace(" ", "-") in VIEWS), None)
 
 
 def _open_view(ctx: Context, args: dict) -> Result:

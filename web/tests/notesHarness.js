@@ -56,6 +56,8 @@ const calls = [];
 const blocks = (id) => server.state(root(id));
 const harness = {
   calls, server, failSaves: false,
+  /** Pages whose opening fails, or takes its time. */
+  failOpen: 0, slowOpen: 0,
   /** What kitty would have saved for page `id`: title, canvas and outline text. */
   saved: (id) => ({ title: blocks(id).root.text, revision: blocks(id).revision, document: structuredClone(pages.get(id).document),
     blocks: blocks(id).blocks.map((item) => ({ id: item.id, text: item.text, type: item.type })) }),
@@ -76,17 +78,22 @@ const pageOf = (id) => {
 };
 const summary = (id) => {
   const { document, viewport, viewport_revision, ...page } = pageOf(id);
-  return page;
+  return { ...page, snippet: blocks(id).blocks[0]?.text ?? "" };
 };
 const outlineResult = (id) => {
   const state = blocks(id);
+  const all = [...pages.keys()].flatMap((page) => blocks(page).blocks);
+  const cited = (text) => Array.from(text.matchAll(/\(\(([0-9a-f-]{36})/g), (match) => match[1]);
+  const counts = state.blocks.map((item) => [item.id, all.filter((other) => cited(other.text).includes(item.id)).length]);
   return { revision: state.revision, blocks: state.blocks.map((item, index) => ({ id: item.id, page_id: id, parent_id: item.parent_id === state.page_id ? null : item.parent_id,
-    text: item.text, ordering: index, collapsed: false, type: item.type, props: {} })), references: {}, citation_counts: {} };
+    text: item.text, ordering: index, collapsed: false, type: item.type, props: {} })),
+    references: Object.fromEntries(state.blocks.flatMap((item) => cited(item.text)).map((other) => [other, all.find((item) => item.id === other)?.text ?? ""])),
+    citation_counts: Object.fromEntries(counts.filter(([, count]) => count)) };
 };
 let preferences = { allow_ai: false, retention_days: 30, revision: 1 };
 // Map mode: no page has a mind map yet; creating one hands back a fake map id.
 const pageMaps = new Map();
-// `status` is the save state Notes reports to its workspace tab dot (Q3).
+// `status` is the save state Notes reports to its workspace tab dot.
 harness.status = null;
 
 const build = createBuildStub();
@@ -110,11 +117,22 @@ window.fetch = async (input, init = {}) => {
     preferences = { allow_ai: body.allow_ai, retention_days: body.retention_days, revision: preferences.revision + 1 };
     return json(preferences);
   }
+  if (path === "/notes/resolve" && method === "POST") return json(pageOf([...pages.keys()].find((id) => blocks(id).root.text === body.title)));
+  const contexts = /^\/notes\/blocks\/([0-9a-f-]+)\/contexts$/.exec(path);
+  if (contexts) {
+    const places = [...pages.keys()].flatMap((id) => blocks(id).blocks.map((item) => ({ id: item.id, page_id: id, title: blocks(id).root.text, text: item.text })));
+    const found = places.filter((place) => place.text.includes(`((${contexts[1]}`));
+    return json({ ...places.find((place) => place.id === contexts[1]), count: found.length, contexts: found, next_offset: null });
+  }
   if (path === "/notes/daily" && method === "POST") {
     return json(pageOf(1));
   }
   if (match && !page) return json({ error: "Page not found" }, 404);
-  if (match && !match[2] && method === "GET") return json(pageOf(id));
+  if (match && !match[2] && method === "GET") {
+    if (harness.failOpen === id) return json({ error: "Synthetic open failure" }, 500);
+    if (harness.slowOpen === id) await new Promise((resolve) => setTimeout(resolve, 600));
+    return json(pageOf(id));
+  }
   if (match && !match[2] && method === "POST") {
     if (harness.failSaves) return json({ error: "Synthetic save failure" }, 500);
     if (body.revision !== blocks(id).revision) return json({ error: "This page changed elsewhere." }, 409);
@@ -139,21 +157,20 @@ window.fetch = async (input, init = {}) => {
   if (path === "/schema" && method === "GET") return json({ maps: [], subjects: [] });
   if (path === "/documents/originals") return json({ originals: [] });
   if (path === "/backlinks/related") return json({ linked: [], unlinked: [], related: [] });
-  if (path === "/notes/tags") return json({ tags: [] });
-  if (path.startsWith("/atlas/sections/")) return json({ nodes: [], links: [], total: 0, shown: 0 });
+  if (path === "/quick-notes") return json({ notes: [{ id: 1, body: "Synthetic groceries\noat milk", tint: "mint", pinned: false, subject_id: null, revision: 1, created_at: now, updated_at: now }] });
+  if (path === "/quick-notes/1") return json({ id: 1, body: "Synthetic groceries\noat milk", tint: "mint", pinned: false, subject_id: null, revision: 1, created_at: now, updated_at: now });
+  if (path === "/sheets") return json({ sheets: [] });
+  if (path === "/documents") return json({ documents: [] });
+  if (path === "/study") return json({ subjects: [] });
+  if (path === "/search") return json({ query: url.searchParams.get("q"), hits: [], total: 0, truncated: false });
   return json({ error: "not in harness" }, 404);
 };
 window.WebSocket = server.FakeSocket;
 harness.sockets = server.sockets;
 
 const params = new URLSearchParams(location.search);
-sessionStorage.setItem("kitty.notes.open-page", params.get("page") ?? "1");
+if (!location.hash) history.replaceState(null, "", `${location.pathname}${location.search}#notes/${params.get("page") ?? "1"}`);
 await loadBuild();
-// App.svelte measures its pinned top bar into --workbench-top; the harness's stand-in band is 96px.
-document.documentElement.style.setProperty("--workbench-top", "96px");
 // Panel fullscreen is App-level (installPanelFullscreen); tests that need it install it here.
 window.notesHarness = Object.assign(harness, { setTheme, installPanelFullscreen: () => installPanelFullscreen(window, document) });
-mount(NotesHarness, {
-  target: document.getElementById("view"),
-  props: { initialMode: params.get("mode") === "map" ? "map" : undefined },
-});
+mount(NotesHarness, { target: document.getElementById("view") });

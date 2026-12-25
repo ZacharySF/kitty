@@ -2,11 +2,13 @@
 <script lang="ts">
   import WorkspaceSettings from "../src/lib/WorkspaceSettings.svelte";
   import Rika from "../src/lib/rika/Rika.svelte";
-  import { provideWorkspaceContext, type WorkspaceTrail } from "../src/lib/workspaceContext.svelte";
+  import { provideWorkspaceContext, type PageHeadParts, type WorkspaceTrail } from "../src/lib/workspaceContext.svelte";
 
   let { opened }: { opened: (view: string) => void } = $props();
   const trail: WorkspaceTrail = { section: null, root: null, nodes: [] };
+  const head = $state<PageHeadParts>({ tabs: null, menu: [], actions: null });
   provideWorkspaceContext({
+    head,
     id: "harness",
     active: true,
     trail,
@@ -14,8 +16,9 @@
     clearTrail: () => {},
     status: null,
     setStatus: () => {},
+    openTab: () => {},
   });
 </script>
 
-<main id="view"><WorkspaceSettings onview={opened} onchange={async () => {}} /></main>
+<main id="view"><WorkspaceSettings demo={true} onchange={async () => {}} /></main>
 <Rika onnavigate={opened} />

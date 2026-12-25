@@ -37,9 +37,9 @@ test('day load splits timed events at midnight and books no time for all-day one
     {start: at('2026-11-10T22:00'), end: at('2026-11-12T01:30'), all_day: false},
     {start: '2026-11-11', end: '2026-11-12', all_day: true},
   ], 'UTC'), {
-    '2026-11-10': {minutes: 120, events: 1},
-    '2026-11-11': {minutes: 1440, events: 1},
-    '2026-11-12': {minutes: 90, events: 0},
+    '2026-11-10': 120,
+    '2026-11-11': 1440,
+    '2026-11-12': 90,
   });
 });
 

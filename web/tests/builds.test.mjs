@@ -9,12 +9,11 @@ import {
 
 const storage = (values) => ({ getItem: (key) => (key in values ? values[key] : null) });
 
-test('every legacy key is listed for removal, including the delete-only tree marker', () => {
+test('every legacy key is listed for removal, including those of settings that are gone', () => {
   assert.deepEqual([...LEGACY_KEYS].sort(), [
-    'kitty.appearance', 'kitty.atlas.hidden', 'kitty.atlas.physics', 'kitty.brain.colors', 'kitty.brain.view',
-    'kitty.coding-agent', 'kitty.flashcards.deck-look', 'kitty.graph.default-layout', 'kitty.graph.look',
-    'kitty.graph.tree-default.v2', 'kitty.home.look', 'kitty.notes.pen-only', 'kitty.notify.quiet', 'kitty.study.guide-view',
-    'kitty.study.plan-view', 'kitty.theme',
+    'kitty.appearance', 'kitty.atlas.physics', 'kitty.brain.colors', 'kitty.brain.view',
+    'kitty.coding-agent', 'kitty.graph.default-layout', 'kitty.graph.look',
+    'kitty.graph.tree-default.v2', 'kitty.home.look', 'kitty.notes.pen-only', 'kitty.notify.quiet', 'kitty.theme',
   ]);
   // Device and window state stays local and is never collected.
   const { keys } = collectLegacy(storage({
@@ -32,7 +31,6 @@ test('legacy preferences become one patch for the build', () => {
     'kitty.graph.default-layout': 'force',
     'kitty.graph.tree-default.v2': '1',
     'kitty.atlas.physics': JSON.stringify({ repulsion: 900, spring: 0.3, damping: 'x' }),
-    'kitty.atlas.hidden': JSON.stringify(['calendar', 7, 'calendar', 'Bad Id', 'jobs']),
     'kitty.notes.pen-only': 'true',
     'kitty.coding-agent': 'codex',
     'kitty.appearance': JSON.stringify({ titleFont: 'plain', density: 'comfortable', motion: 'reduced', motif: false, background: 'petals' }),
@@ -41,66 +39,56 @@ test('legacy preferences become one patch for the build', () => {
       scaffold: false, pointSize: 0.5, background: 'black', panel: true }),
     'kitty.brain.colors': JSON.stringify({ section: { notes: '#AABBCC', jobs: 'red' }, type: 4 }),
     'kitty.notify.quiet': JSON.stringify({ enabled: true, from: 1380, to: 5000, letCalendar: false, digest: true }),
-    'kitty.flashcards.deck-look': 'graph',
-    'kitty.study.guide-view': 'rail',
-    'kitty.study.plan-view': 'days',
   }));
   assert.equal(keys.length, LEGACY_KEYS.length);
   assert.deepEqual(patch, {
     theme: { base: 'liquid-glass' },
     ui: {
-      graph: { look: '3d', layout: 'force', physics: { repulsion: 300, spring: 0.3 } },
-      atlas: { hidden: ['calendar', 'jobs'] },
       notes: { pen_only: true },
       terminal: { coding_agent: 'codex' },
-      appearance: { title_font: 'plain', density: 'comfortable', motion: 'reduced', motif: false, background: 'petals' },
-      home: { look: '2d' },
-      brain: {
+      appearance: { density: 'comfortable', motion: 'reduced', motif: false, background: 'petals' },
+      brain: { look: '2d',
         layout: 'wheel', group_by: 'type', labels: 'off', turning: false, speed: 3, lines: true, scaffold: false, point_size: 0.5,
         background: 'black', colors: { section: { notes: '#aabbcc' }, group: {}, type: {} },
       },
       notifications: { quiet: { enabled: true, from: 1380, to: 450, let_calendar: false, digest: true } },
-      flashcards: { look: 'graph' },
-      study: { guide_view: 'rail', plans_view: 'days' },
     },
   });
 });
 
-test('values the build would refuse are left out, and a stored Sphere from before tree-default.v2 is not a choice', () => {
+test('values the build would refuse are left out', () => {
   const { patch, keys } = collectLegacy(storage({
     'kitty.theme': 'Not A Theme!',
     'kitty.graph.look': 'hologram',
     'kitty.graph.default-layout': 'sphere',
-    'kitty.atlas.hidden': '{"calendar":true}',
     'kitty.notes.pen-only': 'yes',
     'kitty.coding-agent': 'vim',
     'kitty.home.look': 'hologram',
-    'kitty.flashcards.deck-look': 'list',
   }));
   assert.deepEqual(patch, {});
-  assert.equal(keys.length, 8);
-  // Home's choice used to share the graph look: an old 2D stays 2D, anything else is the Brain (the default).
-  assert.deepEqual(collectLegacy(storage({ 'kitty.graph.look': '2d' })).patch, { ui: { graph: { look: '2d' }, home: { look: '2d' } } });
-  assert.deepEqual(collectLegacy(storage({ 'kitty.graph.look': '3d' })).patch, { ui: { graph: { look: '3d' } } });
+  assert.equal(keys.length, 6);
+  // The Brain page's choice used to share the graph look: an old 2D stays 2D, anything else is the Brain (the default).
+  assert.deepEqual(collectLegacy(storage({ 'kitty.graph.look': '2d' })).patch, { ui: { brain: { look: '2d' } } });
+  assert.deepEqual(collectLegacy(storage({ 'kitty.graph.look': '3d' })).patch, {});
   const denied = { getItem() { throw new Error('denied'); } };
   assert.deepEqual(collectLegacy(denied), { patch: {}, keys: [] });
 });
 
 test('deep merge replaces arrays and values, merges objects and never mutates its inputs', () => {
   const before = structuredClone(DEFAULT_BUILD);
-  const merged = deepMerge(DEFAULT_BUILD, { ui: { graph: { look: '3d' }, atlas: { hidden: ['notes'] } }, theme: { base: 'nord' } });
+  const merged = deepMerge(DEFAULT_BUILD, { ui: { brain: { look: '2d' }, themes: { installed: ['nord'] } }, theme: { base: 'nord' } });
   assert.deepEqual(DEFAULT_BUILD, before);
-  assert.equal(merged.ui.graph.look, '3d');
-  assert.equal(merged.ui.graph.layout, 'tree');
-  assert.deepEqual(merged.ui.atlas.hidden, ['notes']);
-  assert.deepEqual(deepMerge(merged, { ui: { atlas: { hidden: [] } } }).ui.atlas.hidden, []);
+  assert.equal(merged.ui.brain.look, '2d');
+  assert.equal(merged.ui.brain.layout, 'anatomy');
+  assert.deepEqual(merged.ui.themes.installed, ['nord']);
+  assert.deepEqual(deepMerge(merged, { ui: { themes: { installed: [] } } }).ui.themes.installed, []);
   assert.equal(merged.theme.base, 'nord');
   assert.equal(merged.theme.css, '');
   assert.equal(deepMerge({ size: { width: 400, height: 300 } }, { size: null }).size, null);
   assert.equal(deepMerge({ a: 1 }, { a: undefined }).a, 1);
 });
 
-test('tokens map to Bracket roles, graph colours, the shadow tint and custom properties', () => {
+test('tokens map to colour roles, graph colours, the shadow tint and custom properties', () => {
   assert.equal(tokenProperty('graph1'), '--c1');
   assert.equal(tokenProperty('graph6'), '--c6');
   assert.equal(tokenProperty('graph7'), '--graph7');

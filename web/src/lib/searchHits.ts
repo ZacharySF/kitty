@@ -56,18 +56,64 @@ export function oneLine(segments: Segment[]): Segment[] {
 }
 
 /**
- * Where a hit opens: `job` for the job drawer, `hash` for a deep link (a note page, a tag's
+ * Where a hit opens: `job` for the job drawer, `hash` for a deep link (a page or a sheet, a tag's
  * settings page), `view` otherwise; `storage` is a session key the target view reads on
- * mount (a flashcard note).
+ * mount (a flashcard note, a study task).
  */
 export function hitTarget(hit: SearchHit):
   | { job: number }
   | { hash: string }
   | { view: View; storage?: [string, string] } {
   if (hit.kind === "job") return { job: Number(hit.id) };
-  if (hit.kind === "note_page") return { hash: `#notes/${hit.id}` };
-  if (hit.kind === "sheet") return { hash: `#sheets/${hit.id}` };
-  if (hit.kind === "tag") return { hash: "#settings/tags" };
+  if (["note_page", "quick_note", "sheet", "document"].includes(hit.kind)) return { hash: `#${hit.view}/${hit.id}` };
+  if (hit.kind === "tag") return { hash: "#settings/advanced" };
   if (hit.kind === "flashcard_note") return { view: "flashcards", storage: ["kitty.flashcards.open-note", String(hit.id)] };
+  if (hit.kind === "study_task") return { view: "study", storage: ["kitty.study.open-task", String(hit.id)] };
   return { view: hit.view };
+}
+
+/** One line of the palette. `rank` is how well its name fits what was typed (`nameRank`); a found record has none. */
+export type Row = { group: "Pages" | "Your things" | "Actions"; label: string; meta: string; icon: string; run: () => void; marks: Segment[]; snippet?: Segment[]; rank?: number };
+
+/** How well a name fits: 0 it starts with the text, 1 one of its words does, 2 it holds it, -1 not at all. */
+export function nameRank(name: string, text: string): number {
+  const low = name.toLowerCase();
+  if (low.startsWith(text)) return 0;
+  if (low.split(/\s+/).some((word) => word.startsWith(text))) return 1;
+  return low.includes(text) ? 2 : -1;
+}
+
+/** The name with the typed letters marked, where a match of `nameRank` found them. */
+export function markName(name: string, text: string): Segment[] {
+  const low = name.toLowerCase();
+  const starts = [0, ...[...low.matchAll(/\s+/g)].map((gap) => gap.index + gap[0].length)];
+  const at = starts.find((start) => low.startsWith(text, start)) ?? low.indexOf(text);
+  if (at < 0 || !text) return [[name, false]];
+  return ([[name.slice(0, at), false], [name.slice(at, at + text.length), true], [name.slice(at + text.length), false]] as Segment[]).filter(([part]) => part);
+}
+
+/** A record found by its words sits between a name that starts with the text and one that only holds it. */
+const FOUND = 1.5;
+/**
+ * At most `limit` rows in groups, the group with the best match first. Within a group the best comes first; every group
+ * keeps a share, so pages never crowd out your notes.
+ */
+export function paletteGroups(rows: Row[], limit: number): { label: Row["group"]; rows: Row[] }[] {
+  const score = (row: Row) => row.rank ?? FOUND;
+  const groups = (["Pages", "Actions", "Your things"] as const)
+    .map((label) => ({ label, rows: rows.filter((row) => row.group === label && score(row) >= 0).sort((a, b) => score(a) - score(b)) }))
+    .filter((group) => group.rows.length)
+    .sort((a, b) => score(a.rows[0]) - score(b.rows[0]));
+  const share = Math.ceil(limit / Math.max(1, groups.length));
+  let left = limit;
+  const kept = groups.map((group) => {
+    const count = Math.min(group.rows.length, share, left);
+    left -= count;
+    return count;
+  });
+  return groups.map((group, index) => {
+    const more = Math.min(left, group.rows.length - kept[index]);
+    left -= more;
+    return { label: group.label, rows: group.rows.slice(0, kept[index] + more) };
+  }).filter((group) => group.rows.length);
 }

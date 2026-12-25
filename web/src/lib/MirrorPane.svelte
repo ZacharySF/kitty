@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import Icon from "./Icon.svelte";
   import { apiObjectUrl, safeUrl } from "./api";
   import { age, imageUrl, paragraphs, type Mirror } from "./mirror";
   import { followMirrors, mirrors } from "./mirrorStore.svelte";
 
-  // The Mirror pane beside a note (platform design Q11): the tab the kitty browser
+  // The Mirror pane beside a note : the tab the rika! browser
   // extension mirrors, with its latest screenshot, title, URL and readable text. Quoting a
   // passage (a paragraph's Quote button, text selected here, or the selection made in
   // the browser) puts it into the open note.
@@ -22,7 +23,6 @@
   const currentId = $derived(current?.id ?? null);
   const parts = $derived(current ? paragraphs(current.text) : []);
   const host = $derived.by(() => { try { return current ? new URL(current.url).host : ""; } catch { return ""; } });
-  const retention = $derived(mirrors.retention);
   const shotPath = $derived(current ? imageUrl(current) : null);
   /** The screenshot as an object URL: an <img> cannot carry the UI secret's header. */
   let shot = $state<string | null>(null);
@@ -73,8 +73,8 @@
 
 <aside class="mirror" aria-label="Mirror">
   <header>
-    <h3>Mirror</h3>
-    <button class="close" onclick={onclose} aria-label="Close the mirror">Close ×</button>
+    <h3>Browser mirror</h3>
+    <button class="icon-button" onclick={onclose} aria-label="Close the mirror" title="Close"><Icon name="close" size={14} /></button>
   </header>
   <p class="sr-only" aria-live="polite">{announcement}</p>
   {#if mirrors.error}<p role="alert">{mirrors.error}</p>{/if}
@@ -90,7 +90,7 @@
       {#if safeUrl(current.url)}
         <a class="title" href={safeUrl(current.url)} target="_blank" rel="noopener noreferrer">{current.title}</a>
       {:else}<strong class="title">{current.title}</strong>{/if}
-      <small>{host} · {current.client.name} · updated {age(current.at, now)}</small>
+      <small>{host}, {age(current.at, now)}</small>
     </div>
     {#if shot}
       <img class="shot" src={shot} alt={`Screenshot of ${current.title}`} width={current.image?.width} height={current.image?.height} />
@@ -98,7 +98,7 @@
     {#if current.selection}
       <section class="selection" aria-label="Selected in the browser">
         <blockquote>{current.selection}</blockquote>
-        <button class="quote" onclick={() => quote(current.selection)}>Quote the browser selection</button>
+        <button class="text-button" onclick={() => quote(current.selection)}>Quote the browser selection</button>
       </section>
     {/if}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -106,55 +106,43 @@
       {#each all ? parts : parts.slice(0, SHOWN) as part, index (index)}
         <div class="passage">
           <p>{part}</p>
-          <button class="quote" aria-label={`Quote passage ${index + 1}`} onclick={() => quote(part)}>Quote</button>
+          <button class="text-button quote" aria-label={`Quote passage ${index + 1}`} onclick={() => quote(part)}>Quote</button>
         </div>
       {:else}
         <p class="muted">No readable text on this page.</p>
       {/each}
       {#if !all && parts.length > SHOWN}
-        <button onclick={() => { all = true; }}>Show all {parts.length} paragraphs</button>
+        <button class="text-button" onclick={() => { all = true; }}>Show all</button>
       {/if}
       {#if picked}
-        <button class="picked" style:left={`${picked.x}px`} style:top={`${picked.y}px`} onmousedown={(event) => event.preventDefault()}
+        <button class="button picked" style:left={`${picked.x}px`} style:top={`${picked.y}px`} onmousedown={(event) => event.preventDefault()}
           onclick={() => picked && quote(picked.text)}>Quote selection</button>
       {/if}
     </div>
   {:else}
-    <p class="empty">No tab is being mirrored. In the rika! browser extension, connect to this rika! and switch on <em>Mirror this tab</em>.</p>
+    <p class="muted">Turn on “Mirror this tab” in the rika! browser extension.</p>
   {/if}
-  <p class="retention">
-    Mirror frames stay in rika!'s memory only: the latest screenshot and text of each mirrored tab
-    {#if retention}(at most {retention.max_mirrors} tabs){/if}. They are dropped when mirroring stops, after
-    {retention ? Math.round(retention.expiry_seconds / 60 * 10) / 10 : 2.5} minutes without a frame, when the extension
-    is revoked, or when rika! stops. Only passages you quote are saved, in the note.
-  </p>
 </aside>
 
 <style>
-  .mirror { width: 360px; flex-shrink: 0; border-left: 1px solid var(--border); padding: 12px 16px; max-height: 80vh; overflow: auto; background: var(--chrome); display: flex; flex-direction: column; gap: 10px; }
-  header { display: flex; align-items: center; justify-content: space-between; }
-  h3 { font-size: 14px; margin: 0; }
-  button { font: inherit; color: inherit; cursor: pointer; background: none; border: 0; border-radius: 4px; padding: 4px 6px; }
-  button:hover { background: var(--surface-raised); }
-  .close { font-size: 11px; }
+  .mirror { display: flex; flex: none; flex-direction: column; gap: 12px; width: 380px; padding: 12px 18px 18px; overflow: auto; border-left: 1px solid var(--hairline); }
+  header { display: flex; align-items: center; justify-content: space-between; margin-right: -8px; }
+  h3, p { margin: 0; }
   .tabs { display: flex; flex-wrap: wrap; gap: 4px; }
-  .tabs button { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; border: 1px solid var(--border); }
-  .tabs button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
-  .source { display: flex; flex-direction: column; gap: 2px; }
-  .title { font-weight: 600; color: var(--accent); overflow-wrap: anywhere; }
-  .source small, .muted, .retention, .empty { color: var(--muted); font-size: 12px; }
-  .shot { width: 100%; height: auto; border: 1px solid var(--border); border-radius: 4px; }
-  .selection blockquote { margin: 0; padding: 6px 10px; border-left: 3px solid var(--accent); white-space: pre-wrap; font-size: 13px; }
-  .reader { position: relative; font-size: 13px; line-height: 1.6; }
-  .passage { position: relative; padding-right: 52px; }
-  .passage p { margin: 0 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .passage .quote { position: absolute; top: 0; right: 0; font-size: 11px; color: var(--accent); opacity: 0.5; }
-  .passage:hover .quote, .passage .quote:focus-visible { opacity: 1; }
-  .quote { color: var(--accent); font-size: 12px; }
-  .picked { position: absolute; z-index: 2; background: var(--accent); color: var(--surface, #fff); font-size: 11px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25); }
-  .picked:hover { background: var(--accent); }
-  .retention { border-top: 1px solid var(--border); padding-top: 8px; margin: 4px 0 0; line-height: 1.5; }
-  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  @media (max-width: 900px) { .mirror { width: 280px; } }
-  @media (max-width: 650px) { .mirror { width: auto; border-left: 0; border-top: 1px solid var(--border); max-height: none; } }
+  .tabs button { max-width: 160px; padding: 5px 8px; overflow: hidden; border-radius: var(--r-item); background: none; color: var(--muted); font-size: var(--fs-label); text-overflow: ellipsis; white-space: nowrap; }
+  .tabs button:is(:hover, [aria-pressed="true"]) { background: var(--wash); color: var(--ink); }
+  .source { display: grid; gap: 3px; }
+  .title { font-weight: 500; overflow-wrap: anywhere; }
+  .source small { color: var(--muted); font-size: var(--fs-label); }
+  .shot { width: 100%; height: auto; border: 1px solid var(--hairline); border-radius: var(--r-field); }
+  .selection { padding-block: 10px 4px; border-block: 1px solid var(--hairline); }
+  .selection blockquote { margin: 0; white-space: pre-wrap; }
+  .reader { position: relative; line-height: 1.6; }
+  .passage { position: relative; padding: 8px 0; border-bottom: 1px solid var(--hairline); }
+  .passage p { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .quote { position: absolute; top: 4px; right: 0; padding: 0 8px; border-radius: var(--r-item); background: var(--solid-raised); opacity: 0; }
+  .passage:is(:hover, :focus-within) .quote { opacity: 1; }
+  @media (hover: none) { .quote { opacity: 1; } }
+  .picked { position: absolute; z-index: 2; background: var(--solid-raised); }
+  @media (max-width: 760px) { .mirror { position: absolute; inset: 0; z-index: 4; width: auto; border-left: 0; background: var(--solid-panel); } }
 </style>

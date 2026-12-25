@@ -15,17 +15,18 @@ taste skill says "take a risk" or "avoid Inter", ignore it: the owner chose thes
 
 ## Sources of truth: read the relevant part before editing
 
-- `docs/frontend-fidelity-design.md`: locked decisions (surfaces, type, copy budget, controls, themes, per-screen layouts)
-- `docs/frontend-redesign-design.md`: earlier decisions still in force (focus ring, keyboard building, flashcard keys)
+- `docs/design-decisions.md`, sections **One window** and **Softer**: the window, pages, home and settings as they are
+- The same file, **Kept from the design interviews**: the copy budget, controls, themes, keyboard, maps and the terminal
+- `web/src/lib/workspaceContext.svelte.ts`, `PageHead.svelte`, `PageActions.svelte`, `places.ts`: how a page fits the window
 - `web/src/lib/themes/contract.ts`: what a theme may and may not do
 - `web/src/styles.css`, `web/src/lib/themes/engine.css`: the tokens
 If this file disagrees with those docs, the docs win. Say so in your report.
 
 ## Plan first: three lines in your reply, before code
 
-1. Surface: which page region changes, and which existing parts you reuse (`web/src/lib/ui/*`: Select,
-   Popover, QuickAdd, EditDrawer, OverflowMenu, StatusDot, ToastStack; EmptyState; Loader; Bracket
-   Button, Panel, Badge, ToggleGroup). Add a new component only when two places need it.
+1. Surface: which part of the page changes, and which existing parts you reuse (`web/src/lib/ui/*`: Select,
+   Popover, QuickAdd, EditDrawer, OverflowMenu, StatusDot, ToastStack; EmptyState; Loader; the classes in
+   `styles.css`: `.button`, `.pill`, `.panel`, `.slab`, `.choice`). Add a new component only when two places need it.
 2. Keyboard path: how the task is done without a mouse, key by key.
 3. Words: every new visible string, with its word count.
 
@@ -36,14 +37,26 @@ If this file disagrees with those docs, the docs win. Say so in your report.
   --surface-raised --border --hairline --success --warning --error`, `--control-h --control-h-lg`,
   `--r-control --r-field --r-menu --r-item`, `--fs-label --fs-control --fs-chrome`,
   `--motion-ms --motion-ease`, `--focus-ring-*`. No raw hex, rgba or one-off px for these. 1px hairlines are fine.
-- Each face has one job. Fraunces: page titles (H1) only. Inter: all other UI. JetBrains Mono:
-  navigation chrome, keys, code, tabular numbers. Fredoka: the wordmark only. Themes never set `font-family`.
+- Inter (`--font-ui`) for everything read, at `--fs-title --fs-heading --fs-subheading --fs-control --fs-label --fs-chrome`.
+  `class="figure"` (Geist Pixel) for a page's one big number. `--font-code` only for code and terminals; Fredoka only for the
+  wordmark. No capitals, no letter-spacing.
+- Corners follow the theme: `--r-panel` for panes, `--r-card` for a soft card, `--r-control`, `--r-item`. Never a bare radius.
+- Where you are is `.choice`: a soft fill in the accent (`--chosen`), never a line, a glow or dots. The primary button is the
+  accent; `.button.big` is a page's one main thing to press.
+- Colour comes from the things on the page: a class's own colour, `ui/Tile.svelte` for a company or a name.
+- The dither belongs to Home and to amounts: `.band`, `.meter`, the `--dither-*` masks, `.figure`. Never in the sidebar, page
+  headers, buttons or lists, nor in Study, Notes and Jobs. Never on an element that holds text.
 - Theme CSS is scoped to `:root[data-theme="<id>"]`; decorative motif rules also `:not([data-motif="off"])`.
 
 ### Layout and controls
-- One surface per page region. Inside it, separate groups with a full-width hairline and a label.
-  Never put a bordered box inside a bordered box.
-- Controls use `--control-h` (28px). At most two primary actions per page use `--control-h-lg`.
+- The app draws the pane and its header (name or path, tabs, controls, ⋯, Rika). A page has no title, header row, breadcrumb or
+  toolbar box of its own: `<PageActions>` (at most three controls, the primary action last), `usePageMenu` (⋯), `usePageTabs`
+  (places with one page), `setTrail` only while something is open inside the page.
+- A page is one surface divided by space and a few hairlines: rows, or soft cards (`.slab`) for things you act on. Never a
+  bordered box inside a bordered box. Use the whole pane: a centred reading column, or columns that fill it.
+  `.page-bar`, `.row-list`, `.split-page`, `.page-fill` in `styles.css`; `data-fills-window` for a page edge to edge.
+- Only what is inside a pane scrolls. No `window.scroll*`, no viewport-height arithmetic.
+- Controls use `--control-h`. One primary action a page.
 - No native dropdown menus. 4 or fewer choices: ToggleGroup. More: the themed Select (searchable for long lists).
 - Rare actions go in the ⋯ OverflowMenu, always the last control in its header.
 - Create in a popover anchored to the + button: one natural-language field plus at most two
@@ -63,7 +76,7 @@ If this file disagrees with those docs, the docs win. Say so in your report.
 ### Words (no fluff)
 - Inline help only in an empty state or right before a consequential or irreversible action, at most
   12 words. Anything else is deleted or becomes a tooltip on the control it explains.
-- Labels: Inter 600, sentence case. No ALL-CAPS eyebrows, no italics or serif in chrome.
+- Labels: sentence case, one to three words. No kickers above titles, no italics or serif.
 - Buttons say what happens ("Save changes", not "Submit"). An action keeps one name through the flow
   ("Archive", then "Archived").
 - Errors say what failed and what to do next. No apologies, no "Oops", no exclamation marks.
@@ -110,9 +123,8 @@ appended to buttons; paragraphs of helper text; small grey text on grey.
    stops, and report.json. Exit code 2 means a hard failure: sideways scroll, an animation still running
    under reduced motion, a focus stop with no visible ring, or a serious or critical axe finding.
    `wordyText` and `smallTargets` in report.json are leads to check by eye.
-4. Open every PNG with the Read tool and check it against the rules above: one surface per region,
-   28px controls, each face doing its job, the word budget, a visible ring on every focus crop, and
-   nothing clipped or overlapping at 390px. Fix and rerun. After three rounds, stop and report what is left.
+4. Open every PNG with the Read tool and check it against the rules above: one surface a page, one primary
+   action, the word budget, a visible ring on every focus crop, and nothing clipped or overlapping at 390px. Fix and rerun. After three rounds, stop and report what is left.
 5. If tokens or a theme changed, also run `node --test web/tests/themes.browser.test.mjs`.
 6. Build the owner's gallery: `python3 scripts/screens/gallery.py <out dir> "<change title>"`.
 

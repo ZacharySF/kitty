@@ -45,13 +45,11 @@
   onkeydown={(event) => { if (event.key === "Tab") { event.preventDefault(); line?.focus({ preventScroll: true }); } }}>
   {#if downloading}
   <div class="download-content">
-    <BrainCloud size={192} />
+    <BrainCloud size={168} />
     <p bind:this={line} class="line" id={`${id}-title`} tabindex="-1" role="status" aria-atomic="true">Downloading{label ? ` ${label}` : ""}…</p>
     {#if !moduleStore.addon}
-      <div class="download-progress" role="progressbar" aria-label="Total download progress" aria-valuemin={0} aria-valuemax={100}
-        aria-valuenow={measured && progress ? percent(progress) : undefined} aria-valuetext={amount || undefined}>
-        {#if measured && progress}<span style:width={`${percent(progress)}%`}></span>{/if}
-      </div>
+      <div class="meter" role="progressbar" aria-label="Total download progress" aria-valuemin={0} aria-valuemax={100}
+        aria-valuenow={measured && progress ? percent(progress) : undefined} aria-valuetext={amount || undefined}><i style:--share={measured && progress ? percent(progress) / 100 : 0}></i></div>
     {/if}
     {#if amount}<p id={`${id}-amount`}>{amount}</p>{/if}
   </div>
@@ -72,17 +70,16 @@
     padding: 24px;
     border: 0;
     border-radius: 0;
-    background: var(--canvas);
+    background: var(--solid-void);
     color: var(--ink);
     box-shadow: none;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
   .module-download[open] { display: grid; place-items: center; }
-  .module-download::backdrop { background: var(--canvas); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .module-download::backdrop { background: var(--solid-void); backdrop-filter: none; -webkit-backdrop-filter: none; }
   .download-content { display: grid; justify-items: center; gap: 16px; width: min(100%, 320px); text-align: center; }
-  p { margin: 0; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
-  p.line { font-size: 18px; color: var(--ink); overflow-wrap: anywhere; outline: none; }
-  .download-progress { width: 100%; height: 2px; background: var(--hairline); overflow: hidden; }
-  .download-progress span { display: block; height: 100%; background: var(--ink); }
+  p { margin: 0; color: var(--muted); font-size: var(--fs-control); font-variant-numeric: tabular-nums; }
+  p.line { color: var(--ink); font-size: var(--fs-title); font-weight: 600; overflow-wrap: anywhere; outline: none; }
+  .meter { width: 100%; }
 </style>

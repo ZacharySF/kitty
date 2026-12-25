@@ -1,7 +1,6 @@
 // Browser fixture for tests/blockEditor.browser.test.mjs. Mounts rika!'s block editor with an
 // in-memory stand-in for the block backend (tests/fakeBlockServer.js); every record is synthetic.
 import { mount } from "svelte";
-import "@nunera/bracket/styles.css";
 import "/src/styles.css";
 import "/src/lib/themes/engine.css";
 import { loadBuild, setTheme } from "/src/lib/build.svelte.ts";

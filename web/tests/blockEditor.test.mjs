@@ -9,7 +9,7 @@ import {
   dropBlocks, deleteBlocks, indent, insertSpecs, mergeBackward, mergeForward, moveBlocks, outdent, split, turnInto,
 } from "../src/lib/blockEdits.ts";
 import {
-  blocksMarkdown, marksHTML, parseInline, parseMarkdown, shortcut, sliceMarks, concatMarks, toggleMark, inlineMarkdown,
+  blocksMarkdown, marksHTML, parseInline, parseMarkdown, readable, refsOf, shortcut, sliceMarks, concatMarks, toggleMark, inlineMarkdown,
 } from "../src/lib/blockText.ts";
 import { keyCommand } from "../src/lib/blockKeymap.ts";
 import { PageSync } from "../src/lib/blockSync.ts";
@@ -253,6 +253,32 @@ test("inline marks toggle, slice, join, render escaped HTML and round-trip Markd
   assert.deepEqual(parseInline("**bold** *it* `code` [link](https://k.test)"),
     { text: "bold it code link", marks: [{ s: 0, e: 4, t: "b" }, { s: 5, e: 7, t: "i" }, { s: 8, e: 12, t: "c" }, { s: 13, e: 17, t: "a", href: "https://k.test" }] });
   assert.deepEqual(parseInline("[[Wiki page]] and #tag stay plain"), { text: "[[Wiki page]] and #tag stay plain", marks: [] });
+});
+
+test("a block's links, tags and citations are drawn as what they read as, with their marks", () => {
+  const id = "40000000-0000-4000-8000-000000000004";
+  const found = (text) => refsOf(text).map((ref) => [ref.kind, ref.target, text.slice(ref.from, ref.to), text.slice(ref.s, ref.e)]);
+  assert.deepEqual(found("Learn [[Clair de Lune]] or [[Raft notes|the log]] #music"), [
+    ["page", "Clair de Lune", "Clair de Lune", "[[Clair de Lune]]"],
+    ["page", "Raft notes", "the log", "[[Raft notes|the log]]"],
+    ["tag", "music", "#music", "#music"],
+  ]);
+  assert.deepEqual(found(`See ((${id}@2)) and {{embed:${id}}}`), [["block", id, "", `((${id}@2))`], ["embed", id, "", `{{embed:${id}}}`]]);
+  assert.deepEqual(refsOf(`((${id}@2))`)[0].seq, "2");
+  assert.deepEqual(found("a#b ## [[ ]] [[a\nb]] ((x))"), []);
+
+  const draw = (text, marks = [], refs = refsOf(text)) => marksHTML(text, marks, refs);
+  assert.equal(draw("to [[Raft notes]]!"), 'to <span data-ref="page"><span data-syntax="">[[</span>Raft notes<span data-syntax="">]]</span></span>!');
+  assert.equal(draw("[[Raft notes|the <log>]]"), '<span data-ref="page"><span data-syntax="">[[Raft notes|</span>the &lt;log&gt;<span data-syntax="">]]</span></span>');
+  // Bold that starts inside a link stays bold on both sides of its end.
+  assert.equal(draw("#a b", [{ s: 1, e: 4, t: "b" }]), '<span data-ref="tag">#<strong>a</strong></span><strong> b</strong>');
+  const cited = refsOf(`((${id}))`).map((ref) => ({ ...ref, shown: 'a "leader"', state: "changed" }));
+  assert.equal(draw(`((${id}))`, [], cited), `<span data-ref="block" data-shown="a &quot;leader&quot;" data-state="changed"><span data-syntax="">((${id}))</span></span>`);
+
+  // In a list a line reads the same way; one cut short inside a link too.
+  assert.equal(readable(`Learn [[Raft notes|the log]] #music, see ((${id}))`), "Learn the log #music, see …");
+  assert.equal(readable("Learn [[Clair de"), "Learn Clair de");
+  assert.equal(readable("Saturday: start ((db523b86-a8"), "Saturday: start …");
 });
 
 test("one keyboard model drives text editing and block selection", () => {

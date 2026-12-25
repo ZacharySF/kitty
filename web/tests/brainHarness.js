@@ -1,7 +1,6 @@
-// Browser fixture for tests/brain.browser.test.mjs. Mounts the Brain stage (or a
+// Browser fixture for tests/brain.browser.test.mjs. Mounts the Brain's stage or page (or a
 // graph that must never show it) against whatever `/api/*` the test routes.
 import { mount, unmount, flushSync } from "svelte";
-import "@nunera/bracket/styles.css";
 import "/src/styles.css";
 import "/src/lib/themes/engine.css";
 import { setActiveModules } from "/src/lib/modules.svelte.ts";
@@ -13,11 +12,11 @@ const host = document.getElementById("host");
 let instance = null;
 
 const brainHarness = {
-  /** Replaces the fixture with a fresh `kind` ("stage" | "atlas" | "section" | "schema"). */
-  mount(kind, { look, home } = {}) {
+  /** Replaces the fixture with a fresh `kind` ("stage" | "page"). */
+  mount(kind, { look } = {}) {
     if (instance) unmount(instance);
     host.replaceChildren();
-    if (look || home) void setPreferences({ ui: { ...(look ? { graph: { look } } : {}), ...(home ? { home: { look: home } } : {}) } });
+    if (look) void setPreferences({ ui: { brain: { look } } });
     setActiveModules(["workspace", "brain"]);
     instance = mount(BrainHarness, { target: host, props: { kind } });
     flushSync();

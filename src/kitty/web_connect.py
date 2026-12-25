@@ -1,4 +1,4 @@
-"""Settings → Account: the Microsoft (Outlook) and Slack connections (kitty.core.connect).
+"""Settings → Accounts: the Microsoft (Outlook) and Slack connections (kitty.core.connect).
 
 Page routes (behind the normal page guard; mutations behind the mutation guard)::
 

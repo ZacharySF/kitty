@@ -273,7 +273,12 @@ def load(conn, item_id):
 
 
 def workspace(conn):
-    return {'maps': [dict(row) for row in conn.execute('SELECT id,title,mode,revision,updated_at FROM schema_maps ORDER BY updated_at DESC,id DESC')],
+    # Each map says how many topics it has and names the first few.
+    maps = conn.execute('''SELECT id,title,mode,revision,updated_at,COALESCE(json_array_length(graph_json,'$.nodes'),0) AS topics,
+        COALESCE((SELECT substr(group_concat(label,', '),1,140) FROM (
+            SELECT json_extract(value,'$.label') AS label FROM json_each(graph_json,'$.nodes') LIMIT 6)),'') AS snippet
+        FROM schema_maps ORDER BY updated_at DESC,id DESC''')
+    return {'maps': [dict(row) for row in maps],
             'subjects': [dict(row) for row in conn.execute('SELECT id,name FROM study_subjects ORDER BY name,id')]}
 
 

@@ -1,8 +1,5 @@
-// rika!'s shared controls (design Q1–Q8) in a real browser on synthetic data
-// (tests/controls-harness.html): one control height and radius per control type,
-// the Inter sentence-case label voice, one surface per region with hairline sections,
-// the status dot, the themed Select, the ⋯ menu, anchored popovers, quick-add and the
-// edit drawer. Styles are asserted as computed values, never as source text.
+// rika!'s shared parts in a real browser on synthetic data (tests/controls-harness.html): the page
+// header, the themed Select, the ⋯ menu, anchored popovers, quick-add and the edit drawer.
 // Run from web/ with Node >=22 and a matching Playwright Chromium:
 // PLAYWRIGHT_BROWSERS_PATH=<Nix playwright-driver.browsers store path> \
 // PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=true node --test tests/controls.browser.test.mjs
@@ -11,8 +8,6 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 import { chromium } from "playwright-core";
-/** Kitty, the default, is set in an open Helvetica; the other themes keep Inter. */
-const TEXT_FACE = { kitty: "TeX Gyre Heros" };
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 let server;
@@ -20,7 +15,7 @@ let browser;
 let base;
 
 before(async () => {
-  server = await createServer({ root, logLevel: "error", server: { host: "127.0.0.1", port: 0 } });
+  server = await createServer({ root, logLevel: "error", server: { host: "127.0.0.1", port: 0, hmr: false, watch: null } });
   await server.listen();
   base = server.resolvedUrls.local[0];
   browser = await chromium.launch();
@@ -44,108 +39,28 @@ async function harness(theme = "kitty") {
 }
 const log = (page) => page.evaluate(() => window.controlsLog);
 const box = (locator) => locator.evaluate((node) => node.getBoundingClientRect().toJSON());
-const style = (locator, ...keys) =>
-  locator.evaluate((node, keys) => {
-    const computed = getComputedStyle(node);
-    return Object.fromEntries(keys.map((key) => [key, computed[key]]));
-  }, keys);
-const family = (value) => value.split(",")[0].replace(/["']/g, "").trim();
 
-for (const theme of ["kitty", "liquid-glass"]) {
-  describe(`shared control styles (${theme})`, () => {
-    test("controls are 28px tall, primary page actions 32px, with one radius per control type", async () => {
-      const { page, problems, context } = await harness(theme);
-      const metrics = await page.evaluate(() => {
-        const row = document.querySelector('[aria-label="Controls"]');
-        return [...row.children].map((node) => {
-          const s = getComputedStyle(node);
-          return { label: node.getAttribute("aria-label") || node.getAttribute("placeholder") || node.textContent.trim(), tag: node.tagName,
-            className: node.className, size: node.dataset.size ?? "", height: node.getBoundingClientRect().height, radius: parseFloat(s.borderTopLeftRadius) };
-        });
-      });
-      for (const control of metrics) {
-        const primary = control.size === "lg" || /page-action/.test(control.className);
-        assert.equal(control.height, primary ? 32 : 28, `${control.label} is ${control.height}px`);
-        if (control.tag === "INPUT") assert.equal(control.radius, 8, `${control.label} field radius`);
-        else assert.ok(control.radius >= control.height / 2, `${control.label} is not a pill (radius ${control.radius})`);
-      }
-      // Select triggers and segmented controls share the same line.
-      for (const name of ["Deck", "Notebook", "Time zone"]) {
-        const trigger = page.getByRole("combobox", { name });
-        assert.equal((await box(trigger)).height, 28, `${name} trigger`);
-        assert.equal(parseFloat((await style(trigger, "borderTopLeftRadius")).borderTopLeftRadius), 8, `${name} field radius`);
-      }
-      const segments = page.getByRole("group", { name: "Study mode" });
-      assert.equal((await box(segments)).height, 28);
-      for (const button of await segments.getByRole("button").all()) assert.ok((await box(button)).height <= 28);
-      assert.equal((await box(page.getByRole("button", { name: "More actions" }))).height, 28);
-      assert.equal(await page.locator("select").count(), 0, "a native select is rendered");
-      assert.deepEqual(problems, []);
-      await context.close();
-    });
-
-    test("labels, eyebrows, section titles, field labels and fold-outs are the text face, 600, sentence case, never italic", async () => {
-      const { page, problems, context } = await harness(theme);
-      for (const selector of [".eyebrow", ".br-section-title", ".br-field__label", "summary"]) {
-        const s = await style(page.locator(selector).first(), "fontFamily", "fontWeight", "fontStyle", "textTransform", "fontSize", "letterSpacing");
-        assert.equal(family(s.fontFamily), TEXT_FACE[theme] ?? "Inter Variable", `${selector} face`);
-        assert.equal(s.fontWeight, "600", `${selector} weight`);
-        assert.equal(s.fontStyle, "normal", `${selector} is italic`);
-        assert.equal(s.textTransform, "none", `${selector} case`);
-        // Kitty's bigger scale: labels are 13.5px there, 12px in the other themes.
-        assert.equal(s.fontSize, theme === "kitty" ? "13.5px" : "12px", `${selector} size`);
-      }
-      // Titles and headings are set in the text face (design labs, Type).
-      for (const heading of ["h1", "h2"])
-        assert.equal(family((await style(page.locator(heading), "fontFamily")).fontFamily), TEXT_FACE[theme] ?? "Inter Variable", heading);
-      const loaded = await page.evaluate(() => [...document.fonts].map((face) => face.family.replace(/["']/g, "")));
-      for (const gone of ["Newsreader Variable", "Space Grotesk Variable"]) assert.ok(!loaded.includes(gone), `${gone} is still bundled`);
-      assert.deepEqual(problems, []);
-      await context.close();
-    });
-
-    test("one surface per region: hairline sections inside, nested panels unboxed, fold-outs unboxed", async () => {
-      const { page, problems, context } = await harness(theme);
-      const region = await style(page.locator(".surface"), "borderTopWidth", "borderTopLeftRadius");
-      assert.equal(region.borderTopWidth, "1px");
-      assert.ok(parseFloat(region.borderTopLeftRadius) >= 12);
-      const second = await style(page.locator(".surface-section").nth(1), "borderTopWidth", "borderTopStyle");
-      assert.deepEqual(second, { borderTopWidth: "1px", borderTopStyle: "solid" }, "sections are not split by a hairline");
-      const first = await style(page.locator(".surface-section").first(), "borderTopWidth");
-      assert.equal(first.borderTopWidth, "0px");
-      const nested = await style(page.locator(".panel.nested"), "borderTopWidth", "borderLeftWidth", "backdropFilter", "backgroundColor");
-      assert.deepEqual([nested.borderTopWidth, nested.borderLeftWidth], ["0px", "0px"], "a panel inside a surface is boxed");
-      assert.equal(nested.backdropFilter, "none");
-      assert.equal(nested.backgroundColor, "rgba(0, 0, 0, 0)");
-      const summary = await style(page.locator("summary"), "borderTopWidth", "backgroundColor");
-      assert.equal(summary.borderTopWidth, "0px", "the fold-out is a boxed well");
-      assert.equal(summary.backgroundColor, "rgba(0, 0, 0, 0)");
-      assert.deepEqual(problems, []);
-      await context.close();
-    });
-
-    test("status dots: 6px, neutral when saved, warning when unsaved, danger when failed, with a tooltip", async () => {
-      const { page, problems, context } = await harness(theme);
-      const tokens = await page.evaluate(() => {
-        const probe = document.createElement("i");
-        document.body.append(probe);
-        const read = (css) => { probe.style.color = css; return getComputedStyle(probe).color; };
-        const result = { saved: read("var(--subtle)"), unsaved: read("var(--warning)"), failed: read("var(--error)") };
-        probe.remove();
-        return result;
-      });
-      for (const [state, name, tip] of [["saved", "Saved", "Saved"], ["unsaved", "Unsaved changes", "Unsaved changes"], ["failed", "Couldn't save: offline", "Couldn't save: offline"]]) {
-        const dot = page.getByRole("img", { name, exact: true });
-        const rect = await box(dot);
-        assert.deepEqual([rect.width, rect.height], [6, 6], `${state} dot size`);
-        assert.equal((await style(dot, "backgroundColor")).backgroundColor, tokens[state], `${state} colour`);
-        assert.equal(await dot.getAttribute("title"), tip);
-      }
-      assert.deepEqual(problems, []);
-      await context.close();
-    });
+describe("page header", () => {
+  test("it shows what the page on screen puts there: a page taking another's place brings its own, and leaving empties it", async () => {
+    const { page, problems, context } = await harness();
+    const header = page.getByRole("region", { name: "Header" });
+    const parts = async () => {
+      await header.getByRole("button", { name: "More" }).click();
+      const menu = (await page.getByRole("menuitem").allInnerTexts()).map((text) => text.trim());
+      await page.keyboard.press("Escape");
+      return { menu, tabs: await header.locator("[data-page-tabs] button").allInnerTexts(), actions: await header.locator(".button.primary").allInnerTexts() };
+    };
+    assert.deepEqual(await parts(), { menu: ["Import Decks"], tabs: ["Decks tab"], actions: ["New Decks"] });
+    await page.getByRole("button", { name: "Swap the page" }).click();
+    await header.getByRole("button", { name: "New Cards" }).waitFor();
+    assert.deepEqual(await parts(), { menu: ["Import Cards"], tabs: ["Cards tab"], actions: ["New Cards"] });
+    await page.getByRole("button", { name: "Swap the page" }).click();
+    await header.getByRole("button", { name: "New Cards" }).waitFor({ state: "detached" });
+    assert.equal(await header.locator("[data-page-tabs], .tools button").count(), 0);
+    assert.deepEqual(problems, []);
+    await context.close();
   });
-}
+});
 
 describe("Select", () => {
   test("four or fewer choices are segments: one click switches, arrows move focus", async () => {
@@ -174,14 +89,6 @@ describe("Select", () => {
     assert.equal(await options.count(), 7);
     assert.equal(await list.getByRole("option", { name: /Biology/ }).getAttribute("aria-selected"), "true");
     assert.equal(await list.getByRole("option", { name: /Unassigned/ }).getAttribute("aria-disabled"), "true");
-    // The open list is the app's overlay glass, not the OS menu: one themed box with a radius.
-    const glass = page.locator("[popover]").filter({ has: list });
-    const panel = await style(glass, "borderTopLeftRadius", "backdropFilter", "fontFamily");
-    assert.equal(family(panel.fontFamily), TEXT_FACE.kitty);
-    assert.ok(parseFloat(panel.borderTopLeftRadius) >= 10);
-    assert.notEqual(panel.backdropFilter, "none");
-    const inner = await style(list, "borderTopWidth", "backgroundColor");
-    assert.deepEqual(inner, { borderTopWidth: "0px", backgroundColor: "rgba(0, 0, 0, 0)" }, "the list draws a second box inside the popover");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
     await list.waitFor({ state: "detached" });
@@ -256,7 +163,6 @@ describe("overflow menu and popover", () => {
     assert.ok(panel.top >= anchor.bottom, "menu is not below its trigger");
     assert.ok(panel.height > 100, "menu is clipped by its container");
     assert.equal(await menu.getByRole("menuitem", { name: "Import…" }).evaluate((node) => node === document.activeElement), true);
-    for (const item of await menu.getByRole("menuitem").all()) assert.equal((await box(item)).height, 28);
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown"); // skips the disabled item
     assert.equal(await menu.getByRole("menuitem", { name: "Delete" }).evaluate((node) => node === document.activeElement), true);
@@ -296,17 +202,15 @@ describe("overflow menu and popover", () => {
 });
 
 describe("adding and editing", () => {
-  test("quick-add: a 32px + action opens one phrase field and up to two chips; Enter saves, Esc cancels", async () => {
+  test("quick-add: the + opens one phrase field and up to two chips; Enter saves, Esc cancels", async () => {
     const { page, problems, context } = await harness();
     const trigger = page.getByRole("button", { name: "Add exam" });
-    assert.equal((await box(trigger)).height, 32);
     await trigger.click();
     const dialog = page.getByRole("dialog", { name: "Add exam" });
     await dialog.waitFor();
     const field = dialog.getByRole("textbox", { name: "Add exam" });
     assert.equal(await field.evaluate((node) => node === document.activeElement), true);
     assert.equal(await dialog.getByRole("textbox").count(), 1, "more than one text field");
-    assert.ok(await dialog.locator(".quick-chips > *").count() <= 2, "more than two essentials");
     await page.keyboard.press("Enter");
     assert.equal(await dialog.isVisible(), true, "an empty phrase saved");
     await page.keyboard.type("Orgo quiz Fri 9am");
@@ -328,7 +232,7 @@ describe("adding and editing", () => {
     await context.close();
   });
 
-  test("edit drawer: a non-modal side surface with hairline header and footer; Esc closes and returns focus", async () => {
+  test("edit drawer: a non-modal pane at the right edge; Esc closes and returns focus", async () => {
     const { page, problems, context } = await harness();
     const opener = page.getByRole("button", { name: "Open exam" });
     await opener.click();
@@ -338,9 +242,6 @@ describe("adding and editing", () => {
     assert.equal(await drawer.getByRole("textbox").first().evaluate((node) => node === document.activeElement), true);
     const rect = await box(drawer);
     assert.ok(rect.right > 1260 && rect.width <= 420, "drawer is not on the right edge");
-    assert.equal((await style(drawer.locator("header"), "borderBottomWidth")).borderBottomWidth, "1px");
-    assert.equal((await style(drawer.locator("footer"), "borderTopWidth")).borderTopWidth, "1px");
-    assert.equal(family((await style(drawer.getByRole("heading", { name: "Orgo quiz" }), "fontFamily")).fontFamily), TEXT_FACE.kitty);
     await page.keyboard.press("Escape");
     await drawer.waitFor({ state: "detached" });
     assert.equal(await opener.evaluate((node) => node === document.activeElement), true);

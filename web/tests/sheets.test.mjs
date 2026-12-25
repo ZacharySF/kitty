@@ -3,11 +3,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  IMPORT_LIMITS, cellText, decodeCsv, exportName, exportPath, filterSheets, gridKey, importFormat, importRequest, importSizeError, importTitle,
-  moveCell, nextSort, numberText, parseCell, retryPlan, sheetFromHash, sheetHref, sheetRequests, sheetsQuery, sortRows, toBase64,
+  IMPORT_LIMITS, cellText, decodeCsv, exportName, exportPath, gridKey, importFormat, importRequest, importSizeError, importTitle,
+  moveCell, nextSort, numberText, parseCell, retryPlan, sheetHref, sheetRequests, sheetsQuery, sortRows, toBase64,
 } from '../src/lib/sheets.ts';
 import { hitIcon, hitLabel, hitTarget } from '../src/lib/searchHits.ts';
-import { navigation, navigationGroups, navigationRelations, viewFromHash } from '../src/lib/workspace.ts';
+import { viewFromHash } from '../src/lib/workspace.ts';
 
 const at = (row, col) => ({ row, col });
 
@@ -104,17 +104,6 @@ test('clicking a header cycles ascending, descending, off; another header starts
   assert.deepEqual(nextSort({ column: 'cname', dir: 'desc' }, 'cday'), { column: 'cday', dir: 'asc' });
 });
 
-const summary = (id, subject_id) => ({ id, title: `S${id}`, subject_id, subject: subject_id ? `Class ${subject_id}` : null, template: null,
-  column_count: 2, row_count: 0, revision: 1, created_at: '', updated_at: '' });
-
-test('the class filter keeps one class, the unfiled sheets, or all', () => {
-  const sheets = [summary(1, 4), summary(2, null), summary(3, 7), summary(4, 4)];
-  assert.deepEqual(filterSheets(sheets, 4).map(item => item.id), [1, 4]);
-  assert.deepEqual(filterSheets(sheets, 'none').map(item => item.id), [2]);
-  assert.equal(filterSheets(sheets, null), sheets);
-  assert.deepEqual(filterSheets(sheets, 99), []);
-});
-
 test('typed input parses like the server: text as typed, numbers with thousands and exponents, real dates', () => {
   const [text, number, day] = columns;
   assert.deepEqual(parseCell(text, '  spaced  '), { value: '  spaced  ' });
@@ -163,12 +152,8 @@ test('cells display as the server writes them: integers plainly, decimals positi
   assert.equal(cellText(undefined), '');
 });
 
-test('a sheet has a hash route, and only a sheet number opens one', () => {
+test('a sheet has a hash route', () => {
   assert.equal(sheetHref(12), '#sheets/12');
-  assert.equal(sheetFromHash('#sheets/12'), 12);
-  assert.equal(sheetFromHash('sheets/3'), 3);
-  for (const hash of ['#sheets', '#sheets/0', '#sheets/-1', '#sheets/1x', '#notes/3', '#sheets/12345678901234567'])
-    assert.equal(sheetFromHash(hash), null, hash);
   assert.equal(viewFromHash('sheets/12'), 'sheets');
 });
 
@@ -188,7 +173,6 @@ test('every write sends the sheet and the revision it was read at', () => {
     { path: '/sheets/create', body: { title: 'Typed', columns: [{ name: 'When', type: 'date', default: 'today' }] } });
   assert.deepEqual(sheetRequests.save(sheet, { title: 'New name' }), { path: '/sheets/save', body: { id: 3, revision: 8, title: 'New name' } });
   assert.deepEqual(sheetRequests.save(sheet, { subjectId: null }), { path: '/sheets/save', body: { id: 3, revision: 8, subject_id: null } });
-  assert.deepEqual(sheetRequests.remove(sheet), { path: '/sheets/delete', body: { id: 3, revision: 8 } });
   assert.deepEqual(sheetRequests.addColumn(sheet, { name: 'Due', type: 'date' }),
     { path: '/sheets/columns/add', body: { id: 3, revision: 8, name: 'Due', type: 'date' } });
   assert.deepEqual(sheetRequests.addColumn(sheet, { name: 'First', type: 'text' }, null),
@@ -249,11 +233,7 @@ test('exports download from the worker route under the sheet title', () => {
   assert.equal(exportName('???', 'csv'), 'sheet.csv');
 });
 
-test('Sheets sits in the Study group after quick notes, and search opens a sheet by its route', () => {
-  assert.deepEqual(navigation.find(item => item.id === 'sheets'), { id: 'sheets', label: 'Sheets', icon: 'sheets', module: 'workspace' });
-  const study = navigationGroups.find(group => group.label === 'Study').views;
-  assert.equal(study[study.indexOf('quick-notes') + 1], 'sheets');
-  assert.ok(navigationRelations.some(pair => pair.includes('sheets') && pair.includes('study')));
+test('search opens a sheet by its route', () => {
   const hit = { kind: 'sheet', id: 4, title: 'Log', title_marks: [], snippet: [], view: 'sheets', match: 'word' };
   assert.deepEqual(hitTarget(hit), { hash: '#sheets/4' });
   assert.equal(hitLabel(hit), 'Sheet');

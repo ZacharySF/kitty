@@ -5,7 +5,6 @@
   import Select from "./ui/Select.svelte";
   import ResumeReview, { type ResumeAudit } from "./ResumeReview.svelte";
   import { useWorkspaceContext } from "./workspaceContext.svelte";
-  import AskRika from "./rika/AskRika.svelte";
   import OverflowMenu from "./ui/OverflowMenu.svelte";
   import { useFocus } from "./rika/focus.svelte";
   const pane = useWorkspaceContext();
@@ -310,7 +309,6 @@
     <div>
       <h2 id={`${pane.id}-library-title`}>Resume files</h2>
     </div>
-    <AskRika push />
     <OverflowMenu label="More resume actions" items={[{ label: "Refresh", disabled: loading || busy, onselect: () => void load() }]} />
   </header>
   {#if error}<p class="error-banner" role="alert">{error}</p>{/if}

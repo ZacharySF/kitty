@@ -86,7 +86,7 @@ class PipelineScreen(JobActions, Screen):
     def refresh_data(self) -> None:
         """Re-read the board and repaint every column."""
         board = pipeline_core.board(self.app.conn, track=self.track_filter)  # type: ignore[attr-defined]
-        total = sum(len(cards) for cards in board.values())
+        total = sum(len(board[status]) for status in PIPELINE_STATUSES)
 
         for status in PIPELINE_STATUSES:
             cards = board.get(status, [])

@@ -193,7 +193,7 @@ def test_calendar_palette_migration_moves_the_fixed_default_onto_theme_slots(tmp
 
 
 def test_rika_tables_keep_their_conversation_and_tier_settings(tmp_path):
-    """037: Rika's messages, actions and approvals, and the three tier models in Settings → AI."""
+    """037: Rika's messages, actions and approvals, and the three tier models in Settings → Rika."""
     import shutil
     import sqlite3
 

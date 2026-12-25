@@ -1,17 +1,11 @@
-<!-- Browser fixture for tests/brain.browser.test.mjs: one workspace tab holding the Brain stage,
-     the real Brain view, or a section graph, so the view and the graphs beside it can be checked. -->
+<!-- Browser fixture for tests/brain.browser.test.mjs: a page holding the Brain's stage, or the real Brain page. -->
 <script lang="ts">
+  import BrainPage from "../src/lib/BrainPage.svelte";
   import BrainStage from "../src/lib/brain/BrainStage.svelte";
-  import GraphNavigator from "../src/lib/GraphNavigator.svelte";
-  import SectionGraph from "../src/lib/SectionGraph.svelte";
-  import SchemaNetwork from "../src/lib/SchemaNetwork.svelte";
-  import { provideWorkspaceContext, type WorkspaceTrail } from "../src/lib/workspaceContext.svelte";
+  import PageHarness from "./PageHarness.svelte";
 
-  let { kind }: { kind: "stage" | "atlas" | "section" | "schema" } = $props();
+  let { kind }: { kind: "stage" | "page" } = $props();
   let stage: BrainStage | undefined = $state();
-  const trail: WorkspaceTrail = { section: null, root: null, nodes: [] };
-  provideWorkspaceContext({ id: "brain-harness", active: true, trail, setTrail: () => {}, clearTrail: () => {}, status: null, setStatus: () => {} });
-  const schemaNodes = ["Alpha", "Beta", "Gamma"].map((label) => ({ id: label.toLowerCase(), label, group: "Schema" }));
 
   export function screenPoint(id: string) {
     return stage?.screenPoint(id) ?? null;
@@ -24,16 +18,7 @@
   }
 </script>
 
-{#if kind === "stage"}
-  <div class="stage-host"><BrainStage bind:this={stage} active={true} revision={0} /></div>
-{:else if kind === "atlas"}
-  <GraphNavigator revision={0} onview={() => {}} />
-{:else if kind === "section"}
-  <SectionGraph section="notes" listToggle={false} height="480px" />
-{:else}
-  <SchemaNetwork title="Schema" nodes={schemaNodes} links={[{ source: "alpha", target: "beta" }]} onSelect={() => {}} />
-{/if}
-
-<style>
-  .stage-host { position: relative; flex: 1 1 auto; min-height: 0; }
-</style>
+<PageHarness view="brain" title="Brain">
+  {#if kind === "stage"}<BrainStage bind:this={stage} active={true} revision={0} />
+  {:else}<BrainPage revision={0} onview={() => {}} />{/if}
+</PageHarness>

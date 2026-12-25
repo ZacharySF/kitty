@@ -2,151 +2,90 @@
   import { onMount } from "svelte";
   import Icon from "./Icon.svelte";
   import { api } from "./api";
-  import { hitIcon, hitLabel, hitTarget, oneLine, plain, searchPath, type SearchHit, type SearchResult, type Segment } from "./searchHits";
-  import { groupOf, visibleNavigation, type AnyView } from "./workspace";
+  import { hitIcon, hitLabel, hitTarget, markName, nameRank, oneLine, paletteGroups, plain, searchPath, type Row, type SearchHit, type SearchResult, type Segment } from "./searchHits";
+  import { searchPages } from "./places";
+  import { viewEnabled, type AnyView } from "./workspace";
   import { activeModules } from "./modules.svelte";
-  import { buildStore } from "./build.svelte";
   import { morningBrief } from "./goals/brief.svelte";
   import { launchMath, type MathLaunch } from "./math/launch";
+  import { voiceEnabled } from "./rika/rika";
   import { rika } from "./rika/session.svelte";
-  import { homeBoard, homeEditor, templatePicker } from "./home/templatePicker.svelte";
-  import { MAX_MODES, resolveModes } from "./home/modes";
-  import { modeUi, useMode } from "./home/modes.svelte";
 
   /**
-   * Spotlight-style palette (Ctrl K): one large field, nothing else until you type,
-   * then up to six results with the top hit emphasised. Sections and commands match by
-   * name; records (notes, documents, quick notes, tags, study, calendar, flashcards and,
-   * with ApplyAI, jobs) come from the full-text index with the matched words marked.
-   * Esc or a click outside closes.
+   * Ctrl K: one field and, once you type, one list: pages, your things and the few actions that have no button in sight.
+   * Pages and actions match by name; your things (notes, documents, tags, study, calendar, flashcards and jobs) come
+   * from the full-text index. Escape or a click outside closes.
    */
-  let {
-    enabled,
-    onclose,
-    onview,
-    onopenjob,
-    onadd,
-    onhelp,
-    onedit,
-    onnewcard,
-    onreload,
-    onterminal,
-    onrika,
-    onsettings,
-    onnotifications,
-  }: {
+  let { enabled, onclose, onview, onopenjob, onadd, onhelp, onreload, onnewcard, onterminal, ontheme }: {
     enabled: readonly string[];
     onclose: () => void;
     onview: (view: AnyView) => void;
     onopenjob: (id: number) => void;
-    onadd: () => void;
+    /** Adds a posting; absent when Job applications is off. */
+    onadd?: () => void;
     onhelp: () => void;
-    /** Page edit mode on the page in view (home: its own edit mode). */
-    onedit: () => void;
+    /** Reads config.toml again. */
+    onreload: () => void;
     /** Opens the quick-add flashcard popover; absent when Flashcards is off. */
     onnewcard?: () => void;
-    onreload: () => void;
     /** Opens a terminal in a Tern window; absent when the Terminal module is off. */
     onterminal?: () => void;
-    /** Opens Rika's history drawer. */
-    onrika: () => void;
-    /** Opens Settings on a page (`appearance`, `modules`, …). */
-    onsettings: (page: string) => void;
-    /** Opens the notification centre; absent when no module sends reminders. */
-    onnotifications?: () => void;
+    /** Opens the theme carousel. */
+    ontheme: () => void;
   } = $props();
 
-  const LIMIT = 6;
+  const LIMIT = 8;
   let dialog: HTMLDialogElement;
-  let searchField = $state<HTMLInputElement>();
+  let field = $state<HTMLInputElement>();
   let query = $state("");
   let found = $state<SearchHit[]>([]);
   let selected = $state(0);
   let error = $state("");
-  const applyai = $derived(enabled.includes("applyai"));
-  const typed = $derived(query.trim().length > 0);
+  const text = $derived(query.trim().toLowerCase());
 
-  type Choice = { label: string; meta: string; icon: string; run: () => void; marks?: Segment[]; snippet?: Segment[] };
-  // Q19: Ctrl K opens the one mind-map editor on a map, or on a new one.
-  const mapsOn = $derived(visibleNavigation(enabled).some((item) => item.id === "schema"));
-  let mapList = $state<{ id: number; title: string }[]>([]);
-  /** Switching view always mounts the editor afresh; it picks the request up from the session. */
-  function openMap(id?: number) {
-    try { sessionStorage.setItem(id ? "kitty.schema.open-map" : "kitty.schema.new-map", id ? String(id) : "1"); } catch { /* Opens the last map. */ }
-    onview("schema");
-  }
-  const mathOn = $derived(visibleNavigation(enabled).some((item) => item.id === "math"));
+  const mapsOn = $derived(viewEnabled("schema", enabled));
+  let maps = $state<{ id: number; title: string }[]>([]);
+  function openMap(id: number | "new" = "new") { location.hash = `#schema/${id}`; }
+  const mathOn = $derived(viewEnabled("math", enabled));
   function openMath(kind: MathLaunch) {
     launchMath(kind);
     onview("math");
   }
-  const modes = $derived(resolveModes(buildStore.build.ui.modes));
-  const actions = $derived<Choice[]>([
-    ...(applyai ? [{ label: "Add job", meta: "Action", icon: "jobs", run: () => onadd() }] : []),
-    ...(onnewcard ? [{ label: "New card", meta: "Flashcards", icon: "flashcards", run: () => onnewcard() }] : []),
-    ...(mapsOn ? [{ label: "New mind map", meta: "Action", icon: "schema", run: () => openMap() }] : []),
-    ...(onterminal ? [{ label: "Open terminal", meta: "Tern window", icon: "terminal", run: () => onterminal() }] : []),
-    { label: "Rika history", meta: "Rika", icon: "kitty", run: () => onrika() },
-    { label: "Brain dump", meta: "Rika · talk, then one plan", icon: "kitty", run: () => void rika.listen("dump") },
-    // Q15 A: opens Rika's brief, sweeping first when today has none yet.
-    { label: "Morning brief", meta: "Rika", icon: "goals", run: () => void morningBrief.show() },
+  type Action = { label: string; meta?: string; icon: string; run: () => void };
+  const actions = $derived<Action[]>([
+    ...(onadd ? [{ label: "Add job", icon: "jobs", run: onadd }] : []),
+    ...(onnewcard ? [{ label: "New card", icon: "flashcards", run: onnewcard }] : []),
+    ...(mapsOn ? [{ label: "New mind map", icon: "schema", run: () => openMap() }] : []),
     ...(mathOn ? [
-      { label: "Mental math sprint", meta: "Math", icon: "math", run: () => openMath("sprint") },
-      { label: "Next math lesson", meta: "Math", icon: "math", run: () => openMath("lesson") },
+      { label: "Mental math sprint", icon: "math", run: () => openMath("sprint") },
+      { label: "Next math lesson", icon: "math", run: () => openMath("lesson") },
     ] : []),
-    // The top bar carries no theme or bell: both live here (and in the tab menu).
-    { label: "Theme", meta: "Settings · Appearance", icon: "settings", run: () => onsettings("appearance") },
-    // Rika offers one template once; the whole library stays here.
-    // Already home: going there again would redraw it and lose the control to hand focus back to.
-    { label: "Home templates", meta: "Home · pick a layout by group", icon: "today", run: () => { templatePicker.open = true; if (location.hash !== "#today") onview("today"); } },
-    { label: "Edit home", meta: "Home · move, add or remove widgets", icon: "today", run: () => { homeEditor.on = true; onview("today"); } },
-    { label: "Home widgets", meta: "Home · bring in or hide a chat start's widgets (Alt + W)", icon: "today", run: () => { homeBoard.shown = !homeBoard.shown; if (location.hash !== "#today") onview("today"); } },
-    // Modes (home/modes.ts): every other mode by name, and a new one from a template.
-    ...modes.list.filter((mode) => mode.id !== modes.current).map((mode) => ({ label: `Switch to ${mode.name} mode`, meta: "Mode", icon: "today", run: () => void useMode(mode.id) })),
-    ...(modes.list.length < MAX_MODES ? [{ label: "Add mode", meta: "Mode · a home from a template", icon: "today", run: () => { modeUi.dialog = { kind: "add" }; } }] : []),
-    { label: "Edit this page", meta: "Action", icon: "settings", run: () => onedit() },
-    ...(onnotifications ? [{ label: "Notifications", meta: "Action", icon: "today", run: () => onnotifications() }] : []),
-    { label: "Keyboard shortcuts", meta: "Action", icon: "questions", run: () => onhelp() },
-    { label: "Reload configuration", meta: "Action", icon: "refresh", run: () => onreload() },
-    { label: "Edit build", meta: "Action", icon: "settings", run: () => { buildStore.editorOpen = true; } },
+    ...(voiceEnabled(activeModules) ? [{ label: "Brain dump", icon: "voice", run: () => void rika.listen("dump") }] : []),
+    // Rika's brief in her conversation, swept first when today has none yet.
+    { label: "Morning brief", icon: "goals", run: () => void morningBrief.show() },
+    ...(onterminal ? [{ label: "Open terminal", icon: "terminal", run: onterminal }] : []),
+    { label: "Change theme", meta: "Ctrl Y", icon: "look", run: ontheme },
+    { label: "Keyboard shortcuts", meta: "?", icon: "questions", run: onhelp },
+    { label: "Reload config.toml", icon: "sync", run: onreload },
   ]);
-  /** Prefix matches rank above substring matches, so "cal" puts Calendar first. */
-  const choices = $derived.by<Choice[]>(() => {
-    const text = query.trim().toLowerCase();
-    if (!text) return [];
-    const local: Choice[] = [
-      ...visibleNavigation(enabled, activeModules.views).map((item) => ({
-        label: item.label,
-        meta: groupOf(item.id, activeModules.views)?.label || "Section",
-        icon: item.icon,
-        run: () => onview(item.id),
-      })),
-      ...actions,
-      ...mapList.map((map) => ({ label: map.title, meta: "Mind map", icon: "schema", run: () => openMap(map.id) })),
-    ];
-    const rank = (label: string) => {
-      const name = label.toLowerCase();
-      return name.startsWith(text) ? 0 : name.split(/\s+/).some((word) => word.startsWith(text)) ? 1 : name.includes(text) ? 2 : -1;
-    };
-    const matched = local
-      .map((choice) => ({ choice, score: rank(choice.label) }))
-      .filter(({ score }) => score >= 0)
-      .sort((a, b) => a.score - b.score)
-      .map(({ choice }) => choice);
-    const records = found.map((hit) => ({
-      label: plain(hit.title_marks) || hit.title || "Untitled",
-      meta: hit.kind === "job" ? `Job #${hit.id}` : hitLabel(hit),
-      icon: hitIcon(hit),
-      marks: hit.title_marks,
-      snippet: oneLine(hit.snippet),
-      run: () => open(hit),
-    }));
-    return [...matched, ...records].slice(0, LIMIT);
-  });
+  const named = (group: Row["group"], label: string, rest: Pick<Row, "meta" | "icon" | "run">): Row => ({ group, label, rank: nameRank(label, text), marks: markName(label, text), ...rest });
+  const groups = $derived(!text ? [] : paletteGroups([
+    ...searchPages(enabled, activeModules.views).map((page) => named("Pages", page.label, { meta: page.place === page.label ? "" : page.place, icon: page.icon, run: () => onview(page.id) })),
+    ...actions.map((action) => named("Actions", action.label, { meta: action.meta ?? "", icon: action.icon, run: action.run })),
+    ...maps.map((map) => named("Your things", map.title, { meta: "Mind map", icon: "schema", run: () => openMap(map.id) })),
+    ...found.map((hit): Row => ({
+      group: "Your things", label: plain(hit.title_marks) || hit.title || "Untitled", meta: hitLabel(hit), icon: hitIcon(hit),
+      marks: hit.title_marks.length ? hit.title_marks : [[hit.title || "Untitled", false]], run: () => open(hit),
+      // What it says there is worth a line only when its title does not hold the words.
+      snippet: hit.title_marks.some(([, hitIt]) => hitIt) ? [] : oneLine(hit.snippet),
+    })),
+  ], LIMIT));
+  const rows = $derived(groups.flatMap((group) => group.rows));
   function open(hit: SearchHit) {
     const target = hitTarget(hit);
     if ("job" in target) onopenjob(target.job);
-    else if ("hash" in target) location.hash = target.hash;
+    // Asked for again, the open one still comes to the front (a phone may show the list over it).
+    else if ("hash" in target) { if (location.hash === target.hash) window.dispatchEvent(new HashChangeEvent("hashchange")); else location.hash = target.hash; }
     else {
       if (target.storage) try { sessionStorage.setItem(...target.storage); } catch { /* The view still opens. */ }
       onview(target.view);
@@ -155,211 +94,173 @@
 
   onMount(() => {
     dialog.showModal();
-    searchField?.focus();
+    field?.focus();
   });
   // Ctrl K can open before the modules are read; the maps load once Mind maps is known to be on.
   let mapsRequested = false;
   $effect(() => {
     if (!mapsOn || mapsRequested) return;
     mapsRequested = true;
-    void api<{ maps: { id: number; title: string }[] }>("/schema").then((result) => { mapList = result.maps; }).catch(() => { /* Maps stay reachable through Mind maps. */ });
+    void api<{ maps: { id: number; title: string }[] }>("/schema").then((result) => { maps = result.maps; }).catch(() => { /* Maps stay reachable through Notes. */ });
   });
   $effect(() => {
-    const text = query.trim();
+    const wanted = query.trim();
     selected = 0;
     error = "";
     let cancelled = false;
     const timer = setTimeout(() => {
-      if (!text) {
+      if (!wanted) {
         found = [];
         return;
       }
-      void api<SearchResult>(searchPath(text, LIMIT))
-        .then((result) => {
-          if (!cancelled) found = result.hits;
-        })
-        .catch((cause) => {
-          if (!cancelled) error = cause.message;
-        });
+      void api<SearchResult>(searchPath(wanted, LIMIT))
+        .then((result) => { if (!cancelled) found = result.hits; })
+        .catch((cause) => { if (!cancelled) error = (cause as Error).message; });
     }, 160);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
   });
-  function run(index: number) {
-    const choice = choices[index];
-    if (!choice) return;
+  function run(row: Row | undefined) {
+    if (!row) return;
     onclose();
-    choice.run();
+    row.run();
   }
   function key(event: KeyboardEvent) {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      selected = Math.max(0, Math.min(choices.length - 1, selected + (event.key === "ArrowDown" ? 1 : -1)));
+      if (rows.length) selected = (selected + (event.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length;
     } else if (event.key === "Enter") {
       event.preventDefault();
-      run(selected);
+      run(rows[selected]);
     }
   }
 </script>
 
-<dialog
-  bind:this={dialog}
-  class="spotlight"
-  class:open={typed}
-  aria-label="Search rika!"
-  oncancel={onclose}
-  onkeydown={key}
-  onclick={(event) => {
-    if (event.target === dialog) onclose();
-  }}
->
+{#snippet marked(parts: Segment[])}{#each parts as [part, hit], index (index)}{#if hit}<mark>{part}</mark>{:else}{part}{/if}{/each}{/snippet}
+
+<dialog bind:this={dialog} class="search" class:open={text} aria-label="Search rika!" oncancel={onclose} onkeydown={key} onclick={(event) => { if (event.target === dialog) onclose(); }}>
   <div class="field">
-    <Icon name="search" size={20} />
-    <input
-      bind:this={searchField}
-      bind:value={query}
-      class="query"
-      type="text"
-      role="combobox"
-      aria-expanded={typed && choices.length > 0}
-      aria-controls="spotlight-results"
-      aria-activedescendant={choices.length ? `spotlight-${selected}` : undefined}
-      aria-label="Search sections, commands, notes and records"
-      placeholder="rika! search"
-      autocomplete="off"
-      spellcheck="false"
-    />
+    <Icon name="search" size={18} />
+    <input bind:this={field} bind:value={query} class="query" type="text" role="combobox" aria-expanded={rows.length > 0} aria-controls="search-results" aria-activedescendant={rows.length ? `search-${selected}` : undefined}
+      aria-label="Search pages, your things and actions" placeholder="Search" autocomplete="off" spellcheck="false" />
   </div>
-  {#if typed}
-    <div class="results" id="spotlight-results" role="listbox" aria-label="Results">
-      {#each choices as choice, index (`${choice.meta}:${choice.label}:${index}`)}
-        <!-- svelte-ignore a11y_click_events_have_key_events (keys are handled on the dialog) -->
-        <div
-          id={`spotlight-${index}`}
-          role="option"
-          tabindex="-1"
-          aria-selected={selected === index}
-          data-top={index === 0}
-          onpointermove={() => (selected = index)}
-          onclick={() => run(index)}
-        >
-          <span class="icon"><Icon name={choice.icon} size={index === 0 ? 18 : 15} /></span>
-          <span class="label">
-            {#if choice.marks}{#each choice.marks as [text, hit], part (part)}{#if hit}<mark>{text}</mark>{:else}{text}{/if}{/each}{:else}{choice.label}{/if}
-            {#if choice.snippet?.length}<small class="snippet">{#each choice.snippet as [text, hit], part (part)}{#if hit}<mark>{text}</mark>{:else}{text}{/if}{/each}</small>{/if}
-          </span>
-          <span class="meta">{index === 0 ? "Top hit" : choice.meta}</span>
+  {#if text}
+    <div class="results" id="search-results" role="listbox" aria-label="Results">
+      {#each groups as group (group.label)}
+        <div role="group" aria-label={group.label}>
+          <span class="label" aria-hidden="true">{group.label}</span>
+          {#each group.rows as row, at (`${row.meta}:${row.label}:${at}`)}
+            {@const index = rows.indexOf(row)}
+            <!-- svelte-ignore a11y_click_events_have_key_events (keys are handled on the dialog) -->
+            <div id={`search-${index}`} role="option" class="choice" tabindex="-1" aria-selected={selected === index} onpointermove={() => (selected = index)} onclick={() => run(row)}>
+              <Icon name={row.icon} size={16} />
+              <span class="name"><span>{@render marked(row.marks)}</span>{#if row.snippet?.length}<small>{@render marked(row.snippet)}</small>{/if}</span>
+              {#if row.meta}<span class="meta">{row.meta}</span>{/if}
+            </div>
+          {/each}
         </div>
-      {:else}
-        <p class="none">No results</p>
-      {/each}
-      {#if error}<p class="error-banner" role="alert">{error}</p>{/if}
+      {:else}<p>No results</p>{/each}
+      {#if error}<p role="alert">{error}</p>{/if}
     </div>
   {/if}
 </dialog>
 
 <style>
-  .spotlight {
-    width: min(560px, calc(100vw - 32px));
-    margin: 18vh auto auto;
+  :global(:root body) dialog.search {
+    width: min(600px, calc(100vw - 24px));
+    max-height: min(640px, calc(100dvh - 14vh - 24px));
+    margin: 14vh auto auto;
     padding: 0;
     overflow: hidden;
-    border: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
-    border-radius: 22px;
-    color: var(--ink);
-    background: color-mix(in srgb, var(--solid-panel, var(--br-panel)) 80%, transparent);
-    backdrop-filter: blur(36px) saturate(170%);
-    box-shadow: var(--overlay-shadow);
   }
-  /* The shared overlay rule (styles.css) sets 12px for every dialog; search is a field, so rounder. */
-  :global(:root body) dialog.spotlight {
-    border-radius: 22px;
-  }
-  .spotlight::backdrop {
-    background: color-mix(in srgb, var(--shadow-tint) 28%, transparent);
+  .search[open] {
+    display: flex;
+    flex-direction: column;
   }
   .field {
     display: flex;
     align-items: center;
+    flex: none;
     gap: 12px;
-    padding: 14px 18px;
+    padding: 0 18px;
     color: var(--muted);
   }
-  .spotlight.open .field {
-    border-bottom: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+  .open .field {
+    border-bottom: 1px solid var(--hairline);
   }
-  :global(:root body) .field input.query {
+  :global(:root:root body) .field input.query {
     flex: 1;
     min-width: 0;
+    height: 54px;
     padding: 0;
     border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
+    background: none;
     outline: none;
-    color: var(--ink);
-    font: 400 22px var(--font-ui);
-    letter-spacing: -0.01em;
+    font-size: 17px;
   }
-  .field input::placeholder {
-    color: var(--subtle);
-  }
-  .results {
-    display: grid;
+  /* A listbox inside a dialog is not an overlay of its own. */
+  :global(:root body) .search .results {
+    min-height: 0;
     padding: 6px;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    overflow-y: auto;
+  }
+  .label {
+    display: block;
+    padding: 9px 12px 4px;
+    color: var(--subtle);
+    font-size: var(--fs-label);
   }
   [role="option"] {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 7px 12px;
-    border-radius: 10px;
-    font-size: 13.5px;
+    gap: 12px;
+    min-height: 38px;
+    padding: 5px 12px;
+    border-radius: var(--r-item);
+    font-size: var(--fs-control);
     cursor: pointer;
   }
-  [role="option"][data-top="true"] {
-    padding: 10px 12px;
-    font-size: 15px;
-    font-weight: 500;
-  }
   [role="option"][aria-selected="true"] {
-    background: color-mix(in srgb, var(--accent) 26%, transparent);
+    background: var(--wash);
   }
-  .icon {
-    display: inline-grid;
-    place-items: center;
-    color: var(--violet);
+  [role="option"] > :global(svg) {
+    color: var(--muted);
   }
-  .label {
+  .name {
+    display: grid;
+    flex: 1;
     min-width: 0;
+  }
+  .name > * {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .label .snippet {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  small,
+  .meta {
     color: var(--muted);
-    font-size: 12px;
-    font-weight: 400;
-  }
-  mark {
-    padding: 0 1px;
-    border-radius: 3px;
-    color: inherit;
-    background: color-mix(in srgb, var(--accent) 34%, transparent);
+    font-size: var(--fs-label);
   }
   .meta {
-    margin-left: auto;
-    color: var(--subtle);
-    font-size: 11.5px;
-    white-space: nowrap;
+    flex: none;
   }
-  .none {
-    margin: 10px 14px;
+  mark {
+    background: none;
+    color: inherit;
+    font-weight: 650;
+  }
+  p {
+    margin: 0;
+    padding: 12px;
     color: var(--muted);
+    font-size: var(--fs-control);
   }
 </style>

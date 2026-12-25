@@ -1,4 +1,4 @@
-"""Paired clients (platform design Q7): the client ingress and Settings → Connected apps.
+"""Paired clients (platform design Q7): the client ingress and Settings → Devices and apps.
 
 Outside programs (the kitty Tern plugin, the browser extension) use only the ingress
 under ``/api/ingress``. It skips the page guard (Origin, ``X-Kitty-Request``), which
@@ -283,4 +283,4 @@ def _require_tern_plugin(app) -> None:
 
     with closing(connect(app.settings.db_path)) as conn:
         if not project.tern_plugin_enabled(conn):
-            raise APIError(403, "The kitty Tern plugin is turned off in this rika!'s build (Settings > Build)")
+            raise APIError(403, "The kitty Tern plugin is turned off in this rika!'s build (Settings > Advanced)")

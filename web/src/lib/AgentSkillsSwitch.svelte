@@ -4,11 +4,11 @@
   import { rika } from "./rika/session.svelte";
 
   /**
-   * "Show agent skills and activity" for one agent kind (docs/agent-skills-design.md Q4 C):
-   * off by default; until it is on, rika! opens none of that agent's files. Turning it on
-   * or off reloads the running agents, so their now chips follow at once.
+   * Lets rika! read one agent kind's folders: off by default, and until it is on rika! opens none of that agent's
+   * files. Turning it on or off reloads the running agents, so what they use now follows at once.
    */
   let { entry }: { entry: KindCatalog } = $props();
+  const id = $props.id();
   async function flip() {
     await agentSkills.setEnabled(entry.kind, !entry.enabled);
     await rika.loadAgents();
@@ -16,14 +16,8 @@
 </script>
 
 <div class="opt-in">
-  <span>
-    <strong>Show agent skills and activity</strong>
-    <small>{entry.enabled
-      ? `rika! reads ${entry.label}'s skill, MCP and plugin names and what it uses now. Nothing is stored or synced.`
-      : `Off: rika! opens none of ${entry.label}'s files. Names only when on; never credentials.`}</small>
-  </span>
-  <button type="button" class="switch" role="switch" aria-checked={entry.enabled} aria-label={`Show ${entry.label} skills and activity`}
-    onclick={flip}><i></i></button>
+  <label for={id}><span id={`${id}-name`}>Let rika! read {entry.label}'s skills</span><small>Names only, never credentials.</small></label>
+  <button {id} type="button" class="switch" role="switch" aria-labelledby={`${id}-name`} aria-checked={entry.enabled} onclick={flip}><span class="track"><i></i></span></button>
 </div>
 
 <style>
@@ -31,61 +25,61 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    padding: 6px 0;
+    gap: 16px;
+    min-height: 40px;
   }
-  span {
-    display: grid;
-    gap: 1px;
-  }
-  strong {
+  label {
     color: var(--ink);
-    font: 500 13px var(--font-ui);
+    font: 500 var(--fs-control) / 1.4 var(--font-ui);
+    cursor: pointer;
   }
   small {
+    display: block;
     color: var(--muted);
-    font-size: 11.5px;
-    line-height: 1.4;
+    font-size: var(--fs-label);
+    font-weight: 400;
   }
-  :global(:root body) .switch {
-    position: relative;
-    flex-shrink: 0;
-    width: 34px;
-    height: 20px;
-    min-height: 0;
-    margin: 0;
+  .switch {
+    display: grid;
+    flex: none;
+    place-items: center;
+    height: 30px;
     padding: 0;
-    border: 1px solid var(--hairline);
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--ink) 8%, transparent);
-    cursor: pointer;
-    transition: background-color 160ms;
+    background: none;
   }
-  .switch i {
+  .track {
+    position: relative;
+    width: 38px;
+    height: 20px;
+    overflow: hidden;
+    border: 1px solid color-mix(in srgb, var(--ink) 34%, transparent);
+    border-radius: var(--r-chip);
+  }
+  .track::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--accent);
+    mask: var(--dither-half);
+    opacity: 0;
+    transition: opacity var(--motion-ms, 140ms) ease;
+  }
+  i {
     position: absolute;
     top: 2px;
     left: 2px;
+    z-index: 1;
     width: 14px;
     height: 14px;
-    border-radius: 999px;
+    border-radius: min(3px, var(--r-panel));
     background: var(--muted);
-    transition: transform 160ms, background-color 160ms;
+    transition: transform var(--motion-ms, 140ms) var(--motion-ease, ease);
   }
-  :global(:root body) .switch[aria-checked="true"] {
-    background: color-mix(in srgb, var(--accent) 45%, transparent);
+  .switch[aria-checked="true"] .track::after {
+    opacity: 1;
   }
   .switch[aria-checked="true"] i {
-    transform: translateX(14px);
+    transform: translateX(18px);
     background: var(--ink);
-  }
-  .switch:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .switch,
-    .switch i {
-      transition: none;
-    }
   }
 </style>

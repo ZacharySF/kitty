@@ -22,6 +22,8 @@ export type QuickPlan = {
   endDay: string;
   where: string;
   rrule: string;
+  /** The repeat as said, e.g. "every week". */
+  repeat: string;
 };
 
 const minutesOf = (wall: string) => Number(wall.slice(11, 13)) * 60 + Number(wall.slice(14, 16));
@@ -44,7 +46,7 @@ export function planQuick(text: string, today: string, slot: QuickSlot): QuickPl
     : parsed.end !== null && parsed.end > start ? parsed.end
     : start + (parsed.minutes ?? (parsed.start === null ? slotLength : 60));
   const endDay = start === null && !parsed.date && slot.end && slot.end.length === 10 ? slot.end : dayAfter(day);
-  return { title: parsed.title, day, start, end, endDay, where: parsed.where, rrule: parsed.rrule };
+  return { title: parsed.title, day, start, end, endDay, where: parsed.where, rrule: parsed.rrule, repeat: parsed.repeat };
 }
 
 /** Wall time `YYYY-MM-DDTHH:MM` that is `minutes` after `day`'s midnight. */

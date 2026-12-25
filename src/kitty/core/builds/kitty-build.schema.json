@@ -128,33 +128,9 @@
     },
     "ui": {
       "type": "object",
-      "description": "Interface preferences. Unknown groups are kept and ignored, so newer preferences slot in.",
+      "description": "Interface preferences. Unknown groups are kept and ignored: newer ones slot in, and older ones (graph, flashcards, study, icons, looks, pages, rika, modes) are left alone.",
       "additionalProperties": {"type": "object"},
       "properties": {
-        "graph": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "look": {"enum": ["2d", "3d"], "default": "2d"},
-            "layout": {"enum": ["tree", "clusters", "sphere", "force"], "default": "tree"},
-            "physics": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "repulsion": {"type": "number", "minimum": 0, "maximum": 300, "default": 60},
-                "spring": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.5},
-                "damping": {"type": "number", "minimum": 0.05, "maximum": 0.95, "default": 0.35}
-              }
-            }
-          }
-        },
-        "atlas": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "hidden": {"type": "array", "maxItems": 100, "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$"}, "description": "Sections removed from the atlas.", "default": []}
-          }
-        },
         "notes": {
           "type": "object",
           "additionalProperties": false,
@@ -172,9 +148,9 @@
         "appearance": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Settings → Appearance: the look choices besides the theme.",
+          "description": "Settings → Look: the choices besides the theme. An older file's title font is kept and ignored.",
+          "patternProperties": {"^title_font$": {}},
           "properties": {
-            "title_font": {"enum": ["fraunces", "plain"], "default": "plain"},
             "density": {"enum": ["compact", "comfortable"], "default": "compact"},
             "motion": {"enum": ["full", "reduced"], "default": "full"},
             "motif": {"type": "boolean", "description": "The theme's motif layer (bullets, ticks, dividers, ornaments).", "default": true},
@@ -184,37 +160,61 @@
         "home": {
           "type": "object",
           "additionalProperties": false,
+          "description": "Home's modes (Student, Work, …), each the cards home shows while it is on; Ctrl+Shift+M steps through them. An older file's widgets, templates and looks (the pattern keys) are kept and ignored.",
+          "patternProperties": {
+            "^look$": {},
+            "^columns$": {},
+            "^hidden$": {},
+            "^widths$": {},
+            "^rika$": {},
+            "^rika_side$": {},
+            "^rika_float$": {},
+            "^start$": {},
+            "^chat_look$": {},
+            "^chat_after$": {},
+            "^chat_widgets$": {},
+            "^template$": {},
+            "^template_offered$": {},
+            "^template_view$": {},
+            "^template_preview$": {},
+            "^tones$": {},
+            "^heights$": {},
+            "^spans$": {},
+            "^density$": {},
+            "^frame$": {},
+            "^corners$": {},
+            "^looks$": {},
+            "^tile$": {}
+          },
           "properties": {
-            "look": {"enum": ["brain", "2d"], "description": "Home shows the Brain or the 2D atlas.", "default": "brain"},
-            "columns": {"type": "array", "maxItems": 3, "items": {"type": "array", "maxItems": 24, "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$"}}, "description": "Home's widgets, column by column. A widget whose module is off is kept and not drawn.", "default": [["agenda", "note"], ["next", "agents"]]},
-            "hidden": {"type": "array", "maxItems": 24, "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$"}, "description": "Widgets taken off home.", "default": []},
-            "widths": {"type": "array", "maxItems": 3, "items": {"type": "number", "minimum": 0.5, "maximum": 1.5}, "description": "Each widget column's share of the room, column by column (1 is an even share).", "default": [1, 1]},
-            "rika": {"type": "number", "minimum": 0, "maximum": 0.45, "description": "Rika's share of home's width; 0 keeps the usual width.", "default": 0},
-            "rika_side": {"enum": ["left", "middle", "right", "top", "floating"], "description": "Where Rika's panel stands on home: left of the widgets, between the two widget columns, right of them, full width above them, or in a window floating over home.", "default": "left"},
-            "rika_float": {"type": "string", "pattern": "^[0-9,]{0,23}$", "description": "A floating Rika's window as x,y,width,height in pixels from home's top left (kept inside home); empty, or any other shape, puts it at the top right.", "default": ""},
-            "start": {"enum": ["widgets", "chat"], "description": "How home opens: its widgets beside Rika, or Rika alone asking one question (a Chat template).", "default": "widgets"},
-            "chat_look": {"enum": ["centred", "composer", "rail", "cards", "command"], "description": "A chat start's look: the question centred over the field; the field pinned at the foot under small prompt cards; centred with a rail of Today and Up next; the question over four prompt cards; or one command line with its prompts as a list.", "default": "centred"},
-            "chat_after": {"enum": ["stay", "widgets", "rail"], "description": "After a chat start's first message: the conversation stays alone; home turns to its widgets with Rika's panel carrying it; or the widgets join as a rail.", "default": "stay"},
-            "chat_widgets": {"enum": ["button", "below", "key"], "description": "How a chat start reaches its widgets: the Widgets button, the board below the question, or Alt + W.", "default": "button"},
-            "template": {"type": "string", "pattern": "^[a-z0-9-]{0,40}$", "description": "The home template last used (a chat start asks its question); empty until one is used.", "default": ""},
-            "template_offered": {"type": "boolean", "description": "Rika has offered a home template once.", "default": false},
-            "template_view": {"enum": ["grid", "list", "carousel", "pick"], "description": "How the template gallery shows the library: a grid of cards, names beside one big preview, a carousel, or three questions that pick one.", "default": "grid"},
-            "template_preview": {"enum": ["wireframe", "blocks", "names"], "description": "How the template gallery draws a template: widgets by title, the same blocks without words, or its name and line only.", "default": "wireframe"},
-            "tones": {"type": "array", "maxItems": 32, "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}:[a-z][a-z0-9-]{0,19}$"}, "description": "Colour-coded widgets, each as widget:tone (a tone this rika! does not know is kept and not drawn).", "default": []},
-            "heights": {"type": "array", "maxItems": 32, "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}:[0-9]{2,4}$"}, "description": "Widgets given a height by hand, each as widget:pixels; the others are as tall as their content.", "default": []},
-            "spans": {"type": "array", "maxItems": 32, "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}:[12]$"}, "description": "Widgets given a width by hand, each as widget:halves, 1 for half its column and 2 for all of it; two halves next to each other in a column share a row.", "default": []},
-            "density": {"enum": ["compact", "comfortable", "spacious"], "description": "How far apart home's widgets stand.", "default": "comfortable"},
-            "frame": {"enum": ["open", "panel", "outline"], "description": "How a widget without a colour is drawn: open on the page, on a pane, or in a hairline outline.", "default": "open"},
-            "corners": {"enum": ["square", "rounded", "round"], "description": "How round the corners of home's panes and outlines are.", "default": "rounded"},
-            "looks": {"type": "array", "maxItems": 32, "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}:[a-z][a-z0-9-]{0,19}$"}, "description": "The Widget looks module: widgets drawn in a look other than their default, each as widget:look (a look this rika! does not know, or any pick while the module is off, draws the widget's default).", "default": []},
-            "tile": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,19}$", "description": "The Widget looks module: the tile system every widget shares (surface, corners, title and number style); one this rika! does not know, or any while the module is off, is the default.", "default": "standby-glass"}
+            "modes": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "name", "cards"],
+                "properties": {
+                  "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$"},
+                  "name": {"type": "string", "maxLength": 24},
+                  "cards": {"type": "array", "maxItems": 24, "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$"}, "description": "The cards in order. One this rika! does not know, or whose module is off, is kept and not drawn."}
+                }
+              },
+              "description": "The modes in the order Ctrl+Shift+M visits them; an id seen twice is ignored, and none means the defaults.",
+              "default": [
+                {"id": "student", "name": "Student", "cards": ["today", "todo", "note", "study", "flashcards", "goals"]},
+                {"id": "work", "name": "Work", "cards": ["today", "todo", "note", "jobs", "applications", "agents"]}
+              ]
+            },
+            "mode": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$", "description": "The mode in use (an id not in the list means the first).", "default": "student"}
           }
         },
         "brain": {
           "type": "object",
           "additionalProperties": false,
-          "description": "The Brain view's View panel (whether the panel is open stays on each device).",
+          "description": "The Brain page: the Brain or the 2D map, and its View panel (whether the panel is open stays on each device).",
           "properties": {
+            "look": {"enum": ["brain", "2d"], "default": "brain"},
             "layout": {"enum": ["anatomy", "spheres", "wheel"], "default": "anatomy"},
             "group_by": {"enum": ["section", "group", "type"], "default": "section"},
             "labels": {"enum": ["off", "sections", "hover"], "default": "hover"},
@@ -255,25 +255,10 @@
             }
           }
         },
-        "flashcards": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "look": {"enum": ["tiles", "graph"], "description": "Decks as due-ring tiles or the deck → note graph.", "default": "tiles"}
-          }
-        },
-        "study": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "guide_view": {"enum": ["columns", "rail"], "default": "columns"},
-            "plans_view": {"enum": ["timeline", "days"], "default": "timeline"}
-          }
-        },
         "themes": {
           "type": "object",
           "additionalProperties": false,
-          "description": "The Themes module: the extra themes kept in Settings → Appearance, besides the default and the one in use.",
+          "description": "The Themes module: the extra themes kept in Settings → Look, besides the default and the one in use.",
           "properties": {
             "installed": {
               "type": "array",
@@ -285,70 +270,12 @@
             }
           }
         },
-        "icons": {
-          "type": "object",
-          "additionalProperties": false,
-          "description": "The Icons module: an icon beside the names across the app (the top bar, home's widgets, Rika's page).",
-          "properties": {
-            "on": {"type": "boolean", "default": false}
-          }
-        },
-        "looks": {
-          "type": "object",
-          "additionalProperties": false,
-          "description": "The Widget looks module: each home widget's Style and home's Look (its tile system) can be picked in edit mode; off, every widget keeps its default look.",
-          "properties": {
-            "on": {"type": "boolean", "default": false}
-          }
-        },
         "animations": {
           "type": "object",
           "additionalProperties": false,
           "description": "The Animations module: views, widgets and overlays move as they arrive and when pressed.",
           "properties": {
             "on": {"type": "boolean", "default": false}
-          }
-        },
-        "pages": {
-          "type": "object",
-          "additionalProperties": false,
-          "description": "Page edit mode (Ctrl+Shift+Space): the blocks moved or resized on each page, and the home widgets placed on it.",
-          "properties": {
-            "moves": {"type": "array", "maxItems": 400, "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}[|][-]?[0-9]{1,5},[-]?[0-9]{1,5},[0-9]{0,5},[0-9]{0,5}[|][ -~]{1,600}$"}, "description": "One moved block each, as view|dx,dy,width,height|path: the offset and size in px (a size left empty is unchanged), then the block's path inside the page (a block this rika! cannot find is kept and not moved).", "default": []},
-            "widgets": {"type": "array", "maxItems": 200, "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}[|][a-z][a-z0-9-]{0,39}[|][0-9]{1,5},[0-9]{1,5},[0-9]{3,4}$"}, "description": "One home widget placed on a page each, as view|widget|x,y,width: px from the page's top-left corner (a widget this rika! does not know, or whose module is off, is kept and not drawn).", "default": []}
-          }
-        },
-        "rika": {
-          "type": "object",
-          "additionalProperties": false,
-          "description": "How Rika's conversation is drawn.",
-          "properties": {
-            "text": {"enum": ["normal", "large"], "default": "normal"}
-          }
-        },
-        "modes": {
-          "type": "object",
-          "additionalProperties": false,
-          "description": "Modes: named homes (Student, Work, …), each started from a home template; Ctrl+Shift+M rotates through them. The current mode's home is `ui.home`; a mode keeps its own home in `home` while another is current.",
-          "properties": {
-            "list": {
-              "type": "array",
-              "maxItems": 12,
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": ["id", "name", "template"],
-                "properties": {
-                  "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$"},
-                  "name": {"type": "string", "maxLength": 24},
-                  "template": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$", "description": "The home template the mode starts from (a template this rika! does not know starts from the default home)."},
-                  "home": {"$ref": "#/properties/ui/properties/home"}
-                }
-              },
-              "description": "The modes in the order Ctrl+Shift+M visits them; an id seen twice is ignored, and none means the defaults.",
-              "default": [{"id": "student", "name": "Student", "template": "student"}, {"id": "work", "name": "Work", "template": "job-search"}]
-            },
-            "current": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$", "description": "The mode in use (an id not in the list means the first).", "default": "student"}
           }
         }
       }

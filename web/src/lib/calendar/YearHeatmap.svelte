@@ -1,182 +1,107 @@
 <script lang="ts">
+  import { dateAt } from "./dates";
   import { duration } from "./plan";
+  import { viewDays } from "./views";
 
-  /** Twelve months of day numbers; a day's circle deepens with its booked hours and today's is filled. Hover reads out, click pins. */
-  let { year, busy, today, onopen }: {
-    year: number;
+  /** Twelve months of day numbers, each deeper the more hours are booked on it. A day opens that day, a month's name that month. */
+  let { year, busy, today, onday, onmonth }: {
+    year: string;
     /** Booked minutes per `YYYY-MM-DD`. */
     busy: Record<string, number>;
     today: string;
-    onopen: (day: string) => void;
+    onday: (day: string) => void;
+    onmonth: (day: string) => void;
   } = $props();
-
-  const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
-  const iso = (d: Date) => d.toISOString().slice(0, 10);
-  const level = (m: number) => (m < 20 ? 0 : m < 120 ? 1 : m < 210 ? 2 : m < 300 ? 3 : 4);
-  const months = $derived(Array.from({ length: 12 }, (_, month) => {
-    const first = new Date(Date.UTC(year, month, 1, 12));
-    const length = new Date(Date.UTC(year, month + 1, 0, 12)).getUTCDate();
-    const days = Array.from({ length }, (_, i) => iso(new Date(Date.UTC(year, month, i + 1, 12))));
-    return {
-      name: new Intl.DateTimeFormat(undefined, { month: "long", timeZone: "UTC" }).format(first),
-      lead: (first.getUTCDay() + 6) % 7,
-      days,
-      total: days.reduce((sum, day) => sum + (busy[day] ?? 0), 0),
-    };
+  const level = (minutes: number) => (minutes < 20 ? 0 : minutes < 120 ? 1 : minutes < 210 ? 2 : minutes < 300 ? 3 : 4);
+  const name = new Intl.DateTimeFormat(undefined, { month: "long", timeZone: "UTC" });
+  const weekday = new Intl.DateTimeFormat(undefined, { weekday: "narrow", timeZone: "UTC" });
+  const months = $derived(Array.from({ length: 12 }, (_, i) => {
+    const first = `${year}-${String(i + 1).padStart(2, "0")}-01`;
+    return { first, name: name.format(dateAt(first)), days: viewDays("month", first) };
   }));
-  let hover = $state<string | null>(null);
-  let pinned = $state<string | null>(null);
-  const shown = $derived(hover ?? pinned ?? (today.startsWith(String(year)) ? today : `${year}-01-01`));
-  const longDate = (day: string) =>
-    new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${day}T12:00:00Z`));
+  const booked = (day: string) => (busy[day] ? `${duration(busy[day])} booked` : "Free");
 </script>
 
 <section class="year" aria-label="Year overview">
-  <div class="months">
-    {#each months as m, index (m.name)}
-      <div class="month" class:current={today.startsWith(`${year}-${String(index + 1).padStart(2, "0")}`)}
-        role="group" aria-label={`${m.name} ${year}, ${duration(m.total)} booked`}>
-        <h3>{m.name}{#if m.total}<span>{duration(m.total)}</span>{/if}</h3>
-        <div class="grid">
-          {#each WEEKDAYS as w, i (i)}<b aria-hidden="true">{w}</b>{/each}
-          {#each Array(m.lead) as _, i (i)}<span></span>{/each}
-          {#each m.days as day (day)}
-            <button class="d l{level(busy[day] ?? 0)}" class:today={day === today}
-              aria-pressed={day === pinned} aria-label={`${day}: ${duration(busy[day] ?? 0)} booked`}
-              onmouseenter={() => (hover = day)} onmouseleave={() => (hover = null)}
-              onfocus={() => (hover = day)} onblur={() => (hover = null)}
-              onclick={() => (pinned = pinned === day ? null : day)}>{Number(day.slice(8))}</button>
-          {/each}
-        </div>
+  {#each months as month (month.first)}
+    <div role="group" aria-label={`${month.name} ${year}`}>
+      <h3><button type="button" onclick={() => onmonth(month.first)}>{month.name}</button></h3>
+      <div class="days">
+        {#each month.days.slice(0, 7) as day (day)}<span aria-hidden="true">{weekday.format(dateAt(day))}</span>{/each}
+        {#each month.days as day (day)}
+          {#if day.slice(0, 7) === month.first.slice(0, 7)}
+            <button type="button" data-level={level(busy[day] ?? 0)} class:today={day === today} aria-current={day === today ? "date" : undefined}
+              title={booked(day)} aria-label={`${day}: ${booked(day)}`} onclick={() => onday(day)}>{Number(day.slice(8))}</button>
+          {:else}<i></i>{/if}
+        {/each}
       </div>
-    {/each}
-  </div>
-  <footer role="status">
-    <strong>{longDate(shown)}</strong>
-    <span>{duration(busy[shown] ?? 0)} booked{shown === today ? " · today" : ""}</span>
-    <span class="legend" aria-hidden="true">Free {#each [1, 2, 3, 4] as l}<i class="l{l}"></i>{/each} Busy</span>
-    <button class="open" onclick={() => onopen(shown)}>Open day</button>
-  </footer>
+    </div>
+  {/each}
 </section>
 
 <style>
   .year {
     display: grid;
-  }
-  footer .legend {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    margin-left: auto;
-    font-size: 13px;
-  }
-  .legend i {
-    width: 12px;
-    height: 12px;
-    border-radius: 999px;
-  }
-  .months {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-    gap: 18px 36px;
-    padding-bottom: 16px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 226px), 1fr));
+    gap: 26px 40px;
+    max-width: 1360px;
+    margin-inline: auto;
+    padding: 20px var(--page-x) 28px;
   }
   h3 {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    margin: 0 0 2px;
-    font: 600 16px/1.3 var(--font-ui);
+    margin: 0 0 4px;
   }
-  h3 span {
-    color: var(--muted);
-    font-size: 13px;
-    font-weight: 400;
+  h3 button {
+    min-height: var(--control-h);
+    padding: 0;
+    background: none;
+    font: inherit;
   }
-  .grid {
+  h3 button:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .days {
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
-  }
-  .grid b {
-    height: 22px;
-    color: var(--subtle);
-    font: 400 13px/22px var(--font-ui);
+    gap: 2px;
+    font-size: var(--fs-label);
+    font-variant-numeric: tabular-nums;
     text-align: center;
   }
-  .d {
-    position: relative;
-    isolation: isolate;
-    height: 26px;
-    min-width: 0;
+  span {
+    height: 22px;
+    color: var(--subtle);
+  }
+  .days button {
+    height: 28px;
     padding: 0;
-    border: 0;
-    background: transparent;
+    border-radius: min(5px, var(--r-panel));
+    background: color-mix(in srgb, var(--accent) var(--heat, 0%), transparent);
     color: var(--ink);
-    font-size: 13px;
-    font-variant-numeric: tabular-nums;
-    cursor: pointer;
   }
-  /* Each day's circle: empty when free, deeper with every step of booked time. */
-  .d::before {
-    content: "";
-    position: absolute;
-    inset: 1px calc(50% - 12px);
-    z-index: -1;
-    border-radius: 999px;
-    background: var(--heat, transparent);
+  .days button:hover {
+    box-shadow: inset 0 0 0 1px var(--muted);
   }
-  .d:hover::before,
-  .d:focus-visible::before {
-    box-shadow: 0 0 0 1px var(--muted);
+  [data-level="1"] {
+    --heat: 9%;
   }
-  .l1 {
-    --heat: color-mix(in srgb, var(--ink) 10%, transparent);
+  [data-level="2"] {
+    --heat: 16%;
   }
-  .l2 {
-    --heat: color-mix(in srgb, var(--ink) 19%, transparent);
+  [data-level="3"] {
+    --heat: 23%;
   }
-  .l3 {
-    --heat: color-mix(in srgb, var(--ink) 29%, transparent);
+  [data-level="4"] {
+    --heat: 30%;
   }
-  .l4 {
-    --heat: color-mix(in srgb, var(--ink) 40%, transparent);
+  @media (max-width: 760px) {
+    .year {
+      padding-inline: 14px;
+    }
   }
-  .legend i {
-    background: var(--heat);
-  }
-  .d.today {
-    --heat: var(--ink);
-    color: var(--solid-void);
-    font-weight: 600;
-  }
-  .d[aria-pressed="true"]::before {
-    box-shadow: 0 0 0 1.5px var(--ink);
-  }
-  .d.today[aria-pressed="true"]::before {
-    box-shadow: 0 0 0 2px var(--solid-void), 0 0 0 3.5px var(--ink);
-  }
-  footer {
-    display: flex;
-    align-items: baseline;
-    gap: 10px;
-    padding-top: 12px;
-    border-top: 1px solid var(--hairline);
-    font-size: 15px;
-  }
-  footer span {
-    color: var(--muted);
-    font-size: 14px;
-  }
-  .open {
-    padding: 4px 10px;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    color: var(--muted);
-    font-size: 14px;
-  }
-  .open:hover {
-    background: color-mix(in srgb, var(--ink) 8%, transparent);
-    color: var(--ink);
+  .days .today {
+    box-shadow: inset 0 0 0 1.5px var(--accent);
+    font-weight: 700;
   }
 </style>

@@ -5,14 +5,13 @@
 </script>
 
 <script lang="ts">
-  import { Button } from "@nunera/bracket";
   import Select from "../ui/Select.svelte";
   import { strandLabel, type Topic } from "./graph";
   import { bookSuggestions, CONFIDENCE, entryProblem } from "./review";
 
   /**
-   * Log (or edit) one of your own books' problems: the reference, your answer, how sure
-   * you were, and the topic it practises. Only the reference is kept, never the text.
+   * Log (or edit) one of your own books' problems: where it is, your answer, how sure you were, and the topic it
+   * practises. Never the problem's text, which is the book's.
    */
   let {
     initial,
@@ -72,140 +71,98 @@
 </script>
 
 <form class="book-form" aria-label={label} onsubmit={save}>
-  <p class="ref-only">Reference only — don't paste the problem's text.</p>
-  <label class="field">
-    <span>Book</span>
-    <input bind:value={book} placeholder="Title, e.g. Blitzstein & Hwang" autocomplete="off" spellcheck="false" maxlength="120"
-      onfocus={() => (bookFocused = true)} onblur={() => setTimeout(() => (bookFocused = false), 150)} />
-  </label>
+  <label>Book<input bind:value={book} autocomplete="off" spellcheck="false" maxlength="120"
+      onfocus={() => (bookFocused = true)} onblur={() => setTimeout(() => (bookFocused = false), 150)} /></label>
   {#if suggestions.length}
     <div class="suggest" role="group" aria-label="Books you've logged">
       {#each suggestions as name (name)}<button type="button" onclick={() => (book = name)}>{name}</button>{/each}
     </div>
   {/if}
   <div class="pair">
-    <label class="field"><span>Section</span><input bind:value={section} placeholder="e.g. 2.3" autocomplete="off" maxlength="60" /></label>
-    <label class="field"><span>Problem</span><input bind:value={problem} placeholder="e.g. 14" autocomplete="off" maxlength="40" /></label>
+    <label>Section<input bind:value={section} autocomplete="off" maxlength="60" /></label>
+    <label>Problem<input bind:value={problem} autocomplete="off" maxlength="40" /></label>
   </div>
-  <label class="field">
-    <span>My answer</span>
-    <input bind:value={answer} placeholder="Just your answer, e.g. 3/8" autocomplete="off" spellcheck="false" maxlength="200" />
-  </label>
+  <label>My answer<input bind:value={answer} autocomplete="off" spellcheck="false" maxlength="200" /></label>
   {#if asks}
     <div class="field">
       <span id={`${uid}-confidence`}>How sure were you?</span>
       <div class="confidence" role="radiogroup" aria-labelledby={`${uid}-confidence`}>
-        {#each CONFIDENCE as item (item.n)}
-          <button type="button" role="radio" aria-checked={confidence === item.n} class={`c${item.n}`} onclick={() => (confidence = item.n)}>
-            <kbd>{item.n}</kbd>{item.label}
-          </button>
-        {/each}
+        {#each CONFIDENCE as item (item.n)}<button type="button" class="choice" role="radio" aria-checked={confidence === item.n} onclick={() => (confidence = item.n)}>{item.label}</button>{/each}
       </div>
     </div>
   {/if}
   <div class="field">
     <span>Topic</span>
-    <Select kind="search" label="Topic" options={options} value={topic} placeholder="No topic" onchange={(value) => (topic = value)} />
+    <Select kind="search" label="Topic" {options} value={topic} placeholder="No topic" onchange={(value) => (topic = value)} />
   </div>
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
-  <div class="foot">
-    {#if oncancel}<Button size="sm" onclick={oncancel}>Cancel</Button>{/if}
-    <Button size="sm" type="submit" variant="solid" intent="primary" disabled={busy || !ready}>{saveLabel}</Button>
-  </div>
+  {#if error}<p class="error-banner" role="alert">{error}</p>{/if}
+  <footer>
+    {#if oncancel}<button type="button" class="button" onclick={oncancel}>Cancel</button>{/if}
+    <button type="submit" class="button primary" disabled={busy || !ready}>{saveLabel}</button>
+  </footer>
 </form>
 
 <style>
   .book-form {
     display: grid;
-    gap: 9px;
+    gap: 14px;
   }
-  .ref-only {
-    margin: 0;
-    color: var(--muted);
-    font-size: 11.5px;
-  }
+  label,
   .field {
     display: grid;
-    gap: 4px;
+    gap: 6px;
     min-width: 0;
     color: var(--muted);
-    font-size: 11.5px;
+    font-size: var(--fs-label);
   }
-  .field input {
+  input {
+    width: 100%;
     min-width: 0;
   }
   .pair {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 8px;
+    gap: 10px;
   }
   .suggest {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
-    margin-top: -3px;
+    gap: 2px 12px;
+    margin-top: -8px;
   }
   .suggest button {
     max-width: 100%;
-    padding: 2px 9px;
+    min-height: var(--control-h);
+    padding: 0;
     overflow: hidden;
-    border: 1px solid var(--hairline);
-    border-radius: 999px;
     background: none;
-    color: var(--muted);
-    font: 500 11px var(--font-ui);
+    color: var(--accent);
+    font-size: var(--fs-label);
     text-overflow: ellipsis;
     white-space: nowrap;
-    cursor: pointer;
-  }
-  .suggest button:hover {
-    border-color: var(--accent);
-    color: var(--ink);
   }
   .confidence {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 5px;
+    gap: 6px;
   }
   .confidence button {
-    --g: var(--success);
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    height: var(--control-h, 28px);
-    padding: 0 8px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
+    height: 34px;
+    overflow: hidden;
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-control);
     background: none;
-    color: var(--ink);
-    font: 500 12px var(--font-ui);
-    cursor: pointer;
-  }
-  .confidence .c1 {
-    --g: var(--error);
-  }
-  .confidence .c2 {
-    --g: var(--warning);
-  }
-  .confidence .c4 {
-    --g: var(--c4, var(--accent));
+    font-size: var(--fs-control);
   }
   .confidence button[aria-checked="true"] {
-    border-color: var(--g);
-    background: color-mix(in srgb, var(--g) 16%, transparent);
+    border-color: var(--muted);
   }
-  kbd {
-    color: var(--subtle);
-    font: 500 10px var(--font-ui);
-  }
-  .error {
+  p {
     margin: 0;
-    color: var(--warning);
-    font-size: 12px;
   }
-  .foot {
+  footer {
     display: flex;
     justify-content: flex-end;
-    gap: 6px;
+    gap: 8px;
   }
 </style>

@@ -212,7 +212,7 @@ fn funnel(conn: &Connection, track: Option<&str>) -> Done<Value> {
     }))
 }
 
-/// `GET /api/pipeline`: `pipeline.board` (stalest first, withdrawn left out) and the funnel.
+/// `GET /api/pipeline`: `pipeline.board` (stalest first; withdrawn is a column only when there are any) and the funnel.
 fn pipeline(env: &Env, call: &Call) -> Done<Value> {
     if !call.only(&["track"]) {
         return Err(fail(400, "Unknown pipeline parameter"));
@@ -239,10 +239,9 @@ SELECT a.id            AS application_id,
   FROM applications a
   JOIN jobs j      ON j.id = a.job_id
   JOIN companies c ON c.id = j.company_id
-  LEFT JOIN resumes r ON r.id = a.resume_id
- WHERE a.status != 'withdrawn'".to_owned();
+  LEFT JOIN resumes r ON r.id = a.resume_id".to_owned();
     if track.is_some() {
-        sql.push_str(" AND a.track = ?");
+        sql.push_str(" WHERE a.track = ?");
     }
     sql.push_str(" ORDER BY a.last_activity_at");
     let found = match track {

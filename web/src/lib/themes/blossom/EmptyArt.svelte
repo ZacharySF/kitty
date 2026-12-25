@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { PETAL, PETAL_ANGLES } from "../../icons";
+  import { PETAL, PETAL_ANGLES } from "../../petal";
 
-  /** Kitty's empty state: a pink kitty curled asleep on a cushion under a blossom. */
+  /** Blossom's empty state: a pink kitty curled asleep on a cushion under a blossom. */
 </script>
 
 <svg class="sleeping-cat" viewBox="0 0 160 100" aria-hidden="true">

@@ -30,6 +30,47 @@ export function safeHref(href: string | undefined): string | null {
 
 const same = (a: Mark, b: Mark) => a.t === b.t && (a.href ?? "") === (b.href ?? "");
 
+/** Something a block's text points at: `[[page]]` or `[[page|words]]`, `#tag`, `((block))`, `((block@revision))` or `{{embed:block}}`. */
+export type Ref = {
+  kind: "page" | "tag" | "block" | "embed";
+  /** The page's title, the tag's name or the block's id. */
+  target: string;
+  /** Where it stands in the text, and the part of that a reader sees; the rest shows while the caret is on it. */
+  s: number; e: number; from: number; to: number;
+  /** The revision a citation is pinned to. */
+  seq?: string;
+  /** What is read in place of a block's id: its text. */
+  shown?: string;
+  /** What became of the cited block since, and that in words. */
+  state?: string; title?: string;
+};
+const REF = /\[\[([^\]\n|]+)(?:\|([^\]\n]+))?\]\]|(?<![\p{L}\p{N}_#])#([\p{L}\p{N}_][\p{L}\p{N}_/-]*)|\(\(([0-9a-f-]{36})(?:@([0-9]{1,18}))?\)\)|\{\{embed:([0-9a-f-]{36})\}\}/giu;
+
+export function refsOf(text: string): Ref[] {
+  const refs: Ref[] = [];
+  for (const match of text.matchAll(REF)) {
+    const [whole, page, words, tag, block, seq, embed] = match;
+    const s = match.index;
+    const e = s + whole.length;
+    if (page !== undefined) {
+      if (page.trim()) refs.push({ kind: "page", target: page, s, e, from: words === undefined ? s + 2 : e - 2 - words.length, to: e - 2 });
+    } else if (tag !== undefined) refs.push({ kind: "tag", target: tag, s, e, from: s, to: e });
+    else refs.push({ kind: block ? "block" : "embed", target: (block ?? embed).toLowerCase(), s, e, from: e, to: e, ...(seq ? { seq } : {}) });
+  }
+  return refs;
+}
+
+/** A line as it reads in a list: links as their words, a cited block as an ellipsis; one cut short inside a link too. */
+export function readable(text: string): string {
+  let line = "";
+  let at = 0;
+  for (const ref of refsOf(text)) {
+    line += text.slice(at, ref.s) + (ref.from < ref.to ? text.slice(ref.from, ref.to) : "…");
+    at = ref.e;
+  }
+  return line + text.slice(at).replace(/\[\[(?:[^\]\n|]*\|)?(?=[^\]\n]*$)|(?:\(\(|\{\{embed:)[0-9a-f-]*@?\d*$/i, (cut) => (cut.startsWith("[[") ? "" : "…"));
+}
+
 /** Sorted, merged, non-empty marks within `length`. */
 export function normalizeMarks(marks: Mark[], length = Infinity): Mark[] {
   const clipped = marks
@@ -80,35 +121,47 @@ export function concatMarks(a: Mark[], offset: number, b: Mark[]): Mark[] {
 const escape = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const attribute = (value: string) => escape(value).replace(/"/g, "&quot;");
 
-function segments(text: string, marks: Mark[]): { text: string; marks: Mark[] }[] {
-  const cuts = new Set([0, text.length]);
+function segments(text: string, marks: Mark[], also: number[] = []): { s: number; text: string; marks: Mark[] }[] {
+  const cuts = new Set([0, text.length, ...also]);
   for (const mark of marks) {
     cuts.add(Math.max(0, Math.min(text.length, mark.s)));
     cuts.add(Math.max(0, Math.min(text.length, mark.e)));
   }
   const points = [...cuts].sort((a, b) => a - b);
-  const result: { text: string; marks: Mark[] }[] = [];
+  const result: { s: number; text: string; marks: Mark[] }[] = [];
   for (let index = 0; index + 1 < points.length; index += 1) {
     const [s, e] = [points[index], points[index + 1]];
-    if (e > s) result.push({ text: text.slice(s, e), marks: ORDER.flatMap((t) => marks.filter((m) => m.t === t && m.s <= s && m.e >= e).slice(0, 1)) });
+    if (e > s) result.push({ s, text: text.slice(s, e), marks: ORDER.flatMap((t) => marks.filter((m) => m.t === t && m.s <= s && m.e >= e).slice(0, 1)) });
   }
   return result;
 }
 
-/** Escaped HTML for a block's contenteditable; a trailing newline gets a placeholder <br>. */
-export function marksHTML(text: string, marks: Mark[]): string {
+/** An element around some of the text; neighbours with the same key share one. */
+type Wrap = { key: string; open: string; tag: string };
+const markWrap = (mark: Mark): Wrap => ({ key: `${mark.t}${mark.href ?? ""}`, tag: TAGS[mark.t],
+  open: mark.t === "a" ? `<a href="${attribute(safeHref(mark.href)!)}" rel="noopener noreferrer">` : `<${TAGS[mark.t]}>` });
+const refWrap = (ref: Ref): Wrap => {
+  const said = Object.entries({ "data-shown": ref.shown, "data-state": ref.state, title: ref.title }).filter(([, value]) => value !== undefined);
+  return { key: `ref${ref.s}`, tag: "span", open: `<span data-ref="${ref.kind}"${said.map(([name, value]) => ` ${name}="${attribute(value!)}"`).join("")}>` };
+};
+/** What is written of a link but not read: its brackets, a page's title behind other words, a block's id. */
+const SYNTAX: Wrap = { key: "syntax", tag: "span", open: '<span data-syntax="">' };
+
+/** Escaped HTML for a block's contenteditable, its `refs` marked as links; a trailing newline gets a placeholder <br>. */
+export function marksHTML(text: string, marks: Mark[], refs: Ref[] = []): string {
   let html = "";
-  let open: Mark[] = [];
-  const opening = (mark: Mark) => mark.t === "a" ? `<a href="${attribute(safeHref(mark.href)!)}" rel="noopener noreferrer">` : `<${TAGS[mark.t]}>`;
-  for (const part of segments(text, marks.filter((mark) => mark.t !== "a" || safeHref(mark.href)))) {
+  let open: Wrap[] = [];
+  for (const part of segments(text, marks.filter((mark) => mark.t !== "a" || safeHref(mark.href)), refs.flatMap((ref) => [ref.s, ref.from, ref.to, ref.e]))) {
+    const ref = refs.find((item) => item.s <= part.s && part.s < item.e);
+    const wraps = [...(ref ? [refWrap(ref), ...(part.s < ref.from || part.s >= ref.to ? [SYNTAX] : [])] : []), ...part.marks.map(markWrap)];
     let common = 0;
-    while (common < open.length && common < part.marks.length && same(open[common], part.marks[common])) common += 1;
-    for (const mark of open.slice(common).reverse()) html += `</${TAGS[mark.t]}>`;
-    for (const mark of part.marks.slice(common)) html += opening(mark);
-    open = part.marks;
+    while (common < open.length && common < wraps.length && open[common].key === wraps[common].key) common += 1;
+    for (const wrap of open.slice(common).reverse()) html += `</${wrap.tag}>`;
+    for (const wrap of wraps.slice(common)) html += wrap.open;
+    open = wraps;
     html += escape(part.text);
   }
-  for (const mark of [...open].reverse()) html += `</${TAGS[mark.t]}>`;
+  for (const wrap of [...open].reverse()) html += `</${wrap.tag}>`;
   return text.endsWith("\n") ? `${html}<br data-tail="">` : html;
 }
 

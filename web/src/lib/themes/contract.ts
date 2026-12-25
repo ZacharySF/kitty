@@ -1,14 +1,14 @@
 import type { Component } from "svelte";
-import type { Theme } from "@nunera/bracket/theme";
+import type { RoleToken } from "../buildCore";
 
 /**
- * The theme contract (design Q11: a theme is a world, not a tint).
+ * The theme contract: a theme is a world, not a tint.
  *
  * A theme is two halves:
  *
  * 1. **Tokens** (`ThemeTokens`, listed in `catalog.ts`). Plain data, applied synchronously
  *    before the app mounts by `applyTheme()` in `index.ts`:
- *    - `roles` / `graph` / `shadow`: Bracket's 16 colour roles, the six data colours
+ *    - `roles` / `graph` / `shadow`: the 16 colour roles, the six data colours
  *      (`--c1..--c6`) and the overlay shadow tint;
  *    - `surface`: what a surface is made of (glass, paper, flat or frame), its fill
  *      opacity over the backdrop and its corner radius;
@@ -17,31 +17,38 @@ import type { Theme } from "@nunera/bracket/theme";
  *    - `backdrop`: the generic ground under every surface (nebula, grain or plain).
  *    The tokens become `--*` custom properties and `data-theme-*` attributes on `<html>`;
  *    `engine.css` (imported by main.ts right after styles.css) turns those into the shared
- *    presets, so a theme without a module is already more than a colour swap. A module
- *    may refine a preset by overriding its custom properties (`--surface-fill`, …).
+ *    presets, so a theme without a module is already more than a colour swap.
  *
  * 2. **An optional motif module** (`ThemeModule`, `<id>/index.ts`), lazy-loaded when the
  *    theme is applied (`MODULES` in `index.ts`). It default-exports a `ThemeModule` and
  *    imports its own CSS, which must be scoped to `:root[data-theme="<id>"]` (Vite never
  *    unloads a loaded stylesheet; the scope is what swaps it out on a theme switch).
- *    Motif rules that decorate (bullets, ticks, dividers, cat marks) are further scoped to
- *    `:not([data-motif="off"])`, so Settings → Appearance → Theme motif can turn them off.
+ *    Marks (bullets, ticks, dividers, corners, cat ears) are further scoped to
+ *    `:not([data-motif="off"])`, and pieces of art and frame that are only ornament carry
+ *    `data-ornament`, so Settings → Look → Theme ornaments can turn them off.
  *    Its parts, all optional:
- *    - CSS: surface recipe beyond the preset (rims, specular fills), motif marks
- *      (bullets, ticks, dividers, frame ornaments), focus ornaments for `.theme-focus`,
- *      ambient animation;
+ *    - CSS, first of all tokens: the surface (`--surface-fill`, `--surface-edge`,
+ *      `--surface-shadow`…), `--hairline`, `--sunk`, `--tile-1…6`, and the hooks at the foot of
+ *      `engine.css` (`--font-title`, `--place-fill`, `--primary-fill`, `--overlay-fill`,
+ *      `--bullet`…). Then what no token says: an ornament on every pane
+ *      (`.pane::after`), checkbox ticks, the focus ornament (`.theme-focus`);
  *    - `Art`: background art drawn once behind every surface (`ThemeLayer.svelte`);
  *    - `EmptyArt`: the illustration in every `EmptyState` (default: the sleeping cat);
  *    - `LoaderArt`: the art in view-level `Loader`s (default: the cat's glowing eyes).
  *    Once loaded, `<html data-theme-motif="<id>">` is set.
  *
  * Hard rules:
- * - **Typography is global.** Tokens and modules never set `font-family` (Q11-B was
- *   rejected); Fraunces / Inter / JetBrains Mono keep one job each in every theme.
+ * - **One text face.** A theme may name a display face of its own for the wordmark and page
+ *   titles (`--font-wordmark`, `--font-title`) and nothing else; what you read stays in the
+ *   app's face. Kitty, the default, alone replaces it (its Helvetica, design labs).
+ * - **The layout stays.** A drawn window frame steps the shell inside it (`--shell-inset`,
+ *   not on a phone); nothing else a theme does moves, covers or hides anything, a focus ring
+ *   least of all.
  * - **Motion yields.** Every animation and transition a theme adds runs on `--motion-ms`
  *   / `--motion-ease` or stops under `:root[data-motion="reduced"]` and
  *   `prefers-reduced-motion: reduce` (`engine.css` zeroes the tokens and the global rule in
- *   `styles.css` stops animations).
+ *   `styles.css` stops animations). No filter or blur animates, and art behind an open page
+ *   is paused (ThemeLayer).
  * - **Contrast budget.** Surfaces keep at least `MIN_SURFACE_ALPHA`% fill, and backdrop art
  *   stays quiet enough that `ink`, `mute` and `dim` text, selected and pressed controls
  *   pass WCAG AA on every surface over the brightest backdrop pixel
@@ -69,10 +76,10 @@ export type ThemeId =
   | "halfblood"
   | "aero";
 
-export type Palette = Omit<Theme, "name">;
+export type Palette = Record<RoleToken, string>;
 
-/** Glass: frosted, translucent, blurred. Paper: matte, opaque, grain and soft shadow, no border.
- *  Flat: opaque fill and a hairline. Frame: square corners, double hairline, flat ink fill. */
+/** Glass: translucent, frosted, lit along its top edge. Paper: matte, opaque, grain.
+ *  Flat: opaque fill. Frame: square corners, a double hairline, flat fill. */
 export const SURFACE_STYLES = ["glass", "paper", "flat", "frame"] as const;
 export type SurfaceStyle = (typeof SURFACE_STYLES)[number];
 
@@ -81,7 +88,7 @@ export type SurfaceStyle = (typeof SURFACE_STYLES)[number];
 export const FOCUS_STYLES = ["ring", "glow", "petal", "bracket"] as const;
 export type FocusStyle = (typeof FOCUS_STYLES)[number];
 
-/** How selected options, tabs and current items read: a tinted wash, a rounded pill with an
+/** How selected options and segments read: a tinted wash, a rounded pill with an
  *  accent edge, a lit glass lens, or a flat edge bar. */
 export const SELECTION_STYLES = ["wash", "pill", "lit", "bar"] as const;
 export type SelectionStyle = (typeof SELECTION_STYLES)[number];
@@ -110,7 +117,7 @@ export type ThemeTokens = {
   id: ThemeId;
   label: string;
   scheme: "dark" | "light";
-  /** Bracket's 16 semantic roles. */
+  /** The 16 colour roles (`--br-*`). */
   roles: Palette;
   /** Data colours (--c1..--c6): subjects, calendars, graph groups. Six distinct hues. */
   graph: readonly [string, string, string, string, string, string];

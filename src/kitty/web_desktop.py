@@ -1,4 +1,4 @@
-"""Settings → Desktop: GET /api/desktop, POST /api/desktop/command, and system
+"""Settings → Advanced: GET /api/desktop, POST /api/desktop/command, and system
 notifications: POST /api/desktop/notify and /api/desktop/notify/close.
 
 The page never gains native permissions. The desktop sidecar forwards one of a

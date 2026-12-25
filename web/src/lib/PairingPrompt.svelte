@@ -1,9 +1,10 @@
 <script lang="ts">
-  // A non-blocking prompt for an app asking to connect; Settings → Connected apps has the full list.
+  // An app asking to connect, above whatever page is open and never in its way; Settings → Devices and apps lists them all.
   import { onMount } from "svelte";
+  import Icon from "./Icon.svelte";
+  import "./rika/rika.css";
   import { CLIENTS_EVENT, decide, kindLabel, loadClients, scopeLabel, type ClientsState, type PairingRequest } from "./clients";
 
-  let { onsettings }: { onsettings: () => void } = $props();
   let requests = $state<PairingRequest[]>([]);
   let busy = $state(false);
   let error = $state("");
@@ -34,15 +35,30 @@
 </script>
 
 {#each requests as request (request.id)}
-  <div class="demo-notice pairing" role="status" aria-label="Connection request">
-    <span><strong>{request.name}</strong> ({kindLabel(request.kind)}) wants to {scopeLabel(request.scopes)}. Approve only if it shows code <strong class="code">{request.code}</strong>.</span>
-    <button class="text-button" disabled={busy} onclick={() => answer(request, true)}>Approve</button>
-    <button class="text-button" disabled={busy} onclick={() => answer(request, false)}>Deny</button>
-    <button class="text-button" onclick={onsettings}>Connected apps</button>
-  </div>
+  <article class="rika-ask pairing" role="status" aria-label="Connection request">
+    <header><h3>{request.name} wants to connect</h3><span class="state">{kindLabel(request.kind)}</span></header>
+    <p>It could {scopeLabel(request.scopes)}. Approve only if it shows this code: <strong>{request.code}</strong></p>
+    <footer>
+      <button type="button" class="button" disabled={busy} onclick={() => answer(request, false)}>Deny</button>
+      <button type="button" class="button primary" disabled={busy} onclick={() => answer(request, true)}>Approve</button>
+    </footer>
+  </article>
 {/each}
-{#if error}<div class="error-banner" role="alert">{error}<button class="icon-button" aria-label="Dismiss connection message" onclick={() => (error = "")}>×</button></div>{/if}
+{#if error}<div class="error-banner" role="alert">{error}<button type="button" class="icon-button" aria-label="Dismiss" onclick={() => (error = "")}><Icon name="close" size={14} /></button></div>{/if}
 
 <style>
-  .pairing .code { font-family: var(--font-ui); letter-spacing: .08em; }
+  .pairing {
+    flex: none;
+    margin: 12px 12px 0;
+  }
+  p {
+    margin: -6px 0 0;
+    padding: 0 14px 12px;
+    color: var(--muted);
+    font-size: var(--fs-control);
+  }
+  strong {
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
 </style>

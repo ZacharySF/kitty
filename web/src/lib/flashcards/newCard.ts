@@ -1,8 +1,4 @@
-/**
- * Adding a flashcard (Q66): the one validation and duplicate check shared by the
- * card browser's inline add row and the quick-add popover (N / Ctrl K "New card").
- * Kept free of component and fetch imports so it runs under `node --test`.
- */
+/** Adding a flashcard: the New card dialog's validation and duplicate check. No component or fetch imports, so `node --test` runs it. */
 export type DeckOption = { id: number; name: string; archived: number };
 export type TypeOption = { id: number; kind: string; fields: string[] };
 export type CardDraft = { front: string; back: string };
@@ -36,7 +32,7 @@ export function checkCard(draft: CardDraft, fronts: Iterable<string>): CardCheck
   return { problem: "", field: null, duplicate };
 }
 
-/** The Basic note type with Front and Back fields that both entry points save into. */
+/** The Basic note type, with Front and Back fields, that new cards are saved as. */
 export function basicType<T extends TypeOption>(types: readonly T[]): T | undefined {
   return types.find((type) => type.kind === "basic" && type.fields.includes("Front") && type.fields.includes("Back"));
 }

@@ -2,9 +2,12 @@ import type { BrainGroupBy, BrainLayout } from "./brainLayout";
 import type { BrainPreference } from "../buildCore";
 
 export type BrainLabels = "off" | "sections" | "hover";
-/** Transparent lets the theme's backdrop show through; Black is the original night-sky stage. */
+/** Transparent lets the page show through; Black is a night sky. */
 export type BrainBackground = "transparent" | "black";
-/** The Brain's View panel: kept in the build (`ui.brain`), except whether the panel is open. */
+/**
+ * How the Brain is drawn: kept in the build (`ui.brain`), except whether its View panel is open. The panel changes the
+ * first four; the rest are for the build editor.
+ */
 export type BrainView = {
   layout: BrainLayout;
   groupBy: BrainGroupBy;
@@ -27,13 +30,8 @@ export const BRAIN_GROUPINGS: { id: BrainGroupBy; label: string }[] = [
   { id: "section", label: "Section" }, { id: "group", label: "Group" }, { id: "type", label: "Type" },
 ];
 export const BRAIN_LABELS: { id: BrainLabels; label: string }[] = [
-  { id: "off", label: "Off" }, { id: "sections", label: "Sections" }, { id: "hover", label: "Hover" },
+  { id: "off", label: "Off" }, { id: "sections", label: "All" }, { id: "hover", label: "Hover" },
 ];
-export const BRAIN_BACKGROUNDS: { id: BrainBackground; label: string }[] = [
-  { id: "transparent", label: "Transparent" }, { id: "black", label: "Black" },
-];
-export const BRAIN_SPEED = { min: 0, max: 3, step: 0.05 };
-export const BRAIN_POINT_SIZE = { min: 0.25, max: 3, step: 0.05 };
 export const DEFAULT_BRAIN_VIEW: BrainView = {
   layout: "anatomy",
   groupBy: "section",
@@ -50,8 +48,8 @@ export const DEFAULT_BRAIN_VIEW: BrainView = {
 const oneOf = <T extends string>(options: { id: T }[], value: unknown, fallback: T): T =>
   options.some((option) => option.id === value) ? (value as T) : fallback;
 const flag = (value: unknown, fallback: boolean) => (typeof value === "boolean" ? value : fallback);
-const range = (value: unknown, limits: { min: number; max: number }, fallback: number) =>
-  typeof value === "number" && Number.isFinite(value) ? Math.min(limits.max, Math.max(limits.min, value)) : fallback;
+const range = (value: unknown, min: number, max: number, fallback: number) =>
+  typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
 
 /** Whether the View panel is open: state of this device, not a build preference. */
 export const BRAIN_PANEL_KEY = "kitty.brain.panel";
@@ -64,7 +62,7 @@ export function saveBrainPanel(open: boolean): void {
 }
 
 /**
- * The view a build's `ui.brain` (docs/platform-design.md Q8) describes, with this device's
+ * The view a build's `ui.brain` describes, with this device's
  * panel state; unknown or malformed fields fall back to their defaults.
  */
 export function brainView(saved: Partial<Record<keyof BrainPreference, unknown>> | undefined, panel = DEFAULT_BRAIN_VIEW.panel): BrainView {
@@ -75,17 +73,17 @@ export function brainView(saved: Partial<Record<keyof BrainPreference, unknown>>
     groupBy: oneOf(BRAIN_GROUPINGS, value.group_by, fallback.groupBy),
     labels: oneOf(BRAIN_LABELS, value.labels, fallback.labels),
     turning: flag(value.turning, fallback.turning),
-    speed: range(value.speed, BRAIN_SPEED, fallback.speed),
+    speed: range(value.speed, 0, 3, fallback.speed),
     lines: flag(value.lines, fallback.lines),
     scaffold: flag(value.scaffold, fallback.scaffold),
-    pointSize: range(value.point_size, BRAIN_POINT_SIZE, fallback.pointSize),
-    background: oneOf(BRAIN_BACKGROUNDS, value.background, fallback.background),
+    pointSize: range(value.point_size, 0.25, 3, fallback.pointSize),
+    background: value.background === "black" ? "black" : fallback.background,
     panel,
   };
 }
 
 /** A view as the build stores it (`panel` stays on the device). */
-export function brainPreference(view: BrainView): Omit<BrainPreference, "colors"> {
+export function brainPreference(view: BrainView): Omit<BrainPreference, "colors" | "look"> {
   return {
     layout: view.layout, group_by: view.groupBy, labels: view.labels, turning: view.turning, speed: view.speed,
     lines: view.lines, scaffold: view.scaffold, point_size: view.pointSize, background: view.background,

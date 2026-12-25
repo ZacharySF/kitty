@@ -1,443 +1,273 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import BriefChip from "../goals/BriefChip.svelte";
-  import Select from "../ui/Select.svelte";
-  import RikaAgents from "./RikaAgents.svelte";
-  import RikaConfirm from "./RikaConfirm.svelte";
-  import RikaPlan from "./RikaPlan.svelte";
-  import RikaMark from "./RikaMark.svelte";
+  import BriefItems from "../goals/BriefItems.svelte";
+  import { morningBrief } from "../goals/brief.svelte";
   import { activeModules } from "../modules.svelte";
-  import { costLabel, entryKey, holdClock, holdLeft, mailLine, talkClock, usageReadout, voiceEnabled } from "./rika";
-  import { rika, type DrawerSection } from "./session.svelte";
+  import { rikaFocus } from "./focus.svelte";
+  import RikaActions from "./RikaActions.svelte";
+  import RikaConfirm from "./RikaConfirm.svelte";
+  import RikaMail from "./RikaMail.svelte";
+  import RikaPlan from "./RikaPlan.svelte";
+  import { conversationBlocks, costLabel, saysOnlyWhatItDid, talkClock, usageReadout, voiceEnabled, type RikaMessage } from "./rika";
+  import { rika } from "./session.svelte";
 
   /**
-   * Q2 D, Q7 A, Q13, Q16 B, Q19 A, Q20 A: what the home panel and the drawer show.
-   * Conversation holds every request and reply (with its tokens and cost readout) and the
-   * actions they ran (Undo), the approvals they wait on (Approve / Reject, with what will
-   * happen and what it may cost), brain-dump plans, the questions Rika asks about a date
-   * and its check-ins on tasks whose day passed, and every reply email Rika drafted or
-   * sent (a held send counts down with Undo send); Agents holds the live worker cards. A
-   * brain dump's live transcript runs at the end until Make plan. `brief` shows the morning
-   * brief's chip (only on the copy in view, so Ctrl K opens one popover).
+   * What Rika and you said, on her page and in her dock: her words on the pane, yours in a quiet block. Under a reply
+   * stands what its turn did, each with Undo. What waits for you is one card: an approval, a plan, a question, replies
+   * to send. A brain dump's live transcript runs at the end until Make plan. It scrolls its parent and keeps to the end
+   * while you are there. `brief` is the copy in view: Ctrl K "Morning brief" brings it to today's brief.
    */
-  /** `sections`: the Conversation / Agents switch; Rika's page has its own tabs and turns it off. */
-  let { brief = false, sections = true }: { brief?: boolean; sections?: boolean } = $props();
-  const showingAgents = $derived(sections && rika.drawer.section === "agents");
-  const STATUS = { done: "Done", undone: "Undone", failed: "Failed", approved: "Approved", rejected: "Rejected", expired: "Expired", pending: "Needs you" } as const;
-  let list = $state<HTMLElement>();
-  let transcript = $state<HTMLElement>();
+  let { brief = false }: { brief?: boolean } = $props();
+  const SUGGESTIONS = ["Plan my day", "What's due this week?", "What should I study next?"];
+  const APPROVAL = { pending: "", approved: "Approved", rejected: "Rejected", expired: "Expired" } as const;
+  let root = $state<HTMLElement>();
+  const blocks = $derived(conversationBlocks(rika.entries, new Date()));
   const dumping = $derived(rika.listening && rika.voice.mode === "dump");
   const voiceOn = $derived(voiceEnabled(activeModules));
-  const time = (value: string | undefined) => {
-    const date = new Date(value ?? "");
+  const today = $derived(morningBrief.brief);
+  $effect(() => morningBrief.start());
+
+  const clock = (value: string) => {
+    const date = new Date(value);
     return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   };
-  // New entries scroll into view, so an approval or plan that arrived is in sight, and a
-  // brain dump's transcript follows what is being said.
+  const about = (message: RikaMessage) =>
+    [clock(message.created_at), message.role === "user" ? { voice: "spoken", dump: "brain dump", typed: "" }[message.source ?? "typed"] : usageReadout(message)].filter(Boolean).join(" · ");
+
+  // At the end it stays at the end: a new entry, words still being written, the dock changing size.
+  let atEnd = true;
   $effect(() => {
-    void rika.entries.length;
-    void rika.voice.segments.length;
-    void rika.voice.partial;
-    if (showingAgents) return;
-    void tick().then(() => (transcript ?? list?.lastElementChild)?.scrollIntoView({ block: "end" }));
+    const scroller = root?.parentElement;
+    if (!root || !scroller) return;
+    let last = 0;
+    const toEnd = () => { if (atEnd) scroller.scrollTop = scroller.scrollHeight; };
+    // Only scrolling up leaves the end: more words can arrive between a scroll and its event.
+    const scrolled = () => {
+      const top = scroller.scrollTop;
+      if (scroller.scrollHeight - top - scroller.clientHeight < 24) atEnd = true;
+      else if (top < last) atEnd = false;
+      last = top;
+    };
+    const observer = new ResizeObserver(toEnd);
+    observer.observe(root);
+    observer.observe(scroller);
+    scroller.addEventListener("scroll", scrolled, { passive: true });
+    return () => {
+      observer.disconnect();
+      scroller.removeEventListener("scroll", scrolled);
+    };
   });
-  // Q16: a held send counts down while it can still be undone.
-  const MAIL_STATUS = { draft: "Draft", scheduled: "Sending", sent: "Sent", cancelled: "Cancelled", discarded: "Discarded", failed: "Failed" } as const;
-  // A discarded draft leaves the conversation (the stream still says so, for the Email page).
-  const entries = $derived(rika.entries.filter((entry) => entry.kind !== "mail" || entry.status !== "discarded"));
-  let now = $state(Date.now());
-  const holding = $derived(rika.entries.some((entry) => entry.kind === "mail" && entry.status === "scheduled"));
+  // What you sent, and what now waits for you, comes into sight wherever you had scrolled to.
+  const newest = $derived(rika.entries.at(-1));
+  const calls = $derived(`${newest?.kind === "message" && newest.role === "user" ? newest.id : ""}:${rika.pending.length}:${rika.pendingPlans.length}:${dumping}`);
   $effect(() => {
-    if (!holding) return;
-    now = Date.now();
-    const timer = setInterval(() => (now = Date.now()), 250);
-    return () => clearInterval(timer);
+    void calls;
+    atEnd = true;
+    void tick().then(() => { if (atEnd && root?.parentElement) root.parentElement.scrollTop = root.parentElement.scrollHeight; });
   });
+  async function earlier() {
+    const scroller = root?.parentElement;
+    const below = scroller ? scroller.scrollHeight - scroller.scrollTop : 0;
+    atEnd = false;
+    await rika.loadHistory(true);
+    await tick();
+    if (scroller) scroller.scrollTop = scroller.scrollHeight - below;
+  }
+  $effect(() => {
+    if (!brief || !morningBrief.open) return;
+    morningBrief.open = false;
+    atEnd = false;
+    void tick().then(() => root?.querySelector("[data-brief]")?.scrollIntoView({ block: "start" }));
+  });
+  $effect(() => { if (brief && today && !today.seen && rika.message(today.message_id ?? "")) void morningBrief.seen(); });
 </script>
 
-{#if sections || brief}<div class="top">
-  {#if sections}<Select label="Rika sections" kind="segments" value={rika.drawer.section}
-    options={[{ value: "conversation", label: "Conversation" }, { value: "agents", label: "Agents", count: rika.agents.length }]}
-    onchange={(section) => rika.showDrawer(section as DrawerSection)} />{/if}
-  {#if brief}<BriefChip />{/if}
-</div>{/if}
-{#if rika.error}<p class="error" role="alert">{rika.error}</p>{/if}
-{#if showingAgents}
-  <RikaAgents />
-{:else}
-  <section class="conversation" aria-label="Conversation">
-    {#if rika.hasMore}<button class="pill earlier" onclick={() => rika.loadHistory(true)}>Load earlier</button>{/if}
-    {#if !rika.entries.length && !dumping}<p class="note">{voiceOn ? "Ask anything below. Hold Space to talk." : "Ask anything below."}</p>{/if}
-    <ol bind:this={list}>
-      {#each entries as entry (entryKey(entry))}
-        <li data-entry={entry.kind}>
-          {#if entry.kind === "message" && entry.role === "user"}
-            <div class="you" class:dump={entry.source === "dump"}>
-              <span class="meta-line"><time>{time(entry.created_at)}</time>{#if entry.source === "dump"}<span>brain dump</span>{:else if entry.source === "voice"}<span>spoken</span>{/if}</span>
-              <p>{entry.text}</p>
+<section class="conversation" aria-label="Conversation" bind:this={root}>
+  {#if rika.hasMore}<button type="button" class="text-button earlier" onclick={() => void earlier()}>Load earlier</button>{/if}
+  {#if !rika.entries.length && !dumping}
+    <div class="empty">
+      <p>{voiceOn ? "Ask anything. Hold Space to talk." : "Ask anything."}</p>
+      {#if !rikaFocus.item}<div role="group" aria-label="Suggestions">
+          {#each SUGGESTIONS as suggestion (suggestion)}<button type="button" class="button" disabled={rika.streaming} onclick={() => void rika.send(suggestion)}>{suggestion}</button>{/each}
+        </div>{/if}
+    </div>
+  {/if}
+  <ol>
+    {#each blocks as block (block.key)}
+      <li data-entry={block.kind}>
+        {#if block.kind === "day"}<h3 class="day">{block.label}</h3>
+        {:else if block.kind === "message"}
+          {@const message = block.message}
+          {#if message.role === "user"}
+            <p class="you" class:dump={message.source === "dump"} title={about(message)}>{message.text}</p>
+          {:else if today && message.model === "brief" && String(message.id) === String(today.message_id)}
+            <div class="brief" data-brief>
+              <p title={about(message)}>{message.text.split("\n")[0]}</p>
+              {#if today.items.length}<BriefItems items={today.items} />{/if}
+              {#each today.notes as note, index (index)}<p class="note">{note}</p>{/each}
             </div>
-          {:else if entry.kind === "message"}
-            {@const readout = usageReadout(entry)}
-            <div class="said" class:failed-reply={entry.status === "failed"}>
-              <span class="mark"><RikaMark size={12} active={!entry.text} /></span>
-              <div>
-                <p class:thinking={!entry.text}>{entry.text || "Thinking…"}</p>
-                <span class="meta-line reply-meta">
-                  {#if entry.status === "failed"}<span class="failed">Didn't finish</span>{/if}
-                  {#if readout}
-                    <span class="rika-chip" data-tier={readout.tier} title={entry.model}>{readout.label}</span>
-                    <span class="readout">{readout.detail}</span>
-                  {:else}
-                    {#if entry.tier}<span class="rika-chip" data-tier={entry.tier} title={entry.model}>{entry.tier}</span>{/if}
-                    {#if costLabel(entry.cost_usd)}<span>{costLabel(entry.cost_usd)}</span>{/if}
-                  {/if}
-                  <time>{time(entry.created_at)}</time>
-                </span>
-              </div>
-            </div>
-          {:else if entry.kind === "action"}
-            <article class="card" data-status={entry.status} aria-label={entry.summary}>
-              <header><span class="kind">{entry.tool.replaceAll("_", " ")}</span><span class="state">{STATUS[entry.status]}</span></header>
-              <p>{entry.summary}</p>
-              {#if entry.reversible && entry.status === "done"}<div class="decide"><button class="pill" onclick={() => rika.undo(entry.id)}>Undo</button></div>{/if}
-            </article>
-          {:else if entry.kind === "plan" && (entry.plan_kind === "confirm" || entry.plan_kind === "checkin")}
-            <RikaConfirm plan={entry} />
-          {:else if entry.kind === "plan"}
-            <RikaPlan plan={entry} />
-          {:else if entry.kind === "mail"}
-            {@const left = holdLeft(entry, now)}
-            <article class="card mail" data-status={entry.status} aria-label={`Reply to ${entry.to}: ${entry.subject}`}>
-              <header><span class="kind">{mailLine(entry)}</span><span class="state">{MAIL_STATUS[entry.status]}</span></header>
-              <p class="to">To <b>{entry.to}</b></p>
-              <p class="subject">{entry.subject}</p>
-              <p class="snippet">{entry.body}</p>
-              {#if entry.status === "scheduled"}
-                <div class="decide">
-                  {#if left}<button class="pill" onclick={() => rika.mailAction(entry.id, "undo")}>Undo send {holdClock(left)}</button>{:else}<span class="hold">Sending…</span>{/if}
-                </div>
-              {:else if entry.status === "sent"}
-                <p class="sent">Sent. Gmail can't unsend it.</p>
-              {:else if entry.status === "draft" || entry.status === "cancelled"}
-                {#if entry.status === "cancelled" && entry.error}<p class="detail">{entry.error}</p>{/if}
-                <div class="decide">
-                  <button class="pill" onclick={() => rika.mailAction(entry.id, "discard")}>Discard</button>
-                  <button class="pill primary" onclick={() => rika.mailAction(entry.id, "send")}>Send</button>
-                </div>
-              {:else if entry.status === "failed" && entry.error}
-                <p class="failed">{entry.error}</p>
-              {/if}
+          {:else if !message.text && message.status !== "failed"}<p class="said note">Thinking…</p>
+          {:else if !saysOnlyWhatItDid(message, block.actions)}<p class="said" title={about(message)}>{message.text}</p>{/if}
+          {#if message.status === "failed"}<p class="failed">This reply did not finish.</p>{/if}
+          {#if block.actions.length}<RikaActions actions={block.actions} title={saysOnlyWhatItDid(message, block.actions) ? about(message) : undefined} />{/if}
+        {:else if block.kind === "actions"}<RikaActions actions={block.actions} />
+        {:else if block.kind === "mail"}<RikaMail drafts={block.drafts} />
+        {:else if block.kind === "plan"}
+          {#if block.plan.plan_kind === "confirm" || block.plan.plan_kind === "checkin"}<RikaConfirm plan={block.plan} />{:else}<RikaPlan plan={block.plan} />{/if}
+        {:else}
+          {@const approval = block.approval}
+          {#if (approval.status ?? "pending") === "pending"}
+            <article class="rika-ask" aria-label={approval.summary}>
+              <header><h3>{approval.summary}</h3></header>
+              {#if approval.detail || costLabel(approval.cost_usd)}<div class="detail">
+                  {#if approval.detail}<p>{approval.detail}</p>{/if}
+                  {#if costLabel(approval.cost_usd)}<p>Estimated cost {costLabel(approval.cost_usd)}</p>{/if}
+                </div>{/if}
+              <footer>
+                <button type="button" class="button" onclick={() => void rika.decide(approval.id, "reject")}>Reject</button>
+                <button type="button" class="button primary" onclick={() => void rika.decide(approval.id, "approve")}>Approve</button>
+              </footer>
             </article>
           {:else}
-            {@const status = entry.status ?? "pending"}
-            <article class="card ask" data-status={status} aria-label={entry.summary}>
-              <header><span class="kind">{entry.tool.replaceAll("_", " ")}</span><span class="state">{STATUS[status]}</span></header>
-              <p>{entry.summary}</p>
-              {#if entry.detail}<p class="detail">{entry.detail}</p>{/if}
-              {#if costLabel(entry.cost_usd)}<p class="cost">Estimated cost <b>{costLabel(entry.cost_usd)}</b></p>{/if}
-              {#if status === "pending"}
-                <div class="decide">
-                  <button class="pill" onclick={() => rika.decide(entry.id, "reject")}>Reject</button>
-                  <button class="pill primary" onclick={() => rika.decide(entry.id, "approve")}>Approve</button>
-                </div>
-              {/if}
-            </article>
+            <article class="rika-settled" aria-label={approval.summary}><span>{approval.summary}</span><span>{APPROVAL[approval.status ?? "pending"]}</span></article>
           {/if}
-        </li>
-      {/each}
-    </ol>
-    {#if dumping}
-      <section class="transcript" bind:this={transcript} aria-label="Brain dump transcript" aria-live="polite">
-        <header>
-          <span class="kind">Brain dump</span>
-          <span class="state">{rika.voice.phase === "finishing" ? "Finishing" : rika.voice.phase === "listening" ? "Listening" : "Starting"}</span>
-        </header>
-        <p class="detail">Nothing changes until you approve the plan.</p>
-        <ol>
-          {#each rika.voice.segments as segment, index (index)}
-            <li><time>{talkClock(segment.start)}</time><span>{segment.text}</span></li>
-          {/each}
-          {#if rika.voice.partial}<li class="now"><time>{talkClock(rika.voice.segments.at(-1)?.end ?? 0)}</time><span>{rika.voice.partial}</span></li>{/if}
-        </ol>
-        <div class="decide">
-          <button class="pill" onclick={() => rika.cancel()}>Cancel</button>
-          <button class="pill primary" disabled={rika.voice.phase === "finishing"} onclick={() => rika.finish()}>Make plan</button>
-        </div>
-      </section>
-    {/if}
-  </section>
-{/if}
+        {/if}
+      </li>
+    {/each}
+  </ol>
+  {#if dumping}
+    <section class="rika-ask transcript" aria-label="Brain dump transcript" aria-live="polite">
+      <header><h3>Brain dump</h3><span class="state">{rika.voice.phase === "finishing" ? "Finishing" : rika.voice.phase === "listening" ? "Listening" : "Starting"}</span></header>
+      <ol>
+        {#each rika.voice.segments as segment, index (index)}
+          <li><time>{talkClock(segment.start)}</time><span>{segment.text}</span></li>
+        {/each}
+        {#if rika.voice.partial}<li class="now"><time>{talkClock(rika.voice.segments.at(-1)?.end ?? 0)}</time><span>{rika.voice.partial}</span></li>{/if}
+      </ol>
+      <footer>
+        <button type="button" class="button" onclick={() => rika.cancel()}>Cancel</button>
+        <button type="button" class="button primary" disabled={rika.voice.phase === "finishing"} onclick={() => rika.finish()}>Make plan</button>
+      </footer>
+    </section>
+  {/if}
+  {#if rika.error}<p class="failed" role="alert">{rika.error}</p>{/if}
+</section>
 
 <style>
-  .top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-  .error {
-    margin: 0;
-    color: var(--danger);
-    font-size: 12px;
-  }
-  .note {
-    margin: 0;
-    color: var(--muted);
-    font-size: 13px;
-    line-height: 1.5;
-  }
   .conversation {
     display: grid;
-    gap: 12px;
+    gap: 22px;
+    min-width: 0;
+  }
+  .conversation > * {
+    min-width: 0;
   }
   .earlier {
     justify-self: center;
-    min-height: 24px;
-    font-size: 11px;
+    color: var(--muted);
   }
   ol {
     display: grid;
-    gap: 18px;
+    gap: 22px;
     margin: 0;
     padding: 0;
     list-style: none;
   }
-  /* A tool card belongs to the reply above it, so it sits close under it. */
-  li[data-entry="action"],
-  li[data-entry="approval"] {
-    margin-top: -10px;
+  ol:empty {
+    display: none;
+  }
+  li {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+  }
+  .day {
+    margin: 0;
+    color: var(--subtle);
+    font: 500 var(--fs-label) / 1.4 var(--font-ui);
+    text-align: center;
   }
   p {
     margin: 0;
-    font-size: 13.5px;
-    line-height: 1.55;
+    color: var(--ink);
+    font-size: var(--fs-subheading);
+    line-height: 1.6;
     overflow-wrap: anywhere;
   }
-  time,
-  .meta-line {
-    color: var(--subtle);
-    font-size: 11px;
-    font-variant-numeric: tabular-nums;
-  }
-  .you {
-    display: grid;
-    justify-items: end;
-    gap: 4px;
-    margin-left: 56px;
-  }
-  .you p {
-    padding: 8px 13px;
-    border-radius: 16px 16px 5px 16px;
-    background: color-mix(in srgb, var(--ink) 8%, transparent);
-    color: var(--ink);
-  }
-  /* Replies and requests keep the line breaks they were written with. */
-  .you p,
-  .said p {
+  /* Both keep the line breaks they were written with. */
+  .you,
+  .said {
     white-space: pre-wrap;
   }
-  .said {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 10px;
-    margin-right: 16px;
-  }
-  .said > div {
-    display: grid;
-    gap: 5px;
-  }
-  .said p {
-    color: var(--ink);
-  }
-  .thinking {
-    color: var(--muted);
-    animation: rika-thinking 1.8s ease-in-out infinite;
-  }
-  @keyframes rika-thinking {
-    50% {
-      opacity: 0.45;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .thinking {
-      animation: none;
-    }
-  }
-  .mark {
-    display: grid;
-    margin-top: 4px;
-  }
-  .meta-line {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-  }
-  /* Times and a reply's readout stay out of the way until the pointer or focus is on it;
-     a reply that didn't finish keeps its readout in view. */
-  .you .meta-line,
-  .reply-meta {
-    opacity: 0;
-    transition: opacity 120ms ease;
-  }
-  li:is(:hover, :focus-within) :is(.you .meta-line, .reply-meta),
-  .failed-reply .reply-meta {
-    opacity: 1;
-  }
-  @media (hover: none) {
-    .you .meta-line,
-    .reply-meta {
-      opacity: 1;
-    }
-  }
-  .failed-reply p {
-    color: color-mix(in srgb, var(--danger) 70%, var(--ink));
-  }
-  .failed {
-    color: var(--danger);
-  }
-  /* Cards read as quiet notes under the reply: a tone rail, no box. */
-  .card {
-    --tone: var(--success);
-    display: grid;
-    gap: 3px;
-    margin-left: 22px;
-    padding: 7px 11px;
-    border: 0;
-    border-left: 2px solid color-mix(in srgb, var(--tone) 70%, transparent);
-    border-radius: 0 8px 8px 0;
-    background: color-mix(in srgb, var(--ink) 3.5%, transparent);
-  }
-  .card p {
-    font-size: 12.5px;
-    line-height: 1.5;
-  }
-  .card[data-status="undone"],
-  .card[data-status="rejected"],
-  .card[data-status="expired"] {
-    --tone: var(--subtle);
-  }
-  .card[data-status="failed"] {
-    --tone: var(--danger);
-  }
-  .card.ask[data-status="pending"] {
-    --tone: var(--warning);
-    background: color-mix(in srgb, var(--warning) 7%, transparent);
-  }
-  .card header,
-  .transcript header {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 10px;
-  }
-  .kind {
-    color: var(--muted);
-    font-size: 12px;
-  }
-  .kind::first-letter {
-    text-transform: uppercase;
-  }
-  .state {
-    color: var(--tone);
-    font-size: 12px;
-    font-weight: 500;
-  }
-  .detail {
-    color: var(--muted);
-  }
-  .cost {
-    color: var(--muted);
-    font-size: 12px;
-  }
-  .cost b {
-    color: var(--ink);
-    font-weight: 600;
-  }
-  .decide {
-    display: flex;
-    justify-content: end;
-    gap: 6px;
-    margin-top: 4px;
-  }
-  .decide .pill {
-    min-height: 26px;
-    padding: 3px 12px;
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-  }
-  .readout {
-    overflow-wrap: anywhere;
-  }
-  /* Q16: a reply draft; violet while held, green once sent, grey once cancelled. */
-  .card.mail {
-    --tone: var(--accent);
-  }
-  .card.mail[data-status="scheduled"] {
-    --tone: var(--c3, var(--violet));
-  }
-  .card.mail[data-status="sent"] {
-    --tone: var(--success);
-  }
-  .card.mail:is([data-status="cancelled"], [data-status="discarded"]) {
-    --tone: var(--subtle);
-  }
-  .card.mail[data-status="failed"] {
-    --tone: var(--danger);
-  }
-  .to {
-    color: var(--muted);
-    font-size: 12px;
-  }
-  .to b {
-    color: var(--ink);
-    font-weight: 500;
-  }
-  .subject {
-    font-weight: 600;
-  }
-  .snippet {
-    display: -webkit-box;
-    overflow: hidden;
-    color: var(--muted);
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-  }
-  .hold,
-  .sent {
-    color: var(--muted);
-    font-size: 12px;
+  .you {
+    justify-self: end;
+    max-width: min(82%, 34rem);
+    padding: 8px 13px;
+    border-radius: min(12px, var(--r-panel));
+    background: var(--wash);
   }
   /* A dump's whole transcript is in its note; the conversation shows its start. */
-  .you.dump p {
+  .you.dump {
     display: -webkit-box;
     overflow: hidden;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 4;
     line-clamp: 4;
   }
-  .transcript {
-    --tone: var(--accent);
+  .brief {
     display: grid;
-    gap: 8px;
-    padding: 10px 12px;
-    border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--hairline));
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--solid-raised) 55%, transparent);
+    gap: 10px;
+    min-width: 0;
+  }
+  .conversation :is(.note, .empty p) {
+    color: var(--muted);
+  }
+  .brief .note {
+    font-size: var(--fs-control);
+  }
+  .conversation .failed {
+    color: var(--error);
+    font-size: var(--fs-control);
+  }
+  .empty {
+    display: grid;
+    justify-items: center;
+    gap: 14px;
+    padding-block: 9vh 4vh;
+    text-align: center;
+  }
+  .empty div {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+  }
+  .detail {
+    display: grid;
+    gap: 2px;
+    margin-top: -6px;
+    padding: 0 14px 12px;
+  }
+  .detail p {
+    color: var(--muted);
+    font-size: var(--fs-control);
+    line-height: 1.5;
   }
   .transcript ol {
-    gap: 5px;
+    gap: 6px;
+    padding: 0 14px 12px;
   }
   .transcript li {
-    display: grid;
-    grid-template-columns: 38px minmax(0, 1fr);
+    grid-template-columns: 40px minmax(0, 1fr);
     gap: 8px;
     color: var(--muted);
-    font-size: 13px;
-    line-height: 1.45;
+    font-size: var(--fs-control);
   }
   .transcript li.now {
     color: var(--ink);
+  }
+  time {
+    color: var(--subtle);
+    font-variant-numeric: tabular-nums;
   }
 </style>

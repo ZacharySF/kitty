@@ -1,4 +1,4 @@
-/** `GET /api/flashcards/stats`: read-only memory statistics for a deck scope. */
+/** What the pages draw of `GET /api/flashcards/stats`: the memory of a deck with its subdecks, or of every deck. */
 export type MemoryStats = {
   forecast: { day: string; review: number; learning: number }[];
   retention: {
@@ -10,15 +10,6 @@ export type MemoryStats = {
   maturity: { new: number; learning: number; young: number; mature: number };
   heatmap: { day: string; reviews: number }[];
   streak: number;
-  queue: {
-    learning: number;
-    review: number;
-    new: number;
-    suspended: number;
-    leeches: number;
-    buried: number;
-    seconds_per_card: number | null;
-  };
 };
 
 /** "Mon 2 Nov" for an ISO calendar day. */

@@ -233,9 +233,9 @@ export const THEMES: readonly ThemeTokens[] = [
     backdrop: "plain",
   },
   {
-    // The default (design-lab Round 1): Apple's product-page black. No accent: `signal` is the ink, so the
-    // primary is inverted (white on black). Greys step one value at a time; the six data colours are a
-    // lightness ramp, so groups never need a hue. Red stays for danger only. Flat, with a frosted top bar (kitty/).
+    // The default: Apple's product-page black. No accent: `signal` is the ink, so the primary is inverted
+    // (white on black). Greys step one value at a time; the six data colours are a lightness ramp, so groups
+    // never need a hue. Red stays for danger only. Glass over a faint nebula in its card colours (kitty/).
     id: "kitty",
     label: "Black",
     scheme: "dark",
@@ -259,14 +259,14 @@ export const THEMES: readonly ThemeTokens[] = [
     },
     graph: ["#f5f5f7", "#d2d2d7", "#a1a1a6", "#86868b", "#6e6e73", "#48484a"],
     shadow: "#000000",
-    surface: { style: "flat", alpha: OPAQUE, radius: 12 },
+    surface: { style: "glass", alpha: { panel: 78, inset: 66, raised: 86 }, radius: 12 },
     focus: "ring",
     selection: "pill",
     motion: "calm",
-    backdrop: "plain",
+    backdrop: "nebula",
   },
   {
-    // Q10 A+B+C, the former default: frosted pink glass over a blossom backdrop (blossom/), a pastel
+    // Frosted pink glass over a blossom backdrop (blossom/), a pastel
     // palette with real roles: sakura accent apart from dusty structure, six distinct data hues.
     id: "blossom",
     label: "Blossom",
@@ -331,8 +331,8 @@ export const THEMES: readonly ThemeTokens[] = [
   },
   {
     // Kitty (aero/): a night concourse behind aqua glass. Soft club and transit light: deep teal-navy,
-    // cyan signage, mint, periwinkle and one amber lamp. Glass with a lit top edge; the art, the text
-    // scraps behind it and the marks before widget titles are rolled anew on every load.
+    // cyan signage, mint, periwinkle and one amber lamp. Glossy square panes; which still is behind them and
+    // how it is framed is rolled anew on every load.
     id: "aero",
     label: "Kitty",
     scheme: "dark",
@@ -396,7 +396,7 @@ export const THEMES: readonly ThemeTokens[] = [
     backdrop: "nebula",
   },
   {
-    // Q12 SPEED, the one light theme (speed/): hand-inked on watercolour paper. Ink on
+    // SPEED, the one light theme (speed/): hand-inked on watercolour paper. Ink on
     // off-white rag, crimson-magenta sketch lines for accent and focus, teal-green structure.
     // Mute and dim stay dark enough to read over the paler washes of the art.
     id: "speed",
@@ -431,7 +431,7 @@ export const THEMES: readonly ThemeTokens[] = [
     backdrop: "grain",
   },
   {
-    // Q12 c (c/): an engraving on black. Bone-white hairlines, rope and knot borders,
+    // c (c/): an engraving on black. Bone-white hairlines, rope and knot borders,
     // blood red as the accent and a rare muted teal.
     id: "c",
     label: "c",
@@ -464,7 +464,7 @@ export const THEMES: readonly ThemeTokens[] = [
     backdrop: "nebula",
   },
   {
-    // Q12 red (red/): stark black and white, one blood-red brush. Black blocks inside a
+    // red (red/): stark black and white, one blood-red brush. Black blocks inside a
     // white paper margin; every saturated role is the same red.
     id: "red",
     label: "red",
@@ -497,7 +497,7 @@ export const THEMES: readonly ThemeTokens[] = [
     backdrop: "plain",
   },
   {
-    // Q12 pretti: glossy airbrushed graffiti on purple-black under a dark vignette (pretti/).
+    // pretti: glossy airbrushed graffiti on purple-black under a dark vignette (pretti/).
     // Acid green is the accent; magenta and purple carry structure and data.
     id: "pretti",
     label: "pretti",
@@ -531,7 +531,7 @@ export const THEMES: readonly ThemeTokens[] = [
     backdrop: "nebula",
   },
   {
-    // Q12 BloodLuxe: cream luxe paper rimmed in black over a marbled red, white and blue sky
+    // BloodLuxe: cream luxe paper rimmed in black over a marbled red, white and blue sky
     // and a grass field, inside a barbed-wire frame; blood-red accent and drips (bloodluxe/).
     id: "bloodluxe",
     label: "BloodLuxe",
@@ -550,7 +550,7 @@ export const THEMES: readonly ThemeTokens[] = [
       signal: "#c8102e",
       go: "#23801a",
       reference: "#2546c4",
-      caution: "#c25208",
+      caution: "#a34a06",
       alternate: "#c03f7c",
       danger: "#a3001a",
     },
@@ -564,7 +564,7 @@ export const THEMES: readonly ThemeTokens[] = [
     backdrop: "grain",
   },
   {
-    // Q12 half blood: storybook heraldry in flat bold colour. Night-navy panels edged in bone
+    // half blood: storybook heraldry in flat bold colour. Night-navy panels edged in bone
     // over an ultramarine cloud field, a bone filigree frame, red drips (halfblood/).
     id: "halfblood",
     label: "half blood",

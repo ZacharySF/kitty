@@ -1,4 +1,4 @@
-// Settings → Apply → Accounts in a real browser against a real rika! server (`kitty-web --root`
+// Settings → Accounts, the employers' part, in a real browser against a real rika! server (`kitty-web --root`
 // on a temporary workspace this test creates; synthetic and disposable, KITTY_KEYRING=none so
 // passwords live in the workspace's owner-only files). The test seeds synthetic registry rows
 // (migration 055) and one synthetic generated password, then checks the grants, the rows, the
@@ -71,7 +71,7 @@ before(async () => {
   kitty = await startKitty({ root });
   vite = await startHarness(kitty.origin);
   base = vite.resolvedUrls.local[0];
-  browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
+  browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
 });
 after(async () => {
   await browser?.close();
@@ -82,14 +82,13 @@ after(async () => {
 
 test("an empty registry lists the four family grants, none granted", async () => {
   const { page, problems, context } = await open("settings/apply-accounts");
-  const panel = page.getByRole("region", { name: "Accounts", exact: true });
-  await panel.getByText("No employer accounts yet.", { exact: false }).waitFor();
+  const panel = page.getByRole("region", { name: "Job sites", exact: true });
   const switches = panel.getByRole("switch");
+  await switches.first().waitFor();
+  assert.equal(await page.getByRole("region", { name: "Employer accounts" }).count(), 0);
   assert.deepEqual(await switches.evaluateAll((nodes) => nodes.map((node) => [node.getAttribute("aria-label"), node.getAttribute("aria-checked")])), [
     ["Workday grant", "false"], ["Oracle Recruiting Cloud grant", "false"], ["Eightfold grant", "false"], ["iCIMS grant", "false"],
   ]);
-  await panel.getByText("https://*.myworkdayjobs.com/*", { exact: false }).waitFor();
-  await panel.getByText("https://careers-*.icims.com/*", { exact: false }).waitFor();
   assert.deepEqual(problems, []);
   await context.close();
 });
@@ -97,13 +96,13 @@ test("an empty registry lists the four family grants, none granted", async () =>
 test("granting a family is one confirmed switch; registry rows show state and storage, never a password", async () => {
   seed();
   const { page, problems, context } = await open("settings/apply-accounts");
-  const panel = page.getByRole("region", { name: "Accounts", exact: true });
-  const rows = panel.getByRole("list", { name: "Employer accounts" }).getByRole("listitem");
+  const panel = page.getByRole("region", { name: "Job sites", exact: true });
+  const rows = page.getByRole("list", { name: "Employer accounts" }).getByRole("listitem");
   await rows.first().waitFor();
   assert.equal(await rows.count(), 2);
   const workday = rows.filter({ hasText: "synthetic.wd5.myworkdayjobs.com" });
   assert.match(await workday.innerText(), /Signed in/);
-  assert.match(await workday.innerText(), /Password: standard · owner-only file/);
+  assert.match(await workday.getAttribute("title"), /Password: standard, owner-only file/);
   assert.match(await workday.innerText(), /pat\.synthetic@example\.invalid/);
   const icims = rows.filter({ hasText: "careers-synthetic.icims.com" });
   assert.match(await icims.innerText(), /Locked by the employer/);
@@ -117,7 +116,7 @@ test("granting a family is one confirmed switch; registry rows show state and st
   const saved = page.waitForResponse((response) => response.url().includes("/api/apply/accounts/grant"));
   await toggle.click();
   assert.equal((await saved).status(), 200);
-  assert.match(asked, /Workday/);
+  assert.match(asked, /Workday sites \(https:\/\/\*\.myworkdayjobs\.com/);
   assert.match(asked, /Submit always stays yours/);
   await page.waitForFunction(() => document.querySelector('[aria-label="Workday grant"]')?.getAttribute("aria-checked") === "true");
   const state = await kitty.request("/apply/accounts");
@@ -141,8 +140,7 @@ test("granting a family is one confirmed switch; registry rows show state and st
 test("the Keys page warns that account passwords sit in owner-only files and never lists them", async () => {
   const { page, problems, context } = await open("settings/keys");
   const panel = page.getByRole("region", { name: "Keys", exact: true });
-  await panel.getByRole("alert").filter({ hasText: "employer account passwords are stored in owner-only files" }).waitFor();
-  await panel.locator('[data-account-passwords="1"]').waitFor();
+  await page.getByRole("alert").filter({ hasText: "employer account passwords are stored in owner-only files" }).waitFor();
   assert.equal(await panel.locator('[data-key^="APPLY_PW_"]').count(), 0);
   assert.ok(!(await page.content()).includes(PASSWORD));
   assert.deepEqual(problems, []);

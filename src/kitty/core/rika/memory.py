@@ -8,7 +8,7 @@ newest timestamp or rowid) changed, so it is cheap before each search.
 
 Two readers:
 
-* :func:`search`, for Settings → Rika → Memory: ranked (bm25) results with a snippet;
+* :func:`search`, for Memory on Rika's page: ranked (bm25) results with a snippet;
   this is the local page, so it may show local text;
 * :func:`retrieve`, for the model: the few items above a relevance floor, framed as
   untrusted data, with page and block text withheld (titles only) while the notes

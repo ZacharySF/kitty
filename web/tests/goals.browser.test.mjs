@@ -1,4 +1,4 @@
-// Goals and the morning brief (docs/rika-design.md Q14 A, Q15 A) in a real browser against
+// Goals and the morning brief in a real browser against
 // the disposable synthetic backend (`kitty-web --demo`, whose seed holds two goals, Rika's
 // finds for them and today's brief; the demo never calls OpenRouter or Gmail).
 // Run from web/ with Node >=22, uv and a matching Playwright Chromium:
@@ -53,6 +53,8 @@ before(async () => {
     server: {
       host: "127.0.0.1",
       port: 0,
+      hmr: false,
+      watch: null,
       proxy: {
         "/api": {
           target: origin,
@@ -65,7 +67,7 @@ before(async () => {
   });
   await server.listen();
   base = server.resolvedUrls.local[0];
-  browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
+  browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
 });
 after(async () => {
   await browser?.close();
@@ -105,52 +107,91 @@ async function open(hash, { theme, reducedMotion = "no-preference", quiet } = {}
   return { page, problems, context };
 }
 const detail = (page) => page.locator(".goals .detail");
-const found = (page) => page.getByRole("complementary", { name: "Progress and Rika's finds" });
+const goalList = (page) => page.getByRole("navigation", { name: "Your goals" });
+const linked = (page) => detail(page).getByRole("region", { name: "Linked" });
+const found = (page) => detail(page).getByRole("region", { name: "Rika found" });
+const progress = (page, goal) => detail(page).getByRole("img", { name: `${Math.round(goal.progress * 100)}% of the way` });
+/** One of the open goal's rarer actions, from the ⋯ beside its title. */
+async function act(page, name) {
+  await detail(page).getByRole("button", { name: "Goal actions" }).click();
+  await page.getByRole("menuitem", { name, exact: true }).click();
+}
 
 describe("Goals view", () => {
-  test("Goals is a Plan view: the list, then a goal's why, measures, links, progress and Rika's finds", async () => {
+  test("the goals at the left, the open one at the right: its due day, progress, why, measures, links and what Rika found", async () => {
     const internship = await goalNamed(INTERNSHIP);
     const { page, problems, context } = await open(`#goals/${internship.id}`);
     await page.getByRole("heading", { name: INTERNSHIP, level: 2 }).waitFor({ timeout: 60_000 });
-    const list = page.getByRole("complementary", { name: "Your goals" });
-    assert.equal(await list.getByRole("listitem").count(), 2);
-    assert.equal(await list.getByRole("button", { name: new RegExp(INTERNSHIP) }).getAttribute("aria-current"), "true");
-    await page.getByRole("navigation", { name: "Workspace groups" }).getByRole("button", { name: "Plan" }).waitFor();
-    const page1 = detail(page);
-    assert.ok(await page1.getByText(/^by .+ · 120 days left$/).isVisible(), "the target-date chip is missing");
-    assert.ok(await page1.getByText(internship.why).isVisible());
-    const bars = page1.getByRole("progressbar");
+    assert.equal(await goalList(page).getByRole("listitem").count(), 2);
+    const row = goalList(page).getByRole("button", { name: new RegExp(INTERNSHIP) });
+    assert.equal(await row.getAttribute("aria-current"), "true");
+    assert.match(await row.innerText(), /120 days/);
+    const open1 = detail(page);
+    assert.ok(await open1.getByText(/^Due \w+ \d+, \d{4}$/).isVisible(), "the due day is missing");
+    assert.ok(await open1.getByText(internship.why).isVisible());
+    const bars = open1.getByRole("progressbar");
     assert.equal(await bars.count(), internship.measures.length);
     assert.equal(await bars.first().getAttribute("aria-valuetext"), `${internship.measures[0].current} / 40`);
-    assert.equal(await page1.getByRole("spinbutton", { name: "Interviews: amount so far" }).inputValue(), "2");
-    assert.equal(await page1.getByRole("spinbutton", { name: "Applications sent: amount so far" }).count(), 0, "an auto measure is editable");
-    assert.ok(await page1.getByText(`0 / 600 min`).isVisible());
-    assert.ok(await page1.getByRole("heading", { name: `Linked · ${internship.links_count}` }).isVisible());
-    assert.ok(await found(page).getByRole("img", { name: `${Math.round(internship.progress * 100)}% of the way` }).isVisible());
-    assert.ok(await found(page).getByRole("heading", { name: `Rika found · ${internship.suggestions_count}` }).isVisible());
-    assert.equal(await found(page).getByRole("article").count(), Math.min(4, internship.suggestions_count));
+    assert.equal(await open1.getByRole("spinbutton", { name: "Interviews: amount so far" }).inputValue(), "2");
+    assert.equal(await open1.getByRole("spinbutton", { name: "Applications sent: amount so far" }).count(), 0, "an auto measure is editable");
+    assert.ok(await open1.getByText("0 / 600 min").isVisible());
+    assert.ok(await progress(page, internship).isVisible());
+    assert.equal(await linked(page).getByRole("listitem").count(), internship.links_count);
+    assert.equal(await found(page).getByRole("listitem").count(), Math.min(4, internship.suggestions_count));
     if (internship.suggestions_count > 4) {
-      await found(page).getByRole("button", { name: `Show ${internship.suggestions_count - 4} more` }).click();
-      assert.equal(await found(page).getByRole("article").count(), internship.suggestions_count);
+      await found(page).getByRole("button", { name: "Show all" }).click();
+      assert.equal(await found(page).getByRole("listitem").count(), internship.suggestions_count);
     }
-    // The breadcrumb names the goal.
-    assert.ok(await page.getByRole("navigation", { name: "Schema path" }).getByText(INTERNSHIP).isVisible());
     assert.deepEqual(problems, []);
     await context.close();
   });
 
-  test("Link and Not relevant settle Rika's finds; a manual measure moves progress", async () => {
+  test("List and Aspire stay in the header with a goal open, and → and ← step between them", async () => {
+    const internship = await goalNamed(INTERNSHIP);
+    const { page, problems, context } = await open(`#goals/${internship.id}`);
+    await page.getByRole("heading", { name: INTERNSHIP, level: 2 }).waitFor({ timeout: 60_000 });
+    const tabs = page.getByRole("navigation", { name: "Goals pages" });
+    const current = (name) => tabs.getByRole("button", { name, exact: true }).and(page.locator('[aria-current="page"]')).waitFor();
+    await current("List");
+    await page.keyboard.press("ArrowRight");
+    await current("Aspire");
+    await page.getByRole("textbox", { name: "What do you want to do?" }).waitFor({ timeout: 30_000 });
+    await page.keyboard.press("ArrowLeft");
+    await current("List");
+    await goalList(page).waitFor();
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("a phone shows the goals or the open goal, one at a time", async () => {
+    const { page, problems, context } = await open("#goals");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await goalList(page).waitFor({ timeout: 60_000 });
+    assert.equal(await detail(page).isVisible(), false, "opening Goals shows the list");
+    await goalList(page).getByRole("button", { name: new RegExp(DECK) }).click();
+    await page.getByRole("heading", { name: DECK, level: 2 }).waitFor();
+    assert.equal(await goalList(page).isVisible(), false);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await detail(page).getByRole("button", { name: "All goals" }).click();
+    assert.ok(await goalList(page).isVisible());
+    assert.equal(await detail(page).isVisible(), false);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("Link and × settle Rika's finds; a manual measure moves progress", async () => {
     const before = await goalNamed(INTERNSHIP);
     const { page, problems, context } = await open(`#goals/${before.id}`);
     await page.getByRole("heading", { name: INTERNSHIP, level: 2 }).waitFor({ timeout: 60_000 });
-    const first = found(page).getByRole("article").first();
-    const title = await first.getAttribute("aria-label");
-    await first.getByRole("button", { name: "Link", exact: true }).click();
-    await found(page).getByRole("heading", { name: `Rika found · ${before.suggestions_count - 1}` }).waitFor();
-    await detail(page).getByRole("heading", { name: `Linked · ${before.links_count + 1}` }).waitFor();
-    assert.ok(await detail(page).getByRole("button", { name: new RegExp(title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) }).first().isVisible());
-    await found(page).getByRole("article").first().getByRole("button", { name: "Not relevant" }).click();
-    await found(page).getByRole("heading", { name: `Rika found · ${before.suggestions_count - 2}` }).waitFor();
+    if (before.suggestions_count > 4) await found(page).getByRole("button", { name: "Show all" }).click();
+    const finds = (count) => page.waitForFunction((n) => document.querySelectorAll('.goals [aria-labelledby$="-found"] li').length === n, count);
+    const title = (await found(page).getByRole("button", { name: /^Link / }).first().getAttribute("aria-label")).slice("Link ".length);
+    await found(page).getByRole("button", { name: `Link ${title}`, exact: true }).first().click();
+    await finds(before.suggestions_count - 1);
+    assert.equal(await linked(page).getByRole("listitem").count(), before.links_count + 1);
+    assert.ok(await linked(page).getByRole("button", { name: `Unlink ${title}`, exact: true }).first().isEnabled());
+    await found(page).getByRole("button", { name: /^Dismiss / }).first().click();
+    await finds(before.suggestions_count - 2);
     const after = await goalNamed(INTERNSHIP);
     assert.equal(after.links_count, before.links_count + 1);
     assert.equal(after.suggestions_count, before.suggestions_count - 2);
@@ -164,7 +205,7 @@ describe("Goals view", () => {
       return goals.some((goal) => goal.measures.some((measure) => measure.label === "Interviews" && measure.current === 4));
     });
     const moved = await goalNamed(INTERNSHIP);
-    await found(page).getByRole("img", { name: `${Math.round(moved.progress * 100)}% of the way` }).waitFor();
+    await progress(page, moved).waitFor();
     assert.ok(moved.progress > before.progress);
     // A negative amount is refused in place.
     await interviews.fill("-1");
@@ -188,31 +229,32 @@ describe("Goals view", () => {
     await choice.waitFor({ timeout: 10_000 });
     await choice.click();
     await picker.waitFor({ state: "detached" });
-    await detail(page).getByRole("heading", { name: `Linked · ${deck.links_count + 1}` }).waitFor();
+    await linked(page).getByRole("button", { name: /^Unlink / }).first().waitFor();
     assert.equal((await goalNamed(DECK)).links_count, deck.links_count + 1);
     // Unlinking takes it off again.
-    await detail(page).getByRole("button", { name: /^Unlink / }).first().click();
-    await detail(page).getByRole("heading", { name: `Linked · ${deck.links_count}` }).waitFor();
+    await linked(page).getByRole("button", { name: /^Unlink / }).first().click();
+    await page.waitForFunction((n) => document.querySelectorAll('.goals [aria-labelledby$="-linked"] li').length === n, deck.links_count);
+    assert.equal((await goalNamed(DECK)).links_count, deck.links_count);
     assert.deepEqual(problems, []);
     await context.close();
   });
 
-  test("target date calendar selects leap days, clears dates and stays inside a narrow drawer", async () => {
+  test("target date calendar selects leap days, clears dates and stays inside a narrow window", async () => {
     const { page, context } = await open("#goals");
     try {
       await page.getByRole("button", { name: "New goal" }).first().click();
-      const drawer = page.getByRole("dialog", { name: "New goal", exact: true });
-      const input = drawer.getByLabel("Target date", { exact: true });
+      const dialog = page.getByRole("dialog", { name: "New goal", exact: true });
+      const input = dialog.getByLabel("Target date", { exact: true });
       await input.fill("2028-01-31");
-      await drawer.getByRole("button", { name: "Choose target date" }).click({ timeout: 5000 });
+      await dialog.getByRole("button", { name: "Choose target date" }).click({ timeout: 5000 });
       const calendar = page.getByRole("dialog", { name: "Choose target date", exact: true });
       await calendar.getByRole("button", { name: "Next month" }).click();
       await calendar.getByRole("button", { name: "2028-02-29", exact: true }).click();
       assert.equal(await input.inputValue(), "2028-02-29");
       assert.equal(await calendar.count(), 0);
-      assert.ok(await drawer.getByRole("button", { name: "Choose target date" }).evaluate(node => node === document.activeElement));
+      assert.ok(await dialog.getByRole("button", { name: "Choose target date" }).evaluate(node => node === document.activeElement));
       await page.setViewportSize({ width: 390, height: 700 });
-      await drawer.getByRole("button", { name: "Choose target date" }).click();
+      await dialog.getByRole("button", { name: "Choose target date" }).click();
       const bounds = await calendar.boundingBox();
       assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 390 && bounds.y >= 0 && bounds.y + bounds.height <= 700, "calendar stays within the viewport");
       const day = calendar.getByRole("button", { name: "2028-02-29", exact: true });
@@ -221,64 +263,111 @@ describe("Goals view", () => {
       await day.press("ArrowLeft");
       await page.keyboard.press("Enter");
       assert.equal(await input.inputValue(), "2028-02-28");
-      await drawer.getByRole("button", { name: "Choose target date" }).click();
+      await dialog.getByRole("button", { name: "Choose target date" }).click();
       await calendar.getByRole("button", { name: "Clear date" }).click();
       assert.equal(await input.inputValue(), "");
-      await drawer.getByRole("button", { name: "Choose target date" }).click();
+      await dialog.getByRole("button", { name: "Choose target date" }).click();
       await page.keyboard.press("Escape");
       assert.equal(await calendar.count(), 0);
-      assert.ok(await drawer.isVisible(), "Escape closes only the calendar");
+      assert.ok(await dialog.isVisible(), "Escape closes only the calendar");
     } finally {
       await context.close();
     }
   });
 
-  test("a goal is created, edited and deleted in the side drawer", async () => {
+  test("a goal is created, edited and deleted; the why and the measures are under More", async () => {
     const { page, problems, context } = await open("#goals");
-    await page.getByRole("heading", { name: /./, level: 2 }).first().waitFor({ timeout: 60_000 });
-    await page.getByRole("button", { name: "New goal" }).first().click();
-    const drawer = page.getByRole("dialog", { name: "New goal" });
-    await drawer.waitFor();
-    assert.equal(await drawer.getByRole("textbox", { name: "Title" }).evaluate((node) => node === document.activeElement), true);
-    await drawer.getByRole("textbox", { name: "Title" }).fill("Run a half marathon");
-    await drawer.getByRole("textbox", { name: "Why" }).fill("Finish strong in the spring race.");
-    await drawer.getByLabel("Target date").fill("2027-04-12");
-    const measure = drawer.getByRole("group", { name: "Measure 1" });
-    await measure.getByRole("textbox", { name: "Name" }).fill("Long run");
-    await drawer.getByRole("button", { name: "Create goal" }).click();
-    await drawer.getByRole("alert").filter({ hasText: "“Long run” needs a target above 0." }).waitFor();
-    await drawer.getByRole("group", { name: "Long run" }).getByRole("spinbutton", { name: "Target" }).fill("21");
-    await drawer.getByRole("group", { name: "Long run" }).getByRole("textbox", { name: "Unit" }).fill("km");
-    await drawer.getByRole("button", { name: "Create goal" }).click();
-    await drawer.waitFor({ state: "detached" });
+    await goalList(page).waitFor({ timeout: 60_000 });
+    await page.getByRole("button", { name: "New goal" }).click();
+    const form = page.getByRole("dialog", { name: "New goal" });
+    await form.waitFor();
+    assert.equal(await form.getByRole("textbox", { name: "Title" }).evaluate((node) => node === document.activeElement), true);
+    await form.getByRole("textbox", { name: "Title" }).fill("Run a half marathon");
+    await form.getByLabel("Target date", { exact: true }).fill("2027-04-12");
+    assert.equal(await form.getByRole("textbox", { name: "Why" }).isVisible(), false);
+    await form.getByText("More", { exact: true }).click();
+    await form.getByRole("textbox", { name: "Why" }).fill("Finish strong in the spring race.");
+    await form.getByRole("group", { name: "Measure 1" }).getByRole("textbox", { name: "Name" }).fill("Long run");
+    await form.getByRole("button", { name: "Create goal" }).click();
+    await form.getByRole("alert").filter({ hasText: "“Long run” needs a target above 0." }).waitFor();
+    await form.getByRole("group", { name: "Long run" }).getByRole("spinbutton", { name: "Target" }).fill("21");
+    await form.getByRole("group", { name: "Long run" }).getByRole("textbox", { name: "Unit" }).fill("km");
+    await form.getByRole("button", { name: "Create goal" }).click();
+    await form.waitFor({ state: "detached" });
     await page.getByRole("heading", { name: "Run a half marathon", level: 2 }).waitFor();
     assert.ok(await detail(page).getByText("/ 21 km").isVisible());
     const created = await goalNamed("Run a half marathon");
     assert.deepEqual(created.measures.map(({ label, target, unit, auto }) => ({ label, target, unit, auto })), [{ label: "Long run", target: 21, unit: "km", auto: null }]);
+    assert.equal(created.why, "Finish strong in the spring race.");
     assert.ok(page.url().endsWith(`#goals/${created.id}`), page.url());
 
-    await detail(page).getByRole("button", { name: "Edit goal" }).click();
+    await act(page, "Edit");
     const edit = page.getByRole("dialog", { name: "Edit goal" });
     await edit.getByRole("textbox", { name: "Title" }).fill("Run a spring half marathon");
     await edit.getByRole("button", { name: "Save" }).click();
     await page.getByRole("heading", { name: "Run a spring half marathon", level: 2 }).waitFor();
-    assert.ok(await page.getByRole("complementary", { name: "Your goals" }).getByRole("button", { name: /Run a spring half marathon/ }).isVisible());
+    const row = goalList(page).getByRole("button", { name: /Run a spring half marathon/ });
+    assert.ok(await row.isVisible());
 
-    await detail(page).getByRole("button", { name: "Edit goal" }).click();
-    await page.getByRole("dialog", { name: "Edit goal" }).getByRole("button", { name: "Delete goal" }).click();
-    await page.getByRole("dialog", { name: "Edit goal" }).getByRole("button", { name: "Delete for good" }).click();
-    await page.getByRole("dialog", { name: "Edit goal" }).waitFor({ state: "detached" });
-    await page.getByRole("complementary", { name: "Your goals" }).getByRole("button", { name: /Run a spring half marathon/ }).waitFor({ state: "detached" });
+    // Delete asks first; no keeps the goal.
+    page.once("dialog", (ask) => ask.dismiss());
+    await act(page, "Delete");
+    assert.ok(await row.isVisible());
+    page.once("dialog", (ask) => ask.accept());
+    await act(page, "Delete");
+    await row.waitFor({ state: "detached" });
     assert.equal(await goalNamed("Run a spring half marathon"), undefined);
     assert.deepEqual(problems, []);
     await context.close();
   });
 
-  test("a stale edit is refused and the drawer reloads the goal instead of overwriting it", async () => {
+  test("a goal with nothing in it offers one add button per part, each opening the form there", async () => {
+    const { goal } = await call("/goals", { title: "Learn to weld", why: "", target_date: null, measures: [] });
+    const { page, problems, context } = await open(`#goals/${goal.id}`);
+    await page.getByRole("heading", { name: "Learn to weld", level: 2 }).waitFor({ timeout: 60_000 });
+    const form = page.getByRole("dialog", { name: "Edit goal" });
+    await detail(page).getByRole("button", { name: "Add why" }).click();
+    await page.keyboard.type("Fix the bike frame.");
+    assert.equal(await form.getByRole("textbox", { name: "Why" }).inputValue(), "Fix the bike frame.");
+    await page.keyboard.press("Escape");
+    await form.waitFor({ state: "detached" });
+    await detail(page).getByRole("button", { name: "Add measure" }).click();
+    await page.keyboard.type("Practice welds");
+    assert.equal(await form.getByRole("textbox", { name: "Name" }).inputValue(), "Practice welds");
+    await form.getByRole("button", { name: "Cancel" }).click();
+    await call(`/goals/${goal.id}/delete`, { revision: goal.revision });
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("an archived goal leaves the list until Archived is ticked, and Restore brings it back", async () => {
+    const { goal } = await call("/goals", { title: "Learn to sail", why: "", target_date: null, measures: [] });
+    const { page, problems, context } = await open(`#goals/${goal.id}`);
+    await page.getByRole("heading", { name: "Learn to sail", level: 2 }).waitFor({ timeout: 60_000 });
+    const row = goalList(page).getByRole("button", { name: /Learn to sail/ });
+    await act(page, "Mark done");
+    await row.getByText("Done").waitFor();
+    await act(page, "Archive");
+    await row.waitFor({ state: "detached" });
+    assert.equal((await goalNamed("Learn to sail")).status, "dropped");
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("menuitemradio", { name: "Archived" }).click();
+    await row.click();
+    await page.getByRole("heading", { name: "Learn to sail", level: 2 }).waitFor();
+    await act(page, "Restore");
+    await row.getByText("Archived").waitFor({ state: "detached" });
+    const back = await goalNamed("Learn to sail");
+    assert.equal(back.status, "active");
+    await call(`/goals/${goal.id}/delete`, { revision: back.revision });
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("a stale edit is refused and the form reloads the goal instead of overwriting it", async () => {
     const deck = await goalNamed(DECK);
     const { page, problems, context } = await open(`#goals/${deck.id}`);
     await page.getByRole("heading", { name: DECK, level: 2 }).waitFor({ timeout: 60_000 });
-    await detail(page).getByRole("button", { name: "Edit goal" }).click();
+    await act(page, "Edit");
     const edit = page.getByRole("dialog", { name: "Edit goal" });
     await edit.waitFor();
     // Someone else changes the goal meanwhile (another tab, Rika).
@@ -294,15 +383,13 @@ describe("Goals view", () => {
 });
 
 describe("Morning brief", () => {
-  test("the Rika panel's chip on home carries today's brief: a popover that lists it, marks it seen and opens a goal", async () => {
+  test("home's chip carries today's brief: a popover that lists it, marks it seen and opens a goal", async () => {
     const { brief } = await call("/rika/brief");
     assert.ok(brief.items.length > 0, "the demo brief has no items");
     const { page, problems, context } = await open("#today");
-    // Design review: home has no separate brief widget; the chip is the one place.
-    const chip = page.locator(".home").getByRole("region", { name: "Rika" }).getByRole("button", { name: /^Morning brief, / });
+    const chip = page.locator(".home").getByRole("button", { name: /^Morning brief/ });
     await chip.waitFor({ timeout: 60_000 });
-    assert.equal(await page.getByRole("region", { name: "Home widgets" }).getByRole("region", { name: "Morning brief" }).count(), 0, "home still has a brief widget");
-    assert.equal(await chip.textContent(), `Morning brief · ${brief.items.length}`);
+    assert.equal(await chip.getAttribute("aria-label"), "Morning brief, new");
     // Keyboard: focus the chip and open it with Enter.
     await chip.focus();
     await page.keyboard.press("Enter");
@@ -313,7 +400,6 @@ describe("Morning brief", () => {
     assert.ok(popBox.y + popBox.height <= chipBox.y || popBox.y >= chipBox.y + chipBox.height, "the popover covers its chip");
     assert.ok(popBox.y >= 0 && popBox.y + popBox.height <= page.viewportSize().height, "the popover leaves the window");
     assert.equal(await popover.getByRole("list").getByRole("link").count(), brief.items.length);
-    assert.ok(await popover.getByRole("link", { name: "Open Goals" }).isVisible());
     await page.waitForFunction(async () => (await (await fetch("/api/rika/brief", { headers: { "X-Kitty-Secret": window.__KITTY_UI_SECRET__ } })).json()).brief.seen === true);
     await page.waitForFunction(() => !document.querySelector(".brief-chip")?.getAttribute("aria-label")?.endsWith(", new"));
     await page.keyboard.press("Escape");
@@ -332,30 +418,29 @@ describe("Morning brief", () => {
 
   test("Ctrl K offers Morning brief and Goals", async () => {
     const { page, problems, context } = await open("#today");
-    await page.getByRole("region", { name: "Rika" }).getByRole("button", { name: /^Morning brief, / }).waitFor({ timeout: 60_000 });
+    await page.locator(".home").getByRole("button", { name: /^Morning brief/ }).waitFor({ timeout: 60_000 });
     await page.keyboard.press("Control+k");
-    await page.getByRole("combobox", { name: /^Search sections/ }).fill("Morning brief");
+    await page.getByRole("combobox", { name: /^Search pages/ }).fill("Morning brief");
     await page.keyboard.press("Enter");
-    await page.getByRole("dialog", { name: "Morning brief" }).waitFor();
-    await page.keyboard.press("Escape");
+    const { brief } = await call("/rika/brief");
+    await page.getByRole("link", { name: new RegExp(brief.items[0].title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) }).first().waitFor();
     await page.keyboard.press("Control+k");
-    await page.getByRole("combobox", { name: /^Search sections/ }).fill("Goals");
+    await page.getByRole("combobox", { name: /^Search pages/ }).fill("Goals");
     await page.keyboard.press("Enter");
-    await page.getByRole("complementary", { name: "Your goals" }).waitFor();
+    await goalList(page).waitFor();
     assert.deepEqual(problems, []);
     await context.close();
   });
 });
 
 describe("Rika alerts", () => {
-  test("an urgent match toasts once as a strong match, and Open shows its goal", async () => {
+  test("an urgent match toasts once, and Open shows its goal", async () => {
     const { alerts } = await call("/rika/alerts");
     assert.ok(alerts.length > 0, "the demo has no urgent match");
     const alert = alerts[0];
     const { page, problems, context } = await open("#today");
     const toast = page.getByRole("list", { name: "New notifications" }).getByRole("listitem").filter({ hasText: alert.title }).first();
     await toast.waitFor({ timeout: 60_000 });
-    assert.match(await toast.textContent(), /Rika · strong match/);
     await toast.getByRole("button", { name: "Open", exact: true }).click();
     const goal = (await call("/goals")).goals.find((item) => item.id === alert.goal_id);
     await page.getByRole("heading", { name: goal.title, level: 2 }).waitFor({ timeout: 30_000 });
@@ -363,7 +448,7 @@ describe("Rika alerts", () => {
     await page.reload();
     await page.getByRole("heading", { name: goal.title, level: 2 }).waitFor({ timeout: 60_000 });
     await page.waitForTimeout(1500);
-    assert.equal(await page.getByText("Rika · strong match").count(), 0);
+    assert.equal(await page.getByRole("list", { name: "New notifications" }).getByRole("listitem").filter({ hasText: alert.title }).count(), 0);
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -375,43 +460,7 @@ describe("Rika alerts", () => {
     const { page, problems, context } = await open("#today", { quiet });
     await page.locator(".wordmark").waitFor({ timeout: 60_000 });
     await page.waitForFunction((key) => JSON.parse(localStorage.getItem("kitty.notify.ledger") ?? "{}").held?.includes(key), alerts[0].key, { timeout: 30_000 });
-    assert.equal(await page.getByText("Rika · strong match").count(), 0, "an alert toasted during quiet hours");
-    assert.deepEqual(problems, []);
-    await context.close();
-  });
-});
-
-describe("themes and motion", () => {
-  for (const theme of ["kitty", "liquid-glass"]) {
-    test(`the Goals view and the brief popover render in the ${theme} theme`, async () => {
-      const internship = await goalNamed(INTERNSHIP);
-      const { page, problems, context } = await open(`#goals/${internship.id}`, { theme });
-      await page.getByRole("heading", { name: INTERNSHIP, level: 2 }).waitFor({ timeout: 60_000 });
-      assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), theme);
-      // Text and controls stay readable: the title is opaque ink, never the surface colour.
-      const [ink, fill] = await detail(page).evaluate((node) => [getComputedStyle(node.querySelector("h2")).color, getComputedStyle(node).backgroundColor]);
-      assert.notEqual(ink, fill);
-      // Away from home the chip is in Rika's drawer.
-      await page.keyboard.press("Control+j");
-      await page.getByRole("dialog", { name: "Rika" }).getByRole("button", { name: /^Morning brief, / }).click();
-      const popover = page.getByRole("dialog", { name: "Morning brief" });
-      await popover.waitFor();
-      assert.ok((await popover.boundingBox()).width >= 300);
-      assert.deepEqual(problems, []);
-      await context.close();
-    });
-  }
-
-  test("Reduce motion stills the measure bars and the progress ring", async () => {
-    const internship = await goalNamed(INTERNSHIP);
-    const { page, problems, context } = await open(`#goals/${internship.id}`, { reducedMotion: "reduce" });
-    await page.getByRole("heading", { name: INTERNSHIP, level: 2 }).waitFor({ timeout: 60_000 });
-    const durations = await detail(page).evaluate((node) => [
-      getComputedStyle(node.querySelector("[role=progressbar] > span")).transitionDuration,
-      getComputedStyle(node.querySelector(".timer-ring .progress")).transitionDuration,
-    ]);
-    // No visible transition is left (at most a millisecond).
-    for (const duration of durations) assert.ok(parseFloat(duration) <= 0.001, `still moves for ${duration}`);
+    assert.equal(await page.getByRole("list", { name: "New notifications" }).getByRole("listitem").filter({ hasText: alerts[0].title }).count(), 0, "an alert toasted during quiet hours");
     assert.deepEqual(problems, []);
     await context.close();
   });

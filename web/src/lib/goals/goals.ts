@@ -1,10 +1,11 @@
 /**
- * Goals (docs/rika-design.md Q14 A) and the morning brief (Q15 A): the wire shapes served
- * by kitty.web_goals and the pure helpers the Goals view, the home widget and the Rika
- * bar's brief chip share.
+ * Goals and the morning brief: the wire shapes served by kitty.web_goals, and the pure helpers the Goals page,
+ * home's card and the brief share.
  */
 export type Id = number | string;
 export type GoalStatus = "active" | "paused" | "done" | "dropped";
+/** What the goal form keeps under More. */
+export type GoalPart = "why" | "measures";
 export type MeasureAuto = null | "applications" | "study_minutes" | "tasks_done" | "math_mastered";
 export type Measure = { id: string; label: string; target: number; unit: string; current: number; auto: MeasureAuto; computed: boolean };
 export type LinkKind = "note" | "block" | "task" | "job" | "study_session" | "math_topic" | "opportunity" | "event" | "mail";
@@ -59,7 +60,7 @@ export const STATUSES: { value: GoalStatus; label: string }[] = [
   { value: "active", label: "Active" },
   { value: "paused", label: "Paused" },
   { value: "done", label: "Done" },
-  { value: "dropped", label: "Dropped" },
+  { value: "dropped", label: "Archived" },
 ];
 export const statusLabel = (status: GoalStatus) => STATUSES.find((item) => item.value === status)?.label ?? status;
 
@@ -74,25 +75,13 @@ export const KIND_LABEL: Record<LinkKind, string> = {
   event: "Calendar",
   mail: "Mail",
 };
-export const KIND_TONE: Record<LinkKind, string> = {
-  note: "var(--c3)",
-  block: "var(--c3)",
-  task: "var(--c1)",
-  job: "var(--c4)",
-  study_session: "var(--c3)",
-  math_topic: "var(--c3)",
-  opportunity: "var(--c5)",
-  event: "var(--c1)",
-  mail: "var(--c2)",
-};
-/** What an auto measure counts (Measure.auto); a manual measure is "". */
+/** What an auto measure counts (Measure.auto). */
 export const AUTO_CHOICES: { value: Exclude<MeasureAuto, null>; label: string; unit: string }[] = [
   { value: "applications", label: "Applications sent", unit: "" },
   { value: "study_minutes", label: "Study minutes", unit: "min" },
   { value: "tasks_done", label: "Tasks done", unit: "" },
   { value: "math_mastered", label: "Math topics mastered", unit: "" },
 ];
-export const autoLabel = (auto: MeasureAuto) => AUTO_CHOICES.find((item) => item.value === auto)?.label ?? "";
 
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
 export const measureFraction = (measure: Pick<Measure, "current" | "target">) =>
@@ -128,11 +117,12 @@ export function dayLabel(day: string, locale?: string): string {
   return Number.isNaN(date.getTime()) ? day : date.toLocaleDateString(locale, { month: "short", day: "numeric", year: "numeric" });
 }
 
-/** The target chip: "by Mar 15, 2027 · 133 days left"; "" without a target date. */
-export function targetLabel(goal: Pick<Goal, "target_date" | "days_left">, locale?: string): string {
-  if (!goal.target_date) return "";
-  const left = daysLeftLabel(goal.days_left);
-  return `by ${dayLabel(goal.target_date, locale)}${left ? ` · ${left}` : ""}`;
+/** What a goal's row says at its right: how long is left, or what it is instead of active. */
+export function dueWord(goal: Pick<Goal, "status" | "days_left">): string {
+  if (goal.status !== "active") return statusLabel(goal.status);
+  if (goal.days_left === null || !Number.isFinite(goal.days_left)) return "";
+  if (goal.days_left < 0) return "Overdue";
+  return goal.days_left === 0 ? "Today" : `${goal.days_left} ${goal.days_left === 1 ? "day" : "days"}`;
 }
 
 const localDay = (value: string) => {
@@ -156,24 +146,18 @@ export function pace(goal: Pick<Goal, "status" | "target_date" | "created_at" | 
   return goal.progress + 0.05 >= elapsed || elapsed === 0 ? "on track" : "behind";
 }
 
-/** "91% fit" when a model classified the match; a keyword match's score is no fit, so it says so. */
+/** How the open goal stands, in words and in the colour that means it; null when there is nothing to say. */
+export function goalState(goal: Pick<Goal, "status" | "target_date" | "days_left" | "created_at" | "progress" | "measures">, now = new Date()): { label: string; tone: string } | null {
+  if (goal.status === "done") return { label: "Done", tone: "var(--success)" };
+  if (goal.status !== "active") return { label: statusLabel(goal.status), tone: "var(--muted)" };
+  if (goal.days_left !== null && goal.days_left < 0) return { label: "Overdue", tone: "var(--error)" };
+  const speed = pace(goal, now);
+  return speed && (speed === "behind" ? { label: "Behind", tone: "var(--warning)" } : { label: "On track", tone: "var(--success)" });
+}
+
+/** "91% fit" when a model classified the match; a keyword match's score is no fit, so it says nothing. */
 export const fitLabel = (match: Pick<Match, "score" | "classified_by">) =>
-  match.classified_by === "model" ? `${percent(match.score)}% fit` : "keyword match";
-
-/** A match's second line: "posted 2 h ago · 91% fit · Summer internship". */
-export function matchLine(match: Pick<Match, "detail" | "score" | "classified_by" | "goal_title">, withGoal = true): string {
-  return [match.detail, fitLabel(match), withGoal ? match.goal_title : ""].filter(Boolean).join(" · ");
-}
-
-/** "2 replies drafted · 1 scheduled"; "" when the brief touched no mail. */
-export function mailLine(mail: Brief["mail"] | null | undefined): string {
-  if (!mail) return "";
-  return [
-    mail.drafted ? `${mail.drafted} ${mail.drafted === 1 ? "reply" : "replies"} drafted` : "",
-    mail.scheduled ? `${mail.scheduled} scheduled` : "",
-    mail.sent ? `${mail.sent} sent` : "",
-  ].filter(Boolean).join(" · ");
-}
+  match.classified_by === "model" ? `${percent(match.score)}% fit` : "";
 
 export const linkKey = (item: { kind: string; ref: string }) => `${item.kind}:${item.ref}`;
 

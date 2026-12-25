@@ -13,36 +13,29 @@
   const last = $derived(points.at(-1));
 </script>
 
-<svg class="spark" width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label={label} data-points={values.length}>
-  <line class="base" x1={PAD} x2={w - PAD} y1={h - PAD} y2={h - PAD} />
+<svg class="spark" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={label} data-points={values.length}>
+  <line x1="0" x2={w} y1={h - PAD} y2={h - PAD} />
   {#if points.length > 1}<polyline points={points.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ")} />{/if}
-  {#each points.slice(0, -1) as [x, y], index (index)}<circle cx={x} cy={y} r="2.2" class="point" />{/each}
-  {#if last}<circle cx={last[0]} cy={last[1]} r="4" class="last" />{/if}
+  {#if last}<rect x={last[0] - 3} y={last[1] - 3} width="6" height="6" />{/if}
 </svg>
 
 <style>
   .spark {
     display: block;
-    max-width: 100%;
+    width: 100%;
+    height: auto;
     overflow: visible;
   }
-  .base {
+  line {
     stroke: var(--hairline);
-    stroke-width: 1;
   }
   polyline {
     fill: none;
     stroke: var(--accent);
     stroke-width: 2;
     stroke-linejoin: round;
-    stroke-linecap: round;
   }
-  .point {
-    fill: color-mix(in srgb, var(--accent) 70%, var(--ink));
-  }
-  .last {
-    fill: var(--accent);
-    stroke: var(--solid-void, var(--br-void, #000));
-    stroke-width: 2;
+  rect {
+    fill: var(--ink);
   }
 </style>

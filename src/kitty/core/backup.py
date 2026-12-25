@@ -88,7 +88,7 @@ EXCLUDED = (
     {"category": "Keys and passwords",
      "reason": "API keys, account passwords and this device's sync key stay in the keyring or .private/"},
     {"category": "Sign-ins", "reason": "Google, Gmail, Microsoft and Slack tokens; sign in again"},
-    {"category": "Paired devices", "reason": "pair again from Settings → Devices"},
+    {"category": "Paired devices", "reason": "pair again from Settings → Devices and apps"},
     {"category": "Paired programs and phones", "reason": "their tokens are revoked in the copy; pair again"},
     {"category": "Email-verification handoffs", "reason": "live authorizations, not kept"},
     {"category": "GitHub backup connection", "reason": "connect it again in Settings → Backup"},

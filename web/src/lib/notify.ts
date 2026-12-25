@@ -1,5 +1,5 @@
 /**
- * Notifications (docs/frontend-redesign-design.md Q60): every reminder source becomes a
+ * Notifications: every reminder source becomes a
  * notice that toasts once, lands in the notification center, and is held during quiet
  * hours until a morning digest hands it over. Delivery state is remembered per browser
  * profile, so a reload never re-toasts what you have already seen.
@@ -42,9 +42,6 @@ export function clock(minutes: number): string {
 }
 
 export const minuteOfDay = (date: Date) => date.getHours() * 60 + date.getMinutes();
-
-/** Length of the quiet window in minutes. */
-export const quietSpan = (quiet: QuietHours) => (quiet.to - quiet.from + 1440) % 1440;
 
 export function inQuietHours(quiet: QuietHours, minute: number): boolean {
   if (!quiet.enabled || quiet.from === quiet.to) return false;

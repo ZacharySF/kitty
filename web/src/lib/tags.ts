@@ -1,4 +1,4 @@
-// Tags (platform design Q13): the /api/tags client (src/kitty/web_tags.py) and the small
+// Tags: the /api/tags client (src/kitty/web_tags.py) and the small
 // helpers the Tags settings and tag pages share. A tag's name and aliases match like
 // keywords; terms shorter than three characters match only when the tag opts in.
 import { api } from "./api.ts";
@@ -33,7 +33,6 @@ export type TagPageData = {
 export type TagFields = { name?: string; keywords?: string[]; aliases?: string[]; mode?: TagMode | null; short?: boolean };
 
 export const MODE_LABELS: Record<TagMode, string> = { suggest: "Suggest", always: "Always attach" };
-export const SOURCE_LABELS: Record<TaggedBlock["source"], string> = { manual: "by hand", auto: "automatically", accepted: "from a suggestion" };
 
 export const listTags = () => api<TagsState>("/tags");
 export const setTagMode = (mode: TagMode, revision: number) => api<{ mode: TagMode; revision: number }>("/tags/settings", { mode, revision });
@@ -42,7 +41,6 @@ export const updateTag = (id: string, fields: TagFields) => api<TagRecord>("/tag
 export const deleteTag = (id: string) => api<{ deleted: string }>("/tags/delete", { id });
 export const findTag = (name: string) => api<{ id: string | null }>(`/tags/find?name=${encodeURIComponent(name)}`);
 export const linkAll = (id: string) => api<{ linked: number }>("/tags/link-all", { id });
-export const attachTag = (block: string, tag: string) => api("/tags/attach", { block, tag });
 export const removeTag = (block: string, tag: string) => api("/tags/remove", { block, tag });
 export function tagPage(id: string, offset = 0): Promise<TagPageData> {
   return api<TagPageData>(`/tags/page?id=${encodeURIComponent(id)}${offset ? `&offset=${offset}` : ""}`);

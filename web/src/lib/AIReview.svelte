@@ -2,21 +2,13 @@
   import type { Snippet } from "svelte";
   import { api, type TaskRecord } from "./api";
   import type { MindMapFeedbackRequest } from "./mindMapFeedback";
-  import { useWorkspaceContext } from "./workspaceContext.svelte";
-  const pane = useWorkspaceContext();
-  const instanceId = $props.id();
-  const controlId = `${pane.id}-ai-review-${instanceId}`;
-  let {
-    purpose,
-    text,
-    demo = false,
-    onresult,
-    mindMap,
-    preview: request,
-    draft,
-    active = true,
-    previewLabel = "Review AI request",
-  }: {
+
+  /**
+   * One question to an AI, asked in two presses: the first shows who gets it, the most it can cost and exactly what is
+   * sent (the server prepares that request and answers only it); Send approves and sends it. The answer is a draft:
+   * `onresult` takes it, or it is shown here (by `draft`, if given).
+   */
+  let { purpose, text, demo = false, onresult, mindMap, preview: request, draft, active = true, previewLabel = "Ask AI" }: {
     purpose: string;
     text: string;
     demo?: boolean;
@@ -24,208 +16,145 @@
     mindMap?: MindMapFeedbackRequest;
     /** A feature's own preview route that builds the reviewed text server-side (e.g. `/math/explain`). */
     preview?: { path: string; body: Record<string, unknown> };
-    /** Renders the returned draft instead of the plain text block. */
     draft?: Snippet<[string]>;
     active?: boolean;
     previewLabel?: string;
   } = $props();
-  /** The reviewed plan; `effect` is its proposed `ai_request` effect, run by digest.
-   * `provider` follows Rika's brain: an omp request is billed by omp's sign-in (maximum $0). */
+
+  /** The prepared request; `effect` is its proposed `ai_request` effect, run by digest. With omp there is no price: its own sign-in pays. */
   type Review = {
-    purpose: string;
     provider: "openrouter" | "omp";
     model: string;
     text: string;
     system_prompt: string;
-    max_output_tokens: number;
     maximum_cost_usd: number;
     privacy_notice: string;
-    effect: { id: string; digest: string; expires_at: string };
+    effect: { id: string; digest: string };
   };
   let review = $state<Review | null>(null);
   let busy = $state(false);
-  let approved = $state(false);
-  let budget = $state(0.05);
   let error = $state("");
   let output = $state("");
-  let cost = $state<number | null>(null);
-  let billedByOmp = $state(false);
-  let reviewedRequest = $state("");
-  let outputRequest = $state("");
-  const requestKey = $derived(JSON.stringify(request ?? mindMap ?? { purpose, text }));
-  const stale = $derived(reviewedRequest !== requestKey);
-  $effect(() => {
-    if (!active) approved = false;
-  });
-  async function preview() {
-    if (!active || busy || demo || (mindMap && (!mindMap.question.trim() || !mindMap.graph.nodes.length))) return;
-    const selectedRequest = requestKey;
-    const body = request
-      ? request.body
-      : mindMap
-        ? JSON.parse(selectedRequest) as MindMapFeedbackRequest
-        : { purpose, text };
+  let reviewed = $state("");
+  let answered = $state("");
+  const asked = $derived(JSON.stringify(request ?? mindMap ?? { purpose, text }));
+  const ready = $derived(active && !demo && !busy && Boolean(text.trim()) && (!mindMap || Boolean(mindMap.question.trim() && mindMap.graph.nodes.length)));
+  /** Whole cents, never under the most the request can cost. */
+  const budget = $derived(review ? Math.max(0.01, Math.ceil(review.maximum_cost_usd * 100) / 100) : 0);
+
+  async function attempt(work: () => Promise<void>) {
     busy = true;
     error = "";
-    approved = false;
-    review = null;
-    try {
-      review = await api<Review>(
-        request ? request.path : mindMap ? "/ai/mind-map/preview" : "/ai/preview",
-        body,
-      );
-      reviewedRequest = selectedRequest;
-      budget = Math.max(0.01, Math.ceil(review.maximum_cost_usd * 100) / 100);
-    } catch (e) {
-      error = String(e instanceof Error ? e.message : e);
-    } finally {
-      busy = false;
-    }
+    try { await work(); } catch (cause) { error = (cause as Error).message; } finally { busy = false; }
   }
-  async function run() {
-    if (!active || demo || !review || stale || !approved || busy) return;
-    busy = true;
-    const sentRequest = requestKey;
-    error = "";
+  const prepare = () => attempt(async () => {
+    const now = asked;
+    review = await api<Review>(request?.path ?? (mindMap ? "/ai/mind-map/preview" : "/ai/preview"), request?.body ?? mindMap ?? { purpose, text });
+    reviewed = now;
+  });
+  const send = () => attempt(async () => {
+    if (!review) return;
+    const now = reviewed;
     output = "";
-    try {
-      const started = await api<{ task: TaskRecord }>("/ai/run", {
-        effect_id: review.effect.id,
-        digest: review.effect.digest,
-        confirmed: true,
-        budget_usd: budget,
-      });
-      let task = started.task;
-      while (task.status === "running") {
-        await new Promise((r) => setTimeout(r, 600));
-        task = await api<TaskRecord>(`/tasks/${task.id}`);
-      }
-      review = null;
-      approved = false;
-      if (task.status === "failed")
-        throw new Error(task.error || "AI request failed");
-      const result = task.result as { text: string; cost_usd: number | null; provider: string };
-      output = result.text;
-      outputRequest = sentRequest;
-      cost = result.cost_usd;
-      billedByOmp = result.provider === "omp";
-    } catch (e) {
-      error = String(e instanceof Error ? e.message : e);
-    } finally {
-      busy = false;
+    let { task } = await api<{ task: TaskRecord }>("/ai/run", { effect_id: review.effect.id, digest: review.effect.digest, confirmed: true, budget_usd: budget });
+    while (task.status === "running") {
+      await new Promise((done) => setTimeout(done, 600));
+      task = await api<TaskRecord>(`/tasks/${task.id}`);
     }
+    review = null;
+    if (task.status === "failed") throw new Error(task.error || "The AI did not answer");
+    const answer = (task.result as { text: string }).text;
+    if (onresult) return onresult(answer);
+    output = answer;
+    answered = now;
+  });
+  function copy() {
+    navigator.clipboard.writeText(output).catch(() => (error = "The clipboard is not available. Select the text to copy it."));
   }
 </script>
 
-<section class="ai-review" aria-label="Reviewed AI assistance">
-  <p class="muted">
-    Only this text is sent. Treat the answer as a draft; nothing is changed for you.
-  </p>
-  <button
-    class="button"
-    onclick={preview}
-    disabled={!active || busy || !text.trim() || demo ||
-      (mindMap && (!mindMap.question.trim() || !mindMap.graph.nodes.length))}
-    >{busy ? "Working…" : previewLabel}</button
-  >
-  {#if error}<p class="error-banner" role="alert">{error}</p>{/if}
-  {#if review}
-    <div class="review-box">
-      <strong>{review.model}</strong>
-      <p>
-        {review.provider === "omp"
-          ? "Billed by omp's sign-in, outside the daily limit"
-          : `Maximum token cost: $${review.maximum_cost_usd.toFixed(6)}`} · {review.max_output_tokens}
-        output tokens
-      </p>
-      <p class="muted">{review.privacy_notice}</p>
+<div class="ai-review">
+  {#if review && reviewed === asked}
+    <div class="slab ask" role="group" aria-label="Send to AI">
+      <p><b>{review.model}</b><span>{review.provider === "omp" ? "through omp" : `at most $${budget.toFixed(2)}`}</span></p>
       <details>
-        <summary>Exact text and instructions sent</summary>
-        <h4>Selected text</h4>
+        <summary>What is sent</summary>
+        <p>{review.privacy_notice}</p>
         <pre>{review.text}</pre>
-        <h4>Instructions</h4>
         <pre>{review.system_prompt}</pre>
       </details>
-      {#if review.provider !== "omp"}<label for={`${controlId}-budget`}
-        >Request spending limit (USD)<input
-          id={`${controlId}-budget`}
-          type="number"
-          bind:value={budget}
-          min={0}
-          max={100}
-          step="0.01"
-        /></label
-      >{/if}
-      <label class="approval" for={`${controlId}-approval`}
-        ><input id={`${controlId}-approval`} type="checkbox" bind:checked={approved} /> I approve sending this
-        text{review.provider === "omp" ? " through omp" : " and the bounded paid request"}.</label
-      >
-      {#if stale}<p role="alert">Selection changed. Review again.</p>{/if}
-      <button
-        class="button primary"
-        onclick={run}
-        disabled={!active || busy ||
-          stale ||
-          !approved ||
-          budget < review.maximum_cost_usd}>Send approved request</button
-      >
+      <div class="acts">
+        <button type="button" class="button" disabled={busy} onclick={() => (review = null)}>Cancel</button>
+        <button type="button" class="button primary" disabled={!active || busy} onclick={send}>{busy ? "Asking…" : "Send"}</button>
+      </div>
     </div>
+  {:else}<button type="button" class="button" disabled={!ready} title={demo ? "Off in the demo" : undefined} onclick={prepare}>{previewLabel}</button>{/if}
+  {#if error}<p class="failed" role="alert">{error}</p>{/if}
+  {#if output}
+    <section aria-label="AI draft" aria-live="polite">
+      {#if answered !== asked}<p class="old" role="status">This answers an earlier question.</p>{/if}
+      {#if draft}{@render draft(output)}{:else}<pre class="answer">{output}</pre>{/if}
+      <button type="button" class="text-button" onclick={copy}>Copy</button>
+    </section>
   {/if}
-  {#if output}<div class="review-box">
-      <h3>AI draft — check before using</h3>
-      {#if outputRequest !== requestKey}
-        <p role="status">This draft belongs to an earlier selection or question, not the current one. Review and send again for new feedback.</p>
-      {/if}
-      {#if draft}{@render draft(output)}{:else}<pre class="draft">{output}</pre>{/if}
-      <small
-        >{billedByOmp
-          ? "Billed by omp's sign-in"
-          : `Reported cost: ${cost === null ? "not provided; maximum remains reserved" : `$${cost.toFixed(6)}`}`}</small
-      >{#if onresult}<button class="button" disabled={!active} onclick={() => onresult?.(output)}
-          >Use this draft for review</button
-        >{/if}<button
-        class="button"
-        onclick={() =>
-          navigator.clipboard.writeText(output).catch(() => {
-            error = "Clipboard unavailable; select the draft to copy.";
-          })}>Copy draft</button
-      >
-    </div>{/if}
-</section>
+</div>
 
 <style>
   .ai-review {
     display: grid;
-    gap: 0.7rem;
-  }
-  .review-box {
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 1rem;
-    display: grid;
-    gap: 0.75rem;
+    gap: 10px;
+    justify-items: start;
     min-width: 0;
   }
-  pre {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    max-height: 28rem;
-    overflow: auto;
-    font: inherit;
-  }
-  label {
+  .ask,
+  section {
     display: grid;
-    gap: 0.3rem;
+    gap: 10px;
+    justify-self: stretch;
+    min-width: 0;
   }
-  .approval {
+  .ask {
+    padding: 12px 14px;
+  }
+  p {
+    margin: 0;
+  }
+  .ask > p {
     display: flex;
-    align-items: flex-start;
-    gap: 0.7rem;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 2px 12px;
   }
-  .approval input {
-    width: auto;
+  .ask span,
+  .old,
+  details p {
+    color: var(--muted);
   }
-  .draft {
-    line-height: 1.65;
+  pre {
+    max-height: 280px;
+    margin: 8px 0 0;
+    overflow: auto;
+    color: var(--muted);
+    font: 400 var(--fs-label) / 1.55 var(--font-ui);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+  .answer {
+    max-height: none;
+    margin: 0;
+    color: var(--ink);
+    font-size: inherit;
+    line-height: 1.6;
+  }
+  .acts {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .failed {
+    color: var(--error);
+  }
+  section > .text-button {
+    justify-self: start;
   }
 </style>

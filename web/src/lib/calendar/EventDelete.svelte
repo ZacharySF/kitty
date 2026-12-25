@@ -18,23 +18,20 @@
   onclick={(event) => { event.stopPropagation(); if (event.detail < 2) ondelete(); }}><span><Icon name="close" size={12} /></span></button>
 
 <style>
-  /* A 24px target around a smaller disc in the page colour, so it reads on any event colour. */
+  /* A 24px target around a smaller square in the pane's colour, so it reads on any event colour. */
   .event-x {
     position: absolute;
     /* The corner; on a row shorter than the target, centred on it. */
     top: min(0px, (100% - 24px) / 2);
-    right: var(--event-x-right, 0px);
+    right: 0;
     z-index: 2;
     display: grid;
     place-items: center;
     width: 24px;
     height: 24px;
     padding: 0;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
+    background: none;
     color: var(--ink);
-    cursor: pointer;
     opacity: 0;
     pointer-events: none;
     transition: opacity var(--motion-ms) var(--motion-ease);
@@ -50,15 +47,13 @@
     place-items: center;
     width: 18px;
     height: 18px;
-    border: 1px solid var(--hairline);
-    border-radius: 999px;
-    background: var(--canvas);
+    border-radius: min(4px, var(--r-panel));
+    background: var(--solid-panel);
   }
   .event-x:hover span {
-    border-color: var(--error);
     color: var(--error);
   }
-  /* The shared ring, pulled in onto the disc's edge: an event's block clips whatever lies outside it. */
+  /* The shared ring, pulled in onto the square's edge: an event's block clips whatever lies outside it. */
   .event-x:focus-visible {
     outline-offset: -3px;
   }

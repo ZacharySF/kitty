@@ -1,4 +1,4 @@
-// Browser fixture for tests/calendarColors.browser.test.mjs. Mounts the real Calendar
+// Browser fixture for tests/calendarColors and calendarQuickAdd. Mounts the real Calendar
 // view with an in-memory stand-in for rika!'s calendar API; every record is synthetic.
 import { mount } from "svelte";
 import "/src/styles.css";
@@ -48,7 +48,7 @@ window.fetch = async (input, init = {}) => {
   const path = url.pathname.replace(/^\/api/, "");
   calls.push({ path, method, body });
   if (path === "/calendar" && method === "GET")
-    return json({ calendars, events, tasks, subjects, activity: [], reminders: [], conflicts: [], free: [], busy: [] });
+    return json({ calendars, events, tasks, subjects });
   if (path === "/calendar/time") return json({ value: new Date(body.value).toISOString() });
   if (path === "/calendar/google/status")
     return json({ client_present: false, authorized: false, tasks_authorized: false, steps: [], selected: [], notice: "",

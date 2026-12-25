@@ -76,11 +76,6 @@ impl Date {
         (self.days() + 3).rem_euclid(7) as u32
     }
 
-    /// Day of the year, 1-based.
-    pub fn ordinal(self) -> u32 {
-        (self.days() - Date { year: self.year, month: 1, day: 1 }.days() + 1) as u32
-    }
-
     pub fn add_days(self, days: i64) -> Option<Self> {
         let target = self.days().checked_add(days)?;
         (FIRST_DAY..END_DAY).contains(&target).then(|| Self::from_days(target))
@@ -131,13 +126,6 @@ impl Zone {
             (Zone::Utc, Zone::Utc) => true,
             (Zone::Iana(a, _), Zone::Iana(b, _)) => a == b,
             _ => false,
-        }
-    }
-
-    pub fn key(&self) -> Option<&str> {
-        match self {
-            Zone::Iana(name, _) => Some(name),
-            _ => None,
         }
     }
 
@@ -258,10 +246,6 @@ impl Dt {
     /// The instant (aware values only; a naive one is taken as UTC).
     pub fn utc(&self) -> i64 {
         self.wall - self.utcoffset().unwrap_or(0)
-    }
-
-    pub fn naive(&self) -> Self {
-        Self { wall: self.wall, zone: None, fold: self.fold }
     }
 
     /// `replace(tzinfo=zone, fold=fold)`.

@@ -40,13 +40,12 @@
   function step(by: number) {
     if (themes.length) index = (index + by + themes.length) % themes.length;
   }
-  /** Where a theme sits from the centre, the short way round. */
+  /** How far a theme sits from the centre: the short way round when there are enough that the ends stay out of sight. */
   function offset(at: number) {
     const count = themes.length;
-    let distance = at - index;
-    if (distance > count / 2) distance -= count;
-    if (distance < -count / 2) distance += count;
-    return distance;
+    const distance = at - index;
+    if (count < 7) return distance;
+    return distance > count / 2 ? distance - count : distance < -count / 2 ? distance + count : distance;
   }
   function key(event: KeyboardEvent) {
     const chord = (event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "y";
@@ -60,25 +59,22 @@
   }
 </script>
 
-<dialog bind:this={dialog} class="theme-carousel" aria-label="Themes" tabindex="-1"
-  oncancel={(event) => { event.preventDefault(); oncancel(); }}
-  onkeydown={key}>
+<dialog bind:this={dialog} class="theme-carousel" aria-label="Themes" tabindex="-1" oncancel={(event) => { event.preventDefault(); oncancel(); }}
+  onclick={(event) => { if (event.target === dialog) oncancel(); }} onkeydown={key}>
   <div class="strip">
     {#each themes as theme, at (theme.id)}
       {@const away = offset(at)}
-      <button type="button" class="card" data-theme-card aria-current={at === index ? "true" : undefined}
-        aria-label={theme.label} tabindex={at === index ? 0 : -1} class:far={Math.abs(away) > 2}
-        style:--away={away} style:--distance={Math.abs(away)}
-        onclick={() => { index = at; onkeep(theme.id); }}>
-        <span class="window" style:background={theme.roles.void} style:border-color={theme.roles.line}>
-          <span class="bar" style:background={theme.roles.structure}></span>
-          <span class="dots">
-            {#each theme.graph.slice(0, 4) as colour, dot (dot)}<i style:background={colour}></i>{/each}
-          </span>
+      <button type="button" class="card" data-theme-card aria-current={at === index ? "true" : undefined} aria-label={theme.label} tabindex={at === index ? 0 : -1} class:far={Math.abs(away) > 2}
+        style:--away={away} style:--distance={Math.abs(away)} onclick={() => { index = at; onkeep(theme.id); }}>
+        <span class="window" style:background={theme.roles.void} style:--line={theme.roles.line}>
+          <span class="side" style:background={theme.roles.panel}><i style:background={theme.roles.signal}></i>{#each [0, 1, 2, 3] as line (line)}<b style:background={theme.roles.mute}></b>{/each}</span>
+          {#each [0, 1, 2, 3] as tile (tile)}
+            <span class="tile" style:background={theme.roles.panel}><em style:background={`linear-gradient(90deg, ${theme.graph[tile]}, ${theme.graph[(tile + 1) % theme.graph.length]})`}></em><b style:background={theme.roles.ink}></b></span>
+          {/each}
         </span>
-        <span class="name">{theme.label}</span>
       </button>
     {/each}
+    <p aria-live="polite">{centred?.label ?? ""}</p>
   </div>
 </dialog>
 
@@ -94,45 +90,46 @@
     padding: 0;
     border: 0;
     border-radius: 0;
-    background: transparent;
+    background: none;
     box-shadow: none;
-    color: var(--ink);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
     outline: none;
     overflow: hidden;
   }
   .theme-carousel[open] {
     display: grid;
     align-content: center;
-    gap: 34px;
   }
-  /* A light veil: the live theme behind is the point. */
-  .theme-carousel::backdrop {
-    background: color-mix(in srgb, var(--canvas, #000) 28%, transparent);
+  /* The live theme behind is the point: nothing veils it but the strip. */
+  :global(:root body) dialog.theme-carousel::backdrop {
+    background: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
   .strip {
+    --w: min(400px, 68vw);
+    --h: calc(var(--w) * 0.62);
     position: relative;
-    height: 230px;
+    height: calc(var(--h) + 116px);
+    border-block: 1px solid var(--hairline);
+    background: var(--solid-panel);
+    transition: background-color var(--motion-ms, 160ms) ease;
   }
-  /* Each card sits by its distance from the centre: the centre one large, the rest smaller and dimmer. */
+  /* Each card sits by its distance from the centre: that one large, the rest smaller and dimmer. */
   .card {
-    --gap: 236px;
     position: absolute;
-    top: 50%;
+    top: calc(36px + var(--h) / 2);
     left: 50%;
-    display: grid;
-    justify-items: center;
-    gap: 10px;
-    width: 220px;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--ink);
-    font: 600 14px var(--font-ui);
-    cursor: pointer;
-    opacity: calc(1 - var(--distance) * 0.28);
-    transform: translate(calc(-50% + var(--away) * var(--gap)), -50%) scale(calc(1.18 - var(--distance) * 0.16));
-    transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 220ms ease;
     z-index: calc(10 - var(--distance));
+    width: var(--w);
+    height: var(--h);
+    padding: 0;
+    background: none;
+    opacity: calc(1 - var(--distance) * 0.3);
+    transform: translate(calc(-50% + var(--away) * var(--w) * (1 - var(--distance) * 0.06)), -50%) scale(calc(1 - var(--distance) * 0.22));
+    transition: transform calc(var(--motion-ms, 160ms) * 2.4) cubic-bezier(0.22, 1, 0.36, 1), opacity calc(var(--motion-ms, 160ms) * 2.4) ease;
+    will-change: transform;
   }
   .card.far {
     opacity: 0;
@@ -141,41 +138,68 @@
   .card:focus-visible {
     outline: none;
   }
-  .card[aria-current="true"] .window {
-    box-shadow: 0 0 0 2px var(--ink), var(--overlay-shadow);
-  }
   .window {
     display: grid;
-    grid-template-rows: 22px 1fr;
-    width: 220px;
-    height: 150px;
-    overflow: hidden;
-    border: 1px solid;
-    border-radius: 14px;
-    box-shadow: var(--overlay-shadow);
-  }
-  .bar {
-    opacity: 0.85;
-  }
-  .dots {
-    display: flex;
-    align-items: end;
+    grid-template-columns: 22% 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
     gap: 8px;
-    padding: 0 16px 16px;
+    width: 100%;
+    height: 100%;
+    padding: 8px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: min(12px, var(--r-panel));
   }
-  .dots i {
-    width: 22px;
-    height: 22px;
-    border-radius: 999px;
+  .card[aria-current="true"] .window {
+    outline: 2px solid var(--ink);
+    outline-offset: 4px;
   }
-  .name {
-    padding: 3px 10px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--solid-panel, #1c1c1c) 80%, transparent);
+  .side,
+  .tile {
+    border: 1px solid var(--line);
+    border-radius: min(6px, var(--r-panel));
+    overflow: hidden;
   }
-  @media (prefers-reduced-motion: reduce) {
-    .card {
-      transition: none;
-    }
+  .side {
+    display: grid;
+    grid-row: span 2;
+    align-content: start;
+    gap: 9px;
+    padding: 10px 9px;
+  }
+  .side i {
+    width: 13px;
+    height: 13px;
+    margin-bottom: 5px;
+    border-radius: min(3px, var(--r-panel));
+  }
+  .side b,
+  .tile b {
+    height: 4px;
+    border-radius: min(2px, var(--r-panel));
+    opacity: 0.5;
+  }
+  .side b:nth-of-type(even) {
+    width: 65%;
+  }
+  .tile b {
+    display: block;
+    width: 38%;
+    margin: 9px;
+    opacity: 0.8;
+  }
+  .tile em {
+    display: block;
+    height: 18px;
+    mask: var(--dither-band);
+  }
+  p {
+    position: absolute;
+    inset: auto 0 22px;
+    max-width: none;
+    margin: 0;
+    color: var(--ink);
+    font: 600 var(--fs-title) / 1.3 var(--font-ui);
+    text-align: center;
   }
 </style>

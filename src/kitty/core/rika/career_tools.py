@@ -131,7 +131,7 @@ def _read_job(ctx: Context, args: dict) -> Result:
 
 def _list_applications(ctx: Context, args: dict) -> Result:
     board = pipeline.board(ctx.conn, track=_track(ctx, args))
-    cards = [card for status, column in board.items() if args.get("status") in (None, status) for card in column]
+    cards = [card for status in PIPELINE_STATUSES if args.get("status") in (None, status) for card in board[status]]
     cards.sort(key=lambda card: card.last_activity_at, reverse=True)
     shown = [{"application_id": card.application_id, "job_id": card.job_id, "company": card.company_name,
               "title": card.title, "status": card.status, "track": card.track, "applied_at": card.applied_at,

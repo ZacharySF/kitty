@@ -17,7 +17,7 @@ const backendPath = (url = "") => url.startsWith("/api") || url.startsWith("/mod
  * install) and rika-server (server/src/packs.rs) reads to tell a build that still carries them.
  */
 const PACKS: Record<string, RegExp[]> = {
-  brain: [/\/src\/lib\/brain\//, /\/node_modules\/three\//, /\/node_modules\/3d-force-graph\//],
+  brain: [/\/src\/lib\/brain\//, /\/node_modules\/three\//],
   // Every theme's module but the default's (themes/kitty stays in the base: it is the look
   // a fresh install opens in). Colours live in themes/catalog.ts, so a theme without its
   // pack still recolours the app; only its art, loader and motif stylesheet are missing.
@@ -107,6 +107,9 @@ export default defineConfig(({ mode }) => {
     ],
     // Small font subsets must remain same-origin under the server's font-src policy.
     build: { assetsInlineLimit: 0 },
+    // Pages load their own code when they open, in markup the dependency scan does not read. Naming every source
+    // file finds what they need before the first page, so opening one never reloads the window.
+    optimizeDeps: { entries: ["index.html", "tests/*.html", "src/**/*.{svelte,ts}"] },
     server: {
       host: "127.0.0.1",
       proxy: {

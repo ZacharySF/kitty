@@ -148,3 +148,20 @@ def test_stop_flag_ends_watching_and_keeps_unsubmitted_tabs(workspace):
 
     assert watch.tabs == [tab]
     assert browser.looks == ["a"]
+
+
+def test_a_watching_run_brings_the_asked_tab_forward_once(workspace):
+    tab = _tab(workspace, "a", GH_FORM, "greenhouse")
+    told = []
+    watch = Watch(hours=1, tabs=[tab], front=tab.job_id, on_shown=lambda *said: told.append(said))
+    looks, shown = [], []
+
+    def look(watched: WatchedTab) -> PageView | None:
+        looks.append(watched.context)
+        if len(looks) == 3:
+            watch.stop.set()
+        return PageView(urls=[GH_FORM])
+
+    watch_tabs(look, workspace.conn, workspace.config, watch, lambda line: None, poll_seconds=0,
+               show=lambda job_id: shown.append(job_id) or True)
+    assert shown == [tab.job_id] and watch.front is None and told == [(tab.job_id, True)]

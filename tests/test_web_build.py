@@ -139,14 +139,14 @@ def test_an_external_editor_save_is_applied_live_and_an_invalid_one_keeps_the_la
 def test_settings_screens_and_the_editor_change_the_same_file(running):
     window = Window(running)
     try:
-        assert running.request("/api/build/preferences", {"ui": {"graph": {"look": "3d"}}, "theme": {"base": "nord"},
+        assert running.request("/api/build/preferences", {"ui": {"brain": {"look": "2d"}}, "theme": {"base": "nord"},
                                                           "name": "Desk"})[0] == 200
         pushed = window.build()
-        assert pushed["build"]["ui"]["graph"]["look"] == "3d" and pushed["build"]["theme"]["base"] == "nord"
+        assert pushed["build"]["ui"]["brain"]["look"] == "2d" and pushed["build"]["theme"]["base"] == "nord"
         text = json.loads(pushed["text"])
-        assert text["ui"]["graph"] == {"look": "3d"} and text["name"] == "Desk"
+        assert text["ui"]["brain"] == {"look": "2d"} and text["name"] == "Desk"
         assert running.request("/api/build/preferences", {"theme": {"css": "x"}})[0] == 400
-        assert running.request("/api/build/preferences", {"ui": {"graph": {"look": "4d"}}})[0] == 400
+        assert running.request("/api/build/preferences", {"ui": {"brain": {"look": "4d"}}})[0] == 400
         assert running.request("/api/build/preferences", {"ui": {"brain": {"speed": 9}}})[0] == 400
         assert running.request("/api/build/preferences", {"keys": {}})[0] == 400
         revision = running.request("/api/tags")[1]["revision"]
@@ -193,24 +193,20 @@ def test_install_with_a_diff_then_roll_back(running):
 
 
 def test_local_preferences_move_once_and_never_overwrite_the_build(running):
-    running.request("/api/build/preferences", {"ui": {"study": {"guide_view": "rail"}}})
-    first = running.request("/api/build/local", {"ui": {"graph": {"look": "3d"},
-                                                        "appearance": {"density": "comfortable"}, "home": {"look": "2d"},
-                                                        "brain": {"layout": "wheel", "colors": {"section": {"notes": "#aabbcc"}}},
-                                                        "notifications": {"quiet": {"enabled": True, "from": 1380, "to": 420}},
-                                                        "flashcards": {"look": "graph"},
-                                                        "study": {"guide_view": "columns", "plans_view": "days"}},
+    running.request("/api/build/preferences", {"ui": {"brain": {"layout": "spheres"}}})
+    first = running.request("/api/build/local", {"ui": {"appearance": {"density": "comfortable"}, "home": {"mode": "work"},
+                                                        "brain": {"look": "2d", "layout": "wheel", "colors": {"section": {"notes": "#aabbcc"}}},
+                                                        "notifications": {"quiet": {"enabled": True, "from": 1380, "to": 420}}},
                                                  "theme": {"base": "liquid-glass"}})
     assert first == (200, {"moved": True})
     build = running.request("/api/build")[1]
     assert build["local_preferences_moved"] is True
     ui = build["build"]["ui"]
-    assert ui["study"] == {"guide_view": "rail", "plans_view": "days"}, "the build's own guide view wins"
-    assert ui["appearance"]["density"] == "comfortable" and ui["home"]["look"] == "2d"
-    assert ui["brain"]["layout"] == "wheel" and ui["brain"]["colors"]["section"] == {"notes": "#aabbcc"}
+    assert ui["appearance"]["density"] == "comfortable" and ui["home"]["mode"] == "work"
+    assert (ui["brain"]["look"], ui["brain"]["layout"]) == ("2d", "spheres"), "the build's own layout wins"
+    assert ui["brain"]["colors"]["section"] == {"notes": "#aabbcc"}
     assert ui["notifications"]["quiet"] == {"enabled": True, "from": 1380, "to": 420, "let_calendar": True, "digest": True}
-    assert ui["flashcards"] == {"look": "graph"}
-    assert build["build"]["ui"]["graph"]["look"] == "3d" and build["build"]["theme"]["base"] == "liquid-glass"
+    assert build["build"]["theme"]["base"] == "liquid-glass"
     assert running.request("/api/build/local", {"theme": {"base": "dracula"}})[1] == {"moved": False}
     assert running.request("/api/build")[1]["build"]["theme"]["base"] == "liquid-glass"
 
@@ -361,7 +357,7 @@ def test_the_front_projects_builds_with_python_s_writes(tmp_path):
         same("save")
         # editing: a Settings screen's preferences
         # In the route's own order (name, author, description, then ui and theme): new keys land in that order.
-        patch = {"author": "Someone", "ui": {"graph": {"look": "3d"}}, "theme": {"base": "nord"}}
+        patch = {"author": "Someone", "ui": {"brain": {"look": "2d"}}, "theme": {"base": "nord"}}
         assert running.request("/api/build/preferences", patch) == (200, {"ok": True})
         with project.editing(conn, twin.root) as build:
             merge(build, patch)
@@ -412,7 +408,7 @@ INCOMING = (
                   "opportunities": {"monitoring": True}, "tags": {"mode": "always"}}},
     {"schema": 1, "settings": {"ai": {"daily_budget_usd": 0.5, "rika_fast_model": ""}}},
     {"schema": 1, "name": "\ud800 lone", "description": "\U0001F600", "x-unknown": 1, "theme": {"base": "aurora"},
-     "ui": {"graph": {"look": "3d"}, "planner": {"zoom": 2}}},
+     "ui": {"graph": {"look": "3d"}, "brain": {"look": "2d"}, "planner": {"zoom": 2}}},
     {"schema": 1, "theme": {"css": "@import 'x';"}},
     {"schema": 2},
 )

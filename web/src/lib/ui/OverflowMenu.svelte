@@ -1,12 +1,13 @@
 <script lang="ts" module>
   export type OverflowItem =
     | { label: string; onselect: () => void; icon?: string; kbd?: string; danger?: boolean; disabled?: boolean; /** One of a set of choices: a menuitemradio, ticked when true. */ checked?: boolean }
-    | { separator: true };
+    | { separator: true; /** Names the items under it. */ label?: string };
 </script>
 
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import Icon from "../Icon.svelte";
-  import Popover, { type PopoverPlacement } from "./Popover.svelte";
+  import Popover, { type PopoverPlacement, type PopoverTriggerProps } from "./Popover.svelte";
 
   /**
    * Q6: the ⋯ menu that replaces fold-outs of rare actions. It is always the last
@@ -20,11 +21,14 @@
     label = "More actions",
     placement = "bottom-end",
     open = $bindable(false),
+    trigger: button,
   }: {
     items: OverflowItem[];
     label?: string;
     placement?: PopoverPlacement;
     open?: boolean;
+    /** Another button than ⋯ (New, a heading that names what is shown). */
+    trigger?: Snippet<[PopoverTriggerProps]>;
   } = $props();
 
   let popover = $state<{ close: (refocus?: boolean) => void }>();
@@ -64,15 +68,15 @@
 <Popover bind:this={popover} bind:open {label} {placement} role="menu" focus="none" class="overflow-menu"
   onopen={(node) => { menu = node; focusItem(0); }}>
   {#snippet trigger(props)}
-    <button type="button" class="icon-button overflow-trigger" aria-label={label} title={label} {...props}
+    {#if button}{@render button(props)}{:else}<button type="button" class="icon-button overflow-trigger" aria-label={label} title={label} {...props}
       ><Icon name="more" size={16} /></button
-    >
+    >{/if}
   {/snippet}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="items" onkeydown={keydown}>
     {#each items as item, index (index)}
       {#if "separator" in item}
-        <div class="sep" role="separator"></div>
+        <div class="sep" role="separator"></div>{#if item.label}<div class="under">{item.label}</div>{/if}
       {:else}
         <button type="button" role={item.checked === undefined ? "menuitem" : "menuitemradio"} aria-checked={item.checked} tabindex="-1" class="item" class:danger={item.danger}
           aria-disabled={item.disabled ? "true" : undefined} onclick={() => choose(item)}>
@@ -148,6 +152,11 @@
     color: var(--subtle);
     font-size: 9.5px;
     letter-spacing: 0.06em;
+  }
+  .under {
+    padding: 6px 9px 3px;
+    color: var(--subtle);
+    font: 600 var(--fs-label) / 1.3 var(--font-ui);
   }
   .sep {
     height: 1px;

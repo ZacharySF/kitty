@@ -3,33 +3,34 @@
   import EmptyState from "../EmptyState.svelte";
   import Icon from "../Icon.svelte";
   import Loader from "../Loader.svelte";
-  import TimerRing from "../TimerRing.svelte";
+  import PageActions from "../PageActions.svelte";
+  import { useFocus } from "../rika/focus.svelte";
   import { isView, type View } from "../workspace";
-  import { useWorkspaceContext } from "../workspaceContext.svelte";
+  import { usePageMenu, useWorkspaceContext } from "../workspaceContext.svelte";
   import { listGoals, loadGoal } from "./api";
   import GoalDetail from "./GoalDetail.svelte";
   import GoalForm from "./GoalForm.svelte";
-  import { daysLeftLabel, goalFromHash, goalHash, percent, statusLabel, type Goal, type Id, type LinkKind } from "./goals";
-  import AskRika from "../rika/AskRika.svelte";
-  import { useFocus } from "../rika/focus.svelte";
+  import { daysLeftLabel, dueWord, goalFromHash, goalHash, percent, statusLabel, type Goal, type GoalPart, type Id, type LinkKind } from "./goals";
 
-  /**
-   * Goals (docs/rika-design.md Q14 A): first-class goals with a why, a target date and
-   * measures, linked to the notes, tasks, jobs and study sessions that move them, while
-   * Rika tracks progress and suggests what it finds. The list sits on the left; the chosen
-   * goal's page fills the rest. `#goals/<id>` opens one goal.
-   */
+  /** The goals at the left, the open one at the right; a phone shows one at a time. `#goals/<id>` opens one goal. */
   let { revision = 0, onview, onopenjob }: { revision?: number; onview: (view: View) => unknown; onopenjob: (id: number) => void } = $props();
   const pane = useWorkspaceContext();
 
   let goals = $state<Goal[] | null>(null);
   let selected = $state<string | null>(goalFromHash(location.hash));
   let detail = $state<Goal | null>(null);
+  /** On a phone: the open goal instead of the list. */
+  let reading = $state(goalFromHash(location.hash) !== null);
+  let archived = $state(false);
+  let error = $state("");
+  /** The form in its dialog; `goal` null makes a new one. */
+  let editor = $state<{ goal: Goal | null; part?: GoalPart } | null>(null);
+
+  const shown = $derived(goals?.filter((goal) => archived || goal.status !== "dropped") ?? null);
+  const hidden = $derived(goals?.some((goal) => goal.status === "dropped") ?? false);
   useFocus(() => detail ? { kind: "goal", id: detail.id, title: detail.title,
     detail: [statusLabel(detail.status), `${percent(detail.progress)}% done`, daysLeftLabel(detail.days_left), `${detail.links_count} linked`].filter(Boolean).join(" · ") } : null);
-  let error = $state("");
-  /** The create/edit drawer: `goal` null creates. */
-  let editor = $state<{ goal: Goal | null } | null>(null);
+  usePageMenu(() => hidden ? [{ label: "Archived", checked: archived, onselect: toggleArchived }] : []);
 
   let listRequest = 0;
   async function loadList() {
@@ -38,8 +39,10 @@
       const found = await listGoals();
       if (serial !== listRequest) return;
       goals = found;
-      // A deep link to a goal that no longer exists opens the first one instead.
-      if (!selected || !found.some((goal) => String(goal.id) === selected)) selected = found[0] ? String(found[0].id) : null;
+      const open = found.find((goal) => String(goal.id) === selected);
+      // A link to an archived goal shows where it is in the list; one to a goal that is gone opens the first instead.
+      if (open?.status === "dropped") archived = true;
+      if (!open) { selected = null; reading = false; openFirst(); }
     } catch (cause) {
       if (serial === listRequest) error = (cause as Error).message;
     }
@@ -71,15 +74,33 @@
 
   function choose(id: Id) {
     selected = String(id);
-    if (pane.active) history.replaceState(history.state, "", goalHash(id));
+    reading = true;
+    address();
   }
-  /** The replaced goal answered by any change; the list keeps its summary in step. */
+  function address() {
+    if (pane.active) history.replaceState(history.state, "", selected ? goalHash(selected) : "#goals");
+  }
+  function openFirst() {
+    selected = shown?.[0] ? String(shown[0].id) : null;
+  }
+  /** The open goal left the list (archived, deleted): the first one takes its place, and a phone goes back to the list. */
+  function leave() {
+    openFirst();
+    reading = false;
+    address();
+  }
+  function toggleArchived() {
+    archived = !archived;
+    if (!archived && detail?.status === "dropped") leave();
+  }
+  /** Any change answers with the goal as it is now; the list keeps its summary in step. */
   function changed(goal: Goal) {
     detail = goal;
     const { links: _links, suggestions: _suggestions, ...summary } = goal;
     goals = goals?.some((item) => String(item.id) === String(goal.id))
       ? goals.map((item) => (String(item.id) === String(goal.id) ? summary : item))
       : [...(goals ?? []), summary];
+    if (goal.status === "dropped" && !archived) leave();
   }
   function saved(goal: Goal) {
     editor = null;
@@ -88,191 +109,130 @@
     void loadList();
   }
   function deleted(id: Id) {
-    editor = null;
     goals = goals?.filter((goal) => String(goal.id) !== String(id)) ?? null;
-    detail = null;
-    selected = goals?.[0] ? String(goals[0].id) : null;
-    if (pane.active) history.replaceState(history.state, "", selected ? goalHash(selected) : "#goals");
+    leave();
   }
   function open(item: { kind: LinkKind; ref: string; view: string | null }) {
     if (item.kind === "job" && /^\d+$/.test(item.ref)) onopenjob(Number(item.ref));
     else if (item.view && isView(item.view)) onview(item.view);
   }
 
-  $effect(() => {
-    pane.setTrail("goals", detail ? [{ label: detail.title }] : []);
-    return () => pane.clearTrail("goals");
-  });
   onMount(() => {
     // A deep link (a brief item, a notification) while Goals is already open picks that goal.
     const follow = () => {
       const id = goalFromHash(location.hash);
-      if (pane.active && id && id !== selected) selected = id;
+      if (!pane.active || !id) return;
+      selected = id;
+      reading = true;
     };
     window.addEventListener("hashchange", follow);
     return () => window.removeEventListener("hashchange", follow);
   });
 </script>
 
-<section class="goals" aria-label="Goals">
-  <aside class="list surface" aria-label="Your goals">
-    <header>
-      <div>
-        <span class="eyebrow">Plan</span>
-        <h2>Goals{#if goals?.length}<span class="count-pill">{goals.length}</span>{/if}</h2>
-      </div>
-      <AskRika push />
-      <button type="button" class="pill primary" onclick={() => (editor = { goal: null })}><Icon name="plus" size={13} />New goal</button>
-    </header>
-    {#if !goals}
-      {#if !error}<Loader label="Loading goals…" />{/if}
-    {:else if goals.length}
-      <ul>
-        {#each goals as goal (goal.id)}
-          {@const left = daysLeftLabel(goal.days_left)}
+<PageActions>
+  <button type="button" class="button primary" onclick={() => (editor = { goal: null })}><Icon name="plus" size={15} />New goal</button>
+</PageActions>
+
+{#snippet problem()}
+  {#if error}<p class="error-banner" role="alert">{error}<button type="button" class="button" onclick={() => { error = ""; void loadList(); void loadDetail(selected); }}>Try again</button></p>{/if}
+{/snippet}
+
+{#if shown?.length}
+  <section class="split-page goals" data-fills-window data-open={reading ? "" : undefined} aria-label="Goals">
+    <nav class="list" aria-label="Your goals">
+      <ul class="row-list">
+        {#each shown as goal (goal.id)}
           <li>
-            <button type="button" class="goal" class:quiet={goal.status !== "active"} aria-current={String(goal.id) === selected ? "true" : undefined}
+            <button type="button" class="goal choice" class:quiet={goal.status !== "active"} aria-current={String(goal.id) === selected ? "true" : undefined}
               onclick={() => choose(goal.id)}>
-              <TimerRing remaining={goal.progress} total={1} phase="focus" size={34} stroke={3.5} label={`${percent(goal.progress)}%`}>
-                <span class="mini" aria-hidden="true">{percent(goal.progress)}</span>
-              </TimerRing>
-              <span class="what">
-                <b>{goal.title}</b>
-                <small>{[goal.status === "active" ? "" : statusLabel(goal.status), left, `${goal.links_count} linked`].filter(Boolean).join(" · ")}</small>
-              </span>
-              {#if goal.suggestions_count}<span class="new" title="Rika found something for this goal">{goal.suggestions_count} new</span>{/if}
+              <span class="title">{goal.title}</span><small class:late={dueWord(goal) === "Overdue"}>{dueWord(goal)}</small>
+              <span class="meter" role="img" aria-label={`${percent(goal.progress)}%`} style:--share={goal.progress}><i></i></span>
             </button>
           </li>
         {/each}
       </ul>
-    {/if}
-  </aside>
-
-  <div class="detail surface">
-    {#if error}<p class="error-banner" role="alert">{error}<button type="button" class="button" onclick={() => { error = ""; void loadList(); void loadDetail(selected); }}>Try again</button></p>{/if}
-    {#if goals && !goals.length}
-      <EmptyState title="Set your first goal">
-        <p>Give it a why, a date and a few measures. Link the notes, tasks, jobs and study sessions that move it, and Rika keeps looking for more.</p>
-        {#snippet actions()}<button type="button" class="pill primary" onclick={() => (editor = { goal: null })}>New goal</button>{/snippet}
-      </EmptyState>
-    {:else if detail}
-      <GoalDetail goal={detail} onchange={changed} onedit={() => detail && (editor = { goal: detail })} onopen={open} />
-    {:else if goals && selected}
-      <Loader label="Opening the goal…" />
-    {/if}
-  </div>
-</section>
+    </nav>
+    <div class="detail">
+      {@render problem()}
+      {#if detail && String(detail.id) === selected}
+        {#key detail.id}
+          <GoalDetail goal={detail} onchange={changed} ondeleted={deleted} onedit={(part) => detail && (editor = { goal: detail, part })} onopen={open} onback={() => (reading = false)} />
+        {/key}
+      {/if}
+    </div>
+  </section>
+{:else}
+  <section aria-label="Goals">
+    {@render problem()}
+    {#if shown}<EmptyState title="No goals yet" />{:else if !error}<Loader label="Loading goals…" />{/if}
+  </section>
+{/if}
 
 {#if editor}
-  {#key editor.goal?.id ?? "new"}
-    <GoalForm goal={editor.goal} onsaved={saved} ondeleted={deleted} onclose={() => (editor = null)} />
-  {/key}
+  <GoalForm goal={editor.goal} part={editor.part} onsaved={saved} onclose={() => (editor = null)} />
 {/if}
 
 <style>
   .goals {
-    display: grid;
-    grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
-    align-items: start;
-    gap: 14px;
+    --split: 320px;
   }
-  @media (max-width: 860px) {
-    .goals {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
-  .list {
-    display: grid;
-    gap: 6px;
-    padding: 16px 12px 12px;
-    border-radius: var(--r-panel);
-  }
-  .list header {
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 0 4px 8px;
-    border-bottom: 1px solid var(--hairline);
-  }
-  h2 {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 2px 0 0;
-    font-size: 19px;
-    font-weight: 600;
-  }
-  .list header .pill {
-    min-height: 28px;
-  }
-  ul {
-    display: grid;
-    gap: 2px;
-    margin: 0;
+  li {
     padding: 0;
-    list-style: none;
   }
   .goal {
     display: grid;
-    grid-template-columns: 34px minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 10px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 9px 12px;
     width: 100%;
-    min-height: 52px;
-    padding: 6px 8px;
-    border: 1px solid transparent;
-    border-radius: 10px;
-    background: transparent;
-    color: var(--ink);
+    padding: 13px var(--page-x) 15px;
+    background: none;
+    font-size: var(--fs-control);
     text-align: left;
   }
-  .goal:hover {
-    background: color-mix(in srgb, var(--ink) 6%, transparent);
-  }
   .goal[aria-current="true"] {
-    border-color: var(--hairline);
-    background: color-mix(in srgb, var(--ink) 9%, transparent);
+    background: var(--wash);
   }
-  .goal.quiet .what {
-    opacity: 0.7;
+  .goal:focus-visible {
+    outline-offset: -3px;
   }
-  .mini {
-    font: 600 9.5px var(--font-ui);
-  }
-  .what {
-    display: grid;
-    gap: 2px;
-    min-width: 0;
-  }
-  b {
+  .title {
+    display: -webkit-box;
     overflow: hidden;
-    font: 500 13px/1.3 var(--font-ui);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    font-weight: 500;
+    overflow-wrap: anywhere;
   }
   small {
-    overflow: hidden;
     color: var(--muted);
-    font-size: 11px;
-    text-overflow: ellipsis;
+    font-size: var(--fs-label);
     white-space: nowrap;
   }
-  .new {
-    padding: 1px 7px;
-    border: 1px solid color-mix(in srgb, var(--c2) 55%, transparent);
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--c2) 14%, transparent);
-    font: 500 10px/1.5 var(--font-ui);
-    white-space: nowrap;
+  .late {
+    color: var(--error);
   }
-  .detail {
-    min-width: 0;
-    min-height: 360px;
-    border-radius: var(--r-panel);
-    container: goals-detail / inline-size;
+  .meter {
+    grid-column: 1 / -1;
+  }
+  .quiet .title {
+    color: var(--muted);
+    font-weight: 400;
+  }
+  .quiet .meter {
+    --tone: var(--muted);
   }
   .detail .error-banner {
-    margin: 14px 22px 0;
+    margin: 16px var(--page-x) 0;
+  }
+  @media (max-width: 760px) {
+    .goal {
+      padding-inline: 14px;
+    }
+    .detail .error-banner {
+      margin-inline: 14px;
+    }
   }
 </style>

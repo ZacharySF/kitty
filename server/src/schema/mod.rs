@@ -579,7 +579,11 @@ impl Maps<'_> {
     }
 
     fn workspace(&self) -> Done<Value> {
-        Ok(json!({"maps": db::rows(self.conn, "SELECT id,title,mode,revision,updated_at FROM schema_maps ORDER BY updated_at DESC,id DESC", [])?,
+        // Each map says how many topics it has and names the first few.
+        Ok(json!({"maps": db::rows(self.conn, "SELECT id,title,mode,revision,updated_at,COALESCE(json_array_length(graph_json,'$.nodes'),0) AS topics,\
+                                              COALESCE((SELECT substr(group_concat(label,', '),1,140) FROM (\
+                                              SELECT json_extract(value,'$.label') AS label FROM json_each(graph_json,'$.nodes') LIMIT 6)),'') AS snippet \
+                                              FROM schema_maps ORDER BY updated_at DESC,id DESC", [])?,
                   "subjects": db::rows(self.conn, "SELECT id,name FROM study_subjects ORDER BY name,id", [])?}))
     }
 

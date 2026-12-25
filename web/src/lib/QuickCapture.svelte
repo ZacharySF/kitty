@@ -1,16 +1,15 @@
 <script lang="ts">
   import { tick } from "svelte";
   import ClassPicker from "./ClassPicker.svelte";
-  import { createQuickNote, popOutQuickNote, quickNotesOwnWindow, setQuickNotesOwnWindow } from "./quickNotes";
+  import Icon from "./Icon.svelte";
+  import { createQuickNote, popOutQuickNote } from "./quickNotes";
 
-  /** Ctrl + Shift + N: a small capture dialog. Ctrl + Enter saves; "Open in its own window" moves the
-   *  note to a floating window; the checkbox makes that window the default for the chord. */
+  /** Ctrl + Shift + N: one field, a class and Save (Ctrl + Enter). Float moves the note to its own window. */
   let { onsaved }: { onsaved?: () => void } = $props();
   let dialog = $state<HTMLDialogElement>();
   let field = $state<HTMLTextAreaElement>();
   let body = $state("");
   let subject = $state<number | null>(null);
-  let ownWindow = $state(quickNotesOwnWindow());
   let error = $state("");
   let busy = $state(false);
   let opener: HTMLElement | null = null;
@@ -20,7 +19,6 @@
     body = "";
     subject = subjectId;
     error = "";
-    ownWindow = quickNotesOwnWindow();
     dialog?.showModal();
     await tick();
     field?.focus();
@@ -54,58 +52,42 @@
     } catch (cause) { error = `${(cause as Error).message} Try again.`; }
     finally { busy = false; }
   }
-  function remember(on: boolean) {
-    ownWindow = on;
-    setQuickNotesOwnWindow(on);
-  }
   function keydown(event: KeyboardEvent) {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void save(); }
   }
 </script>
 
-<dialog bind:this={dialog} class="quick-capture" aria-labelledby="quick-capture-title" onclose={closed}>
+<dialog bind:this={dialog} class="quick-capture" aria-label="Quick note" onclose={closed}>
   <form method="dialog" onsubmit={event => { event.preventDefault(); void save(); }}>
-    <h2 id="quick-capture-title">Quick note</h2>
-    <textarea bind:this={field} bind:value={body} rows="4" placeholder="Jot something…" aria-label="Quick note text" onkeydown={keydown}></textarea>
-    <ClassPicker value={subject} onchange={next => { subject = next; }} />
-    <label class="remember">
-      <input type="checkbox" checked={ownWindow} onchange={event => remember(event.currentTarget.checked)} />
-      Quick notes open in their own window
-    </label>
+    <textarea class="text" bind:this={field} bind:value={body} rows="5" placeholder="Write it down…" aria-label="Quick note text" onkeydown={keydown}></textarea>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
-    <div class="actions">
-      <button type="button" onclick={openWindow} disabled={busy}>Open in its own window</button>
-      <button type="button" onclick={close}>Cancel</button>
-      <button type="submit" class="primary" disabled={busy} title="Ctrl + Enter">Save note</button>
+    <div class="foot">
+      <ClassPicker value={subject} onchange={next => { subject = next; }} variant="chip" />
+      <span class="gap"></span>
+      <button type="button" class="icon-button" aria-label="Float in own window" title="Float in own window" onclick={openWindow} disabled={busy}><Icon name="float" size={15} /></button>
+      <button type="button" class="icon-button" aria-label="Close" title="Close · Esc" onclick={close}><Icon name="close" size={15} /></button>
+      <button type="submit" class="button primary" disabled={busy} title="Save · Ctrl Enter">Save</button>
     </div>
   </form>
 </dialog>
 
 <style>
-  .quick-capture {
-    width: min(420px, calc(100vw - 32px));
-    padding: 16px;
-    border: 1px solid var(--border);
-    border-radius: var(--r-menu);
-    background: var(--surface-raised);
-    color: var(--ink);
-  }
-  .quick-capture::backdrop { background: color-mix(in srgb, var(--surface) 55%, transparent); }
-  form { display: grid; gap: 10px; }
-  h2 { margin: 0; font: 600 var(--fs-control) var(--font-ui); }
-  textarea {
+  :global(:root body) .quick-capture { width: min(440px, calc(100vw - 32px)); padding: 0; }
+  :global(:root body) .quick-capture .text {
+    display: block;
     width: 100%;
-    min-height: 96px;
-    resize: vertical;
-    padding: 8px 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--r-field);
-    background: var(--surface);
-    color: var(--ink);
-    font: var(--fs-control)/1.5 var(--font-ui);
+    min-height: 120px;
+    padding: 16px;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    resize: none;
+    field-sizing: content;
+    max-height: 50dvh;
+    font: 400 var(--fs-heading) / 1.55 var(--font-ui);
   }
-  .remember { display: flex; gap: 8px; align-items: center; font: var(--fs-label) var(--font-ui); color: var(--muted); }
-  .error { margin: 0; color: var(--error); font: var(--fs-label) var(--font-ui); }
-  .actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
-  .actions button { min-height: var(--control-h); }
+  .quick-capture textarea:focus-visible { outline: none; box-shadow: none; }
+  .error { margin: 0; padding: 0 16px 10px; color: var(--error); font-size: var(--fs-label); }
+  .foot { display: flex; align-items: center; gap: 6px; padding: 10px 10px 10px 16px; border-top: 1px solid var(--hairline); }
+  .gap { flex: 1; }
 </style>

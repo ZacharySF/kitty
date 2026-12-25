@@ -525,7 +525,7 @@ def test_what_the_owner_is_looking_at_rides_in_the_volatile_prompt_as_quoted_dat
     until(events, finished)
     system = openrouter.requests[0][1]["messages"][0]["content"]
     looking = [line for line in system.splitlines() if line.startswith("Looking at:")]
-    assert looking == ['Looking at: Notes & canvas · note_page ' + json.dumps(title) + ' (id 12)']
+    assert looking == ['Looking at: Notes · note_page ' + json.dumps(title) + ' (id 12)']
     # The volatile part, after the date line: the item never reaches the cacheable instructions.
     assert system.splitlines()[-1] == looking[0] and system.splitlines()[-2].startswith("Today is")
     # The next request without a context is told nothing.

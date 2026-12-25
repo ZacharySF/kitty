@@ -1,9 +1,8 @@
-// Q1 terminal view helpers (docs/terminal-dock-design.md): the herdr view's socket and theme,
-// and the Tern view's panes and plugin panel.
+// The terminal pages' helpers: herdr's socket and theme, and Tern's panes and plugin.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  terminalSocketUrl, terminalTheme, ternBlockState, ternEventLabel, ternPaneLabel, ternPanes, ternPluginState, ternTarget,
+  terminalSocketUrl, terminalTheme, ternBlockState, ternPaneLabel, ternPanes, ternPluginState, ternTarget,
 } from '../src/lib/terminal.ts';
 
 test('the terminal socket stays on the page origin with ws/wss matching http/https', () => {
@@ -47,12 +46,9 @@ test('the Tern view acts only on panes of rika!\'s own Tern session, with their 
   ] };
   const panes = ternPanes(status);
   assert.deepEqual(panes.map((pane) => [pane.id, pane.tab]), [[6, 1], [8, 2], [9, 2]]);
-  assert.deepEqual(panes.map(ternPaneLabel), ['echo kitty-42', 'bash', 'pane 9']);
-  assert.deepEqual(panes.map((pane) => ternBlockState(pane).label), ['idle', 'exited 3', 'working']);
+  assert.deepEqual(panes.map(ternPaneLabel), ['echo kitty-42', 'bash', 'Pane 9']);
+  assert.deepEqual(panes.map((pane) => ternBlockState(pane).label), ['Idle', 'Exited 3', 'Working']);
   assert.equal(ternBlockState(block(1, { exited: 0, working: true })).state, 'exited');
-  assert.equal(ternEventLabel({ event: 'pane_exited', pane: 8, status: 3, at: '' }), 'pane 8 exited 3');
-  assert.equal(ternEventLabel({ event: 'pane_exited', pane: 8, status: null, at: '' }), 'pane 8 exited');
-  assert.equal(ternEventLabel({ event: 'pane_spawned', pane: 9, status: null, at: '' }), 'pane 9 started');
 });
 
 test('the Run target is the chosen pane, else the focused pane of the shown tab', () => {
@@ -77,11 +73,10 @@ test('the Tern plugin panel offers install, update or nothing, and shows problem
     available: true, version: '0.1.0', dir: '/w/.private/tern/plugin', installed: false, installed_version: null,
     current: false, linked_elsewhere: null, tern_status: null, problems: [], enabled: true, ...fields,
   });
-  assert.deepEqual(ternPluginState(plugin({})), { label: 'Not installed in Tern', action: 'install', problem: null });
-  assert.equal(ternPluginState(plugin({ linked_elsewhere: '/other/.private/tern/plugin' })).label,
-    'Tern uses the plugin of another rika! workspace');
+  assert.deepEqual(ternPluginState(plugin({})), { label: 'Not installed', action: 'install', problem: null });
+  assert.equal(ternPluginState(plugin({ linked_elsewhere: '/other/.private/tern/plugin' })).label, "Tern uses another rika! workspace's");
   const installed = plugin({ installed: true, installed_version: '0.1.0', current: true, tern_status: 'ready' });
-  assert.deepEqual(ternPluginState(installed), { label: 'Installed (0.1.0)', action: null, problem: null });
+  assert.deepEqual(ternPluginState(installed), { label: 'Installed', action: null, problem: null });
   assert.equal(ternPluginState({ ...installed, current: false }).action, 'update');
   assert.equal(ternPluginState({ ...installed, tern_status: 'failed: host.luau:1: boom' }).problem,
     'Tern reports: failed: host.luau:1: boom');

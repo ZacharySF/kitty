@@ -5,7 +5,6 @@
 
 /** What a launch guarantees (paper §13's kernel matrix): every route closed, journaled API only, or nothing. */
 export type Guarantee = "full" | "attribution" | "none";
-export const GUARANTEES: readonly Guarantee[] = ["full", "attribution", "none"];
 /** kitty.core.agent_sessions.GUARANTEE_LABELS: the herdr tab labels use the same words. */
 export const GUARANTEE_LABELS: Record<Guarantee, string> = { full: "Full", attribution: "Attribution only", none: "Not mediated" };
 /** Tooltips: what each level means, in a line. */
@@ -86,6 +85,51 @@ export type AgentsOverview = {
   tools: Record<string, { op: "read" | "write"; scope: string }>;
 };
 
+/** A policy as the server reads it (kitty.core.agent_policy.parse). */
+export type AgentRule = { decision: "allow" | "deny"; purposes: string[]; ops: string[]; tools: string[]; agents: string[] };
+export type AgentPolicy = { mode: "enforce" | "observe"; default: "allow" | "deny"; rules: AgentRule[] };
+export type Access = "Read and write" | "Read only" | "Some access" | "No access";
+/** What agents may do with one kind of data; `except` names the agents that may do something else. */
+export type Permission = { area: string; access: Access; except: { agent: string; access: Access }[] };
+
+const AREAS: Record<string, string> = {
+  notes: "Notes", applyai: "Jobs and applications", resume: "Resumes", calendar: "Calendar", mail: "Email", secrets: "Keys and passwords", store: "Database file",
+};
+const glob = (pattern: string, value: string) =>
+  new RegExp(`^${pattern.replace(/[.+^${}()|\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")}$`).test(value);
+
+/** The decisions a purpose and operation can get: the first matching rule's, after those that hold for only some tools. */
+function decisions(policy: AgentPolicy, agent: string, purpose: string, op: string): Set<"allow" | "deny"> {
+  const found = new Set<"allow" | "deny">();
+  for (const rule of policy.rules) {
+    if (![[rule.agents, agent], [rule.purposes, purpose], [rule.ops, op]].every(([globs, value]) => (globs as string[]).some((item) => glob(item, value as string)))) continue;
+    found.add(rule.decision);
+    if (rule.tools.includes("*")) return found;
+  }
+  return found.add(policy.default);
+}
+function accessTo(policy: AgentPolicy, agent: string, purposes: string[]): Access {
+  const may = (op: string) => {
+    const all = new Set(purposes.flatMap((purpose) => [...decisions(policy, agent, purpose, op)]));
+    return all.size > 1 ? "some" : all.has("allow") ? "all" : "none";
+  };
+  const [read, write] = [may("read"), may("write")];
+  if (read === "none" && write === "none") return "No access";
+  if (read === "all" && write !== "some") return write === "all" ? "Read and write" : "Read only";
+  return "Some access";
+}
+/** The policy in words, one line per kind of data in `purposes` (its labels, such as "notes.quick"). */
+export function permissions(policy: AgentPolicy, purposes: readonly string[]): Permission[] {
+  const named = [...new Set(policy.rules.flatMap((rule) => rule.agents))].filter((agent) => !/[*?[]/.test(agent));
+  const areas = [...new Set(purposes.map((purpose) => purpose.split(".")[0]))];
+  return areas.map((area) => {
+    const within = purposes.filter((purpose) => purpose === area || purpose.startsWith(`${area}.`));
+    // An agent no rule names.
+    const access = accessTo(policy, "", within);
+    return { area: AREAS[area] ?? area, access, except: named.map((agent) => ({ agent, access: accessTo(policy, agent, within) })).filter((item) => item.access !== access) };
+  });
+}
+
 export type Flip = {
   id: number;
   session: string;
@@ -104,6 +148,7 @@ export type Flip = {
 };
 /** POST /api/agents/policy/simulate. */
 export type Simulation = {
+  draft: AgentPolicy;
   replayed: number;
   flips: Flip[];
   counts: { allow_to_deny: number; deny_to_allow: number };
@@ -126,14 +171,14 @@ export function moreJournal(shown: JournalRow[], older: JournalRow[]): JournalRo
   return [...shown, ...older.filter((row) => !seen.has(row.id))];
 }
 
-/** "8 replayed · 2 allow → deny · 1 deny → allow". */
+/** "8 replayed, 2 allow → deny, 1 deny → allow". */
 export function flipSummary(simulation: Pick<Simulation, "replayed" | "counts">): string {
   const { allow_to_deny: denied, deny_to_allow: allowed } = simulation.counts;
   const parts = [`${simulation.replayed.toLocaleString("en")} replayed`];
   if (denied) parts.push(`${denied.toLocaleString("en")} allow → deny`);
   if (allowed) parts.push(`${allowed.toLocaleString("en")} deny → allow`);
   if (!denied && !allowed) parts.push("no decision changes");
-  return parts.join(" · ");
+  return parts.join(", ");
 }
 
 /** The first 8 characters of a block or session ID (the full one is the tooltip). */

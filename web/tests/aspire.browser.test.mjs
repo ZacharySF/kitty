@@ -11,7 +11,7 @@ before(async () => {
   backend = await startKitty();
   server = await startHarness(backend.origin);
   base = server.resolvedUrls.local[0];
-  browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] });
+  browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 });
 after(async () => { await browser?.close(); await server?.close(); await backend?.stop(); });
 
@@ -30,9 +30,9 @@ async function open(width = 1568) {
   return { context, page, problems };
 }
 const capture = page => page.getByRole('textbox', { name: 'What do you want to do?' });
-const list = page => page.getByRole('complementary', { name: 'Aspire list' });
+const list = page => page.getByRole('list', { name: 'Aspire list' });
 async function showList(page) {
-  if (!(await list(page).count())) await page.getByRole('button', { name: 'List', exact: true }).click();
+  if (!(await list(page).count())) await page.getByRole('button', { name: 'List view' }).click();
   await list(page).waitFor();
 }
 /** Where the map draws each named node: the centre of the spots whose real pointer moves the renderer titles with its name. */
@@ -75,7 +75,7 @@ test('Enter saves a thought as a map node that survives a reload; its [[note]] i
   const ids = await list(page).locator('li[data-node-id]').evaluateAll(rows => rows.map(row => row.dataset.nodeId));
   assert.deepEqual([...ids].sort(), data.nodes.map(node => node.id).sort(), 'the list holds exactly the map\'s nodes');
   const row = list(page).locator(`li[data-node-id="${aspiration.id}"]`);
-  assert.equal(await row.getByRole('button').innerText(), label);
+  assert.equal(await row.locator('.title').innerText(), label);
   assert.match(await row.locator('.links').innerText(), /Clair de Lune/, 'the row names what it links');
   assert.match(await list(page).locator(`li[data-node-id="${note.id}"] .links`).innerText(), new RegExp(label));
 
@@ -119,19 +119,19 @@ test('aspirations are drawn in the accent, apart from the notes and tags they li
   await context.close();
 });
 
-test('clicking an aspiration on the map opens it to edit; Save changes rewrites the block; a note in the list opens Notes', async () => {
+test('clicking an aspiration on the map opens it to edit; Save rewrites the block; a note in the list opens Notes', async () => {
   const { context, page, problems } = await open();
   await page.waitForTimeout(300);
   const { 'Run a half marathon': point } = await nodePoints(page, ['Run a half marathon']);
   assert.ok(point, 'the aspiration is drawn and hit-testable');
   await page.mouse.click(point.x, point.y);
-  const editor = page.getByRole('dialog', { name: 'Run a half marathon' });
+  const editor = page.getByRole('complementary', { name: 'Run a half marathon' });
   await editor.waitFor();
   const thought = editor.getByRole('textbox', { name: 'Thought', exact: true });
   assert.equal(await thought.inputValue(), 'Run a half marathon');
   await thought.fill('Run a half marathon #fitness');
-  await editor.getByRole('button', { name: 'Save changes' }).click();
-  await editor.waitFor({ state: 'detached' });
+  await editor.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('complementary', { name: 'Run a half marathon #fitness' }).waitFor();
   const data = await backend.request('/aspire');
   const run = data.nodes.find(node => node.text === 'Run a half marathon #fitness');
   assert.ok(run, 'the aspiration\'s block has the new text');
@@ -141,8 +141,27 @@ test('clicking an aspiration on the map opens it to edit; Save changes rewrites 
   await list(page).getByRole('button', { name: 'Clair de Lune', exact: true }).click();
   await page.waitForURL(/#notes/);
   const title = page.getByRole('textbox', { name: 'Page title' });
-  await page.waitForFunction(() => document.querySelector('input[aria-label="Page title"]')?.value === 'Clair de Lune');
-  assert.equal(await title.inputValue(), 'Clair de Lune');
+  await title.waitFor({ timeout: 60_000 });
+  await page.waitForFunction(() => document.querySelector('[aria-label="Page title"]')?.value === 'Clair de Lune');
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test('the panel takes the keyboard and gives it back; a quick note that links an aspiration opens itself', async () => {
+  await backend.request('/aspire', { text: 'Swim across the lake' });
+  const quick = await backend.request('/quick-notes/create', { body: 'Goggles for [[Swim across the lake]]' });
+  const { context, page, problems } = await open();
+  await showList(page);
+  const swim = list(page).getByRole('button', { name: 'Swim across the lake', exact: true });
+  await swim.press('Enter');
+  const panel = page.getByRole('complementary', { name: 'Swim across the lake' });
+  await panel.waitFor();
+  assert.ok(await panel.evaluate(node => node.contains(document.activeElement)), 'the panel did not take the keyboard');
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'detached' });
+  assert.ok(await swim.evaluate(node => node === document.activeElement), 'the keyboard did not go back to the row');
+  await list(page).getByRole('button', { name: /^Goggles for/ }).click();
+  await page.waitForURL(new RegExp(`#quick-notes/${quick.id}$`), { timeout: 10_000 });
   assert.deepEqual(problems, []);
   await context.close();
 });
@@ -184,17 +203,23 @@ test('the capture never loses typed text: across a reload, a failed save and typ
   await context.close();
 });
 
-test('on a phone the capture and the list fit without sideways scrolling', async () => {
+test('on a phone the open aspiration takes the page until it is closed, and nothing scrolls sideways', async () => {
   const { context, page, problems } = await open(390);
   await showList(page);
   assert.ok(await capture(page).isVisible());
+  assert.ok(await list(page).isVisible());
+  await list(page).getByRole('button').first().click();
+  const panel = page.locator('.aspire').getByRole('complementary');
+  await panel.waitFor();
+  assert.equal(await list(page).isVisible(), false);
+  await panel.getByRole('button', { name: 'Close' }).click();
   assert.ok(await list(page).isVisible());
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(problems, []);
   await context.close();
 });
 
-test('dragging one aspiration onto another links them with an arrow; it goes back where it stood; Link to does the same from the drawer', async () => {
+test('dragging one aspiration onto another links them with an arrow; it goes back where it stood; Link to does the same from its panel', async () => {
   const { context, page, problems } = await open();
   const stamp = Date.now();
   const [one, two, three] = [`run a marathon ${stamp}`, `train weekly ${stamp}`, `buy shoes ${stamp}`];
@@ -221,17 +246,17 @@ test('dragging one aspiration onto another links them with an arrow; it goes bac
   assert.equal(data.nodes.find(node => node.id === id(one)).label, one, 'linking renamed the node');
   await page.waitForTimeout(300);
   const after = (await nodePoints(page, [one]))[one];
-  assert.ok(after && Math.hypot(after.x - before[one].x, after.y - before[one].y) < 40, 'the dragged node went back where it stood');
+  assert.ok(after && Math.hypot(after.x - before[one].x, after.y - before[one].y) < 8, 'the dragged node went back where it stood');
 
-  // Keyboard: the drawer's Link to.
+  // Keyboard: the panel's Link to.
   await showList(page);
   await list(page).getByRole('button', { name: three, exact: true }).click();
-  const drawer = page.getByRole('dialog');
-  await drawer.getByRole('combobox', { name: 'Link to' }).click();
+  const panel = page.getByRole('complementary', { name: three });
+  await panel.getByRole('combobox', { name: 'Link to' }).click();
   await page.keyboard.type(`train weekly ${stamp}`);
-  const viaDrawer = page.waitForResponse(r => /\/api\/aspire\/[^/]+\/link$/.test(r.url()));
+  const viaPanel = page.waitForResponse(r => /\/api\/aspire\/[^/]+\/link$/.test(r.url()));
   await page.keyboard.press('Enter');
-  assert.equal((await viaDrawer).status(), 200);
+  assert.equal((await viaPanel).status(), 200);
   data = await backend.request('/aspire');
   assert.ok(data.links.some(link => link.source === id(three) && link.target === id(two)), 'Link to made the link');
   assert.deepEqual(problems, []);

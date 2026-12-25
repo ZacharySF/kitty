@@ -1,6 +1,5 @@
-// Calendar adding (Q20 A) in a real browser against tests/calendarHarness.js (synthetic data):
-// one New event button in the header row opens QuickAdd with a typed phrase; a slot click prefills it; the
-// drawer only edits existing items; no native selects; helper text kept to the Q9 budget.
+// Calendar adding in a real browser against tests/calendarHarness.js (synthetic data): the header's New event
+// takes a typed phrase, a slot click fills in its time, and the editor only edits what exists.
 // PLAYWRIGHT_BROWSERS_PATH=<Nix playwright-driver.browsers store path> \
 // PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=true node --test tests/calendarQuickAdd.browser.test.mjs
 import { after, before, test } from "node:test";
@@ -15,7 +14,7 @@ let browser;
 let base;
 
 before(async () => {
-  server = await createServer({ root, logLevel: "error", server: { host: "127.0.0.1", port: 0 } });
+  server = await createServer({ root, logLevel: "error", server: { host: "127.0.0.1", port: 0, hmr: false, watch: null } });
   await server.listen();
   base = server.resolvedUrls.local[0];
   browser = await chromium.launch();
@@ -38,8 +37,7 @@ async function calendar(theme = "kitty") {
   return { page, problems, context };
 }
 const posted = (page, path) => page.evaluate((p) => window.calendarHarness.posted(p), path);
-const bar = (page) => page.getByRole("toolbar", { name: "Calendar range" });
-const plus = (page) => bar(page).getByRole("button", { name: "New event", exact: true });
+const plus = (page) => page.locator(".page-head").getByRole("button", { name: "New event", exact: true });
 const quick = (page) => page.getByRole("dialog", { name: "New event" });
 const phrase = (page) => quick(page).getByRole("textbox", { name: "New event" });
 async function until(check, what) {
@@ -58,17 +56,6 @@ function nextTuesday() {
   return d;
 }
 
-test("adding lives in one New event button, just before ⋯ at the end of the header row; the three Add task / Add event spots are gone", async () => {
-  const { page, problems, context } = await calendar();
-  assert.equal(await page.getByRole("button", { name: /^(Add task|Add event|＋ Task)$/ }).count(), 0, "a duplicate add button remains");
-  assert.equal(await plus(page).count(), 1);
-  const order = await bar(page).getByRole("button").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label") || node.textContent.trim()));
-  assert.deepEqual(order.slice(-2), ["New event", "More calendar actions"], "New event is not the last control before ⋯");
-  assert.equal(await plus(page).getAttribute("aria-keyshortcuts"), "N");
-  assert.deepEqual(problems, []);
-  await context.close();
-});
-
 test("'gym tue 6pm 1h' + Enter creates an event without opening the drawer", async () => {
   const { page, problems, context } = await calendar();
   await plus(page).click();
@@ -85,7 +72,7 @@ test("'gym tue 6pm 1h' + Enter creates an event without opening the drawer", asy
   assert.equal(start.getHours(), 18);
   assert.equal(Date.parse(body.end) - Date.parse(body.start), 3600000);
   await quick(page).waitFor({ state: "detached" });
-  assert.equal(await page.getByRole("dialog", { name: /event/i }).count(), 0, "a drawer opened for a create");
+  assert.equal(await page.getByRole("dialog", { name: "Event", exact: true }).count(), 0, "a drawer opened for a create");
   assert.deepEqual(problems, []);
   await context.close();
 });
@@ -118,41 +105,22 @@ test("clicking an empty slot prefills QuickAdd with that time", async () => {
   assert.equal(body.title, "Standup");
   assert.equal(iso(new Date(body.start)), day);
   assert.equal(new Date(body.start).getHours(), 14);
-  assert.equal(await page.getByRole("dialog", { name: /event/i }).count(), 0);
+  assert.equal(await page.getByRole("dialog", { name: "Event", exact: true }).count(), 0);
   assert.deepEqual(problems, []);
   await context.close();
 });
 
-test("the drawer only edits: an existing event and an existing task open it, and it has no native selects", async () => {
+test("an existing event and task open in the editor beside the grid, with no native selects in it", async () => {
   const { page, problems, context } = await calendar();
-  await page.getByRole("button", { name: /^Edit Lunch with Mira,/ }).click();
-  const drawer = page.getByRole("dialog", { name: "Event details" });
-  await drawer.waitFor();
-  for (const fold of await drawer.locator("details").all()) await fold.evaluate((node) => (node.open = true));
-  assert.equal(await page.locator("select").count(), 0, "a native select remains in the event drawer");
-  await drawer.getByRole("button", { name: "Close event editor" }).click();
-
-  await page.getByRole("button", { name: "Read chapter 3" }).first().click();
-  const task = page.getByRole("dialog", { name: "Task details" });
-  await task.waitFor();
-  assert.notEqual(await task.getAttribute("aria-modal"), "true", "the task editor is not the side drawer");
-  for (const fold of await task.locator("details").all()) await fold.evaluate((node) => (node.open = true));
-  assert.equal(await page.locator("select").count(), 0, "a native select remains in the task drawer");
-  assert.deepEqual(problems, []);
-  await context.close();
-});
-
-test("no native selects on any calendar section, and helper text stays within the Q9 budget", async () => {
-  const { page, problems, context } = await calendar();
-  const words = () => page.locator(".calendar-workspace .hint:visible").evaluateAll((nodes) =>
-    nodes.reduce((sum, node) => sum + node.textContent.trim().split(/\s+/).filter(Boolean).length, 0));
-  assert.ok(await words() <= 12, `calendar view carries ${await words()} words of helper text`);
-  assert.equal(await page.getByText("Shortcuts", { exact: true }).count(), 0, "the Shortcuts fold-out remains");
-  for (const name of ["Tasks", "Activity", "Availability", "Imports & Google"]) {
-    await page.getByRole("region", { name: "Calendar workspace" }).getByRole("heading", { level: 1 }).getByRole("button").click();
-    await page.getByRole("menu", { name: "Calendar pages" }).getByRole("menuitemradio", { name, exact: true }).click();
-    for (const fold of await page.locator(".calendar-workspace details").all()) await fold.evaluate((node) => (node.open = true));
-    assert.equal(await page.locator("select").count(), 0, `a native select remains on ${name}`);
+  for (const [press, name] of [[/^Edit Lunch with Mira,/, "Event"], ["Read chapter 3", "Task"]]) {
+    await page.getByRole("button", { name: press }).first().click();
+    const editor = page.getByRole("dialog", { name, exact: true });
+    await editor.waitFor();
+    assert.notEqual(await editor.getAttribute("aria-modal"), "true", "the grid cannot be used beside the editor");
+    await editor.getByText("More", { exact: true }).click();
+    assert.equal(await page.locator("select").count(), 0, `a native select remains in the ${name} editor`);
+    await editor.getByRole("button", { name: `Close ${name.toLowerCase()}` }).click();
+    await editor.waitFor({ state: "detached" });
   }
   assert.deepEqual(problems, []);
   await context.close();

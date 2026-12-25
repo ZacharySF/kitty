@@ -1,8 +1,6 @@
 <script lang="ts">
   import { onDestroy, tick } from "svelte";
-  import { Button } from "@nunera/bracket";
   import { api } from "../api";
-  import TimerRing from "../TimerRing.svelte";
   import { useWorkspaceContext } from "../workspaceContext.svelte";
   import type { Id, SprintDeal, SprintHistory, SprintRecord } from "./api";
   import type { MathSettings } from "./settings";
@@ -10,21 +8,18 @@
   import { choose, clock, current, finish, perMinute, remainingSeconds, score, startSprint, trend, typed, type Sprint, type SprintResult } from "./sprint";
 
   /**
-   * The mental-math sprint (design Q2 A): a big centred prompt inside a countdown ring.
-   * Typed: the answer is taken the instant it is right. Multiple choice: keys 1–4,
-   * +1 right, −1 wrong. Time up records the run and shows the results with the trend.
+   * The mental-math sprint: one big prompt over a meter that drains. Typed, an answer is taken the instant it is right;
+   * with four choices, keys 1–4 answer, +1 right and −1 wrong. Time up records the run and shows the trend.
    */
   let {
     settings,
     history,
     onrecorded,
-    onsettings,
     onstart,
   }: {
     settings: MathSettings;
     history: SprintHistory | null;
     onrecorded: () => Promise<void> | void;
-    onsettings: () => void;
     onstart?: () => void;
   } = $props();
   const pane = useWorkspaceContext();
@@ -45,7 +40,6 @@
   const duration = $derived(run?.duration_s ?? settings.duration_s);
   const mode = $derived(run?.mode ?? settings.mode);
   const remaining = $derived(run && status === "running" ? remainingSeconds(run, now) : status === "done" ? 0 : settings.duration_s);
-  const label = $derived(mode === "mc" ? "multiple choice" : "typed");
   const past = $derived(
     (history?.sprints ?? [])
       .filter((item: SprintRecord) => item.mode === mode && item.duration_s === duration)
@@ -148,230 +142,122 @@
 
 <div class="sprint" class:right={flash === "right"} class:wrong={flash === "wrong"} role="group" aria-label="Mental math sprint">
   {#if status === "done" && run && result}
-    <div class="end">
-      <span class="eyebrow">Time · {duration} s · {label}</span>
-      <strong class="final" data-score={result.score}>{result.score}</strong>
-      <span class="sub">
-        {#if mode === "mc"}{run.right} right − {run.wrong} wrong{:else}{run.right} correct{/if}
-        · {perMinute(run.right, duration).toFixed(1)} per minute
-        {#if recorded && shape.newBest}· <em>new best</em>{:else if recorded && past.length > 1}· best {shape.best}{/if}
-      </span>
-      {#if recorded}
-        <div class="trend">
-          <Spark values={past} w={380} h={76} label="Sprint score trend" />
-          <span class="caption">{past.length} run{past.length === 1 ? "" : "s"} at {duration} s, {label}{history?.streak_days ? ` · ${history.streak_days}-day streak` : ""}</span>
-        </div>
-      {:else if !error}<span class="caption" role="status">Saving the run…</span>{/if}
-      <div class="row">
-        <Button variant="solid" intent="primary" onclick={start}>Restart <kbd>R</kbd></Button>
-        <Button variant="ghost" onclick={onsettings}>Settings</Button>
-      </div>
+    <span class="figure final" data-score={result.score}>{result.score}</span>
+    <p>{#if recorded && shape.newBest}<b>New best</b>{:else if recorded && past.length > 1}Best {shape.best}{:else if mode === "mc"}{run.right} right, {run.wrong} wrong{:else}{perMinute(run.right, duration).toFixed(1)} a minute{/if}</p>
+    {#if recorded && past.length > 1}<Spark values={past} w={480} h={90} label="Sprint score trend" />{/if}
+    <button type="button" class="button primary page-action" title="Again · R" onclick={start}>Again</button>
+  {:else if status === "running" && run}
+    <div class="run">
+      <span class="meter" role="timer" aria-label={`${clock(remaining)} left`} style:--share={remaining / duration} style:--tone={remaining <= 5 ? "var(--warning)" : undefined}><i></i></span>
+      <div><span>{clock(remaining)}</span>{#if run.mode === "mc" && run.wrong}<span>{run.wrong} wrong</span>{/if}<b data-live-score>{score(run)}</b></div>
     </div>
-  {:else}
-    <div class="dial">
-      <TimerRing {remaining} total={duration} phase={status === "running" && remaining <= 5 ? "priming" : "focus"} label={`${clock(remaining)} left`} size={340} stroke={7} />
-      <div class="face">
-        <span class="clock" aria-live="off">{clock(remaining)}</span>
-        {#if status === "running" && run}
-          <span class="prompt" data-prompt>{current(run).q} =</span>
-          {#if run.mode === "zetamac"}
-            <input bind:this={input} class="typed" inputmode="numeric" autocomplete="off" aria-label="Answer" bind:value={answer} oninput={onType} />
-          {:else}
-            <span class="hint">press 1–4</span>
-          {/if}
-        {:else}
-          <span class="prompt idle" aria-hidden="true">47 × 8 =</span>
-          <Button variant="solid" intent="primary" size="lg" disabled={status === "dealing"} onclick={start}>{status === "dealing" ? "Dealing…" : "Start sprint"}</Button>
-        {/if}
-      </div>
-    </div>
-    {#if status === "running" && run}
-      {#if run.mode === "mc"}
-        <div class="choices" role="group" aria-label="Choices">
-          {#each current(run).choices ?? [] as value, index (`${run.index}:${value}`)}
-            <button type="button" class="choice" onclick={() => pick(value)}><kbd>{index + 1}</kbd>{value}</button>
-          {/each}
-        </div>
-      {/if}
-      <p class="score" aria-live="polite">
-        {#if run.mode === "mc"}<b class="ok">{run.right} right</b> · <b class="bad">{run.wrong} wrong</b> · score <b data-live-score>{score(run)}</b>
-        {:else}<b data-live-score>{run.right}</b> right{/if}
-      </p>
-      <button type="button" class="quit" onclick={stop}>Stop</button>
+    <span class="prompt" data-prompt>{current(run).q} =</span>
+    {#if run.mode === "zetamac"}
+      <input bind:this={input} class="typed" inputmode="numeric" autocomplete="off" aria-label="Answer" bind:value={answer} oninput={onType} />
     {:else}
-      <p class="caption">
-        {settings.duration_s} s · {settings.mode === "mc" ? "Four choices: +1 right, −1 wrong." : "Type the answer; it's taken the instant it's right."}
-      </p>
+      <div class="choices" role="group" aria-label="Choices">
+        {#each current(run).choices ?? [] as value, index (`${run.index}:${value}`)}
+          <button type="button" class="choice" onclick={() => pick(value)}><kbd>{index + 1}</kbd>{value}</button>
+        {/each}
+      </div>
     {/if}
+    <button type="button" class="text-button" onclick={stop}>Stop</button>
+  {:else}
+    <span class="figure clock">{clock(settings.duration_s)}</span>
+    {#if mode === "mc"}<p>+1 right, −1 wrong</p>{/if}
+    <button type="button" class="button primary page-action" disabled={status === "dealing"} onclick={start}>Start sprint</button>
   {/if}
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
+  {#if error}<p class="error-banner" role="alert">{error}</p>{/if}
 </div>
 
 <style>
   .sprint {
-    position: relative;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     justify-items: center;
-    align-content: center;
-    gap: 16px;
-    width: min(100%, 620px);
-    box-sizing: border-box;
-    padding: 24px;
-    border: 1px solid var(--hairline);
-    border-radius: 18px;
-    background: color-mix(in srgb, var(--solid-panel, var(--surface)) 45%, transparent);
-    transition: box-shadow 200ms ease;
+    gap: 24px;
+    width: min(100%, 560px);
   }
-  .sprint.right {
-    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--success) 70%, transparent);
-  }
-  .sprint.wrong {
-    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--error) 75%, transparent);
-  }
-  .dial {
-    position: relative;
-    display: grid;
-    place-items: center;
-  }
-  .dial > :global(*) {
-    grid-area: 1 / 1;
-  }
-  .face {
-    display: grid;
-    justify-items: center;
-    gap: 10px;
-  }
-  .clock {
-    color: var(--muted);
-    font: 500 15px var(--font-ui);
-    letter-spacing: 0.08em;
-  }
-  .prompt {
-    color: var(--ink);
-    font: 600 46px/1.05 var(--font-ui);
-    letter-spacing: -0.02em;
-    white-space: nowrap;
-  }
-  .prompt.idle {
-    color: var(--subtle);
-  }
-  .typed {
-    width: 170px;
-    padding: 6px 10px;
-    border: 0;
-    border-bottom: 2px solid var(--accent);
-    border-radius: 0;
-    background: transparent;
-    color: var(--ink);
-    font: 600 34px var(--font-ui);
-    text-align: center;
-    outline: none;
-  }
-  .hint,
-  .caption {
+  p {
     margin: 0;
     color: var(--muted);
-    font-size: 13px;
-    text-align: center;
+    font-size: var(--fs-control);
   }
-  .hint {
-    color: var(--subtle);
-    font: 500 12px var(--font-ui);
+  p b {
+    color: var(--success);
+    font-weight: 600;
+  }
+  .clock,
+  .final {
+    font-size: 88px;
+  }
+  .run {
+    display: grid;
+    gap: 8px;
+    width: 100%;
+    margin-bottom: 40px;
+    color: var(--muted);
+    font-size: var(--fs-heading);
+    font-variant-numeric: tabular-nums;
+  }
+  /* It follows the clock ten times a second, so it needs no easing of its own. */
+  .run i {
+    transition: none;
+  }
+  .run div {
+    display: flex;
+    justify-content: space-between;
+  }
+  .run b {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .prompt {
+    font: 600 56px / 1.1 var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+    transition: color var(--motion-ms, 140ms) ease;
+  }
+  .right .prompt {
+    color: var(--success);
+  }
+  .wrong .prompt {
+    color: var(--error);
+  }
+  :global(:root body) .sprint .typed {
+    width: 200px;
+    height: 60px;
+    padding: 0;
+    font-size: 34px;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
   }
   .choices {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 110px));
-    gap: 10px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
   }
-  .choice {
+  .choices button {
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 10px;
-    height: 52px;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    background: color-mix(in srgb, var(--solid-panel, var(--surface)) 80%, transparent);
-    color: var(--ink);
-    font: 600 21px var(--font-ui);
-    cursor: pointer;
-  }
-  .choice:hover {
-    border-color: var(--accent);
-  }
-  .choice kbd,
-  .row :global(kbd) {
-    color: var(--subtle);
-    font: 500 11px var(--font-ui);
-  }
-  .score {
-    margin: 0;
-    color: var(--muted);
-    font: 500 14px var(--font-ui);
-  }
-  .score b {
-    color: var(--ink);
-  }
-  .score .ok {
-    color: var(--success);
-  }
-  .score .bad {
-    color: var(--error);
-  }
-  .quit {
-    position: absolute;
-    top: 12px;
-    right: 14px;
-    padding: 4px 10px;
+    height: 60px;
+    overflow: hidden;
     border: 1px solid var(--hairline);
-    border-radius: 999px;
-    background: transparent;
-    color: var(--muted);
-    font: 500 11px var(--font-ui);
-    cursor: pointer;
+    border-radius: min(10px, var(--r-panel));
+    background: none;
+    font: 600 22px / 1 var(--font-ui);
+    font-variant-numeric: tabular-nums;
   }
-  .end {
-    display: grid;
-    justify-items: center;
-    gap: 8px;
-  }
-  .eyebrow {
-    color: var(--subtle);
-    font: 500 10.5px var(--font-ui);
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-  }
-  .final {
-    color: var(--ink);
-    font: 600 104px/1 var(--font-ui);
-  }
-  .sub {
-    color: var(--muted);
-    font-size: 14px;
-  }
-  .sub em {
-    color: var(--success);
-    font-style: normal;
-    font-weight: 600;
-  }
-  .trend {
-    display: grid;
-    justify-items: center;
-    gap: 4px;
-    margin: 10px 0 6px;
-  }
-  .row {
-    display: flex;
-    gap: 8px;
-  }
-  .error {
-    margin: 0;
-    color: var(--warning);
-    font-size: 13px;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .sprint {
-      transition: none;
+  @media (max-width: 480px) {
+    .prompt {
+      font-size: 44px;
+    }
+    .choices {
+      grid-template-columns: 1fr 1fr;
     }
   }
 </style>

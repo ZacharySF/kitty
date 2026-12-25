@@ -1,9 +1,8 @@
 <script lang="ts">
   /**
    * red's frame: the white paper margin round the black block, as on a printed cover, with
-   * printer's crop marks and the magazine furniture set in tracked capitals (the motif's
-   * small-caps voice, in the app's own face): an issue line along the foot and a running
-   * title up the right edge. Edges only; red.css keeps the page clear of it.
+   * printer's crop marks and an issue line along the foot, set in tracked capitals. Edges only;
+   * red.css keeps the page clear of it.
    */
   const issue = new Intl.DateTimeFormat("en", { month: "2-digit", year: "2-digit" }).format(new Date());
 </script>
@@ -17,7 +16,7 @@
   </p>
 </div>
 <div class="margin left"></div>
-<div class="margin right"><p class="running" data-ornament>The rika study journal</p></div>
+<div class="margin right"></div>
 <svg class="crops" aria-hidden="true" data-ornament>
   <path d="M2 14v-8M6 2h8" />
 </svg>
@@ -56,8 +55,6 @@
   }
   .right {
     right: 0;
-    display: grid;
-    place-items: center;
   }
   p {
     margin: 0;
@@ -74,12 +71,6 @@
     flex: 1;
     justify-content: space-between;
     max-width: none;
-  }
-  .running {
-    writing-mode: vertical-rl;
-    font-size: 7.5px;
-    font-weight: 600;
-    letter-spacing: 0.3em;
   }
   .crops {
     position: absolute;

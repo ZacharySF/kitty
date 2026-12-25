@@ -132,6 +132,11 @@ fn page_count(conn: &Connection) -> Done<i64> {
 const MAX_LISTED: usize = 500;
 
 /// `notes.listing`: folders, notebooks and up to 500 pages (`truncated` when there are more).
+/// `notes.SNIPPET`: how the root block `b` (a page, a document) starts, in one line: the text of its first blocks.
+pub(crate) const SNIPPET: &str = "COALESCE((SELECT substr(group_concat(trim(replace(s.text,char(10),' ')),' '),1,140) FROM (\
+    SELECT c.text FROM blocks c WHERE c.parent_id=b.id AND c.type<>'canvas' AND c.deleted_at IS NULL AND trim(c.text)<>'' \
+    ORDER BY c.order_key LIMIT 4) s),'') AS snippet";
+
 pub fn listing(conn: &Connection, search: &str, subject: Option<&str>) -> Done<Value> {
     let search = text(&Value::String(search.to_owned()), 300, "Text")?.to_owned();
     let wanted = classes::filter(subject)?;
@@ -154,7 +159,7 @@ pub fn listing(conn: &Connection, search: &str, subject: Option<&str>) -> Done<V
     };
     params.push(((MAX_LISTED + 1) as i64).into());
     let bound = params.iter().map(db::bind).collect::<Done<Vec<_>>>()?;
-    let rows = db::rows(conn, &format!("SELECT p.id,p.notebook_id,p.title,p.revision,p.updated_at,p.favorite,p.last_opened,p.position,s.id AS subject_id \
+    let rows = db::rows(conn, &format!("SELECT p.id,p.notebook_id,p.title,p.revision,p.updated_at,p.favorite,p.last_opened,p.position,s.id AS subject_id,{SNIPPET} \
                                         FROM note_page_index p JOIN note_notebooks n ON p.notebook_id=n.id JOIN blocks b ON b.id=p.block_id \
                                         LEFT JOIN study_subjects s ON s.id=json_extract(b.properties,'$.subject_id') WHERE {filter} \
                                         ORDER BY p.position,p.updated_at DESC,p.id LIMIT ?"), rusqlite::params_from_iter(bound))?;

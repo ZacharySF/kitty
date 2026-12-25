@@ -1,5 +1,5 @@
-import { applyTheme as applyBracketTheme } from "@nunera/bracket/theme";
 import { scopedCss, tokenPlan, type BuildTheme } from "../buildCore";
+import { contrast } from "../calendar/palette";
 import { getTheme } from "./catalog";
 import type { ThemeId, ThemeModule, ThemeTokens } from "./contract";
 import { themeMotif } from "./motif.svelte";
@@ -50,8 +50,9 @@ const DEFAULTS: Pick<ThemeTokens, "surface" | "focus" | "selection" | "motion" |
 function applyTokens(theme: ThemeTokens): void {
   const root = document.documentElement;
   const { surface, focus, selection, motion, backdrop } = { ...DEFAULTS, ...theme };
-  applyBracketTheme({ name: `rika! · ${theme.label}`, ...theme.roles }, root, "comfortable");
-  // Bracket derives contrast from opaque hexes first; translucency is layered after.
+  for (const [role, color] of Object.entries(theme.roles)) root.style.setProperty(`--br-${role}`, color);
+  // What is read on a fill of the accent.
+  root.style.setProperty("--br-on-signal", contrast(theme.roles.signal, "#000000") > contrast(theme.roles.signal, "#ffffff") ? "#000000" : "#ffffff");
   for (const role of ["void", "panel", "inset", "raised"] as const) {
     root.style.setProperty(`--solid-${role}`, theme.roles[role]);
     if (role !== "void") root.style.setProperty(`--br-${role}`, `color-mix(in srgb, ${theme.roles[role]} ${surface.alpha[role]}%, transparent)`);
@@ -59,8 +60,6 @@ function applyTokens(theme: ThemeTokens): void {
   theme.graph.forEach((color, index) => root.style.setProperty(`--c${index + 1}`, color));
   root.style.setProperty("--shadow-tint", theme.shadow);
   root.style.setProperty("--border-fine", `color-mix(in srgb, ${theme.roles.line} 70%, transparent)`);
-  root.style.setProperty("--border-colorful", `color-mix(in srgb, ${theme.roles.reference} 48%, ${theme.roles.line})`);
-  root.style.setProperty("--border-active", theme.roles.lineHot);
   root.style.setProperty("--r-panel", `${surface.radius}px`);
   root.style.colorScheme = theme.scheme;
   Object.assign(root.dataset, {

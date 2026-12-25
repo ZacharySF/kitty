@@ -13,7 +13,7 @@ written out while it is spoken:
 * stopping transcribes what is left and sends ``voice.final`` with the whole text.
 
 Audio never leaves the machine. The Whisper model (a small multilingual one by
-default, chosen in Settings → AI) downloads on first use into the workspace's
+default, chosen in Settings → Rika) downloads on first use into the workspace's
 ``data/voice/`` folder, pinned to a Hugging Face revision and checked against its
 SHA-256; ``voice.model`` events report the progress to every page. The demo never
 downloads or loads a model: it "hears" a canned transcript.

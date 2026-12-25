@@ -272,7 +272,7 @@ button{{font:inherit;margin:14px 0 22px;padding:12px 18px;border:0;border-radius
 <p>Address</p><code id="address">{address}</code>
 <p style="margin-top:18px">Token (shown once)</p><code id="token">{token}</code>
 <button type="button" onclick="navigator.clipboard.writeText(document.getElementById('token').textContent).then(()=>this.textContent='Copied')">Copy token</button>
-<p>Paste both into the “Add to Rika” shortcut when it asks. You can remove this phone in rika! under Settings → Connected apps.</p>
+<p>Paste both into the “Add to Rika” shortcut when it asks. You can remove this phone in rika! under Settings → Devices and apps.</p>
 </html>"""
 
 

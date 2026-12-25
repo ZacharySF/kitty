@@ -1,4 +1,4 @@
-"""Which service Rika thinks with on this computer: OpenRouter (Settings → AI's key,
+"""Which service Rika thinks with on this computer: OpenRouter (Settings → Rika's key,
 catalog, prices and daily budget) or omp (the omp coding agent's own sign-in, reached
 through ``omp auth-gateway stdio``; see :mod:`kitty.core.rika.omp`), which model she
 talks on and how hard she thinks.
@@ -8,11 +8,11 @@ signed in here. It is kept owner-only in ``.private/rika/brain.json`` as
 ``{"provider": "openrouter"|"omp", "models": {tier: model}, "model": model,
 "thinking": level}``; a missing or unreadable file is OpenRouter, rika!'s behaviour
 before the choice existed. An empty tier model is :data:`OMP_DEFAULTS`' model for that
-tier. OpenRouter's tier models stay in Settings → AI (:mod:`kitty.core.rika.router`).
+tier. OpenRouter's tier models stay in Settings → Rika (:mod:`kitty.core.rika.router`).
 
 ``model``, chosen beside Rika's field, pins her chat to one model of the brain's
 :func:`catalog` on every tier; ``""`` is Auto, the router's tier models. A pinned omp
-model is an omp selector; a pinned OpenRouter model must be in Settings → AI's list.
+model is an omp selector; a pinned OpenRouter model must be in Settings → Rika's list.
 Changing the provider drops the pin (it names the other provider's model).
 
 The thinking level (:data:`THINKING`, chosen beside Rika's field) rides on each request:
@@ -47,7 +47,7 @@ THINKING_MAX_TOKENS = 16_000
 #: An omp ``--model`` selector: ``provider/id`` (OpenRouter's ``~vendor/x`` aliases too), a bare
 #: name or a role (``@smol``), never an option.
 _MODEL = re.compile(r"[A-Za-z0-9@][A-Za-z0-9._:/@+~-]{0,199}")
-#: An OpenRouter model id as Settings → AI lists it: printable, no spaces.
+#: An OpenRouter model id as Settings → Rika lists it: printable, no spaces.
 _OPENROUTER_MODEL = re.compile(r"[!-~]{1,200}")
 #: How long one ``omp models --json`` answer is reused, and how long it may take.
 OMP_CATALOG_TTL = 60
@@ -100,7 +100,7 @@ def load(settings) -> Brain:
 def save(settings, provider, models, *, thinking: str | None = None, model: str | None = None, conn=None) -> Brain:
     """Check and keep the choice owner-only; ValueError (nothing saved) when it is not valid.
     Without `thinking` the saved level stays; without `model` the pinned model stays while
-    the provider does. A pinned OpenRouter model is checked against Settings → AI's list
+    the provider does. A pinned OpenRouter model is checked against Settings → Rika's list
     on `conn`."""
     from kitty.core.terminal import _owner_only_directory, _write_private
 
@@ -111,7 +111,7 @@ def save(settings, provider, models, *, thinking: str | None = None, model: str 
     kept = (saved.provider, saved.model) == (chosen.provider, chosen.model)
     if chosen.provider == "openrouter" and chosen.model and (conn is not None or not kept):
         if conn is None or conn.execute("SELECT 1 FROM ai_models WHERE id=?", (chosen.model,)).fetchone() is None:
-            raise ValueError(f"{chosen.model} is not in Settings → AI's model list; refresh it or choose another model")
+            raise ValueError(f"{chosen.model} is not in Settings → Rika's model list; refresh it or choose another model")
     folder = _path(settings).parent
     _owner_only_directory(folder.parent)
     _owner_only_directory(folder)
@@ -134,7 +134,7 @@ def tier_models(app, conn) -> dict[str, str]:
 def catalog(app, conn) -> list[dict]:
     """The models this computer's brain can use, as ``{"id", "label", "thinking"}``: omp's
     ``omp models --json`` (reused for :data:`OMP_CATALOG_TTL` seconds; empty when omp is
-    missing or fails) or Settings → AI's OpenRouter list. ``thinking`` is ``off`` and the
+    missing or fails) or Settings → Rika's OpenRouter list. ``thinking`` is ``off`` and the
     levels of :data:`THINKING` the model accepts."""
     if load(app.settings).provider == "omp":
         return [dict(entry, thinking=list(entry["thinking"])) for entry in _omp_catalog()]

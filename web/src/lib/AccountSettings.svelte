@@ -1,11 +1,10 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Button, Panel } from "@nunera/bracket";
   import { api } from "./api";
   import ConnectionSettings from "./ConnectionSettings.svelte";
-  import Icon from "./Icon.svelte";
   import type { AccountState } from "./onboarding";
   const GUIDE = "https://github.com/ZacharySF/kitty/blob/main/docs/GOOGLE_ONBOARDING.md";
+  /** Settings → Accounts: who is signed in, then the calendars, mail and chat that are connected. */
   let account = $state<AccountState | null>(null);
   let error = $state("");
   let busy = $state(false);
@@ -29,59 +28,23 @@
   }
 </script>
 
-<Panel title="Account" aria-label="Account">
-  <div class="rows">
-    <div class="set-row">
-      <span class="set-label">Google</span>
+<section class="set-group" aria-label="Signed in">
+  <div class="set-row">
+    <span class="set-label">Google</span>
+    <span class="set-desc">{account?.identity?.email ?? (account ? "Not connected" : "")}</span>
+    <span class="set-end">
       {#if account?.identity}
-        <span class="set-desc identity"><span class="dot" aria-hidden="true"></span><strong>{account.identity.email}</strong></span>
+        <button type="button" class="button" disabled={busy} onclick={disconnect}>Disconnect</button>
+      {:else}
+        {#if account && !account.configured}<a class="text-button" href={GUIDE} target="_blank" rel="noreferrer">Setup guide</a>{/if}
+        <button type="button" class="button" aria-label="Connect Google" onclick={() => open("account")}>Connect</button>
       {/if}
-      <span class="set-end">
-        <a class="guide" href={GUIDE} target="_blank" rel="noreferrer">Setup guide<Icon name="external" size={12} /></a>
-        {#if account?.identity}
-          <Button size="sm" variant="ghost" disabled={busy} onclick={disconnect}>Disconnect</Button>
-        {:else}
-          <Button size="sm" onclick={() => open("account")} title={account && !account.configured ? "Google is not configured yet; see the setup guide" : "Optional. Your data stays local."}>Connect Google</Button>
-        {/if}
-      </span>
-    </div>
-    <ConnectionSettings />
-    <div class="set-row">
-      <span class="set-label">Guided tour</span>
-      <span class="set-end"><Button size="sm" onclick={() => open("tutorial")}>Take the tour</Button></span>
-    </div>
+    </span>
   </div>
-  {#if error}<p class="set-note" role="alert">{error} <button class="text-button" onclick={refresh}>Retry</button></p>{/if}
-</Panel>
-
-<style>
-  .identity {
-    overflow-wrap: anywhere;
-  }
-  .dot {
-    display: inline-block;
-    width: 6px;
-    height: 6px;
-    margin-right: 7px;
-    border-radius: 999px;
-    background: var(--success);
-    vertical-align: 1px;
-  }
-  .identity strong {
-    color: var(--ink);
-    font-weight: 500;
-  }
-  .guide {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    color: var(--muted);
-    font-size: 12.5px;
-    text-decoration: none;
-    white-space: nowrap;
-  }
-  .guide:hover,
-  .guide:focus-visible {
-    color: var(--ink);
-  }
-</style>
+  {#if error}<p class="set-note bad" role="alert">{error} <button type="button" class="text-button" onclick={refresh}>Retry</button></p>{/if}
+  <ConnectionSettings />
+  <div class="set-row">
+    <span class="set-label">Guided tour</span>
+    <span class="set-end"><button type="button" class="button" onclick={() => open("tutorial")}>Take the tour</button></span>
+  </div>
+</section>

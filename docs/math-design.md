@@ -1,6 +1,6 @@
 # rika! math: design
 
-rika! math is a new **Math** view in the Study group, built to make you exceptional at the math that quant interviews and tech work test. It opens focus-first on one centred problem or sprint, with drawers for the topic graph, history and settings.
+rika! math is the **Math** page in the sidebar's Study section, built to make you exceptional at the math that quant interviews and tech work test. It opens on one centred problem, lesson or sprint; the topic graph, history, books and settings open beside it, one at a time.
 
 - **Content.**
   - A curated topic graph across the quant and tech strands, with parametrised problem generators that make endless fresh instances.
@@ -11,7 +11,7 @@ rika! math is a new **Math** view in the Study group, built to make you exceptio
 - **Checking.** Answers are checked exactly on the device, and algebra by SymPy.
 - **AI.** When an answer is wrong, you can paste your working and AI explains where it went wrong; the engine stays the grader.
 
-The design was decided in a grill-with-ui interview paired with a design lab (branch `lab/math`, `web/math-lab.html`). The research brief is summarised under Verified facts.
+The design was decided in an interview; the research brief is summarised under Verified facts.
 
 ## Terms
 
@@ -130,8 +130,8 @@ Not chosen:
   - **Topic lesson.** A worked example, then faded guided steps, then 3–8 solo problems. It ends early after repeated misses.
   - **Mixed review (phase 2).** Due topics, due textbook exercises and due own-book problems, at most 10 per session and most overdue first, topped up with early reviews. Every topic names its solution strategy, and no two consecutive problems share one. It becomes Practice's default once five topics are mastered. Mock interviews come after that.
 - **Q5, where it lives:** A.
-  - **The view.** A new **Math** view in the Study group, focus-first: one centred problem or sprint. The left drawer holds the topic graph; the right drawer holds history, settings and (phase 2) the problems logged from your own books, with their QuickAdd.
-  - **Launchers on top.** Ctrl K ("Mental math sprint", "Next math lesson") and an Up next row on home.
+  - **The page.** One centred problem or sprint. **Topics** in the header opens the graph beside it; ⋯ opens history, settings and the problems logged from your own books.
+  - **Launchers on top.** Ctrl K ("Mental math sprint", "Next math lesson") and the sidebar's next step.
   - **Links into the rest of the app.** Practice can run inside a study focus phase and tag the session with a Math subject. Exam dates and plans can target math topics. A Formulas flashcard deck renders with KaTeX.
 - **Rendering:** KaTeX (MIT) is added app-wide. This also fixes imported Anki math decks, which show raw `\( … \)` today.
 
@@ -155,7 +155,7 @@ Not chosen:
   | Project Euler, Stat 110 | No licence that allows bundling | Linked only |
   | Zhou, Crack, Mosteller, Brilliant, Jane Street puzzles | All rights reserved | Referenced only |
 
-- **kitty! today:** it has FSRS-6 scheduling (`src/kitty/core/flashcards.py`), the study timer and guide, exam plans, `create_event`, the mind-map graph model and `/api/brain`. It has no math rendering or checking.
+- **kitty! today:** it has FSRS-6 scheduling (`src/kitty/core/flashcards.py`), the study timer, exam plans, `create_event`, the mind-map graph model and `/api/brain`. It has no math rendering or checking.
 
 ## Risks
 

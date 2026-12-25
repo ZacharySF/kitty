@@ -133,15 +133,17 @@ export async function startKitty({ root, args = [], env = {} } = {}) {
  * A Vite dev server for web/ whose /api goes to `origin` (including WebSocket upgrades).
  * Its dependency cache is its own: test files run in parallel, and a server with this
  * configuration re-optimizing the shared web/node_modules/.vite would invalidate the
- * modules other test files' pages are loading.
+ * modules other test files' pages are loading. Every dependency is found before the first page
+ * loads, and nothing is hot: a page never reloads under a test, whatever is edited meanwhile.
  */
 export async function startHarness(origin) {
   const rewrite = (request) => request.setHeader("Origin", origin);
   const cacheDir = mkdtempSync(join(tmpdir(), "kitty-vite-harness-"));
   const server = await createServer({
     root: web, configFile: false, logLevel: "error", plugins: [svelte()], cacheDir,
+    optimizeDeps: { entries: ["index.html", "src/**/*.{svelte,ts}"] },
     server: {
-      host: "127.0.0.1", port: 0,
+      host: "127.0.0.1", port: 0, hmr: false, watch: null,
       proxy: { "/api": { target: origin, changeOrigin: true, ws: true, configure(proxy) { proxy.on("proxyReq", rewrite); proxy.on("proxyReqWs", rewrite); } } },
     },
   });

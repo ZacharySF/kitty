@@ -2,11 +2,10 @@
   import type { SprintHistory } from "./api";
   import type { MathSettings } from "./settings";
   import Spark from "./Spark.svelte";
-  import { trend } from "./sprint";
+  import { clock, trend } from "./sprint";
 
-  /** The History drawer: the sprint trend at the current length and format, the daily streak, recent runs. */
+  /** Sprints at the current length and kind: the daily streak, the trend and the last runs. */
   let { history, settings, error = "" }: { history: SprintHistory | null; settings: MathSettings; error?: string } = $props();
-  const label = $derived(settings.mode === "mc" ? "multiple choice" : "typed");
   const runs = $derived(
     (history?.sprints ?? [])
       .filter((run) => run.mode === settings.mode && run.duration_s === settings.duration_s)
@@ -23,105 +22,47 @@
   }
 </script>
 
-<h4>History</h4>
-{#if error}<p class="note" role="alert">{error}</p>{/if}
-<div class="streak" data-streak={history?.streak_days ?? 0}>
-  <strong>{history?.streak_days ?? 0}</strong>
-  <span>day sprint streak</span>
-</div>
-<div class="panel">
-  <span class="eyebrow">Sprints · {settings.duration_s} s · {label}</span>
-  {#if runs.length}
-    <Spark values={runs.map((run) => run.score)} w={280} h={64} label="Sprint score trend" />
-    <span class="best">best {shape.best} {#if runs.length > 1}· last {shape.change >= 0 ? "+" : "−"}{Math.abs(shape.change)}{/if}</span>
-  {:else}
-    <span class="note">Finish a sprint at this length to start the line.</span>
-  {/if}
-</div>
+{#if error}<p class="error-banner" role="alert">{error}</p>{/if}
 {#if runs.length}
-  <ul class="rows" aria-label="Recent sprints">
-    {#each runs.slice(-6).reverse() as run (run.id)}
-      <li>
-        <span class="what"><strong>Mental math sprint · {run.duration_s} s</strong><small>{when(run.finished_at)}</small></span>
-        <span class="score">{run.score}{#if run.mode === "mc"}<small> ({run.wrong} wrong)</small>{/if}</span>
-      </li>
+  <Spark values={runs.map((run) => run.score)} w={400} h={90} label="Sprint score trend" />
+  <ul aria-label="Recent sprints">
+    {#if history?.streak_days}<li data-streak={history.streak_days}><span>Days in a row</span><b>{history.streak_days}</b></li>{/if}
+    <li><span>Best in {clock(settings.duration_s)}</span><b>{shape.best}</b></li>
+    {#each runs.slice(-8).reverse() as run (run.id)}
+      <li><span>{when(run.finished_at)}</span>{#if run.mode === "mc" && run.wrong}<small>{run.wrong} wrong</small>{/if}<b>{run.score}</b></li>
     {/each}
   </ul>
-{/if}
+{:else if history}<p>No {clock(settings.duration_s)} sprints yet.</p>{/if}
 
 <style>
-  h4 {
+  p {
     margin: 0;
-    font-size: 14px;
-  }
-  .streak {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-  .streak strong {
-    color: var(--accent);
-    font: 600 40px/1 var(--font-ui);
-  }
-  .streak span {
-    display: grid;
-    color: var(--ink);
-    font-size: 13px;
-  }
-  .note,
-  .best {
     color: var(--muted);
-    font-size: 11.5px;
+    font-size: var(--fs-control);
   }
-  .panel {
-    display: grid;
-    gap: 8px;
-    padding: 12px;
-    border: 1px solid var(--hairline);
-    border-radius: 12px;
-  }
-  .eyebrow {
-    color: var(--subtle);
-    font: 500 10px var(--font-ui);
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-  }
-  .note {
-    margin: 0;
-  }
-  .rows {
-    display: grid;
+  ul {
     margin: 0;
     padding: 0;
     list-style: none;
   }
-  .rows li {
+  li {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 8px 0;
+    gap: 12px;
+    min-height: 40px;
+    border-top: 1px solid var(--hairline);
+    color: var(--muted);
+    font-size: var(--fs-control);
+    font-variant-numeric: tabular-nums;
   }
-  .rows li + li {
-    border-top: 1px solid color-mix(in srgb, var(--hairline) 60%, transparent);
-  }
-  .what {
-    display: grid;
+  li span {
     flex: 1;
-    min-width: 0;
   }
-  .what strong {
-    font: 500 12.5px var(--font-ui);
+  small {
+    font-size: var(--fs-label);
   }
-  .what small {
-    color: var(--muted);
-    font-size: 11px;
-  }
-  .score {
+  b {
     color: var(--ink);
-    font: 600 14px var(--font-ui);
-  }
-  .score small {
-    color: var(--muted);
-    font-weight: 400;
+    font-weight: 500;
   }
 </style>

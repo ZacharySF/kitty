@@ -1,10 +1,11 @@
 <script lang="ts">
-  // Trash (platform design Q15): deleted pages and blocks, newest first, kept for the
+  // Trash: deleted pages and blocks, newest first, kept for the
   // 30-day history window and then purged. Restoring brings back everything that one
   // delete sent to Trash, as a new transaction.
   import { onMount } from "svelte";
   import { api } from "./api";
   import { onBlockChange } from "./live";
+  import Icon from "./Icon.svelte";
 
   type Item = { id: string; type: string; page_id: string; deleted_at: string; title: string; root: { type: string; number: number | null; title: string } };
   const RETENTION_DAYS = 30;
@@ -19,8 +20,6 @@
 
   const isRoot = (item: Item) => item.id === item.page_id;
   const daysLeft = (item: Item) => Math.max(0, Math.ceil(RETENTION_DAYS - (Date.now() - new Date(item.deleted_at).getTime()) / 86_400_000));
-  const when = (value: string) => new Date(value).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-
   async function load() {
     try {
       items = (await api<{ items: Item[] }>("/blocks/trash")).items;
@@ -55,13 +54,10 @@
   });
 </script>
 
-<dialog bind:this={dialog} class="workspace-dialog block-trash" aria-labelledby="trash-title" oncancel={onclose}>
+<dialog bind:this={dialog} class="workspace-dialog" aria-labelledby="trash-title" {onclose}>
   <header>
-    <div>
-      <span class="eyebrow">Kept for {RETENTION_DAYS} days</span>
-      <h2 id="trash-title">Trash</h2>
-    </div>
-    <button class="icon-button" onclick={onclose} aria-label="Close Trash">×</button>
+    <h2 id="trash-title">Trash</h2>
+    <button class="icon-button" onclick={onclose} aria-label="Close Trash"><Icon name="close" size={15} /></button>
   </header>
   {#if error}<p class="problem" role="alert">{error}</p>{/if}
   {#if restored}
@@ -69,28 +65,22 @@
       Restored “{restored.title || restored.root.title || "Untitled"}”.
       {#if restored.root.type === "page" && restored.root.number && onopen}
         {@const number = restored.root.number}
-        <button class="link" onclick={() => onopen?.(number)}>Open page</button>
+        <button class="text-button" onclick={() => onopen?.(number)}>Open page</button>
       {/if}
     </p>
   {/if}
-  {#if items === null}
-    <p class="muted">Loading Trash…</p>
-  {:else if !items.length}
+  {#if items && !items.length}
     <p class="muted">Trash is empty.</p>
-  {:else}
+  {:else if items}
     <ul aria-label="Deleted items">
       {#each items as item (item.id)}
         <li>
           <div>
             <strong>{item.title || (isRoot(item) ? "Untitled" : "Empty block")}</strong>
-            <span class="muted">
-              {isRoot(item) ? KINDS[item.root.type] ?? item.root.type : `Block on “${item.root.title || "Untitled"}”`}
-              · deleted {when(item.deleted_at)} · {daysLeft(item)} day{daysLeft(item) === 1 ? "" : "s"} left
-            </span>
+            <span class="muted">{isRoot(item) ? KINDS[item.root.type] ?? item.root.type : `From “${item.root.title || "Untitled"}”`}</span>
           </div>
-          <button class="button" disabled={busy !== ""} onclick={() => void restore(item)} aria-label={`Restore ${item.title || "item"}`}>
-            {busy === item.id ? "Restoring…" : "Restore"}
-          </button>
+          <span class="left">{daysLeft(item) === 1 ? "1 day left" : `${daysLeft(item)} days left`}</span>
+          <button class="button" disabled={busy !== ""} onclick={() => void restore(item)} aria-label={`Restore ${item.title || "item"}`}>Restore</button>
         </li>
       {/each}
     </ul>
@@ -98,14 +88,12 @@
 </dialog>
 
 <style>
-  .block-trash { max-width: 680px; }
-  .eyebrow { font-size: 11px; letter-spacing: .06em; color: var(--muted); }
-  ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-  li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 4px; border-top: 1px solid var(--border); }
-  li div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-  li strong { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  li span { font-size: 12px; }
+  ul { margin: 0; padding: 0; list-style: none; }
+  li { display: flex; align-items: center; gap: 14px; min-height: 54px; border-top: 1px solid var(--hairline); }
+  li div { flex: 1; display: grid; gap: 2px; min-width: 0; }
+  li strong { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+  li span { font-size: var(--fs-label); }
+  .left { color: var(--subtle); white-space: nowrap; }
   .problem { color: var(--error); }
-  .done { color: var(--success); }
-  .link { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+  .done { display: flex; align-items: center; flex-wrap: wrap; gap: 0 10px; color: var(--muted); }
 </style>

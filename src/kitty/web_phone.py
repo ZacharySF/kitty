@@ -1,4 +1,4 @@
-"""Settings → Connected apps → Phone: turn the phone surface on and add phones.
+"""Settings → Devices and apps → Phone: turn the phone surface on and add phones.
 
 Page routes (behind the normal page guard; mutations behind the mutation guard)::
 

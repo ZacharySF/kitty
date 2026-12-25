@@ -1,940 +1,250 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
-  import { api, type TaskRecord } from "./api";
-  import TaskStatus from "./TaskStatus.svelte";
-  import { useWorkspaceContext } from "./workspaceContext.svelte";
-  import AskRika from "./rika/AskRika.svelte";
+  import { onMount } from "svelte";
+  import { api, ApiError } from "./api";
+  import Loader from "./Loader.svelte";
+  import ImportApplications from "./profile/ImportApplications.svelte";
+  import SettingsFiles from "./profile/SettingsFiles.svelte";
+  import SetupChecks from "./profile/SetupChecks.svelte";
   import { useFocus } from "./rika/focus.svelte";
-  import OverflowMenu from "./ui/OverflowMenu.svelte";
-  import StatusDot from "./ui/StatusDot.svelte";
+  import { usePageMenu, useWorkspaceContext } from "./workspaceContext.svelte";
+
+  /** What Rika fills into forms about you. A field saves itself when you leave it. */
+  let { onresume }: { onresume?: () => void } = $props();
   const pane = useWorkspaceContext();
-
-  let { demo = false, onresume }: { demo?: boolean; onresume?: () => void } =
-    $props();
-  type Document = {
-    section: string;
-    version: string;
-    text: string;
-    notice: string;
-  };
-  type Basics = { version: string; fields: Record<string, string> };
-  const basicFields = [
-    { key: "name", label: "Full name", type: "text" },
-    { key: "email", label: "Email", type: "email" },
-    { key: "phone", label: "Phone", type: "tel" },
-    { key: "school", label: "School", type: "text" },
-    { key: "major", label: "Major", type: "text" },
-    { key: "degree", label: "Degree", type: "text" },
-    { key: "standing", label: "Year in school", type: "text" },
-    { key: "graduation", label: "Graduation date (YYYY-MM)", type: "text" },
-    { key: "home_city", label: "City", type: "text" },
-    { key: "home_state", label: "State or region", type: "text" },
-    { key: "country", label: "Country", type: "text" },
+  type Field = { key: string; label: string; type?: string; hint?: string };
+  const CARDS: { title: string; fields: Field[] }[] = [
+    { title: "You", fields: [
+      { key: "name", label: "Full name" }, { key: "email", label: "Email", type: "email" }, { key: "phone", label: "Phone", type: "tel" },
+      { key: "home_city", label: "City" }, { key: "home_state", label: "State or region" }, { key: "country", label: "Country" },
+    ] },
+    { title: "School", fields: [
+      { key: "school", label: "School" }, { key: "degree", label: "Degree" }, { key: "major", label: "Major" },
+      { key: "standing", label: "Year" }, { key: "graduation", label: "Graduation", hint: "YYYY-MM" },
+    ] },
+    { title: "Links", fields: [{ key: "linkedin", label: "LinkedIn", type: "url" }, { key: "github", label: "GitHub", type: "url" }, { key: "website", label: "Website", type: "url" }] },
+    { title: "Work", fields: [{ key: "work_authorization", label: "Work permission", hint: "US citizen" }] },
   ];
-  let basics = $state<Basics | null>(null);
-  let basicsDraft = $state<Record<string, string>>({});
-  let configOpen = $state(false);
-  let answersOpen = $state(false);
-  let basicsDirty = $derived(
-    basics !== null &&
-      basicFields.some(({ key }) => basicsDraft[key] !== basics?.fields[key]),
-  );
-  type ProfileData = {
-    sections: string[];
-    profile: Record<string, unknown>;
-    tracks: {
-      name: string;
-      weekly_target: number;
-      default_resume: string | null;
-    }[];
-    questions: { id: number; text: string; times_seen: number }[];
-    answers_count: number;
-    notifier: string | null;
-    triage_cap: number;
-  };
-  type ImportRow = {
-    line: number;
-    company: string;
-    title: string;
-    status: string;
-    applied_at: string | null;
-    track: string | null;
-    resume: string | null;
-    location: string | null;
-    url: string;
-    notes: string | null;
-    action: string;
-    problem: string | null;
-  };
-  type Preview = {
-    version: string;
-    rows: ImportRow[];
-    mapping: Record<string, string>;
-    unmapped_columns: string[];
-    counts: Record<string, number>;
-  };
-  type Check = {
-    name: string;
-    ok: boolean;
-    warning: boolean;
-    detail: string;
-    fix: string | null;
-  };
+  const FIELDS = CARDS.flatMap((card) => card.fields);
+  /** The rest of the file allows an empty text; these have to be absent instead. */
+  const OPTIONAL = new Set(["phone", "country", "degree", "linkedin", "github", "website", "work_authorization"]);
+  const TOOLS = { import: "Import applications", files: "Settings files", checks: "Check setup" };
+  type Tool = keyof typeof TOOLS;
+  type Facts = Record<string, unknown>;
 
-  let data = $state<ProfileData | null>(null);
-  let document = $state<Document | null>(null);
-  let section = $state("profile");
-  let editor = $state("");
-  let yamlDirty = $derived(document !== null && editor !== document.text);
-  useFocus(() => document ? { kind: "profile_section", id: section, title: `Profile configuration: ${section}`,
-    detail: yamlDirty ? "unsaved edits" : undefined } : null);
-  let busy = $state(false);
+  let facts = $state<Facts | null>(null);
+  let tracks = $state<{ name: string; default_resume: string | null }[]>([]);
+  let version = "";
+  let draft = $state<Record<string, string>>({});
+  /** The field saved last, which says so. */
+  let saved = $state("");
+  let failed = $state<{ key: string; why: string } | null>(null);
   let error = $state("");
-  let notice = $state("");
-  let question = $state("");
-  let answer = $state("");
-  let answerVersion = $state("");
-  let csvText = $state("");
-  let mappingText = $state("{}");
-  let preview = $state<Preview | null>(null);
-  let previewPayload: { csv: string; mapping: Record<string, string> } | null =
-    null;
-  let checks = $state<Check[] | null>(null);
-  let scheduleFormat = $state("systemd");
-  let scheduleTimes = $state("07:00, 17:00");
-  let withTriage = $state(false);
-  let scheduleOutput = $state("");
-  let notifyTask = $state<TaskRecord | null>(null);
-  let confirmDialog = $state<HTMLDialogElement>();
-  let cancelButton = $state<HTMLButtonElement>();
-  let editorField = $state<HTMLTextAreaElement>();
-  let answerField = $state<HTMLTextAreaElement>();
-  let confirmation = $state("");
-  let pending: (() => Promise<void>) | null = null;
-  let loadSequence = 0;
+  let tool = $state<Tool | null>(null);
+  let files = $state<SettingsFiles>();
+  useFocus(() => ({ kind: "profile_section", id: "profile", title: "Your details" }));
+  const stored = (key: string) => String(facts?.[key] ?? "");
+  const cap = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
+  const resumes = $derived([...new Set(tracks.map((track) => track.default_resume))].filter((label) => label !== null).map((label) => {
+    const used = tracks.filter((track) => track.default_resume === label);
+    return { label, used: used.length === tracks.length ? "Every job" : used.map((track) => cap(track.name)).join(", ") };
+  }));
 
-  async function run(work: () => Promise<void>) {
-    if (busy) return;
-    busy = true;
-    error = "";
-    notice = "";
+  async function read() {
+    // The version first: a change in between is then refused, never overwritten.
+    version = (await api<{ version: string }>("/profile/config?section=profile")).version;
+    const data = await api<{ profile: Facts; tracks: typeof tracks }>("/profile");
+    // What is being written in a field stays.
+    const kept = FIELDS.filter(({ key }) => facts && draft[key].trim() !== stored(key)).map(({ key }) => key);
+    facts = data.profile;
+    tracks = data.tracks;
+    for (const { key } of FIELDS) if (!kept.includes(key)) draft[key] = stored(key);
+  }
+  async function load() {
     try {
-      await work();
+      await read();
     } catch (cause) {
-      error = cause instanceof Error ? cause.message : "The operation failed.";
-    } finally {
-      busy = false;
+      error = (cause as Error).message;
     }
   }
+  onMount(() => void load());
 
-  async function refreshData() {
-    const [profile, answers] = await Promise.all([
-      api<ProfileData>("/profile"),
-      api<Document>("/profile/config?section=answers"),
-    ]);
-    data = profile;
-    answerVersion = answers.version;
-  }
-
-  async function loadBasics() {
-    const loaded = await api<Basics>("/profile/basics");
-    basics = loaded;
-    basicsDraft = { ...loaded.fields };
-  }
-
-  function saveBasics() {
-    if (!basics || (section === "profile" && yamlDirty)) return;
-    const payload = {
-      fields: { ...basicsDraft },
-      version: basics.version,
-      confirm: true,
-    };
-    ask(
-      "Save these details for future applications? Only confirm verified facts.",
-      async () => {
-        basics = await api<Basics>("/profile/basics", payload);
-        basicsDraft = { ...basics.fields };
-        if (section === "profile" && !yamlDirty) await loadDocument("profile");
-        await refreshData();
-        notice = "Details saved.";
-      },
-    );
-  }
-
-  export function hasUnsavedChanges(): boolean {
-    return basicsDirty || yamlDirty || Boolean(question || answer);
-  }
-
-  function openResumes() {
-    if (!pane.active) return;
-    onresume?.();
-  }
-
-  function beforeUnload(event: BeforeUnloadEvent) {
-    if (hasUnsavedChanges()) {
-      event.preventDefault();
-      event.returnValue = "";
-    }
-  }
-
-  async function loadDocument(name: string) {
-    const sequence = ++loadSequence;
-    const loaded = await api<Document>(
-      `/profile/config?section=${encodeURIComponent(name)}`,
-    );
-    if (sequence !== loadSequence) return;
-    section = name;
-    document = loaded;
-    editor = loaded.text;
-  }
-
-  function ask(message: string, action: () => Promise<void>) {
-    if (!pane.active || !confirmDialog) return;
-    confirmation = message;
-    pending = action;
-    confirmDialog.showModal();
-    cancelButton?.focus({ preventScroll: true });
-    confirmDialog.scrollTop = 0;
-  }
-
-  function cancel() {
-    pending = null;
-    confirmDialog?.close();
-  }
-  function confirm() {
-    if (!pane.active) return;
-    const action = pending;
-    cancel();
-    if (action) void run(action);
-  }
-
-  function refresh() {
-    const action = async () => {
-      await refreshData();
-      await loadDocument(section);
-      await loadBasics();
-    };
-    if (basicsDirty || yamlDirty)
-      ask(
-        "Discard unsaved details and configuration edits, then reload?",
-        action,
-      );
-    else void run(action);
-  }
-
-  function selectSection(event: Event) {
-    const selected = (event.currentTarget as HTMLSelectElement).value;
-    (event.currentTarget as HTMLSelectElement).value = section;
-    if (selected === section) return;
-    const action = () => loadDocument(selected);
-    if (document && editor !== document.text)
-      ask(
-        "Discard unsaved edits and open the selected configuration section?",
-        action,
-      );
-    else void run(action);
-  }
-
-  function saveConfig() {
-    if (!document || (section === "profile" && basicsDirty)) return;
-    const payload = {
-      section,
-      text: editor,
-      version: document.version,
-      confirm: true,
-    };
-    ask(
-      "Save this configuration? It affects future discovery and form filling.",
-      async () => {
-        document = await api<Document>("/profile/config", payload);
-        editor = document.text;
-        await refreshData();
-        if (section === "profile" && !basicsDirty) await loadBasics();
-        notice = "Configuration saved.";
-      },
-    );
-  }
-
-  function saveAnswer() {
-    const payload = { question, answer, version: answerVersion, confirm: true };
-    ask(
-      "Save this exact answer for matching application questions?",
-      async () => {
-        const saved = await api<Document>("/profile/answer", payload);
-        answerVersion = saved.version;
-        answer = "";
-        question = "";
-        if (section === "answers" && document && editor === document.text) {
-          document = saved;
-          editor = saved.text;
+  let queue = Promise.resolve();
+  /** One at a time: each save needs the version the one before it left. */
+  function save(key: string) {
+    queue = queue.then(async () => {
+      const value = draft[key].trim();
+      const before = stored(key);
+      if (!facts || value === before) return;
+      try {
+        try {
+          await write(key, value);
+        } catch (cause) {
+          if (!(cause instanceof ApiError) || cause.status !== 409) throw cause;
+          // The file changed elsewhere: this one field joins what is there now, unless it is the one that changed.
+          await read();
+          if (stored(key) !== before && stored(key) !== value) {
+            draft[key] = stored(key);
+            failed = { key, why: "Changed elsewhere. This is the newer one." };
+            return;
+          }
+          await write(key, value);
         }
-        await refreshData();
-        notice = "Answer saved.";
-      },
-    );
-  }
-
-  async function readCsv(event: Event) {
-    const file = (event.currentTarget as HTMLInputElement).files?.[0];
-    if (!file) return;
-    await run(async () => {
-      if (file.size > 45000)
-        throw new Error(
-          "Choose a UTF-8 CSV no larger than 45 KB (at most 1000 rows). Split larger spreadsheets before importing.",
-        );
-      csvText = await file.text();
-      preview = null;
-      previewPayload = null;
+        saved = key;
+        failed = null;
+      } catch (cause) {
+        failed = { key, why: (cause as Error).message };
+      }
     });
   }
-
-  function previewImport() {
-    void run(async () => {
-      const mapping = JSON.parse(mappingText);
-      const payload = { csv: csvText, mapping };
-      preview = await api<Preview>("/profile/import/preview", payload);
-      previewPayload = payload;
-    });
+  async function write(key: string, value: string) {
+    const next = { ...$state.snapshot(facts), [key]: value || (OPTIONAL.has(key) ? null : "") };
+    // JSON is YAML, so the file needs no writer here.
+    version = (await api<{ version: string }>("/profile/config", { section: "profile", text: JSON.stringify(next), version, confirm: true })).version;
+    facts = next;
+    draft[key] = value;
   }
-
-  function confirmImport() {
-    if (!preview || !previewPayload) return;
-    const payload = {
-      ...previewPayload,
-      version: preview.version,
-      confirm: true,
-    };
-    ask(
-      "Import these applications exactly as previewed? Invalid and existing rows are skipped.",
-      async () => {
-        const result = await api<{
-          stats: Record<string, number>;
-          problems_skipped: number;
-        }>("/profile/import/confirm", payload);
-        notice = `Imported ${result.stats.applications_created} applications, created ${result.stats.jobs_created} jobs and ${result.stats.events} history events; ${result.stats.skipped} rows skipped (${result.problems_skipped} invalid).`;
-        preview = null;
-        previewPayload = null;
-      },
-    );
+  export function hasUnsavedChanges(): boolean {
+    return (files?.hasUnsavedChanges() ?? false) || (!!facts && FIELDS.some(({ key }) => (draft[key] ?? "").trim() !== stored(key)));
   }
-
-  function printSchedule() {
-    const payload = {
-      format: scheduleFormat,
-      times: scheduleTimes.split(",").map((t) => t.trim()),
-      with_triage: withTriage,
-      confirm_paid: withTriage,
-    };
-    const action = async () => {
-      const result = await api<{ text: string }>("/profile/schedule", payload);
-      scheduleOutput = result.text;
-      notice = "Schedule generated. Nothing was installed.";
-    };
-    if (withTriage)
-      ask(
-        `Paid triage runs unattended: up to $${data?.triage_cap ?? 0} every run. Generate?`,
-        action,
-      );
-    else void run(action);
+  function show(next: Tool | null) {
+    const go = () => { tool = next; };
+    if (files) files.leave(go);
+    else go();
   }
-
-  function sendNotification() {
-    ask(
-      "Send today's digest to your notifier? Resumes and answers aren't sent.",
-      async () => {
-        const result = await api<{ task: TaskRecord }>("/profile/notify", {
-          confirm: true,
-        });
-        notifyTask = result.task;
-      },
-    );
-  }
-
-  async function handleKey(event: KeyboardEvent) {
-    const target = event.target as HTMLElement | null;
-    if (
-      !pane.active ||
-      event.defaultPrevented ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.altKey ||
-      event.shiftKey ||
-      event.repeat ||
-      busy ||
-      confirmDialog?.open ||
-      target?.closest(
-        "input,textarea,select,button,a,summary,[contenteditable=true],[role=dialog]",
-      )
-    )
-      return;
-    if (event.key === "r") {
-      event.preventDefault();
-      refresh();
-    }
-    if (event.key === "e") {
-      event.preventDefault();
-      configOpen = true;
-      await tick();
-      if (pane.active) editorField?.focus();
-    }
-    if (event.key === "w") {
-      event.preventDefault();
-      answersOpen = true;
-      await tick();
-      if (pane.active) answerField?.focus();
-    }
-    if (event.key === "n" && onresume) {
-      event.preventDefault();
-      openResumes();
-    }
-  }
-  $effect(() => {
-    if (!pane.active) cancel();
-  });
-
-  onMount(() => {
-    void run(async () => {
-      await refreshData();
-      await loadDocument(section);
-      await loadBasics();
-    });
-  });
+  usePageMenu(() => Object.entries(TOOLS).filter(([id]) => id !== tool).map(([id, label]) => ({ label, onselect: () => show(id as Tool) })));
 </script>
 
-<svelte:window onkeydown={handleKey} onbeforeunload={beforeUnload} />
+<svelte:window onbeforeunload={(event) => { if (hasUnsavedChanges()) event.preventDefault(); }} />
 
-<section
-  class="panel profile-page"
-  aria-labelledby={`${pane.id}-profile-title`}
-  aria-busy={busy}
->
-  <header class="panel-heading">
-    <div>
-      <h2 id={`${pane.id}-profile-title`}>Profile</h2>
-    </div>
-    <AskRika push />
-    <OverflowMenu label="More profile actions" items={[{ label: "Refresh", kbd: "r", disabled: busy, onselect: refresh }]} />
-  </header>
+<div class="details" class:files={tool === "files"}>
   {#if error}<p class="error-banner" role="alert">{error}</p>{/if}
-  {#if notice}<p class="success-note" role="status">{notice}</p>{/if}
-
-  {#if data}
-    <div class="setup-layout">
-      <section class="subpanel" aria-labelledby={`${pane.id}-facts-title`}>
-        <h3 id={`${pane.id}-facts-title`}>Details</h3>
-        <form
-          onsubmit={(event) => {
-            event.preventDefault();
-            saveBasics();
-          }}
-        >
-          <div class="fields">
-            {#each basicFields as field}
-              <label for={`${pane.id}-profile-${field.key}`}
-                >{field.label}
-                <input
-                  id={`${pane.id}-profile-${field.key}`}
-                  type={field.type}
-                  bind:value={basicsDraft[field.key]}
-                  maxlength="5000"
-                  disabled={busy ||
-                    !basics ||
-                    (section === "profile" && yamlDirty)}
-                />
-              </label>
-            {/each}
+  {#if tool}<header><h2>{TOOLS[tool]}</h2><button type="button" class="button" onclick={() => show(null)}>Done</button></header>{/if}
+  {#if tool === "files"}<SettingsFiles bind:this={files} onsaved={load} />
+  {:else if tool === "import"}<ImportApplications />
+  {:else if tool === "checks"}<SetupChecks />
+  {:else if !facts}{#if !error}<Loader label="Loading your details…" />{/if}
+  {:else}
+    {#each CARDS as card (card.title)}
+      <section class="slab" aria-label={card.title}>
+        <h2>{card.title}</h2>
+        {#each card.fields as field (field.key)}
+          <div class="field">
+            <label for={`${pane.id}-${field.key}`}>{field.label}</label>
+            <input id={`${pane.id}-${field.key}`} type={field.type ?? "text"} maxlength="5000" placeholder={field.hint} bind:value={draft[field.key]} aria-invalid={failed?.key === field.key}
+              oninput={() => (saved = "")} onblur={() => save(field.key)} onkeydown={(event) => { if (event.key === "Enter") save(field.key); }} />
+            <small role="status">{saved === field.key ? "Saved" : ""}</small>
+            {#if failed?.key === field.key}<p role="alert">{failed.why}</p>{/if}
           </div>
-          {#if section === "profile" && yamlDirty}<p class="muted">Save or discard your YAML edits first.</p>{/if}
-          <div class="actions">
-            <button
-              class="button primary"
-              type="submit"
-              disabled={busy ||
-                !basicsDirty ||
-                (section === "profile" && yamlDirty)}
-              >Save</button
-            >
-            {#if basicsDirty}<StatusDot state="unsaved" />{/if}
-          </div>
-        </form>
+        {/each}
       </section>
-      <section class="subpanel" aria-labelledby={`${pane.id}-preferences-title`}>
-        <h3 id={`${pane.id}-preferences-title`}>Resume</h3>
-        {#if onresume}<button class="button primary" onclick={openResumes}
-            >Upload resume PDF <kbd>n</kbd></button
-          >{/if}
-        <details>
-          <summary>Tracks</summary>
-          <ul class="track-list">
-            {#each data.tracks as track}<li>
-                <strong>{track.name}</strong><span
-                  >{track.weekly_target} / week</span
-                ><span>Resume: {track.default_resume || "none"}</span
-                >
-              </li>{/each}
-          </ul>
-        </details>
-      </section>
-    </div>
-
-    <details class="subpanel" bind:open={configOpen}>
-      <summary>Configuration (YAML) <kbd>e</kbd></summary>
-      <div class="section-heading">
-        <label
-          >Section <select
-            value={section}
-            onchange={selectSection}
-            disabled={busy}
-            >{#each data.sections as name}<option value={name}
-                >{name.replaceAll("_", " ")}</option
-              >{/each}</select
-          ></label
-        >
-      </div>
-      <form
-        onsubmit={(event) => {
-          event.preventDefault();
-          saveConfig();
-        }}
-      >
-        <label for={`${pane.id}-profile-yaml`} title={document?.notice}>{section}.yaml</label>
-        <textarea
-          id={`${pane.id}-profile-yaml`}
-          class="code-editor"
-          bind:this={editorField}
-          bind:value={editor}
-          rows="18"
-          spellcheck="false"
-          readonly={section === "profile" && basicsDirty}
-          disabled={!document || busy}
-        ></textarea>
-        <div class="actions">
-          <button
-            class="button primary"
-            type="submit"
-            disabled={busy ||
-              !document ||
-              editor === document.text ||
-              (section === "profile" && basicsDirty)}>Save</button
-          >{#if document && editor !== document.text}<StatusDot state="unsaved" />{/if}
-        </div>
-        {#if section === "profile" && basicsDirty}<p class="muted">Save your basic details first.</p>{/if}
-      </form>
-    </details>
-
-    <details class="subpanel" bind:open={answersOpen}>
-      <summary>Application answers <kbd>w</kbd></summary>
-      {#if data.questions.length}<label
-          >Unanswered question<select
-            value=""
-            onchange={(event) => {
-              question = event.currentTarget.value;
-            }}
-            ><option value="">Choose a question</option
-            >{#each data.questions as item}<option value={item.text}
-                >{item.text} ({item.times_seen}×)</option
-              >{/each}</select
-          ></label
-        >{/if}
-      <form
-        onsubmit={(event) => {
-          event.preventDefault();
-          saveAnswer();
-        }}
-      >
-        <label
-          >Question<input
-            bind:value={question}
-            required
-            maxlength="5000"
-            disabled={busy}
-          /></label
-        >
-        <label
-          >Answer<textarea
-            bind:this={answerField}
-            bind:value={answer}
-            required
-            maxlength="10000"
-            rows="3"
-            disabled={busy}
-          ></textarea></label
-        >
-        <button
-          class="button primary"
-          type="submit"
-          disabled={busy || !answer.trim() || !question.trim()}
-          >Save answer</button
-        >
-      </form>
-    </details>
-
-    <details class="subpanel">
-      <summary>Setup checks</summary>
-      <button
-        class="button"
-        disabled={busy}
-        title="Local only: no network requests"
-        onclick={() =>
-          run(async () => {
-            checks = (await api<{ checks: Check[] }>("/profile/doctor"))
-              .checks;
-          })}>Run checks</button
-      >
-      {#if checks}<ul class="checks">
-          {#each checks as check}<li>
-              <span class:failed={!check.ok} class="badge"
-                >{!check.ok ? "Failed" : check.warning ? "Warning" : "OK"}</span
-              >
-              <div>
-                <strong>{check.name}</strong>
-                <p>{check.detail}</p>
-                {#if check.fix}<p class="muted">{check.fix}</p>{/if}
-              </div>
-            </li>{/each}
-        </ul>{/if}
-    </details>
-
-    <details class="subpanel">
-      <summary>Import applications (CSV)</summary>
-      <label
-        >CSV file (45 KB maximum)<input
-          type="file"
-          accept=".csv,text/csv"
-          onchange={readCsv}
-          disabled={busy}
-        /></label
-      >
-      <label
-        >CSV contents<textarea
-          class="code-editor"
-          bind:value={csvText}
-          oninput={() => {
-            preview = null;
-            previewPayload = null;
-          }}
-          rows="5"
-          placeholder="company,title,url,location,status,applied_at,track,resume,notes"
-          disabled={busy}
-        ></textarea></label
-      >
-      <details>
-        <summary>Custom column mapping</summary>
-        <label title={'Map a field to your column heading, e.g. {"company":"Employer"}'}
-          >Column mapping JSON<textarea
-            class="code-editor"
-            bind:value={mappingText}
-            oninput={() => {
-              preview = null;
-              previewPayload = null;
-            }}
-            rows="3"
-            disabled={busy}
-          ></textarea></label
-        >
-      </details>
-      <button
-        class="button"
-        onclick={previewImport}
-        disabled={busy || !csvText.trim()}>Preview import</button
-      >
-      {#if preview}
-        <p>
-          {preview.counts.create} new jobs · {preview.counts.update} updated · {preview.counts.skip} already present · {preview
-            .counts.problems} invalid
-        </p>
-        <p class="muted">
-          Mapping: {Object.entries(preview.mapping)
-            .map(([field, column]) => `${field} ← ${column}`)
-            .join(", ")}. Unmapped columns: {preview.unmapped_columns.join(
-            ", ",
-          ) || "none"}.
-        </p>
-        <div class="table-scroll">
-          <table>
-            <thead
-              ><tr
-                ><th>Line</th><th>Company / role</th><th>History</th><th
-                  >Details</th
-                ><th>Planned action</th></tr
-              ></thead
-            ><tbody
-              >{#each preview.rows as row}<tr
-                  ><td>{row.line}</td><td
-                    ><strong>{row.company}</strong><br />{row.title}</td
-                  ><td>{row.status}<br />{row.applied_at || "Import time"}</td
-                  ><td
-                    >{row.location || "No location"}<br />Track: {row.track ||
-                      "none"}; resume: {row.resume || "none"}<br /><span
-                      class="muted"
-                      >{row.url}{row.notes ? ` — ${row.notes}` : ""}</span
-                    ></td
-                  ><td>{row.problem || row.action}</td></tr
-                >{/each}</tbody
-            >
-          </table>
-        </div>
-        <button
-          class="button primary"
-          onclick={confirmImport}
-          disabled={busy || !(preview.counts.create + preview.counts.update)}
-          >Import</button
-        >
-      {/if}
-    </details>
-
-    <details class="subpanel">
-      <summary>Schedule searches</summary>
-      <form
-        onsubmit={(event) => {
-          event.preventDefault();
-          printSchedule();
-        }}
-      >
-        <div class="profile-grid">
-          <label
-            >Format<select bind:value={scheduleFormat}
-              ><option value="systemd">systemd user units</option><option
-                value="home-manager">Home Manager</option
-              ><option value="crontab">crontab</option></select
-            ></label
-          ><label
-            >Local times (comma-separated HH:MM)<input
-              bind:value={scheduleTimes}
-              required
-            /></label
-          >
-        </div>
-        <label class="checkbox"
-          ><input type="checkbox" bind:checked={withTriage} /> Include
-          unattended paid triage (current cap ${data.triage_cap} per run)</label
-        >
-        <button class="button" type="submit" disabled={busy}
-          >Generate schedule</button
-        >
-      </form>
-      {#if scheduleOutput}<label
-          >Generated schedule — review before installing<textarea
-            class="code-editor"
-            readonly
-            value={scheduleOutput}
-            rows="16"
-          ></textarea></label
-        >{/if}
-    </details>
-
-    <details class="subpanel">
-      <summary>Daily notification</summary>
-      <p class="muted">Provider: {data.notifier || "not configured"}</p>
-      <button
-        class="button"
-        onclick={sendNotification}
-        disabled={busy ||
-          demo ||
-          !data.notifier ||
-          notifyTask?.status === "running"}>Send today's digest</button
-      >
-      <TaskStatus
-        task={notifyTask}
-        oncomplete={(task) => {
-          notifyTask = task;
-        }}
-      />
-    </details>
+    {/each}
+    <section class="slab" aria-label="Resumes">
+      <h2>Resumes{#if onresume}<button type="button" class="button" onclick={onresume}>Open resumes</button>{/if}</h2>
+      {#each resumes as resume (resume.label)}<div class="field"><span>{resume.label}</span><span class="used">{resume.used}</span></div>{/each}
+    </section>
   {/if}
-</section>
-
-<dialog
-  bind:this={confirmDialog}
-  oncancel={() => {
-    pending = null;
-  }}
-  aria-labelledby={`${pane.id}-profile-confirm-title`}
->
-  <h2 id={`${pane.id}-profile-confirm-title`}>Review this change</h2>
-  <p>{confirmation}</p>
-  <div class="actions">
-    <button class="button" bind:this={cancelButton} onclick={cancel}
-      >Cancel</button
-    ><button class="button primary" onclick={confirm}>Confirm</button>
-  </div>
-</dialog>
+</div>
 
 <style>
-  .profile-page {
-    padding-bottom: 1rem;
-  }
-  .profile-page > p,
-  .profile-grid,
-  .subpanel {
-    margin: 1rem;
-  }
-  .profile-grid {
+  .details {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1rem;
-    align-items: start;
+    gap: 14px;
+    max-width: 700px;
+    margin: 14px auto 0;
   }
-  /* One calm column like Settings: no boxes, a hairline between sections. */
-  .profile-page {
-    max-width: 820px;
-    margin-inline: auto;
-  }
-  .setup-layout {
-    margin: 0 1rem;
-  }
-  .setup-layout > .subpanel {
-    margin: 0;
-  }
-  .fields label {
-    display: grid;
-    grid-template-columns: 11rem minmax(0, 1fr);
-    align-items: center;
-    gap: 1rem;
-    margin: 0;
-    padding: 9px 0;
-    border-top: 1px solid var(--border);
-    font-size: 15px;
-  }
-  .fields label:first-child {
-    border-top: 0;
-  }
-  .profile-grid > .subpanel,
-  .subpanel .profile-grid {
-    margin: 0;
-  }
-  .subpanel {
-    border-top: 1px solid var(--border);
-    padding: 1.15rem 0;
-    min-width: 0;
-  }
-  summary {
-    cursor: pointer;
-    color: var(--ink);
-    font-weight: 600;
-    line-height: 1.5;
-  }
-  details[open] > summary {
-    margin-bottom: 1rem;
-  }
-  h3 {
-    margin: 0 0 0.8rem;
-  }
-  p {
-    line-height: 1.6;
-    overflow-wrap: anywhere;
-  }
-  .section-heading,
-  .actions {
+  .details.files {
     display: flex;
-    gap: 0.8rem;
+    flex-direction: column;
+    max-width: 900px;
+    height: calc(100% - 14px);
+  }
+  .error-banner {
+    margin: 0;
+  }
+  section {
+    padding: 18px 22px 12px;
+  }
+  header {
+    display: flex;
+    align-items: center;
     justify-content: space-between;
+  }
+  header h2 {
+    margin: 0;
+    font-size: 21px;
+    font-weight: 650;
+  }
+  h2 {
+    display: flex;
     align-items: center;
-    flex-wrap: wrap;
+    justify-content: space-between;
+    min-height: 30px;
+    margin: 0 0 6px;
+    font-size: 17px;
+    font-weight: 620;
   }
-  label {
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
-    margin: 0.85rem 0;
-    font-size: 0.9rem;
-  }
-  input,
-  select,
-  textarea {
-    width: 100%;
-    box-sizing: border-box;
-    color: var(--ink);
-    font: inherit;
-  }
-  textarea {
-    resize: vertical;
-  }
-  .code-editor {
-    font-family: var(--font-code);
-    font-size: 0.83rem;
-    line-height: 1.55;
-  }
-  .checkbox {
-    flex-direction: row;
+  .field {
+    position: relative;
+    display: grid;
+    grid-template-columns: 150px minmax(0, 1fr);
     align-items: center;
+    gap: 0 12px;
+    min-height: 46px;
+    font-size: 14.5px;
   }
-  .checkbox input {
-    width: auto;
+  label,
+  .field > span:first-child {
+    color: var(--muted);
   }
-  .track-list,
-  .checks {
-    list-style: none;
-    padding: 0;
+  /* A soft well, as soft as the card it is in. */
+  :global(:root body) .field input {
+    height: 36px;
+    border-color: transparent;
+    background: color-mix(in srgb, var(--ink) 5%, transparent);
+    font-size: 14.5px;
   }
-  .track-list li {
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
-    padding: 0.7rem 0;
-    border-bottom: 1px solid var(--border);
+  :global(:root body) .field input[aria-invalid="true"] {
+    border-color: var(--error);
   }
-  .checks li {
-    display: flex;
-    align-items: flex-start;
-    gap: 1rem;
-    padding: 0.75rem 0;
-    border-bottom: 1px solid var(--border);
-  }
-  .checks p {
-    margin: 0.3rem 0;
-  }
-  .failed {
-    color: var(--error);
-  }
-  .success-note {
+  small {
+    position: absolute;
+    top: 14px;
+    right: 12px;
     color: var(--success);
+    line-height: 18px;
+    pointer-events: none;
+    font-size: 13px;
   }
-  kbd {
-    font-family: var(--font-ui);
-    font-size: 0.75rem;
-    color: inherit;
-  }
-  .table-scroll {
-    overflow-x: auto;
-    margin: 1rem 0;
-  }
-  table {
-    border-collapse: collapse;
-    width: 100%;
-    font-size: 0.85rem;
-  }
-  th,
-  td {
-    text-align: left;
-    padding: 0.65rem;
-    border-bottom: 1px solid var(--border);
-    vertical-align: top;
+  .field p {
+    grid-column: 2 / -1;
+    margin: 4px 0 8px;
+    color: var(--error);
+    font-size: 13px;
     overflow-wrap: anywhere;
-    max-width: 24rem;
   }
-  dialog {
-    max-width: min(32rem, 90vw);
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 1.5rem;
-    background: var(--surface);
-    color: var(--ink);
+  .used {
+    grid-column: 2 / -1;
+    overflow-wrap: anywhere;
   }
-  dialog::backdrop {
-    background: #0008;
-  }
-  @media (max-width: 1050px) {
-    .setup-layout {
-      grid-template-columns: 1fr;
+  @media (max-width: 760px) {
+    .details {
+      margin-top: 0;
     }
-  }
-  @media (max-width: 700px) {
-    .profile-grid {
-      grid-template-columns: 1fr;
+    section {
+      padding: 14px 16px 10px;
     }
-    .subpanel {
-      padding: 0.85rem;
+    .field {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 3px;
+      padding: 6px 0;
+    }
+    .field p,
+    .used {
+      grid-column: 1;
+    }
+    small {
+      top: 7px;
+      right: 0;
     }
   }
 </style>

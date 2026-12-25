@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { PETAL } from "../../icons";
+  import { PETAL } from "../../petal";
   import CatEyes from "../art/CatEyes.svelte";
 
-  /** Kitty's view loader: the blinking cat inside a petal spinner, five petals lighting in turn. */
+  /** Blossom's view loader: the blinking cat inside a petal spinner, five petals lighting in turn. */
   const ANGLES = [0, 72, 144, 216, 288];
 </script>
 

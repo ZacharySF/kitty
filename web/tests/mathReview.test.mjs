@@ -1,7 +1,7 @@
 // Run with Node >=22.6: node --test tests/mathReview.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bookSuggestions, dueIn, entryLabel, entryProblem, itemEyebrow, mixedLocked, practiceOrder } from "../src/lib/math/review.ts";
+import { bookSuggestions, dueIn, entryLabel, entryProblem, practiceOrder } from "../src/lib/math/review.ts";
 
 const NOW = Date.parse("2026-11-04T12:00:00Z");
 
@@ -22,15 +22,6 @@ test("practice opens in mixed review by the backend's default; an explicit choic
   assert.equal(practiceOrder("mixed", shut), "next", "mixed review before enough mastery");
   assert.equal(practiceOrder("junk", open), "mixed");
   assert.equal(practiceOrder(null, { default: false, mastered: 5, needed: 5 }), "next");
-  assert.equal(mixedLocked(shut), "Mixed review opens once 5 topics are mastered (2 so far)");
-  assert.equal(mixedLocked({ mastered: 1, needed: 5 }), "Mixed review opens once 5 topics are mastered (1 so far)");
-});
-
-test("each mixed item says its kind and strategy", () => {
-  assert.equal(itemEyebrow({ kind: "topic", strategy: "restrict-sample-space", early: false }), "Review · restrict sample space");
-  assert.equal(itemEyebrow({ kind: "topic", strategy: "bayes", early: true }), "Early review · bayes");
-  assert.equal(itemEyebrow({ kind: "textbook", strategy: "count-outcomes" }), "Textbook · count outcomes");
-  assert.equal(itemEyebrow({ kind: "book", strategy: "combination" }), "Own book · combination");
 });
 
 test("an own-book entry is a reference: book · section · #problem", () => {

@@ -1,5 +1,4 @@
-// Settings → Rika (docs/rika-design.md Q13 A, Q16 B, Q18 A) in a real browser: Routing
-// memory, Email and Memory. The page is the real Settings view with the real Rika UI; the
+// Settings → Rika in a real browser: Email, Learned shortcuts and how she answers. The page is the real Settings view with the real Rika UI; the
 // backend is a scripted stand-in served through Playwright routes and a routed WebSocket,
 // so nothing reaches OpenRouter or Gmail and every record is synthetic.
 // Run from web/ with Node >=22 and a matching Playwright Chromium:
@@ -17,7 +16,7 @@ let browser;
 let base;
 
 before(async () => {
-  server = await createServer({ root, logLevel: "error", server: { host: "127.0.0.1", port: 0 } });
+  server = await createServer({ root, logLevel: "error", server: { host: "127.0.0.1", port: 0, hmr: false, watch: null } });
   await server.listen();
   base = server.resolvedUrls.local[0];
   browser = await chromium.launch();
@@ -33,8 +32,6 @@ const ROUTES = [
   { signature: "add-card", label: "Add a flashcard", tier: "fast", path: ["find_deck", "add_card"], uses: 128, escalations: 0, avg_tokens: 1180, avg_cost_usd: 0.0002, shortcut: null, example: "Add a card: a closure is a function plus its scope", updated_at: iso() },
   { signature: "plan-day", label: "Plan a day or week", tier: "standard", path: ["list_events", "plan_day"], uses: 17, escalations: 2, avg_tokens: 6100, avg_cost_usd: 0.004, shortcut: null, example: "Plan Thursday around the interview", updated_at: iso() },
 ];
-const TREND = [6.1, 5.8, 5.9, 5.1, 4.6, 4.4, 3.9, 3.4, 3.1, 2.9, 2.6, 2.3, 2.1, 1.9].map((cost, index) => ({ day: `2026-10-${String(21 + index).padStart(2, "0")}`, requests: 8, avg_cost_usd: cost / 1000 }));
-const SUMMARY = { today_requests: 64, today_tokens: 18_200, today_cost_usd: 0.031, cached_share: 0.78, trend: TREND };
 
 const draft = (id, extra = {}) => ({
   kind: "mail", id: id.padEnd(32, "0"), mail_id: `m-${id}`, message_id: null, thread_id: `t-${id}`, to: "Maya Chen <maya@example.test>", subject: "Re: Onsite interview: pick a time",
@@ -53,16 +50,6 @@ const PREFS = [
   { id: 1, text: "Keeps evenings after 9pm free of study blocks", source: "stated", created_at: "2026-10-28T09:00:00Z", updated_at: "2026-10-28T09:00:00Z" },
   { id: 2, text: "Signs off emails “Best, Alex”", source: "added", created_at: "2026-10-29T09:00:00Z", updated_at: "2026-10-29T09:00:00Z" },
 ];
-const SOURCES = [
-  { source: "page", label: "Pages", items: 412, refreshed_at: iso(-120_000) },
-  { source: "block", label: "Blocks", items: 4812, refreshed_at: iso(-120_000) },
-  { source: "event", label: "Calendar", items: 1240, refreshed_at: iso(-600_000) },
-  { source: "mail", label: "Email", items: 38, refreshed_at: iso(-600_000) },
-];
-const HITS = [
-  { source: "event", ref: "e1", title: "Fri 2–4pm · Study block (control theory)", snippet: "Study block", view: "calendar" },
-  { source: "page", ref: "p9", title: "Lecture 9 · PID controllers", snippet: "", view: "notes" },
-];
 
 /** Polls a condition on the stand-in backend (requests land after the click resolves). */
 async function until(condition, label) {
@@ -74,7 +61,7 @@ async function until(condition, label) {
 }
 
 /** A scripted backend for one browser context: a fake for this harness only. */
-async function fakeBackend(context, { routes = ROUTES, mailbox = MAILBOX, drafts = [draft("a")], notesShared = false, sources = SOURCES } = {}) {
+async function fakeBackend(context, { routes = ROUTES, mailbox = MAILBOX, drafts = [draft("a")] } = {}) {
   const posts = [];
   const gets = [];
   let socket;
@@ -85,8 +72,6 @@ async function fakeBackend(context, { routes = ROUTES, mailbox = MAILBOX, drafts
     nextPref: 10,
     task: 0,
   };
-  let index = sources;
-  const memory = (results = []) => ({ preferences: state.prefs, index: { sources: index, total: index.reduce((sum, source) => sum + source.items, 0) }, results, notes_shared: notesShared });
   const send = (event) => socket.send(JSON.stringify(event));
   await context.routeWebSocket("**/api/rika/stream", (ws) => { socket = ws; });
   await context.route("**/api/**", async (route) => {
@@ -103,11 +88,11 @@ async function fakeBackend(context, { routes = ROUTES, mailbox = MAILBOX, drafts
     // The bar's morning brief and the notifier's alerts (Q15) have nothing to say here.
     if (path === "/api/rika/brief") return json({ brief: null });
     if (path === "/api/rika/alerts") return json({ alerts: [] });
-    if (path === "/api/rika/routes") return json({ routes: state.routes, summary: SUMMARY });
+    if (path === "/api/rika/routes") return json({ routes: state.routes });
     if (path === "/api/rika/routes/forget") {
       if (!state.routes.some((item) => item.signature === body.signature)) return json({ error: "Unknown route" }, 404);
       state.routes = state.routes.filter((item) => item.signature !== body.signature);
-      return json({ routes: state.routes, summary: SUMMARY });
+      return json({ routes: state.routes });
     }
     if (path === "/api/rika/mail") return json(state.mail);
     if (path === "/api/rika/mail/settings") {
@@ -147,10 +132,7 @@ async function fakeBackend(context, { routes = ROUTES, mailbox = MAILBOX, drafts
       state.mail.drafts = state.mail.drafts.map((item) => (item.id === next.id ? next : item));
       return json({ draft: next });
     }
-    if (path === "/api/rika/memory") {
-      const q = (url.searchParams.get("q") ?? "").toLowerCase();
-      return json(memory(q ? HITS.filter((hit) => hit.title.toLowerCase().includes(q)) : []));
-    }
+    if (path === "/api/rika/memory") return json({ preferences: state.prefs });
     if (path === "/api/rika/preferences") {
       const preference = { id: state.nextPref++, text: body.text, source: "added", created_at: iso(), updated_at: iso() };
       state.prefs = [...state.prefs, preference];
@@ -166,10 +148,6 @@ async function fakeBackend(context, { routes = ROUTES, mailbox = MAILBOX, drafts
       const preference = { ...state.prefs.find((item) => item.id === id), text: body.text, updated_at: iso() };
       state.prefs = state.prefs.map((item) => (item.id === id ? preference : item));
       return json({ preference });
-    }
-    if (path === "/api/rika/memory/rebuild") {
-      index = SOURCES;
-      return json({ index: memory().index });
     }
     return json({ error: `No stand-in for ${path}` }, 404);
   });
@@ -189,80 +167,10 @@ async function open(hash, { reducedMotion, theme, ...options } = {}) {
   await page.waitForFunction(() => window.rikaSettingsHarness.connected());
   return { page, backend, problems, context };
 }
-const index = (page) => page.getByRole("navigation", { name: "Settings pages" });
 const region = (page, name) => page.getByRole("region", { name, exact: true });
 
-test("Settings has a Rika group: Routing memory, Email and Memory, each deep-linked and found by keyword", async () => {
-  const { page, problems, context } = await open("settings/rika-routing");
-  await region(page, "Routing memory").waitFor();
-  assert.equal(await page.evaluate(() => location.hash), "#settings/rika-routing");
-  const groups = await index(page).locator("h2").allTextContents();
-  assert.equal(groups.at(-1), "Rika");
-  const rika = index(page).locator("h2", { hasText: "Rika" }).locator("+ ul a");
-  assert.deepEqual((await rika.allTextContents()).map((text) => text.trim()), ["Routing memory", "Email", "Memory"]);
-  assert.equal((await index(page).locator('[aria-current="page"]').textContent()).trim(), "Routing memory");
-  await index(page).getByRole("link", { name: "Email", exact: true }).click();
-  await region(page, "Email").waitFor();
-  assert.equal(await page.evaluate(() => location.hash), "#settings/rika-email");
-  await index(page).getByRole("link", { name: "Memory", exact: true }).click();
-  await region(page, "Memory").waitFor();
-  assert.equal(await page.evaluate(() => location.hash), "#settings/rika-memory");
-  const find = page.getByRole("searchbox", { name: "Find a setting" });
-  const names = () => index(page).locator("a, button").allTextContents().then((texts) => texts.map((text) => text.trim()));
-  await find.fill("gmail");
-  assert.deepEqual(await names(), ["Email"]);
-  await find.fill("cache");
-  assert.deepEqual(await names(), ["Routing memory"]);
-  await find.fill("preferences");
-  assert.deepEqual(await names(), ["Memory"]);
-  await find.fill("rika");
-  assert.deepEqual(await names(), ["Routing memory", "Email", "Memory"]);
-  assert.deepEqual(problems, []);
-  await context.close();
-});
-
-test("Routing memory: the 14-day cost trend, today's totals, one row per kind of request, and Forget", async () => {
-  const { page, backend, problems, context } = await open("settings/rika-routing");
-  const memory = region(page, "Routing memory");
-  await memory.getByRole("table").waitFor();
-  assert.match(await memory.getByRole("img").getAttribute("aria-label"), /from \$0\.0061 to \$0\.0019 over 14 days/);
-  assert.equal(await memory.locator("path.spark").count(), 1);
-  const today = memory.getByRole("status").filter({ hasText: "Today" });
-  await today.getByText("64 requests, $0.031").waitFor();
-  assert.equal(await today.getByText("64 requests, $0.031").getAttribute("title"), "18k tokens, 78% cache hits");
-  assert.deepEqual((await memory.locator("thead th").allInnerTexts()).map((text) => text.trim()), ["Kind of request", "Tier", "Tool path", "Uses", "Avg tokens", "Avg cost", "Forget"]);
-  const rows = memory.locator("tbody tr");
-  assert.equal(await rows.count(), 3);
-  const card = rows.filter({ hasText: "Add a flashcard" });
-  assert.deepEqual((await card.locator("td").allInnerTexts()).slice(0, 6).map((text) => text.trim().toLowerCase()), ["add a flashcard", "fast", "find_deck → add_card", "128", "1.2k", "$0.0002"]);
-  const move = rows.filter({ hasText: "Move a calendar block" });
-  assert.equal(await move.locator('[data-tier="direct"]', { hasText: /shortcut/i }).count(), 1, "the shortcut has no badge");
-  assert.match(await move.locator(".shortcut").getAttribute("title"), /move \{event\} to \{time\} · used 12 times/);
-  assert.match(await move.innerText(), /\$0\b/);
-  assert.equal(await rows.filter({ hasText: "Plan a day" }).locator(".rika-chip").first().getAttribute("title"), "Escalated 2×");
-  // Forget appears on hover or focus and drops the row.
-  const forget = card.getByRole("button", { name: "Forget Add a flashcard" });
-  await card.hover();
-  await forget.click();
-  await until(() => backend.posts.length === 1, "the forget request");
-  assert.deepEqual(backend.posts[0], { path: "/api/rika/routes/forget", body: { signature: "add-card" } });
-  await rows.filter({ hasText: "Add a flashcard" }).waitFor({ state: "detached" });
-  assert.equal(await rows.count(), 2);
-  assert.deepEqual(problems, []);
-  await context.close();
-});
-
-test("Routing memory with nothing learned yet shows its empty state", async () => {
-  const { page, problems, context } = await open("settings/rika-routing", { routes: [] });
-  const memory = region(page, "Routing memory");
-  await memory.getByRole("heading", { name: "Nothing learned yet" }).waitFor();
-  assert.equal(await memory.getByRole("table").count(), 0);
-  assert.deepEqual(problems, []);
-  await context.close();
-});
-
 test("Email: the demo mailbox, auto-send off for every kind until you confirm one, and the hold time", async () => {
-  const { page, backend, problems, context } = await open("settings/rika-email");
+  const { page, backend, problems, context } = await open("settings/rika");
   const email = region(page, "Email");
   await email.getByText("Demo mailbox", { exact: true }).waitFor();
   assert.equal(await email.getByRole("button", { name: "Connect" }).count(), 0);
@@ -288,30 +196,30 @@ test("Email: the demo mailbox, auto-send off for every kind until you confirm on
   await until(() => backend.posts.length === 2, "turning auto-send off");
   assert.deepEqual(backend.posts[1].body, { kind: "scheduling", auto: false });
   await page.waitForFunction(() => document.querySelector('[aria-label="Auto-send Scheduling"]')?.getAttribute("aria-checked") === "false");
-  // The hold: the select changes it, and its tooltip says how long rika! holds each send.
-  const holdLabel = email.getByText("Hold each send", { exact: true });
-  assert.match(await holdLabel.getAttribute("title"), /holds each send on this machine for 30 s/);
-  await email.getByRole("combobox", { name: "Hold each send" }).click();
-  await page.getByRole("option", { name: "60 s" }).click();
+  // The hold: how long a send can be undone.
+  await email.getByRole("combobox", { name: "Time to undo a send" }).click();
+  await page.getByRole("option", { name: "1 minute" }).click();
   await until(() => backend.posts.length === 3, "the hold setting");
   assert.deepEqual(backend.posts[2], { path: "/api/rika/mail/settings", body: { hold_seconds: 60 } });
-  await page.waitForFunction(() => [...document.querySelectorAll("[title]")].some((node) => node.textContent.trim() === "Hold each send" && /for 60 s/.test(node.title)));
+  await scheduling.click();
+  await ask.getByText(/You get 60 s to undo/).waitFor();
   assert.deepEqual(problems, []);
   await context.close();
 });
 
 test("Email drafts: the original, an editable reply, Send with an Undo-send countdown, Discard, and Check mail now", async () => {
   const sent = draft("b", { to: "Jordan Lee <jordan@example.test>", subject: "Re: Ch. 7 problem set", reply_kind: "thanks", status: "sent", auto: true, sent_at: iso(-30_000) });
-  const { page, backend, problems, context } = await open("settings/rika-email", { drafts: [draft("a"), sent] });
+  const { page, backend, problems, context } = await open("settings/rika", { drafts: [draft("a"), sent] });
   const email = region(page, "Email");
   const list = email.getByRole("list", { name: "Drafts" });
   const maya = list.getByRole("listitem", { name: /Reply to Maya Chen/ });
   await maya.waitFor();
+  assert.equal(await maya.getByRole("textbox").count(), 0);
+  await maya.getByRole("button", { name: /Maya Chen/ }).click();
   assert.match(await maya.innerText(), /Could you share a few windows next Tuesday or Thursday\?/);
   assert.match(await maya.innerText(), /Maya Chen/);
   const jordan = list.getByRole("listitem", { name: /Reply to Jordan Lee/ });
   assert.match(await jordan.innerText(), /Sent /);
-  assert.equal(await jordan.getByRole("textbox").count(), 0, "a sent reply is still editable");
   // Edit, then leave the field: the reply saves.
   const reply = maya.getByRole("textbox", { name: "Reply to Maya Chen <maya@example.test>" });
   await reply.fill("Hi Maya,\n\nTuesday at 2pm works.\n\nBest,\nAlex");
@@ -320,19 +228,24 @@ test("Email drafts: the original, an editable reply, Send with an Undo-send coun
   assert.deepEqual(backend.posts[0], { path: `/api/rika/mail/drafts/${"a".padEnd(32, "0")}`, body: { body: "Hi Maya,\n\nTuesday at 2pm works.\n\nBest,\nAlex" } });
   // Send is one tap; the send is held and counts down with Undo.
   await maya.getByRole("button", { name: "Send", exact: true }).click();
-  const undo = maya.getByRole("button", { name: /^Undo send · 0:(2\d|30)$/ });
+  const undo = maya.getByRole("button", { name: /^Undo send 0:(2\d|30)$/ });
   await undo.waitFor();
   assert.equal(backend.posts[1].path, `/api/rika/mail/drafts/${"a".padEnd(32, "0")}/send`);
   const first = await undo.innerText();
-  await page.waitForFunction((before) => [...document.querySelectorAll("button")].some((node) => /^Undo send · /.test(node.textContent.trim()) && node.textContent.trim() !== before), first);
+  await page.waitForFunction((before) => [...document.querySelectorAll("button")].some((node) => /^Undo send /.test(node.textContent.trim()) && node.textContent.trim() !== before), first);
   await undo.click();
-  await maya.getByText("Send cancelled; still a draft").waitFor();
+  await maya.getByText("Not sent").waitFor();
   assert.equal(backend.posts[2].path, `/api/rika/mail/drafts/${"a".padEnd(32, "0")}/undo`);
   assert.equal(await maya.getByRole("button", { name: "Send", exact: true }).count(), 1);
   // Check mail now writes new drafts and says so.
   await email.getByRole("button", { name: "Check mail now" }).click();
   await email.getByText("2 new messages, 1 draft written").waitFor();
   await list.getByRole("listitem", { name: /Reply to Brightside Dental/ }).waitFor();
+  // A sent reply opens to read, not to edit.
+  await jordan.getByRole("button", { name: /Ch\. 7/ }).click();
+  await jordan.getByText(/Tuesday after 1pm/).waitFor();
+  assert.equal(await jordan.getByRole("textbox").count(), 0, "a sent reply is still editable");
+  await maya.getByRole("button", { name: /Maya Chen/ }).click();
   // Discard removes a draft from the list.
   await maya.getByRole("button", { name: "Discard" }).click();
   await maya.waitFor({ state: "detached" });
@@ -343,9 +256,9 @@ test("Email drafts: the original, an editable reply, Send with an Undo-send coun
 
 test("Email follows the stream: a held send that goes out turns into Sent", async () => {
   const held = draft("d", { status: "scheduled", auto: true, send_after: iso(20_000), updated_at: iso(-1000) });
-  const { page, backend, problems, context } = await open("settings/rika-email", { drafts: [held] });
+  const { page, backend, problems, context } = await open("settings/rika", { drafts: [held] });
   const item = region(page, "Email").getByRole("listitem", { name: /Reply to Maya Chen/ });
-  await item.getByRole("button", { name: /^Undo send · / }).waitFor();
+  await item.getByRole("button", { name: /^Undo send / }).waitFor();
   backend.send({ type: "mail", mail: { ...held, status: "sent", send_after: null, sent_at: iso(), updated_at: iso() } });
   await item.getByText(/^Sent /).waitFor();
   assert.equal(await item.getByRole("button", { name: /Undo send/ }).count(), 0);
@@ -355,12 +268,12 @@ test("Email follows the stream: a held send that goes out turns into Sent", asyn
 
 test("Email without Gmail: the setup text and Connect, which waits for the sign-in to finish", async () => {
   const mailbox = { ...MAILBOX, demo: false, connected: false, setup: "Connect Gmail to let Rika draft replies. Only the mail you choose is read." };
-  const { page, backend, problems, context } = await open("settings/rika-email", { mailbox, drafts: [] });
+  const { page, backend, problems, context } = await open("settings/rika", { mailbox, drafts: [] });
   const email = region(page, "Email");
   await email.getByText(mailbox.setup).waitFor();
   assert.equal(await email.getByRole("button", { name: "Check mail now" }).count(), 0);
   await email.getByRole("button", { name: "Connect" }).click();
-  await email.getByText("Connected as alex@example.test").waitFor();
+  await email.getByText("alex@example.test").waitFor();
   assert.deepEqual(backend.posts, [{ path: "/api/rika/mail/connect", body: {} }]);
   assert.ok(backend.gets.filter((path) => path === "/api/tasks/t1").length >= 2);
   await email.getByRole("button", { name: "Check mail now" }).waitFor();
@@ -368,109 +281,29 @@ test("Email without Gmail: the setup text and Connect, which waits for the sign-
   await context.close();
 });
 
-test("Memory: a debounced search over the index with source labels, counts per source, and the notes note", async () => {
-  const { page, backend, problems, context } = await open("settings/rika-memory");
-  const memory = region(page, "Memory");
-  const sources = memory.getByRole("list", { name: "Indexed sources" });
-  await sources.getByRole("listitem").first().waitFor();
-  assert.deepEqual(await sources.getByRole("listitem").allInnerTexts(), ["Pages\n412", "Blocks\n4,812", "Calendar\n1,240", "Email\n38"]);
-  await memory.getByText("6,502 items").waitFor();
-  assert.match(await memory.getByText("Index", { exact: true }).getAttribute("title"), /Note text stays local/);
-  const search = memory.getByRole("searchbox", { name: "Search what Rika knows" });
-  await search.pressSequentially("study", { delay: 30 });
-  const results = memory.getByRole("list", { name: "Search results" });
-  await results.getByRole("listitem").filter({ hasText: "Study block" }).waitFor();
-  assert.deepEqual(backend.gets.filter((path) => path.startsWith("/api/rika/memory?")), ["/api/rika/memory?q=study"], "the search was not debounced");
-  const hit = results.getByRole("listitem").first();
-  assert.match(await hit.innerText(), /calendar/i);
-  assert.equal(await hit.getByRole("link").getAttribute("href"), "#calendar");
-  await search.fill("zzz");
-  await results.getByText("Nothing indexed matches “zzz”.").waitFor();
+test("Learned shortcuts: what was learned in words, Forget drops one, and nothing learned says so", async () => {
+  const { page, backend, problems, context } = await open("settings/rika");
+  const learned = region(page, "Learned shortcuts");
+  const card = learned.getByRole("listitem").filter({ hasText: "Add a flashcard" });
+  await card.getByText("Quick model, used 128 times").waitFor();
+  await learned.getByText("Without a model, used 41 times").waitFor();
+  for (const name of ["Add a flashcard", "Move a calendar block", "Plan a day or week"]) await learned.getByRole("button", { name: `Forget ${name}` }).click();
+  await learned.getByText("None yet. Rika learns them from what you ask.").waitFor();
+  assert.deepEqual(backend.posts[0], { path: "/api/rika/routes/forget", body: { signature: "add-card" } });
   assert.deepEqual(problems, []);
   await context.close();
 });
 
-test("Memory: preferences edit in place on Enter or blur, forget with ×, and add from the field", async () => {
-  const { page, backend, problems, context } = await open("settings/rika-memory", { notesShared: true });
-  const memory = region(page, "Memory");
-  assert.match(await memory.getByText("Index", { exact: true }).getAttribute("title"), /Notes AI sharing is on/);
-  const prefs = memory.getByRole("list", { name: "Preferences" });
-  const first = prefs.getByRole("textbox").first();
-  await first.waitFor();
-  assert.equal(await first.inputValue(), "Keeps evenings after 9pm free of study blocks");
-  assert.match(await first.getAttribute("title"), /You told Rika/);
-  await first.fill("Keeps evenings after 10pm free of study blocks");
-  await first.press("Enter");
-  await until(() => backend.posts.length === 1, "the preference save");
-  assert.deepEqual(backend.posts[0], { path: "/api/rika/preferences/1", body: { text: "Keeps evenings after 10pm free of study blocks" } });
-  await page.waitForFunction(() => /Edited by you/.test(document.querySelector('[aria-label="Preferences"] input')?.title ?? ""));
-  // Leaving an unchanged field sends nothing.
-  await prefs.getByRole("textbox").nth(1).focus();
-  await prefs.getByRole("textbox").nth(1).blur();
-  await page.waitForTimeout(100);
-  assert.equal(backend.posts.length, 1);
-  await prefs.getByRole("button", { name: "Forget “Signs off emails “Best, Alex””" }).click();
-  await until(() => backend.posts.length === 2, "the forget request");
-  assert.deepEqual(backend.posts[1], { path: "/api/rika/preferences/2/delete", body: {} });
-  await page.waitForFunction(() => document.querySelectorAll('[aria-label="Preferences"] li').length === 1);
-  const add = memory.getByRole("textbox", { name: "Tell Rika something to remember" });
-  await add.fill("Prefers morning interviews");
-  await add.press("Enter");
-  await until(() => backend.posts.length === 3, "the new preference");
-  assert.deepEqual(backend.posts[2], { path: "/api/rika/preferences", body: { text: "Prefers morning interviews" } });
-  await page.waitForFunction(() => [...document.querySelectorAll('[aria-label="Preferences"] input')].some((node) => node.value === "Prefers morning interviews"));
-  assert.equal(await add.inputValue(), "");
-  assert.deepEqual(problems, []);
-  await context.close();
-});
-
-test("Memory builds an index that was never built when first opened, so the counts are real", async () => {
-  const unbuilt = SOURCES.map((source) => ({ ...source, items: 0, refreshed_at: null }));
-  const { page, backend, problems, context } = await open("settings/rika-memory", { sources: unbuilt });
-  const memory = region(page, "Memory");
-  await memory.getByText("6,502 items").waitFor();
-  assert.deepEqual(backend.posts, [{ path: "/api/rika/memory/rebuild", body: {} }]);
-  assert.deepEqual(problems, []);
-  await context.close();
-});
-
-for (const theme of ["kitty", "liquid-glass"]) {
-  test(`the three Rika pages draw in the ${theme} theme: at most one surface, readable text, no nested boxes`, async () => {
-    const { page, problems, context } = await open("settings/rika-routing", { theme });
-    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), theme);
-    for (const [link, name] of [["Routing memory", "Routing memory"], ["Email", "Email"], ["Memory", "Memory"]]) {
-      await index(page).getByRole("link", { name: link, exact: true }).click();
-      const shown = region(page, name);
-      await shown.locator(".set-row").first().waitFor();
-      const look = await shown.evaluate((node) => {
-        const style = getComputedStyle(node);
-        const text = getComputedStyle(node.querySelector(".set-desc") ?? node);
-        const boxes = [...node.querySelectorAll("*")].filter((child) => {
-          if (child.closest("button, input, select, textarea, label, a, [role=switch], [role=img]")) return false;
-          const box = child.getBoundingClientRect();
-          if (box.width < 120 || box.height < 40) return false;
-          const own = getComputedStyle(child);
-          const filled = own.backgroundColor !== "rgba(0, 0, 0, 0)" || own.backgroundImage !== "none";
-          return filled && ["Top", "Right", "Bottom", "Left"].every((side) => parseFloat(own[`border${side}Width`]) > 0 && own[`border${side}Style`] !== "none");
-        });
-        return { border: parseFloat(style.borderTopWidth), color: text.color, boxes: boxes.map((child) => child.className) };
-      });
-      // Kitty's Settings pages are card-free (text on the page); the other themes draw one surface.
-      if (theme === "kitty") assert.equal(look.border, 0, `${name} is framed in Kitty`);
-      else assert.ok(look.border > 0, `${name} is not drawn as a surface`);
-      assert.notEqual(look.color, "rgba(0, 0, 0, 0)");
-      assert.deepEqual(look.boxes, [], `${name} nests boxes inside its surface`);
-    }
-    assert.deepEqual(problems, []);
-    await context.close();
-  });
-}
-
-test("under Reduce motion Forget appears without a fade", async () => {
-  const { page, problems, context } = await open("settings/rika-routing", { reducedMotion: "reduce" });
-  const forget = region(page, "Routing memory").getByRole("button", { name: "Forget Add a flashcard" });
-  await forget.waitFor();
-  assert.ok(parseFloat(await forget.evaluate((node) => getComputedStyle(node).transitionDuration)) <= 0.001, "Forget still fades");
+test("How she answers: a choice is kept as a preference and replaces the other one", async () => {
+  const { page, backend, problems, context } = await open("settings/rika");
+  const answers = region(page, "How she answers");
+  await answers.getByRole("button", { name: "Short" }).click();
+  await until(() => backend.posts.length === 1, "the preference");
+  assert.deepEqual(backend.posts[0], { path: "/api/rika/preferences", body: { text: "Keep replies short" } });
+  await answers.getByRole("button", { name: "Detailed", disabled: false }).click();
+  await until(() => backend.posts.length === 3, "the replacement");
+  assert.equal(backend.posts[1].path, "/api/rika/preferences/10/delete");
+  assert.equal(backend.state.prefs.at(-1).text, "Give detailed replies and explain the reasoning");
   assert.deepEqual(problems, []);
   await context.close();
 });

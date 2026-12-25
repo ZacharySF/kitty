@@ -1,37 +1,32 @@
 <script lang="ts">
-  import { onDestroy, onMount } from "svelte";
-  import { fly } from "svelte/transition";
-  import { Button } from "@nunera/bracket";
+  import { onMount } from "svelte";
   import { api } from "../api";
-  import { fitHeight } from "../fitHeight";
+  import EmptyState from "../EmptyState.svelte";
   import Icon from "../Icon.svelte";
+  import PageActions from "../PageActions.svelte";
+  import { useFocus } from "../rika/focus.svelte";
   import Select from "../ui/Select.svelte";
-  import { useWorkspaceContext } from "../workspaceContext.svelte";
+  import { usePageMenu, usePageTabs, useWorkspaceContext } from "../workspaceContext.svelte";
   import type { BookList, Mixed, Next, SprintHistory } from "./api";
   import BookReview from "./BookReview.svelte";
   import BooksPanel from "./BooksPanel.svelte";
-  import { MATH_SUBJECT, readFocus, startMathFocus, type FocusTimer, type Subject } from "./focus";
+  import { startMathFocus } from "./focus";
   import { defaultStrand, isDue, strandLabel, strandView, upNext, type Topic } from "./graph";
   import HistoryPanel from "./HistoryPanel.svelte";
   import { takeLaunch, type MathLaunch } from "./launch";
   import LessonPanel from "./LessonPanel.svelte";
-  import MathText from "./MathText.svelte";
   import ProblemCard from "./ProblemCard.svelte";
-  import { itemEyebrow, mixedLocked, PRACTICE_KEY, practiceOrder, type PracticeOrder } from "./review";
+  import { PRACTICE_KEY, practiceOrder, type PracticeOrder } from "./review";
   import { loadSettings, saveSettings, type MathSettings } from "./settings";
   import SettingsPanel from "./SettingsPanel.svelte";
   import SprintPanel from "./SprintPanel.svelte";
-  import { clock } from "./sprint";
   import TextbookCard from "./TextbookCard.svelte";
   import TopicDetail from "./TopicDetail.svelte";
   import TopicGraph from "./TopicGraph.svelte";
-  import AskRika from "../rika/AskRika.svelte";
-  import { useFocus } from "../rika/focus.svelte";
 
   /**
-   * rika! math (design Q5 A): focus-first like Study. One centred problem, lesson or
-   * sprint; the topic graph slides in from the left, history, your books and settings
-   * from the right. Practice walks a mixed review once enough topics are mastered.
+   * Math: one problem, lesson or sprint in the middle of the pane. Topics, History, Books and Settings each open beside
+   * it, one at a time. Practice is a mixed review once enough topics are mastered, and whatever is next until then.
    */
   let { demo = false }: { demo?: boolean } = $props();
   const pane = useWorkspaceContext();
@@ -42,25 +37,21 @@
     { id: "lessons", label: "Lessons" },
   ] as const;
   type Mode = (typeof MODES)[number]["id"];
-  type Right = "" | "history" | "books" | "settings";
+  const PANELS = { topics: "Topics", history: "History", books: "Books", settings: "Settings" } as const;
+  type Panel = keyof typeof PANELS;
   const MODE_KEY = "kitty.math.mode";
-  const DRAWERS_KEY = "kitty.math.drawers";
   const STRAND_KEY = "kitty.math.strand";
 
   let mode = $state<Mode>("practice");
-  let left = $state(false);
-  let right = $state<Right>("");
+  let panel = $state<Panel | null>(null);
   let strand = $state<string | null>(null);
   let storedOrder = $state<string | null>(null);
   try {
     const saved = localStorage.getItem(MODE_KEY);
     if (saved === "sprint" || saved === "lessons") mode = saved;
-    const drawers = JSON.parse(localStorage.getItem(DRAWERS_KEY) || "{}");
-    left = drawers.left === true;
-    right = ["history", "books", "settings"].includes(drawers.right) ? drawers.right : "";
     strand = localStorage.getItem(STRAND_KEY);
     storedOrder = localStorage.getItem(PRACTICE_KEY);
-  } catch { /* Practice with both drawers closed. */ }
+  } catch { /* Practice, as the server orders it. */ }
 
   let settings = $state<MathSettings>(loadSettings());
   let topics = $state<Topic[] | null>(null);
@@ -76,13 +67,10 @@
   let mixedLoaded = $state(false);
   let mixedAt = $state(0);
   let mixedRun = $state(0);
-  let mixedError = $state("");
   let lessonTopic = $state("");
   let lessonRun = $state(0);
   let reviewTopic = $state("");
   let problemRun = $state(0);
-  let focus = $state<{ timer: FocusTimer; offset: number; subject: Subject | null } | null>(null);
-  let now = $state(Date.now());
 
   const byId = $derived(Object.fromEntries((topics ?? []).map((topic) => [topic.id, topic])));
   const titles = $derived(Object.fromEntries((topics ?? []).map((topic) => [topic.id, topic.title])));
@@ -96,33 +84,33 @@
   const order = $derived<PracticeOrder>(practiceOrder(storedOrder, mixed));
   const mixedOpen = $derived(!!mixed && mixed.mastered >= mixed.needed);
   const item = $derived(mixed?.items[mixedAt]);
-  const due = $derived((topics ?? []).filter((topic) => isDue(topic, now)).length);
+  const due = $derived((topics ?? []).filter((topic) => isDue(topic, Date.now())).length);
   const selectedTopic = $derived(byId[selected]);
   const focusTopic = $derived(mode === "lessons" && lessonTopic ? byId[lessonTopic] : selectedTopic);
   useFocus(() => focusTopic ? { kind: "math_topic", id: focusTopic.id, title: focusTopic.title,
     detail: `${MODES.find((item) => item.id === mode)?.label ?? mode} · ${focusTopic.state}${typeof focusTopic.progress === "number" ? ` · ${Math.round(focusTopic.progress * 100)}% learned` : ""}` } : null);
   const lessonChoices = $derived((topics ?? []).filter((topic) => topic.state === "learning" || topic.state === "ready"));
-  const focusActive = $derived(focus !== null && focus.timer.status !== "idle");
-  const focusLeft = $derived(
-    focus?.timer.status === "running" && focus.timer.deadline_at
-      ? Math.max(0, (Date.parse(focus.timer.deadline_at) - now - focus.offset) / 1000)
-      : focus?.timer.remaining_seconds ?? 0,
-  );
+
+  usePageTabs(() => ({ label: "Math", items: MODES, current: mode, select: (id) => (id === "lessons" && !lessonTopic ? void openNextLesson() : setMode(id as Mode)) }));
+  usePageMenu(() => [
+    ...(["history", "books", "settings"] as const).map((id) => ({ label: id === "books" && books?.due ? `Books, ${books.due} due` : PANELS[id], onselect: () => show(id) })),
+    { separator: true },
+    { label: "Mixed review", checked: order === "mixed", disabled: !mixedOpen, onselect: () => setOrder(order === "mixed" ? "next" : "mixed") },
+  ]);
 
   function setMode(value: Mode) {
     mode = value;
     try { localStorage.setItem(MODE_KEY, value); } catch { /* Applies in this session. */ }
   }
-  function setDrawers(nextLeft: boolean, nextRight: Right) {
-    left = nextLeft;
-    right = nextRight;
-    try { localStorage.setItem(DRAWERS_KEY, JSON.stringify({ left, right })); } catch { /* Applies in this session. */ }
+  /** Opens `next` beside the work, in place of what was there; null, or the open one again, closes it. */
+  function show(next: Panel | null) {
+    panel = next === panel ? null : next;
   }
   function setStrand(value: string) {
     strand = value;
     try { localStorage.setItem(STRAND_KEY, value); } catch { /* Applies in this session. */ }
   }
-  /** An explicit Mixed review / Next up choice is remembered over the backend's default. */
+  /** Mixed review turned on or off is remembered over the server's own choice. */
   function setOrder(value: string) {
     storedOrder = value;
     try { localStorage.setItem(PRACTICE_KEY, value); } catch { /* Applies in this session. */ }
@@ -138,7 +126,6 @@
     try {
       topics = (await api<{ topics: Topic[] }>("/math/topics")).topics;
       if (!byId[selected]) selected = upNext(topics, Date.now())[0]?.topic.id ?? topics[0]?.id ?? "";
-      error = "";
     } catch (cause) {
       error = (cause as Error).message;
     }
@@ -162,9 +149,6 @@
       historyError = (cause as Error).message;
     }
   }
-  async function loadFocus() {
-    try { focus = await readFocus(); } catch { focus = null; /* The chip just stays hidden. */ }
-  }
   async function loadBooks() {
     try {
       books = await api<BookList>("/math/books");
@@ -176,9 +160,8 @@
   async function loadMixed() {
     try {
       mixed = await api<Mixed>("/math/mixed");
-      mixedError = "";
     } catch (cause) {
-      mixedError = `Mixed review is unavailable: ${(cause as Error).message}`;
+      error = `Mixed review is unavailable: ${(cause as Error).message}`;
     } finally {
       mixedLoaded = true;
     }
@@ -196,10 +179,9 @@
 
   /** Practice can start a Study cycle on Math (Settings), never interrupting one already running. */
   async function practising() {
-    if (!settings.focus || focusActive) return;
+    if (!settings.focus) return;
     try {
       await startMathFocus();
-      await loadFocus();
     } catch (cause) {
       error = `Study focus didn't start: ${(cause as Error).message}`;
     }
@@ -233,452 +215,253 @@
     await loadNext();
     problemRun += 1;
   }
-  function refresh() {
-    void loadTopics();
-  }
 
   export function handleKey(event: KeyboardEvent): boolean {
     if (!pane.active || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return false;
     const target = event.target as HTMLElement | null;
     if (event.defaultPrevented || target?.closest("input,textarea,select,math-field,[contenteditable=true],[role=dialog],[role=menu],[role=listbox]")) return false;
-    if (event.key === "[" || event.key === "]") {
+    const next = event.key === "[" ? "topics" : event.key === "]" ? "history" : event.key === "Escape" && panel ? null : undefined;
+    if (next !== undefined) {
       event.preventDefault();
-      if (event.key === "[") setDrawers(!left, right);
-      else setDrawers(left, right ? "" : "history");
-      return true;
-    }
-    if (event.key === "Escape" && target?.closest(".drawer")) {
-      event.preventDefault();
-      if (target.closest(".drawer.left")) setDrawers(false, right);
-      else setDrawers(left, "");
+      show(next);
       return true;
     }
     return false;
   }
 
-  const onStudy = () => void loadFocus();
-  let ticker: ReturnType<typeof setInterval> | undefined;
-  let poll: ReturnType<typeof setInterval> | undefined;
   onMount(() => {
-    // Launchers (Ctrl K, home Up next) leave a request; Math always mounts afresh to take it.
+    // Launchers (Ctrl K, home's next step) leave a request; Math always mounts afresh to take it.
     const pending = takeLaunch();
     if (pending !== "lesson") launch(pending);
-    void Promise.all([loadTopics(), loadNext(), loadHistory(), loadFocus(), loadBooks(), loadMixed()]).then(() => { if (pending === "lesson") launch(pending); });
-    window.addEventListener("kitty-study-changed", onStudy);
-    ticker = setInterval(() => (now = Date.now()), 1000);
-    poll = setInterval(() => void loadFocus(), 30_000);
-  });
-  onDestroy(() => {
-    window.removeEventListener("kitty-study-changed", onStudy);
-    clearInterval(ticker);
-    clearInterval(poll);
+    void Promise.all([loadTopics(), loadNext(), loadHistory(), loadBooks(), loadMixed()]).then(() => { if (pending === "lesson") launch(pending); });
   });
 </script>
 
-<section class="math" aria-label="Math workspace">
-  <header class="section-header">
-    <h2>Math</h2>
-    <nav class="tabs" aria-label="Math modes" data-page-tabs>
-      {#each MODES as item (item.id)}
-        <Button size="sm" aria-pressed={mode === item.id} onclick={() => (item.id === "lessons" && !lessonTopic ? void openNextLesson() : setMode(item.id))}>{item.label}</Button>
-      {/each}
-    </nav>
-    {#if focusActive && focus}
-      <span class="focus-tag" class:math={focus.subject?.name === MATH_SUBJECT} data-focus-subject={focus.subject?.name ?? ""}
-        title="This practice is happening inside your Study focus cycle">
-        <span class="dot" style:background={focus.subject?.color ?? "var(--accent)"}></span>
-        {focus.timer.phase === "focus" ? "Focus" : focus.timer.phase === "priming" ? "Priming" : "Break"} · {focus.subject?.name ?? "no subject"}
-        · {clock(focusLeft)}{focus.timer.status === "paused" ? " paused" : ""}
-      </span>
-    {/if}
-    <AskRika push />
-  </header>
-  {#if error}<p class="error" role="alert">{error}<button class="dismiss" aria-label="Dismiss message" onclick={() => (error = "")}>×</button></p>{/if}
+<PageActions>
+  <button type="button" class="icon-button topics" aria-label="Topics" title={due ? `Topics, ${due} to review` : "Topics"} aria-expanded={panel === "topics"} onclick={() => show("topics")}
+    ><Icon name="schema" size={16} />{#if due}<i></i>{/if}</button>
+</PageActions>
 
-  <div class="focus-first" class:left-open={left} class:right-open={!!right} use:fitHeight>
-    <section class="solo" aria-label={mode === "sprint" ? "Sprint" : mode === "lessons" ? "Lessons" : "Problem"}>
-      {#if mode === "sprint"}
-        <SprintPanel {settings} {history} onrecorded={loadHistory} onsettings={() => setDrawers(left, "settings")} onstart={practising} />
-      {:else if mode === "lessons"}
-        {#if lessonTopic && byId[lessonTopic]}
-          {#key lessonRun}
-            <LessonPanel topicId={lessonTopic} {demo} {titles} onchange={refresh} ondone={() => { lessonTopic = ""; setMode("practice"); void nextProblem(); }} />
-          {/key}
-        {:else if topics}
-          <div class="card">
-            <span class="eyebrow">Lessons</span>
-            {#if lessonChoices.length}
-              <p class="lead">Pick a topic to learn.</p>
-              <div class="choices">
-                {#each lessonChoices as topic (topic.id)}<Button size="sm" onclick={() => openLesson(topic.id)}>{topic.title}</Button>{/each}
-              </div>
-            {:else}
-              <p class="lead">Every open topic is mastered.</p>
-            {/if}
+<section class="math" class:beside={panel} aria-label="Math" data-fills-window>
+  <div class="work" role="region" aria-label={mode === "sprint" ? "Sprint" : mode === "lessons" ? "Lessons" : "Practice"}>
+    {#if error}<p class="error-banner" role="alert">{error}<button type="button" class="icon-button" aria-label="Dismiss" onclick={() => (error = "")}><Icon name="close" size={14} /></button></p>{/if}
+    {#if mode === "sprint"}
+      <SprintPanel {settings} {history} onrecorded={loadHistory} onstart={practising} />
+    {:else if mode === "lessons"}
+      {#if lessonTopic && byId[lessonTopic]}
+        {#key lessonRun}
+          <LessonPanel topicId={lessonTopic} {demo} {titles} onchange={loadTopics} ondone={() => { lessonTopic = ""; setMode("practice"); void nextProblem(); }} />
+        {/key}
+      {:else if topics && lessonChoices.length}
+        <ul class="choices" aria-label="Open lessons">
+          {#each lessonChoices as topic (topic.id)}<li><button type="button" class="choice" onclick={() => openLesson(topic.id)}>{topic.title}<Icon name="arrow" size={15} /></button></li>{/each}
+        </ul>
+      {:else if topics}<EmptyState title="Every open topic is mastered" />{/if}
+    {:else if reviewTopic && byId[reviewTopic]}
+      {#key problemRun}
+        <ProblemCard topicId={reviewTopic} {demo} title={byId[reviewTopic].title} ongraded={loadTopics} onnext={nextProblem} />
+      {/key}
+    {:else if !nextLoaded || !mixedLoaded}
+      <span class="sr-only" role="status">Finding what is next…</span>
+    {:else if order === "mixed" && mixed}
+      {#if item}
+        {@const nextLabel = mixedAt === mixed.items.length - 1 ? "Finish" : "Next"}
+        <div class="round" data-mixed-item={mixedAt} data-kind={item.kind} data-strategy={item.strategy}>
+          <div class="progress">
+            <span class="meter" style:--share={mixedAt / mixed.items.length}><i></i></span><span data-mixed-progress>{mixedAt + 1} of {mixed.items.length}</span>
           </div>
-        {/if}
-      {:else}
-        <div class="practice">
-          {#if mixed}
-            <div class="order">
-              <Select label="Practice order" options={[{ value: "mixed", label: "Mixed review", disabled: !mixedOpen }, { value: "next", label: "Next up" }]} value={order} onchange={setOrder} />
-              {#if !mixedOpen}<span class="why" data-mixed-locked>{mixedLocked(mixed)}</span>{/if}
-            </div>
-          {:else if mixedError}
-            <p class="why">{mixedError}</p>
-          {/if}
-          {#if reviewTopic && byId[reviewTopic]}
-            {#key problemRun}
-              <ProblemCard topicId={reviewTopic} {demo} eyebrow={`Review · ${byId[reviewTopic].title}`} ongraded={refresh} onnext={nextProblem} />
-            {/key}
-          {:else if !nextLoaded || !mixedLoaded}
-            <p class="why" role="status">Finding what's next…</p>
-          {:else if order === "mixed" && mixed}
-            {#if item}
-              {@const nextLabel = mixedAt === mixed.items.length - 1 ? "Finish" : "Next"}
-              <div class="stack" data-mixed-item={mixedAt} data-kind={item.kind} data-strategy={item.strategy}>
-                <p class="progress"><span data-mixed-progress>{mixedAt + 1} of {mixed.items.length}</span><span data-mixed-kind>{itemEyebrow(item)}</span></p>
-                {#key `${mixedRun}-${mixedAt}`}
-                  {#if item.kind === "topic"}
-                    <ProblemCard topicId={item.topic_id} {demo} eyebrow={`${item.early ? "Early review" : "Review"} · ${item.title}`} {nextLabel} ongraded={refresh} onnext={advance} />
-                  {:else if item.kind === "textbook"}
-                    <TextbookCard exerciseId={item.exercise_id} {titles} eyebrow={`Textbook · ${item.title}`} {nextLabel} onnext={advance} />
-                  {:else}
-                    {@const entry = books?.problems.find((row) => String(row.id) === String(item.entry_id))}
-                    {#if entry}
-                      <BookReview {entry} {nextLabel} onreviewed={() => void loadBooks()} onnext={advance} />
-                    {:else}
-                      <div class="card">
-                        <span class="eyebrow">Own book</span>
-                        <p class="lead">{item.label}</p>
-                        <p class="why">{books ? "This entry was deleted." : booksError || "Reading your books…"}</p>
-                        <Button size="sm" onclick={advance}>Skip</Button>
-                      </div>
-                    {/if}
-                  {/if}
-                {/key}
-                {#if item.kind === "topic"}<p class="why">{item.why}</p>{/if}
-              </div>
+          {#key `${mixedRun}-${mixedAt}`}
+            {#if item.kind === "topic"}
+              <ProblemCard topicId={item.topic_id} {demo} title={item.title} {nextLabel} ongraded={loadTopics} onnext={advance} />
+            {:else if item.kind === "textbook"}
+              <TextbookCard exerciseId={item.exercise_id} {titles} {nextLabel} onnext={advance} />
             {:else}
-              <div class="card" data-mixed-done>
-                <span class="eyebrow">Mixed review</span>
-                <p class="lead">{mixed.items.length ? `Round done: ${mixed.items.length} of ${mixed.items.length}.` : "Nothing is due for mixed review."}</p>
-                {#if mixed.held_back}
-                  <p class="why">{mixed.held_back} more due {mixed.held_back === 1 ? "waits" : "wait"} for the next round, so no two problems in a row share a method.</p>
-                {/if}
-                <div class="choices">
-                  <Button variant="solid" intent="primary" onclick={newRound}>Another round</Button>
-                  <Button onclick={() => setOrder("next")}>Next up</Button>
-                </div>
-              </div>
+              {@const entry = books?.problems.find((row) => String(row.id) === String(item.entry_id))}
+              {#if entry}
+                <BookReview {entry} {nextLabel} onreviewed={() => void loadBooks()} onnext={advance} />
+              {:else if books || booksError}
+                <div class="card"><h2>{item.label}</h2><p>{booksError || "This problem is no longer in your books."}</p><button type="button" class="button" onclick={advance}>Skip</button></div>
+              {/if}
             {/if}
-          {:else if next?.kind === "review"}
-            <div class="stack">
-              {#key problemRun}
-                <ProblemCard topicId={next.topic_id} {demo} eyebrow={`Review · ${next.title}`} ongraded={refresh} onnext={nextProblem} />
-              {/key}
-              <p class="why">{next.why}</p>
-            </div>
-          {:else if next?.kind === "lesson"}
-            <div class="card" data-next-lesson={next.topic_id}>
-              <span class="eyebrow">Next lesson · {next.title}</span>
-              <p class="lead"><MathText text={next.why} inline /></p>
-              <Button variant="solid" intent="primary" onclick={() => next && openLesson(next.topic_id)}>Start the lesson</Button>
-            </div>
-          {:else}
-            <div class="card">
-              <span class="eyebrow">Practice</span>
-              <p class="lead">Nothing is due. Try a sprint.</p>
-              <Button variant="solid" intent="primary" onclick={() => setMode("sprint")}>Mental math sprint</Button>
-            </div>
-          {/if}
+          {/key}
+        </div>
+      {:else}
+        <div class="card" data-mixed-done>
+          <h2>{mixed.items.length ? "Round done" : "Nothing is due"}</h2>
+          <button type="button" class="button primary" onclick={newRound}>Another round</button>
         </div>
       {/if}
-    </section>
-
-    <button type="button" class="edge left" aria-label="Topics" aria-controls="math-drawer-left" aria-expanded={left} title="Topics ([)" onclick={() => setDrawers(!left, right)}>
-      <Icon name="schema" size={14} /><span>Topics</span>{#if due}<span class="count" title={`${due} reviews due`}>{due}</span>{/if}
-    </button>
-    <button type="button" class="edge right upper" aria-label="History" aria-controls="math-drawer-right" aria-expanded={right === "history"} title="History (])"
-      onclick={() => setDrawers(left, right === "history" ? "" : "history")}>
-      <Icon name="calendar" size={14} /><span>History</span>
-    </button>
-    <button type="button" class="edge right middle" aria-label="Books" aria-controls="math-drawer-right" aria-expanded={right === "books"} title="Your books"
-      onclick={() => setDrawers(left, right === "books" ? "" : "books")}>
-      <Icon name="study" size={14} /><span>Books</span>{#if books?.due}<span class="count" title={`${books.due} book problems due`}>{books.due}</span>{/if}
-    </button>
-    <button type="button" class="edge right lower" aria-label="Settings" aria-controls="math-drawer-right" aria-expanded={right === "settings"} title="Settings"
-      onclick={() => setDrawers(left, right === "settings" ? "" : "settings")}>
-      <Icon name="settings" size={14} /><span>Settings</span>
-    </button>
-
-    {#if left}
-      <aside id="math-drawer-left" class="drawer left" aria-label="Topics" transition:fly={{ x: -40, duration: 180 }}>
-        <div class="graph-head">
-          <h4>Topics</h4>
-          {#if strandOptions.length > 2}
-            <Select label="Strand" options={strandOptions} value={shownStrand || "all"} onchange={setStrand} />
-          {/if}
-        </div>
-        {#if topics?.length}
-          <TopicGraph topics={view.topics} outside={view.outside} {selected} onselect={(id) => (selected = id)} />
-          <!-- Starting a lesson or review moves to the centre, so the drawer gets out of its way. -->
-          {#if selectedTopic}<TopicDetail topic={selectedTopic} {topics} onlesson={(id) => { setDrawers(false, right); openLesson(id); }}
-            onreview={(id) => { setDrawers(false, right); openReview(id); }} />{/if}
-        {:else if topics}
-          <p class="why">No topics yet.</p>
-        {:else}
-          <p class="why" role="status">Reading the topic graph…</p>
-        {/if}
-      </aside>
-    {/if}
-    {#if right === "history"}
-      <aside id="math-drawer-right" class="drawer right" aria-label="History" transition:fly={{ x: 40, duration: 180 }}>
-        <HistoryPanel {history} {settings} error={historyError} />
-      </aside>
-    {:else if right === "books"}
-      <aside id="math-drawer-right" class="drawer right" aria-label="Books" transition:fly={{ x: 40, duration: 180 }}>
-        <BooksPanel {books} topics={topics ?? []} error={booksError} onchange={loadBooks} />
-      </aside>
-    {:else if right === "settings"}
-      <aside id="math-drawer-right" class="drawer right" aria-label="Settings" transition:fly={{ x: 40, duration: 180 }}>
-        <SettingsPanel {settings} onchange={changeSettings} />
-      </aside>
+    {:else if next?.kind === "review"}
+      {#key problemRun}
+        <ProblemCard topicId={next.topic_id} {demo} title={next.title} ongraded={loadTopics} onnext={nextProblem} />
+      {/key}
+    {:else if next?.kind === "lesson"}
+      <div class="card" data-next-lesson={next.topic_id}>
+        <p>Next lesson</p>
+        <h2>{next.title}</h2>
+        <button type="button" class="button primary" onclick={() => next && openLesson(next.topic_id)}>Start the lesson</button>
+      </div>
+    {:else}
+      <EmptyState title="Nothing is due">
+        {#snippet actions()}<button type="button" class="button" onclick={() => setMode("sprint")}>Sprint</button>{/snippet}
+      </EmptyState>
     {/if}
   </div>
+
+  {#if panel}
+    <aside aria-label={PANELS[panel]}>
+      <header>
+        <h2>{PANELS[panel]}</h2>
+        {#if panel === "topics" && strandOptions.length > 2}<Select label="Strand" options={strandOptions} value={shownStrand || "all"} onchange={setStrand} />{/if}
+        <button type="button" class="icon-button" aria-label={`Close ${PANELS[panel].toLowerCase()}`} onclick={() => show(null)}><Icon name="close" size={15} /></button>
+      </header>
+      {#if panel === "topics"}
+        {#if topics?.length}
+          <TopicGraph topics={view.topics} outside={view.outside} {selected} onselect={(id) => (selected = id)} />
+          <!-- A lesson or review runs in the middle of the pane, so Topics gets out of its way. -->
+          {#if selectedTopic}<TopicDetail topic={selectedTopic} {topics} onlesson={(id) => { show(null); openLesson(id); }} onreview={(id) => { show(null); openReview(id); }} />{/if}
+        {:else if topics}<p>No topics yet.</p>{/if}
+      {:else if panel === "history"}<HistoryPanel {history} {settings} error={historyError} />
+      {:else if panel === "books"}<BooksPanel {books} topics={topics ?? []} error={booksError} onchange={loadBooks} />
+      {:else}<SettingsPanel {settings} onchange={changeSettings} />{/if}
+    </aside>
+  {/if}
 </section>
 
 <style>
   .math {
     display: grid;
-    gap: 12px;
-    min-width: 0;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   }
-  .section-header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 18px;
-    min-height: var(--control-h-lg, 32px);
+  .math.beside {
+    grid-template-columns: minmax(0, 1fr) min(440px, 42%);
   }
-  h2 {
-    margin: 0;
-  }
-  h4 {
-    margin: 0;
-    font-size: 14px;
-  }
-  .tabs {
-    display: flex;
-    gap: 4px;
-  }
-  .focus-tag {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    margin-left: auto;
-    padding: 3px 10px;
-    border: 1px solid var(--hairline);
-    border-radius: 999px;
-    color: var(--muted);
-    font: 500 11.5px var(--font-ui);
-  }
-  .focus-tag.math {
-    border-color: color-mix(in srgb, var(--accent) 55%, var(--hairline));
-    color: var(--ink);
-  }
-  .focus-tag .dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-  }
-  .error {
-    display: flex;
-    gap: 8px;
-    margin: 0;
-    color: var(--warning);
-  }
-  .dismiss {
-    border: 0;
-    background: transparent;
-    color: inherit;
-    cursor: pointer;
-  }
-  /* Focus-first, as Study: the work alone, centred; drawers slide over it from the edges. */
-  .focus-first {
-    --drawer-w: min(320px, calc(100% - 48px));
-    --left-w: min(400px, calc(100% - 48px));
+  .topics {
     position: relative;
-    display: grid;
-    height: var(--fit-h, auto);
-    min-height: 420px;
-    overflow: hidden;
   }
-  .solo {
-    display: grid;
-    place-items: center;
+  .topics i {
+    position: absolute;
+    top: 5px;
+    right: 4px;
+    width: 6px;
+    height: 6px;
+    border-radius: min(2px, var(--r-panel));
+    background: var(--warning);
+  }
+  /* The one thing being worked on, in the middle of the pane until it is taller than it. */
+  .work {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
     min-width: 0;
-    padding: 12px 40px;
+    padding: 24px;
     overflow-y: auto;
+    overscroll-behavior: contain;
   }
-  .stack {
+  .work > :global(:not(.error-banner)) {
+    margin-block: auto;
+  }
+  .error-banner {
+    width: min(100%, 640px);
+    margin: 0;
+  }
+  .error-banner button {
+    margin-left: auto;
+  }
+  .round {
     display: grid;
+    align-content: center;
     justify-items: center;
-    gap: 10px;
-    width: min(100%, 560px);
+    gap: 40px;
+    width: min(100%, 640px);
+  }
+  .progress {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    color: var(--muted);
+    font-size: var(--fs-label);
+    font-variant-numeric: tabular-nums;
+  }
+  .progress .meter {
+    flex: 1;
+    height: 6px;
   }
   .card {
     display: grid;
     justify-items: center;
-    gap: 12px;
-    width: min(100%, 520px);
-    box-sizing: border-box;
-    padding: 28px 32px;
-    border: 1px solid var(--border);
-    border-radius: var(--br-radius-lg, 0.8rem);
-    background: var(--surface);
+    gap: 8px;
     text-align: center;
   }
-  .eyebrow {
-    color: var(--subtle);
-    font: 500 10.5px var(--font-ui);
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-  }
-  .lead {
+  .card h2 {
     margin: 0;
-    color: var(--ink);
-    font-size: 15px;
+    font-size: calc(var(--fs-title) * 1.6);
   }
-  .choices {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 6px;
-  }
-  .practice {
-    display: grid;
-    justify-items: center;
-    gap: 14px;
-    width: 100%;
-  }
-  .order {
-    display: grid;
-    justify-items: center;
-    gap: 6px;
-  }
-  .progress {
-    display: flex;
-    gap: 10px;
+  p {
     margin: 0;
     color: var(--muted);
-    font: 500 11px var(--font-ui);
+    font-size: var(--fs-control);
   }
-  .progress [data-mixed-progress] {
-    color: var(--ink);
+  .card .button {
+    margin-top: 16px;
   }
-  .graph-head {
+  .choices {
+    width: min(100%, 560px);
+    margin-inline: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .choices li + li {
+    border-top: 1px solid var(--hairline);
+  }
+  .choices button {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    width: 100%;
+    min-height: 48px;
+    padding: 0 10px;
+    background: none;
+    font-size: var(--fs-heading);
+    text-align: left;
   }
-  .why {
-    margin: 0;
+  .choices :global(svg) {
     color: var(--muted);
-    font-size: 12.5px;
-    text-align: center;
   }
-  .edge {
-    position: absolute;
-    top: 50%;
-    z-index: 3;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    width: 30px;
-    height: 200px;
-    padding: 0;
-    border: 1px solid var(--hairline);
-    background: color-mix(in srgb, var(--solid-panel, #1c1c1c) 62%, transparent);
-    color: var(--muted);
-    font: 500 12px/1 var(--font-ui);
-    writing-mode: vertical-rl;
-    cursor: pointer;
-    transform: translateY(-50%);
-    transition: left 180ms ease, right 180ms ease, color 120ms;
-  }
-  .edge:hover,
-  .edge[aria-expanded="true"] {
-    color: var(--ink);
-  }
-  .edge.left {
-    left: 0;
-    border-left: 0;
-    border-radius: 0 12px 12px 0;
-    transform: translateY(-50%) rotate(180deg);
-  }
-  .edge.right {
-    right: 0;
-    height: 124px;
-    border-right: 0;
-    border-radius: 12px 0 0 12px;
-  }
-  /* History, Books and Settings share the right edge, spaced so all three fit the 420px minimum. */
-  .edge.upper {
-    top: calc(50% - 132px);
-  }
-  .edge.lower {
-    top: calc(50% + 132px);
-  }
-  .edge :global(svg) {
-    transform: rotate(90deg);
-  }
-  .edge .count {
-    color: var(--warning);
-    font: 500 10.5px var(--font-ui);
-  }
-  .left-open .edge.left {
-    left: var(--left-w);
-  }
-  .right-open .edge.right {
-    right: var(--drawer-w);
-  }
-  .drawer {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    z-index: 2;
+  aside {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     align-content: start;
-    gap: 12px;
-    width: var(--drawer-w);
-    box-sizing: border-box;
-    padding: 14px 16px;
+    gap: 16px;
+    min-width: 0;
+    padding: 12px 20px 20px;
     overflow-y: auto;
     overscroll-behavior: contain;
-    border: 1px solid var(--hairline);
-    background: color-mix(in srgb, var(--solid-panel, #1c1c1c) 90%, transparent);
-    box-shadow: var(--overlay-shadow);
-    backdrop-filter: blur(24px) saturate(140%);
-    -webkit-backdrop-filter: blur(24px) saturate(140%);
+    border-left: 1px solid var(--hairline);
   }
-  .drawer.left {
-    left: 0;
-    width: var(--left-w);
-    border-left: 0;
-    border-radius: 0 14px 14px 0;
+  aside > header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: var(--control-h);
   }
-  .drawer.right {
-    right: 0;
-    border-right: 0;
-    border-radius: 14px 0 0 14px;
+  aside h2 {
+    margin: 0 auto 0 0;
   }
-  @media (prefers-reduced-motion: reduce) {
-    .edge {
-      transition: none;
+  @media (max-width: 760px) {
+    .math.beside {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .beside .work {
+      display: none;
+    }
+    .work {
+      padding: 18px 14px;
+    }
+    aside {
+      padding-inline: 14px;
+      border-left: 0;
     }
   }
 </style>

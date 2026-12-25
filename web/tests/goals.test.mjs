@@ -1,12 +1,12 @@
-// Goals (docs/rika-design.md Q14 A) and the morning brief (Q15 A): the pure helpers.
+// Goals and the morning brief: the pure helpers.
 // node --experimental-strip-types --test tests/goals.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  amount, daysLeftLabel, fitLabel, goalFromHash, goalHash, mailLine, matchLine, measureFraction, measureInputs, measureTarget, measureText,
-  pace, percent, statusLabel, targetLabel,
+  amount, daysLeftLabel, dueWord, fitLabel, goalFromHash, goalHash, goalState, measureFraction, measureInputs, measureTarget, measureText,
+  pace, percent,
 } from '../src/lib/goals/goals.ts';
-import { navigation, navigationGroups, viewEnabled } from '../src/lib/workspace.ts';
+import { navigation, viewEnabled } from '../src/lib/workspace.ts';
 
 test('a measure reads "have / want unit" and its bar never overflows', () => {
   assert.equal(measureText({ current: 18, target: 40, unit: '' }), '18 / 40');
@@ -32,8 +32,17 @@ test('days left read as a countdown, today or overdue', () => {
   assert.equal(daysLeftLabel(-1), '1 day overdue');
   assert.equal(daysLeftLabel(-4), '4 days overdue');
   assert.equal(daysLeftLabel(null), '');
-  assert.equal(targetLabel({ target_date: '2027-03-15', days_left: 133 }, 'en-US'), 'by Mar 15, 2027 · 133 days left');
-  assert.equal(targetLabel({ target_date: null, days_left: null }, 'en-US'), '');
+});
+
+test('a goal\'s row says one short thing: the time left, or what the goal is instead of active', () => {
+  const active = { status: 'active' };
+  assert.equal(dueWord({ ...active, days_left: 14 }), '14 days');
+  assert.equal(dueWord({ ...active, days_left: 1 }), '1 day');
+  assert.equal(dueWord({ ...active, days_left: 0 }), 'Today');
+  assert.equal(dueWord({ ...active, days_left: -3 }), 'Overdue');
+  assert.equal(dueWord({ ...active, days_left: null }), '');
+  assert.equal(dueWord({ status: 'paused', days_left: 14 }), 'Paused');
+  assert.equal(dueWord({ status: 'dropped', days_left: -3 }), 'Archived');
 });
 
 test('pace compares progress with the time gone since the goal was set', () => {
@@ -47,19 +56,23 @@ test('pace compares progress with the time gone since the goal was set', () => {
   assert.equal(pace({ ...goal, measures: [] }, midway), null);
 });
 
-test('matches, mail counts and statuses read as short lines', () => {
-  const match = { detail: 'posted 2 h ago', score: 0.914, classified_by: 'model', goal_title: 'Summer internship' };
-  assert.equal(fitLabel(match), '91% fit');
+test('the open goal says how it stands: done, paused, overdue, behind or on track', () => {
+  const goal = { status: 'active', target_date: '2027-01-01', days_left: 183, created_at: '2026-01-01T12:00:00Z', progress: 0.5, measures: [{}] };
+  const midway = new Date(2026, 6, 2, 12);
+  const says = change => goalState({ ...goal, ...change }, midway)?.label;
+  assert.equal(says({}), 'On track');
+  assert.equal(says({ progress: 0.2 }), 'Behind');
+  assert.equal(says({ days_left: -1 }), 'Overdue');
+  assert.equal(says({ status: 'done', days_left: -1 }), 'Done');
+  assert.equal(says({ status: 'paused' }), 'Paused');
+  assert.equal(says({ status: 'dropped' }), 'Archived');
+  assert.equal(says({ measures: [] }), undefined);
+});
+
+test('only a model\'s match claims a fit', () => {
+  assert.equal(fitLabel({ score: 0.914, classified_by: 'model' }), '91% fit');
   // A keyword match's score is no measured fit, so it never claims a percentage.
-  assert.equal(fitLabel({ score: 1, classified_by: 'keywords' }), 'keyword match');
-  assert.equal(matchLine(match), 'posted 2 h ago · 91% fit · Summer internship');
-  assert.equal(matchLine({ ...match, classified_by: 'keywords' }), 'posted 2 h ago · keyword match · Summer internship');
-  assert.equal(matchLine({ ...match, detail: '' }, false), '91% fit');
-  assert.equal(mailLine({ drafted: 2, scheduled: 1, sent: 0 }), '2 replies drafted · 1 scheduled');
-  assert.equal(mailLine({ drafted: 1, scheduled: 0, sent: 3 }), '1 reply drafted · 3 sent');
-  assert.equal(mailLine({ drafted: 0, scheduled: 0, sent: 0 }), '');
-  assert.equal(mailLine(null), '');
-  assert.equal(statusLabel('dropped'), 'Dropped');
+  assert.equal(fitLabel({ score: 1, classified_by: 'keywords' }), '');
 });
 
 test('the measures editor sends clean measures or names the first problem', () => {
@@ -90,10 +103,8 @@ test('a goal deep link names its goal and round-trips', () => {
   assert.equal(goalFromHash('#settings/modules'), null);
 });
 
-test('Goals is a core Plan view right after home', () => {
+test('Goals is a core view: it never needs a module', () => {
   const goals = navigation.find(item => item.id === 'goals');
   assert.deepEqual(goals && { label: goals.label, module: goals.module }, { label: 'Goals', module: null });
   assert.equal(viewEnabled('goals', []), true);
-  const plan = navigationGroups.find(group => group.label === 'Plan').views;
-  assert.equal(plan.indexOf('goals'), plan.indexOf('today') + 1);
 });

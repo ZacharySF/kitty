@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { Button } from "@nunera/bracket";
   import { useWorkspaceContext } from "../workspaceContext.svelte";
   import type { AnswerKind } from "./api";
   import { echo, readAnswer } from "./answer";
@@ -8,7 +7,7 @@
   import MathText from "./MathText.svelte";
 
   /**
-   * One answer box (design Q4): numbers and fractions as plain text with a live
+   * One answer box: numbers and fractions as plain text with a live
    * "3/7 ≈ 0.4286" echo, choices on keys 1–4, and algebra in a MathLive field whose
    * LaTeX goes to SymPy on the backend.
    */
@@ -91,26 +90,20 @@
   </div>
 {:else if kind === "expression"}
   <!-- Enter is caught before MathLive so it checks instead of committing the field. -->
-  <form class="answer expression" class:ok={flash === "ok"} class:bad={flash === "bad"} onsubmit={submit}
+  <form class="answer" data-focus-box class:ok={flash === "ok"} class:bad={flash === "bad"} onsubmit={submit}
     onkeydowncapture={(event) => { if (event.key === "Enter" && (event.target as HTMLElement).tagName === "MATH-FIELD") submit(event); }}>
     {#if fieldReady}
       <math-field bind:this={field} class="field" aria-label={label} math-virtual-keyboard-policy="auto" read-only={disabled || undefined}
         oninput={() => (flash = "")}></math-field>
-    {:else}
-      <span class="hint" role="status">{fieldError || "Loading the math field…"}</span>
-    {/if}
-    <Button size="sm" type="submit" disabled={disabled || busy || !fieldReady}>{busy ? "Checking…" : "Check ↵"}</Button>
+    {:else}<span class="field echo" role="status">{fieldError}</span>{/if}
+    {#if !disabled}<button type="submit" class="button primary page-action" disabled={busy || !fieldReady}>Check</button>{/if}
   </form>
 {:else}
-  <form class="answer" class:ok={flash === "ok"} class:bad={flash === "bad"} onsubmit={submit}>
-    <input bind:this={input} bind:value={text} aria-label={label} autocomplete="off" spellcheck="false"
-      {disabled} oninput={() => (flash = "")} placeholder={kind === "fraction" ? "3/7" : "0.25 or 1/4"} />
-    <span class="echo" aria-live="polite" data-echo>
-      {#if !text.trim()}<span class="hint">{kind === "fraction" ? "fraction, e.g. 3/7" : "number, fraction or %"}</span>
-      {:else if !reading}<span class="hint">can't read “{text.trim()}” yet</span>
-      {:else}{echo(reading)}{/if}
-    </span>
-    <Button size="sm" type="submit" disabled={disabled || busy || !reading}>{busy ? "Checking…" : "Check ↵"}</Button>
+  <form class="answer" data-focus-box class:ok={flash === "ok"} class:bad={flash === "bad"} onsubmit={submit}>
+    <input bind:this={input} bind:value={text} aria-label={label} autocomplete="off" spellcheck="false" readonly={disabled}
+      oninput={() => (flash = "")} placeholder={kind === "fraction" ? "3/7" : "0.25 or 1/4"} />
+    <span class="echo" aria-live="polite" data-echo>{!text.trim() || reading?.kind === "integer" ? "" : reading ? echo(reading) : `can't read “${text.trim()}” yet`}</span>
+    {#if !disabled}<button type="submit" class="button primary page-action" disabled={busy || !reading}>Check</button>{/if}
   </form>
 {/if}
 
@@ -119,123 +112,84 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    width: 100%;
-    box-sizing: border-box;
-    padding: 8px 8px 8px 14px;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    background: color-mix(in srgb, var(--solid-void, var(--surface)) 60%, transparent);
+    width: min(100%, 520px);
+    min-height: 54px;
+    padding: 9px 9px 9px 16px;
+    border: 1px solid var(--hairline);
+    border-radius: min(10px, var(--r-panel));
+    background: var(--sunk);
+    transition: border-color var(--motion-ms, 140ms) ease;
   }
   .answer:focus-within {
-    border-color: var(--accent);
+    border-color: var(--muted);
   }
   .answer.ok {
-    animation: ok 0.9s ease-out;
+    border-color: var(--success);
   }
   .answer.bad {
-    animation: bad 0.9s ease-out;
+    border-color: var(--error);
   }
-  @keyframes ok {
-    0% { border-color: var(--success); background: color-mix(in srgb, var(--success) 28%, transparent); }
-    100% { border-color: var(--success); }
-  }
-  @keyframes bad {
-    0% { border-color: var(--error); background: color-mix(in srgb, var(--error) 28%, transparent); transform: translateX(-4px); }
-    20% { transform: translateX(4px); }
-    40% { transform: translateX(-2px); }
-    60% { transform: none; }
-    100% { border-color: var(--error); }
-  }
-  input {
-    flex: 0 1 170px;
+  /* The box around it is the field. */
+  :global(:root body) .answer input {
+    flex: 1;
     min-width: 0;
-    padding: 6px 0;
+    height: 34px;
+    padding: 0;
     border: 0;
     outline: none;
-    background: transparent;
-    color: var(--ink);
-    font: 20px var(--font-ui);
+    background: none;
+    font-size: calc(var(--fs-title) * 1.2);
   }
   .echo {
-    display: flex;
-    flex: 1;
-    align-items: center;
-    min-width: 0;
-    min-height: 36px;
-    padding-left: 12px;
-    border-left: 1px solid var(--hairline);
-    color: var(--ink);
-    font: 17px var(--font-ui);
-    white-space: nowrap;
-  }
-  .hint {
     overflow: hidden;
-    color: var(--subtle);
-    font: 12px var(--font-ui);
+    color: var(--muted);
+    font-size: var(--fs-control);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
     text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .field {
     flex: 1;
     min-width: 0;
-    min-height: 40px;
-    padding: 4px 6px;
     border: 0;
     outline: none;
     background: transparent;
     color: var(--ink);
-    font-size: 20px;
+    font-size: calc(var(--fs-title) * 1.2);
+    text-align: left;
     --caret-color: var(--accent);
     --selection-background-color: color-mix(in srgb, var(--accent) 30%, transparent);
     --contains-highlight-background-color: color-mix(in srgb, var(--accent) 12%, transparent);
   }
-  .expression .hint {
-    flex: 1;
-  }
   .choices {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-    gap: 10px;
-    width: 100%;
+    gap: 8px;
+    width: min(100%, 520px);
   }
-  .choice {
+  .choices button {
     display: flex;
     align-items: center;
-    justify-content: center;
-    gap: 10px;
-    min-height: 50px;
-    padding: 8px 10px;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    background: transparent;
-    color: var(--ink);
-    font-size: 17px;
-    cursor: pointer;
+    gap: 14px;
+    min-height: 48px;
+    padding: 6px 14px;
+    overflow: hidden;
+    border: 1px solid var(--hairline);
+    border-radius: min(10px, var(--r-panel));
+    background: none;
+    font-size: var(--fs-title);
+    text-align: left;
   }
-  .choice:hover:not(:disabled) {
-    border-color: var(--accent);
-  }
-  .choice:disabled {
+  .choices button:disabled {
+    opacity: 1;
     cursor: default;
   }
-  .choice kbd {
-    color: var(--subtle);
-    font: 11px var(--font-ui);
-  }
-  .choice.ok {
+  .choices .ok {
     border-color: var(--success);
-    background: color-mix(in srgb, var(--success) 16%, transparent);
+    --chosen: color-mix(in srgb, var(--success) 18%, transparent);
   }
-  .choice.bad {
+  .choices .bad {
     border-color: var(--error);
-    background: color-mix(in srgb, var(--error) 16%, transparent);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .answer.ok,
-    .answer.bad {
-      animation: none;
-      border-color: var(--tone, var(--accent));
-    }
-    .answer.ok { --tone: var(--success); }
-    .answer.bad { --tone: var(--error); }
+    --chosen: color-mix(in srgb, var(--error) 18%, transparent);
   }
 </style>

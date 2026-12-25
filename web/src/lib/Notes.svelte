@@ -1,49 +1,42 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
-  import { Button } from "@nunera/bracket";
-  import NotesLibrary, { type Folder, type Notebook, type PageSummary } from "./NotesLibrary.svelte";
   import CanvasColorMenu from "./CanvasColorMenu.svelte";
-  import SectionGraph, { type SectionNode } from "./SectionGraph.svelte";
+  import EmptyState from "./EmptyState.svelte";
+  import PageActions from "./PageActions.svelte";
+  import { awaitImport } from "./notes/importFile";
+  import { editedAt, shownTitle, type KindProps, type Notebook, type PageSummary } from "./notes/place";
   import { api, apiFetch, apiObjectUrl, followApiLink, type TaskRecord } from "./api";
   import AIReview from "./AIReview.svelte";
   import NoteReferences from "./NoteReferences.svelte";
   import NoteOutline, { type BlocksResult } from "./NoteOutline.svelte";
   import { BLOCK_DRAG_TYPE, pageQuery } from "./BlockEditor.svelte";
   import BlockHistory from "./BlockHistory.svelte";
-  import BlockTrash from "./BlockTrash.svelte";
-  import DocumentImport from "./DocumentImport.svelte";
   import SchemaMaps from "./SchemaMaps.svelte";
   import CanvasPill from "./CanvasPill.svelte";
   import Icon from "./Icon.svelte";
   import Select from "./ui/Select.svelte";
   import OverflowMenu, { type OverflowItem } from "./ui/OverflowMenu.svelte";
   import ClassPicker from "./ClassPicker.svelte";
-  import FullscreenButton from "./ui/FullscreenButton.svelte";
   import { FULLSCREEN_ATTRIBUTE, PANEL_ATTRIBUTE, PANEL_FULLSCREEN_EVENT, togglePanelFullscreen } from "./panelFullscreen";
-  import Popover from "./ui/Popover.svelte";
   import EditDrawer from "./ui/EditDrawer.svelte";
-  import { useWorkspaceContext, type SaveStatus } from "./workspaceContext.svelte";
-  import { fitHeight } from "./fitHeight";
+  import { usePageMenu, useWorkspaceContext, type SaveStatus } from "./workspaceContext.svelte";
   import { onBlockChange } from "./live";
   import { followMirrors, mirrors } from "./mirrorStore.svelte";
   import { buildStore, setPreferences } from "./build.svelte";
   import type { OutlineBlock } from "./BlockEditor.svelte";
-  import AskRika from "./rika/AskRika.svelte";
   import { useFocus } from "./rika/focus.svelte";
   const pane = useWorkspaceContext();
-  /** Q17/Q19: a page is written (Write), drawn (Canvas) or mapped in the one mind-map editor (Map). */
+  /** A page is written (Write), drawn (Canvas) or mapped in the one mind-map editor (Map). */
   type NoteMode = "text" | "canvas" | "map";
   let noteMode = $state<NoteMode>("text");
   let outlineText = $state(""), blockReferences = $state<Record<string,string>>({}), citationCounts = $state<Record<string,number>>({});
-  /** The block editor's text-flow blocks in reading order (the floating outline, find and word count read them). */
+  /** The block editor's text-flow blocks in reading order (find and the word count read them). */
   let outlineBlocks = $state.raw<OutlineBlock[]>([]);
-  let historyOpen = $state(false), trashOpen = $state(false);
-  /** The Mirror pane (Q11) beside the writing view: the browser tab the kitty extension mirrors. */
+  let historyOpen = $state(false);
+  /** The Mirror pane beside the writing view: the browser tab the rika! extension mirrors. */
   let mirrorOpen = $state(false);
   let focusBlock = $state("");
   let originals = $state<{id:number;name:string}[]>([]);
-  /** One tab system: this view shows one page; its app tab is named after it and other tabs know what it shows. */
-  $effect(() => { pane.setNotePage(pageId || null, title); });
   async function openBlock(id:number,bid="") {
     focusBlock="";await openPage(id);
     if(!pane.active||pageId!==id||!(await setMode("text")))return;
@@ -74,30 +67,21 @@
     catch(cause){error=(cause as Error).message;}
   }
   async function createSubpage(): Promise<{page:string;title:string}|null> {
-    if(!notebookId)return null;
     const page=await api<Page>("/notes/pages",{notebook_id:notebookId,title:"Untitled page"});
     const state=await api<{page_id:string;root:{text:string}}>(`/blocks/page?${pageQuery({type:"page",number:page.id})}`);
-    void loadIndex();
+    onchanged();
     return {page:state.page_id,title:state.root.text};
   }
-  function blockDrag(event:DragEvent):string[]|null {
-    const raw=event.dataTransfer?.getData(BLOCK_DRAG_TYPE);
-    if(!raw)return null;
-    try{const ids=(JSON.parse(raw) as {ids?:unknown}).ids;return Array.isArray(ids)?ids.filter((id):id is string=>typeof id==="string"):null;}catch{return null;}
-  }
-  async function moveBlocksToPage(target:number,ids:string[]) {
+  /** Blocks dragged onto another page's row in the list go to its end. */
+  export async function dropBlocks(target:number,ids:string[]) {
     if(target===pageId||!noteOutline)return;
-    try{if(await noteOutline.moveToPage(ids,{type:"page",number:target}))operationStatus=`Moved ${ids.length===1?"a block":`${ids.length} blocks`} to “${pages.find(page=>page.id===target)?.title??"page"}”`;}
+    try{if(await noteOutline.moveToPage(ids,{type:"page",number:target}))operationStatus=`Moved ${ids.length===1?"a block":`${ids.length} blocks`} to “${shownTitle(pages.find(page=>page.id===target)?.title??"the page")}”`;}
     catch(cause){error=(cause as Error).message;}
   }
-  async function deletePageById(id:number) {if(id!==pageId){if(!(await beforeSwitch()))return;await openPage(id,false,true);if(pageId!==id)return;}await deletePage();}
-  let presentation = $state<"map" | "editor">("map");
   /** Map mode's embedded mind-map editor and the save state it reports (merged into the tab dot). */
-  let mapEditor = $state<{flush: () => Promise<boolean>; hasUnsavedChanges: () => boolean}>();
+  let mapEditor = $state<{flush: () => Promise<boolean>; discard: () => void; hasUnsavedChanges: () => boolean}>();
   let mapStatus = $state<SaveStatus | null>(null);
-  let schemaFocus = $state<string | null>(null);
-  let relatedOpen = $state(true);
-  let linkTitle = $state("");
+  let connectionsOpen = $state(false);
   let pageFind = $state(""), findOpen = $state(false), findFrom = "";
   /** Write: Enter jumps to the next block containing the find text. Canvas: the text outline filters by it. */
   function findNext() {
@@ -111,19 +95,9 @@
     focusBlock = "";
     void revealBlock(next.id);
   }
-  async function rootSchema() { if (await beforeSwitch()) { presentation="map"; schemaFocus=null; } }
-  async function notebookSchema(id:number) {
-    if (!(await beforeSwitch())) return;
-    notebookId=id; schemaFocus=`notebook:${id}`; presentation="map";
-  }
-  async function dailyNote() {
-    if (!(await beforeSwitch())) return;
-    try { const now=new Date();const date=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}-${String(now.getDate()).padStart(2,"0")}`;const page=await api<Page>("/notes/daily",{date}); await loadIndex(); await openPage(page.id,false,true); }
-    catch(cause) {error=(cause as Error).message;}
-  }
-  async function resolveLink(value=linkTitle) {
+  async function resolveLink(value:string) {
     if(!value.trim() || !(await beforeSwitch()))return;
-    try { const page=await api<Page>("/notes/resolve",{title:value.trim(),...(notebookId?{notebook_id:notebookId}:{})});await loadIndex();await openPage(page.id,false,true);linkTitle=""; }
+    try { const page=await api<Page>("/notes/resolve",{title:value.trim(),...(notebookId?{notebook_id:notebookId}:{})});await openPage(page.id,false,true); }
     catch(cause){error=(cause as Error).message;}
   }
   function linkMention(value:string) {
@@ -142,21 +116,9 @@
     element.tags=tag ? [tag as "todo"|"important"|"question"|"definition"] : [];
     commit(next);
   }
-  async function favoritePage() {
-    try{await api(`/notes/pages/${pageId}/organize`,{favorite:!(pages.find(p=>p.id===pageId) as PageSummary & {favorite?:boolean})?.favorite});await loadIndex();}
-    catch(cause){error=(cause as Error).message;}
-  }
   // A pane that becomes active again catches up on changes it skipped while inactive.
   $effect(() => {
     if (pane.active) untrack(() => void refreshReferences());
-  });
-  $effect(() => {
-    const book=notebooks.find(n=>n.id===notebookId);
-    const crumbs=[];
-    if(schemaFocus||presentation==="editor")if(book)crumbs.push({label:book.title,onclick:()=>void notebookSchema(book.id)});
-    if(presentation==="editor"&&pageId)crumbs.push({label:title||"Untitled page"});
-    pane.setTrail("notes",crumbs,()=>void rootSchema());
-    return ()=>pane.clearTrail("notes");
   });
   import {
     bounds,
@@ -194,16 +156,17 @@
     type Viewport,
   } from "./notesCanvas";
   let {
-    revision = 0,
-    demo = false,
-    onflashcards,
-    initialMode,
-  }: {
+    open, fresh = false, onopened, onchanged,
+    revision = 0, demo = false, notebook = 0, pages = [], notebooks = [], allowAi = false,
+  }: KindProps & {
     revision?: number;
     demo?: boolean;
-    /** Opens the page in Map mode (the mind-map module). */
-    initialMode?: "map";
-    onflashcards?: (text: string, pageId: number) => void;
+    /** Where a new page goes; 0: a new notebook. */
+    notebook?: number;
+    pages?: PageSummary[];
+    notebooks?: Notebook[];
+    /** Whether AI may read what is selected on a canvas. */
+    allowAi?: boolean;
   } = $props();
   type Page = {
     id: number;
@@ -216,23 +179,19 @@
     viewport: Viewport;
     subject_id: number | null;
   };
-  /** The open page's class (study subject), set through organize; the page revision it moves is this view's own. */
+  /** The open page's class (study subject). */
   let pageSubject = $state<number | null>(null);
   async function choosePageClass(next: number | null) {
-    if (!pageId) return;
     const page = pageId, before = pageRevision;
     try {
       const saved = await api<Page>(`/notes/pages/${page}/organize`, { subject_id: next });
-      if (pageId !== page) return;
-      pageSubject = saved.subject_id;
-      editorRevision(before, saved.revision, true);
+      if (pageId === page) {
+        pageSubject = saved.subject_id;
+        editorRevision(before, saved.revision, true);
+      }
+      onchanged();
     } catch (cause) { error = (cause as Error).message; }
   }
-  type Preferences = {
-    allow_ai: boolean;
-    retention_days: number;
-    revision: number;
-  };
   type Tool = ElementKind | "select" | "lasso" | "pan" | "eraser";
   type Gesture = {
     mode:
@@ -263,10 +222,10 @@
   const edgeContacts = new Map<number, {side: -1 | 1; start: Point; time: number; moved: boolean}>();
   let lastEdgeTap: {side: -1 | 1; y: number; time: number} | null = null;
   let tabSwitchPending = false;
-  let chromeShown = $state(false), indexReady = $state(false), pageInitialized = false;
+  let chromeShown = $state(false);
   let revealTimer: ReturnType<typeof setTimeout> | undefined;
   let heading = $state<HTMLElement>();
-  /** Immersive canvas: the header is a strip that slides in from the top edge and hides again. */
+  /** Immersive canvas: the page's controls are a strip that slides in from the top edge and hides again. */
   function revealChrome() {
     if (!immersive) return;
     chromeShown = true;
@@ -302,11 +261,6 @@
     } finally { tabSwitchPending = false; }
   }
   const PAGE_MODES = [{ value: "text", label: "Write" }, { value: "canvas", label: "Canvas" }, { value: "map", label: "Map" }];
-  /** The header's Write/Canvas/Map switch; from the library overview it returns to the open page. */
-  async function chooseMode(mode: NoteMode) {
-    if (!pageId || !pane.active) return;
-    if (await setMode(mode)) presentation = "editor";
-  }
   /** Switches the page mode; leaving Map first saves the map, and stays if it cannot. */
   async function setMode(mode: NoteMode): Promise<boolean> {
     if (mode === noteMode) return true;
@@ -319,15 +273,6 @@
     if (mode !== "map") mapStatus = null;
     return true;
   }
-  let noteTitles = $state<PageSummary[]>([]);
-  let notebooks = $state<Notebook[]>([]),
-    pages = $state<PageSummary[]>([]),
-    prefs = $state<Preferences>({
-      allow_ai: false,
-      retention_days: 30,
-      revision: 1,
-    });
-  let folders = $state<Folder[]>([]);
   let fullscreenPending = false;
   let fullscreenLayout: {
     x: number; y: number; focus: HTMLElement | null;
@@ -340,61 +285,30 @@
    */
   let fullscreen = $state(false), fallbackFullscreen = false, panelFull = $state(false);
   let workspace = $state<HTMLElement>();
-  const immersive = $derived(noteMode === "canvas" && presentation === "editor" && (fullscreen || panelFull));
-  // Entering immersive hands the keyboard to the canvas, so the header strip can slide away.
-  $effect(() => {
-    if (immersive) untrack(() => { if (!workspace?.querySelector(".canvas-side")?.contains(document.activeElement)) canvas?.focus({ preventScroll: true }); });
-  });
-  // Q43: the library is a slide-over drawer; the writing view floats an "On this page" outline.
-  let libraryOpen = $state(false), libraryToggle = $state<HTMLButtonElement>(), libraryDrawer = $state<HTMLElement>();
-  let tocOpen = $state(true), tocCurrent = $state("");
-  async function openLibrary(open: boolean) {
-    libraryOpen = open;
-    await tick();
-    if (open) libraryDrawer?.querySelector<HTMLInputElement>("input[type=search]")?.focus();
-    else libraryToggle?.focus();
+  /** The page's headings beside it: shown where there is room until the ⋯ menu says otherwise. */
+  let mainWidth = $state(0), outlineOff = $state(false);
+  try { outlineOff = localStorage.getItem("kitty.notes.outline") === "closed"; } catch { /* Shown. */ }
+  function toggleOutline() {
+    outlineOff = !outlineOff;
+    try { localStorage.setItem("kitty.notes.outline", outlineOff ? "closed" : "open"); } catch { /* It still toggles. */ }
   }
+  let titleField = $state<HTMLTextAreaElement>();
   let noteOutline = $state<ReturnType<typeof NoteOutline>>();
   /** Reveals a block in the editor (opening collapsed parents) even when it is already the focus target. */
   async function revealBlock(id: string) { focusBlock = ""; await tick(); focusBlock = id; }
-  async function openFromLibrary(id: number) { libraryOpen = false; await openPage(id); }
-  const tocEntries = $derived(outlineBlocks.filter(block => !block.parent_id && block.text.trim())
-    .map(block => ({id: block.id, label: block.text.replace(/[`*#[\]()]/g, "").split(/[:;,.]/)[0].trim() || block.text.trim().slice(0, 40)})));
-  const wordCount = $derived(outlineBlocks.reduce((total, block) => total + (block.text.match(/\S+/g)?.length ?? 0), 0));
-  function topBlock(id: string) {
-    const seen = new Set<string>();
-    let block = outlineBlocks.find(item => item.id === id);
-    while (block?.parent_id && !seen.has(block.id)) { seen.add(block.id); block = outlineBlocks.find(item => item.id === block!.parent_id); }
-    return block?.id ?? "";
-  }
-  async function jumpToBlock(id: string) { focusBlock = ""; await tick(); focusBlock = id; tocCurrent = id; }
-  function toggleToc() {
-    tocOpen = !tocOpen;
-    try { localStorage.setItem("kitty.notes.outline", tocOpen ? "open" : "closed"); } catch { /* The outline still toggles. */ }
-  }
-  // Q6/Q8: rare page actions sit in ⋯; import, privacy and layers open drawers.
-  let importOpen = $state(false), privacyOpen = $state(false), layersOpen = $state(false), cleanupResult = $state("");
-  let folderFocus = $state<number | null>(null);
+  let layersOpen = $state(false);
   let notebookId = $state(0),
     pageId = $state(0),
     pageRevision = $state(1),
     viewRevision = $state(1),
     title = $state(""),
     pageUpdated = $state("");
-  /** Re-renders the "edited 4 min ago" meta line. */
-  let clock = $state(Date.now());
-  const edited = $derived.by(() => {
-    const at = Date.parse(pageUpdated);
-    if (!Number.isFinite(at)) return "";
-    const minutes = Math.max(0, Math.round((clock - at) / 60000));
-    if (minutes < 1) return "edited just now";
-    if (minutes < 60) return `edited ${minutes} min ago`;
-    if (minutes < 60 * 24) return `edited ${Math.round(minutes / 60)} h ago`;
-    const days = Math.round(minutes / (60 * 24));
-    if (days < 7) return `edited ${days} ${days === 1 ? "day" : "days"} ago`;
-    return `edited ${new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`;
+  const immersive = $derived(!!pageId && noteMode === "canvas" && (fullscreen || panelFull));
+  // Entering immersive hands the keyboard to the canvas, so the header strip can slide away.
+  $effect(() => {
+    if (immersive) untrack(() => { if (!workspace?.querySelector(".canvas-side")?.contains(document.activeElement)) canvas?.focus({ preventScroll: true }); });
   });
-  useFocus(() => pageId ? { kind: "note_page", id: pageId, title: title.trim() || "Untitled",
+  useFocus(() => pageId ? { kind: "note_page", id: pageId, title: shownTitle(title.trim()) || "Untitled",
     detail: notebooks.find((book) => book.id === notebookId)?.title || undefined } : null);
   let doc = $state<CanvasDocument>(emptyDocument()),
     view = $state<Viewport>({ x: 0, y: 0, zoom: 1 });
@@ -406,8 +320,7 @@
     layerId = $state("default");
   let selected = $state<string[]>([]),
     outline = $state(false),
-    overlay = $state<Point[]>([]),
-    search = $state("");
+    overlay = $state<Point[]>([]);
   let loading = $state(false),
     error = $state(""),
     saveStatus = $state("Saved locally"),
@@ -416,7 +329,7 @@
     dirty = $state(false),
     viewDirty = $state(false),
     blocked = $state(false);
-  /** Q3: the tab's status dot carries the save state; the page and its map merge, failed > unsaved > saved. */
+  /** The tab's status dot carries the save state; the page and its map merge, failed > unsaved > saved. */
   const SAVE_RANK = { failed: 2, unsaved: 1, saved: 0 } as const;
   $effect(() => {
     const page: SaveStatus = blocked ? { state: "failed", detail: saveStatus } : dirty || viewDirty ? { state: "unsaved", detail: "Unsaved changes · Ctrl S saves" } : { state: "saved" };
@@ -431,12 +344,7 @@
   export function isCanvasFullscreen(): boolean {
     return fullscreen;
   }
-  export async function newCanvasPage(): Promise<void> {
-    if (!pane.active) return;
-    const previous=pageId;
-    await createPage();
-    if (pane.active && pageId!==previous && noteMode==="text") await setMode("canvas");
-  }
+  export const create = (): Promise<void> => createPage();
   let undoStack = $state<CanvasDocument[]>([]),
     redoStack = $state<CanvasDocument[]>([]),
     canvas = $state<HTMLCanvasElement>(),
@@ -451,18 +359,16 @@
   let summary = $state(""),
     summarySelection = $state("");
   let newLayer = $state(""),
-    restoreNotebook = $state(true),
     operationStatus = $state("");
   let gesture: Gesture | null = null,
     space = false,
     contentGeneration = 0,
     viewGeneration = 0,
     saveTimer: ReturnType<typeof setTimeout> | undefined,
-    viewTimer: ReturnType<typeof setTimeout> | undefined,
-    searchTimer: ReturnType<typeof setTimeout> | undefined;
+    viewTimer: ReturnType<typeof setTimeout> | undefined;
   let saving: Promise<void> | null = null,
     viewSaving: Promise<void> | null = null;
-  // Q68: the page is the theme's flat void colour; syncColors follows theme switches.
+  // The page is the theme's flat void colour; syncColors follows theme switches.
   let ink = $state(CANVAS_INK), paper = $state(getComputedStyle(document.documentElement).getPropertyValue("--solid-void").trim()), accent = $state("");
   const images = new Map<string, HTMLImageElement>(),
     pointers = new Map<number, Point>();
@@ -499,7 +405,7 @@
     { id: "arrow", label: "Arrow", key: "A" },
     { id: "connector", label: "Connect", key: "C" },
   ];
-  // Q46: one floating pill (CanvasPill) at the bottom of the canvas stage; the rest sit in its ⋯.
+  // One tool bar (CanvasPill) at the bottom of the canvas; the rest sit in its ⋯.
   const PILL_TOOLS: Tool[] = ["select", "pen", "highlighter", "eraser", "text", "sticky"];
   const pillTools = tools.filter(item => PILL_TOOLS.includes(item.id));
   const moreTools = tools.filter(item => !PILL_TOOLS.includes(item.id));
@@ -510,8 +416,8 @@
   const toolSizes: Record<SizeKind, number> = { pen: 3, highlighter: 16, eraser: 12 };
   const PAPERS = ["blank", "lined", "grid", "dotted", "cornell"].map(value => ({ value, label: value[0].toUpperCase() + value.slice(1) }));
   const TAGS = [
-    { value: "", label: "None" }, { value: "todo", label: "☐ To-do" }, { value: "important", label: "★ Important" },
-    { value: "question", label: "? Question" }, { value: "definition", label: "Definition" },
+    { value: "", label: "No tag" }, { value: "todo", label: "To-do" }, { value: "important", label: "Important" },
+    { value: "question", label: "Question" }, { value: "definition", label: "Definition" },
   ];
   function chooseTool(id: Tool) {
     finishActiveGesture();
@@ -531,24 +437,6 @@
     });
   }
 
-  async function loadIndex() {
-    try {
-      const data = await api<{
-        notebooks: Notebook[];
-        folders: Folder[];
-        pages: PageSummary[];
-        preferences: Preferences;
-      }>(`/notes${search ? "?search=" + encodeURIComponent(search) : ""}`);
-      notebooks = data.notebooks;
-      folders = data.folders;
-      pages = data.pages;
-      noteTitles = search ? (await api<{pages:PageSummary[]}>("/notes")).pages : data.pages;
-      prefs = data.preferences;
-      if (!notebookId && notebooks.length) notebookId = notebooks[0].id;
-    } catch (cause) {
-      error = (cause as Error).message;
-    }
-  }
   function recoveryKey(id = pageId) {
     return `kitty.notes.pending.${id}`;
   }
@@ -614,8 +502,7 @@
         };
         await (noteOutline ? noteOutline.exclusive(write) : write());
         if (pageId !== id) return;
-        pages = pages.map(page => page.id === id ? {...page, title: pageTitle} : page);
-        noteTitles = noteTitles.map(page => page.id === id ? {...page, title: pageTitle} : page);
+        onchanged();
         pageUpdated = new Date().toISOString();
         if (generation === contentGeneration) {
           dirty = false;
@@ -678,11 +565,12 @@
     await viewSaving;
     if (viewDirty && !viewError) await saveView();
   }
+  /** The page that did not open last: it is not tried again as the newest one, only when it is asked for. */
+  let refused = 0;
+  /** The load under way. */
+  let opening: Promise<void> = Promise.resolve();
   async function openPage(id: number, force = false, prepared = false) {
-    if (!pane.active) return;
-    if (id === pageId && !force && presentation === "editor") return;
-    // A page another tab already shows comes forward there; internal steps (prepared) stay in this tab.
-    if (!prepared && pageId && id !== pageId && pane.focusNotePage(id)) return;
+    if (!pane.active || (id === pageId && !force)) return;
     if (!prepared && id !== pageId && noteMode === "map" && mapEditor && !(await mapEditor.flush())) {
       error ||= "The map could not save. Retry before switching pages.";
       return;
@@ -693,19 +581,25 @@
     await saveView();
     await noteOutline?.flush();
     if (dirty) { error ||= "Save or export these local edits before switching pages."; return; }
+    opening = load(id);
+    await opening;
+  }
+  async function load(id: number) {
+    const asked = open;
     loading = true;
     error = "";
     try {
       const page = await api<Page>(`/notes/pages/${id}`);
       const blockData = await api<BlocksResult>(`/notes/pages/${id}/blocks`);
+      // Another one was asked for meanwhile: that one opens next.
+      if (open !== asked) return;
+      refused = 0;
       if(page.revision!==blockData.revision)throw new Error("Page changed while opening; open it again to load one consistent revision.");
       outlineText=blockData.blocks.map(block=>block.text).join("\n");blockReferences=blockData.references;citationCounts=blockData.citation_counts;
       originals=[];
       void api<{originals:typeof originals}>(`/documents/originals?page_id=${id}`).then(result=>{if(pageId===id)originals=result.originals;}).catch(()=>{});
       pageId = page.id;
       pageSubject = page.subject_id ?? null;
-      presentation = "editor";
-      schemaFocus = `notebook:${page.notebook_id}`;
       void api(`/notes/pages/${page.id}/organize`,{visited:true}).catch(()=>{});
       notebookId = page.notebook_id;
       title = page.title;
@@ -750,10 +644,29 @@
           "Could not restore browser recovery data; the server copy is loaded.";
       }
     } catch (cause) {
+      if (open !== asked) return;
       error = (cause as Error).message;
+      refused = id;
     } finally {
       loading = false;
+      if (open === asked) onopened(pageId || null, title);
     }
+  }
+  /** Saves what is pending, before another page or another kind takes this one's place. */
+  export async function flush(): Promise<boolean> { return !pageId || loading || beforeSwitch(); }
+  /** Lets go of what could not be saved: the page closes, so no part of it saves on its way out. */
+  export async function discard(): Promise<void> {
+    clearTimeout(saveTimer);
+    clearTimeout(viewTimer);
+    mapEditor?.discard();
+    try { sessionStorage.removeItem(recoveryKey()); } catch { /* Recovery is best effort. */ }
+    dirty = false;
+    viewDirty = false;
+    blocked = false;
+    viewError = "";
+    error = "";
+    pageId = 0;
+    await tick();
   }
   async function beforeSwitch() {
     if (!pane.active || loading || busy) return false;
@@ -814,7 +727,7 @@
         finishFullscreenLayout();
         void saveContent();
         void saveView();
-      } else if (workspace && pageId && presentation === "editor") {
+      } else if (workspace && pageId) {
         const scroll: NonNullable<typeof fullscreenLayout>["scroll"] = [];
         for (const element of document.querySelectorAll<HTMLElement>("body *")) {
           if (element.scrollTop || element.scrollLeft)
@@ -839,57 +752,21 @@
       fullscreenPending = false;
     }
   }
-  function selectGraphNode(node: SectionNode) {
-    if(node.entity==="page"&&typeof node.ref==="number")void openPage(node.ref);
-    else if(node.entity==="notebook"&&typeof node.ref==="number")void notebookSchema(node.ref);
-    else if(node.entity==="folder"&&typeof node.ref==="number"){schemaFocus=`folder:${node.ref}`;folderFocus=node.ref;}
-  }
   async function createPage() {
-    if (!notebookId) return;
+    await opening;
     if (!(await beforeSwitch())) return;
     try {
-      const page = await api<Page>("/notes/pages", {
-        notebook_id: notebookId,
-        title: "Untitled page",
-      });
-      await loadIndex();
+      const notebook_id = notebook || (await api<Notebook>("/notes/notebooks", { title: "Notes" })).id;
+      const page = await api<Page>("/notes/pages", { notebook_id, title: "Untitled page" });
+      onchanged();
       await openPage(page.id,false,true);
       // New pages start on the dot grid, as an infinite canvas does; existing pages keep their paper.
       if (pageId === page.id && !doc.background && !doc.elements.length) {
         doc = { ...doc, background: "dotted" };
         scheduleContent();
       }
-    } catch (cause) {
-      error = (cause as Error).message;
-    }
-  }
-  async function deletePage() {
-    if (
-      !pane.active || !pageId ||
-      !confirm(
-        "Move this page to Trash? You can restore it from Trash for 30 days.",
-      )
-    )
-      return;
-    try {
-      await saveContent();
-      if (dirty) return;
-      const id = pageId;
-      const remove = async () => {
-        await api(`/notes/pages/${id}/delete`, { revision: pageRevision, confirm: true });
-        return null;
-      };
-      await (noteOutline ? noteOutline.exclusive(remove) : remove());
-      try {
-        sessionStorage.removeItem(recoveryKey());
-      } catch {
-        /* best effort */
-      }
-      pageId = 0;
-      doc = emptyDocument();
-      title="";
-      presentation="map";
-      await loadIndex();
+      await tick();
+      if (pageId === page.id && noteMode === "text") titleField?.select();
     } catch (cause) {
       error = (cause as Error).message;
     }
@@ -1388,11 +1265,6 @@
     overlay = [];
     resumeAutosave();
   }
-  function patchCanvasElement(id: string, patch: Partial<CanvasElement>) {
-    const element = doc.elements.find(item=>item.id===id);
-    if (!element || !editable(element,doc)) return;
-    commit({...doc,elements:doc.elements.map(item=>item.id===id?{...item,...patch}:item)});
-  }
   function cancelGesture(clear = true) {
     if (gesture) {
       doc = finishGesture(gesture.before, doc, true);
@@ -1519,15 +1391,10 @@
     });
   }
   function keydown(event: KeyboardEvent) {
-    // App also blurs a focused search field on Escape; the drawer closes either way.
-    if (pane.active && libraryOpen && event.key === "Escape") {
-      event.preventDefault(); event.stopPropagation(); void openLibrary(false); return;
-    }
-    if (!pane.active || presentation !== "editor" || event.defaultPrevented || !(event.target instanceof HTMLElement))
-      return;
+    if (!pane.active || event.defaultPrevented || !(event.target instanceof HTMLElement)) return;
     if(event.ctrlKey&&event.altKey&&event.key.toLowerCase()==="n"){event.preventDefault();void createPage();return;}
+    if(!pageId)return;
     if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="s"){event.preventDefault();if(noteMode==="map")void mapEditor?.flush();retrySave();return;}
-    if((event.ctrlKey||event.metaKey)&&!event.shiftKey&&!event.altKey&&event.key.toLowerCase()==="f"&&noteMode!=="map"&&pageId){event.preventDefault();findOpen=true;return;}
     const target = event.target as HTMLElement;
     if (
       ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) ||
@@ -1586,16 +1453,6 @@
       event.preventDefault();
       event.stopPropagation();
     }
-  }
-  async function awaitImport<T>(started: { task: TaskRecord }): Promise<T> {
-    let task = started.task;
-    while (task.status === "running") {
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      task = await api<TaskRecord>(`/tasks/${task.id}`);
-    }
-    if (task.status !== "completed")
-      throw new Error(task.error ?? "Local import failed");
-    return task.result as T;
   }
   async function importReference(event: Event) {
     const input = event.target as HTMLInputElement,
@@ -1735,68 +1592,18 @@
       busy = false;
     }
   }
-  async function importPage(event: Event) {
-    const input = event.target as HTMLInputElement,
-      file = input.files?.[0];
-    input.value = "";
-    if (!file || (!restoreNotebook && !notebookId)) return;
-    if (file.size > 20 * 1024 * 1024) {
-      error = "Portable JSON is limited to 20 MiB.";
-      return;
-    }
-    busy = true;
-    operationStatus = "Restoring page locally…";
-    try {
-      await saveContent();
-      if (dirty) return;
-      const page = await awaitImport<Page>(
-        await api("/notes/import", {
-          notebook_id: restoreNotebook ? 0 : notebookId,
-          page: JSON.parse(await file.text()),
-        }),
-      );
-      await loadIndex();
-      await openPage(page.id);
-    } catch (cause) {
-      error = (cause as Error).message;
-    } finally {
-      busy = false;
-      operationStatus = "";
-    }
-  }
   function makeFlashcards() {
     if (!selectedText) return;
-    if (onflashcards) onflashcards(selectedText, pageId);
-    else
-      window.dispatchEvent(
-        new CustomEvent("kitty-study-text", {
-          detail: {
-            purpose: "flashcards",
-            text: selectedText,
-            page_id: pageId,
-          },
-        }),
-      );
+    window.dispatchEvent(new CustomEvent("kitty-study-text", { detail: { purpose: "flashcards", text: selectedText, page_id: pageId } }));
   }
   function previewSummary() {
     if (!selectedText) return;
-    if (!prefs.allow_ai) {
+    if (!allowAi) {
       error =
-        "Enable selected-text AI sharing under Local privacy first. No notebook content has been sent.";
+        "Turn on “Let AI read selected text” in Storage and privacy first. Nothing was sent.";
       return;
     }
     summarySelection = selectedText;
-  }
-  async function savePrivacy() {
-    try {
-      prefs = await api("/notes/preferences", {
-        revision: prefs.revision,
-        allow_ai: prefs.allow_ai,
-        retention_days: Number(prefs.retention_days),
-      });
-    } catch (cause) {
-      error = (cause as Error).message;
-    }
   }
   function retrySave() {
     blocked = false;
@@ -1814,58 +1621,46 @@
     }
     void openPage(pageId, true);
   }
-  const favourite = $derived(Boolean((pages.find(p=>p.id===pageId) as PageSummary & {favorite?:boolean|number})?.favorite));
-  /** Q6: the page header's ⋯, its last control. */
-  const pageActions = $derived<OverflowItem[]>([
-    { label: "Today's page", onselect: () => void dailyNote() },
-    { label: "Library overview", onselect: () => void rootSchema(), disabled: presentation === "map" },
-    { label: "Import PDF or Markdown…", onselect: () => { importOpen = true; } },
-    { label: favourite ? "Unfavourite" : "Favourite", onselect: () => void favoritePage(), disabled: !pageId },
-    { label: "Page history…", onselect: () => { historyOpen = true; }, disabled: !pageId },
-    { label: "Trash…", onselect: () => { trashOpen = true; } },
-    ...(noteMode === "canvas" ? [{ label: "Canvas fullscreen", onselect: () => void toggleFullscreen(), disabled: !pageId || presentation !== "editor" }] : []),
-    { label: "Privacy & storage…", onselect: () => { cleanupResult = ""; privacyOpen = true; } },
-    { label: "Reload saved", onselect: reloadSaved, disabled: !pageId || loading },
-    { separator: true },
-    { label: "Delete page…", onselect: () => void deletePage(), danger: true, disabled: !pageId || busy },
-  ]);
-  async function cleanup() {
-    if (
-      !pane.active ||
-      !confirm(
-        "Remove unreferenced image/PDF rasters older than the retention setting? Drawings, pages, and referenced images are never removed.",
-      )
-    )
-      return;
-    try {
-      const result = await api<{ removed: number }>("/notes/cleanup", {
-        confirm: true,
-      });
-      cleanupResult = `Removed ${result.removed} unused ${result.removed === 1 ? "reference" : "references"}`;
-    } catch (cause) {
-      error = (cause as Error).message;
-    }
+  /** Full screen: a canvas takes the whole screen, a page the whole window (as Ctrl + F does). */
+  function goFullscreen() {
+    if (noteMode === "canvas") void toggleFullscreen();
+    else if (workspace) togglePanelFullscreen(workspace);
   }
+  const menu = $derived<OverflowItem[]>(!pageId ? [] : [
+    { label: "Mind map", checked: noteMode === "map", onselect: () => void setMode(noteMode === "map" ? "text" : "map") },
+    ...(noteMode === "text" ? [
+      { label: "Outline", checked: !outlineOff, onselect: toggleOutline },
+      { label: mirrors.list.length ? "Browser mirror (live)" : "Browser mirror", checked: mirrorOpen, onselect: () => { mirrorOpen = !mirrorOpen; } },
+    ] : []),
+    { separator: true },
+    ...(noteMode === "map" ? [] : [{ label: "Find in page…", onselect: () => { findOpen = true; } }]),
+    { label: "Full screen", kbd: "Ctrl F", onselect: goFullscreen },
+    { label: "Connections…", onselect: () => { connectionsOpen = true; } },
+    { label: "History…", onselect: () => { historyOpen = true; } },
+    ...(noteMode === "canvas" ? [
+      { label: "Export as PNG", disabled: busy, onselect: () => void exportPage("png") },
+      { label: "Export as SVG", disabled: busy, onselect: () => void exportPage("svg") },
+    ] : []),
+    { label: "Export page file", disabled: busy, onselect: () => void exportPage("json") },
+  ]);
+  usePageMenu(() => menu);
+  /** What can be done with the canvas selection besides deleting it. */
+  const selectionMenu = $derived<OverflowItem[]>([
+    { label: "Group", disabled: selected.length < 2, onselect: () => groupSelection() },
+    { label: "Ungroup", disabled: !selectedElements.some((e) => e.group), onselect: () => groupSelection(true) },
+    { label: "Bring to front", onselect: () => reorderSelection(true) },
+    { label: "Send to back", onselect: () => reorderSelection(false) },
+    ...(doc.layers.length > 1 ? [{ separator: true as const }, ...doc.layers.map((layer) => ({ label: `On ${layer.name}`,
+      checked: selectedElements.every((e) => e.layer === layer.id), disabled: layer.locked, onselect: () => moveSelectionToLayer(layer.id) }))] : []),
+    ...(selectedText ? [{ separator: true as const }, { label: "Make flashcards", onselect: makeFlashcards }, { label: "Summarize…", onselect: previewSummary }] : []),
+  ]);
   onMount(() => {
-    // The floating outline's open state is device state (pen mode is the build's `ui.notes.pen_only`).
-    try {
-      const outlinePreference = localStorage.getItem("kitty.notes.outline");
-      tocOpen = outlinePreference ? outlinePreference === "open" : innerWidth >= 1100;
-    } catch {
-      tocOpen = innerWidth >= 1100;
-    }
-    void loadIndex().then(() => { indexReady = true; });
     followMirrors();
-    const openLinkedPage=(event:Event)=>{if(!pane.active)return;const id=(event as CustomEvent).detail?.page_id;if(id)void openPage(Number(id));};
-    window.addEventListener("kitty-open-note",openLinkedPage);
     // Live push replaces polling: a change saved in any window refreshes this one now.
-    let indexTimer: ReturnType<typeof setTimeout> | undefined;
     const stopLive=onBlockChange(change=>{
       if(change&&change.root?.type!=="page")return;
-      clearTimeout(indexTimer);indexTimer=setTimeout(()=>void loadIndex(),250);
       if(!change||change.root?.number===pageId)void refreshReferences();
     });
-    const clockTimer=setInterval(()=>clock=Date.now(),30000);
     window.addEventListener("focus",refreshReferences);
     const syncColors=()=>{
       const previous=ink,style=getComputedStyle(document.documentElement);
@@ -1939,10 +1734,7 @@
     return () => {
       observer.disconnect();
       stopLive();
-      clearTimeout(indexTimer);
-      clearInterval(clockTimer);
       window.removeEventListener("focus",refreshReferences);
-      window.removeEventListener("kitty-open-note",openLinkedPage);
       window.removeEventListener("kitty:theme",syncColors);
       document.removeEventListener("fullscreenchange", fullscreenChanged);
       window.removeEventListener("keydown", fullscreenEscape, true);
@@ -1953,7 +1745,6 @@
       finishActiveGesture();
       clearTimeout(saveTimer);
       clearTimeout(viewTimer);
-      clearTimeout(searchTimer);
       clearTimeout(revealTimer);
       if (dirty) keepRecovery();
       void saveContent();
@@ -1968,21 +1759,20 @@
       finishActiveGesture();
       resetNavigationContacts();
       untrack(dropFullscreen);
-      return;
     }
-    if (!indexReady || pageInitialized) return;
-    pageInitialized = true;
-    if (initialMode === "map") noteMode = "map";
-    let requested = pane.notePage ?? 0;
-    try {
-      requested ||= Number(sessionStorage.getItem("kitty.notes.open-page"));
-      sessionStorage.removeItem("kitty.notes.open-page");
-    } catch { /* Optional saved navigation. */ }
-    if (requested && pages.some(page => page.id === requested)) void openPage(requested);
-    else void dailyNote();
   });
+  // What the address asks for: a page, a new one, or the newest; asked again once a load that was under way ends.
   $effect(() => {
-    if (revision > 0 && !dirty && !gesture) void loadIndex();
+    const id = open, make = fresh;
+    if (!pane.active || loading) return;
+    untrack(() => {
+      if (id !== null) { if (id !== pageId) void openPage(id); }
+      else if (make) void createPage();
+      else if (pages.length) {
+        const newest = pages.reduce((newest, page) => (page.updated_at > newest.updated_at ? page : newest)).id;
+        if (newest !== refused) void openPage(newest);
+      }
+    });
   });
   $effect(() => {
     for (const e of doc.elements) {
@@ -2020,7 +1810,7 @@
   }
   function paint() {
     frame = 0;
-    if (!pane.active || !canvas || presentation !== "editor" || noteMode !== "canvas") return;
+    if (!pane.active || !canvas || !pageId || noteMode !== "canvas") return;
     if (live && !sceneStale && scene.width === canvas.width && scene.height === canvas.height) {
       const ctx = canvas.getContext("2d");
       ctx?.setTransform(1, 0, 0, 1, 0, 0);
@@ -2038,7 +1828,7 @@
   }
   $effect(() => {
     // Every change to the page reassigns `doc`; the live stroke asks for frames itself.
-    void [doc, view, selected, overlay, width, height, ink, paper, accent, imageEpoch, canvas, presentation, noteMode, pane.active];
+    void [doc, view, selected, overlay, width, height, ink, paper, accent, imageEpoch, canvas, pageId, noteMode, pane.active];
     requestPaint();
   });
 </script>
@@ -2049,650 +1839,323 @@
     if (pane.active && event.key === " ") space = false;
   }}
 />
-{#snippet pageList()}
-  <nav class="note-tabs" aria-label="Pages in this notebook">
-    {#each notebookPages() as summary (summary.id)}
-      {@const book = notebooks.findIndex(notebook=>notebook.id===summary.notebook_id)}
-      <div class:active={summary.id===pageId && presentation==="editor"} class="note-tab">
-        <button aria-current={summary.id===pageId && presentation==="editor"?"page":undefined}
-          onclick={()=>void openPage(summary.id,false,true)}><i class="tab-dot" aria-hidden="true" style:background={book<0?"var(--subtle)":`var(--c${book%6+1})`}></i><span>{summary.id===pageId?title||"Untitled":summary.title||`Page ${summary.id}`}</span></button>
-      </div>
-    {/each}
-    <button class="icon-button tab-new" aria-label="New page" title="New page · Ctrl Alt N" disabled={!notebookId||busy||loading} onclick={createPage}><Icon name="plus" size={14}/></button>
-  </nav>
+{#snippet modes()}
+  <div class="modes" role="group" aria-label="Page mode">
+    <button type="button" class="icon-button" aria-label="Text" title="Text" aria-pressed={noteMode === "text"} onclick={() => void setMode("text")}><Icon name="tool-text" size={16} /></button>
+    <button type="button" class="icon-button" aria-label="Canvas" title="Canvas" aria-pressed={noteMode === "canvas"} onclick={() => void setMode("canvas")}><Icon name="tool-pen" size={16} /></button>
+  </div>
 {/snippet}
+{#snippet pageHead()}
+  <!-- The title is a heading; the field is its content, and Enter goes on to the writing. -->
+  <time class="edited" datetime={pageUpdated}>{pageUpdated ? editedAt(pageUpdated) : ""}</time>
+  <!-- svelte-ignore a11y_missing_content -->
+  <h2 class="page-title"><textarea bind:this={titleField} class="title-input" aria-label="Page title" placeholder="Untitled" rows="1" maxlength="200" value={shownTitle(title)}
+      oninput={(e) => { title = e.currentTarget.value.replace(/\s*\n\s*/g, " "); if (title !== e.currentTarget.value) e.currentTarget.value = title; onopened(pageId, title); scheduleContent(); }}
+      onkeydown={(event) => { if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); noteOutline?.focusStart(); } }}></textarea></h2>
+  <ClassPicker value={pageSubject} onchange={(next) => void choosePageClass(next)} variant="chip" />
+{/snippet}
+
+{#if pageId}<PageActions>{@render modes()}</PageActions>{/if}
+
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<section class="notes-workspace" class:canvas-mode={noteMode === "canvas" && presentation === "editor"} class:immersive class:chrome-shown={chromeShown}
+<section class="notes-workspace" class:immersive class:chrome-shown={chromeShown}
   aria-label="Notes workspace" bind:this={workspace}
   onpointermove={(event) => { if (immersive && event.pointerType !== "touch" && event.clientY < 16) revealChrome(); }}>
-  <!-- Q17: one row. Library, a new page, the page mode, Find and ⋯ (always last). The open pages are app tabs (the top bar's switcher).
-       Immersive canvas: the same row slides in from the top edge, with the notebook's pages in the middle. -->
-  <!-- Hover and focus only keep the immersive strip shown; every control in it is a real button. -->
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <header class="notes-heading" bind:this={heading} onpointerenter={revealChrome} onpointerleave={() => { if (immersive) hideChrome(); }}
-    onfocusin={revealChrome} onfocusout={() => { if (immersive) setTimeout(hideChrome, 0); }}>
-    <button bind:this={libraryToggle} class="icon-button library-toggle" aria-label="Open library" aria-expanded={libraryOpen} aria-controls={`${pane.id}-notes-library`} title="Library" onclick={() => void openLibrary(!libraryOpen)}><Icon name="menu" size={16}/></button>
-    <button class="icon-button" aria-label="New page" title="New page · Ctrl Alt N" disabled={!notebookId||busy||loading} onclick={createPage}><Icon name="plus" size={16}/></button>
-    {#if immersive}<div class="immersive-pages">{@render pageList()}</div>{:else}<span class="notes-spacer"></span>{/if}
-    {#if pageId}<ClassPicker value={pageSubject} onchange={next => void choosePageClass(next)} />{/if}
-    <Select kind="segments" label="Page mode" options={PAGE_MODES} disabled={!pageId}
-      bind:value={() => noteMode, (next: string) => void chooseMode(next as NoteMode)} />
-    <Popover bind:open={findOpen} label="Find in page" placement="bottom-end" class="notes-find">
-      {#snippet trigger(props)}
-        <button class="icon-button" aria-label="Find in page" title="Find in page · Ctrl F" disabled={!pageId || noteMode === "map" || presentation !== "editor"} {...props}><Icon name="search" size={15}/></button>
-      {/snippet}
-      <input class="find-field" type="search" aria-label="Find text" placeholder="Find in page…" bind:value={pageFind}
-        oninput={() => { findFrom = ""; if (pageFind && noteMode === "canvas") outline = true; }}
-        onkeydown={(event) => { if (event.key === "Enter") { event.preventDefault(); findNext(); } }} />
-    </Popover>
-    <button class="icon-button mirror-toggle" aria-pressed={mirrorOpen} disabled={!pageId || noteMode!=="text" || presentation!=="editor"}
-      aria-label={mirrors.list.length ? `Mirror (${mirrors.list.length} live)` : "Mirror"}
-      title="Mirror: the browser tab the rika! extension is mirroring, beside this page"
-      onclick={()=>mirrorOpen=!mirrorOpen}><Icon name="external" size={15}/>{#if mirrors.list.length}<span class="mirror-live" aria-hidden="true"></span>{/if}</button>
-    <AskRika />
-    <!-- Immersive: the strip's last-but-one control leaves full screen (Esc does too); no save chrome here, autosave keeps running. -->
-    {#if immersive}<button class="icon-button" aria-label="Exit full screen" title="Exit full screen · Esc"
-      onclick={() => { if (fullscreen) void toggleFullscreen(); else if (workspace) togglePanelFullscreen(workspace); }}><Icon name="collapse" size={15}/></button>
-    {:else}<FullscreenButton />{/if}
-    <OverflowMenu items={pageActions} label="More page actions" />
-  </header>
-  {#if immersive}<button class="chrome-handle" aria-label="Show page controls" aria-expanded={chromeShown} title="Page controls" onclick={revealChrome}><span aria-hidden="true"></span></button>{/if}
-  <div class="notes-notices">
-  {#if operationStatus}<p class="op-status" role="status">{operationStatus}</p>{/if}
-  {#if error || blocked}<div class="error-banner" role="alert">
-      <span>{error || "This page could not save. Your edits are kept here."}</span>
-      {#if blocked}<button class="button" onclick={retrySave}>Retry save</button>{/if}
-      {#if error}<button class="icon-button" onclick={() => (error = "")} aria-label="Dismiss notes error"><Icon name="close" size={12}/></button>{/if}
-    </div>{/if}
-  {#if viewError}<p class="error-banner" role="alert">
-      Viewport: {viewError}. Content saves independently.
-      <button
-        class="button"
-        onclick={() => {
-          viewError = "";
-          void saveView();
-        }}>Retry viewport</button
-      >
-    </p>{/if}
-  </div>
-  <div class="notebook-layout" class:fill={noteMode === "canvas" && presentation === "editor"} use:fitHeight>
-    {#if libraryOpen}<button class="library-scrim" tabindex="-1" aria-label="Close library" onclick={() => void openLibrary(false)}></button>{/if}
-    <aside bind:this={libraryDrawer} id={`${pane.id}-notes-library`} class="notebook-sidebar" aria-label="Notes library" hidden={!libraryOpen}>
-      <NotesLibrary {folders} {notebooks} {pages} {notebookId} {pageId} {search} {folderFocus}
-        busy={loading || busy} onrefresh={loadIndex} onopenpage={openFromLibrary} onopentab={id => { libraryOpen = false; pane.openNotePageTab(id); }} onselectnotebook={notebookSchema}
-        onnewpage={async () => { libraryOpen = false; await createPage(); }} onbeforeswitch={beforeSwitch} onerror={message => error = message} ondeletepage={deletePageById}
-        onblocksdrop={(page, event) => { const ids = blockDrag(event); if (ids) void moveBlocksToPage(page, ids); return !!ids; }}
-        onsearch={value => { search = value; clearTimeout(searchTimer); searchTimer = setTimeout(() => void loadIndex(), 250); }} />
-      {#if presentation==="editor"}
-        <form class="wiki-link" onsubmit={event=>{event.preventDefault();libraryOpen=false;void resolveLink();}}>
-          <label for={`${pane.id}-note-link`}>[[ Link a page ]]</label>
-          <input id={`${pane.id}-note-link`} bind:value={linkTitle} list={`${pane.id}-note-pages`} placeholder="Page title…" />
-          <datalist id={`${pane.id}-note-pages`}>{#each pages as page}<option value={page.title}></option>{/each}</datalist>
-          <Button size="sm" type="submit" disabled={!linkTitle.trim()}>Open / create</Button>
-        </form>
-        <Button size="sm" variant="ghost" aria-pressed={relatedOpen} onclick={()=>relatedOpen=!relatedOpen}>Connections</Button>
-        {#if relatedOpen && noteMode!=="text"}<NoteReferences pageId={pageId} text={`${title}\n${textElements.map(e=>e.text||"").join("\n")}\n${outlineText}`} onopen={id=>void openFromLibrary(id)} onlink={linkMention}/>{/if}
-      {/if}
-    </aside>
-    <div class="canvas-main">
-      {#if presentation==="map" && pane.active}
-        <SectionGraph section="notes" {revision} focus={schemaFocus} onselect={selectGraphNode}/>
-        <div class="actions">
-          {#if schemaFocus}<Button size="sm" variant="ghost" onclick={()=>void rootSchema()}>All notebooks</Button>{/if}
-          {#if schemaFocus?.startsWith("notebook:")}<Button size="sm" onclick={createPage}>New page</Button>{/if}
-        </div>
-      {/if}
-      <div class="editor-shell" hidden={presentation!=="editor"} inert={loading}>
-      <div class="writing-view" hidden={noteMode!=="text"}>
-        <div class="writing" class:toc-open={tocOpen && tocEntries.length>0} class:mirror-open={mirrorOpen} onfocusin={event=>{const id=(event.target as HTMLElement).closest<HTMLElement>("[data-block-id]")?.dataset.blockId;if(id)tocCurrent=topBlock(id);}}>
-          <div class="page-column">
-            {#if pageId}<p class="page-meta">{[activeNotebook?.title, edited].filter(Boolean).join(" · ")}</p>{/if}
-            <!-- Q17: the title is the page's H1, set in the title face; the field is its content. -->
-            <!-- svelte-ignore a11y_missing_content -->
-            <h1 class="page-h1"><input
-              class="title-input"
-              aria-label="Page title"
-              placeholder="Untitled"
-              disabled={!pageId}
-              value={title}
-              maxlength="200"
-              oninput={(e) => {
-                title = e.currentTarget.value;
-                scheduleContent();
-              }}
-            /></h1>
-            {#if pageId}{#key pageId}<NoteOutline bind:this={noteOutline} {pageId} references={blockReferences} counts={citationCounts} pages={noteTitles} {focusBlock}
+  {#if immersive}
+    <!-- A full-screen canvas covers the page header, so its controls wait above the top edge. Hover and focus only keep them there. -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <header class="canvas-strip" bind:this={heading} onpointerenter={revealChrome} onpointerleave={hideChrome} onfocusin={revealChrome} onfocusout={() => setTimeout(hideChrome, 0)}>
+      <nav class="strip-pages" aria-label="Pages in this notebook">
+        {#each notebookPages() as summary (summary.id)}
+          <button class="choice" aria-current={summary.id === pageId ? "page" : undefined} onclick={() => void openPage(summary.id, false, true)}>{shownTitle(summary.id === pageId ? title : summary.title) || "Untitled"}</button>
+        {/each}
+      </nav>
+      <button class="icon-button" aria-label="New page" title="New page · Ctrl T" disabled={busy || loading} onclick={() => void createPage()}><Icon name="plus" size={15} /></button>
+      {@render modes()}
+      <button class="icon-button" aria-label="Exit full screen" title="Exit full screen · Esc"
+        onclick={() => { if (fullscreen) void toggleFullscreen(); else if (workspace) togglePanelFullscreen(workspace); }}><Icon name="collapse" size={15} /></button>
+      <OverflowMenu items={menu} label="More" />
+    </header>
+    <button class="chrome-handle" aria-label="Show page controls" aria-expanded={chromeShown} title="Page controls" onclick={revealChrome}><span aria-hidden="true"></span></button>
+  {/if}
+  <div class="note-main" bind:clientWidth={mainWidth}>
+      {#if findOpen}<div class="find"><Icon name="search" size={14} /><!-- svelte-ignore a11y_autofocus -->
+          <input type="search" autofocus aria-label="Find text" placeholder="Find in page" bind:value={pageFind}
+            oninput={() => { findFrom = ""; if (pageFind && noteMode === "canvas") outline = true; }}
+            onkeydown={(event) => { if (event.key === "Enter") { event.preventDefault(); findNext(); } else if (event.key === "Escape") { event.stopPropagation(); findOpen = false; } }} />
+          <button type="button" class="icon-button" aria-label="Close find" onclick={() => (findOpen = false)}><Icon name="close" size={13} /></button></div>{/if}
+      <div class="notices">
+        {#if operationStatus}<p role="status">{operationStatus}</p>{/if}
+        {#if error || blocked}<div class="error-banner" role="alert">
+            <span>{error || "This page could not save. Your edits are kept here."}</span>
+            {#if blocked}<button class="button" onclick={retrySave}>Retry save</button><button class="button" onclick={reloadSaved}>Load saved page</button>{/if}
+            {#if error}<button class="icon-button" onclick={() => (error = "")} aria-label="Dismiss notes error"><Icon name="close" size={13} /></button>{/if}
+          </div>{/if}
+        {#if viewError}<div class="error-banner" role="alert"><span>The canvas position could not save: {viewError}</span>
+            <button class="button" onclick={() => { viewError = ""; void saveView(); }}>Retry</button></div>{/if}
+      </div>
+      {#if !pageId && !pages.length && !loading}<EmptyState title="No pages yet" />{/if}
+      <div class="editor-shell" hidden={!pageId} inert={loading}>
+        <div class="writing-view" hidden={noteMode !== "text"}>
+          {#if pageId}{#key pageId}<NoteOutline bind:this={noteOutline} {pageId} head={pageHead} references={blockReferences} counts={citationCounts} pages={pages} {focusBlock} outline={!outlineOff && mainWidth >= 960}
               onpage={value=>void resolveLink(value)} onopen={openBlock} onopenpage={pageBlock=>void openLinkedPage(pageBlock)} oncreatepage={createSubpage}
               mirror={mirrorOpen} onclosemirror={()=>mirrorOpen=false} onblocks={list=>outlineBlocks=list}
               onrevision={editorRevision} onerror={message=>error=message}/>{/key}{/if}
+        </div>
+        {#if noteMode === "map" && pageId}
+          <!-- Map is the one mind-map editor, edge to edge; it loads the page's own map. -->
+          <div class="map-stage" role="region" aria-label="Page map">
+            <SchemaMaps bind:this={mapEditor} embedded pageId={pageId} {revision} {demo} onstatus={(status) => mapStatus = status} />
           </div>
-          {#if tocEntries.length}
-            <nav class="page-toc" class:open={tocOpen} aria-label="On this page">
-              <button class="toc-head" aria-expanded={tocOpen} onclick={toggleToc}><span class="eyebrow">On this page</span></button>
-              {#if tocOpen}
-                <ol>{#each tocEntries as entry (entry.id)}<li><button class:on={tocCurrent===entry.id} aria-current={tocCurrent===entry.id?"location":undefined} onclick={()=>void jumpToBlock(entry.id)}>{entry.label}</button></li>{/each}</ol>
-                <span class="toc-words">{wordCount} {wordCount===1?"word":"words"}</span>
-              {/if}
-            </nav>
-          {/if}
-        </div>
-      {#if historyOpen && pageId}<BlockHistory page={{type:"page",number:pageId}} title={title} onclose={()=>historyOpen=false}/>{/if}
-      {#if trashOpen}<BlockTrash onclose={()=>trashOpen=false} onopen={id=>{trashOpen=false;void loadIndex().then(()=>openPage(id));}}/>{/if}
-      </div>
-      {#if noteMode==="map" && pageId}
-        <!-- Q19: Map is the one mind-map editor, full-bleed in the stage; it loads the page's own map. -->
-        <div class="map-stage" role="region" aria-label="Page map">
-          <SchemaMaps bind:this={mapEditor} embedded pageId={pageId} {revision} {demo} onstatus={(status) => mapStatus = status} />
-        </div>
-      {/if}
-      <div class="canvas-panel" hidden={noteMode!=="canvas"}>
-      <div class="canvas-stage" class:hovering={hover} bind:this={stage} onpointerdowncapture={event=>{if(event.pointerType==="touch")revealChrome();}}>
-        <canvas
-          bind:this={canvas}
-          aria-label="Infinite drawing canvas. Write with a pressure-sensitive pen. Two-finger horizontal swipe turns to the notebook's next or previous page. In fullscreen, pen double-tap the middle of the far left or right edge to turn the page; that narrow edge is reserved. Use drawing tools or the accessible text outline for notes."
-          tabindex="0"
-          onblur={() => {
-            space = false;
-          }}
-          onpointerdown={pointerDown}
-          onpointermove={pointerMove}
-          onpointerup={pointerUp}
-          onpointercancel={(e) => {
-            if(penActive===e.pointerId)penActive=null;
-            consumedPointers.delete(e.pointerId); edgeContacts.delete(e.pointerId); lastEdgeTap=null;
-            if (pointers.has(e.pointerId)) cancelGesture();
-          }}
-          onlostpointercapture={(e) => {
-            if(penActive===e.pointerId && edgeContacts.has(e.pointerId))penActive=null;
-            consumedPointers.delete(e.pointerId);
-            if(edgeContacts.delete(e.pointerId))lastEdgeTap=null;
-            if (
-              gesture &&
-              gesture.pointer === e.pointerId &&
-              pointers.has(e.pointerId)
-            )
-              cancelGesture();
-          }}
-          onpointerleave={() => (hover = null)}
-          onwheel={wheel}
-          oncontextmenu={contextDeleteDrawing}
-        ></canvas>
-        {#if hover}<div class="ink-cursor" aria-hidden="true" style:transform={`translate(${hover.x}px, ${hover.y}px)`}
-          style:width={`${Math.max(3, hover.size)}px`} style:height={`${Math.max(3, hover.size)}px`}></div>{/if}
-        {#if !pageId}<div class="canvas-empty">
-            <h3>No page open</h3>
-            <p>Create a notebook and page to start drawing.</p>
-          </div>{/if}
-        <!-- Top right, as on an infinite canvas: the zoom stack and nothing else. -->
-        <div class="canvas-corner">
-          <div class="zoom-stack" role="group" aria-label="Zoom">
-            <button class="zoom-btn" aria-label="Zoom in" aria-keyshortcuts="+" data-tip="Zoom in · +" disabled={!pageId} onclick={() => zoomBy(1.25)}><Icon name="plus" size={16}/></button>
-            <button class="zoom-btn" aria-label="Zoom out" aria-keyshortcuts="-" data-tip="Zoom out · −" disabled={!pageId} onclick={() => zoomBy(0.8)}><Icon name="minus" size={16}/></button>
-            <button class="zoom-btn zoom-level" aria-label={`Reset zoom, now ${Math.round(view.zoom * 100)}%`} aria-keyshortcuts="0" data-tip="Reset zoom · 0" disabled={!pageId} onclick={resetZoom}>{Math.round(view.zoom * 100)}%</button>
-            <button class="zoom-btn" aria-label="Fit to content" aria-keyshortcuts="Shift+1" data-tip="Fit to content · Shift 1" disabled={!pageId} onclick={fitContent}><Icon name="zoom-fit" size={16}/></button>
-          </div>
-        </div>
-        <CanvasPill label="Drawing tools" id={`${pane.id}-drawing-tools`} storageKey="kitty.notes.canvas-tools" moreLabel="More canvas tools" menuLabel="Canvas options" stageHeight={height} disabled={!pageId}>
-          {#each pillTools as item (item.id)}
-            <button class="pill-btn" aria-label={item.label} aria-keyshortcuts={item.key} aria-pressed={tool === item.id} data-tip={`${item.label} · ${item.key}`} disabled={!pageId} onclick={() => chooseTool(item.id)}><Icon name={`tool-${item.id}`} size={18}/></button>
-          {/each}
-          <span class="pill-rule" aria-hidden="true"></span>
-          <CanvasColorMenu label="Ink" bind:value={color}/>
-          <span class="pill-rule" aria-hidden="true"></span>
-          <button class="pill-btn" aria-label={`Stroke size ${lineWidth}`} data-tip="Stroke size · click for the next" onclick={() => { const sizes = STROKE_SIZES[sizeKind(tool)]; lineWidth = sizes.find(size => size > lineWidth) ?? sizes[0]; }}><span class="stroke-dot" style:width={`${Math.min(lineWidth, 14) + 2}px`} style:height={`${Math.min(lineWidth, 14) + 2}px`}></span></button>
-          <button class="pill-btn" aria-label="Pen only" aria-pressed={penOnly} data-tip="Pen only · fingers pan and zoom" onclick={() => void setPreferences({ ui: { notes: { pen_only: !penOnly } } })}><Icon name="pen-only" size={18}/></button>
-          <span class="pill-rule" aria-hidden="true"></span>
-          <button class="pill-btn" aria-label="Undo" aria-keyshortcuts="Control+Z" data-tip="Undo · Ctrl Z" disabled={!undoStack.length} onclick={() => applyUndo()}><Icon name="undo" size={17}/></button>
-          <button class="pill-btn" aria-label="Redo" aria-keyshortcuts="Control+Y" data-tip="Redo · Ctrl Y" disabled={!redoStack.length} onclick={() => applyUndo(true)}><Icon name="redo" size={17}/></button>
-          {#snippet more(close)}
-            <span class="eyebrow">Tools</span>
-            <div class="pill-menu-tools">
-              {#each moreTools as item (item.id)}
-                <button aria-label={item.label} aria-keyshortcuts={item.key} aria-pressed={tool === item.id} disabled={!pageId} onclick={() => { chooseTool(item.id); close(); }}><Icon name={`tool-${item.id}`} size={16}/>{item.label}<kbd aria-hidden="true">{item.key}</kbd></button>
+        {/if}
+        <div class="canvas-panel" hidden={noteMode !== "canvas"}>
+          <div class="canvas-stage" class:hovering={hover} bind:this={stage} onpointerdowncapture={event=>{if(event.pointerType==="touch")revealChrome();}}>
+            <canvas
+              bind:this={canvas}
+              aria-label="Infinite drawing canvas. Write with a pressure-sensitive pen. Two-finger horizontal swipe turns to the notebook's next or previous page. In fullscreen, pen double-tap the middle of the far left or right edge to turn the page; that narrow edge is reserved. Use drawing tools or the accessible text outline for notes."
+              tabindex="0"
+              onblur={() => {
+                space = false;
+              }}
+              onpointerdown={pointerDown}
+              onpointermove={pointerMove}
+              onpointerup={pointerUp}
+              onpointercancel={(e) => {
+                if(penActive===e.pointerId)penActive=null;
+                consumedPointers.delete(e.pointerId); edgeContacts.delete(e.pointerId); lastEdgeTap=null;
+                if (pointers.has(e.pointerId)) cancelGesture();
+              }}
+              onlostpointercapture={(e) => {
+                if(penActive===e.pointerId && edgeContacts.has(e.pointerId))penActive=null;
+                consumedPointers.delete(e.pointerId);
+                if(edgeContacts.delete(e.pointerId))lastEdgeTap=null;
+                if (
+                  gesture &&
+                  gesture.pointer === e.pointerId &&
+                  pointers.has(e.pointerId)
+                )
+                  cancelGesture();
+              }}
+              onpointerleave={() => (hover = null)}
+              onwheel={wheel}
+              oncontextmenu={contextDeleteDrawing}
+            ></canvas>
+            {#if hover}<div class="ink-cursor" aria-hidden="true" style:transform={`translate(${hover.x}px, ${hover.y}px)`}
+              style:width={`${Math.max(3, hover.size)}px`} style:height={`${Math.max(3, hover.size)}px`}></div>{/if}
+            <div class="zoom-stack" role="group" aria-label="Zoom">
+              <button class="icon-button" aria-label="Zoom in" aria-keyshortcuts="+" title="Zoom in · +" onclick={() => zoomBy(1.25)}><Icon name="plus" size={15}/></button>
+              <button class="icon-button" aria-label="Zoom out" aria-keyshortcuts="-" title="Zoom out · −" onclick={() => zoomBy(0.8)}><Icon name="minus" size={15}/></button>
+              <button class="icon-button zoom-level" aria-label={`Reset zoom, now ${Math.round(view.zoom * 100)}%`} aria-keyshortcuts="0" title="Reset zoom · 0" onclick={resetZoom}>{Math.round(view.zoom * 100)}%</button>
+              <button class="icon-button" aria-label="Fit to content" aria-keyshortcuts="Shift+1" title="Fit to content · Shift 1" onclick={fitContent}><Icon name="zoom-fit" size={15}/></button>
+            </div>
+            <CanvasPill label="Drawing tools" id={`${pane.id}-drawing-tools`} storageKey="kitty.notes.canvas-tools" moreLabel="More canvas tools" menuLabel="Canvas options" stageHeight={height}>
+              {#each pillTools as item (item.id)}
+                <button class="pill-btn" aria-label={item.label} aria-keyshortcuts={item.key} aria-pressed={tool === item.id} title={`${item.label} · ${item.key}`} onclick={() => chooseTool(item.id)}><Icon name={`tool-${item.id}`} size={17}/></button>
               {/each}
-            </div>
-            {#if ["sticky","rect","ellipse"].includes(tool)}
-              <span class="eyebrow">Fill</span>
-              <CanvasColorMenu label="Fill" placement="inline" bind:value={fillColor}/>
-            {/if}
-            <span class="eyebrow">Stroke &amp; text</span>
-            <label class="pill-range">{tool === "eraser" ? "Eraser radius" : "Stroke width"}<span><input type="range" min="1" max="60" bind:value={lineWidth}/><output>{lineWidth}</output></span></label>
-            <label class="pill-range">Text size<span><input type="number" min="8" max="120" bind:value={fontSize}/></span></label>
-            <span class="eyebrow">Canvas</span>
-            <div class="pill-menu-row">
-              <label class="check"><input type="checkbox" checked={doc.snap} onchange={(e) => commit({ ...doc, snap: e.currentTarget.checked })}/>Snap</label>
-            </div>
-            <div class="pill-range">Paper<Select label="Paper" kind="list" options={PAPERS} disabled={!pageId}
-              bind:value={() => paperPattern(doc), (next: string) => commit({...doc, background: next as CanvasDocument["background"]})} /></div>
-            <button class="pill-menu-item" aria-pressed={outline} onclick={() => (outline = !outline)}>Text outline</button>
-            <button class="pill-menu-item" onclick={() => { close(); layersOpen = true; }}>Layers…<kbd aria-hidden="true">{doc.layers.length}</kbd></button>
-            <span class="eyebrow">File</span>
-            <label class="pill-menu-item file-button" title="PDFs up to 20 pages are rasterized locally">Import image or PDF<input
-                type="file"
-                accept="image/png,image/jpeg,image/webp,application/pdf"
-                disabled={!pageId || busy}
-                onchange={importReference}
-              /></label>
-            <label class="pill-menu-item file-button">Restore JSON page<input
-                type="file"
-                accept="application/json,.json"
-                disabled={(!restoreNotebook && !notebookId) || busy}
-                onchange={importPage}
-              /></label>
-            <label class="check restore-check"><input type="checkbox" bind:checked={restoreNotebook} />Restore into its own notebook</label>
-            <button class="pill-menu-item" disabled={!pageId || busy} onclick={() => exportPage("json")}>Export JSON</button>
-            <button class="pill-menu-item" disabled={!pageId || busy} onclick={() => exportPage("svg")}>Export SVG</button>
-            <button class="pill-menu-item" disabled={!pageId || busy} title="Up to 4096 px" onclick={() => exportPage("png")}>Export PNG</button>
-          {/snippet}
-        </CanvasPill>
+              <span class="pill-rule" aria-hidden="true"></span>
+              <CanvasColorMenu label="Ink" bind:value={color}/>
+              <span class="pill-rule" aria-hidden="true"></span>
+              <button class="pill-btn" aria-label={`Stroke size ${lineWidth}`} title="Stroke size" onclick={() => { const sizes = STROKE_SIZES[sizeKind(tool)]; lineWidth = sizes.find(size => size > lineWidth) ?? sizes[0]; }}><span class="stroke-dot" style:width={`${Math.min(lineWidth, 14) + 2}px`} style:height={`${Math.min(lineWidth, 14) + 2}px`}></span></button>
+              <button class="pill-btn" aria-label="Pen only" aria-pressed={penOnly} title="Pen only: fingers pan and zoom" onclick={() => void setPreferences({ ui: { notes: { pen_only: !penOnly } } })}><Icon name="pen-only" size={17}/></button>
+              <span class="pill-rule" aria-hidden="true"></span>
+              <button class="pill-btn" aria-label="Undo" aria-keyshortcuts="Control+Z" title="Undo · Ctrl Z" disabled={!undoStack.length} onclick={() => applyUndo()}><Icon name="undo" size={16}/></button>
+              <button class="pill-btn" aria-label="Redo" aria-keyshortcuts="Control+Y" title="Redo · Ctrl Y" disabled={!redoStack.length} onclick={() => applyUndo(true)}><Icon name="redo" size={16}/></button>
+              {#snippet more(close)}
+                <div class="pill-menu-tools">
+                  {#each moreTools as item (item.id)}
+                    <button aria-label={item.label} aria-keyshortcuts={item.key} aria-pressed={tool === item.id} title={`${item.label} · ${item.key}`} onclick={() => { chooseTool(item.id); close(); }}><Icon name={`tool-${item.id}`} size={16}/>{item.label}</button>
+                  {/each}
+                </div>
+                {#if ["sticky","rect","ellipse"].includes(tool)}
+                  <span class="eyebrow">Fill</span>
+                  <CanvasColorMenu label="Fill" placement="inline" bind:value={fillColor}/>
+                {/if}
+                <hr />
+                <label class="pill-range">{tool === "eraser" ? "Eraser" : "Stroke"}<span><input type="range" min="1" max="60" aria-label={tool === "eraser" ? "Eraser radius" : "Stroke width"} bind:value={lineWidth}/><output>{lineWidth}</output></span></label>
+                <label class="pill-range">Text size<span><input type="number" min="8" max="120" bind:value={fontSize}/></span></label>
+                <div class="pill-range">Paper<Select label="Paper" kind="list" options={PAPERS}
+                  bind:value={() => paperPattern(doc), (next: string) => commit({...doc, background: next as CanvasDocument["background"]})} /></div>
+                <label class="pill-range">Snap to grid<input type="checkbox" checked={doc.snap} onchange={(e) => commit({ ...doc, snap: e.currentTarget.checked })}/></label>
+                <hr />
+                <label class="pill-menu-item file-button">Add image or PDF…<input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" disabled={busy} onchange={(event) => { close(); void importReference(event); }} /></label>
+                <button class="pill-menu-item" onclick={() => { close(); layersOpen = true; }}>Layers…</button>
+                <button class="pill-menu-item" aria-pressed={outline} onclick={() => { close(); outline = !outline; }}>Text outline</button>
+              {/snippet}
+            </CanvasPill>
+          </div>
+          {#if selected.length}<div class="selection-actions" role="group" aria-label="Selected element actions">
+            <button class="icon-button" aria-label="Delete selection" title="Delete" onclick={deleteSelected}><Icon name="trash" size={15}/></button>
+            <OverflowMenu items={selectionMenu} label="Selection actions" />
+          </div>{/if}
+          {#if (summarySelection && allowAi) || summary || outline}<div class="canvas-side">
+            {#if summarySelection && allowAi}<section aria-label="Review selected-text AI request">
+                <header><h3>Summarize this text</h3><button class="icon-button" aria-label="Close summary" onclick={() => (summarySelection = "")}><Icon name="close" size={13}/></button></header>
+                <AIReview purpose="summarize" text={summarySelection} {demo} onresult={(draft) => { summary = draft; summarySelection = ""; }} />
+              </section>{/if}
+            {#if summary}<section aria-label="Summary">
+                <header><h3>Summary</h3><button class="icon-button" aria-label="Dismiss summary" onclick={() => (summary = "")}><Icon name="close" size={13}/></button></header>
+                <p class="summary">{summary}</p>
+              </section>{/if}
+            {#if outline}<section aria-label="Accessible editable text outline">
+                <header><h3>Text</h3><button class="icon-button" aria-label="Close text outline" onclick={() => (outline = false)}><Icon name="close" size={13}/></button></header>
+                {#each textElements.filter(element=>!pageFind||element.text?.toLocaleLowerCase().includes(pageFind.toLocaleLowerCase())) as element (element.id)}<article>
+                    <div class="outline-row">
+                      <label class="check"><input type="checkbox" checked={selected.includes(element.id)}
+                          onchange={(e) => (selected = e.currentTarget.checked ? [...new Set([...selected, element.id])] : selected.filter((id) => id !== element.id))} />{element.kind === "sticky" ? "Sticky note" : "Text"}</label>
+                      <button class="text-button" onclick={() => { selected = [element.id]; view = fit([element], width, height); scheduleView(); }}>Show</button>
+                      <Select label="Tag" kind="list" options={TAGS} bind:value={() => element.tags?.[0] || "", (next: string) => setTag(element.id, next)} />
+                    </div>
+                    <textarea aria-label={`Edit ${element.kind} ${element.id.slice(0, 8)}`} rows="3" maxlength="20000" readonly={!editable(element, doc)} value={element.text ?? ""}
+                      oninput={(e) => patchText(element.id, e.currentTarget.value)}></textarea>
+                    {#if wikiQuery(element.text||"")!==null}
+                      <div class="wiki-links">{#each pages.filter(page=>page.title.toLocaleLowerCase().includes((wikiQuery(element.text||"")||"").toLocaleLowerCase())).slice(0,6) as page (page.id)}
+                        <button class="button" onclick={()=>patchText(element.id,(element.text||"").replace(/\[\[[^\]]*$/,`[[${page.title}]]`))}>{page.title}</button>
+                      {/each}</div>
+                    {/if}
+                    <div class="wiki-links">{#each [...(element.text||"").matchAll(/\[\[([^\]]+)\]\]/g)] as match}<button class="text-button" onclick={()=>void resolveLink(match[1])}>{match[1]}</button>{/each}</div>
+                  </article>{:else}<p class="muted">No text on this canvas.</p>{/each}
+              </section>{/if}
+          </div>{/if}
+        </div>
       </div>
-      {#if selected.length}<div class="selection-actions" role="group" aria-label="Selected element actions">
-        <button class="button" onclick={deleteSelected}>Delete selection</button>
-        <button class="button" disabled={selected.length < 2} onclick={() => groupSelection()}>Group</button>
-        <button class="button" onclick={() => groupSelection(true)}>Ungroup</button>
-        <button class="button" onclick={() => reorderSelection(true)}>Bring forward</button>
-        <button class="button" onclick={() => reorderSelection(false)}>Send backward</button>
-        <Select label="Move selection to layer" kind="list" options={doc.layers.map(layer => ({ value: layer.id, label: layer.name }))}
-          bind:value={() => layerId, moveSelectionToLayer} />
-        <button class="button" disabled={!selectedText} onclick={makeFlashcards}>Make flashcards from selected text</button>
-        <button class="button" disabled={!selectedText} onclick={previewSummary}>Summarize selection…</button>
-      </div>
-      {/if}
-      {#if (summarySelection && prefs.allow_ai) || summary || outline}<div class="canvas-side">
-      {#if summarySelection && prefs.allow_ai}<section
-          class="ai-review"
-          aria-label="Review selected-text AI request"
-        >
-          <h3>Summarize only this selected text</h3>
-          <AIReview
-            purpose="summarize"
-            text={summarySelection}
-            {demo}
-            onresult={(draft) => {
-              summary = draft;
-              summarySelection = "";
-            }}
-          /><button class="button" onclick={() => (summarySelection = "")}
-            >Close summary review</button
-          >
-        </section>{/if}
-      {#if summary}<section class="ai-review">
-          <h3>Summary draft — verify before using</h3>
-          <pre>{summary}</pre>
-          <button class="button" onclick={() => (summary = "")}>Dismiss</button>
-        </section>{/if}
-      {#if outline}<section
-          class="text-outline"
-          aria-label="Accessible editable text outline"
-        >
-          <h3>Text outline</h3>
-          {#each textElements.filter(element=>!pageFind||element.text?.toLocaleLowerCase().includes(pageFind.toLocaleLowerCase())) as element}<article>
-              <label class="check"
-                ><input
-                  type="checkbox"
-                  checked={selected.includes(element.id)}
-                  onchange={(e) =>
-                    (selected = e.currentTarget.checked
-                      ? [...new Set([...selected, element.id])]
-                      : selected.filter((id) => id !== element.id))}
-                />{element.kind === "sticky" ? "Sticky note" : "Text"} · {doc.layers.find(
-                  (l) => l.id === element.layer,
-                )?.name}</label
-              ><textarea
-                aria-label={`Edit ${element.kind} ${element.id.slice(0, 8)}`}
-                rows="3"
-                maxlength="20000"
-                readonly={!editable(element, doc)}
-                value={element.text ?? ""}
-                oninput={(e) => patchText(element.id, e.currentTarget.value)}
-              ></textarea>
-              {#if wikiQuery(element.text||"")!==null}
-                <div class="wiki-suggestions">{#each pages.filter(page=>page.title.toLocaleLowerCase().includes((wikiQuery(element.text||"")||"").toLocaleLowerCase())).slice(0,6) as page}
-                  <Button size="sm" variant="ghost" onclick={()=>patchText(element.id,(element.text||"").replace(/\[\[[^\]]*$/,`[[${page.title}]]`))}>{page.title}</Button>
-                {/each}</div>
-              {/if}
-              <div class="wiki-links">{#each [...(element.text||"").matchAll(/\[\[([^\]]+)\]\]/g)] as match}<Button size="sm" variant="ghost" onclick={()=>void resolveLink(match[1])}>{match[1]} ↗</Button>{/each}</div>
-              <div class="outline-row">
-                <Select label="Tag" kind="list" options={TAGS} bind:value={() => element.tags?.[0] || "", (next: string) => setTag(element.id, next)} />
-                <button
-                  class="button"
-                  onclick={() => {
-                    selected = [element.id];
-                    view = fit([element], width, height);
-                    scheduleView();
-                  }}>Locate on canvas</button
-                >
-              </div>
-            </article>{/each}{#if !textElements.length}<p class="muted">
-              Add Text or Sticky notes anywhere on the canvas.
-            </p>{/if}
-        </section>{/if}
-      </div>{/if}
-      </div>
-      </div>
-    </div>
   </div>
-</section>
-{#if importOpen}
-  <EditDrawer title="Import PDF or Markdown" meta={activeNotebook?.title ?? ""} onclose={() => (importOpen = false)}>
-    <DocumentImport {notebookId} onimport={id=>{importOpen=false;void loadIndex().then(()=>openBlock(id));}}/>
-    {#if originals.length}
-      <div class="drawer-group">
-        <span class="eyebrow">Originals</span>
-        {#each originals as original}<a href={`/api/documents/originals/${original.id}`} download onclick={followApiLink}>{original.name}</a>{/each}
+
+  {#if historyOpen && pageId}<BlockHistory page={{type:"page",number:pageId}} title={title} onclose={()=>historyOpen=false}/>{/if}
+  {#if connectionsOpen && pageId}
+    <EditDrawer title="Connections" autofocus={false} onclose={() => (connectionsOpen = false)}>
+      <NoteReferences {pageId} text={`${title}\n${textElements.map(e=>e.text||"").join("\n")}\n${outlineText}`} onopen={id=>void openPage(id)} onlink={noteMode === "canvas" ? linkMention : undefined}/>
+      {#if originals.length}
+        <section aria-label="Imported from"><h3 class="eyebrow">Imported from</h3>
+          {#each originals as original (original.id)}<p><a href={`/api/documents/originals/${original.id}`} download onclick={followApiLink}>{original.name}</a></p>{/each}
+        </section>
+      {/if}
+    </EditDrawer>
+  {/if}
+  {#if layersOpen}
+    <EditDrawer title="Layers" onclose={() => (layersOpen = false)}>
+      <div>
+        {#each doc.layers as layer, i (layer.id)}<div class="layer-row">
+            <input type="radio" name={`${pane.id}-notes-layer`} aria-label={`Draw on ${layer.name}`} title="Draw on this layer" checked={layerId === layer.id} onchange={() => (layerId = layer.id)} />
+            <input aria-label="Layer name" maxlength="100" value={layer.name} onchange={(e) => patchLayer(layer.id, { name: e.currentTarget.value })} />
+            <label class="check"><input type="checkbox" checked={layer.visible} onchange={(e) => patchLayer(layer.id, { visible: e.currentTarget.checked })} />Show</label>
+            <label class="check"><input type="checkbox" checked={layer.locked} onchange={(e) => patchLayer(layer.id, { locked: e.currentTarget.checked })} />Lock</label>
+            {#if doc.layers.length > 1}<OverflowMenu label={`Order of ${layer.name}`} items={[{ label: "Move down", disabled: i === 0, onselect: () => reorderLayer(layer.id, -1) }, { label: "Move up", disabled: i === doc.layers.length - 1, onselect: () => reorderLayer(layer.id, 1) }]} />{/if}
+          </div>{/each}
       </div>
-    {/if}
-  </EditDrawer>
-{/if}
-{#if privacyOpen}
-  <EditDrawer title="Privacy & storage" onclose={() => (privacyOpen = false)}>
-    <div class="drawer-group">
-      <label class="drawer-check" title="While on, AI requests get the text you select, and Rika can read the notes a request needs; never whole notebooks at once"><input type="checkbox" bind:checked={prefs.allow_ai} />Allow selected-text AI sharing</label>
-      <label class="drawer-field" title="0 removes unused references as soon as you clean up">Unused reference retention (days)<input type="number" min="0" max="3650" bind:value={prefs.retention_days} /></label>
-    </div>
-    <div class="drawer-group">
-      <p class="drawer-note">Deletes unused image and PDF copies older than the retention.</p>
-      <div class="drawer-row"><button class="button" onclick={cleanup}>Clean unused references</button>{#if cleanupResult}<span class="drawer-result" role="status">{cleanupResult}</span>{/if}</div>
-    </div>
-    {#snippet footer()}<button class="button" onclick={() => void savePrivacy()}>Save</button>{/snippet}
-  </EditDrawer>
-{/if}
-{#if layersOpen}
-  <EditDrawer title="Layers" meta="Drawn bottom to top" onclose={() => (layersOpen = false)}>
-    <div class="drawer-group">
-      {#each doc.layers as layer, i (layer.id)}<div class="layer-row">
-          <input
-            type="radio"
-            name={`${pane.id}-notes-layer`}
-            aria-label={`Draw on ${layer.name}`}
-            title="Draw on this layer"
-            checked={layerId === layer.id}
-            onchange={() => (layerId = layer.id)}
-          /><input
-            aria-label="Layer name"
-            maxlength="100"
-            value={layer.name}
-            onchange={(e) =>
-              patchLayer(layer.id, { name: e.currentTarget.value })}
-          /><label class="drawer-check" title="Hidden layers are left out of exports"
-            ><input
-              type="checkbox"
-              checked={layer.visible}
-              onchange={(e) =>
-                patchLayer(layer.id, { visible: e.currentTarget.checked })}
-            />Show</label
-          ><label class="drawer-check" title="Locked layers cannot be drawn on, moved or erased"
-            ><input
-              type="checkbox"
-              checked={layer.locked}
-              onchange={(e) =>
-                patchLayer(layer.id, { locked: e.currentTarget.checked })}
-            />Lock</label
-          ><button class="icon-button" aria-label={`Lower ${layer.name}`} title="Lower"
-            disabled={i === 0}
-            onclick={() => reorderLayer(layer.id, -1)}>↓</button
-          ><button class="icon-button" aria-label={`Raise ${layer.name}`} title="Raise"
-            disabled={i === doc.layers.length - 1}
-            onclick={() => reorderLayer(layer.id, 1)}>↑</button
-          >
-        </div>{/each}
-    </div>
-    <form
-      class="drawer-row"
-      onsubmit={(e) => {
-        e.preventDefault();
-        if (doc.layers.length >= 32) return;
-        const id = uid();
-        commit({
-          ...doc,
-          layers: [
-            ...doc.layers,
-            {
-              id,
-              name: newLayer || "New layer",
-              visible: true,
-              locked: false,
-            },
-          ],
-        });
-        layerId = id;
-        newLayer = "";
-      }}
-    >
-      <input
-        aria-label="New layer name"
-        placeholder="New layer"
-        maxlength="100"
-        bind:value={newLayer}
-      /><button class="button" disabled={doc.layers.length >= 32 || !pageId}
-        >Add layer</button
-      >
-    </form>
-  </EditDrawer>
-{/if}
+      <form class="drawer-row" onsubmit={(e) => {
+          e.preventDefault();
+          if (doc.layers.length >= 32) return;
+          const id = uid();
+          commit({ ...doc, layers: [...doc.layers, { id, name: newLayer || "New layer", visible: true, locked: false }] });
+          layerId = id;
+          newLayer = "";
+        }}>
+        <input aria-label="New layer name" placeholder="New layer" maxlength="100" bind:value={newLayer} />
+        <button class="button" disabled={doc.layers.length >= 32}>Add layer</button>
+      </form>
+    </EditDrawer>
+  {/if}
+</section>
 
 <style>
-  /* Views are part of the app: Notes sits on the page ground; the header's hairline is its only line. */
-  .notes-workspace {
-    background: transparent;
-    color: var(--ink);
-    /* clip, not hidden: hidden would make this the sticky outline's scroll container. */
-    overflow: clip;
-    display: flex;
-    flex-direction: column;
-  }
-  /* Q17: one row. ☰ and a new page, then the page mode, Find and ⋯ on the right. */
-  .notes-heading {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    height: 44px;
-    padding: 0;
-    box-sizing: border-box;
-    border-bottom: 1px solid var(--hairline);
-  }
-  .notes-heading > :global(*) { flex-shrink: 0; }
-  .notes-heading .notes-spacer { flex: 1 1 auto; }
-  .library-toggle[aria-expanded="true"] { background: var(--wash); color: var(--ink); }
-  :global(.kitty-popover.notes-find) { width: 260px; padding: 8px; }
-  .find-field { width: 100%; box-sizing: border-box; }
-
-  /* Fullscreen only: the notebook's pages as pills in the dock (the open pages themselves are app tabs). */
-  .note-tabs { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-  .note-tab { display: flex; align-items: center; flex-shrink: 0; max-width: 200px; height: var(--control-h); padding: 0 4px 0 12px; box-sizing: border-box; border-radius: var(--r-control); font-size: var(--fs-control); color: var(--muted); }
-  .note-tab:hover { background: var(--wash); color: var(--ink); }
-  .note-tab.active { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); }
-  .note-tab > button:first-child { display: flex; align-items: center; gap: 7px; min-width: 0; height: 100%; padding: 0; background: none; color: inherit; font: inherit; }
-  .note-tab > button:first-child span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tab-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
-  .note-tabs .tab-new { flex-shrink: 0; margin-left: 2px; }
-
-  .op-status { margin: 6px 14px 0; color: var(--muted); font-size: 12px; }
-  .error-banner { display: flex; align-items: center; gap: 8px; margin: 8px 12px 0; padding: 6px 6px 6px 12px; border: 1px solid color-mix(in srgb, var(--warning) 55%, transparent); border-radius: var(--r-field); color: var(--warning); font-size: 12.5px; overflow-wrap: anywhere; }
+  .notes-workspace { display: flex; flex-direction: column; min-width: 0; height: 100%; min-height: 0; }
+  .note-main { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+  .notices { flex: none; }
+  .notices > * { margin: 8px 12px 0; }
   .error-banner > span { flex: 1; }
+  .editor-shell { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+  .writing-view, .map-stage { flex: 1; min-height: 0; }
+  .map-stage { display: flex; flex-direction: column; overflow: hidden; }
+  .map-stage > :global(*) { flex: 1; min-height: 0; }
+  :is(.editor-shell, .writing-view, .canvas-panel)[hidden] { display: none; }
 
-  /* The canvas and map fill the window under whatever sits above the page (fitHeight). */
-  .notebook-layout { --stage-h: var(--fit-h, 480px); position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
-  .notebook-layout > .canvas-main { flex: 1; }
-  /* Q43: the library slides over the page instead of taking a column. */
-  .library-scrim { position: absolute; inset: 0; z-index: 20; padding: 0; border: 0; cursor: default; background: color-mix(in srgb, var(--shadow-tint) 40%, transparent); }
-  .notebook-sidebar {
-    position: absolute;
-    z-index: 21;
-    top: 8px;
-    left: 8px;
-    width: min(280px, calc(100% - 32px));
-    max-height: min(calc(100% - 16px), 82vh);
-    box-sizing: border-box;
-    padding: 14px 12px;
-    border: 1px solid var(--hairline);
-    border-radius: var(--r-panel);
-    background: color-mix(in srgb, var(--solid-panel) 88%, transparent);
-    backdrop-filter: var(--glass);
-    -webkit-backdrop-filter: var(--glass);
-    box-shadow: var(--overlay-shadow);
-    display: flex;
-    flex-direction: column;
-    gap: 18px;
-    overflow: auto;
-    scrollbar-width: thin;
-    animation: library-slide 180ms ease-out;
-  }
-  .notebook-sidebar[hidden] { display: none; }
-  @keyframes library-slide { from { transform: translateX(-14px); opacity: 0; } }
-  @media (prefers-reduced-motion: reduce) { .notebook-sidebar { animation: none; } }
-  .notebook-sidebar > :global(*) { flex-shrink: 0; }
-  .wiki-link { display: grid; gap: 6px; padding-top: 12px; border-top: 1px solid var(--hairline); }
-  .wiki-link label { font-size: 12px; color: var(--muted); }
-  .wiki-links, .wiki-suggestions { display: flex; gap: 5px; flex-wrap: wrap; }
-
-  .canvas-main { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-  .editor-shell { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-  .editor-shell[hidden], .writing-view[hidden], .canvas-panel[hidden] { display: none; }
-  /* The Mirror pane (Q11) sits beside the blocks: the column takes the room it needs. */
-  .writing.mirror-open .page-column { max-width: none; }
-  .mirror-toggle { position: relative; }
-  .mirror-live { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
-
-  /* Write: the title is the page's H1 with a small meta line, then the blocks. The column
-     reserves room for the floating outline instead of running under it. */
-  .writing { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
-  .writing.toc-open { grid-template-columns: minmax(0, 1fr) auto; }
-  .page-column { min-width: 0; max-width: 780px; padding: 20px 24px 32px; box-sizing: border-box; }
-  .page-meta { margin: 0 0 4px; color: var(--subtle); font: 600 var(--fs-label) / 1.3 var(--font-ui); }
-  .page-h1 { margin: 0 0 12px; }
-  /* Outranks the global themed field (:root body :is(input…)). */
-  :global(:root body) .notes-workspace .page-h1 .title-input {
+  .modes { display: flex; gap: 2px; }
+  .find { position: absolute; top: 12px; right: 12px; z-index: 5; display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 12px; border: 1px solid var(--hairline); border-radius: min(10px, var(--r-panel)); background: var(--solid-panel); color: var(--muted); }
+  :global(:root body) .notes-workspace .find input { width: 190px; padding: 0; border: 0; background: none; }
+  .find input:focus-visible { outline: none; }
+  .edited { display: block; margin-bottom: 20px; color: var(--subtle); font-size: 13px; line-height: 1.4; text-align: center; }
+  .page-title { margin: 0; line-height: 0; }
+  /* Outranks the shared field: the title is text, not a box. */
+  :global(:root body) .page-title .title-input {
     display: block;
     width: 100%;
-    height: auto;
     min-height: 0;
     padding: 0;
+    overflow: hidden;
     border: 0;
     border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-    color: var(--ink);
-    font: inherit;
-    letter-spacing: inherit;
+    background: none;
+    resize: none;
+    field-sizing: content;
+    font: 680 34px / 1.2 var(--font-ui);
+    letter-spacing: -0.022em;
   }
-  .title-input::placeholder { color: var(--subtle); }
-  :global(:root body) .notes-workspace .page-h1 .title-input:focus-visible { outline: none; box-shadow: 0 1px 0 var(--accent); }
-  .page-toc { position: sticky; top: 12px; z-index: 3; display: grid; gap: 1px; width: 196px; margin: 14px 12px 0 0; padding: 10px; box-sizing: border-box; border: 1px solid var(--hairline); border-radius: var(--r-menu); background: color-mix(in srgb, var(--solid-raised) 55%, transparent); backdrop-filter: var(--glass); -webkit-backdrop-filter: var(--glass); box-shadow: 0 14px 40px -18px color-mix(in srgb, var(--shadow-tint) 70%, transparent); }
-  /* Collapsed, the outline is a small pill that rides the bottom-right corner instead of taking a column. */
-  .page-toc:not(.open) { top: auto; bottom: 12px; justify-self: end; width: auto; margin: 0 12px 12px 0; padding: 4px 6px; border-radius: var(--r-control); }
-  .page-toc button { box-sizing: border-box; font: inherit; background: none; border: 0; cursor: pointer; }
-  .toc-head { padding: 2px 8px 4px; text-align: left; color: var(--muted); }
-  .page-toc:not(.open) .toc-head { padding: 2px 6px; }
-  .toc-head::after { content: " ▾"; font-size: 9px; }
-  .page-toc:not(.open) .toc-head::after { content: " ▸"; }
-  .toc-head:hover { color: var(--ink); }
-  .page-toc ol { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; min-width: 0; margin: 0; padding: 0; list-style: none; }
-  .page-toc li { min-width: 0; }
-  .page-toc li button { position: relative; display: block; width: 100%; padding: 4px 8px 4px 14px; border-radius: var(--r-item); font-size: 12.5px; text-align: left; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .page-toc li button::before { content: ""; position: absolute; left: 4px; top: 7px; bottom: 7px; width: 2px; border-radius: 2px; background: var(--hairline); }
-  .page-toc li button:hover { color: var(--ink); }
-  .page-toc li button.on { color: var(--ink); background: var(--wash); }
-  .page-toc li button.on::before { background: var(--accent); }
-  .toc-words { margin-top: 6px; padding: 6px 8px 0; border-top: 1px solid var(--hairline); color: var(--subtle); font: 10px var(--font-ui); letter-spacing: 0.08em; text-transform: uppercase; }
+  .title-input:focus-visible { outline: none; box-shadow: none; }
+  .page-title + :global(.class-picker) { margin: 10px 0 16px; }
 
-  /* Map (Q19): the one mind-map editor, full-bleed in the stage. */
-  .map-stage { display: flex; flex-direction: column; height: var(--stage-h); min-height: 0; overflow: hidden; }
-  .map-stage > :global(*) { flex: 1; min-height: 0; }
-
-  /* Canvas: one infinite surface from the header to the bottom edge, nothing boxing it; the
-     controls float on it (zoom top right, tools in the bottom pill, panels at the left). */
-  .notebook-layout.fill { height: var(--fit-h, 480px); flex: none; }
-  .notebook-layout.fill > .canvas-main, .notebook-layout.fill .editor-shell { flex: 1; min-height: 0; }
-  .canvas-panel { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  /* The pane's edge is drawn under the page, so what is filled stops short of it. */
+  /* Canvas: one infinite surface to every edge; its controls stand on it, hairlined. */
+  .canvas-panel { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
   .canvas-stage { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: var(--solid-void); }
   .canvas-stage canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; outline-offset: -3px; }
   .canvas-stage.hovering canvas { cursor: none; }
-  /* The pen's size preview: a ring the size of the line it will draw (or the eraser it will rub). */
-  .ink-cursor { position: absolute; left: 0; top: 0; translate: -50% -50%; box-sizing: border-box; border: 1px solid color-mix(in srgb, var(--ink) 75%, transparent); border-radius: 50%; box-shadow: 0 0 0 1px color-mix(in srgb, var(--solid-void) 60%, transparent); pointer-events: none; }
-  .canvas-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; }
+  /* The pen's size preview: a ring the size of the line it will draw, or of the eraser. */
+  .ink-cursor { position: absolute; top: 0; left: 0; translate: -50% -50%; border: 1px solid color-mix(in srgb, var(--ink) 75%, transparent); border-radius: 50%; pointer-events: none; }
   .stroke-dot { display: block; border-radius: 50%; background: currentColor; }
-  .pill-range :global(.select-trigger) { min-width: 110px; }
-  .check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
-  .restore-check { padding: 0 8px; }
   .file-button { position: relative; overflow: hidden; }
   .file-button input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
-  .canvas-corner { position: absolute; top: 12px; right: 12px; z-index: 3; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; pointer-events: none; }
-  .canvas-corner > * { pointer-events: auto; }
-  .zoom-stack, .selection-actions, .canvas-side {
-    border: 1px solid var(--hairline);
-    background: color-mix(in srgb, var(--solid-raised) 72%, transparent);
-    backdrop-filter: var(--glass);
-    -webkit-backdrop-filter: var(--glass);
-    box-shadow: 0 12px 30px -16px color-mix(in srgb, var(--shadow-tint) 80%, transparent);
-  }
-  .zoom-stack { display: flex; flex-direction: column; gap: 2px; padding: 4px; border-radius: var(--r-menu); }
-  .zoom-btn { position: relative; display: grid; place-items: center; min-width: 30px; height: 30px; min-height: 0; padding: 0 2px; border: 0; border-radius: var(--r-item); background: none; color: var(--muted); font: 500 10px / 1 var(--font-mono); font-variant-numeric: tabular-nums; cursor: pointer; }
-  .zoom-btn:hover:not(:disabled) { background: var(--wash); color: var(--ink); }
-  .zoom-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-  .zoom-level { border-block: 1px solid var(--hairline); border-radius: 0; }
-  /* Tooltips name the action and its key, to the left of the stack. */
-  .zoom-btn[data-tip]::after { content: attr(data-tip); position: absolute; right: calc(100% + 10px); top: 50%; translate: 0 -50%; padding: 4px 8px; border: 1px solid var(--hairline); border-radius: var(--r-item); background: var(--solid-raised); color: var(--ink); font: 500 var(--fs-label) / 1.2 var(--font-ui); white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity var(--motion-ms, 140ms) var(--motion-ease, ease-out); }
-  .zoom-btn[data-tip]:is(:hover, :focus-visible)::after { opacity: 1; transition-delay: 350ms; }
-  /* Immersive (canvas fullscreen or panel fullscreen): the workspace covers the window and the
-     header waits above the top edge, sliding in when the pointer or the keyboard reaches it. */
-  .notes-workspace.immersive { position: fixed; inset: 0; z-index: 60; width: auto; height: auto; background: var(--solid-void); }
-  .immersive > .notebook-layout.fill { height: auto; flex: 1; }
-  .immersive > .notes-heading {
-    position: absolute; top: 0; left: 0; right: 0; z-index: 8;
-    height: 48px; padding: 0 12px;
-    background: color-mix(in srgb, var(--solid-panel) 88%, transparent);
-    backdrop-filter: var(--glass);
-    -webkit-backdrop-filter: var(--glass);
+  :global(.pill-menu) hr { width: calc(100% - 16px); margin: 2px 8px; border: 0; border-top: 1px solid var(--hairline); }
+  .pill-range :global(.select-trigger) { min-width: 110px; }
+  .zoom-stack, .selection-actions, .canvas-side { position: absolute; z-index: 3; border: 1px solid var(--hairline); border-radius: min(10px, var(--r-panel)); background: var(--solid-panel); }
+  .zoom-stack { top: 12px; right: 12px; display: grid; gap: 1px; padding: 4px; }
+  .zoom-stack .icon-button { width: 38px; }
+  .zoom-level { font: 500 var(--fs-chrome) / 1 var(--font-ui); font-variant-numeric: tabular-nums; }
+  .selection-actions { top: 12px; left: 50%; display: flex; gap: 2px; padding: 4px; translate: -50% 0; }
+  .canvas-side { top: 12px; bottom: 76px; left: 12px; z-index: 4; width: min(320px, calc(100% - 24px)); overflow: auto; }
+  .canvas-side > section { padding: 10px 14px 14px; }
+  .canvas-side > section + section { border-top: 1px solid var(--hairline); }
+  .canvas-side header { display: flex; align-items: center; justify-content: space-between; margin-right: -6px; }
+  .canvas-side h3 { margin: 0; }
+  .canvas-side article { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--hairline); }
+  .canvas-side textarea { width: 100%; resize: vertical; }
+  .outline-row { display: flex; align-items: center; gap: 10px; }
+  .outline-row .check { flex: 1; }
+  .wiki-links { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+  .wiki-links:empty { display: none; }
+  .summary { margin: 0; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+  /* Full-screen canvas: it covers the window, and the strip slides in when the pointer or the keyboard reaches the top edge. */
+  .immersive { position: fixed; inset: 0; z-index: 60; background: var(--solid-void); }
+  .canvas-strip {
+    position: absolute; inset: 0 0 auto; z-index: 8;
+    display: flex; align-items: center; gap: 6px; height: 48px; padding: 0 12px;
+    border-bottom: 1px solid var(--hairline);
+    background: var(--solid-panel);
     transform: translateY(-100%); opacity: 0;
     transition: transform var(--motion-ms, 160ms) var(--motion-ease, ease-out), opacity var(--motion-ms, 160ms) var(--motion-ease, ease-out);
   }
-  .immersive.chrome-shown > .notes-heading, .immersive > .notes-heading:focus-within { transform: none; opacity: 1; }
-  .immersive-pages { flex: 1 1 auto; min-width: 0; display: flex; justify-content: center; }
-  .chrome-handle { position: absolute; top: 0; left: 50%; z-index: 7; translate: -50% 0; display: grid; place-items: center; width: 64px; height: 14px; min-height: 0; padding: 0; border: 0; border-radius: 0 0 8px 8px; background: transparent; cursor: pointer; transition: opacity var(--motion-ms, 160ms) var(--motion-ease, ease-out); }
-  .chrome-handle span { width: 36px; height: 3px; border-radius: 999px; background: var(--muted); opacity: 0.55; }
-  .chrome-handle:hover span, .chrome-handle:focus-visible span { opacity: 1; background: var(--accent); }
+  .chrome-shown > .canvas-strip, .canvas-strip:focus-within { transform: none; opacity: 1; }
+  .strip-pages { display: flex; flex: 1; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .strip-pages button { flex: none; max-width: 200px; height: var(--control-h); padding: 0 11px; overflow: hidden; border-radius: var(--r-control); background: none; color: var(--muted); font: 500 var(--fs-control) / 1.4 var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
+  .strip-pages button:is(:hover, [aria-current="page"]) { color: var(--ink); }
+  .chrome-handle { position: absolute; top: 0; left: 50%; z-index: 7; display: grid; place-items: center; width: 64px; height: 14px; padding: 0; translate: -50% 0; background: none; }
+  .chrome-handle span { width: 32px; height: 2px; background: var(--subtle); }
+  .chrome-handle:is(:hover, :focus-visible) span { background: var(--accent); }
   .chrome-shown > .chrome-handle { opacity: 0; }
-  .immersive > .notes-notices { position: absolute; top: 56px; left: 50%; z-index: 9; translate: -50% 0; width: min(560px, calc(100% - 24px)); }
-  .immersive .canvas-corner { top: 20px; transition: transform var(--motion-ms, 160ms) var(--motion-ease, ease-out); }
-  /* The strip slides over the top: the corner steps down out of its way. */
-  .immersive.chrome-shown .canvas-corner, .immersive:has(> .notes-heading:focus-within) .canvas-corner { transform: translateY(44px); }
-  @media (prefers-reduced-motion: reduce) {
-    .immersive > .notes-heading, .chrome-handle, .immersive .canvas-corner, .zoom-btn[data-tip]::after { transition: none; }
-  }
-  :global(:root[data-motion="reduced"]) .immersive > .notes-heading, :global(:root[data-motion="reduced"]) .chrome-handle,
-  :global(:root[data-motion="reduced"]) .immersive .canvas-corner, :global(:root[data-motion="reduced"]) .zoom-btn[data-tip]::after { transition: none; }
+  .immersive .notices { position: absolute; top: 56px; left: 50%; z-index: 9; width: min(560px, calc(100% - 24px)); translate: -50% 0; background: var(--solid-panel); }
+  .immersive :is(.zoom-stack, .selection-actions) { top: 20px; transition: transform var(--motion-ms, 160ms) var(--motion-ease, ease-out); }
+  /* The strip slides over the top: what stands there steps down out of its way. */
+  .immersive:is(.chrome-shown, :has(> .canvas-strip:focus-within)) :is(.zoom-stack, .selection-actions) { transform: translateY(44px); }
 
-  /* On the canvas: the selection's actions float at the top, the outline and AI review at the left. */
-  .selection-actions { position: absolute; top: 12px; left: 50%; z-index: 4; translate: -50% 0; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; width: max-content; max-width: calc(100% - 140px); box-sizing: border-box; padding: 6px; border-radius: var(--r-menu); }
-  .immersive .selection-actions { top: 20px; }
-  .canvas-side { position: absolute; top: 12px; left: 12px; bottom: 76px; z-index: 4; width: min(340px, calc(100% - 24px)); box-sizing: border-box; overflow: auto; scrollbar-width: thin; border-radius: var(--r-panel); }
-  .text-outline, .ai-review { padding: 12px 16px; }
-  .ai-review + .ai-review, .ai-review + .text-outline { border-top: 1px solid var(--hairline); }
-  .text-outline h3, .ai-review h3 { margin: 0 0 8px; font-size: var(--fs-subheading); }
-  .text-outline article { display: grid; gap: 8px; padding: 10px 0; border-top: 1px solid var(--hairline); }
-  .text-outline textarea { width: 100%; box-sizing: border-box; resize: vertical; }
-  .outline-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .ai-review pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 350px; overflow: auto; font-family: inherit; padding: 10px; }
-  .muted { color: var(--muted); font-size: 12px; line-height: 1.5; }
-
-  /* Drawers (Q8): import, privacy and layers. */
-  .drawer-group { display: grid; gap: 10px; padding-bottom: 14px; }
-  .drawer-group + .drawer-group { padding-top: 14px; border-top: 1px solid var(--hairline); }
-  .drawer-group a { font-size: 12.5px; }
-  .drawer-field { display: grid; gap: 5px; font-size: 12px; color: var(--muted); }
-  .drawer-check { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink); }
-  .drawer-note { margin: 0; font-size: 12px; color: var(--muted); }
+  .check { display: flex; align-items: center; gap: 8px; }
   .drawer-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
   .drawer-row > input { flex: 1; min-width: 0; }
-  .drawer-result { font-size: 12px; color: var(--muted); }
-  .layer-row { display: flex; align-items: center; gap: 6px; }
-  .layer-row > input:not([type]) { flex: 1; min-width: 0; }
-  .layer-row input[type="radio"] { width: auto; }
+  .layer-row { display: flex; align-items: center; gap: 10px; min-height: 46px; border-bottom: 1px solid var(--hairline); }
+  .layer-row > input:not([type="radio"]) { flex: 1; min-width: 0; }
 
-  @media (max-width: 720px) {
-    .writing { grid-template-columns: minmax(0, 1fr); }
-    .page-toc { position: static; order: -1; width: auto; margin: 8px 12px 0; }
-    .page-column { padding-inline: 16px; }
+  @media (max-width: 760px) {
+    :global(:root body) .page-title .title-input { font-size: 28px; }
+    .strip-pages { display: none; }
+    .canvas-strip { justify-content: flex-end; }
   }
 </style>

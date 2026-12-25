@@ -1,14 +1,13 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { fly } from "svelte/transition";
+  import { FIRST_FIELD, focusTrail } from "../focusTrail";
   import Icon from "../Icon.svelte";
 
   /**
-   * Q8: opening an existing item shows every field in this side drawer (creating
-   * uses QuickAdd). Generalised from the calendar's event drawer: one glass surface
-   * on the right edge, non-modal so the page behind stays visible and live, a
-   * hairline under the header and over the footer. It focuses the first field on
-   * open (unless `autofocus` is off), closes on Escape and returns focus to where it came from.
+   * An opened item's fields, at the right edge: over the page, or filling the column the page gives it (`docked`).
+   * Never modal, so the page beside it stays live. It focuses the first field on open (unless `autofocus` is off),
+   * closes on Escape and returns focus to where it came from. Creating something uses QuickAdd.
    */
   let {
     title,
@@ -16,6 +15,7 @@
     accent = "",
     closeLabel = "Close",
     autofocus = true,
+    docked = false,
     onclose,
     children,
     footer,
@@ -28,6 +28,7 @@
     closeLabel?: string;
     /** Off when the opener keeps focus: a clicked calendar event stays the target of its keys. */
     autofocus?: boolean;
+    docked?: boolean;
     onclose: () => void;
     children: Snippet;
     /** Actions, right-aligned (Cancel, Save); a destructive one may lead. */
@@ -36,17 +37,10 @@
   const id = $props.id();
   const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  let drawer: HTMLElement | undefined;
+  let drawer = $state<HTMLElement>();
   /** Moves focus to the drawer's first field. */
   export function focusField() {
-    drawer?.querySelector<HTMLElement>("input:not([type=checkbox], [type=radio], [type=hidden]), textarea, [data-autofocus]")?.focus();
-  }
-  /** Focuses the first field on open (unless the opener keeps focus) and returns focus to where it came from on close. */
-  function focusTrail(node: HTMLElement) {
-    const previous = document.activeElement as HTMLElement | null;
-    drawer = node;
-    if (autofocus) focusField();
-    return { destroy: () => previous?.isConnected && previous.focus({ preventScroll: true }) };
+    drawer?.querySelector<HTMLElement>(FIRST_FIELD)?.focus();
   }
 
   function keydown(event: KeyboardEvent) {
@@ -56,8 +50,8 @@
   }
 </script>
 
-<div class="edit-drawer" role="dialog" aria-modal="false" tabindex="-1" aria-labelledby={`${id}-title`} style:--tone={accent || undefined}
-  use:focusTrail onkeydown={keydown} transition:fly={{ x: 40, duration: reduced ? 0 : 200 }}>
+<div class="edit-drawer" class:docked role="dialog" aria-modal="false" tabindex="-1" aria-labelledby={`${id}-title`} style:--tone={accent || undefined}
+  bind:this={drawer} use:focusTrail={autofocus ? FIRST_FIELD : null} onkeydown={keydown} transition:fly={{ x: 40, duration: reduced ? 0 : 200 }}>
   <header>
     <div class="heading">
       <h2 id={`${id}-title`}>{title}</h2>
@@ -73,7 +67,7 @@
   /* Outranks the shared overlay rules for dialogs and their headers. */
   :global(:root body) .edit-drawer {
     position: fixed;
-    top: calc(var(--workbench-top, 0px) + 0.75rem);
+    top: 0.75rem;
     right: 0.75rem;
     bottom: 0.75rem;
     z-index: 90;
@@ -88,6 +82,17 @@
     -webkit-backdrop-filter: blur(24px) saturate(140%);
     box-shadow: var(--overlay-shadow);
     color: var(--ink);
+  }
+  :global(:root body) .edit-drawer.docked {
+    position: static;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: none;
   }
   :global(:root body) .edit-drawer::before {
     content: "";
@@ -121,7 +126,7 @@
   }
   .meta {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-label);
   }
   .body {
     flex: 1;

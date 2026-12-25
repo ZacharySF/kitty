@@ -12,7 +12,7 @@ export type TextContext = {
   firstLine: boolean;
   lastLine: boolean;
   type: string;
-  /** The caret is on a suggested tag keyword: Tab attaches the tag, Esc ignores it (Q13). */
+  /** The caret is on a suggested tag keyword: Tab attaches the tag, Esc ignores it. */
   suggestion?: boolean;
 };
 export type KeyContext = TextContext | { mode: "blocks" };

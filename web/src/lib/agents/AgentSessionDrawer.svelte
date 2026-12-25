@@ -3,10 +3,10 @@
   import EditDrawer from "../ui/EditDrawer.svelte";
   import Popover from "../ui/Popover.svelte";
   import GuaranteeBadge from "./GuaranteeBadge.svelte";
-  import { STATE_LABELS, guaranteeOf, isLive, moreJournal, shortId, within, type SessionDetail } from "./agents";
+  import { STATE_LABELS, isLive, moreJournal, shortId, within, type SessionDetail } from "./agents";
 
   /**
-   * Q8: one agent session in the side drawer. Its launch (guarantee, state, why), the
+   * One agent session in the side drawer. Its launch (guarantee, state, why), the
    * planted files its project gained or lost, and its journal: who read or wrote which
    * record, when, and what the policy decided; Older pages further back. Hold keeps the
    * journal past the History window (Release lets it go); End revokes the token after a
@@ -23,7 +23,6 @@
   let error = $state("");
   let busy = $state("");
   let ending = $state(false);
-  const TONES = { full: "var(--success)", attribution: "var(--warning)", none: "var(--error)" } as const;
   const session = $derived(detail?.session);
 
   $effect(() => {
@@ -81,8 +80,8 @@
   };
 </script>
 
-<EditDrawer title={session?.name ?? "Agent session"} meta={session ? [session.kind, session.host, session.pane].filter(Boolean).join(" · ") : ""}
-  accent={session ? TONES[guaranteeOf(session.guarantee)] : ""} closeLabel="Close session" {onclose}>
+<EditDrawer title={session?.name ?? "Agent session"} meta={session ? [session.kind, session.host, session.pane].filter(Boolean).join(" ") : ""}
+  closeLabel="Close session" {onclose}>
   {#if session && detail}
     <div class="status">
       <GuaranteeBadge guarantee={session.guarantee} detail={session.message ?? ""} />
@@ -112,7 +111,7 @@
     {#if detail.journal.length}
       <ol class="journal" aria-label="Journal">
         {#each detail.journal as row (row.id)}
-          <li data-decision={row.decision} title={`Policy version ${row.policy_version} · ${row.mode} · seq ${row.seq}`}>
+          <li data-decision={row.decision} title={`Policy version ${row.policy_version}, ${row.mode}`}>
             <time datetime={row.at}>{clock(row.at)}</time>
             <span class="what"><strong>{row.op === "write" ? "Wrote" : "Read"}</strong> <span title={purposes[row.purpose] ?? row.purpose}>{row.purpose}</span>
               {#if row.block_id}<code title={row.block_id}>{shortId(row.block_id)}</code>{/if}</span>
@@ -121,7 +120,7 @@
           </li>
         {/each}
       </ol>
-      {#if detail.next}<button type="button" class="pill older" disabled={busy === "older"} onclick={older}>{busy === "older" ? "Loading…" : "Older"}</button>{/if}
+      {#if detail.next}<button type="button" class="button older" disabled={busy === "older"} onclick={older}>{busy === "older" ? "Loading…" : "Older"}</button>{/if}
     {:else}
       <p class="none">{session.token ? "No accesses yet." : "No token, so nothing was journaled."}</p>
     {/if}
@@ -134,19 +133,19 @@
     {#if session && detail}
       {#if isLive(session.state)}
         <Popover bind:open={ending} label={`End ${session.name}?`} placement="top-start" class="agent-confirm">
-          {#snippet trigger(props)}<button type="button" class="pill danger" disabled={!!busy} {...props}>End</button>{/snippet}
+          {#snippet trigger(props)}<button type="button" class="button danger" disabled={!!busy} {...props}>End</button>{/snippet}
           <div class="confirm">
             <strong>End {session.name}?</strong>
             <p>Revokes its token at once. The journal stays.</p>
             <div class="confirm-actions">
-              <button type="button" class="pill" onclick={() => (ending = false)}>Cancel</button>
-              <button type="button" class="pill danger solid" onclick={end}>End session</button>
+              <button type="button" class="button" onclick={() => (ending = false)}>Cancel</button>
+              <button type="button" class="button danger" onclick={end}>End session</button>
             </div>
           </div>
         </Popover>
       {/if}
       <span class="grow"></span>
-      <button type="button" class="pill" disabled={!!busy} title={detail.held ? "Let compaction fold this journal" : "Keep this journal past the History window"}
+      <button type="button" class="button" disabled={!!busy} title={detail.held ? "Let compaction fold this journal" : "Keep this journal past the History window"}
         onclick={hold}>{busy === "hold" ? "Saving…" : detail.held ? "Release" : "Hold"}</button>
     {/if}
   {/snippet}
@@ -157,36 +156,35 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 4px 12px;
+    font-size: var(--fs-control);
   }
   .state {
     color: var(--muted);
-    font: 500 var(--fs-control) var(--font-ui);
   }
   .held {
-    padding: 1px 7px;
-    border: 1px solid var(--hairline);
-    border-radius: 999px;
-    color: var(--ink);
-    font: 600 10.5px var(--font-ui);
     cursor: help;
   }
-  .why {
+  .why,
+  .none,
+  .error {
     margin: 0;
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--fs-control);
     line-height: 1.45;
+  }
+  .error {
+    color: var(--error);
   }
   .facts {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
-    gap: 4px 14px;
+    gap: 6px 16px;
     margin: 0;
-    font-size: 12.5px;
+    font-size: var(--fs-control);
   }
   dt {
     color: var(--muted);
-    font: 600 var(--fs-label) var(--font-ui);
   }
   dd {
     min-width: 0;
@@ -197,14 +195,12 @@
   }
   .mono,
   code {
-    font: 11px var(--font-code);
+    font: 11.5px var(--font-code);
   }
   h3 {
     margin: 6px -16px 0;
-    padding: 10px 16px 0;
+    padding: 14px 16px 0;
     border-top: 1px solid var(--hairline);
-    color: var(--muted);
-    font: 600 var(--fs-label) var(--font-ui);
   }
   ul,
   ol {
@@ -212,6 +208,7 @@
     grid-template-columns: minmax(0, 1fr);
     margin: 0;
     padding: 0;
+    font-size: var(--fs-label);
     list-style: none;
   }
   .planted li {
@@ -219,8 +216,7 @@
     align-items: baseline;
     justify-content: space-between;
     gap: 8px;
-    padding: 3px 0;
-    font-size: 12px;
+    padding: 4px 0;
   }
   .planted code {
     min-width: 0;
@@ -230,24 +226,20 @@
   }
   .planted span {
     flex-shrink: 0;
-    color: color-mix(in srgb, var(--warning) 72%, var(--ink));
-    font: 600 10.5px var(--font-ui);
+    color: var(--warning);
   }
   .journal li {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: baseline;
-    gap: 0 10px;
-    padding: 5px 0 5px 10px;
-    border-left: 2px solid color-mix(in srgb, var(--hairline) 80%, transparent);
-    font-size: 12px;
+    gap: 0 12px;
+    padding: 7px 0;
   }
-  .journal li[data-decision="deny"] {
-    border-left-color: var(--error);
+  .journal li + li {
+    border-top: 1px solid var(--hairline);
   }
   .journal time {
     color: var(--muted);
-    font: 11px var(--font-ui);
     font-variant-numeric: tabular-nums;
   }
   .what {
@@ -257,7 +249,7 @@
     white-space: nowrap;
   }
   .what strong {
-    font-weight: 600;
+    font-weight: 500;
   }
   .what code {
     margin-left: 4px;
@@ -265,20 +257,18 @@
   }
   .decision {
     color: var(--muted);
-    font: 600 10.5px var(--font-ui);
   }
   li[data-decision="deny"] .decision {
-    color: color-mix(in srgb, var(--error) 75%, var(--ink));
+    color: var(--error);
   }
   .tool {
     grid-column: 2 / -1;
     color: var(--subtle);
-    font-size: 10.5px;
   }
   .older {
     align-self: start;
   }
-  /* The drawer body is a scrolling flex column: its rows keep their height (pills have min-height 0). */
+  /* The drawer body is a scrolling flex column: its rows keep their height. */
   .status,
   .why,
   .facts,
@@ -288,40 +278,27 @@
   .older {
     flex-shrink: 0;
   }
-  .none,
-  .error {
-    margin: 0;
-    color: var(--muted);
-    font-size: 12.5px;
-  }
-  .error {
-    color: color-mix(in srgb, var(--error) 75%, var(--ink));
-  }
   .grow {
     flex: 1;
   }
-  .pill.danger {
-    border-color: color-mix(in srgb, var(--error) 45%, var(--hairline));
-    color: color-mix(in srgb, var(--error) 75%, var(--ink));
-  }
-  .pill.danger.solid {
-    background: color-mix(in srgb, var(--error) 18%, transparent);
+  .button.danger {
+    color: var(--error);
   }
   .confirm {
     display: grid;
     gap: 6px;
-    max-width: 260px;
+    max-width: 280px;
     padding: 8px;
   }
   .confirm p {
     margin: 0;
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--fs-control);
   }
   .confirm-actions {
     display: flex;
     justify-content: flex-end;
-    gap: 6px;
-    margin-top: 4px;
+    gap: 8px;
+    margin-top: 6px;
   }
 </style>

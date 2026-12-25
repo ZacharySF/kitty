@@ -1,13 +1,15 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Button, Panel } from "@nunera/bracket";
   import { api, type ExternalView } from "./api";
+  import EmptyState from "./EmptyState.svelte";
   import { modulePath } from "./externalModules";
+  import Icon from "./Icon.svelte";
   import Loader from "./Loader.svelte";
+  import PageActions from "./PageActions.svelte";
 
   /**
-   * An add-on module that runs its own local app, shown in a sandboxed frame (the
-   * LearnHarness pattern). Opening the page checks the app and starts it when it is not
+   * An add-on module that runs its own local app, shown in a sandboxed frame that fills the
+   * pane (as LearnHarness is). Opening the page checks the app and starts it when it is not
    * running yet.
    */
   let { view }: { view: ExternalView } = $props();
@@ -48,26 +50,21 @@
   onMount(() => { void open(); });
 </script>
 
-<section class="module-frame" aria-label={view.label} data-module={view.module}>
-  <header>
-    <h1>{view.label}</h1>
-    {#if phase === "ready"}
-      <div class="actions">
-        <Button size="sm" onclick={() => open()}>Reconnect</Button>
-        <a href={url} target="_blank" rel="noopener noreferrer">Open in new tab</a>
-      </div>
-    {/if}
-  </header>
-  {#if phase === "checking"}
-    <Loader kind="view" label={`Checking ${view.label}…`} />
-  {:else if phase === "starting"}
-    <Loader kind="view" label={`Starting ${view.label}…`} />
+<PageActions>
+  {#if phase === "ready"}
+    <button type="button" class="icon-button" aria-label="Reconnect" title="Reconnect" onclick={() => open()}><Icon name="refresh" size={16} /></button>
+    <a class="icon-button" href={url} target="_blank" rel="noopener noreferrer" aria-label="Open in a new tab" title="Open in a new tab"><Icon name="external" size={16} /></a>
+  {/if}
+</PageActions>
+
+<section class="module-frame" data-fills-window aria-label={view.label} data-module={view.module}>
+  {#if phase === "checking" || phase === "starting"}
+    <Loader kind="view" label={`${phase === "checking" ? "Checking" : "Starting"} ${view.label}…`} />
   {:else if phase === "failed"}
-    <Panel title={`${view.label} is not running`}>
+    <EmptyState title={`${view.label} is not running`}>
       <p role="alert">{problem}</p>
-      <p class="hint">This add-on runs as its own app on this computer. Try again, or check it in Settings → Modules.</p>
-      <Button intent="primary" onclick={() => open(true)}>Try again</Button>
-    </Panel>
+      {#snippet actions()}<button type="button" class="button primary" onclick={() => open(true)}>Try again</button>{/snippet}
+    </EmptyState>
   {:else}
     {#key generation}
       <iframe title={`${view.label} add-on`} src={url} referrerpolicy="no-referrer"
@@ -78,10 +75,18 @@
 </section>
 
 <style>
-  .module-frame { display: flex; flex-direction: column; gap: .8rem; min-width: 0; }
-  header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; }
-  h1 { margin: 0; font-size: 1.6rem; }
-  .actions { display: flex; align-items: center; gap: 1rem; }
-  .hint { color: var(--muted); line-height: 1.5; }
-  iframe { width: 100%; height: max(640px, 75vh); border: 1px solid var(--border); border-radius: .5rem; background: #111; }
+  .module-frame {
+    display: grid;
+    place-items: center;
+    /* Inside the pane's hairline, which a frame would cover. */
+    margin: 0 1px 1px;
+    overflow: hidden;
+    border-radius: 0 0 var(--r-panel) var(--r-panel);
+  }
+  iframe {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: #111;
+  }
 </style>

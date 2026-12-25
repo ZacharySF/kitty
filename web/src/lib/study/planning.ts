@@ -1,10 +1,5 @@
-/** Date helpers for exam plans and spaced returns. Dates are `YYYY-MM-DD` strings. */
-import type { Guide, Item, Workspace } from "./types";
-
-/** Days until the next spaced return for each rung (mirrors `study.RETURN_LADDER`). */
-export const RETURN_LADDER = [1, 3, 7, 16, 35];
-/** Planned minutes past which a day counts as heavy. */
-export const HEAVY_MINUTES = 90;
+/** Dates, names and order for Study's pages. Dates are `YYYY-MM-DD` strings. */
+import type { Item, StudyDay, Workspace } from "./types";
 
 const DAY = 86_400_000;
 const noon = (date: string) => Date.parse(`${date}T12:00:00Z`);
@@ -40,43 +35,42 @@ export function zonedInstant(date: string, time: string, timeZone: string) {
 export const blockMinutes = (block: Item) => Math.round((Date.parse(block.end!) - Date.parse(block.start!)) / 60_000);
 export const blockDay = (block: Item) => localDay(block.start!, block.timezone || "UTC");
 
-/** What a spaced return is about: the session's gist, its outcome, or its date. */
-export const returnTitle = (guide: Guide) =>
-  guide.state.responses[4] || guide.state.responses[0] || `Session of ${new Date(guide.created_at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`;
-
 /** "45m", "1h", "1h 30m". */
 export const hoursMinutes = (minutes: number) =>
   minutes >= 60 ? `${Math.floor(minutes / 60)}h${minutes % 60 ? ` ${minutes % 60}m` : ""}` : `${minutes}m`;
 /** "Wed, Dec 2". */
 export const shortDay = (date: string) => formatDay(date, { weekday: "short", month: "short", day: "numeric" });
-/** "Today", "Tomorrow" or "Wed, Dec 2". */
-export function relativeDay(date: string, today: string) {
+/** When something is due in the fewest words: "Today", "Tomorrow", "Yesterday", "Sat" within the week, else "Jan 2". */
+export function dueWords(date: string, today: string) {
   const days = daysBetween(today, date);
-  return days === 0 ? "Today" : days === 1 ? "Tomorrow" : shortDay(date);
+  if (days === 0) return "Today";
+  if (days === 1) return "Tomorrow";
+  if (days === -1) return "Yesterday";
+  return days > 1 && days < 7 ? formatDay(date, { weekday: "short" }) : formatDay(date, { month: "short", day: "numeric" });
 }
-/** Planned minutes on `date`. */
-export const dayLoad = (plans: Item[], date: string) =>
-  plans.reduce((sum, block) => sum + (blockDay(block) === date ? blockMinutes(block) : 0), 0);
-/** The returns shown on `date`: today also carries every late one, earlier days none. */
-export const returnsOn = (returns: Guide[], date: string, today: string) =>
-  date < today ? [] : returns.filter((guide) => (date === today ? guide.state.next_review <= date : guide.state.next_review === date));
-/** The earliest block not done, from today on. */
-export const nextBlock = (plans: Item[], today: string) =>
-  plans.filter((block) => !block.done && blockDay(block) >= today).sort((a, b) => a.start!.localeCompare(b.start!))[0];
+/** "Today", "Tomorrow", "in 12 days", "3 days ago". */
+export function daysAway(days: number) {
+  if (days === 0) return "Today";
+  if (days === 1) return "Tomorrow";
+  return days > 0 ? `in ${days} days` : days === -1 ? "Yesterday" : `${-days} days ago`;
+}
+/** A class's code and the rest of its name: "POLS 206 American government" is "POLS 206" and "American government". A name without a code is all code. */
+export function classWords(name: string): { code: string; rest: string } {
+  const [, code, rest] = name.match(/^([A-Za-z]{2,5}[ -]?\d{2,4}[A-Za-z]?)(?=$|[\s:,–—-])[\s:,–—-]*(.*)$/) ?? [];
+  return code ? { code, rest } : { code: name, rest: "" };
+}
+/** The seven days from Monday `start`, empty ones included, with only one class's study when `subject` is given. */
+export function weekDays(days: StudyDay[], start: string, subject = ""): StudyDay[] {
+  return Array.from({ length: 7 }, (_, index) => {
+    const date = addDays(start, index);
+    const subjects = (days.find((day) => day.date === date)?.subjects ?? []).filter((part) => !subject || String(part.id) === subject);
+    return { date, subjects, seconds: subjects.reduce((sum, part) => sum + part.seconds, 0) };
+  });
+}
 export const subjectOf = (data: Workspace, id: number | null | undefined) => data.subjects.find((item) => item.id === id);
-export const toneOf = (data: Workspace, id: number | null | undefined) => subjectOf(data, id)?.color || "var(--accent)";
 
-/** What a view of the plan asks PlansView to do. */
-export type PlanActions = {
-  disabled: boolean;
-  onedit: (exam: Item) => void;
-  /** Starts a session on the block's subject. */
-  onstart: (block: Item) => void;
-  ontoggle: (block: Item) => void;
-  /** Moves a block to `date` at the same local time. */
-  onmove: (block: Item, date: string) => void;
-  onexport: (block: Item) => void;
-  ondelete: (block: Item) => void;
-  ongrade: (guide: Guide, result: "recalled" | "shaky") => void;
-  onopen: (guide: Guide) => void;
-};
+const RANK: Record<string, number> = { high: 0, normal: 1, low: 2 };
+/** By priority, then by due date (undated last). */
+export const rankedTasks = (tasks: Item[]) =>
+  [...tasks].sort((a, b) => (RANK[a.priority || "normal"] ?? 1) - (RANK[b.priority || "normal"] ?? 1)
+    || (a.due_date || "9999").localeCompare(b.due_date || "9999"));

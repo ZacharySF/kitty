@@ -295,6 +295,12 @@ def page_count(conn: sqlite3.Connection) -> int:
 MAX_LISTED = 500
 
 
+#: SQL: how the root block `b` (a page, a document) starts, in one line: the text of its first blocks.
+SNIPPET = """COALESCE((SELECT substr(group_concat(trim(replace(s.text,char(10),' ')),' '),1,140) FROM (
+    SELECT c.text FROM blocks c WHERE c.parent_id=b.id AND c.type<>'canvas' AND c.deleted_at IS NULL AND trim(c.text)<>''
+    ORDER BY c.order_key LIMIT 4) s),'') AS snippet"""
+
+
 def listing(conn: sqlite3.Connection, search: str = "", subject_id: Any = None) -> dict:
     """Folders, notebooks and up to ``MAX_LISTED`` pages (``truncated`` when there are more).
 
@@ -313,7 +319,7 @@ def listing(conn: sqlite3.Connection, search: str = "", subject_id: Any = None) 
     if wanted is not None:
         where = f"({where}) AND " + ("s.id IS NULL" if wanted == "none" else "s.id=?")
         params += [] if wanted == "none" else [wanted]
-    rows = conn.execute("SELECT p.id,p.notebook_id,p.title,p.revision,p.updated_at,p.favorite,p.last_opened,p.position,s.id AS subject_id "
+    rows = conn.execute(f"SELECT p.id,p.notebook_id,p.title,p.revision,p.updated_at,p.favorite,p.last_opened,p.position,s.id AS subject_id,{SNIPPET} "
                         "FROM note_page_index p JOIN note_notebooks n ON p.notebook_id=n.id JOIN blocks b ON b.id=p.block_id "
                         "LEFT JOIN study_subjects s ON s.id=json_extract(b.properties,'$.subject_id') "
                         f"WHERE {where} "

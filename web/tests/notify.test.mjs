@@ -1,10 +1,10 @@
-// Q60 notifications (docs/frontend-redesign-design.md): toast delivery, quiet hours and the morning digest.
+// Notifications: toast delivery, quiet hours and the morning digest.
 // node --experimental-strip-types --test tests/notify.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_QUIET, SOURCE_LABEL, calendarNotice, clock, digestLine, emptyLedger, holds, inQuietHours,
-  jobNotice, quietOf, quietPreference, quietSpan, rikaNotice, step,
+  jobNotice, quietOf, quietPreference, rikaNotice, step,
 } from '../src/lib/notify.ts';
 
 function memory(initial = {}) {
@@ -34,7 +34,6 @@ test('quiet hours wrap past midnight and an empty window is never quiet', () => 
   assert.equal(inQuietHours(night, 12 * 60), false);
   assert.equal(inQuietHours({ ...night, enabled: false }, 23 * 60), false);
   assert.equal(inQuietHours({ ...night, from: 600, to: 600 }, 600), false);
-  assert.equal(quietSpan(night), 9 * 60 + 30);
   assert.equal(clock(7 * 60 + 30), '07:30');
   assert.equal(clock(-15), '23:45');
 });

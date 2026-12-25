@@ -1,4 +1,4 @@
-"""Settings → Desktop: fixed commands forwarded to the desktop shell's owner pipe."""
+"""Settings → Advanced: fixed commands forwarded to the desktop shell's owner pipe."""
 from __future__ import annotations
 
 import http.client

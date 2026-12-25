@@ -1,13 +1,13 @@
 <script lang="ts">
   import { api } from "./api";
   import { popOutQuickNote } from "./quickNotes";
-  import { ternBlockState, ternEventLabel, ternPaneLabel, ternPanes, ternTarget, type TernStatus } from "./terminal";
+  import { ternBlockState, ternPaneLabel, ternPanes, ternTarget, type TernStatus } from "./terminal";
+  import Select from "./ui/Select.svelte";
 
   /**
-   * The panes of rika!'s own Tern session in the Tern view (docs/terminal-dock-design.md,
-   * Tern): their live state, one command line for a pane, focus in rika!'s Tern window
-   * and capture to a quick note. `tern` is the view's status (it polls); every action
-   * hands the status it answers back through `onstatus`.
+   * The panes of rika!'s own Tern session, a row each: pressing one shows it in Tern's window, Capture keeps its text
+   * as a quick note, and one command line runs in the pane you choose. `tern` is the page's status (it polls); every
+   * action hands the status it answers back through `onstatus`.
    */
   let { tern, onstatus }: { tern: TernStatus; onstatus: (next: TernStatus) => void } = $props();
   let busy = $state(false);
@@ -43,163 +43,152 @@
     onstatus(next);
     // The new pane is where the next command goes.
     chosen = ternPanes(next).find((pane) => !before.has(pane.id))?.id ?? chosen;
-    return "Opened a new pane in rika!'s Tern session.";
+    return "";
   });
   async function runCommand(event: SubmitEvent) {
     event.preventDefault();
     if (!target || !command.trim()) return;
-    const label = ternPaneLabel(target);
-    await update("run", { block: target.id, text: command }, `Ran in ${label}.`);
+    await update("run", { block: target.id, text: command }, `Ran in ${ternPaneLabel(target)}.`);
     if (!failed) command = "";
   }
   const capture = (id: number) => act(async () => {
     const saved = await api<{ note_id: number; truncated: boolean }>("/terminal/tern/capture", { block: id });
     savedNote = saved.note_id;
-    return `Saved to quick note #${saved.note_id}${saved.truncated ? " (newest output only)" : ""}.`;
+    return `Saved to a quick note${saved.truncated ? ", its newest output only" : ""}.`;
   });
-
 </script>
 
-<section class="panes" aria-label="Tern panes">
+<section aria-label="Tern panes">
   <header>
     <h2>Panes</h2>
-    <button disabled={busy} onclick={addPane}>New pane</button>
+    <button type="button" class="button" disabled={busy} onclick={addPane}>New pane</button>
   </header>
-    {#if !tern.running}
-      <p class="tern-note" role="status">No panes yet.</p>
-    {:else if !panes.length}
-      <p class="tern-note" role="status">No panes yet.</p>
-    {:else}
-      <ul aria-label="Tern panes">
-        {#each panes as pane (pane.id)}
-          {@const label = ternPaneLabel(pane)}
-          {@const live = ternBlockState(pane)}
-          <li class="pane" class:focused={pane.focused}>
-            <span class="name" title={pane.cwd ?? ""}>{label}</span>
-            <span class="state" data-state={live.state}>{live.label}</span>
-            <button disabled={busy} aria-label={`Focus ${label} in Tern`}
-              onclick={() => update("focus", { block: pane.id }, `Showing ${label} in rika!'s Tern window.`)}>Focus</button>
-            {#if tern.quick_notes}
-              <button disabled={busy} aria-label={`Capture ${label} to a quick note`} onclick={() => capture(pane.id)}>Capture</button>
-            {/if}
-          </li>
-        {/each}
-      </ul>
-      <form class="run" onsubmit={runCommand}>
-        <select aria-label="Tern pane" value={target?.id ?? ""} onchange={(event) => { chosen = Number(event.currentTarget.value); }}>
-          {#each panes as pane (pane.id)}
-            <option value={pane.id}>{ternPaneLabel(pane)} · {pane.id}</option>
-          {/each}
-        </select>
-        <input type="text" aria-label="Command line for the Tern pane" placeholder="One command line" spellcheck="false"
-          autocomplete="off" maxlength="4096" bind:value={command} />
-        <button type="submit" disabled={busy || !command.trim() || !target || target.exited !== null}>Run</button>
-      </form>
-    {/if}
-    {#if tern.activity.length}
-      <ol aria-label="Recent Tern activity">
-        {#each tern.activity as event, index (index)}
-          <li><span class="state" data-state={event.event === "pane_spawned" ? "working" : "exited"}>{ternEventLabel(event)}</span></li>
-        {/each}
-      </ol>
-    {/if}
-    {#if note}
-      <p class="tern-note" role={failed ? "alert" : "status"}>{note}
-        {#if savedNote !== null}<button onclick={() => popOutQuickNote(savedNote!)}>Open note</button>{/if}</p>
-    {/if}
+  {#if panes.length}
+    <ul class="row-list" aria-label="Panes">
+      {#each panes as pane (pane.id)}
+        {@const label = ternPaneLabel(pane)}
+        {@const live = ternBlockState(pane)}
+        <li>
+          <button type="button" class="open" disabled={busy} aria-label={`Show ${label} in Tern`} title={pane.cwd}
+            onclick={() => update("focus", { block: pane.id }, `Showing ${label} in Tern.`)}><i data-state={live.state}></i><span class="name">{label}</span></button>
+          {#if tern.quick_notes}<button type="button" class="text-button capture" disabled={busy} aria-label={`Capture ${label} to a quick note`} onclick={() => capture(pane.id)}>Capture</button>{/if}
+          <span class="state">{live.label}</span>
+        </li>
+      {/each}
+    </ul>
+    <form onsubmit={runCommand}>
+      <Select label="Pane" kind="list" value={String(target?.id ?? "")} options={panes.map((pane) => ({ value: String(pane.id), label: ternPaneLabel(pane), hint: pane.exited === null ? undefined : "exited" }))}
+        onchange={(value) => (chosen = Number(value))} />
+      <input type="text" aria-label="Command" placeholder="Run a command" spellcheck="false" autocomplete="off" maxlength="4096" bind:value={command} />
+      <button class="button" disabled={busy || !command.trim() || !target || target.exited !== null}>Run</button>
+    </form>
+  {:else}<p class="none">No panes yet.</p>{/if}
+  {#if note}
+    <p class="note" class:failed role={failed ? "alert" : "status"}>{note}
+      {#if savedNote !== null}<button type="button" class="text-button" onclick={() => popOutQuickNote(savedNote!)}>Open note</button>{/if}</p>
+  {/if}
 </section>
 
 <style>
-  .panes {
-    display: grid;
-    gap: 8px;
-    padding: .8rem;
-    border: 1px solid var(--hairline, var(--border));
-    border-radius: 8px;
-    font: 11px var(--font-ui);
-    letter-spacing: 0.08em;
-  }
   header {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
+    justify-content: space-between;
+    padding: 22px var(--page-x) 8px;
+    border-bottom: 1px solid var(--hairline);
   }
   h2 {
-    margin: 0 auto 0 0;
-    color: var(--muted);
-    font: inherit;
-    text-transform: uppercase;
-  }
-  .tern-note {
     margin: 0;
-    color: var(--muted);
   }
-  .tern-note[role="alert"] { color: var(--br-danger, #ee928c); }
-  ul,
-  ol {
+  .open {
     display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin: 0;
+    align-items: center;
+    flex: 1;
+    gap: 12px;
+    min-width: 0;
     padding: 0;
-    list-style: none;
+    background: none;
+    font-size: var(--fs-control);
+    text-align: left;
   }
-  .pane {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 4px 6px 4px 12px;
-    border: 1px solid var(--hairline);
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--solid-panel, #1c1c1c) 40%, transparent);
-  }
-  .pane.focused { border-color: color-mix(in srgb, var(--ink) 30%, transparent); }
-  .name { color: var(--ink); font-weight: 600; }
-  .state { color: var(--muted); text-transform: uppercase; }
-  .state::before {
+  /* The whole row shows the pane; Capture stands above it. */
+  .open::after {
     content: "";
-    display: inline-block;
-    width: 7px;
-    height: 7px;
-    margin-right: 5px;
-    border-radius: 999px;
-    background: currentColor;
-    vertical-align: 1px;
+    position: absolute;
+    inset: 0;
   }
-  .state[data-state="working"] { color: var(--br-reference, #9cc7f0); }
-  .state[data-state="exited"] { color: var(--br-dim, #8d8d8d); }
-  .run {
+  .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  i {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: min(2px, var(--r-panel));
+    background: var(--subtle);
+  }
+  i[data-state="working"] {
+    background: var(--accent);
+  }
+  i[data-state="exited"] {
+    background: none;
+    border: 1px solid var(--subtle);
+  }
+  .state {
+    flex: none;
+    min-width: 64px;
+    color: var(--subtle);
+    font-size: var(--fs-label);
+    text-align: right;
+  }
+  .capture {
+    position: relative;
+    opacity: 0;
+  }
+  li:hover .capture,
+  .capture:focus-visible {
+    opacity: 1;
+  }
+  @media (hover: none) {
+    .capture {
+      opacity: 1;
+    }
+  }
+  form {
     display: flex;
     align-items: center;
     gap: 8px;
+    padding: 12px var(--page-x);
+  }
+  input {
+    flex: 1;
     min-width: 0;
   }
-  .run select,
-  .run input {
-    min-width: 0;
-    padding: 4px 10px;
-    border: 1px solid var(--hairline);
-    border-radius: 999px;
-    background: transparent;
-    color: var(--ink);
-    font: 11px var(--font-ui);
+  form .button {
+    flex: none;
   }
-  .run select { flex: 0 1 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .run input { flex: 1; }
-  button {
-    border: 1px solid var(--hairline);
-    border-radius: 999px;
-    background: transparent;
+  .none,
+  .note {
+    margin: 0;
+    padding: 12px var(--page-x);
     color: var(--muted);
-    padding: 3px 10px;
-    font: 500 10px var(--font-ui);
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    cursor: pointer;
+    font-size: var(--fs-control);
   }
-  button:hover:not(:disabled),
-  button:focus-visible { color: var(--ink); }
-  button:disabled { opacity: 0.5; cursor: default; }
+  .note .text-button {
+    min-height: 0;
+    margin-left: 8px;
+  }
+  .failed {
+    color: var(--error);
+  }
+  form :global(.select-trigger) {
+    max-width: 240px;
+  }
+  @media (max-width: 760px) {
+    form :global(.select-trigger) {
+      width: 120px;
+    }
+  }
 </style>

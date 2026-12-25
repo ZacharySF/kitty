@@ -11,14 +11,10 @@ UTC = timezone.utc
 BASE = datetime(2026, 10, 14, 9, 0, tzinfo=UTC)
 
 
-def command(conn, action, *, now=BASE, request_id=None, prepared=True, **extra):
-    # Existing focus/break invariants begin after a real, observed priming phase.
-    # Priming-specific tests opt out so the actual start boundary stays visible.
-    start_at = now - timedelta(seconds=study.PRIMING_SECONDS) if action == 'start' and prepared else now
-    revision = study.timer_state(conn, now=start_at)['timer']['revision']
-    result = study.timer_command(conn, {'action': action, 'revision': revision,
-                                       'request_id': request_id or f'{action}-{now.isoformat()}', **extra}, now=start_at)
-    return study.timer_state(conn, now=now) if action == 'start' and prepared else result
+def command(conn, action, *, now=BASE, request_id=None, **extra):
+    revision = study.timer_state(conn, now=now)['timer']['revision']
+    return study.timer_command(conn, {'action': action, 'revision': revision,
+                                      'request_id': request_id or f'{action}-{now.isoformat()}', **extra}, now=now)
 
 
 def short_focus(workspace):
@@ -99,21 +95,16 @@ def test_break_pause_skip_and_stop_never_count_as_study(workspace):
     assert result['timer']['status'] == 'idle'
 
 
-def test_default_cycle_primes_then_repeats_focus_25_break_5_without_counting_preparation(workspace):
+def test_start_is_a_focus_at_once_then_25_and_5_repeat_and_only_focus_counts(workspace):
     conn = workspace.conn
     initial = study.timer_state(conn, now=BASE)
     assert initial['settings']['sound'] is True
     assert initial['settings']['focus_seconds'] == 1500
     assert initial['settings']['short_break_seconds'] == 300
-    started = command(conn, 'start', prepared=False)['timer']
-    assert started['phase'] == 'priming' and started['duration_seconds'] == 300
-    primed = study.workspace(conn, now=BASE + timedelta(minutes=5))
-    assert primed['timer']['phase'] == 'focus'
-    assert primed['timer']['completed_phase'] == 'priming'
-    assert primed['stats']['total_seconds'] == 0
-    assert primed['timer']['session_id'] == started['session_id']
+    started = command(conn, 'start')['timer']
+    assert started['phase'] == 'focus' and started['remaining_seconds'] == 1500
     for cycle in range(1, 6):
-        finished = BASE + timedelta(minutes=5 + 30 * (cycle - 1) + 25)
+        finished = BASE + timedelta(minutes=30 * (cycle - 1) + 25)
         result = study.workspace(conn, now=finished)
         assert result['timer']['phase'] == 'short_break'
         assert result['timer']['status'] == 'running'
@@ -125,7 +116,7 @@ def test_default_cycle_primes_then_repeats_focus_25_break_5_without_counting_pre
         assert next_focus['timer']['status'] == 'running'
         assert next_focus['timer']['duration_seconds'] == 1500
         assert next_focus['stats']['total_seconds'] == cycle * 1500
-    command(conn, 'stop', now=BASE + timedelta(minutes=155, seconds=10))
+    command(conn, 'stop', now=BASE + timedelta(minutes=150, seconds=10))
     assert study.workspace(conn, now=BASE + timedelta(days=1))['stats']['total_seconds'] == 7500
 
 
@@ -134,17 +125,16 @@ def test_timer_command_replay_and_stale_cross_tab_are_safe(workspace):
     short_focus(workspace)
     revision = study.timer_state(conn, now=BASE)['timer']['revision']
     body = {'action': 'start', 'revision': revision, 'request_id': 'stable-start'}
-    first = study.timer_command(conn, body, now=BASE - timedelta(minutes=5))
-    assert study.timer_command(conn, body, now=BASE - timedelta(minutes=4, seconds=50)) == first
+    first = study.timer_command(conn, body, now=BASE)
+    assert study.timer_command(conn, body, now=BASE + timedelta(seconds=10)) == first
     with pytest.raises(study.StudyConflict):
-        study.timer_command(conn, {'action': 'stop', 'revision': revision, 'request_id': 'other-window'}, now=BASE)
+        study.timer_command(conn, {'action': 'stop', 'revision': revision, 'request_id': 'other-window'}, now=BASE + timedelta(seconds=10))
     with pytest.raises(study.StudyConflict):
-        study.timer_command(conn, {**body, 'action': 'stop'}, now=BASE)
-    study.timer_state(conn, now=BASE)
-    completed = study.workspace(conn, now=BASE + timedelta(minutes=1))
+        study.timer_command(conn, {**body, 'action': 'stop'}, now=BASE + timedelta(seconds=10))
+    completed = study.workspace(conn, now=BASE + timedelta(seconds=60))
     assert completed['stats']['session_count'] == 1
-    study.timer_command(conn, body, now=BASE + timedelta(minutes=2))
-    assert study.workspace(conn, now=BASE + timedelta(minutes=3))['stats']['session_count'] == 1
+    study.timer_command(conn, body, now=BASE + timedelta(seconds=80))
+    assert study.workspace(conn, now=BASE + timedelta(seconds=100))['stats']['session_count'] == 1
 
 
 def test_manual_replay_edit_delete_adjusts_goals_and_streaks(workspace):
@@ -398,35 +388,34 @@ def test_month_history_handles_leap_year_and_year_navigation(workspace):
     assert december['next'] == '2027-01-01'
 
 
-def test_priming_pause_reload_and_skip_guard_never_create_focus_time(workspace):
+def test_an_idle_timer_shows_the_focus_length_in_use_whatever_an_older_version_left(workspace):
     conn = workspace.conn
-    started = command(conn, 'start', prepared=False)['timer']
-    command(conn, 'pause', now=BASE + timedelta(seconds=120))
-    other = connect(workspace.settings.db_path)
-    try:
-        paused = study.timer_state(other, now=BASE + timedelta(hours=1))['timer']
-        assert paused['phase'] == 'priming' and paused['remaining_seconds'] == 180
-        assert paused['session_id'] == started['session_id']
-        with pytest.raises(study.StudyConflict):
-            command(other, 'skip_break', now=BASE + timedelta(hours=1))
-        command(other, 'resume', now=BASE + timedelta(hours=1))
-        focused = study.workspace(other, now=BASE + timedelta(hours=1, seconds=180))
-        assert focused['timer']['phase'] == 'focus'
-        assert focused['timer']['remaining_seconds'] == 1500
-        assert focused['stats']['total_seconds'] == 0 and focused['sessions'] == []
-        finished = study.workspace(other, now=BASE + timedelta(hours=1, seconds=1680))
-        assert finished['timer']['phase'] == 'short_break'
-        assert finished['timer']['remaining_seconds'] == 300
-        assert finished['stats']['total_seconds'] == 1500
-    finally:
-        other.close()
+    conn.execute("UPDATE study_timer SET status='idle',phase='priming',duration_seconds=300")
+    conn.commit()
+    idle = study.timer_state(conn, now=BASE)['timer']
+    assert (idle['phase'], idle['remaining_seconds']) == ('focus', 1500)
+    short_focus(workspace)
+    assert study.timer_state(conn, now=BASE)['timer']['remaining_seconds'] == 60
+    command(conn, 'start')
+    stopped = command(conn, 'stop', now=BASE + timedelta(seconds=5))['timer']
+    assert (stopped['phase'], stopped['remaining_seconds']) == ('focus', 60)
+
+
+def test_five_minutes_of_preparation_started_by_an_older_version_end_in_a_focus_and_never_count(workspace):
+    conn = workspace.conn
+    command(conn, 'start')
+    conn.execute("UPDATE study_timer SET phase='priming',duration_seconds=300,deadline_at=?", (study.iso(BASE + timedelta(minutes=5)),))
+    conn.commit()
+    focused = study.workspace(conn, now=BASE + timedelta(minutes=5))
+    assert (focused['timer']['phase'], focused['timer']['remaining_seconds']) == ('focus', 1500)
+    assert focused['stats']['total_seconds'] == 0 and focused['sessions'] == []
 
 
 def test_guided_checklist_reflection_and_return_survive_stop_and_new_session(workspace):
     conn = workspace.conn
     state = {'checked': [True] + [False] * 13, 'responses': ['Explain the relationship'] + [''] * 13,
              'reflection': '', 'next_review': ''}
-    first = command(conn, 'start', prepared=False, guide=state)['timer']
+    first = command(conn, 'start', guide=state)['timer']
     guide = study.workspace(conn, now=BASE)['guide']
     state.update(reflection='I connected two ideas; next time test the counterexample.', next_review='2026-10-16')
     saved = study.save_guide(conn, {'session_id': first['session_id'], 'revision': guide['revision'], 'state': state})['guide']
@@ -437,7 +426,7 @@ def test_guided_checklist_reflection_and_return_survive_stop_and_new_session(wor
     assert stopped['guide']['state'] == state
     assert stopped['guide']['ended_at'] is not None
     assert stopped['stats']['total_seconds'] == 0
-    second = command(conn, 'start', now=BASE + timedelta(minutes=2), prepared=False)['timer']
+    second = command(conn, 'start', now=BASE + timedelta(minutes=2))['timer']
     assert second['session_id'] != first['session_id']
     history = study.workspace(conn, now=BASE + timedelta(minutes=2))['guides']
     assert next(item for item in history if item['id'] == saved['id'])['state']['reflection'] == state['reflection']
@@ -452,7 +441,7 @@ def test_spaced_returns_climb_the_ladder_when_recalled_and_reset_when_shaky(work
     chem = study.save_entity(conn, 'subjects', {'name': 'Chemistry', 'color': '#e06c75'})['item']
     state = {'checked': [False] * 14, 'responses': [''] * 4 + ['Carbocations'] + [''] * 9,
              'reflection': 'Mostly there.', 'next_review': '2026-10-14'}
-    started = command(conn, 'start', prepared=False, subject_id=chem['id'], guide=state)['timer']
+    started = command(conn, 'start', subject_id=chem['id'], guide=state)['timer']
     command(conn, 'stop', now=BASE + timedelta(minutes=1))
     guide = study.workspace(conn, now=BASE)['guide']
     assert guide['subject_id'] == chem['id'] and guide['return_step'] == 0
@@ -483,7 +472,7 @@ def test_spaced_returns_climb_the_ladder_when_recalled_and_reset_when_shaky(work
     assert (saved['subject_id'], saved['return_step'], saved['state']['reflection']) == (chem['id'], 4, 'Solid now.')
     with pytest.raises(ValueError):
         grade('maybe', saved['revision'])
-    blank = command(conn, 'start', now=BASE + timedelta(minutes=2), prepared=False, subject_id=None)['timer']
+    blank = command(conn, 'start', now=BASE + timedelta(minutes=2), subject_id=None)['timer']
     unscheduled = study.workspace(conn, now=BASE + timedelta(minutes=2))['guide']
     assert unscheduled['subject_id'] is None
     with pytest.raises(ValueError):

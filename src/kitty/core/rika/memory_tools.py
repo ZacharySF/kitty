@@ -33,7 +33,7 @@ def _undo_remember_preference(ctx: Context, undo: dict) -> None:
     except LookupError:
         return
     if (current["text"], current["updated_at"]) != (undo["text"], undo["updated_at"]):
-        raise ToolError("The preference was edited since; change it in Settings → Rika → Memory")
+        raise ToolError("The preference was edited since; change it in Memory on Rika's page")
     memory.delete_preference(ctx.conn, undo["id"])
 
 

@@ -1,19 +1,16 @@
 # Screenshot scripts
 
-The owner reviews every visual change from screenshots, so each change ends with a gallery.
-These take them from the demo (synthetic data only) with the Playwright Chromium the browser
-tests use.
+They take pictures of the demo (synthetic data only) with the Chromium the browser tests use.
 
 ```bash
 npm --prefix web run build
-uv run kitty-web --demo --port 8890          # prints a one-use link; each later run needs the "next link" it prints
-node scripts/screens/tour.mjs "<link>" /tmp/design-labs/tour          # widget colours, forms, job list, the Kitty theme
-node scripts/screens/animations.mjs "<link>" /tmp/design-labs/animations   # a video and slowed frames of the Animations module
-node scripts/screens/calendar.mjs "<link>" /tmp/design-labs/calendar  # every calendar view (add --kitty for that theme too)
-node scripts/screens/readme.mjs "<link>" /tmp/readme-shots            # every README image (adds a synthetic week to the demo's calendar)
-python3 scripts/screens/gallery.py /tmp/design-labs/tour "Title"      # index.html from the folder's shots.json
-python3 -m http.server 8790 --directory /tmp/design-labs              # then open http://127.0.0.1:8790/tour/index.html
+uv run kitty-web --demo --port 8890    # prints a one-use link; later runs need the "next link" it prints
 ```
+
+- **Reviewing a change:** `.claude/skills/rika-ui-polish/scripts/shots.mjs "<link>" <page> [page …]` takes each page at desktop
+  and phone size, checks it, and writes a folder; `python3 scripts/screens/gallery.py <that folder> "Title"` makes one page of it.
+- **The README's pictures:** `node scripts/screens/readme.mjs "<link>" docs/screenshots/readme`. It fills the demo with a
+  student's week first (`demo.mjs`), so start a fresh demo for it.
 
 On NixOS set `PLAYWRIGHT_BROWSERS_PATH` to the store path of `playwright-driver.browsers` and
 `PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=true`, and run node as `nix shell nixpkgs#nodejs_22 -c node …`.

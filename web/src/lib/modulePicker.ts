@@ -14,6 +14,14 @@ export function megabytes(bytes: number | null): string {
   return `${value >= 100 ? Math.round(value) : value.toFixed(1)} MB`;
 }
 
+/** What a module is for in five words at most, where the registry's own line says more. */
+const SHORT: Record<string, string> = {
+  workspace: "Notes, calendar, goals and flashcards",
+  voice: "Talk with Rika out loud",
+  brain: "Your workspace as a map",
+};
+export const moduleLine = (item: ModuleInfo) => SHORT[item.id] ?? item.description;
+
 export const percent = (progress: { received: number; total: number }) =>
   progress.total ? Math.min(100, Math.round((progress.received / progress.total) * 100)) : 0;
 
@@ -74,8 +82,6 @@ export function withoutDownload(available: ModuleInfo[], packs: PacksState | nul
 }
 
 export interface Totals {
-  on: number;
-  of: number;
   /** Packs the selection would download, each once. */
   downloads: PackInfo[];
   /** Their summed size; `unsized` counts those whose size the list does not give. */
@@ -89,21 +95,30 @@ export function totals(available: ModuleInfo[], selection: readonly ModuleId[], 
     if (selection.includes(item.id))
       for (const pack of downloadsOf(item, packs)) if (!downloads.includes(pack)) downloads.push(pack);
   return {
-    on: selection.length,
-    of: available.length,
     downloads,
     bytes: downloads.reduce((sum, pack) => sum + (pack.size ?? 0), 0),
     unsized: downloads.filter((pack) => pack.size === null).length,
   };
 }
 
-/** "3 of 7 on, 31.2 MB to download". */
+/** "31.2 MB to download"; nothing when the selection needs no download. */
 export function totalLine(total: Totals): string {
-  const on = `${total.on} of ${total.of} on`;
-  if (!total.downloads.length) return `${on}, nothing to download`;
-  if (!total.unsized) return `${on}, ${megabytes(total.bytes)} to download`;
+  if (!total.downloads.length) return "";
+  if (!total.unsized) return `${megabytes(total.bytes)} to download`;
   const rest = total.unsized === 1 ? "1 download" : `${total.unsized} downloads`;
-  return `${on}, ${total.bytes ? `${megabytes(total.bytes)} plus ` : ""}${rest}`;
+  return total.bytes ? `${megabytes(total.bytes)} plus ${rest}` : rest;
 }
 
 export const sameSelection = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id) => b.includes(id));
+
+/** First run's question: what someone will use rika! for, and the modules each answer turns on. */
+export const USES: { id: string; label: string; modules: ModuleId[] }[] = [
+  { id: "study", label: "Studying", modules: ["workspace", "math"] },
+  { id: "jobs", label: "Finding a job", modules: ["applyai", "workspace"] },
+  { id: "agents", label: "Building with agents", modules: ["terminal", "workspace", "brain"] },
+  { id: "notes", label: "Notes and a calendar", modules: ["workspace"] },
+];
+/** The modules the pressed answers want, each once. */
+export function wantedModules(answers: readonly string[]): ModuleId[] {
+  return [...new Set(USES.filter((use) => answers.includes(use.id)).flatMap((use) => use.modules))];
+}

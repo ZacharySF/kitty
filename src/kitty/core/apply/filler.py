@@ -28,7 +28,8 @@ import re
 import sqlite3
 import time
 import tempfile
-from contextlib import ExitStack, suppress
+import unicodedata
+from contextlib import ExitStack, closing, suppress
 from dataclasses import dataclass, field
 from enum import Enum
 from datetime import datetime, timezone
@@ -79,7 +80,7 @@ from kitty.core.apply import resolve as resolve_core
 from kitty.core.apply.preflight import advance, inspect_page, wait_for_page
 from kitty.core.apply import attempts as attempts_core
 from kitty.core.apply import shared_browser
-from kitty.core.apply.state import record_attempt
+from kitty.core.apply.state import forget_tab, record_attempt
 from kitty.core.apply.watch import (
     CONTEXT_MARKER, RULES, SubmitLearner, Watch, WatchedTab, look, owned_context, reattach, watch_tabs,
 )
@@ -314,9 +315,15 @@ def approved_resume(
     return resume
 
 
+def _resume_name(owner: str) -> str:
+    """What an employer sees the uploaded file called: `Pat_Tester_Resume.pdf`."""
+    plain = unicodedata.normalize("NFKD", owner).encode("ascii", "ignore").decode().replace("'", "")
+    return "_".join([*re.findall(r"[A-Za-z0-9-]+", plain), "Resume"]) + ".pdf"
+
+
 def _upload_approved(
     frame: Frame, key: str, path: Path, approval: effects.Effect, job_id: int,
-    conn: sqlite3.Connection, settings: Settings,
+    conn: sqlite3.Connection, settings: Settings, owner: str,
 ) -> None:
     job = jobs_core.get_job(conn, job_id)
     resume = approved_resume(approval, conn, settings, job) if job is not None else None
@@ -329,14 +336,16 @@ def _upload_approved(
     if hashlib.sha256(content).hexdigest() != resume.file_hash:
         raise ApprovalError(APPROVAL_CHANGED)
     # Firefox can read its File object at the later human submit, after the worker
-    # exits. Keep a private, content-addressed artifact instead of a temporary or
-    # mutable library path. Never overwrite an existing approved artifact.
-    folder = settings.data_dir / "approved_resumes"
-    frozen = folder / f"{resume.file_hash}.pdf"
+    # exits. Keep a private artifact in a folder named by its content instead of a
+    # temporary or mutable library path. Never overwrite an existing approved artifact.
+    approved = settings.data_dir / "approved_resumes"
+    folder = approved / resume.file_hash
+    frozen = folder / _resume_name(owner)
     try:
-        if folder.is_symlink():
-            raise ApprovalError(APPROVAL_CHANGED)
-        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        for private in (approved, folder):
+            if private.is_symlink():
+                raise ApprovalError(APPROVAL_CHANGED)
+            private.mkdir(parents=True, exist_ok=True, mode=0o700)
         if not frozen.exists() and not frozen.is_symlink():
             with tempfile.NamedTemporaryFile(dir=folder) as staged:
                 staged.write(content)
@@ -1143,7 +1152,7 @@ def fill_job(
                 page, config, resume_path, company=job.company_name,
                 tracks=job.tracks, jurisdiction=jurisdiction,
                 upload_resume=(lambda frame, key, path: _upload_approved(
-                    frame, key, path, approval, job.id, conn, settings
+                    frame, key, path, approval, job.id, conn, settings, config.profile.name
                 )) if approval is not None else None,
                 checkpoint=checkpoint,
             )
@@ -1566,6 +1575,32 @@ def _retained_tab(bidi: Bidi, job: Job) -> Tab | None:
     return None
 
 
+def bring_forward(bidi: Bidi, conn: sqlite3.Connection, job_id: int, *, wait: float = 0) -> bool:
+    """Show the owner the tab kept for a job, whatever page it is on now; it fills and sends nothing.
+
+    False when the tab is closed (it is then forgotten, so the form can be filled again).
+    `wait`: seconds a Firefox that just started gets to restore its tabs.
+    """
+    job = jobs_core.get_job(conn, job_id)
+    context = None
+    if job is not None and job.fill_context_id and job.fill_url:
+        from kitty.config import _authentication_origin
+        origins = {_authentication_origin(job.fill_url), _authentication_origin(job.apply_url or job.url)} - {None}
+
+        def owned(tree: list[dict]) -> dict | None:
+            return owned_context(bidi, tree, job.fill_context_id, origins)
+
+        context = owned(bidi.command("browsingContext.getTree", {}).get("contexts", []))
+        if context is None and (restore_discarded_tab(bidi, job.fill_url) or wait):
+            context = _reappeared(bidi, owned, wait or 5.0)
+    if context is None:
+        if job is not None:
+            forget_tab(conn, job_id)
+        return False
+    Tab(bidi, context["context"]).activate(asked=True)
+    return True
+
+
 #: Stops that leave no tab for the owner: a closed posting or a browser failure.
 _NOT_WAITING = frozenset({"closed", "tab_closed", "browser_frame", "browser_connection", "browser_error"})
 
@@ -1795,7 +1830,7 @@ def _fill_and_watch(
     try:
         watch_tabs(lambda tab: look(bidi, tab), conn, config, watch, say,
                    observe=lambda tab, confirmed: attempts_core.observe(conn, bidi, tab, confirmed=confirmed),
-                   learner=learner)
+                   learner=learner, show=lambda job_id: bring_forward(bidi, conn, job_id))
     except BidiError as exc:              # Firefox quit or the connection broke
         say(f"stopped watching: {str(exc).strip().splitlines()[0][:200]}")
     return reports
@@ -1862,6 +1897,17 @@ class _Firefox:
             self._stack.close()
         elif self.bidi is not None:
             self.bidi.close()
+
+
+def show_form(settings: Settings, config: Config, job_id: int) -> bool:
+    """`bring_forward` in a session of its own, for when no run holds the browser."""
+    with closing(connect(settings.db_path)) as conn:
+        firefox = _Firefox(settings, attempts_core.Run(), lambda message: None, headless=False,
+                           shared=shared_browser.from_config(config))
+        try:
+            return bring_forward(firefox.start(), conn, job_id, wait=5.0)
+        finally:
+            firefox.close()
 
 
 def fill_jobs(

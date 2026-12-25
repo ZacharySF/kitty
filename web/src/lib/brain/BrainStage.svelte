@@ -1,42 +1,56 @@
-<!-- The Brain look on home: every record and every edit in the workspace as one glowing point. -->
 <script lang="ts">
-  import { onMount, tick, type Snippet } from "svelte";
+  import { onMount, tick } from "svelte";
   import { api, type BrainData, type BrainNode } from "../api";
-  import { webglAvailable } from "../graph3d";
   import { THEME_EVENT } from "../themes";
   import type { BrainBackdrop, BrainScene } from "./brainScene";
   import { brainGroups, brainLines, brainScaffold, brainShell, brainStyle, BRAIN_HUB, BRAIN_PALETTE, BRAIN_REACH, expandPalette, isolateModel, layoutBrain, mixColours, type BrainPalette, type Rgb } from "./brainLayout";
   import { BRAIN_GROUPINGS, DEFAULT_BRAIN_VIEW, brainColours, brainPreference, brainView, loadBrainPanel, saveBrainPanel, type BrainView } from "./brainSettings";
-  import { buildStore, onBuildChange, setPreferences } from "../build.svelte";
+  import { buildStore, onBuildChange, reloadBuild, setPreferences } from "../build.svelte";
+  import type { BuildResponse } from "../buildCore";
   import BrainControls from "./BrainControls.svelte";
+  import EmptyState from "../EmptyState.svelte";
+  import Icon from "../Icon.svelte";
   import Loader from "../Loader.svelte";
+  import PageActions from "../PageActions.svelte";
+  import { useWorkspaceContext } from "../workspaceContext.svelte";
 
-  let {
-    active = true,
-    revision = 0,
-    start,
-    end,
-  }: {
-    active?: boolean;
-    revision?: number;
-    /** Home's corner controls: `start` top-left, `end` in View's row top-right. */
-    start?: Snippet;
-    end?: Snippet;
-  } = $props();
+  /**
+   * Every record and every edit in the workspace as one point of light, in a brain. Its View panel is opened from the
+   * page's header; a group opened on its own is the header's path.
+   */
+  let { active = true, revision = 0 }: { active?: boolean; revision?: number } = $props();
+  const pane = useWorkspaceContext();
+  const panelId = $props.id();
 
-  const LEGEND_LIMIT = 9;
+  const LEGEND_LIMIT = 12;
   const reducedMotion = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   // The view and picked colours are build preferences (ui.brain); the panel's open state is this device's.
   let view = $state<BrainView>(brainView(buildStore.build.ui.brain, loadBrainPanel()));
   let picks = $state(brainColours(buildStore.build.ui.brain.colors));
-  /** Sliders and colour wells change many times a second: the build is written once they settle. */
+  /** A colour well changes many times a second: the build is written once it settles. */
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   function saveSoon() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       saveTimer = undefined;
-      void setPreferences({ ui: { brain: { ...brainPreference(view), colors: picks } } });
+      void save();
     }, 400);
+  }
+  async function save() {
+    const kept = picks;
+    const before = brainColours(buildStore.build.ui.brain.colors);
+    const saved = await setPreferences({ ui: { brain: { ...brainPreference(view), colors: kept } } });
+    if (!saved || !BRAIN_GROUPINGS.some(({ id }) => Object.keys(before[id]).some((key) => !kept[id][key]))) return;
+    // Preferences only ever merge: a colour given back to the theme is taken out of the build file itself.
+    try {
+      const { text, revision: base } = await api<BuildResponse>("/build");
+      const file = JSON.parse(text);
+      file.ui.brain.colors = kept;
+      await api("/build/save", { text: `${JSON.stringify(file, null, 2)}\n`, base });
+      await reloadBuild();
+    } catch (cause) {
+      buildStore.error = `Could not reset the colours: ${(cause as Error).message}`;
+    }
   }
   // Another window, the build editor or an install changed the build: follow it unless an edit here is pending.
   $effect(() => onBuildChange((next) => {
@@ -45,15 +59,14 @@
     picks = brainColours(next.ui.brain.colors);
   }));
   let data = $state.raw<BrainData | null>(null);
-  let status = $state<"loading" | "ready" | "missing" | "error">("loading");
+  let status = $state<"loading" | "ready" | "error">("loading");
   let problem = $state("");
-  let renderProblem = $state(webglAvailable() ? "" : "The brain needs WebGL, which this browser does not offer. 2D still maps your workspace.");
+  let renderProblem = $state("");
+  /** The kind lit up inside the open group. */
   let focusKey = $state<string | null>(null);
-  /** The group shown on its own (clicked sphere, sector or lobe), by key. */
+  /** The group shown on its own (pressed in the brain or the legend), by key. */
   let isolatedKey = $state<string | null>(null);
   let hoverGroup = $state<number | null>(null);
-  /** Legend entry whose kinds key is open (hover or keyboard focus). */
-  let keyFor = $state<string | null>(null);
   let themeTick = $state(0);
   let hover = $state.raw<{ node: BrainNode; x: number; y: number } | null>(null);
   let birth = $state<"pending" | "running" | "done">("pending");
@@ -104,7 +117,6 @@
   /** Swatches offered by the colour editor: the theme's colours stretched to a dozen. */
   const swatches = $derived(themeColours.seeds ? expandPalette(themeColours.seeds, 12) : BRAIN_PALETTE);
   const indexOf = $derived(new Map((data?.nodes ?? []).map((node, index) => [node.id, index])));
-  const sectionLabels = $derived(new Map((data?.sections ?? []).map((section) => [section.id, section.label])));
   const focusIndex = $derived(model && focusKey !== null ? model.groups.findIndex((group) => group.key === focusKey) : -1);
   const legend = $derived(model ? (showAll ? model.groups : model.groups.slice(0, LEGEND_LIMIT)) : []);
   const grouping = $derived(BRAIN_GROUPINGS.find((item) => item.id === groupBy)?.label ?? "Section");
@@ -118,24 +130,24 @@
     if (settings) saveSoon();
   }
   function reset() {
-    focusKey = null;
-    isolatedKey = null;
-    showAll = false;
+    isolate(null);
     change({ ...DEFAULT_BRAIN_VIEW, panel: view.panel });
+    picks = brainColours(undefined);
+    saveSoon();
     scene?.resetView();
   }
-  function toggleFocus(key: string) {
-    focusKey = focusKey === key ? null : key;
+  /** Pressing a group, in the brain or the legend, opens it on its own; inside it, pressing a kind lights that up.
+   *  Pressing nothing goes back a step. */
+  function press(key: string | null) {
+    if (key === null) focusKey === null ? isolate(null) : (focusKey = null);
+    else if (isolatedKey === null) isolate(key);
+    else focusKey = focusKey === key ? null : key;
   }
   function recolour(key: string, hex: string | null) {
     const mode = { ...picks[groupBy] };
     if (hex) mode[key] = hex.toLowerCase();
     else delete mode[key];
     picks = { ...picks, [groupBy]: mode };
-    saveSoon();
-  }
-  function resetColours() {
-    picks = { ...picks, [groupBy]: {} };
     saveSoon();
   }
   const THEME_SEEDS = ["--c1", "--c2", "--c3", "--c4", "--c5", "--c6", "--br-structure", "--br-signal", "--br-go", "--br-reference", "--br-caution", "--br-alternate", "--br-danger"];
@@ -165,7 +177,6 @@
     isolatedKey = key;
     focusKey = null;
     hoverGroup = null;
-    keyFor = null;
     showAll = false;
   }
   function onkeydown(event: KeyboardEvent) {
@@ -185,11 +196,8 @@
       status = "ready";
     } catch (cause) {
       if (current !== request) return;
-      if ((cause as { status?: number }).status === 404) status = "missing";
-      else {
-        status = "error";
-        problem = (cause as Error).message;
-      }
+      status = "error";
+      problem = (cause as Error).message;
     }
   }
 
@@ -208,14 +216,6 @@
     const index = indexOf.get(id);
     return index === undefined || !placement ? null : Array.from(placement.positions.subarray(index * 3, index * 3 + 3));
   }
-  /** Highlights a workspace section, when the brain is grouped by section or group. */
-  export function focusSection(section: string) {
-    const key = groupBy === "section" ? section : groupBy === "group" ? data?.sections.find((item) => item.id === section)?.group : undefined;
-    if (!key || !allGroups?.groups.some((group) => group.key === key)) return;
-    if (isolatedKey !== null) isolate(null);
-    focusKey = key;
-  }
-
   /** Relative luminance of what shows through the canvas: the stage's ancestors' backgrounds composited. */
   function parseColour(text: string): [number, number, number, number] | null {
     const srgb = /color\(srgb\s+([^)]+)\)/.exec(text);
@@ -260,8 +260,8 @@
   function placeLabels() {
     if (!scene || !root || view.labels === "off" || !model) return;
     const box = root.getBoundingClientRect();
-    // The View panel, legend and back pill are taken from the start: labels never hide under them.
-    const taken: [number, number, number, number][] = [...root.querySelectorAll(".controls, .legend p, .legend > ul > li, .back")].map((element) => {
+    // The View panel and the legend are taken from the start: labels never hide under them.
+    const taken: [number, number, number, number][] = [...root.querySelectorAll(".brain-view, .legend > li")].map((element) => {
       const rect = element.getBoundingClientRect();
       return [rect.left - box.left, rect.top - box.top, rect.right - box.left, rect.bottom - box.top];
     });
@@ -293,11 +293,11 @@
     }
   }
 
-  /** The open View panel covers the stage's right edge: the scene frames the brain left of it. */
+  /** The open View panel covers the stage's right edge (or, on a phone, its foot): the scene frames the brain left of it. */
   function measureInset() {
     if (!scene || !root) return;
-    const panel = view.panel ? root.querySelector(".controls .panel") : null;
-    scene.setInset(panel ? root.getBoundingClientRect().right - panel.getBoundingClientRect().left + 8 : 0);
+    const width = view.panel ? root.querySelector<HTMLElement>(".brain-view")?.offsetWidth ?? 0 : 0;
+    scene.setInset(width < root.offsetWidth ? width : 0);
   }
 
   onMount(() => {
@@ -306,34 +306,26 @@
     void load();
     const stageSize = new ResizeObserver(() => measureInset());
     if (root) stageSize.observe(root);
-    if (!renderProblem)
-      void import("./brainScene").then(({ createBrainScene }) => {
-        if (disposed || !host) return;
-        try {
-          created = createBrainScene(host, {
-            reducedMotion,
-            onHover(index, group, x, y) {
-              const node = index === null ? null : data?.nodes[index];
-              const box = root?.getBoundingClientRect();
-              hover = node && box && view.labels !== "off" ? { node, x: x - box.left, y: y - box.top } : null;
-              hoverGroup = group;
-            },
-            onPick(_, group) {
-              // A click opens the group under the pointer on its own; inside it, a click highlights one kind.
-              const picked = group === null || !model ? null : model.groups[group];
-              if (isolatedKey === null) {
-                if (picked) isolate(picked.key);
-                else focusKey = null;
-              } else if (picked) toggleFocus(picked.key);
-            },
-            onFrame: placeLabels,
-            onBirth(done) { birth = done ? "done" : "running"; },
-          });
-          scene = created;
-        } catch (cause) {
-          renderProblem = `The brain could not start WebGL (${(cause as Error).message}). 2D still maps your workspace.`;
-        }
-      });
+    void import("./brainScene").then(({ createBrainScene }) => {
+      if (disposed || !host) return;
+      try {
+        created = createBrainScene(host, {
+          reducedMotion,
+          onHover(index, group, x, y) {
+            const node = index === null ? null : data?.nodes[index];
+            const box = root?.getBoundingClientRect();
+            hover = node && box && view.labels !== "off" ? { node, x: x - box.left, y: y - box.top } : null;
+            hoverGroup = group;
+          },
+          onPick: (_, group) => press(group === null ? null : model?.groups[group]?.key ?? null),
+          onFrame: placeLabels,
+          onBirth(done) { birth = done ? "done" : "running"; },
+        });
+        scene = created;
+      } catch (cause) {
+        renderProblem = (cause as Error).message;
+      }
+    });
     const onTheme = () => (themeTick += 1);
     window.addEventListener(THEME_EVENT, onTheme);
     return () => {
@@ -395,6 +387,11 @@
   $effect(() => {
     if (isolatedKey !== null && allGroups && isolated < 0) isolatedKey = null;
   });
+  $effect(() => {
+    if (!isolatedGroup) return;
+    pane.setTrail("brain", [{ label: isolatedGroup.label }], () => isolate(null));
+    return () => pane.clearTrail("brain");
+  });
   $effect(() => { scene?.setMotion(view.turning && !reducedMotion, view.speed); });
   $effect(() => { scene?.setPointSize(view.pointSize); });
   $effect(() => {
@@ -414,6 +411,7 @@
     }
   });
 
+  const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
   function dateText(at: string | null) {
     const date = at ? new Date(at) : null;
     return date && !Number.isNaN(date.getTime())
@@ -424,7 +422,11 @@
 
 <svelte:window {onkeydown} />
 
-{#snippet kindName(group: { label: string; shades: { edit: boolean }[] })}{group.label}{#if isolatedGroup && group.shades[0]?.edit}<em>{" edits"}</em>{/if}{/snippet}
+{#snippet kindName(group: { label: string; shades: { edit: boolean }[] })}{sentence(group.label)}{#if isolatedGroup && group.shades[0]?.edit}<em>{" edits"}</em>{/if}{/snippet}
+
+<PageActions>
+  <button type="button" class="icon-button" aria-label="View" title="View" aria-expanded={view.panel} aria-controls={panelId} onclick={() => change({ ...view, panel: !view.panel })}><Icon name="customise" size={16} /></button>
+</PageActions>
 
 <div
   class="brain"
@@ -433,46 +435,22 @@
   data-birth={birth}
   data-layout={view.layout}
   data-background={view.background}
-  data-backdrop={backdropTone.cover > 0.5 ? "light" : "dark"}
   data-isolated={isolatedKey ?? undefined}
   data-hover-group={hoverKey ?? undefined}
 >
-  <p class="sr-only">
-    Every record and every edit in your workspace drawn as a point of light in a brain made of a glowing neural network: records are its neurons, folded into one region of the cortex per {grouping.toLowerCase()}; each {grouping.toLowerCase()}'s edits travel the fibre tracts into its region, newest nearest the brain's centre.
-    Drag to rotate, scroll to zoom, click a group to open it on its own and press Escape to return. The legend below highlights one {grouping.toLowerCase()} at a time.
-  </p>
+  <p class="sr-only">Every record and edit as a point of light, grouped by {grouping.toLowerCase()}. Drag to turn, scroll to zoom. The legend opens a group; Escape goes back.</p>
   <div class="canvas" bind:this={host}></div>
 
-  {#if renderProblem}
-    <div class="state"><p class="title">The brain cannot be drawn here</p><p>{renderProblem}</p></div>
-  {:else if status === "missing"}
-    <div class="state" role="status">
-      <p class="title">The brain needs the newer backend</p>
-      <p>Update rika! to see the Brain; 2D still maps your workspace.</p>
-    </div>
-  {:else if status === "error"}
-    <div class="state" role="alert">
-      <p class="title">The brain could not load</p>
-      <p>{problem}</p>
-      <button type="button" onclick={() => { status = "loading"; void load(); }}>Retry</button>
-    </div>
-  {:else if status === "loading"}
-    <div class="state"><Loader kind="view" label="Waking the brain…" /></div>
-  {:else if data && !data.nodes.length}
-    <div class="state" role="status">
-      <p class="title">Nothing to draw yet</p>
-      <p>Records and edits appear here as points while you work.</p>
-    </div>
-  {/if}
-
-  {#if start || isolatedGroup}
-    <div class="start">
-      {@render start?.()}
-      {#if isolatedGroup}
-        <button type="button" class="back" aria-label={`Back to all ${grouping.toLowerCase()}s`} onclick={() => isolate(null)}>
-          <span aria-hidden="true">←</span> All<span class="sep" aria-hidden="true">·</span><i style:background={isolatedGroup.hex}></i>{isolatedGroup.label}
-        </button>
-      {/if}
+  {#if renderProblem || status !== "ready" || !data?.nodes.length}
+    <div class="state">
+      {#if renderProblem}<EmptyState title="The Brain cannot be drawn here"><p role="alert">{renderProblem}</p></EmptyState>
+      {:else if status === "error"}
+        <EmptyState title="The Brain could not load">
+          <p role="alert">{problem}</p>
+          {#snippet actions()}<button type="button" class="button primary" onclick={() => { status = "loading"; void load(); }}>Try again</button>{/snippet}
+        </EmptyState>
+      {:else if status === "loading"}<Loader kind="view" label="Drawing the Brain…" />
+      {:else}<EmptyState title="Nothing here yet" />{/if}
     </div>
   {/if}
 
@@ -490,168 +468,92 @@
   {/if}
 
   {#if hover}
-    <div class="tooltip" role="tooltip" style:transform={`translate(${hover.x + 14}px, ${hover.y + 14}px)`}>
+    <div class="tip" role="tooltip" style:transform={`translate(${hover.x + 14}px, ${hover.y + 14}px)`}>
       <strong>{hover.node.label}</strong>
-      <span>{sectionLabels.get(hover.node.section) ?? hover.node.section} · {hover.node.type} · {dateText(hover.node.at)}</span>
+      <span>{sentence(hover.node.type)}, {dateText(hover.node.at)}</span>
     </div>
   {/if}
 
-  {#if model && model.groups.length}
-    <div class="legend" class:panel-open={view.panel}>
-      <p>{#if isolatedGroup}{isolatedGroup.label} by kind{:else}By {grouping.toLowerCase()}{/if}</p>
-      <p>Records + edits</p>
-      <ul aria-label="Legend">
-        {#each legend as group, index (group.key)}
-          <li
-            onmouseenter={() => (keyFor = group.key)}
-            onmouseleave={() => (keyFor = null)}
-            onfocusin={() => (keyFor = group.key)}
-            onfocusout={() => (keyFor = null)}
-          >
-            <button
-              type="button"
-              data-key={group.key}
-              aria-pressed={focusKey === group.key}
-              class:dim={focusKey !== null && focusKey !== group.key}
-              class:hot={hoverGroup === index}
-              title={`${group.records} records · ${group.edits} edits`}
-              onclick={() => toggleFocus(group.key)}
-            ><i style:background={group.hex} style:box-shadow={`0 0 6px ${group.hex}`}></i><span class="name">{@render kindName(group)}</span><span class="count">{group.records + group.edits}</span></button>
-            {#if keyFor === group.key && group.shades.length > 1}
-              <ul class="kinds" aria-label={`${group.label} kinds`}>
-                {#each group.shades.slice(0, 10) as shade (shade.key)}
-                  <li data-kind={shade.key}><i style:background={shade.hex}></i><span class="name">{shade.label}{#if shade.edit}<em>{" edits"}</em>{/if}</span><span class="count">{shade.count}</span></li>
-                {/each}
-                {#if group.shades.length > 10}<li class="rest">{group.shades.length - 10} more kinds</li>{/if}
-              </ul>
-            {/if}
-          </li>
-        {/each}
-        {#if model.groups.length > LEGEND_LIMIT}
-          <li><button type="button" class="more" onclick={() => (showAll = !showAll)}>{showAll ? "Fewer" : `${model.groups.length - LEGEND_LIMIT} more`}</button></li>
-        {/if}
-      </ul>
-    </div>
+  {#if model?.groups.length}
+    <ul class="legend" class:beside={view.panel} aria-label="Legend">
+      {#each legend as group, index (group.key)}
+        <li>
+          <button
+            type="button"
+            data-key={group.key}
+            aria-pressed={isolatedKey === null ? undefined : focusKey === group.key}
+            class:dim={focusKey !== null && focusKey !== group.key}
+            class:hot={hoverGroup === index}
+            onpointerenter={() => (hoverGroup = index)}
+            onpointerleave={() => (hoverGroup = null)}
+            onclick={() => press(group.key)}
+          ><i style:background={group.hex}></i><span class="name">{@render kindName(group)}</span><span class="count">{(group.records + group.edits).toLocaleString()}</span></button>
+        </li>
+      {/each}
+      {#if model.groups.length > LEGEND_LIMIT}
+        <li><button type="button" onclick={() => (showAll = !showAll)}>{showAll ? "Fewer" : `${model.groups.length - LEGEND_LIMIT} more`}</button></li>
+      {/if}
+    </ul>
   {/if}
 
-  <BrainControls
-    {view}
-    {reducedMotion}
-    colours={allGroups?.groups ?? []}
-    {swatches}
-    picked={picks[groupBy]}
-    onrecolour={recolour}
-    onresetcolours={resetColours}
-    onchange={change}
-    onreset={reset}
-    lead={end}
-  />
+  {#if view.panel}
+    <BrainControls
+      id={panelId}
+      {view}
+      {reducedMotion}
+      colours={allGroups?.groups ?? []}
+      {swatches}
+      picked={picks[groupBy]}
+      onrecolour={recolour}
+      onchange={change}
+      onreset={reset}
+      onclose={() => change({ ...view, panel: false })}
+    />
+  {/if}
 </div>
 
 <style>
   .brain {
     position: absolute;
     inset: 0;
-    z-index: 2;
     overflow: hidden;
-    /* Transparent: the theme's backdrop shows through and text takes the theme's inks. */
-    --brain-ink: var(--ink, #f2f2f2);
-    --brain-strong: var(--ink, #fff);
-    --brain-text: var(--ink, #e8e8e8);
-    --brain-label: color-mix(in srgb, var(--ink, #d8d8d8) 90%, transparent);
-    --brain-count: var(--muted, #cfcfcf);
-    --brain-mute: var(--muted, #a8a8a8);
-    --brain-quiet: var(--subtle, #8c8c8c);
-    --brain-faint: var(--subtle, #7d7d7d);
-    --brain-ground: var(--br-panel, #000);
-    --brain-ground-solid: var(--solid-void, #000);
-    --brain-surface: var(--br-panel, rgba(0, 0, 0, 0.88));
-    --brain-tip: color-mix(in srgb, var(--solid-panel, #000) 92%, transparent);
-    --brain-edge: var(--br-line, #333);
-    --brain-edge-soft: var(--hairline, #262626);
-    --brain-rule: var(--hairline, #1c1c1c);
-    --brain-track: var(--br-line, #3a3a3a);
-    --brain-edge-hot: var(--br-lineHot, #8a8a8a);
-    --brain-halo: var(--solid-void, #000);
-    --brain-blur: var(--glass, none);
-    background: transparent;
-    color: var(--brain-ink);
-    font: 12px/1.35 var(--br-font-ui, system-ui, sans-serif);
+    color: var(--ink);
+    font-size: var(--fs-label);
   }
-  /* Black: the original night-sky stage. */
+  /* Black: a night sky under any theme, so what is drawn on it takes light inks. */
   .brain[data-background="black"] {
-    --brain-ink: #f2f2f2;
-    --brain-strong: #fff;
-    --brain-text: #e8e8e8;
-    --brain-label: #d8d8d8;
-    --brain-count: #cfcfcf;
-    --brain-mute: #a8a8a8;
-    --brain-quiet: #8c8c8c;
-    --brain-faint: #7d7d7d;
-    --brain-ground: #000;
-    --brain-ground-solid: #000;
-    --brain-surface: rgba(0, 0, 0, 0.88);
-    --brain-tip: rgba(0, 0, 0, 0.86);
-    --brain-edge: #333;
-    --brain-edge-soft: #262626;
-    --brain-rule: #1c1c1c;
-    --brain-track: #3a3a3a;
-    --brain-edge-hot: #8a8a8a;
-    --brain-halo: #000;
-    --brain-blur: none;
+    --ink: #f2f2f2;
+    --muted: #a8a8a8;
+    --subtle: #8c8c8c;
+    --hairline: #2c2c2c;
+    --wash: rgba(255, 255, 255, 0.08);
+    --solid-void: #000;
+    --solid-panel: #0c0c0c;
+    --solid-inset: #000;
     background: #000;
   }
   .canvas {
     position: absolute;
     inset: 0;
   }
-  .sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
   .state {
     position: absolute;
-    inset: 50% auto auto 50%;
-    transform: translate(-50%, -50%);
-    width: min(360px, calc(100% - 40px));
-    text-align: center;
-    color: var(--brain-mute);
-    font-size: 12px;
-  }
-  .state p {
-    margin: 0 0 6px;
-  }
-  .state .title {
-    color: var(--brain-ink);
-    font-size: 13px;
-  }
-  .state button {
-    margin-top: 6px;
-    padding: 3px 10px;
-    font: inherit;
-    color: var(--brain-ink);
-    background: var(--brain-ground);
-    border: 1px solid var(--brain-edge);
-    border-radius: 3px;
-    cursor: pointer;
+    inset: 0;
+    display: grid;
+    place-items: center;
   }
   .labels span {
     position: absolute;
     top: 0;
     left: 0;
-    font-size: 10px;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
+    color: var(--ink);
+    font-weight: 500;
     white-space: nowrap;
-    color: var(--brain-label);
-    text-shadow: 0 0 6px var(--brain-halo), 0 0 2px var(--brain-halo);
+    /* Points pass behind a label: a little ground keeps it readable. */
+    text-shadow: 0 0 4px var(--solid-panel), 0 0 2px var(--solid-panel);
     pointer-events: none;
     will-change: transform;
-    transition: opacity 0.15s;
+    transition: opacity var(--motion-ms, 140ms);
   }
   .labels span.dim {
     opacity: 0.3;
@@ -661,53 +563,13 @@
   }
   .labels span.hot {
     z-index: 1;
-    color: var(--brain-strong);
-    font-weight: 600;
     opacity: 1;
   }
-  .labels em,
-  .legend em {
-    font-style: normal;
+  em {
     opacity: 0.7;
+    font-style: normal;
   }
-  /* Home's corner controls, then the way back from one isolated group to all of them. */
-  .start {
-    position: absolute;
-    top: 14px;
-    left: 14px;
-    z-index: 4;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .back {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 28px;
-    padding: 0 12px;
-    font: inherit;
-    font-size: 11.5px;
-    color: var(--brain-ink);
-    background: var(--brain-ground);
-    border: 1px solid var(--brain-track);
-    border-radius: 999px;
-    backdrop-filter: var(--brain-blur);
-    -webkit-backdrop-filter: var(--brain-blur);
-    cursor: pointer;
-  }
-  .back:hover {
-    border-color: var(--brain-edge-hot);
-  }
-  .back .sep {
-    color: var(--brain-mute);
-  }
-  .back i {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-  }
-  .tooltip {
+  .tip {
     position: absolute;
     top: 0;
     left: 0;
@@ -715,151 +577,88 @@
     display: grid;
     gap: 2px;
     max-width: 300px;
-    padding: 6px 9px;
-    background: var(--brain-tip);
-    border: 1px solid var(--brain-edge);
-    border-radius: 3px;
+    padding: 7px 10px;
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-field);
+    background: color-mix(in srgb, var(--solid-panel) 94%, transparent);
     pointer-events: none;
-    font-size: 11px;
   }
-  .tooltip strong {
-    font-weight: 500;
-    color: var(--brain-strong);
+  .tip strong {
     overflow: hidden;
+    font-weight: 500;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .tooltip span {
-    color: var(--brain-mute);
+  .tip span {
+    color: var(--muted);
   }
-  /* Spans the stage bottom like mindcorpus' legend; only its buttons take the pointer. */
+  /* One quiet row at the foot; between its buttons the brain can still be turned. */
   .legend {
     position: absolute;
-    left: 20px;
-    bottom: 16px;
+    right: calc(var(--page-x) - 8px);
+    bottom: 12px;
+    left: calc(var(--page-x) - 8px);
     z-index: 3;
-    width: calc(100% - 40px);
-    pointer-events: none;
-  }
-  .legend.panel-open {
-    width: calc(100% - 290px);
-  }
-  .legend p {
-    margin: 0 0 10px;
-    font-size: 10.5px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--brain-label);
-    text-shadow: 0 0 6px var(--brain-halo);
-  }
-  .legend p + p {
-    margin-bottom: 12px;
-    color: var(--brain-quiet);
-  }
-  .legend ul {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, 172px);
-    gap: 6px 28px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 8px;
     margin: 0;
     padding: 0;
     list-style: none;
+    pointer-events: none;
+  }
+  .legend.beside {
+    right: 320px;
   }
   .legend button {
-    display: grid;
-    grid-template-columns: 8px minmax(0, 1fr) auto;
+    display: flex;
     align-items: center;
-    gap: 9px;
-    width: 100%;
-    padding: 2px 0;
-    font: inherit;
-    color: var(--brain-text);
-    text-shadow: 0 0 6px var(--brain-halo);
-    text-align: left;
+    gap: 7px;
+    min-height: 30px;
+    padding: 0 8px;
+    border-radius: var(--r-item);
     background: none;
-    border: 0;
-    cursor: pointer;
+    color: var(--muted);
     pointer-events: auto;
-    transition: opacity 0.2s;
-  }
-  .legend button i {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-  }
-  .legend .name {
-    overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .legend li {
-    position: relative;
+  .legend button:is(:hover, .hot, [aria-pressed="true"]) {
+    color: var(--ink);
   }
-  .legend .count {
-    color: var(--brain-count);
-    font-variant-numeric: tabular-nums;
+  .legend button:is(:hover, [aria-pressed="true"]) {
+    background: var(--wash);
   }
   .legend button.dim {
-    opacity: 0.35;
+    opacity: 0.45;
   }
-  .legend button.hot .name,
-  .legend button[aria-pressed="true"] .name {
-    color: var(--brain-strong);
-    text-decoration: underline;
-    text-underline-offset: 3px;
+  .legend i {
+    width: 6px;
+    height: 6px;
+    border-radius: min(2px, var(--r-panel));
   }
-  .legend .more {
-    display: block;
-    color: var(--brain-mute);
+  .legend .count {
+    color: var(--subtle);
+    font-variant-numeric: tabular-nums;
   }
-  .legend button:hover .name,
-  .legend .more:hover {
-    color: var(--brain-strong);
-  }
-  /* The kinds inside a legend entry, shown while it is hovered or focused. */
-  .legend .kinds {
-    position: absolute;
-    left: -8px;
-    bottom: calc(100% + 4px);
-    z-index: 4;
-    display: grid;
-    gap: 3px;
-    min-width: 188px;
-    margin: 0;
-    padding: 7px 8px;
-    list-style: none;
-    background: var(--brain-tip);
-    border: 1px solid var(--brain-edge);
-    border-radius: 3px;
-    backdrop-filter: var(--brain-blur);
-    -webkit-backdrop-filter: var(--brain-blur);
-    pointer-events: none;
-    font-size: 11px;
-  }
-  .legend .kinds li {
-    display: grid;
-    grid-template-columns: 8px minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 8px;
-    color: var(--brain-text);
-  }
-  .legend .kinds i {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-  }
-  .legend .kinds .rest {
-    display: block;
-    color: var(--brain-mute);
-  }
-  .legend button:focus-visible,
-  .state button:focus-visible,
-  .back:focus-visible {
-    outline: 1px solid var(--brain-strong);
-    outline-offset: 2px;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .legend button {
-      transition: none;
+  @media (max-width: 760px) {
+    .brain:has(:global(.brain-view)) .canvas {
+      bottom: 58%;
+    }
+    /* One line that slides, not a block over the brain. */
+    .legend {
+      right: 0;
+      left: 0;
+      flex-wrap: nowrap;
+      padding: 0 6px;
+      overflow-x: auto;
+      pointer-events: auto;
+      scrollbar-width: none;
+    }
+    .legend.beside {
+      display: none;
+    }
+    .legend li {
+      flex: none;
     }
   }
 </style>

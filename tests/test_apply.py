@@ -2074,6 +2074,7 @@ def test_approved_fill_uploads_only_reviewed_bytes_after_default_changes(space, 
         await document.querySelector('input[type=file]').files[0].arrayBuffer()
     ))""", page_realm=True)
     assert bytes(content) == expected
+    assert _files(page, "input[type=file]") == ["Pat_Quinn_Tester_Resume.pdf"], "what the employer sees it called"
     assert _watched_tab(job, page, report).resume_id == reviewed["id"]
     _assert_nothing_submitted(page)
 
@@ -2090,16 +2091,23 @@ def test_approved_upload_checks_source_and_snapshot_at_upload(space, monkeypatch
     elif change == "missing":
         path.unlink()
     else:
-        folder = space.settings.data_dir / "approved_resumes"
+        folder = space.settings.data_dir / "approved_resumes" / reviewed["file_hash"]
         folder.mkdir(parents=True)
-        frozen = folder / f"{reviewed['file_hash']}.pdf"
+        frozen = folder / "Pat_Tester_Resume.pdf"
         if change == "symlink":
             frozen.symlink_to(path)
         else:
             frozen.write_bytes(b"not the reviewed bytes")
     monkeypatch.setattr(filler, "upload", lambda *a: pytest.fail("Unapproved bytes must not upload"))
     with pytest.raises(filler.ApprovalError, match="review the plan again"):
-        filler._upload_approved(None, "resume-input", path, approval, job.id, space.conn, space.settings)
+        filler._upload_approved(None, "resume-input", path, approval, job.id, space.conn, space.settings, "Pat Tester")
+
+
+@pytest.mark.parametrize("name, called", [("Pat Quinn Tester", "Pat_Quinn_Tester_Resume.pdf"), ("José Núñez-O'Hara", "Jose_Nunez-OHara_Resume.pdf"),
+                                          ("../a/b", "a_b_Resume.pdf"), ("李雷", "Resume.pdf")])
+def test_an_uploaded_resume_is_called_after_its_owner(name, called):
+    from kitty.core.apply import filler
+    assert filler._resume_name(name) == called
 
 
 def test_firefox_start_requires_desktop_but_reuses_existing_browser(space, monkeypatch):

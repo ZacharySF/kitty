@@ -646,4 +646,4 @@ def test_the_worker_answers_only_the_python_insight_routes(workspace, tmp_path):
         assert site.request("/api/finder/999/approve", {"confirm": True}) == (
             409, {"error": "Candidate is missing or already decided"})
         assert site.request("/api/ai/preview", {"purpose": "summarize", "text": "x"}) == (
-            409, {"error": "Add your OpenRouter API key in AI settings first"})
+            409, {"error": "Add your OpenRouter API key in Settings → Rika first"})

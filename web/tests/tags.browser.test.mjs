@@ -1,4 +1,4 @@
-// Auto-tags (Q13) end to end in a real browser against a real rika! server (`kitty-web
+// Auto-tags end to end in a real browser against a real rika! server (`kitty-web
 // --demo`: a disposable synthetic workspace; tests/kittyServer.js): the faint underline and
 // Tab to attach, Esc remembered across a reload, Always attach then removal never re-attached,
 // and a tag page's backlinks and Link all.
@@ -58,7 +58,7 @@ const block = (page, n) => page.getByRole("textbox", { name: `Block ${n}`, exact
 const underlined = (page) => page.evaluate(() => [...(CSS.highlights.get("kitty-tag-suggestion") ?? [])].map((range) => range.toString()));
 const chips = (page, n) => page.getByRole("list", { name: `Tags of block ${n}` }).getByRole("button", { name: /^#/ }).allTextContents();
 async function write(page, text) {
-  await page.getByRole("button", { name: "Start writing…" }).click();
+  await page.getByRole("button", { name: /^Write, or type/ }).click();
   await block(page, 1).waitFor();
   await page.keyboard.type(text);
 }

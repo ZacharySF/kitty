@@ -1,4 +1,4 @@
-"""Settings → Apply → Accounts (proposal-07 Step 4): the account registry and family grants.
+"""Settings → Accounts (proposal-07 Step 4): the account registry and family grants.
 
 Page routes (owner windows only: every ``/api`` route needs the per-launch UI secret,
 kitty.web_auth; agents and paired programs cannot reach them)::

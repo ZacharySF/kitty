@@ -3,13 +3,14 @@
   import { api } from "./api";
   import { prefersReducedMotion } from "./appearance";
   import EmptyState from "./EmptyState.svelte";
+  import { focusTrail } from "./focusTrail";
   import { goalHash } from "./goals/goals";
-  import { mountGraph2D } from "./graph2d";
-  import type { GraphNode, GraphLink, GraphRenderer } from "./graph3d";
-  import { graphPhysics } from "./graphPreferences";
+  import { mountGraph, type GraphHandle, type GraphLink, type GraphNode } from "./graph";
   import Icon from "./Icon.svelte";
   import { onBlockChange } from "./live";
-  import EditDrawer from "./ui/EditDrawer.svelte";
+  import { itemKey, ROOT_KINDS } from "./notes/place";
+  import PageActions from "./PageActions.svelte";
+  import FullscreenButton from "./ui/FullscreenButton.svelte";
   import Select from "./ui/Select.svelte";
   import { useWorkspaceContext } from "./workspaceContext.svelte";
 
@@ -17,8 +18,8 @@
    * Aspire: things to do some day, typed in one line. Each is a block of the Aspire note page
    * (kitty.core.aspire), so its [[links]], #tags and references connect it like any note. The
    * page is the map: aspirations in the accent, what they link (and what links them) around them;
-   * drag an aspiration onto any node to link it (an arrow from it to that node), or pick one in
-   * its drawer's Link to. The list beside it holds the same nodes for the keyboard and screen readers.
+   * drag an aspiration onto any node to link it (an arrow from it to that node), or pick one under
+   * Link to in its panel. The list holds the same nodes, for the keyboard and screen readers too.
    */
   type Kind = "aspiration" | "note" | "goal" | "tag" | "topic";
   type AspireNode = { id: string; kind: Kind; label: string; ref: string | number | null; text?: string; number?: number; type?: string };
@@ -29,12 +30,8 @@
   /** What is typed but not saved yet survives a reload or a closed tab. */
   const DRAFT = "kitty.aspire.draft";
   const KINDS: Record<Kind, string> = { aspiration: "Aspiration", note: "Note", goal: "Goal", tag: "Tag", topic: "Topic" };
-  /** Roots other than note pages that link an aspiration, and the view that opens each. */
-  const ROOTS: Record<string, { label: string; hash: string }> = {
-    document: { label: "Document", hash: "#documents" },
-    quick_note: { label: "Quick note", hash: "#quick-notes" },
-    sheet: { label: "Sheet", hash: "#sheets" },
-  };
+  /** What a note that is not a page is called. */
+  const ROOTS: Record<string, string> = { document: "Document", quick_note: "Quick note", sheet: "Sheet" };
 
   let draft = $state(readDraft());
   let saving = $state(false);
@@ -42,6 +39,7 @@
   let data = $state.raw<AspireMap | null>(null);
   let loadError = $state("");
   let listOpen = $state(false);
+  /** The aspiration open in the panel at the right. */
   let editing = $state.raw<AspireNode | null>(null);
   let editText = $state("");
   let editError = $state("");
@@ -49,9 +47,8 @@
   let said = $state("");
   let linkError = $state("");
   let editBusy = $state(false);
-  let field = $state<HTMLInputElement>();
   let container = $state<HTMLDivElement>();
-  let graph = $state.raw<GraphRenderer | null>(null);
+  let graph = $state.raw<GraphHandle | null>(null);
   let shown: { nodes: GraphNode[]; links: GraphLink[] } | null = null;
   let loads = 0;
 
@@ -67,10 +64,10 @@
   const linked = $derived(data?.nodes.filter(node => node.kind !== "aspiration") ?? []);
   const graphData = $derived(data && {
     nodes: data.nodes.map((node): GraphNode => ({ id: node.id, label: node.label, group: KINDS[node.kind], accent: node.kind === "aspiration",
-      detail: node.type ? ROOTS[node.type]?.label : undefined })),
+      detail: node.type ? ROOTS[node.type] : undefined })),
     links: data.links.map(link => ({ source: link.source, target: link.target, directed: true })),
   });
-  /** Every node's neighbours, either way along a link: the list's and the drawer's connections. */
+  /** Every node's neighbours, either way along a link: the list's and the panel's connections. */
   const neighbours = $derived.by(() => {
     const byId = new Map(data?.nodes.map(node => [node.id, node]));
     const found = new Map<string, AspireNode[]>();
@@ -81,7 +78,7 @@
     }
     return found;
   });
-  const kindOf = (node: AspireNode) => (node.type && ROOTS[node.type]?.label) || KINDS[node.kind];
+  const kindOf = (node: AspireNode) => (node.type && ROOTS[node.type]) || KINDS[node.kind];
 
   async function load() {
     const ticket = ++loads;
@@ -118,8 +115,8 @@
       editing = node;
       editText = node.text ?? node.label;
       editError = "";
-    } else if (node.kind === "note") {
-      location.hash = node.type === "page" ? `#notes/${node.number}` : ROOTS[node.type ?? ""]?.hash ?? "#notes";
+    } else if (node.kind === "note" && node.number) {
+      location.hash = itemKey({ kind: ROOT_KINDS[node.type ?? "page"], id: node.number });
     } else if (node.kind === "goal" && node.ref !== null) {
       location.hash = goalHash(node.ref);
     } else {
@@ -127,14 +124,21 @@
     }
   }
 
+  /** The panel follows its aspiration as the map now has it. */
+  function refresh(id: string) {
+    const fresh = data?.nodes.find(node => node.id === id);
+    if (fresh) { editing = fresh; editText = fresh.text ?? fresh.label; }
+  }
+
   async function saveEdit() {
     if (!editing || editBusy) return;
     editBusy = true;
     editError = "";
     try {
-      await api(`/aspire/${encodeURIComponent(String(editing.ref))}`, { text: editText });
-      editing = null;
+      const { id, ref } = editing;
+      await api(`/aspire/${encodeURIComponent(String(ref))}`, { text: editText });
       await load();
+      if (editing?.id === id) refresh(id);
     } catch (cause) {
       editError = (cause as Error).message;
     } finally {
@@ -150,8 +154,7 @@
       const made = await api<{ seq: number | null }>(`/aspire/${encodeURIComponent(String(from.ref))}/link`, { target });
       await load();
       said = made.seq === null ? `${from.label} already links to ${name}` : `Linked ${from.label} to ${name}`;
-      const fresh = data?.nodes.find(node => node.id === from.id);
-      if (fresh && editing?.id === from.id) { editing = fresh; editText = fresh.text ?? fresh.label; }
+      if (editing?.id === from.id) refresh(from.id);
     } catch (cause) {
       linkError = (cause as Error).message;
     }
@@ -161,13 +164,12 @@
     const target = container;
     if (!target) return;
     let disposed = false;
-    let mounted: GraphRenderer | null = null;
+    let mounted: GraphHandle | null = null;
     const initial = untrack(() => graphData!);
-    void mountGraph2D(target, {
+    void mountGraph(target, {
       ...initial,
       layout: "force",
       allLinks: true,
-      physics: graphPhysics(),
       reducedMotion: prefersReducedMotion(),
       active: untrack(() => pane.active),
       onSelect: (picked) => {
@@ -197,10 +199,9 @@
       graph.update(graphData);
     }
   });
-  $effect(() => { graph?.setActive(pane.active); });
+  $effect(() => { graph?.setActive(pane.active && !listOpen); });
 
   onMount(() => {
-    if (pane.active) field?.focus({ preventScroll: true });
     // A change saved anywhere (a note now linking an aspiration, an edit in Notes) redraws the map.
     let timer: ReturnType<typeof setTimeout> | undefined;
     const later = () => { clearTimeout(timer); timer = setTimeout(() => void load(), 250); };
@@ -210,161 +211,139 @@
   });
 </script>
 
-{#snippet row(node: AspireNode)}
-  {@const links = neighbours.get(node.id) ?? []}
-  <li data-node-id={node.id} class:aspiration={node.kind === "aspiration"}>
-    <button type="button" onclick={() => open(node)}>{node.label}</button>
-    {#if node.kind !== "aspiration"}<small class="kind">{kindOf(node)}</small>{/if}
-    {#if links.length}<small class="links">{links.map(other => other.label).join(", ")}</small>{/if}
-  </li>
+<PageActions>
+  {#if data?.nodes.length}
+    {#if !listOpen}<button type="button" class="icon-button" aria-label="Fit all" title="Fit all" disabled={!graph} onclick={() => graph?.focus(null)}><Icon name="zoom-fit" size={15} /></button>{/if}
+    <button type="button" class="icon-button" aria-label="List view" title="List view" aria-pressed={listOpen} onclick={() => (listOpen = !listOpen)}><Icon name="menu" size={15} /></button>
+  {/if}
+  <FullscreenButton />
+</PageActions>
+
+{#snippet rows(nodes: AspireNode[])}
+  {#each nodes as node (node.id)}
+    {@const links = neighbours.get(node.id) ?? []}
+    <li data-node-id={node.id}>
+      <button type="button" class="row choice" class:aspiration={node.kind === "aspiration"} aria-label={node.label} aria-current={editing?.id === node.id ? "true" : undefined} onclick={() => open(node)}>
+        <span class="title">{node.label}</span>{#if node.kind !== "aspiration"}<small>{kindOf(node)}</small>{/if}
+        {#if links.length}<small class="links">{links.map(other => other.label).join(", ")}</small>{/if}
+      </button>
+    </li>
+  {/each}
 {/snippet}
 
-<section class="aspire" class:with-list={listOpen} aria-labelledby="aspire-title">
-  <div class="map">
-    {#if data && data.nodes.length}
+<section class="aspire" class:listed={listOpen} class:open={editing} data-fills-window aria-label="Aspire">
+  <div class="main">
+    {#if data?.nodes.length}
       <div class="canvas" bind:this={container} aria-hidden="true"></div>
     {:else if data}
-      <div class="empty">
-        <EmptyState title="Nothing here yet"><p>Type anything you want to do, then press Enter.</p></EmptyState>
-      </div>
+      <div class="empty"><EmptyState title="Nothing here yet" /></div>
     {/if}
+
+    <div class="top">
+      <label class="capture" aria-busy={saving}>
+        <Icon name="plus" size={15} />
+        <input bind:value={draft} aria-label="What do you want to do?" placeholder="What do you want to do?" maxlength="2000"
+          enterkeyhint="done" onkeydown={(event) => { if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); void capture(); } }} />
+      </label>
+      {#if captureError}<p class="error-banner" role="alert">{captureError}</p>{/if}
+      {#if linkError}<p class="error-banner" role="alert">{linkError}</p>{/if}
+      {#if loadError}<p class="error-banner" role="alert">{loadError}<button type="button" class="button" onclick={() => void load()}>Try again</button></p>{/if}
+    </div>
+
+    {#if listOpen && data}
+      <ul class="row-list list" aria-label="Aspire list">{@render rows(aspirations)}{@render rows(linked)}</ul>
+    {/if}
+    <span class="sr-only" role="status">{said}</span>
   </div>
 
-  <div class="float-row">
-    <h1 id="aspire-title">Aspire</h1>
-    <label class="capture" aria-busy={saving}>
-      <Icon name="plus" size={14} />
-      <input bind:this={field} bind:value={draft} aria-label="What do you want to do?" placeholder="What do you want to do?" maxlength="2000"
-        title="Enter saves it" enterkeyhint="done" onkeydown={(event) => { if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); void capture(); } }} />
-      <kbd aria-hidden="true">Enter</kbd>
-    </label>
-    <div class="tools" role="toolbar" aria-label="Map controls">
-      <button type="button" class="pill" aria-pressed={listOpen} onclick={() => (listOpen = !listOpen)}><Icon name="menu" size={14} />List</button>
-      <button type="button" class="icon-button" aria-label="Fit all" title="Fit all" disabled={!graph} onclick={() => graph?.focus(null)}><Icon name="expand" size={14} /></button>
-    </div>
-  </div>
-
-  <span class="sr-only" role="status">{said}</span>
-  {#if captureError || loadError || linkError}
-    <div class="float-notes">
-      {#if captureError}<p class="note" role="alert">{captureError}</p>{/if}
-      {#if linkError}<p class="note" role="alert">{linkError}</p>{/if}
-      {#if loadError}<p class="note" role="alert">{loadError} <button type="button" class="pill" onclick={() => void load()}>Try again</button></p>{/if}
-    </div>
-  {/if}
-
-  {#if listOpen && data}
-    <aside class="list-drawer" aria-label="Aspire list">
-      {#if aspirations.length}
-        <h2>Aspirations</h2>
-        <ul>{#each aspirations as node (node.id)}{@render row(node)}{/each}</ul>
+  {#key editing?.id}{#if editing}
+    {@const links = neighbours.get(editing.id) ?? []}
+    {@const choices = (data?.nodes ?? []).filter(node => node.id !== editing?.id && !links.includes(node))}
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions (Escape closes the panel from any field in it) -->
+    <aside class="node" aria-label={editing.label} tabindex="-1" use:focusTrail onkeydown={(event) => { if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); editing = null; } }}>
+      <header>
+        <textarea bind:value={editText} rows="2" maxlength="2000" aria-label="Thought"
+          onkeydown={(event) => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void saveEdit(); } }}></textarea>
+        {#if data?.page}<a class="icon-button" href={`#notes/${data.page.number}`} aria-label="Open in Notes" title="Open in Notes"><Icon name="notes" size={15} /></a>{/if}
+        <button type="button" class="icon-button" aria-label="Close" title="Close" onclick={() => (editing = null)}><Icon name="close" size={15} /></button>
+      </header>
+      {#if editText.trim() && editText.trim() !== editing.text}
+        <button type="button" class="button save" disabled={editBusy} title="Ctrl Enter" onclick={() => void saveEdit()}>Save</button>
       {/if}
-      {#if linked.length}
-        <h2>Linked</h2>
-        <ul>{#each linked as node (node.id)}{@render row(node)}{/each}</ul>
+      {#if editError}<p class="error-banner" role="alert">{editError}</p>{/if}
+      <h3 class="section-head">Linked</h3>
+      {#if links.length}
+        <ul class="linked">
+          {#each links as node (node.id)}
+            <li><button type="button" onclick={() => open(node)}><span>{node.label}</span><small>{kindOf(node)}</small></button></li>
+          {/each}
+        </ul>
       {/if}
-      {#if !data.nodes.length}<p class="none">Nothing here yet.</p>{/if}
+      {#if choices.length}
+        <Select kind="search" label="Link to" placeholder="Link to…" value=""
+          options={choices.map(node => ({ value: node.id, label: node.label, hint: kindOf(node) }))}
+          onchange={(target) => { if (editing) void linkTo(editing, target); }} />
+      {/if}
     </aside>
-  {/if}
+  {/if}{/key}
 </section>
 
-{#if editing}
-  {@const links = neighbours.get(editing.id) ?? []}
-  <EditDrawer title={editing.label} accent="var(--accent)" onclose={() => (editing = null)}>
-    <label class="field">
-      <span>Thought</span>
-      <textarea bind:value={editText} rows="4" maxlength="2000"
-        onkeydown={(event) => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void saveEdit(); } }}></textarea>
-    </label>
-    <h3>Connections</h3>
-    {#if links.length}
-      <ul class="connections">
-        {#each links as node (node.id)}
-          <li><button type="button" class="text-button" onclick={() => open(node)}>{node.label}</button><small>{kindOf(node)}</small></li>
-        {/each}
-      </ul>
-    {:else}
-      <p class="hint">Drag it onto another node, or link it with [[a note]], a #tag or a goal's title.</p>
-    {/if}
-    {@const choices = (data?.nodes ?? []).filter(node => node.id !== editing?.id && !links.includes(node))}
-    {#if choices.length}
-      <div class="field">
-        <span>Link to</span>
-        <Select kind="search" label="Link to" placeholder="Pick a node…" value=""
-          options={choices.map(node => ({ value: node.id, label: `${node.label} · ${kindOf(node)}` }))}
-          onchange={(target) => { if (editing) void linkTo(editing, target); }} />
-      </div>
-    {/if}
-    {#if editError}<p class="error" role="alert">{editError}</p>{/if}
-    {#snippet footer()}
-      <button type="button" class="pill ghost" onclick={() => { if (data?.page) location.hash = `#notes/${data.page.number}`; }}>Open in Notes</button>
-      <button type="button" class="pill primary" disabled={editBusy || !editText.trim() || editText.trim() === editing?.text} title="Ctrl Enter"
-        onclick={() => void saveEdit()}>Save changes</button>
-    {/snippet}
-  </EditDrawer>
-{/if}
-
 <style>
-  /* One full-bleed surface: the map fills it and the capture field and list float over it. */
   .aspire {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .aspire.open {
+    grid-template-columns: minmax(0, 1fr) 340px;
+  }
+  .main {
     position: relative;
-    height: calc(100dvh - var(--workbench-top, 0px) - 34px);
-    min-height: 420px;
-    overflow: hidden;
-    border-radius: var(--r-panel);
-    color: var(--ink);
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
   }
-  .map {
-    position: absolute;
-    inset: 0;
-  }
-  .with-list .map {
-    right: min(340px, 100%);
-  }
-  .canvas {
+  .canvas,
+  .empty {
     position: absolute;
     inset: 0;
   }
   .empty {
-    position: absolute;
-    inset: 0;
     display: grid;
     place-items: center;
-    padding: 24px;
   }
-  .float-row {
-    position: absolute;
-    top: 12px;
-    left: 16px;
-    right: 12px;
-    z-index: 3;
-    display: flex;
-    align-items: center;
-    gap: 10px;
+  /* Hidden, not gone: the map keeps its places and its zoom while the list is open. */
+  .listed :is(.canvas, .empty) {
+    visibility: hidden;
+  }
+  /* The add field floats over the map; in the list it is the row above it, in the same place. */
+  .top {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    flex: none;
+    gap: 8px;
+    justify-items: start;
+    padding: 12px var(--page-x);
+    border-bottom: 1px solid transparent;
     pointer-events: none;
   }
-  .float-row > * {
+  .top > * {
     pointer-events: auto;
   }
-  .float-row h1 {
-    margin: 0;
-    font-size: 22px;
-    line-height: 1.2;
-    pointer-events: none;
+  .listed .top {
+    border-color: var(--hairline);
   }
   .capture {
-    flex: 0 1 520px;
-    min-width: 0;
     display: flex;
     align-items: center;
     gap: 8px;
+    width: min(420px, 100%);
     height: var(--control-h-lg);
-    margin-right: auto;
-    padding: 0 6px 0 12px;
+    padding-inline: 11px;
     border: 1px solid var(--hairline);
     border-radius: var(--r-control);
-    background: color-mix(in srgb, var(--solid-panel, #1c1c1c) 94%, transparent);
-    box-shadow: var(--overlay-shadow);
+    background: var(--solid-panel);
     color: var(--muted);
   }
   .capture:focus-within {
@@ -377,190 +356,152 @@
     padding: 0;
     border: 0;
     background: none;
-    color: var(--ink);
-    font: 400 var(--fs-control) var(--font-ui);
     outline: none;
   }
-  .capture kbd {
-    padding: 1px 6px;
-    border: 1px solid var(--hairline);
-    border-radius: var(--r-item, 4px);
-    color: var(--muted);
-    font: 400 11px var(--font-code);
-  }
-  .tools {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px;
-    border: 1px solid var(--hairline);
-    border-radius: var(--r-control);
-    /* No backdrop blur: the map under it redraws every frame. */
-    background: color-mix(in srgb, var(--solid-panel, #1c1c1c) 94%, transparent);
-    box-shadow: var(--overlay-shadow);
-  }
-  .pill[aria-pressed="true"] {
-    background: var(--select-fill, color-mix(in srgb, var(--ink) 12%, transparent));
-    border-color: transparent;
-    color: var(--select-ink, var(--ink));
-  }
-  .pill.ghost {
-    border-color: transparent;
-    background: transparent;
-  }
-  .float-notes {
-    position: absolute;
-    top: 60px;
-    left: 16px;
-    z-index: 3;
-    max-width: min(520px, calc(100% - 32px));
-  }
-  .note {
-    display: flex;
-    align-items: center;
-    gap: 10px;
+  .error-banner {
     margin: 0;
-    padding: 6px 10px;
-    border-radius: var(--r-field);
-    background: color-mix(in srgb, var(--solid-panel, #1c1c1c) 94%, transparent);
-    color: var(--error);
-    font-size: 13px;
+    background: var(--solid-panel);
   }
-  /* The list: a drawer docked to the right edge under the control row. */
-  .list-drawer {
-    position: absolute;
-    top: 60px;
-    right: 0;
-    bottom: 0;
-    z-index: 2;
-    width: min(340px, 100%);
+  .list {
+    flex: 1;
+    min-height: 0;
     overflow: auto;
-    padding: 6px 6px 12px;
-    border-top: 1px solid var(--hairline);
-    border-left: 1px solid var(--hairline);
-    border-top-left-radius: var(--r-panel);
-    background: color-mix(in srgb, var(--solid-panel, #1c1c1c) 94%, transparent);
+    overscroll-behavior: contain;
   }
-  .list-drawer h2 {
-    margin: 8px 8px 4px;
-    color: var(--muted);
-    font: 600 var(--fs-label) var(--font-ui);
-  }
-  .list-drawer h2 + ul + h2 {
-    padding-top: 10px;
-    border-top: 1px solid var(--hairline);
-  }
-  .list-drawer ul {
-    display: grid;
-    gap: 2px;
-    margin: 0;
+  .list li {
     padding: 0;
-    list-style: none;
   }
-  .list-drawer li {
+  .row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: baseline;
-    column-gap: 8px;
-    padding: 5px 8px;
-    border-radius: var(--r-item, 8px);
-  }
-  .list-drawer li:hover {
-    background: var(--wash, color-mix(in srgb, var(--ink) 7%, transparent));
-  }
-  .list-drawer li button {
-    min-width: 0;
-    padding: 0;
-    border: 0;
+    gap: 4px 12px;
+    width: 100%;
+    min-height: 46px;
+    padding: 12px var(--page-x);
     background: none;
-    color: var(--ink);
-    font: 400 13px var(--font-ui);
+    font-size: var(--fs-control);
     text-align: left;
-    overflow-wrap: anywhere;
-    cursor: pointer;
   }
-  .list-drawer li.aspiration button {
-    font-weight: 600;
+  .row[aria-current="true"] {
+    background: var(--wash);
   }
-  .list-drawer li.aspiration button::before {
-    content: "";
-    display: inline-block;
-    width: 7px;
-    height: 7px;
-    margin-right: 7px;
-    border-radius: 50%;
-    background: var(--accent);
-    vertical-align: 1px;
+  .row:focus-visible {
+    outline-offset: -3px;
   }
-  .kind,
-  .links,
-  .none,
-  .hint {
+  .title {
     color: var(--muted);
-    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+  .aspiration .title {
+    color: var(--ink);
+    font-weight: 500;
+  }
+  small {
+    color: var(--muted);
+    font-size: var(--fs-label);
+    white-space: nowrap;
   }
   .links {
     grid-column: 1 / -1;
-    overflow-wrap: anywhere;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
-  .none {
-    padding: 24px 12px;
-  }
-  .field {
+  .node {
     display: grid;
-    gap: 6px;
-    font: 600 var(--fs-label) var(--font-ui);
+    align-content: start;
+    gap: 10px;
+    min-width: 0;
+    min-height: 0;
+    padding: 12px 20px 24px;
+    border-left: 1px solid var(--hairline);
+    outline: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    animation: node-in var(--motion-ms, 140ms) var(--motion-ease, ease);
   }
-  .field textarea {
-    resize: vertical;
-    font: 400 14px var(--font-ui);
+  @keyframes node-in {
+    from {
+      opacity: 0;
+      transform: translateX(8px);
+    }
   }
-  h3 {
-    margin: 8px 0 0;
-    padding-top: 10px;
-    border-top: 1px solid var(--hairline);
-    font: 600 var(--fs-label) var(--font-ui);
+  .node header {
+    display: flex;
+    align-items: flex-start;
+    gap: 2px;
+    margin-right: -8px;
   }
-  .connections {
-    display: grid;
-    gap: 4px;
+  /* The thought is its own title: it reads as one, and is a field once you point at it. */
+  :global(:root body) .node textarea {
+    flex: 1;
+    min-width: 0;
+    max-height: 40vh;
+    margin-left: -9px;
+    padding: 5px 8px;
+    border-color: transparent;
+    background: none;
+    font-size: var(--fs-heading);
+    font-weight: 600;
+    line-height: 1.35;
+    resize: none;
+    field-sizing: content;
+  }
+  :global(:root body) .node textarea:is(:hover, :focus) {
+    border-color: var(--hairline);
+    background: var(--sunk);
+  }
+  .node h3 {
+    margin: 10px 0 0;
+  }
+  .save {
+    justify-self: start;
+  }
+  .linked {
     margin: 0;
     padding: 0;
+    border-top: 1px solid var(--hairline);
     list-style: none;
   }
-  .connections li {
+  .linked li {
+    border-bottom: 1px solid var(--hairline);
+  }
+  .linked button {
     display: flex;
     align-items: baseline;
-    gap: 8px;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    padding: 10px 0;
+    background: none;
+    font-size: var(--fs-control);
+    text-align: left;
   }
-  .connections small {
-    color: var(--muted);
+  .linked span {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
-  .hint {
-    margin: 0;
+  .linked button:hover span {
+    color: var(--accent);
   }
-  .error {
-    margin: 0;
-    color: var(--error);
-    font-size: 13px;
-  }
+  /* A phone shows the open aspiration instead of the map. */
   @media (max-width: 760px) {
-    .float-row {
-      flex-wrap: wrap;
+    .aspire.open {
+      grid-template-columns: minmax(0, 1fr);
     }
-    .float-row h1 {
+    .aspire.open .main {
       display: none;
     }
+    .top,
+    .row {
+      padding-inline: 14px;
+    }
     .capture {
-      flex: 1 1 100%;
-      margin-right: 0;
+      width: 100%;
     }
-    .tools {
-      margin-left: auto;
-    }
-    .list-drawer,
-    .float-notes {
-      top: 104px;
+    .node {
+      padding-inline: 14px;
+      border-left: 0;
     }
   }
 </style>

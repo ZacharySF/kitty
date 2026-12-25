@@ -2,35 +2,42 @@
   import { onMount, untrack } from "svelte";
   import "./rika.css";
   import { morningBrief } from "../goals/brief.svelte";
-  import RikaHistory from "./RikaHistory.svelte";
+  import RikaDock from "./RikaDock.svelte";
   import RikaToasts from "./RikaToasts.svelte";
   import { rika } from "./session.svelte";
 
   /**
-   * Rika in the window (docs/rika-design.md): on home the panel (RikaPanel, in a column of
-   * its own); everywhere else the drawer on the right and reply toasts. Ctrl + J
-   * opens or closes the drawer, or focuses the panel's field, from anywhere but a terminal
-   * or a modal dialog. `onnavigate` runs Rika's "open view" actions.
+   * Rika in the window (docs/rika-design.md): her dock over or beside any page but her own (`onpage`: she is
+   * already the page), and her reply toasts where the conversation is not on screen. Ctrl + R (Ctrl + J too) brings
+   * her up or closes her, from anywhere but a terminal or a modal dialog; Ctrl + R is never a reload. `onnavigate`
+   * runs her "open view" actions.
    */
-  let { onnavigate }: { onnavigate: (view: string) => void } = $props();
+  let { onpage, onnavigate }: { onpage: boolean; onnavigate: (view: string) => void } = $props();
 
   function keydown(event: KeyboardEvent) {
-    if (!event.ctrlKey || event.altKey || event.shiftKey || event.metaKey || event.key.toLowerCase() !== "j") return;
-    if (event.defaultPrevented || (event.target as Element | null)?.closest?.("[data-kitty-terminal]")) return;
-    if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
+    const key = event.key.toLowerCase();
+    if (!((key === "r" && (event.ctrlKey || event.metaKey)) || (key === "j" && event.ctrlKey)) || event.altKey || event.shiftKey) return;
+    if ((event.target as Element | null)?.closest?.("[data-kitty-terminal]")) return;
     event.preventDefault();
-    if (!event.repeat) rika.toggleDrawer();
+    if (event.repeat || document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
+    event.stopPropagation();
+    rika.toggle();
   }
-  // Ctrl K "Morning brief" opens the chip's popover, which sits in the panel or the drawer.
+  // The capture phase: an editor that uses these keys never sees them.
+  $effect(() => {
+    window.addEventListener("keydown", keydown, { capture: true });
+    return () => window.removeEventListener("keydown", keydown, { capture: true });
+  });
+  $effect(() => { if (onpage) untrack(() => rika.closeDock()); });
+  // Ctrl K "Morning brief" opens the chip's popover, which sits in the conversation.
   let briefOpen = false;
   $effect(() => {
     const opened = morningBrief.open && !briefOpen;
     briefOpen = morningBrief.open;
-    if (opened && !rika.panelVisible && !rika.drawer.open) untrack(() => rika.showDrawer("conversation"));
+    if (opened && !rika.panelVisible) untrack(() => { rika.dock = { ...rika.dock, open: true, auto: false }; });
   });
   onMount(() => rika.start((view) => onnavigate(view)));
 </script>
 
-<svelte:window onkeydown={keydown} />
 {#if !rika.panelVisible}<RikaToasts />{/if}
-{#if rika.drawer.open}<RikaHistory />{/if}
+{#if rika.dock.open && !onpage}<RikaDock onpage={() => onnavigate("rika")} />{/if}

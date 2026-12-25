@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { Button } from "@nunera/bracket";
   import { api, safeUrl } from "../api";
   import { useWorkspaceContext } from "../workspaceContext.svelte";
   import type { Card, Rating, TextbookExercise, TextbookProblem, TextbookVerdict } from "./api";
@@ -11,20 +10,17 @@
   import { dueIn } from "./review";
 
   /**
-   * A Grinstead & Snell exercise (GNU FDL, bundled). One rika! has an answer for is
-   * checked like a generated problem; the rest you work, reveal (the free edition has no
-   * answer key) and rate Again … Easy. Its text never goes to AI: no Explain my mistake.
+   * A Grinstead & Snell exercise (GNU FDL, bundled). One rika! has an answer for is checked like a generated problem; the
+   * rest you work on paper and rate Again … Easy. Its text never goes to AI, so it offers no explanation.
    */
   let {
     exerciseId,
-    eyebrow = "Textbook",
     titles = {},
     nextLabel = "Next",
     ongraded,
     onnext,
   }: {
     exerciseId: string;
-    eyebrow?: string;
     /** Topic titles by id, for the linked topics. */
     titles?: Record<string, string>;
     nextLabel?: string;
@@ -106,155 +102,55 @@
 
 <svelte:window onkeydown={onkey} />
 
-<div class="problem textbook" data-exercise={exerciseId} data-graded={exercise?.graded}>
-  <span class="eyebrow">{eyebrow}</span>
+<div class="textbook" data-exercise={exerciseId} data-graded={exercise?.graded}>
   {#if exercise}
-    <div class="ref">
-      <strong>{exercise.source.short} {exercise.label}</strong>{#if exercise.starred}<span class="star" title="Starred in the book: harder">★</span>{/if}
-      <span class="section">§{exercise.section} {exercise.section_title}</span>
-    </div>
-    {#if topicNames.length}
-      <ul class="topics" aria-label="Linked topics">{#each topicNames as name (name)}<li>{name}</li>{/each}</ul>
-    {/if}
+    <p class="topic">{exercise.source.short} {exercise.label}{exercise.starred ? ", a harder one" : ""}</p>
     <div class="prompt"><MathText text={problem?.prompt_md ?? exercise.text_md} /></div>
-    {#if exercise.figure}<p class="flag">It refers to a figure in the book that isn't bundled here.</p>{/if}
-    {#if exercise.program}<p class="flag">It asks for a program: write and run it, then rate your working.</p>{/if}
+    {#if exercise.figure}<p>Its figure is only in the book.</p>{/if}
 
     {#if problem}
       <AnswerInput bind:this={box} kind={problem.answer_kind} disabled={finished} {busy} onsubmit={submit} />
-      {#if lines.length}<Feedback {lines} />{/if}
     {:else if self && !revealed}
-      <Button variant="solid" intent="primary" onclick={() => (revealed = true)}>Reveal <kbd>↵</kbd></Button>
-    {:else if self}
-      <div class="reveal" data-revealed>
-        <p>Check your working; the free edition has no answer key.</p>
-        {#if topicNames.length}<p class="uses">It uses {topicNames.join(", ")}.</p>{/if}
-      </div>
-      {#if !card}<Ratings keys {busy} label="How did it go?" onrate={rate} />{/if}
+      <button type="button" class="button primary page-action" onclick={() => (revealed = true)}>I have worked it</button>
+    {:else if self && !card}
+      <p data-revealed>{topicNames.length ? `It uses ${topicNames.join(", ")}. ` : ""}The book prints no answer.</p>
+      <Ratings keys {busy} label="How did it go?" onrate={rate} />
     {/if}
-
-    {#if card}<p class="due" data-next-review>Next review {dueIn(card.due_at, Date.now())}</p>{/if}
-    {#if finished && onnext}
-      <Button size="sm" variant="solid" intent="primary" onclick={onnext}>{nextLabel} <kbd>↵</kbd></Button>
-    {/if}
+    {#if finished && onnext}<button type="button" class="button primary page-action" onclick={onnext}>{nextLabel}</button>{/if}
+    {#if lines.length}<Feedback {lines} />{/if}
+    {#if card}<p data-next-review>Next review {dueIn(card.due_at, Date.now())}</p>{/if}
     <p class="credit" data-credit>
-      {#if link}<a href={link} target="_blank" rel="noopener noreferrer">{exercise.source.title}</a>{:else}{exercise.source.title}{/if}
-      · {exercise.source.version} · {exercise.source.licence}
+      {#if link}<a href={link} target="_blank" rel="noopener noreferrer">{exercise.source.title}</a>{:else}{exercise.source.title}{/if}, {exercise.source.version}, {exercise.source.licence}
     </p>
-  {:else if error}
-    <p class="error" role="alert">{error}</p>
-  {:else}
-    <p class="rule" role="status">Opening the exercise…</p>
   {/if}
-  {#if exercise && error}<p class="error" role="alert">{error}</p>{/if}
+  {#if error}<p class="error-banner" role="alert">{error}</p>{/if}
 </div>
 
 <style>
-  .problem {
+  .textbook {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     justify-items: center;
-    gap: 12px;
-    width: min(100%, 600px);
-    box-sizing: border-box;
-    padding: 24px 30px 16px;
-    border: 1px solid var(--border);
-    border-radius: var(--br-radius-lg, 0.8rem);
-    background: var(--surface);
+    gap: 20px;
+    width: min(100%, 680px);
     text-align: center;
   }
-  .eyebrow {
-    color: var(--subtle);
-    font: 500 10.5px var(--font-ui);
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-  }
-  .ref {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: center;
-    gap: 4px 10px;
-    color: var(--ink);
-  }
-  .ref strong {
-    font: 600 14px var(--font-ui);
-  }
-  .star {
-    color: var(--warning);
-    font-size: 12px;
-  }
-  .section {
+  p {
+    margin: 0;
     color: var(--muted);
-    font-size: 12.5px;
-  }
-  .topics {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 6px;
-    margin: -4px 0 0;
-    padding: 0;
-    list-style: none;
-  }
-  .topics li {
-    padding: 2px 9px;
-    border: 1px solid var(--hairline);
-    border-radius: 999px;
-    color: var(--muted);
-    font: 500 11px var(--font-ui);
+    font-size: var(--fs-control);
   }
   .prompt {
-    max-width: 62ch;
-    color: var(--ink);
-    font-size: 15.5px;
-    line-height: 1.55;
+    font-size: calc(var(--fs-title) * 1.1);
+    line-height: 1.6;
     text-align: left;
   }
-  .flag,
-  .due,
-  .rule {
-    margin: 0;
-    color: var(--muted);
-    font-size: 12.5px;
-  }
-  .reveal {
-    display: grid;
-    gap: 4px;
-    width: 100%;
-    box-sizing: border-box;
-    padding: 10px 14px;
-    border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--hairline));
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--accent) 8%, transparent);
-  }
-  .reveal p {
-    margin: 0;
-    color: var(--ink);
-    font-size: 13.5px;
-  }
-  .reveal .uses {
-    color: var(--muted);
-    font-size: 12.5px;
-  }
-  .problem :global(kbd) {
-    color: inherit;
-    font: 500 10.5px var(--font-ui);
-    opacity: 0.7;
-  }
   .credit {
-    margin: 2px 0 0;
-    padding-top: 10px;
-    width: 100%;
-    border-top: 1px solid var(--hairline);
+    margin-top: 12px;
     color: var(--subtle);
-    font-size: 11px;
+    font-size: var(--fs-chrome);
   }
   .credit a {
     color: inherit;
-  }
-  .error {
-    margin: 0;
-    color: var(--warning);
-    font-size: 13px;
   }
 </style>

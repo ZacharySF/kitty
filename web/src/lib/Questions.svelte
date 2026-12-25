@@ -1,285 +1,271 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { onMount, tick } from "svelte";
+  import { answerFor, isOwn, readAnswers, withAnswer, type SavedAnswer } from "./answers";
   import { api, type TaskRecord } from "./api";
+  import ConfirmDialog from "./ConfirmDialog.svelte";
+  import EmptyState from "./EmptyState.svelte";
+  import FormLessons from "./FormLessons.svelte";
+  import Icon from "./Icon.svelte";
+  import Loader from "./Loader.svelte";
+  import PageActions from "./PageActions.svelte";
   import TaskStatus from "./TaskStatus.svelte";
-  import Select from "./ui/Select.svelte";
+  import { usePageMenu, useWorkspaceContext } from "./workspaceContext.svelte";
 
-  let { jobId, demo = false }: { jobId?: number; demo?: boolean } = $props();
-  type Question = {
-    id: number;
-    text: string;
-    kind: string;
-    job_ids: number[];
-    companies: string[];
-    required_jobs: number;
-    choices: string[];
-  };
-  let questions = $state<Question[]>([]);
-  let kinds = $state<string[]>([]);
-  let kind = $state("all");
-  let text = $state("");
+  /** What application forms ask, and your answers: the ones without an answer first. */
+  let { demo = false }: { demo?: boolean } = $props();
+  const pane = useWorkspaceContext();
+  type Question = { id: number; text: string; kind: string; companies: string[]; choices: string[] };
+  type Row = { key: string; text: string; from: string; choices: string[]; saved: SavedAnswer | undefined; /** Answered by Your details. */ known: boolean };
+  /** A list this long is searched, not read. */
+  const MANY = 12;
+
+  let questions = $state<Question[] | null>(null);
+  let config = $state<{ version: string; text: string } | null>(null);
+  let search = $state("");
   let error = $state("");
   let busy = $state(false);
   let task = $state<TaskRecord | null>(null);
-  let collectLimit = $state(100);
-  let states = $state(["new", "queued"]);
-  let tiers = $state(["A", "B"]);
-  let minJobs = $state(0);
-  let dialog: HTMLDialogElement;
-  let cancel: HTMLButtonElement;
-  let input: HTMLInputElement;
-  const shown = $derived(
-    questions.filter(
-      (item) =>
-        (kind === "all" || item.kind === kind) &&
-        item.job_ids.length >= minJobs,
-    ),
-  );
-  function download() {
-    const url = URL.createObjectURL(
-      new Blob([JSON.stringify({ questions: shown }, null, 2)], {
-        type: "application/json",
-      }),
-    );
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "kitty-questions.json";
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
+  /** The open row (or "new"), and the answer as it is being written. */
+  let open = $state<string | null>(null);
+  let text = $state("");
+  let draft = $state("");
+  let dialog: ConfirmDialog;
 
-  async function refresh() {
-    error = "";
-    try {
-      const data = await api<{ questions: Question[]; kinds: string[] }>(
-        `/questions${jobId ? `?job_id=${jobId}` : ""}`,
-      );
-      questions = data.questions;
-      kinds = data.kinds;
-    } catch (cause) {
-      error =
-        cause instanceof Error ? cause.message : "Unable to load questions";
-    }
-  }
-  async function save() {
-    busy = true;
-    error = "";
-    try {
-      await api("/questions", { text, ...(jobId ? { job_id: jobId } : {}) });
-      text = "";
-      await refresh();
-    } catch (cause) {
-      error = cause instanceof Error ? cause.message : "Unable to log question";
-    } finally {
-      busy = false;
-    }
-  }
-  async function collect() {
-    if (demo || busy) return;
-    busy = true;
-    error = "";
-    try {
-      task = await api<TaskRecord>("/questions/collect", {
-        confirmed: true,
-        limit: collectLimit,
-        states,
-        tiers,
-      });
-      dialog.close();
-    } catch (cause) {
-      error =
-        cause instanceof Error ? cause.message : "Unable to collect questions";
-    } finally {
-      busy = false;
-    }
-  }
-  async function confirmCollect() {
-    await tick();
-    dialog.showModal();
-    cancel.focus();
-  }
-  export function focusQuestion() {
-    input?.focus();
-  }
-  $effect(() => {
-    jobId;
-    void refresh();
+  const rows = $derived.by<Row[]>(() => {
+    const answers = config ? readAnswers(config.text) : [];
+    const asked = (questions ?? []).map((item) => ({
+      key: `q${item.id}`, text: item.text, choices: item.choices, from: item.companies.slice(0, 2).join(", "), saved: answerFor(item.text, answers), known: item.kind === "profile",
+    }));
+    // An answer no stored question uses is still one a form may ask for.
+    const used = new Set(asked.filter((row) => row.saved && isOwn(row.text, row.saved)).map((row) => row.saved));
+    return [...asked, ...answers.flatMap((saved, index) => (used.has(saved) ? [] : [{ key: `a${index}`, text: saved.question, choices: [], from: saved.only.join(", "), saved, known: false }]))];
   });
+  const needle = $derived(search.trim().toLowerCase());
+  const shown = $derived(rows.filter((row) => !needle || `${row.text}\n${row.saved?.answer ?? ""}\n${row.from}`.toLowerCase().includes(needle)));
+  const groups = $derived([
+    { title: "Needs your answer", rows: shown.filter((row) => !row.saved && !row.known) },
+    { title: "Answered", rows: shown.filter((row) => row.saved || row.known) },
+  ].filter((group) => group.rows.length));
+  const unsaved = $derived(open === "new" ? !!(text || draft) : !!open && draft !== (rows.find((row) => row.key === open)?.saved?.answer ?? ""));
+  $effect(() => {
+    pane.setStatus(unsaved ? { state: "unsaved" } : null);
+    return () => pane.setStatus(null);
+  });
+
+  async function load() {
+    try {
+      const [found, saved] = await Promise.all([api<{ questions: Question[] }>("/questions"), api<{ version: string; text: string }>("/profile/config?section=answers")]);
+      questions = found.questions;
+      config = saved;
+    } catch (cause) {
+      error = (cause as Error).message;
+    }
+  }
+  onMount(() => void load());
+  async function run(work: () => Promise<unknown>): Promise<boolean> {
+    busy = true;
+    error = "";
+    try {
+      await work();
+      await load();
+      return true;
+    } catch (cause) {
+      error = (cause as Error).message;
+      return false;
+    } finally {
+      busy = false;
+    }
+  }
+  const add = (question: string, answer: string) => api("/profile/answer", { question, answer, version: config?.version, confirm: true });
+
+  /** What is being written stays until it is saved or cancelled. */
+  async function show(key: string, answer = "") {
+    if (unsaved) return;
+    if (open === key) return close();
+    [open, text, draft] = [key, "", answer];
+    await tick();
+    document.getElementById(key === "new" ? "new-question" : `answer-${key}`)?.focus();
+  }
+  function close() {
+    const key = open;
+    open = null;
+    text = draft = "";
+    void tick().then(() => document.getElementById(`question-${key}`)?.focus());
+  }
+  async function save(row: Row) {
+    const file = config;
+    if (!file || !draft.trim()) return;
+    const { saved } = row;
+    // An answer found through a phrase stays as it is for the other questions; this one gets its own.
+    const done = await run(() => saved && (isOwn(row.text, saved) || saved.only.length)
+      ? api("/profile/config", { section: "answers", text: withAnswer(file.text, saved, draft.trim()), version: file.version, confirm: true })
+      : add(row.text, draft));
+    if (done) close();
+  }
+  async function create() {
+    const [question, answer] = [text, draft];
+    const done = await run(async () => {
+      await api("/questions", { text: question });
+      if (answer.trim()) await add(question, answer);
+    });
+    if (done) close();
+  }
+  function escape(event: KeyboardEvent) {
+    if (event.key !== "Escape") return;
+    event.stopPropagation();
+    close();
+  }
+  const collect = () => dialog.ask({
+    title: "Look for questions?", text: "Reads the public forms of the jobs you found. Nothing is filled in or sent.", confirm: "Look",
+    run: async () => {
+      await run(async () => { task = await api<TaskRecord>("/questions/collect", { confirmed: true, limit: 100, states: ["new", "queued"], tiers: ["A", "B"] }); });
+    },
+  });
+  usePageMenu(() => [{ label: "Look for questions", icon: "search", disabled: demo || busy || task?.status === "running", onselect: collect }]);
 </script>
 
-<section class="questions calm" aria-label="Screening questions">
-  <header class="row">
-    <h3>Questions</h3>
-    <button class="text-button" onclick={download}>Download</button>
-    <button
-      class="text-button"
-      onclick={confirmCollect}
-      disabled={demo || busy || task?.status === "running"}
-      >Collect from my queue</button
-    >
-  </header>
-  {#if error}<p class="error-banner" role="alert">{error}</p>{/if}
-  <TaskStatus
-    {task}
-    oncomplete={(result) => {
-      task = result;
-      void refresh();
-    }}
-  />
-  <form
-    class="calm-row"
-    onsubmit={(event) => {
-      event.preventDefault();
-      void save();
-    }}
-  >
-    <input
-      class="grow"
-      bind:this={input}
-      bind:value={text}
-      required
-      maxlength="4000"
-      placeholder={jobId ? `A question job #${jobId} asked` : "Add a question an employer asked"}
-      aria-label="Question encountered"
-    />
-    <button class="button primary" disabled={busy || !text.trim()}>Add</button>
-  </form>
-  <div class="calm-row filters">
-    <Select label="Question type" kind="list" bind:value={kind}
-      options={[{ value: "all", label: "All types" }, ...kinds.map((value) => ({ value, label: value }))]} />
-    <label class="calm-inline"
-      >Asked by at least <input
-        type="number"
-        min="0"
-        max="100000"
-        step="1"
-        bind:value={minJobs}
-      /> jobs</label
-    >
-  </div>
-  {#if !shown.length}<p class="muted">No questions here yet.</p>{/if}
-  <ul>
-    {#each shown as question (question.id)}
-      <li>
-        <strong>{question.text}</strong>
-        <span class="badge">{question.kind}</span>
-        <p class="muted">
-          {question.job_ids.length} {question.job_ids.length === 1 ? "job" : "jobs"} · {question.companies.join(", ") || "Added by you"}
-        </p>
-        {#if question.choices.length}<p>
-            Choices: {question.choices.join(" · ")}
-          </p>{/if}
-      </li>
-    {/each}
-  </ul>
-</section>
+<PageActions><button class="button" onclick={() => void show("new")}><Icon name="plus" size={15} />Add</button></PageActions>
 
-<dialog bind:this={dialog} aria-label="Confirm public question collection">
-  <h3>Read public application questions?</h3>
-  <p>Reads public forms only. Nothing is filled or submitted.</p>
-  <label
-    >Maximum jobs <input
-      type="number"
-      min="1"
-      max="1000"
-      step="1"
-      bind:value={collectLimit}
-    /></label
-  >
-  <label
-    >Queue states (select one or more)<select multiple bind:value={states}
-      ><option value="new">New</option><option value="queued">Queued</option
-      ><option value="later">Later</option><option value="skipped"
-        >Skipped</option
-      ><option value="not_eligible">Not eligible</option><option value="applied"
-        >Applied</option
-      ></select
-    ></label
-  >
-  <label
-    >Tiers (select one or more)<select multiple bind:value={tiers}
-      ><option value="A">A</option><option value="B">B</option><option value="C"
-        >C</option
-      ></select
-    ></label
-  >
-  <div class="row">
-    <button bind:this={cancel} class="button" onclick={() => dialog.close()}
-      >Cancel</button
-    ><button
-      class="button primary"
-      onclick={collect}
-      disabled={busy ||
-        !states.length ||
-        !tiers.length ||
-        !Number.isInteger(collectLimit) ||
-        collectLimit < 1 ||
-        collectLimit > 1000}>Collect questions</button
-    >
-  </div>
+{#snippet buttons(ready: boolean, from = "")}
+  <div class="acts"><small>{from}</small><button type="button" class="button" onclick={close}>Cancel</button><button class="button primary" disabled={busy || !ready}>Save</button></div>
+{/snippet}
+
+<div class="answers">
   {#if error}<p class="error-banner" role="alert">{error}</p>{/if}
-</dialog>
+  {#if task}<TaskStatus {task} label="Looking for questions" oncomplete={(result) => { task = result.error ? result : null; void load(); }} />{/if}
+  <FormLessons {demo} />
+  {#if open === "new"}<form class="slab new" onsubmit={(event) => { event.preventDefault(); void create(); }}>
+      <input id="new-question" aria-label="Question" required maxlength="4000" placeholder="Question" bind:value={text} onkeydown={escape} />
+      <textarea aria-label="Your answer" rows="3" maxlength="10000" placeholder="Your answer" bind:value={draft} onkeydown={escape}></textarea>
+      {@render buttons(!!text.trim())}
+    </form>{/if}
+  {#if rows.length > MANY}<label class="search-field"><Icon name="search" size={15} /><input type="search" aria-label="Search" placeholder="Search" bind:value={search} /></label>{/if}
+  {#if !questions}{#if !error}<Loader label="Loading questions…" />{/if}
+  {:else if !groups.length && open !== "new"}<EmptyState title={needle ? "Nothing found" : "No questions yet"} level={2} />{/if}
+  {#each groups as group (group.title)}
+    <section aria-label={group.title}>
+      <h2>{group.title}<small>{group.rows.length}</small></h2>
+      <ul class="slab">
+        {#each group.rows as row (row.key)}
+          <li>
+            <button type="button" id={`question-${row.key}`} class="question" aria-expanded={open === row.key} disabled={row.known && !row.saved} onclick={() => show(row.key, row.saved?.answer)}>
+              <b>{row.text}</b>
+              {#if open !== row.key}<span>{row.saved?.answer ?? (row.known ? "From your details" : row.from)}</span>{/if}
+            </button>
+            {#if open === row.key}<form onsubmit={(event) => { event.preventDefault(); void save(row); }}>
+                {#if row.choices.length}<div class="choices">{#each row.choices as option (option)}<button type="button" class="button" aria-pressed={draft === option} onclick={() => (draft = option)}>{option}</button>{/each}</div>{/if}
+                <textarea id={`answer-${row.key}`} aria-label="Your answer" rows="3" maxlength="10000" required placeholder="Your answer" bind:value={draft} onkeydown={escape}></textarea>
+                {@render buttons(!!draft.trim() && draft !== row.saved?.answer, row.from)}
+              </form>{/if}
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/each}
+</div>
+
+<ConfirmDialog bind:this={dialog} />
 
 <style>
-  .questions {
-    margin-top: 1rem;
-  }
-  .row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.6rem;
-    align-items: center;
-  }
-  h3 {
-    margin-right: auto;
-  }
-  label {
+  .answers {
     display: grid;
-    gap: 0.35rem;
-    margin: 0.65rem 0;
+    gap: 14px;
+    max-width: 820px;
+    margin: 14px auto 0;
   }
-  textarea,
-  select,
-  input {
-    color: var(--ink);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 0.4rem;
-    padding: 0.6rem;
-    max-width: 100%;
+  .error-banner {
+    margin: 0;
+  }
+  .search-field {
+    height: 40px;
+  }
+  h2 {
+    margin: 16px 0 10px;
+    font-size: 17px;
+    font-weight: 620;
+  }
+  h2 small {
+    margin-left: 9px;
+    color: var(--subtle);
+    font-size: 14px;
+    font-weight: 500;
+  }
+  ul {
+    margin: 0;
+    padding: 6px;
+    list-style: none;
+  }
+  .question {
+    display: grid;
+    gap: 3px;
+    width: 100%;
+    padding: 12px 14px;
+    border-radius: min(10px, var(--r-card));
+    background: none;
+    font: 400 14px / 1.45 var(--font-ui);
+    text-align: left;
+    overflow-wrap: anywhere;
+    opacity: 1;
+  }
+  .question:hover:not(:disabled, [aria-expanded="true"]) {
+    background: var(--wash);
+  }
+  .question:disabled {
+    cursor: default;
+  }
+  .question b {
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .question span {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--muted);
+    white-space: pre-line;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+  form {
+    display: grid;
+    gap: 10px;
+    padding: 0 14px 12px;
+  }
+  .new {
+    padding: 16px 20px;
   }
   textarea {
     width: 100%;
-    box-sizing: border-box;
+    resize: vertical;
+    font-size: 14px;
   }
-  li {
-    padding: 0.7rem 0;
-    border-bottom: 1px solid var(--border);
+  .choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
   }
-  ul {
-    margin: 1rem 0 0;
-    padding: 0;
-    list-style: none;
+  .choices .button {
+    height: auto;
+    min-height: var(--control-h);
+    padding-block: 6px;
+    line-height: 1.3;
+    text-align: left;
+    white-space: normal;
   }
-  .filters {
-    margin: 12px 0 0;
-    padding: 0 0 4px;
+  .acts {
+    display: flex;
+    align-items: center;
+    gap: 8px;
   }
-  .filters :global(.br-control) {
-    margin: 0;
+  .acts small {
+    flex: 1;
+    min-width: 0;
+    color: var(--subtle);
+    font-size: 13px;
   }
-  .row .text-button {
-    font-size: 15px;
-  }
-  dialog {
-    color: var(--ink);
-    background: var(--surface-raised);
-    border: 1px solid var(--border);
-    border-radius: 0.8rem;
-    max-width: 34rem;
-    width: calc(100% - 3rem);
-  }
-  dialog::backdrop {
-    background: #0008;
+  @media (max-width: 760px) {
+    .answers {
+      margin-top: 0;
+    }
   }
 </style>

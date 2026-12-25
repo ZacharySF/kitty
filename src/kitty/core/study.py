@@ -2,7 +2,7 @@
 
 Only completed focus and explicit manual study count. Each observed completion
 starts the next phase at observation time, never backfilling unattended cycles.
-Priming, pauses and breaks never become study time. Revisions and request IDs protect
+Pauses and breaks never become study time. Revisions and request IDs protect
 cross-window mutations and retried commands.
 """
 from __future__ import annotations
@@ -19,7 +19,6 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 UTC = timezone.utc
 TABLES = {"subjects": "study_subjects", "projects": "study_projects", "targets": "study_targets",
           "tasks": "study_tasks", "exams": "study_exams", "plan": "study_plan_blocks"}
-PRIMING_SECONDS = 300
 # Days until the next spaced return; recalling a return climbs one rung, a shaky one restarts.
 RETURN_LADDER = (1, 3, 7, 16, 35)
 
@@ -127,7 +126,11 @@ def _settings(conn):
 
 
 def _timer(conn):
-    return dict(conn.execute("SELECT * FROM study_timer WHERE id=1").fetchone())
+    """The one timer; idle, it stands at the start of a focus of the length in use now."""
+    timer = dict(conn.execute("SELECT * FROM study_timer WHERE id=1").fetchone())
+    if timer["status"] == "idle":
+        timer.update(phase="focus", duration_seconds=_settings(conn)["focus_seconds"])
+    return timer
 
 
 def _save_timer(conn, value):
@@ -301,7 +304,7 @@ def timer_command(conn, body, *, now=None):
             for key, table in (("subject_id", "study_subjects"), ("project_id", "study_projects"), ("target_id", "study_targets")):
                 if key in body:
                     timer[key] = _reference(conn, body[key], table)
-            timer.update(phase="priming", duration_seconds=PRIMING_SECONDS, cycle=0,
+            timer.update(phase="focus", duration_seconds=settings["focus_seconds"], cycle=0,
                          session_id=str(uuid.uuid4()), completed_at=None,
                          completed_phase_id=None, completed_phase=None,
                          timezone=zone(body.get("timezone", settings["timezone"])))
@@ -326,9 +329,9 @@ def timer_command(conn, body, *, now=None):
         elif action in {"stop", "reset"}:
             conn.execute("UPDATE study_guides SET ended_at=COALESCE(ended_at,?) WHERE id=?",
                          (iso(now), timer["session_id"]))
-            timer.update(status="idle", phase="priming", phase_id=None, cycle=0, started_at=None, running_since=None,
+            timer.update(status="idle", phase="focus", phase_id=None, cycle=0, started_at=None, running_since=None,
                          deadline_at=None, elapsed_seconds=0, segments_json="[]", notes="", distractions="",
-                         duration_seconds=PRIMING_SECONDS)
+                         duration_seconds=_settings(conn)["focus_seconds"])
         elif action == "skip_break":
             if timer["phase"] != "short_break" or timer["status"] == "idle":
                 raise StudyConflict("There is no break to skip")
@@ -346,15 +349,6 @@ def timer_command(conn, body, *, now=None):
         response = {"timer": _public_timer(timer, now), "server_now": iso(now)}
         _remember(conn, request_id, fingerprint, "timer", response, now)
         return response
-
-
-def settle_idle_timer(conn):
-    """An idle timer takes the current phase's configured length (after a settings change)."""
-    timer = _timer(conn)
-    if timer["status"] == "idle":
-        settings = _settings(conn)
-        timer["duration_seconds"] = PRIMING_SECONDS if timer["phase"] == "priming" else settings[timer["phase"] + "_seconds"]
-        _save_timer(conn, timer)
 
 
 def save_settings(conn, body, root):

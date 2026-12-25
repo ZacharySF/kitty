@@ -95,7 +95,7 @@ impl From<Error> for Refusal {
     }
 }
 
-/// The other routes' use of the store (Settings → AI's OpenRouter key, crate::insights): the
+/// The other routes' use of the store (Settings → Rika's OpenRouter key, crate::insights): the
 /// same `for_settings` store and mutation lock; refusals are (status, message).
 fn other<T>(work: impl FnOnce(&mut Keys<'_>) -> Result<T, Error>) -> Result<T, (u16, String)> {
     let state = STATE.get().ok_or_else(|| (500, "Local operation failed; inspect CLI diagnostics".to_owned()))?;

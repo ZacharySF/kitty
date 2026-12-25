@@ -6,12 +6,13 @@ import { loadBuild } from "/src/lib/build.svelte.ts";
 import { createBuildStub } from "./buildStub.js";
 import "/src/lib/themes/engine.css";
 import TernView from "/src/lib/TernView.svelte";
+import PageHarness from "./PageHarness.svelte";
 
 const BASE = {
   install_url: "https://stencil.so/tern", installed: true, path: "/home/user/.local/bin/tern",
   source: "path", override: null, version: "0.9.8", problem: null, workspace: "/home/user/kitty-workspace",
   socket: "/run/user/1000/kitty/tern-0123456789ab/daemon.sock", running: false, windows: 0, sessions: [],
-  activity: [], quick_notes: true,
+  quick_notes: true,
 };
 const RUNNING = {
   ...BASE, running: true, windows: 1, sessions: [{
@@ -30,8 +31,6 @@ const block = (id, extra) => ({ id, title: "", cwd: "/home/user/kitty-workspace"
 /** rika!'s session with a working and an exited pane; POSTs to its pane routes change it like rika! would. */
 const PANES = {
   ...BASE, running: true, windows: 0,
-  activity: [{ event: "pane_exited", pane: 5, status: 3, at: "2026-10-31T20:00:00+00:00" },
-             { event: "pane_spawned", pane: 5, status: null, at: "2026-10-31T19:59:00+00:00" }],
   sessions: [{ id: 1, name: "kitty", shown: true, tabs: [
     { id: 2, number: 1, name: null, shown: true, blocks: [block(4, { title: "cargo test", focused: true, working: true })] },
     { id: 3, number: 2, name: null, shown: false, blocks: [block(5, { title: "make check", exited: 3 })] },
@@ -107,7 +106,7 @@ window.fetch = async (url, init = {}) => {
 };
 
 await loadBuild();
-mount(TernView, { target: document.getElementById("view") });
+mount(PageHarness, { target: document.getElementById("view"), props: { view: "tern", title: "Terminal", component: TernView } });
 
 window.ternHarness = {
   calls, STATES, opened, paneErrors,

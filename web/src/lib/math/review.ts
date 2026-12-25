@@ -1,16 +1,10 @@
-import type { BookEntry, Mixed, MixedItem, Rating } from "./api";
+import type { BookEntry, Mixed, Rating } from "./api";
 
-/**
- * Spaced review beyond generated problems (design steps 7 and 9): Grinstead & Snell
- * exercises, your own books' problems, and the mixed review that interleaves them with
- * due topics so no two problems in a row share a solution method.
+/*
+ * Spaced review beyond generated problems: Grinstead & Snell exercises, your own books' problems, and the mixed review
+ * that interleaves them with due topics so no two problems in a row share a solution method.
  */
-export const RATINGS: { n: Rating; label: string; hint: string }[] = [
-  { n: 1, label: "Again", hint: "couldn't do it" },
-  { n: 2, label: "Hard", hint: "got there with effort" },
-  { n: 3, label: "Good", hint: "solid" },
-  { n: 4, label: "Easy", hint: "effortless" },
-];
+
 /** An own-book entry's first rating. */
 export const CONFIDENCE: { n: Rating; label: string }[] = [
   { n: 1, label: "Couldn't do it" },
@@ -35,17 +29,6 @@ export function practiceOrder(stored: string | null, mixed: Pick<Mixed, "default
   if (!mixed || mixed.mastered < mixed.needed) return "next";
   if (stored === "mixed" || stored === "next") return stored;
   return mixed.default ? "mixed" : "next";
-}
-
-export function mixedLocked(mixed: Pick<Mixed, "mastered" | "needed">): string {
-  return `Mixed review opens once ${mixed.needed} topics are mastered (${mixed.mastered} so far)`;
-}
-
-const KIND = { textbook: "Textbook", book: "Own book" } as const;
-/** "Review · restrict sample space": what the item is and how it is solved. */
-export function itemEyebrow(item: Pick<MixedItem, "kind" | "strategy"> & { early?: boolean }): string {
-  const kind = item.kind === "topic" ? (item.early ? "Early review" : "Review") : KIND[item.kind];
-  return `${kind} · ${item.strategy.replace(/-/g, " ")}`;
 }
 
 export function entryLabel(entry: Pick<BookEntry, "book" | "section" | "problem">): string {

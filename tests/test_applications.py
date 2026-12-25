@@ -102,9 +102,13 @@ def test_board_and_funnel_reflect_current_status(workspace):
         if status != "applied":
             applications_core.set_status(workspace.conn, application.id, status)
 
+    withdrawn = applications_core.record_application(
+        workspace.conn, _job(workspace, company="Co 3", url="https://example.invalid/3").id, track="embedded")
+    applications_core.set_status(workspace.conn, withdrawn.id, "withdrawn")
+
     board = pipeline_core.board(workspace.conn)
     assert {status: len(cards) for status, cards in board.items()} == {
-        "applied": 1, "oa": 1, "interview": 1, "offer": 0, "rejected": 0, "ghosted": 0,
+        "applied": 1, "oa": 1, "interview": 1, "offer": 0, "rejected": 0, "ghosted": 0, "withdrawn": 1,
     }
     funnel = pipeline_core.funnel(workspace.conn)
     assert funnel.total == 3 and funnel.advance_rate == 2 / 3

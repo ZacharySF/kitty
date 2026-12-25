@@ -1,6 +1,6 @@
 import type { SprintMode } from "./sprint";
 
-/** Math settings, remembered per browser (the right drawer's Settings). */
+/** Math settings, remembered per browser (the Settings panel). */
 export type Operation = "add" | "sub" | "mul" | "div";
 export type MathSettings = {
   mode: SprintMode;
@@ -12,11 +12,11 @@ export type MathSettings = {
 
 /** Zetamac's lengths; 120 s is its default. */
 export const DURATIONS = [30, 60, 120, 300, 600];
-export const OPERATIONS: { op: Operation; sign: string; range: string }[] = [
-  { op: "add", sign: "+", range: "(2–100) + (2–100)" },
-  { op: "sub", sign: "−", range: "reversed +" },
-  { op: "mul", sign: "×", range: "(2–12) × (2–100)" },
-  { op: "div", sign: "÷", range: "reversed ×" },
+export const OPERATIONS: { op: Operation; label: string; range: string }[] = [
+  { op: "add", label: "Add", range: "up to 100 + 100" },
+  { op: "sub", label: "Subtract", range: "up to 200 − 100" },
+  { op: "mul", label: "Multiply", range: "up to 12 × 100" },
+  { op: "div", label: "Divide", range: "up to 1200 ÷ 12" },
 ];
 export const DEFAULT_SETTINGS: MathSettings = { mode: "zetamac", duration_s: 120, ops: ["add", "sub", "mul", "div"], focus: false };
 const KEY = "kitty.math.settings";

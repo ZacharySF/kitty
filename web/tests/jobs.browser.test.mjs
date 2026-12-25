@@ -1,10 +1,9 @@
-// Find jobs (Q22) in a real browser against the disposable synthetic backend
-// (`kitty-web --demo`); no private workspace is read. One segmented view control,
-// an unboxed reminders strip, one surface around the map, themed dropdowns only.
+// Jobs: Find, Apply and the job sources, in a real browser against the disposable
+// synthetic backend (`kitty-web --demo`); no private workspace is read.
 // Run from web/ with Node >=22, uv and a matching Playwright Chromium:
 // PLAYWRIGHT_BROWSERS_PATH=<Nix playwright-driver.browsers store path> \
 // PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=true node --test tests/jobs.browser.test.mjs
-import { after, before, describe, test } from "node:test";
+import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer as createNetServer } from "node:net";
@@ -63,6 +62,8 @@ before(async () => {
       host: "127.0.0.1",
       port: pinnedPort ? pinnedPort + 1 : 0,
       strictPort: Boolean(pinnedPort),
+      hmr: false,
+      watch: null,
       proxy: {
         "/api": {
           target: origin,
@@ -76,8 +77,7 @@ before(async () => {
   });
   await server.listen();
   base = server.resolvedUrls.local[0];
-  // The jobs map is WebGL-capable: software rendering where there is no GPU.
-  browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
+  browser = await chromium.launch();
 });
 after(async () => {
   await browser?.close();
@@ -103,522 +103,403 @@ async function open(hash, { viewport = VIEWPORT, setup } = {}) {
   return { page, problems, context };
 }
 
-/** A box edge that paints: a width, a style and a colour that is not fully transparent. */
-const BORDER_PROBE = `(style, side) => {
-  const width = parseFloat(style.getPropertyValue("border-" + side + "-width"));
-  const kind = style.getPropertyValue("border-" + side + "-style");
-  const color = style.getPropertyValue("border-" + side + "-color");
-  return width > 0 && kind !== "none" && kind !== "hidden" && !/rgba\\(.*,\\s*0\\)$/.test(color) && color !== "transparent";
-}`;
+const rows = (page) => page.getByRole("region", { name: "Job results" }).locator("[data-job-id]");
+const current = (page) => page.locator('[data-job-id][aria-current="true"]');
+const openTitle = (page) => page.locator("article h2");
+const undoBar = (page) => page.locator(".undo");
+/** Runs in the page: an API call as the app makes it. */
+const call = (page, path, body) => page.evaluate(async ([path, body]) => {
+  const headers = { "X-Kitty-Secret": window.__KITTY_UI_SECRET__, "X-Kitty-Request": "1", "Content-Type": "application/json" };
+  return (await fetch(`/api${path}`, body ? { method: "POST", headers, body: JSON.stringify(body) } : { headers })).json();
+}, [path, body]);
+const add = (page, title, extra = {}) => call(page, "/jobs/add", { url: `https://example.invalid/${encodeURIComponent(title)}`, company: `${title} Co`, title, location: "Austin, TX", track: "", tier: null,
+  deadline: "", description: "Python\n\nYou will\n- write tests", submitted: false, resume_id: null, ...extra }).then((added) => added.id);
+const show = async (page, name) => {
+  await page.getByRole("combobox", { name: "Show" }).click();
+  await page.getByRole("option", { name, exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('[aria-label="Job results"]')?.getAttribute("aria-busy") === "false");
+};
+const card = (page, title) => page.getByRole("article", { name: new RegExp(`^${title}`) });
+const inPane = async (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 
-describe("Career", () => {
-  /** The rail's place labels, top to bottom (the quieter links are not places). */
-  const placeLabels = (rail) => rail.locator("a[data-place].place .label").allInnerTexts();
-  const place = (rail, label) => rail.locator("a.place", { has: rail.page().locator(".label", { hasText: new RegExp(`^${label}$`) }) });
-  const summaryAnswer = (page) => page.waitForResponse((response) => new URL(response.url()).pathname === "/api/career/summary").then((response) => response.json());
-  const jobsTotal = (page, view) => page.waitForResponse((response) => {
-    const url = new URL(response.url());
-    return url.pathname === "/api/jobs" && url.searchParams.get("view") === view;
-  }).then((response) => response.json()).then((body) => body.total);
+test("Find opens on the first new job; Apply and Skip move on to the next, and either can be undone", async () => {
+  const { page, problems, context } = await open("sources");
+  for (const title of ["Alpha role", "Beta role", "Gamma role"]) await add(page, title);
+  await page.goto(new URL("#jobs", base).href);
+  await current(page).waitFor();
+  const names = await rows(page).locator("b").allInnerTexts();
+  assert.ok(names.length >= 3);
+  await openTitle(page).getByText(names[0], { exact: true }).waitFor();
 
-  test("Career is a left rail with live counts; Find opens on the list, with the map one press away", async () => {
-    const { page, problems, context } = await open("jobs");
-    const rail = page.getByRole("navigation", { name: "Career" });
-    await rail.waitFor();
-    assert.deepEqual(await placeLabels(rail), ["Overview", "New jobs", "All jobs", "Queue", "Saved", "Applied", "Interviews", "Reminders", "Learning", "Resumes", "Profile"]);
-    assert.equal(await place(rail, "All jobs").getAttribute("aria-current"), "page");
-    assert.equal(await rail.locator('[aria-current="page"]').count(), 1, "more than one place is current");
-    // The rail sits left of the page, full width (labels showing) on a wide window.
-    const [railBox, pageBox] = [await rail.boundingBox(), await page.locator("section.opportunities").boundingBox()];
-    assert.ok(railBox.x + railBox.width <= pageBox.x, `the rail overlaps the page (${railBox.x + railBox.width} > ${pageBox.x})`);
-    assert.ok(railBox.width >= 180, `the rail is folded on a wide window (${railBox.width}px)`);
+  // Apply: the job leaves for the Apply step and the one after it opens.
+  const id = Number(await current(page).getAttribute("data-job-id"));
+  await page.getByRole("button", { name: "Apply", exact: true }).last().click();
+  await openTitle(page).getByText(names[1], { exact: true }).waitFor();
+  assert.deepEqual(await rows(page).locator("b").allInnerTexts(), names.slice(1));
+  assert.equal((await call(page, `/jobs/${id}`)).queue_state, "queued");
+  assert.match(await undoBar(page).innerText(), /added to apply/);
+  await undoBar(page).getByRole("button", { name: "Undo" }).click();
+  await openTitle(page).getByText(names[0], { exact: true }).waitFor();
+  assert.deepEqual(await rows(page).locator("b").allInnerTexts(), names);
+  assert.equal((await call(page, `/jobs/${id}`)).queue_state, "new");
 
-    // Find jobs lists the jobs first: something to pick is on screen without a press.
-    const views = page.getByRole("navigation", { name: "Jobs view" });
-    await views.waitFor();
-    assert.deepEqual(await views.getByRole("button").allInnerTexts(), ["Map", "List"]);
-    assert.equal(await views.getByRole("button", { name: "List", exact: true }).getAttribute("aria-pressed"), "true");
-    await page.getByRole("region", { name: "Job results" }).locator("[data-job-id]").first().waitFor();
+  // The keys do the same: down and up move, x skips, s saves, / searches.
+  await page.keyboard.press("j");
+  await openTitle(page).getByText(names[1], { exact: true }).waitFor();
+  await page.keyboard.press("ArrowUp");
+  await openTitle(page).getByText(names[0], { exact: true }).waitFor();
+  await page.keyboard.press("s");
+  await page.locator('button[aria-label="Save"][aria-pressed="true"]').waitFor();
+  await page.keyboard.press("x");
+  await openTitle(page).getByText(names[1], { exact: true }).waitFor();
+  assert.equal((await call(page, `/jobs/${id}`)).queue_state, "skipped");
+  await page.keyboard.press("/");
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Search roles or companies");
+  await page.keyboard.type("xax");
+  await page.getByRole("heading", { name: "No matches" }).waitFor();
+  assert.equal((await call(page, `/jobs/${id}`)).queue_state, "skipped");
+  await page.getByRole("button", { name: "Clear", exact: true }).click();
 
-    // The page title is an H1 in the text face with its count; Add a job link is the 32px primary, last before ⋯.
-    const title = page.getByRole("heading", { level: 1, name: /Find jobs/ });
-    assert.equal(await title.evaluate((node) => getComputedStyle(node).fontFamily === getComputedStyle(document.body).fontFamily), true, "the title is not in the text face");
-    const add = page.getByRole("button", { name: "Add a job link" });
-    assert.equal(Math.round((await add.boundingBox()).height), 32);
-    assert.equal(await add.evaluate((node) => {
-      const header = node.closest("header");
-      const controls = [...header.querySelectorAll("button, a, [role=combobox]")];
-      return controls.at(-2) === node && controls.at(-1).classList.contains("overflow-trigger") && header.contains(document.querySelector('nav[aria-label="Jobs view"]'));
-    }), true, "Add a job link is not the header's last control before ⋯");
-
-    // The page is part of the app: no filled card behind the list.
-    assert.equal(await page.locator("section.opportunities").evaluate((node) => getComputedStyle(node).backgroundColor), "rgba(0, 0, 0, 0)", "the jobs list sits in a filled card");
-
-    // Map and List swap the presentation.
-    await views.getByRole("button", { name: "Map", exact: true }).click();
-    await page.locator(".map-stage").waitFor();
-    assert.equal(await page.getByRole("region", { name: "Job results" }).count(), 0);
-    await views.getByRole("button", { name: "List", exact: true }).click();
-    await page.getByRole("region", { name: "Job results" }).waitFor();
-
-    // Applying is part of Find: one press narrows it to the jobs ready to apply to, and back.
-    const ready = page.getByRole("button", { name: "Ready to apply", exact: true });
-    assert.equal(await ready.getAttribute("aria-pressed"), "false");
-    await ready.click();
-    await page.waitForFunction(() => location.hash === "#queue");
-    await page.getByRole("button", { name: /^Fill in the form/ }).waitFor();
-    assert.equal(await page.getByRole("button", { name: "Ready to apply", exact: true }).getAttribute("aria-pressed"), "true");
-    assert.equal(await place(rail, "Queue").getAttribute("aria-current"), "page");
-    await page.getByRole("button", { name: "Ready to apply", exact: true }).click();
-    await page.waitForFunction(() => location.hash === "#jobs");
-
-    // Each count is the size of the list its link opens, and the rail shows it.
-    for (const [label, hash, view, key] of [["New jobs", "#inbox", "inbox", "new"], ["Queue", "#queue", "apply", "queued"], ["Saved", "#favorites", "favorites", "saved"]]) {
-      const [summary, total] = [summaryAnswer(page), jobsTotal(page, view)];
-      await place(rail, label).click();
-      await page.waitForFunction((wanted) => location.hash === wanted, hash);
-      const [counts, listed] = [(await summary).counts, await total];
-      assert.equal(counts[key], listed, `${label}: the rail counts ${counts[key]}, the list holds ${listed}`);
-      assert.equal(await place(rail, label).getAttribute("aria-current"), "page", label);
-      const shown = place(rail, label).locator(".count");
-      if (listed) await page.waitForFunction(([name, value]) => [...document.querySelectorAll('nav[aria-label="Career"] a.place')]
-        .find((link) => link.querySelector(".label")?.textContent === name)?.querySelector(".count")?.textContent === value, [label, listed.toLocaleString("en-US")]);
-      else assert.equal(await shown.count(), 0, `${label} shows a zero count`);
-    }
-    // Track is Applied; Interviews opens the same board on its Interview column.
-    for (const label of ["Applied", "Interviews"]) {
-      await place(rail, label).click();
-      await page.waitForFunction(() => location.hash === "#pipeline");
-      await page.getByRole("region", { name: "Application pipeline" }).waitFor();
-      assert.equal(await place(rail, "Applied").getAttribute("aria-current"), "page", label);
-    }
-    await place(rail, "All jobs").click();
-    await page.waitForFunction(() => location.hash === "#jobs");
-    await page.getByRole("heading", { level: 1, name: /Find jobs/ }).waitFor();
-    // The rest of Career is a quieter link away, and the open one is marked.
-    const more = rail.getByRole("group", { name: "More Career pages" });
-    await more.getByRole("link", { name: "Resume files" }).click();
-    await page.waitForFunction(() => location.hash === "#resumes");
-    assert.equal(await more.getByRole("link", { name: "Resume files" }).getAttribute("aria-current"), "page");
-    assert.equal(await rail.locator('[aria-current="page"]').count(), 1);
-    assert.deepEqual(problems, []);
-    await context.close();
-  });
-
-  test("legacy Apply and Find links open the merged Find page, marked on the rail", async () => {
-    for (const [hash, pressed, current] of [["queue", "true", "Queue"], ["apply", "true", "Queue"], ["jobs", "false", "All jobs"], ["find", "false", "All jobs"]]) {
-      const { page, problems, context } = await open(hash);
-      const rail = page.getByRole("navigation", { name: "Career" });
-      await rail.waitFor();
-      assert.equal(await place(rail, current).getAttribute("aria-current"), "page", hash);
-      assert.equal(await page.getByRole("button", { name: "Ready to apply", exact: true }).getAttribute("aria-pressed"), pressed, hash);
-      assert.deepEqual(problems, []);
-      await context.close();
-    }
-  });
-
-  test("the Career group opens on its Overview: the week, strong matches, deadlines, waiting emails and Rika", async () => {
-    const { page, problems, context } = await open("calendar", { viewport: { width: 1568, height: 942 } });
-    const groups = page.getByRole("navigation", { name: "Workspace groups" });
-    await groups.getByRole("button", { name: "Career", exact: true }).click();
-    await page.waitForFunction(() => location.hash === "#career");
-    const rail = page.getByRole("navigation", { name: "Career" });
-    assert.equal(await place(rail, "Overview").getAttribute("aria-current"), "page");
-    await page.getByRole("heading", { level: 1, name: "This week" }).waitFor();
-    for (const name of ["This week's goal", "New strong matches", "Deadlines this week", "Status emails waiting"])
-      await page.getByRole("heading", { level: 2, name: new RegExp(`^${name}`) }).waitFor();
-    const suggestion = page.getByRole("region", { name: "Rika suggests" });
-    assert.equal(await suggestion.getByRole("button", { name: "Ask Rika" }).count(), 1);
-    // A strong match opens its job in Find.
-    const match = page.locator("button.match").first();
-    if (await match.count()) {
-      await match.click();
-      await page.waitForFunction(() => location.hash === "#jobs");
-      await place(rail, "Overview").click();
-      await page.waitForFunction(() => location.hash === "#career");
-    }
-
-    // Track sits beside the rail with Rika at its right at 1568x942, below it when narrow.
-    await place(rail, "Applied").click();
-    await page.waitForFunction(() => location.hash === "#pipeline");
-    await page.getByRole("heading", { level: 1, name: "This week" }).waitFor({ state: "detached" });
-    const board = page.getByRole("region", { name: "Application pipeline" });
-    const rika = page.getByRole("region", { name: "Rika", exact: true });
-    await board.waitFor();
-    await rika.waitFor();
-    const [boardBox, rikaBox] = [await board.boundingBox(), await rika.boundingBox()];
-    assert.ok(rikaBox.x >= boardBox.x + boardBox.width, `Rika is not to the right of the board (${rikaBox.x} < ${boardBox.x + boardBox.width})`);
-    assert.ok(rikaBox.x + rikaBox.width <= 1568, "Rika runs off the screen");
-    assert.ok(rikaBox.y < 942 && boardBox.y < 942, "the board or Rika starts below the fold");
-    // The board stays readable: the funnel and its columns fit without sideways scrolling.
-    assert.equal(await page.locator(".pipeline .board").evaluate((node) => node.scrollWidth <= node.clientWidth + 1), true, "the board scrolls sideways at 1568px");
-
-    // Narrow, Rika moves below the board instead of squeezing it.
-    await page.setViewportSize({ width: 900, height: 942 });
-    await page.waitForFunction(() => {
-      const board = document.querySelector('[aria-label="Application pipeline"]');
-      const rika = [...document.querySelectorAll("section.home-widget")].find((node) => node.querySelector("h3")?.textContent === "Rika");
-      return board && rika && rika.getBoundingClientRect().top >= board.getBoundingClientRect().bottom;
-    });
-    assert.deepEqual(problems, []);
-    await context.close();
-  });
-
-  test("AI sorting controls share one height and line", async () => {
-    const { page, problems, context } = await open("triage", { viewport: { width: 1568, height: 942 } });
-    const form = page.getByRole("form", { name: "Sort jobs with AI" });
-    await form.waitFor();
-    const controls = [
-      form.getByRole("combobox", { name: "Track" }),
-      form.getByRole("spinbutton", { name: "Jobs to send" }),
-      form.getByRole("button", { name: "See the price" }),
-      form.getByRole("button", { name: "Sort with free rules" }),
-    ];
-    const boxes = [];
-    for (const control of controls) boxes.push(await control.boundingBox());
-    const heights = boxes.map((box) => Math.round(box.height));
-    assert.ok(Math.max(...heights) - Math.min(...heights) <= 1, `the controls differ in height: ${heights}`);
-    const middles = boxes.map((box) => box.y + box.height / 2);
-    assert.ok(Math.max(...middles) - Math.min(...middles) <= 1, `the controls are not on one line: ${middles}`);
-    assert.deepEqual(problems, []);
-    await context.close();
-  });
-
-  /** Synthetic rail counts, the same on every read. */
-  const COUNTS = { new: 12, queued: 3, saved: 0, active: 9, interviews: 1, reminders: 0, emails: 2, learnable: 0 };
-  const routeCounts = (context) => context.route("**/api/career/summary", (route) => route.fulfill({ json: { counts: COUNTS } }));
-
-  test("inside the Resume Workshop the rail folds to icons with count dots; hover, the toggle or Tab opens it over the page", async () => {
-    const { page, problems, context } = await open("workshop", { setup: routeCounts });
-    const rail = page.getByRole("navigation", { name: "Career" });
-    await rail.waitFor();
-    const workshop = page.locator("section.workshop");
-    await workshop.waitFor();
-    const folded = await rail.boundingBox();
-    assert.ok(folded.width <= 60, `the rail is not folded in the Workshop (${folded.width}px)`);
-    const before = (await workshop.boundingBox()).x;
-    assert.ok(before >= folded.x + folded.width, "the Workshop starts under the strip");
-    // Icons with count dots: a number for what asks for you, a plain dot for the rest, none at zero.
-    await page.waitForFunction(() => document.querySelector('nav[aria-label="Career"] a[data-place="new"] .dot')?.textContent === "12");
-    const dot = (key) => rail.locator(`a[data-place="${key}"] .dot`);
-    assert.equal(await dot("new").getAttribute("data-kind"), "number");
-    assert.equal(await dot("interviews").textContent(), "1");
-    assert.equal(await dot("queue").getAttribute("data-kind"), "dot");
-    assert.equal(await dot("saved").count(), 0);
-    assert.equal(await dot("reminders").count(), 0);
-    assert.equal(await rail.locator(".label").first().evaluate((node) => node.getBoundingClientRect().width <= 1), true, "labels show on the strip");
-    // The links keep their names; Resumes is the current place.
-    assert.equal(await rail.getByRole("link", { name: /^Resumes/ }).getAttribute("aria-current"), "page");
-
-    // Hover opens the full rail over the page without moving it.
-    await rail.hover();
-    await page.waitForFunction(() => document.querySelector('nav[aria-label="Career"]').getBoundingClientRect().width >= 220);
-    assert.equal((await workshop.boundingBox()).x, before, "opening the rail pushed the Workshop");
-    await page.waitForFunction(() => [...document.querySelectorAll('nav[aria-label="Career"] a.place .label')].every((node) => node.getBoundingClientRect().width > 1));
-    await page.mouse.move(1200, 700);
-    await page.waitForFunction(() => document.querySelector('nav[aria-label="Career"]').getBoundingClientRect().width <= 60);
-
-    // The toggle opens it and says so; Escape folds it again.
-    const toggle = rail.getByRole("button", { name: "Open the Career menu" });
-    await toggle.click();
-    await page.mouse.move(1200, 700);
-    assert.equal(await rail.getByRole("button", { name: "Close the Career menu" }).getAttribute("aria-expanded"), "true");
-    assert.ok((await rail.boundingBox()).width >= 220);
-    await page.keyboard.press("Escape");
-    await page.waitForFunction(() => document.querySelector('nav[aria-label="Career"]').getBoundingClientRect().width <= 60);
-
-    // Keyboard: tabbing into the strip opens it; Enter follows a link.
-    await rail.getByRole("button", { name: "Open the Career menu" }).focus();
-    await page.keyboard.press("Tab");
-    await page.waitForFunction(() => document.activeElement?.closest('nav[aria-label="Career"]') && document.querySelector('nav[aria-label="Career"]').getBoundingClientRect().width >= 220);
-    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-place")), "overview");
-    await page.keyboard.press("Enter");
-    await page.waitForFunction(() => location.hash === "#career");
-    await page.getByRole("heading", { level: 1, name: "This week" }).waitFor();
-    assert.ok((await rail.boundingBox()).width >= 180, "the rail stays folded outside the Workshop");
-    assert.deepEqual(problems, []);
-    await context.close();
-  });
-
-  test("each Overview part says plainly when it has nothing", async () => {
-    const { page, problems, context } = await open("career", {
-      setup: async (context) => {
-        await routeCounts(context);
-        await context.route("**/api/dashboard", (route) => route.fulfill({ json: { day: "2026-11-20", weekly: [], reminders: [], deadlines: [], proposals: 0 } }));
-        await context.route((url) => url.pathname === "/api/jobs" && url.searchParams.get("tier") === "A", (route) => route.fulfill({ json: { jobs: [], total: 0 } }));
-        await context.route("**/api/mail", (route) => route.fulfill({ json: { proposals: [] } }));
-        await context.route("**/api/rika/learnings", (route) => route.fulfill({ json: { learnings: [], jobs: {}, refreshed_at: null, forgotten: 0 } }));
-      },
-    });
-    await page.getByRole("heading", { level: 1, name: "This week" }).waitFor();
-    for (const text of ["No weekly goal yet.", "No new Rank A jobs.", "Nothing due this week.",
-      "No status emails waiting.", "Nothing yet."])
-      await page.getByText(text).first().waitFor();
-    // With nothing waiting, Rika points at the new jobs.
-    const suggestion = page.getByRole("region", { name: "Rika suggests" });
-    await suggestion.getByText("You're on track this week").waitFor();
-    await page.getByRole("button", { name: /^All 12 new jobs/ }).click();
-    await page.waitForFunction(() => location.hash === "#inbox");
-    assert.deepEqual(problems, []);
-    await context.close();
-  });
+  // What was skipped and saved is one choice away.
+  await show(page, "Skipped");
+  assert.deepEqual(await rows(page).locator("b").allInnerTexts(), [names[0]]);
+  await show(page, "Saved");
+  await rows(page).filter({ hasText: names[0] }).waitFor();
+  assert.deepEqual(problems, []);
+  await context.close();
 });
 
-describe("Find jobs", () => {
-
-  test("Scrape shows the brain in place of the list while the sources run, then reloads and says what came in", async () => {
-    const { page, problems, context } = await open("jobs");
-    const results = page.getByRole("region", { name: "Job results" });
-    await results.locator("[data-job-id]").first().waitFor();
-    // The demo never reaches the network: the run and its task are answered here, the rest is the app's.
-    const task = { id: "a".repeat(32), kind: "discovery", status: "running", started_at: new Date().toISOString(), finished_at: null, result: null, error: null };
-    let polls = 0;
-    let listed = 0;
-    await page.route("**/api/sources/run", (route) => route.fulfill({ json: { task } }));
-    await page.route(`**/api/tasks/${task.id}`, (route) => {
-      polls += 1;
-      const done = polls >= 2;
-      return route.fulfill({ json: done ? { ...task, status: "completed", finished_at: new Date().toISOString(),
-        result: { sources: { ashby: { status: "ok", new: 2 }, greenhouse: { status: "ok", new: 1 }, lever: { status: "error", new: 0 } } } } : task });
+test("a long list loads as it is scrolled, and the open job shows what the posting says", async () => {
+  const total = 400;
+  const job = (id) => ({ id, company: `Company ${id}`, title: `Role ${id}`, location: "Waco, TX", is_remote: false, tier: "A", tier_reason: "Asks for your coursework", tracks: [], url: "https://example.invalid/x", eligibility: "eligible",
+    eligibility_reason: null, queue_state: "new", status: null, favorite: false, posted_at: null, deadline_at: null, fill_state: "unattempted", is_active: true, description: "First line\n\n- one\n- two", application: null, resume: null });
+  const { page, problems, context } = await open("jobs", { setup: async (context) => {
+    await context.route(/\/api\/jobs\?/, (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      const [offset, limit] = [Number(params.get("offset")), Number(params.get("limit"))];
+      return route.fulfill({ json: { total, jobs: Array.from({ length: Math.min(limit, total - offset) }, (_, i) => job(offset + i + 1)) } });
     });
-    page.on("request", (request) => { if (request.url().includes("/api/jobs?")) listed += 1; });
-    const before = listed;
-    await page.getByRole("button", { name: "Scrape", exact: true }).click();
-    const loader = page.locator(".scrape-stage").getByRole("status");
-    await loader.waitFor();
-    assert.equal((await loader.innerText()).trim(), "Scraping your job sources…");
-    assert.equal(await loader.locator("canvas, svg").count() > 0, true, "the loader draws no brain");
-    assert.equal(await results.count(), 0, "the list is still shown under the loader");
-    assert.equal(await page.getByRole("button", { name: "Scraping…", exact: true }).isDisabled(), true);
-    await results.locator("[data-job-id]").first().waitFor({ timeout: 15_000 });
-    assert.equal(await page.locator(".scrape-stage").count(), 0);
-    assert.ok(listed > before, "the list was not reloaded after the scrape");
-    assert.match(await page.locator(".action-feedback").innerText(), /3 new jobs from 3 sources; 1 did not finish\./);
-    await page.unroute("**/api/sources/run");
+    await context.route(/\/api\/jobs\/\d+$/, (route) => route.fulfill({ json: job(Number(route.request().url().split("/").pop())) }));
+    await context.route(/\/api\/jobs\/fit/, (route) => route.fulfill({ json: { jobs: [{ skills: [{ term: "Python", covered: "resume" }, { term: "Rust", covered: null }], pay: { text: "$38 an hour" } }] } }));
+  } });
+  await openTitle(page).getByText("Role 1", { exact: true }).waitFor();
+  const article = page.locator("article");
+  await article.getByText("$38 an hour").waitFor();
+  await article.getByText("Asks for your coursework.").waitFor();
+  assert.deepEqual(await article.locator(".points li").allInnerTexts(), ["one", "two"]);
+  assert.match(await article.locator(".skills .yours").innerText(), /Python/);
+  const before = await rows(page).count();
+  assert.ok(before < total);
+  await page.waitForFunction((all) => {
+    const list = document.querySelector('[aria-label="Job results"]');
+    list.scrollTo(0, list.scrollHeight);
+    return list.querySelectorAll("[data-job-id]").length === all;
+  }, total, { polling: 100 });
+  assert.deepEqual(problems, []);
+  await context.close();
+});
 
-    // A refusal (the demo's own answer here) leaves the list and says why.
-    await page.getByRole("button", { name: "Scrape", exact: true }).click();
-    await page.getByRole("alert").first().waitFor();
-    assert.ok(await results.isVisible(), "the list went away on a refused scrape");
-    assert.deepEqual(problems.filter((problem) => !/403/.test(problem)), []);
-    await context.close();
-  });
+test("on a phone a job takes the screen, with Apply at its foot and a way back", async () => {
+  const { page, problems, context } = await open("jobs", { viewport: { width: 390, height: 844 } });
+  await show(page, "All");
+  assert.equal(await page.locator("article").count(), 0, "a phone opened a job over the list");
+  await rows(page).first().click();
+  const name = await openTitle(page).innerText();
+  assert.ok(name);
+  assert.equal(await rows(page).first().isVisible(), false);
+  const foot = await page.locator("article .main").boundingBox();
+  assert.ok(foot.y + foot.height > 700, "the decision is not at the foot of the screen");
+  assert.ok(await inPane(page));
+  await page.locator("article .back").click();
+  await rows(page).first().waitFor();
+  assert.deepEqual(problems, []);
+  await context.close();
+});
 
-  test("no native select on Find jobs; the filters popover changes the results", async () => {
-    const { page, problems, context } = await open("jobs");
-    await page.getByRole("navigation", { name: "Jobs view" }).getByRole("button", { name: "List", exact: true }).click();
-    const results = page.getByRole("region", { name: "Job results" });
-    await results.locator("[data-job-id]").first().waitFor();
-    assert.equal(await page.locator("select").count(), 0, "a native select is left");
-    assert.equal(await page.locator("details, summary").count(), 0, "a fold-out is left");
-    await page.getByRole("combobox", { name: "Sort jobs" }).waitFor();
-    await page.getByRole("combobox", { name: "Filter by job type or track" }).waitFor();
-    assert.equal(await page.getByText(/Ranks help you decide/).count(), 0, "the rank paragraph is inline");
-    assert.equal(await page.getByText(/Shift-click checkboxes for a range/).count(), 0, "the shortcut line is inline");
+test("Find new jobs says on its own button what it does and what it found", async () => {
+  const { page, context } = await open("jobs");
+  const task = { id: "a".repeat(32), kind: "discovery", status: "running", started_at: "", finished_at: null, result: null, error: null };
+  await page.route("**/api/sources/run", (route) => route.fulfill({ json: { task } }));
+  await page.route(`**/api/tasks/${task.id}`, (route) => route.fulfill({ json: { ...task, status: "completed", result: { sources: { ashby: { status: "ok", new: 2 }, lever: { status: "error" } } } } }));
+  const head = page.locator(".page-head");
+  await head.getByRole("button", { name: "Find new jobs" }).click();
+  await head.getByRole("button", { name: "Looking…" }).waitFor();
+  await head.getByRole("button", { name: "2 new jobs from 2 sources" }).waitFor();
+  await context.close();
+});
 
-    await page.getByRole("button", { name: "Filters" }).click();
-    const filters = page.getByRole("dialog", { name: "Filters" });
-    await filters.waitFor();
-    assert.equal(await page.locator("select").count(), 0, "the filters popover holds a native select");
-    assert.match(await filters.getByText("Rank", { exact: true }).getAttribute("title"), /A is highest priority/);
-    const before = await results.locator("[data-job-id]").count();
-    const request = page.waitForRequest((request) => /\/api\/jobs\?/.test(request.url()) && new URL(request.url()).searchParams.get("tier") === "C");
-    await filters.getByRole("button", { name: "C", exact: true }).click();
-    await request;
-    await page.waitForFunction((count) => {
-      const region = document.querySelector('[aria-label="Job results"]');
-      return region?.getAttribute("aria-busy") === "false" && region.querySelectorAll("[data-job-id]").length !== count;
-    }, before);
-    // Long lists in the popover are the themed listbox.
-    await filters.getByRole("combobox", { name: "Eligibility" }).click();
-    await page.getByRole("option", { name: /Meets known requirements/ }).waitFor();
-    assert.equal(await page.locator("select").count(), 0);
-    assert.deepEqual(problems, []);
-    await context.close();
-  });
+test("Rank with AI asks how many and the most it can cost, and never spends more", async () => {
+  const runs = [];
+  const { page, problems, context } = await open("jobs", { setup: async (context) => {
+    const task = (result) => ({ task: { id: "b".repeat(32), kind: "triage", status: "completed", started_at: "", finished_at: "", result, error: null } });
+    await context.route("**/api/bootstrap", async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), demo: false } });
+    });
+    await context.route("**/api/triage", (route) => route.fulfill({ json: { model: "claude-x", cap_usd: 5, first_pass: null, batches: true, tracks: [], pending: [] } }));
+    await context.route("**/api/triage/*", (route) => {
+      const body = route.request().postDataJSON();
+      runs.push([route.request().url().split("/").pop(), body]);
+      return route.fulfill({ json: task("limit" in body ? { estimate_id: "e1", model: "claude-x", cap_usd: 5, now: { usd: 0.2 } } : { mode: "now", applied: 8, cost_usd: 0.2 }) });
+    });
+  } });
+  await page.locator(".page-head").getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Rank with AI…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Rank with AI" });
+  await dialog.getByRole("spinbutton", { name: "How many jobs" }).fill("8");
+  await dialog.getByRole("spinbutton", { name: /most it can cost/ }).fill("0.5");
+  await dialog.getByRole("button", { name: "Start, up to $0.50" }).click();
+  await dialog.getByText("8 jobs ranked for $0.20").waitFor();
+  assert.deepEqual(runs, [["estimate", { track: null, limit: 8 }], ["run", { confirm: true, mode: "now", estimate_id: "e1", cap_usd: 0.5 }]]);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
 
-  test("selected jobs: bulk changes in a popover (t focuses the value), Fill opens the preparation drawer", async () => {
-    const { page, problems, context } = await open("jobs");
-    await page.getByRole("navigation", { name: "Jobs view" }).getByRole("button", { name: "List", exact: true }).click();
-    const results = page.getByRole("region", { name: "Job results" });
-    await results.locator("[data-job-id]").first().waitFor();
-    await results.locator("tbody").getByRole("checkbox").first().check();
-    await results.locator("[data-job-id]").first().focus();
-    await page.keyboard.press("t");
-    const bulk = page.getByRole("dialog", { name: "Change selected jobs" });
-    await bulk.waitFor();
-    await page.waitForFunction(() => document.activeElement?.matches('[role="combobox"][aria-label="Bulk value"]'));
-    assert.equal(await page.locator("select, details, summary").count(), 0);
-    await page.keyboard.press("Escape");
-    await bulk.waitFor({ state: "detached" });
+/** The Apply step on a server that says how runs and forms stand; `state` may change while the page is open. */
+async function openApply(state) {
+  const calls = [];
+  const opened = await open("queue", { setup: async (context) => {
+    await context.route("**/api/bootstrap", async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), demo: false } });
+    });
+    await context.route(/\/api\/jobs\?/, (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      const offset = Number(params.get("offset"));
+      return route.fulfill({ json: { total: state.jobs.length, jobs: state.jobs.slice(offset, offset + Number(params.get("limit"))) } });
+    });
+    await context.route(/\/api\/jobs\/\d+$/, (route) => {
+      const id = Number(route.request().url().split("/").pop());
+      if (route.request().method() === "POST") {
+        calls.push([`jobs/${id}`, route.request().postDataJSON()]);
+        return route.fulfill({ json: { ok: true } });
+      }
+      return route.fulfill({ json: state.jobs.find((job) => job.id === id) });
+    });
+    await context.route("**/api/resumes", (route) => route.fulfill({ json: { resumes: [{ id: 1, label: "general", available: true }, { id: 2, label: "systems", available: true }] } }));
+    await context.route(/\/api\/questions$/, (route) => route.fulfill({ json: { questions: state.questions ?? [], kinds: [] } }));
+    await context.route(/\/api\/profile\/config/, (route) => route.fulfill({ json: { version: "v1", text: "answers: []" } }));
+    await context.route("**/api/profile/answer", (route) => {
+      const body = route.request().postDataJSON();
+      calls.push(["answer", body]);
+      state.questions = state.questions.map((item) => (item.text === body.question ? { ...item, kind: "answered" } : item));
+      return route.fulfill({ json: { version: `${body.version}+`, text: "" } });
+    });
+    await context.route("**/api/automation/*", (route) => {
+      const what = route.request().url().split("/").pop();
+      if (what !== "status") calls.push([what, route.request().postDataJSON()]);
+      if (what === "preflight") {
+        const ids = route.request().postDataJSON().job_ids;
+        return route.fulfill({ json: { effect: { id: "e", digest: "d" }, job_ids: ids, jobs: state.jobs.filter((job) => ids.includes(job.id)), left: [], watch_hours: 4, firefox_configured: true, known_answers: 3,
+          authentication: { approved_origins: [], credentials_available: false, google_email: null, google_available: false, mode: "auto" } } });
+      }
+      if (what === "start") Object.assign(state.run, { running: true, phase: "filling", job_ids: calls.findLast(([name]) => name === "preflight")[1].job_ids, activity: { job_id: calls.findLast(([name]) => name === "preflight")[1].job_ids[0], action: "preparing" } });
+      if (what === "show") Object.assign(state.run, state.closed ? { error: "That form's tab is closed. Fill it in again." } : { opened: [route.request().postDataJSON().job_id] });
+      if (what === "show" && state.closed) state.jobs[0].fill_state = "unattempted";
+      if (what === "stop") Object.assign(state.run, { running: false, phase: "stopped" });
+      return route.fulfill({ json: state.run });
+    });
+  } });
+  return { ...opened, calls };
+}
+const queued = (id, title, extra = {}) => ({ id, company: `${title} Co`, title, location: null, is_remote: false, tier: "A", tier_reason: null, tracks: [], url: "https://example.invalid/form", eligibility: "eligible", eligibility_reason: null,
+  queue_state: "queued", status: null, favorite: false, posted_at: null, deadline_at: null, fill_state: "unattempted", fill_blocker: null, is_active: true, my_notes: null, application: null, resume: { id: 1, label: "general" }, ...extra });
+const idle = () => ({ running: false, phase: "idle", job_ids: [], reports: [], observed: [], error: null, activity: null, opened: [] });
 
-    // Fill opens the drawer and asks for the reviewed plan, as Shift+F does.
-    const preflight = page.waitForRequest((request) => request.url().includes("/api/automation/preflight"));
-    await page.getByRole("button", { name: /^Fill in the form/ }).click();
-    await preflight;
-    const drawer = page.getByRole("dialog", { name: "Prepare applications" });
-    await drawer.waitFor();
-    await drawer.getByRole("region", { name: "Application preparation" }).waitFor();
-    const review = page.getByRole("dialog", { name: "Review preparation plan" });
-    await review.waitFor();
-    // A one-job plan reads at a glance: the whole review, start button included, fits without scrolling.
-    const { scroll, client } = await review.evaluate((node) => ({ scroll: node.scrollHeight, client: node.clientHeight }));
-    assert.ok(scroll <= client, `the one-job plan review scrolls (${scroll}px of content in ${client}px)`);
-    await page.keyboard.press("Escape");
-    await review.waitFor({ state: "hidden" });
-    assert.ok(await drawer.isVisible(), "Escape in the plan review closed the drawer");
-    await drawer.getByRole("button", { name: "Close" }).click();
-    await drawer.waitFor({ state: "detached" });
-    await page.getByRole("button", { name: "More job actions", exact: true }).click();
-    await page.getByRole("menuitem", { name: /Preparation progress/ }).click();
-    await drawer.waitFor();
-    assert.deepEqual(problems, []);
-    await context.close();
-  });
+test("Apply: nearest deadline first, one step a card, and nothing starts before its plan is approved", async () => {
+  const state = { run: idle(), jobs: [queued(1, "Later"), queued(2, "Sooner", { deadline_at: "2027-01-02T00:00:00Z" }), queued(3, "Bare", { resume: null })] };
+  const { page, problems, context, calls } = await openApply(state);
+  await page.getByRole("heading", { name: "3 to apply to" }).waitFor();
+  assert.deepEqual(await page.locator("article b").allInnerTexts(), ["Sooner", "Later", "Bare"]);
+  await card(page, "Bare").getByText("Needs a resume").waitFor();
 
-  /** The covered count in each shown fit cell, null where the posting lists none. */
-  const fitCounts = (page) => page.locator(".job-table tbody .col-fit").evaluateAll((cells) =>
-    cells.map((cell) => { const found = /^(\d+) of (\d+) skills?$/.exec(cell.textContent.trim()); return found ? Number(found[1]) : null; }));
+  await page.getByRole("button", { name: "Fill in all" }).click();
+  const plan = page.getByRole("dialog", { name: "Fill in 2 forms" });
+  await plan.getByText(/only you press send/).waitFor();
+  assert.deepEqual(calls.map(([name]) => name), ["preflight"]);
+  await plan.getByRole("button", { name: "Cancel" }).click();
+  assert.deepEqual(calls.map(([name]) => name), ["preflight"], "cancelling started a run");
 
-  test("the job list is a dense table: default columns, one fit request per batch, sortable headings, a column menu that persists", async () => {
-    const { page, problems, context } = await open("jobs");
-    const results = page.getByRole("region", { name: "Job results" });
-    await results.locator("[data-job-id]").first().waitFor();
+  await page.getByRole("button", { name: "Fill in all" }).click();
+  await plan.getByRole("button", { name: "Start" }).click();
+  await card(page, "Sooner").getByText("Filling in…").waitFor();
+  await page.getByText("Filling in, 1 of 2").waitFor();
+  await card(page, "Later").getByText("Waiting its turn").waitFor();
+  const start = calls.find(([name]) => name === "start")[1];
+  assert.deepEqual([start.effect_id, start.digest, start.confirmed, start.authorize_recovery_ai], ["e", "d", true, false]);
+  await card(page, "Sooner").getByRole("button", { name: "Stop" }).click();
+  await card(page, "Sooner").getByRole("button", { name: "Fill it in" }).waitFor();
 
-    // Role & company, Location & remote, Fit, Pay, Posted & deadline; the queue state is hidden.
-    const headings = () => page.locator(".job-table thead th[scope=col]").evaluateAll((cells) => cells.map((cell) => cell.className.match(/col-(\w+)/)?.[1]).filter(Boolean));
-    assert.deepEqual(await headings(), ["role", "place", "fit", "pay", "dates"]);
-    assert.deepEqual(await page.locator(".job-table thead .col-role button").allTextContents(), ["Role↕", "Company↕"]);
+  // The resume is picked in the opened card.
+  await card(page, "Bare").getByRole("button", { name: "Choose", exact: true }).click();
+  await card(page, "Bare").getByRole("combobox", { name: "Resume" }).click();
+  await page.getByRole("option", { name: "systems" }).click();
+  await page.waitForTimeout(200);
+  assert.deepEqual(calls.at(-1), ["jobs/3", { action: "resume", value: 2 }]);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
 
-    // One request answers the whole batch's fit cells (and pay), not one per row.
-    const fitRequests = [];
-    page.on("request", (request) => { if (request.url().includes("/api/jobs/fit?")) fitRequests.push(request.url()); });
-    const answered = page.waitForResponse((response) => response.url().includes("/api/jobs/fit?"));
-    await page.reload();
-    await results.locator("[data-job-id]").first().waitFor();
-    assert.equal((await answered).status(), 200);
-    await page.waitForFunction(() => [...document.querySelectorAll(".job-table tbody .col-fit")].some((cell) => cell.textContent.trim()));
-    const rows = await results.locator("[data-job-id]").count();
-    assert.equal(fitRequests.length, 1, "the table asked for fit more than once");
-    assert.equal(new URL(fitRequests[0]).searchParams.get("ids").split(",").length, rows);
-    for (const text of await page.locator(".job-table tbody .col-fit").allInnerTexts())
-      assert.match(text.trim(), /^(\d+ of \d+ skills?|No skills listed)$/);
+test("Apply: a stopped form's questions are answered on its card", async () => {
+  const state = { run: idle(), jobs: [queued(1, "Asker", { fill_state: "partial", fill_blocker: "Required answers or uploads are missing or invalid: Do you need a visa?; Why us?" })],
+    questions: [{ id: 5, text: "Do you need a visa?", kind: "choice", job_ids: [1], choices: ["Yes", "No"] }, { id: 6, text: "Why us?", kind: "essay", job_ids: [1], choices: [] }] };
+  const { page, problems, context, calls } = await openApply(state);
+  const asker = card(page, "Asker");
+  await asker.getByText("2 questions need your answer").waitFor();
+  await asker.getByRole("button", { name: "Answer", exact: true }).click();
+  await asker.getByRole("combobox", { name: "Do you need a visa?" }).click();
+  await page.getByRole("option", { name: "No", exact: true }).click();
+  await asker.getByRole("textbox", { name: "Why us?" }).fill("The work");
+  await asker.getByRole("button", { name: "Save 2 answers" }).click();
+  await asker.getByText("Answered, ready to finish").waitFor();
+  assert.deepEqual(calls.filter(([name]) => name === "answer").map(([, body]) => [body.question, body.answer, body.version]), [["Do you need a visa?", "No", "v1"], ["Why us?", "The work", "v1+"]]);
+  await asker.getByRole("button", { name: "Continue" }).waitFor();
+  assert.deepEqual(problems, []);
+  await context.close();
+});
 
-    // Fit sorts by skills covered, most first, then flips; jobs naming no skills stay last.
-    const fitHeading = page.locator(".job-table thead th.col-fit");
-    await fitHeading.getByRole("button", { name: /Fit/ }).click();
-    assert.equal(await fitHeading.getAttribute("aria-sort"), "descending");
-    const down = await fitCounts(page);
-    const known = down.filter((value) => value !== null);
-    assert.deepEqual(known, [...known].sort((a, b) => b - a));
-    assert.deepEqual(down.slice(0, known.length), known, "a job without skills sorted above one with them");
-    await fitHeading.getByRole("button", { name: /Fit/ }).click();
-    assert.equal(await fitHeading.getAttribute("aria-sort"), "ascending");
-    const up = (await fitCounts(page)).filter((value) => value !== null);
-    assert.deepEqual(up, [...up].sort((a, b) => a - b));
+test("Apply: only you send a form; saying so moves the job on after its Undo", async () => {
+  const state = { run: idle(), jobs: [queued(1, "Filled", { fill_state: "ready" }), queued(2, "Other")] };
+  const { page, problems, context, calls } = await openApply(state);
+  await card(page, "Filled").getByText("Filled in, check it and send").waitFor();
+  await card(page, "Filled").getByRole("button", { name: "Open the form" }).click();
+  const sent = card(page, "Filled").getByRole("button", { name: "I sent it" });
+  await sent.waitFor();
+  assert.deepEqual(calls, [["show", { job_id: 1 }]]);
+  await sent.click();
+  await card(page, "Filled").waitFor({ state: "detached" });
+  await undoBar(page).getByText(/is in Track/).waitFor();
+  await undoBar(page).getByRole("button", { name: "Undo" }).click();
+  await card(page, "Filled").waitFor();
+  assert.equal(calls.length, 1, "an undone send was recorded");
 
-    // Role sorts A to Z; arrows still walk the rows in the order shown.
-    await page.locator(".job-table thead .col-role").getByRole("button", { name: /^Role/ }).click();
-    assert.equal(await page.locator(".job-table thead th.col-fit").getAttribute("aria-sort"), "none");
-    const titles = await results.locator("[data-job-id]").allInnerTexts();
-    assert.deepEqual(titles, [...titles].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())));
-    await results.locator("[data-job-id]").first().focus();
-    await page.keyboard.press("ArrowDown");
-    assert.equal(await page.evaluate(() => document.activeElement?.textContent), titles[1]);
-    assert.equal(await results.locator("tbody tr").nth(1).evaluate((row) => row.classList.contains("focused")), true);
-    // Space ticks the focused row for the batch actions; the checkbox shows it.
-    await page.keyboard.press(" ");
-    assert.equal(await results.locator("tbody tr").nth(1).getByRole("checkbox").isChecked(), true);
-    await page.getByRole("button", { name: "Clear selection" }).click();
+  // Leaving the page keeps what was said.
+  await card(page, "Filled").getByRole("button", { name: "I sent it" }).click();
+  await page.locator("[data-page-tabs]").getByRole("button", { name: /^Find/ }).click();
+  await page.locator(".find").waitFor();
+  assert.deepEqual(calls.at(-1), ["jobs/1", { action: "applied", value: true, when: "", note: "" }]);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
 
-    // The column menu shows the queue state; the choice survives a reload in this browser.
-    await page.getByRole("button", { name: "Choose columns" }).click();
-    const menu = page.getByRole("dialog", { name: "Columns" });
-    assert.equal(await menu.getByRole("checkbox", { name: "Role & company" }).isDisabled(), true);
-    await menu.getByRole("checkbox", { name: "Queue state" }).check();
-    await page.locator(".job-table thead th.col-queue").waitFor();
-    await page.keyboard.press("Escape");
-    await page.reload();
-    await results.locator("[data-job-id]").first().waitFor();
-    assert.deepEqual(await headings(), ["role", "place", "fit", "pay", "dates", "queue"]);
-    await page.getByRole("button", { name: "Choose columns" }).click();
-    await page.getByRole("dialog", { name: "Columns" }).getByRole("checkbox", { name: "Queue state" }).uncheck();
-    await page.locator(".job-table thead th.col-queue").waitFor({ state: "detached" });
-    await page.keyboard.press("Escape");
+test("Apply: a form whose tab was closed can be filled in again, and is never called sent", async () => {
+  const state = { run: idle(), closed: true, jobs: [queued(1, "Closed", { fill_state: "ready" })] };
+  const { page, problems, context } = await openApply(state);
+  await card(page, "Closed").getByRole("button", { name: "Open the form" }).click();
+  await card(page, "Closed").getByRole("button", { name: "Fill it in" }).waitFor();
+  await page.getByText("That form's tab is closed. Fill it in again.").waitFor();
+  assert.equal(await card(page, "Closed").getByRole("button", { name: "I sent it" }).count(), 0);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
 
-    // A narrow window drops the least needed columns first; role and fit stay.
-    await page.setViewportSize({ width: 760, height: 850 });
-    await page.waitForFunction(() => getComputedStyle(document.querySelector(".job-table thead th.col-pay")).display === "none");
-    assert.equal(await page.locator(".job-table thead th.col-role").isVisible(), true);
-    assert.equal(await page.locator(".job-table thead th.col-fit").isVisible(), true);
-    assert.equal(await results.evaluate((node) => node.scrollWidth <= node.clientWidth + 1), true, "the table scrolls sideways when narrow");
-    assert.deepEqual(problems, []);
-    await context.close();
-  });
+test("Apply: a job sent by hand is marked on its card, and closing the window keeps it", async () => {
+  const { page, context } = await open("sources");
+  const id = await add(page, "By hand role");
+  await call(page, "/jobs/bulk", { ids: [id], action: "state", value: "queued" });
+  await page.goto(new URL("#queue", base).href);
+  await card(page, "By hand role").locator(".head").click();
+  await card(page, "By hand role").getByRole("button", { name: "I sent it" }).click();
+  await undoBar(page).getByText(/is in Track/).waitFor();
+  const watcher = await context.newPage();
+  await watcher.goto(new URL("#track", base).href);
+  await page.close();
+  await watcher.waitForFunction(async (id) => {
+    const job = await (await fetch(`/api/jobs/${id}`, { headers: { "X-Kitty-Secret": window.__KITTY_UI_SECRET__ } })).json();
+    return !!job.application;
+  }, id, { timeout: 5000 });
+  await context.close();
+});
 
-  test("a job opens on Queue, Skip, Save and Tailor resume, then Fit, Posting and Application tabs", async () => {
-    const { page, problems, context } = await open("jobs");
-    const results = page.getByRole("region", { name: "Job results" });
-    await results.locator("[data-job-id]").first().click();
-    const detail = page.getByRole("complementary", { name: "Opportunity details" });
-    const decide = detail.getByRole("group", { name: "Decide on this job" });
-    await decide.waitFor();
-    // A job already in the queue says so on the same button.
-    assert.deepEqual((await decide.getByRole("button").allInnerTexts()).map((text) => text.trim().replace(/^Queued$/, "Queue")), ["Queue", "Skip", "Save", "Tailor resume"]);
+test("Apply reaches every job, a hundred at a time", async () => {
+  const { page, problems, context } = await openApply({ run: idle(), jobs: Array.from({ length: 130 }, (_, at) => queued(at + 1, `Role ${at + 1}`)) });
+  await page.getByRole("heading", { name: "130 to apply to" }).waitFor();
+  assert.equal(await page.locator("article").count(), 100);
+  await page.getByRole("button", { name: "Show more" }).click();
+  await page.waitForFunction(() => document.querySelectorAll("article").length === 130);
+  assert.equal(await page.getByRole("button", { name: "Show more" }).count(), 0);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
 
-    const tabs = detail.getByRole("tablist", { name: "Job details" });
-    assert.deepEqual(await tabs.getByRole("tab").allInnerTexts(), ["Fit", "Posting", "Application"]);
-    assert.equal(await tabs.getByRole("tab", { name: "Fit" }).getAttribute("aria-selected"), "true");
-    const fit = detail.getByRole("tabpanel", { name: "Fit" });
-    await fit.getByText("Requirements today").waitFor();
-    // The checklist (or why there is none) replaces the old rank chip.
-    await page.waitForFunction(() => /skills this posting asks for are covered|names none of the skills|no saved description/i
-      .test(document.querySelector('[role="tabpanel"]:not([hidden])')?.textContent ?? ""));
-    assert.equal(await detail.getByText(/Top match|Good match|Low match|Is this job right for you/).count(), 0);
-    const checklist = fit.getByRole("list", { name: "Posting skills" });
-    if (await checklist.count()) {
-      const tally = await fit.locator(".tally").innerText();
-      const [, covered, total] = /(\d+) of (\d+)/.exec(tally).map(Number);
-      assert.equal(await checklist.getByRole("listitem").count(), total);
-      assert.equal(await checklist.locator("li.on").count(), covered);
-    }
+test("Undo after the list changed puts nothing in it twice, or where it does not belong", async () => {
+  const { page, problems, context } = await open("sources");
+  for (const title of ["Undo one", "Undo two"]) await add(page, title);
+  await page.goto(new URL("#jobs", base).href);
+  await current(page).waitFor();
+  const name = await openTitle(page).innerText();
+  await page.getByRole("button", { name: "Apply", exact: true }).last().click();
+  await undoBar(page).waitFor();
+  await show(page, "All");
+  await undoBar(page).getByRole("button", { name: "Undo" }).click();
+  await undoBar(page).waitFor({ state: "detached" });
+  await page.waitForFunction(() => document.querySelector('[aria-label="Job results"]')?.getAttribute("aria-busy") === "false");
+  assert.equal(await rows(page).filter({ hasText: name }).count(), 1);
 
-    // Posting: the description and the original posting; arrows move along the tabs.
-    await tabs.getByRole("tab", { name: "Posting" }).click();
-    const posting = detail.getByRole("tabpanel", { name: "Posting" });
-    await posting.getByText("Description", { exact: true }).waitFor();
-    assert.equal(await fit.isHidden(), true);
-    assert.ok(await posting.getByRole("link", { name: /Read original posting/ }).count() + await posting.getByText("Posting unavailable").count() > 0);
-    await page.keyboard.press("ArrowRight");
-    assert.equal(await tabs.getByRole("tab", { name: "Application" }).getAttribute("aria-selected"), "true");
-    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("role")), "tab");
-    const application = detail.getByRole("tabpanel", { name: "Application" });
-    for (const heading of ["Resume for this application", "Record a submission", "Your notes"])
-      await application.getByRole("heading", { name: heading }).waitFor();
+  await show(page, "New");
+  await openTitle(page).waitFor();
+  const other = await openTitle(page).innerText();
+  await page.getByRole("button", { name: "Apply", exact: true }).last().click();
+  await undoBar(page).waitFor();
+  await show(page, "Skipped");
+  await undoBar(page).getByRole("button", { name: "Undo" }).click();
+  await undoBar(page).waitFor({ state: "detached" });
+  await page.waitForTimeout(500);
+  assert.equal(await rows(page).filter({ hasText: other }).count(), 0);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
 
-    // A key reaches its control on the Application tab from any tab (e: the notes).
-    await tabs.getByRole("tab", { name: "Fit" }).click();
-    await detail.locator("h2").focus();
-    await page.keyboard.press("e");
-    await page.waitForFunction(() => document.activeElement?.tagName === "TEXTAREA");
-    assert.equal(await tabs.getByRole("tab", { name: "Application" }).getAttribute("aria-selected"), "true");
+test("Apply with nothing chosen leads back to Find", async () => {
+  const { page, problems, context } = await openApply({ run: idle(), jobs: [] });
+  await page.getByRole("heading", { name: "Nothing to apply to yet" }).waitFor();
+  await page.getByRole("button", { name: "Find jobs", exact: true }).click();
+  await page.locator(".find").waitFor();
+  assert.deepEqual(problems, []);
+  await context.close();
+});
 
-    // Queue is a decision you can take back from the same button.
-    const queue = decide.getByRole("button", { name: /^Queued?$/ });
-    const was = await queue.getAttribute("aria-pressed");
-    const flipped = was === "true" ? "false" : "true";
-    await queue.click();
-    await page.waitForFunction((wanted) => document.querySelector('[aria-label="Decide on this job"] button')?.getAttribute("aria-pressed") === wanted, flipped);
-    assert.equal((await queue.innerText()).trim(), flipped === "true" ? "Queued" : "Queue");
-    await queue.click();
-    await page.waitForFunction((wanted) => document.querySelector('[aria-label="Decide on this job"] button')?.getAttribute("aria-pressed") === wanted, was);
+test("adding a job by hand opens it in Find", async () => {
+  const { page, problems, context } = await open("jobs");
+  await page.locator(".page-head").getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Add a job…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add job" });
+  await dialog.getByRole("textbox", { name: /^Link/ }).fill("https://example.invalid/by-hand");
+  await dialog.getByRole("textbox", { name: "Company" }).fill("By Hand Co");
+  await dialog.getByRole("textbox", { name: "Job title" }).fill("Hand-added role");
+  await dialog.getByRole("button", { name: "Add job", exact: true }).click();
+  await openTitle(page).getByText("Hand-added role").waitFor();
+  assert.deepEqual(problems, []);
+  await context.close();
+});
 
-    // Tailor resume opens the Resume Workshop for this job.
-    await decide.getByRole("button", { name: "Tailor resume" }).click();
-    await page.waitForFunction(() => location.hash === "#workshop");
-    await page.waitForFunction(() => /tailor it for/.test(document.body.innerText)
-      || document.querySelector('[role="tab"][aria-selected="true"]')?.textContent?.startsWith("Tailor"));
-    assert.deepEqual(problems, []);
-    await context.close();
-  });
+test("job sources switch off and on, and companies found can be added to the watchlist", async () => {
+  const calls = [];
+  const { page, problems, context } = await open("sources", { setup: async (context) => {
+    const company = (id, display_name) => ({ id, display_name, area: "Power", reason: "Hires interns every summer", board_url: "https://example.test/jobs", website: null });
+    await context.route(/\/api\/finder/, (route) => {
+      if (route.request().method() === "POST") {
+        calls.push(new URL(route.request().url()).pathname);
+        return route.fulfill({ json: { ok: true } });
+      }
+      return route.fulfill({ json: { candidates: [company(1, "Bayou Grid"), company(2, "Quartz")], counts: {}, watchlist: [{}], last_run: null } });
+    });
+  } });
+  const onOff = page.getByRole("switch", { name: "Use greenhouse" });
+  await page.locator("li", { has: onOff }).getByText("Never run").waitFor();
+  await onOff.click();
+  await page.locator('[aria-label="Use greenhouse"][aria-checked="false"]').waitFor();
+  await onOff.click();
+  await page.locator('[aria-label="Use greenhouse"][aria-checked="true"]').waitFor();
+
+  await page.locator(".page-head").getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Look for companies…" }).click();
+  const panel = page.getByRole("complementary", { name: "Companies" });
+  await panel.getByRole("button", { name: "Add Bayou Grid" }).click();
+  await panel.getByText("You watch 2 companies.").waitFor();
+  await panel.getByRole("button", { name: "Not Quartz" }).click();
+  await panel.getByText("None waiting.").waitFor();
+  assert.deepEqual(calls, ["/api/finder/1/approve", "/api/finder/2/reject"]);
+  assert.deepEqual(problems, []);
+  await context.close();
 });

@@ -1,16 +1,15 @@
 <script lang="ts">
-  import { Button } from '@nunera/bracket';
   import { api } from './api';
   import { sheetHref } from './sheets';
   type Ref = {kind:string;id:number|string;title:string;snippet:string;shared_terms:string[];score:number;view:string};
-  let { text, pageId, onopen, onlink }: { text:string;pageId:number;onopen:(id:number)=>void;onlink:(title:string)=>void } = $props();
+  let { text, pageId, onopen, onlink }: { text:string;pageId:number;onopen:(id:number)=>void;/** Turns the title written on the canvas into a link. */onlink?:(title:string)=>void } = $props();
   let data = $state<{linked:Ref[];unlinked:Ref[];related:Ref[]}>({linked:[],unlinked:[],related:[]});
-  let error = $state('');
+  let error = $state(''), loaded = $state(false);
   $effect(() => {
     const body = {text:text.slice(0,20000),exclude:`note_page:${pageId}`};
     let active = true;
     const timer = setTimeout(() => {
-      void api<typeof data>('/backlinks/related',body).then(result => {if(active){data=result;error='';}}, cause => {if(active)error=cause.message;});
+      void api<typeof data>('/backlinks/related',body).then(result => {if(active){data=result;loaded=true;error='';}}, cause => {if(active)error=cause.message;});
     }, 600);
     return () => {active=false;clearTimeout(timer);};
   });
@@ -23,23 +22,27 @@
     }
   }
 </script>
-<details class="references" open>
-  <summary>Connections <span>{data.linked.length+data.unlinked.length+data.related.length}</span></summary>
-  {#if error}<p role="alert">{error}</p>{/if}
-  {#each [{key:'linked',title:'Linked'},{key:'unlinked',title:'Mentions'},{key:'related',title:'Related'}] as group}
-    {#if data[group.key as keyof typeof data].length}
-      <h4>{group.title}</h4>
-      {#each data[group.key as keyof typeof data] as ref (`${group.key}:${ref.kind}:${ref.id}`)}
-        <article><button class="reference-title" onclick={()=>open(ref)}>{ref.title}</button>
-          {#if group.key==='unlinked'}<Button size="sm" variant="ghost" onclick={()=>onlink(ref.title)}>Link</Button>{/if}
-          <p>{ref.snippet}</p>
-          {#if group.key==='related'}<small>{ref.shared_terms.join(' · ')}</small>{/if}
-        </article>
+{#if error}<p class="error" role="alert">{error}</p>{/if}
+{#each [{key:'linked',title:'Linked'},{key:'unlinked',title:'Mentions'},{key:'related',title:'Related'}] as group (group.key)}
+  {@const refs = data[group.key as keyof typeof data]}
+  {#if refs.length}
+    <section aria-label={group.title}>
+      <h3 class="eyebrow">{group.title}</h3>
+      {#each refs as ref (`${ref.kind}:${ref.id}`)}
+        <div class="ref"><button onclick={()=>open(ref)}><strong>{ref.title}</strong><span>{ref.snippet}</span></button>
+          {#if group.key==='unlinked'&&onlink}<button class="text-button" aria-label={`Link ${ref.title}`} onclick={()=>onlink(ref.title)}>Link</button>{/if}
+        </div>
       {/each}
-    {/if}
-  {/each}
-  {#if !data.linked.length&&!data.unlinked.length&&!data.related.length&&!error}<p class="empty">Related notes appear as you write.</p>{/if}
-</details>
+    </section>
+  {/if}
+{/each}
+{#if loaded&&!data.linked.length&&!data.unlinked.length&&!data.related.length}<p class="muted">Nothing related yet.</p>{/if}
 <style>
-.references{border-top:1px solid var(--border);padding:12px 0;font-size:13px}summary{cursor:pointer;font-weight:600}summary span{color:var(--muted);margin-left:8px}h4{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:18px 0 8px}article{padding:8px 0;display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--border)}.reference-title{border:0;background:none;color:var(--accent);padding:0;text-align:left;cursor:pointer;font:inherit;font-weight:550}p{width:100%;font-size:12px;margin:0;color:var(--muted);line-height:1.5}small{color:var(--muted);font-size:11px}.empty{margin-top:12px}
+  .error { color: var(--error); }
+  .eyebrow { margin: 0 0 4px; }
+  section + section { margin-top: 12px; }
+  .ref { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--hairline); }
+  .ref > button:first-child { flex: 1; display: grid; gap: 3px; min-width: 0; padding: 9px 0; background: none; color: var(--muted); text-align: left; line-height: 1.45; overflow-wrap: anywhere; }
+  .ref > button:first-child:hover { color: var(--ink); }
+  .ref strong { color: var(--ink); font-weight: 500; }
 </style>

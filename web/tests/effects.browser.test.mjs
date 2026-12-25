@@ -15,7 +15,7 @@ let browser;
 let base;
 
 before(async () => {
-  server = await createServer({ root, logLevel: "error", server: { host: "127.0.0.1", port: 0 } });
+  server = await createServer({ root, logLevel: "error", server: { host: "127.0.0.1", port: 0, hmr: false, watch: null } });
   await server.listen();
   base = server.resolvedUrls.local[0];
   browser = await chromium.launch();
@@ -32,26 +32,27 @@ test("approving runs the exact digest, a changed target is refused by name, and 
   const problems = [];
   page.on("pageerror", (error) => problems.push(error.message));
   await page.goto(new URL("tests/effects-harness.html", base).href, { timeout: 90000 });
-  const cards = page.locator('[aria-label^="Approval request"]');
-  await cards.nth(2).waitFor({ timeout: 60000 });
+  // One at a time, with how many wait; each decision brings the next.
+  const card = page.getByRole("group", { name: /^Approval request/ });
+  await card.waitFor({ timeout: 60000 });
+  assert.equal(await card.count(), 1);
+  await card.getByText("1 of 3").waitFor();
+  assert.deepEqual(await card.getByRole("button").allInnerTexts(), ["Deny", "Approve"]);
 
-  // Multi-line cards, not the one-line notice pill they share their look with.
-  const radius = await cards.first().evaluate((element) => parseFloat(getComputedStyle(element).borderTopLeftRadius));
-  assert.ok(radius <= 20, `card radius ${radius}px`);
-
-  const drop = cards.filter({ hasText: "drop this duplicate" });
-  await drop.getByText("Agent · omp").waitFor();
-  await drop.getByRole("button", { name: "Approve", exact: true }).click();
+  await card.getByText("drop this duplicate").waitFor();
+  await card.getByText("Agent · omp").waitFor();
+  await card.getByRole("button", { name: "Approve" }).click();
   await page.getByRole("status").filter({ hasText: "Done: Delete a note block." }).waitFor();
 
-  await cards.filter({ hasText: "edited since" }).getByRole("button", { name: "Approve", exact: true }).click();
+  await card.getByText("edited since").waitFor();
+  await card.getByRole("button", { name: "Approve" }).click();
   await page.getByRole("alert").filter({ hasText: "(changed: target)" }).waitFor();
 
   const submit = page.locator('[data-kind="submit_application"]');
-  await submit.getByText("You do this yourself; rika! never runs it").waitFor();
-  await submit.getByRole("button", { name: "Approve (I'll submit it myself)" }).click();
+  await submit.getByText("rika! never submits applications.").waitFor();
+  await submit.getByRole("button", { name: "Approve" }).click();
   await page.getByRole("status").filter({ hasText: "never submits applications" }).waitFor();
-  await cards.first().waitFor({ state: "detached" });
+  await card.waitFor({ state: "detached" });
 
   assert.deepEqual(await page.evaluate(() => window.effectsHarness.posts()), [
     ["/api/effects/approve", { id: "e-drop", digest: "digest-e-drop" }],

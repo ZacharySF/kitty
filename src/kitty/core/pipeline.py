@@ -51,16 +51,14 @@ def board(
 ) -> dict[Status, list[PipelineCard]]:
     """Applications grouped into the pipeline columns, stalest first.
 
-    Withdrawn applications are left out of the board; they are still in the
-    database and in exports.
+    Withdrawn is a column only when there are any; the funnel leaves it out.
     """
     sql = _CARD_SELECT
     params: list[object] = []
-    clauses = ["a.status != 'withdrawn'"]
     if track:
-        clauses.append("a.track = ?")
+        sql += " WHERE a.track = ?"
         params.append(track)
-    sql += " WHERE " + " AND ".join(clauses) + " ORDER BY a.last_activity_at"
+    sql += " ORDER BY a.last_activity_at"
 
     columns: dict[Status, list[PipelineCard]] = {status: [] for status in PIPELINE_STATUSES}
     for row in conn.execute(sql, params):

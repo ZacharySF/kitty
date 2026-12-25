@@ -142,7 +142,7 @@ def post(app, conn, path, body):
         if path.endswith("/remove"):
             return _plugin(app, conn, tern_plugin.remove)
         if not project.tern_plugin_enabled(conn):
-            raise _error(409, "The kitty Tern plugin is turned off in this rika!'s build (Settings > Build)")
+            raise _error(409, "The kitty Tern plugin is turned off in this rika!'s build (Settings > Advanced)")
         return _plugin(app, conn, tern_plugin.install)
     if path == PREFIX + "/settings":
         if not isinstance(body, dict) or set(body) != {"path"} or not isinstance(body["path"], (str, type(None))):

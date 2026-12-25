@@ -1,4 +1,4 @@
-/** Q69: pen input, ink, lasso and eraser geometry for the mind-map editor. Ink points are [x, y, pressure]. */
+/** Pen input, ink, lasso and eraser geometry for the mind-map editor. Ink points are [x, y, pressure]. */
 export type InkPoint = [number, number, number];
 export type Box = { id: string; x: number; y: number; w: number; h: number };
 export type PenAction = "ink" | "lasso" | "erase" | "point" | "ignore";

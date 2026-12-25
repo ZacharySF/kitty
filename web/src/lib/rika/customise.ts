@@ -1,5 +1,5 @@
 /**
- * Rika's page → Customise: plain choices kept as preference sentences in Rika's memory
+ * Settings → Rika → How she answers: plain choices kept as preference sentences in Rika's memory
  * (they are part of her instructions, so they take effect on the next message). Pure, so
  * Node tests can import it.
  */

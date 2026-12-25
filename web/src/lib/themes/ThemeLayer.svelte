@@ -100,6 +100,10 @@
     contain: strict;
     will-change: transform;
   }
+  /* A page covers nearly all of it, so there it holds still and costs nothing. */
+  :global(:root:has(main.pane)) .theme-art :global(*) {
+    animation-play-state: paused;
+  }
   /* Above everything, edges only, never in the pointer's way. */
   .theme-frame {
     position: fixed;

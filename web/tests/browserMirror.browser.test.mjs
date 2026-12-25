@@ -139,7 +139,7 @@ test("pair from the panel: the same code in both, approved in rika!", async () =
   const code = await until(async () => (await panel.locator("#code").textContent())?.trim(), "the panel shows a code");
   assert.match(code, /^[A-Z2-9]{3}-[A-Z2-9]{3}$/);
   await shot(panel, "1-panel-pairing-code");
-  const bar = kittyPage.getByText(`Approve only if it shows code ${code}`);
+  const bar = kittyPage.getByRole("status", { name: "Connection request" }).getByText(code);
   await bar.waitFor({ timeout: 20_000 });
   await shot(kittyPage, "2-kitty-pairing-request");
   await kittyPage.getByRole("button", { name: "Approve" }).click();
@@ -154,7 +154,8 @@ test("pair from the panel: the same code in both, approved in rika!", async () =
 test("mirror the tab: screenshot, title, URL and readable text appear in the Mirror pane", async () => {
   await panel.getByRole("switch", { name: "Mirror this tab to rika!" }).check();
   await tabPage.bringToFront();
-  await kittyPage.getByRole("button", { name: /^Mirror/ }).click();
+  await kittyPage.locator(".page-head").getByRole("button", { name: "More", exact: true }).click();
+  await kittyPage.getByRole("menuitemradio", { name: /^Browser mirror/ }).click();
   const pane = mirrorPane();
   await pane.getByRole("link", { name: TITLE }).waitFor({ timeout: 20_000 });
   assert.equal(await pane.getByRole("link", { name: TITLE }).getAttribute("href"), `${siteOrigin}/article`);
@@ -235,7 +236,7 @@ test("a page with a password field stops mirroring; rika! drops the frame at onc
   await tabPage.goto(`${siteOrigin}/members`);
   await panel.getByText(/Mirroring stopped: This page has a password field/).waitFor({ timeout: 20_000 });
   assert.equal(await panel.getByRole("switch", { name: "Mirror this tab to rika!" }).isChecked(), false);
-  await mirrorPane().getByText("No tab is being mirrored.", { exact: false }).waitFor({ timeout: 20_000 });
+  await mirrorPane().getByText(/^Turn on “Mirror this tab”/).waitFor({ timeout: 20_000 });
   assert.deepEqual((await kitty.request("/mirror")).mirrors, []);
   // Nothing from the members page reached rika!: no mirror, no block.
   assert.ok(!(await pageBlocks()).some((block) => /Members/.test(block.text)));

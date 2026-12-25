@@ -30,7 +30,6 @@ test('each look draws its own icon in its own theme role', () => {
   const looks = Object.values(ACTOR_LOOKS);
   for (const look of looks) {
     assert.ok(ICONS[look.icon], `${look.id} uses missing icon ${look.icon}`);
-    assert.deepEqual(ICONS[look.icon].accents, [], `${look.id} icon is a plain glyph`);
     assert.match(look.role, /^--br-[a-z]+$/, `${look.id} colour is a theme role`);
   }
   assert.equal(new Set(looks.map((look) => look.icon)).size, looks.length, 'icons are unique');

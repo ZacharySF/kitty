@@ -5,11 +5,8 @@
   import { findLinkable } from "./api";
   import { KIND_LABEL, linkKey, type LinkKind, type Linkable } from "./goals";
 
-  /**
-   * Q14 A: links a note, task, job, study session or other item to a goal. Search what
-   * the active modules hold (≤ 20 results); choosing one links it.
-   */
-  let { linked, onpick }: { linked: Set<string>; onpick: (item: Linkable) => Promise<boolean> } = $props();
+  /** Links something rika! holds (a note, a task, a job, a study session…) to a goal: search, then choose one. */
+  let { linked, onpick, compact = false }: { linked: Set<string>; onpick: (item: Linkable) => Promise<boolean>; /** Only a plus, beside a list's heading. */ compact?: boolean } = $props();
   const KINDS = [{ value: "", label: "Everything" }, ...(Object.entries(KIND_LABEL) as [LinkKind, string][]).map(([value, label]) => ({ value, label }))];
 
   let open = $state(false);
@@ -53,7 +50,8 @@
 
 <Popover bind:open label="Link an item to this goal" placement="bottom-end" class="goal-link-picker" onclose={() => (query = "")}>
   {#snippet trigger(props)}
-    <button type="button" class="pill" {...props}><Icon name="plus" size={13} />Link item</button>
+    {#if compact}<button type="button" class="icon-button" aria-label="Link item" title="Link item" {...props}><Icon name="plus" size={15} /></button>
+    {:else}<button type="button" class="text-button add" {...props}><Icon name="plus" size={14} />Link item</button>{/if}
   {/snippet}
   <div class="picker">
     <input type="search" bind:value={query} placeholder="Search notes, tasks, jobs…" aria-label="Search items to link" data-autofocus />
@@ -71,7 +69,7 @@
           <li>
             <button type="button" disabled={busy || already} onclick={() => pick(item)}>
               <span class="kind">{KIND_LABEL[item.kind] ?? item.kind}</span>
-              <span class="what"><b>{item.title}</b>{#if item.detail || already}<small>{already ? "Already linked" : item.detail}</small>{/if}</span>
+              <span class="what"><b>{item.title}</b>{#if item.detail || already}<small>{already ? "Linked" : item.detail}</small>{/if}</span>
             </button>
           </li>
         {/each}
@@ -85,6 +83,14 @@
   :global(html:root body .kitty-popover.goal-link-picker) {
     width: min(380px, calc(100vw - 16px));
     padding: 10px;
+  }
+  .add {
+    justify-self: start;
+    color: var(--muted);
+  }
+  .add:hover {
+    color: var(--ink);
+    text-decoration: none;
   }
   .picker {
     display: grid;
@@ -103,7 +109,7 @@
     list-style: none;
   }
   li + li {
-    border-top: 1px solid color-mix(in srgb, var(--hairline) 60%, transparent);
+    border-top: 1px solid var(--hairline);
   }
   li button {
     display: flex;
@@ -113,24 +119,22 @@
     min-height: 38px;
     padding: 6px 4px;
     border: 0;
-    border-radius: 6px;
+    border-radius: var(--r-item);
     background: transparent;
     color: var(--ink);
     text-align: left;
   }
   li button:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--ink) 7%, transparent);
+    background: var(--wash);
   }
   li button:disabled {
     opacity: 0.55;
   }
   .kind {
     flex: none;
-    width: 58px;
-    color: var(--subtle);
-    font: 500 9.5px/1.6 var(--font-ui);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    width: 76px;
+    color: var(--muted);
+    font-size: var(--fs-label);
   }
   .what {
     display: grid;
@@ -145,7 +149,7 @@
   small,
   .note {
     color: var(--muted);
-    font-size: 11px;
+    font-size: var(--fs-label);
   }
   .note {
     margin: 2px 0;

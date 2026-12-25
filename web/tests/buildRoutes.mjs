@@ -14,6 +14,16 @@ export function mergePreferences(target, patch) {
   return target;
 }
 
+/** Answers `route` with the server's own reply after `change(body)`; a page that closed meanwhile is not an error. */
+export async function patchReply(route, change) {
+  try {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: change(await response.json()) });
+  } catch {
+    await route.abort().catch(() => {});
+  }
+}
+
 export async function routeBuild(context, seed = {}) {
   const prefs = structuredClone(seed);
   await context.route("**/api/build/preferences", async (route) => {
@@ -22,10 +32,7 @@ export async function routeBuild(context, seed = {}) {
   });
   await context.route("**/api/build", async (route) => {
     if (route.request().method() !== "GET") return route.continue();
-    const response = await route.fetch();
-    const body = await response.json();
-    body.build = mergePreferences(body.build, structuredClone(prefs));
-    await route.fulfill({ response, json: body });
+    await patchReply(route, (body) => ({ ...body, build: mergePreferences(body.build, structuredClone(prefs)) }));
   });
   return prefs;
 }

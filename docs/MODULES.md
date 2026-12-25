@@ -1,7 +1,7 @@
 # External modules (module api 1)
 
-rika! has three built-in modules (ApplyAI, Workspace, Terminal; see
-[GUIDE.md → Modules](GUIDE.md#modules)). **External modules** are add-ons installed
+rika!'s own modules are listed in [GUIDE.md → Modules](GUIDE.md#modules).
+**External modules** are add-ons installed
 from a GitHub repository's latest release: a new view in the navigation, optionally
 backed by Python code that runs inside rika!, or by a small web server rika! starts.
 
@@ -16,7 +16,7 @@ registry, installer) and `src/kitty/web_external_modules.py` (loading, routes, v
 
 ## Installing, updating, removing
 
-**Settings → Modules → Add-on modules**: enter the repository as `owner/repo` (or its
+**Settings → Modules → Add from GitHub**: enter the repository as `owner/repo` (or its
 `https://github.com/owner/repo` address) and press **Add**. rika!:
 
 1. asks GitHub for the repository's **latest release** (`GET /repos/<owner>/<repo>/releases/latest`);
@@ -32,10 +32,9 @@ registry, installer) and `src/kitty/web_external_modules.py` (loading, routes, v
 6. moves it to `data/modules/<id>/<version>/` and **pins** `{id, repo, version, sha256,
    installed_at}` in the `external_modules` table.
 
-Nothing is imported or started until rika! restarts: the page says **Restart rika! to
-finish installing**. Updates are explicit: **Check for updates** compares each module's
-pinned version with its repository's latest release (`Update available 0.1.0 → 0.1.1`),
-and **Update** installs that release the same way. The running version keeps working
+Nothing is imported or started until rika! restarts. Updates are explicit: **Check for
+updates** compares each module's pinned version with its repository's latest release, and
+**Update to …** installs that release the same way. The running version keeps working
 until the restart. A release whose files change under the same version is refused.
 **Remove** forgets the pin at once; its files go at the next start. The module's own
 data (`data/modules-data/<id>/`) is kept.
@@ -94,13 +93,16 @@ Unknown fields are errors (so a typo cannot silently change behaviour).
 | `view.id` | same rule as `id` |
 | `view.label` | navigation label, at most 40 characters |
 | `view.icon` | icon name (`graduation-cap`); unknown names show a generic icon |
-| `view.group` | `plan`, `study`, `jobs` or `settings` (the header groups Plan, Study, Job search, Settings) |
-| `view.first` | `true` puts the view first in its group (default `false`: last) |
+| `view.group` | `plan`, `study`, `jobs` or `settings`: the sidebar section it joins (the first, unnamed one, Study, Career or Rika) |
+| `view.first` | `true` puts the view first in its section (default `false`: last) |
 | `view.ui` | `"element"` for `python` modules, `"iframe"` for `process` modules |
 | `view.element` | `element` only: `{"script": "ui/view.js", "tag": "rika-math-view"}`; `tag` is a custom element name (it contains a hyphen) |
 
-The view opens at `#m/<module-id>/<view-id>` and appears with the built-in views in its
-group, in the command palette and on the atlas home.
+The view opens at `#m/<module-id>/<view-id>` and is a place of its own in the sidebar, in search
+and on the Brain's 2D map. rika! draws the pane and its header with the view's name, so the view
+draws no title of its own. An `element` view stands in `.module-view`, right under the scrolling
+`.page-body`; set `data-fills-window` on `.module-view` to take the whole pane, edge to edge, and
+scroll inside it.
 
 ## `python` modules
 
@@ -203,7 +205,7 @@ N seconds"* with a **Try again** button. `GET /api/modules/<id>` reports `{url, 
      --title "rika-hello 0.1.0" --notes "First release"
    ```
 
-4. In rika!: Settings → Modules → Add-on modules → `owner/rika-hello` → **Add**, then
+4. In rika!: Settings → Modules → Add from GitHub → `owner/rika-hello` → **Add**, then
    restart rika!.
 
 To try a module before publishing, point rika! at a local stand-in for the GitHub API:

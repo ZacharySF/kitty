@@ -89,8 +89,6 @@ def apply(conn: sqlite3.Connection, build: dict[str, Any]) -> None:
     A row's ``revision`` moves only when one of its values changes, so an open Settings
     screen gets a 409 exactly when what it shows went stale.
     """
-    from kitty.core import study
-
     settings = build["settings"]
     ai = settings["ai"]
     conn.execute(
@@ -107,11 +105,10 @@ def apply(conn: sqlite3.Connection, build: dict[str, Any]) -> None:
         (int(notes["allow_ai"]), notes["attachment_retention_days"]) * 2)
     timer = settings["study"]
     values = (timer["focus_seconds"], timer["short_break_seconds"], int(timer["sound"]), int(timer["notifications"]))
-    if conn.execute(
-            "UPDATE study_settings SET focus_seconds=?, short_break_seconds=?, sound=?, notifications=?, revision=revision+1 "
-            "WHERE id=1 AND (focus_seconds IS NOT ? OR short_break_seconds IS NOT ? OR sound IS NOT ? OR notifications IS NOT ?)",
-            values * 2).rowcount:
-        study.settle_idle_timer(conn)
+    conn.execute(
+        "UPDATE study_settings SET focus_seconds=?, short_break_seconds=?, sound=?, notifications=?, revision=revision+1 "
+        "WHERE id=1 AND (focus_seconds IS NOT ? OR short_break_seconds IS NOT ? OR sound IS NOT ? OR notifications IS NOT ?)",
+        values * 2)
     monitoring = settings["opportunities"]
     current = conn.execute("SELECT enabled, interval_hours FROM opportunity_settings WHERE id=1").fetchone()
     if (bool(current["enabled"]), current["interval_hours"]) != (monitoring["monitoring"], monitoring["interval_hours"]):

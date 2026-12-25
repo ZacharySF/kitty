@@ -52,7 +52,7 @@ The private checkpoint records progress, not new authorization.
 ## UI changes
 
 - Before any UI change, use the `rika-ui-polish` skill (`.claude/skills/rika-ui-polish/`);
-  finish with its Verify section. Its rules and `docs/frontend-fidelity-design.md` beat any
+  finish with its Verify section. Its rules and `docs/design-decisions.md` beat any
   generic design skill. Impeccable is installed for review only (`critique`, `audit` and its
   detector hook); do not let it restyle screens or write PRODUCT.md/DESIGN.md.
 

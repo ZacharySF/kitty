@@ -156,15 +156,6 @@ pub fn iso(moment: i64) -> String {
     format!("{}T{}+00:00", date_iso(days), clock_iso(moment.rem_euclid(MICROS_PER_DAY)))
 }
 
-/// `datetime.isoformat(timespec="milliseconds")` of an aware UTC moment.
-pub fn iso_milliseconds(moment: i64) -> String {
-    let days = moment.div_euclid(MICROS_PER_DAY);
-    let micros = moment.rem_euclid(MICROS_PER_DAY);
-    let seconds = micros / MICROS_PER_SECOND;
-    format!("{}T{:02}:{:02}:{:02}.{:03}+00:00", date_iso(days), seconds / 3600, seconds % 3600 / 60, seconds % 60,
-            micros % MICROS_PER_SECOND / 1000)
-}
-
 /// `datetime.isoformat()` of a parsed value, in its own offset (as Python keeps it).
 pub fn iso_parsed(value: Parsed) -> String {
     let days = value.wall.div_euclid(MICROS_PER_DAY);
@@ -216,14 +207,6 @@ pub fn local_midnight(days: i64, zone: &TimeZone) -> i64 {
     date.to_zoned(zone.clone()).map(|zoned| zoned.timestamp().as_microsecond()).unwrap_or(wall)
 }
 
-/// The UTC offset of a zone at a moment, in microseconds.
-pub fn offset_at(moment: i64, zone: &TimeZone) -> i64 {
-    match Timestamp::from_microsecond(moment) {
-        Ok(timestamp) => zone.to_offset(timestamp).seconds() as i64 * MICROS_PER_SECOND,
-        Err(_) => 0,
-    }
-}
-
 /// Python's `timedelta.days` of a difference in microseconds (floor).
 pub fn whole_days(micros: i64) -> i64 {
     micros.div_euclid(MICROS_PER_DAY)
@@ -238,7 +221,6 @@ mod tests {
         let moment = (days_from_civil(2026, 10, 14) * 86_400 + 12 * 3600) * MICROS_PER_SECOND;
         assert_eq!(iso(moment), "2026-10-14T12:00:00+00:00");
         assert_eq!(iso(moment + 1234), "2026-10-14T12:00:00.001234+00:00");
-        assert_eq!(iso_milliseconds(moment + 1234), "2026-10-14T12:00:00.001+00:00");
         assert_eq!(parse("2026-10-14T12:00:00+00:00").unwrap().utc(), Some(moment));
         assert_eq!(parse("2026-10-14T14:00:00.5+02:00").unwrap().utc(), Some(moment + 500_000));
         assert_eq!(parse("2026-10-14 12:00:00Z").unwrap().utc(), Some(moment));

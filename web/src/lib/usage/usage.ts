@@ -1,6 +1,6 @@
 /**
  * Agent usage (kitty/web_usage.py): the shapes /api/usage answers, how the numbers are
- * written, and the geometry of the two charts. Pure, so Node tests can import it.
+ * written, and the chart's geometry. Pure, so Node tests can import it.
  */
 export type UsageSource = "rika" | "ai" | "claude" | "codex" | "omp";
 export type UsageSums = { input: number; cache_read: number; cache_write: number; output: number; cost_usd: number };
@@ -31,11 +31,6 @@ export type SessionUsage = {
   files_changed: number;
   cost_usd: number | null;
   cost_source: CostSource;
-};
-export type UsageStep = { t: string; input: number; output: number; cache: number };
-export type SessionDetail = SessionUsage & {
-  models: { model: string; role: "main" | "subagent" | "aux"; input: number; cache_read: number; cache_write: number; output: number; cost_usd: number | null; cost_source: CostSource }[];
-  series: UsageStep[];
 };
 export type UsageOverview = {
   scanning: boolean;
@@ -82,20 +77,6 @@ export function money(usd: number | null | undefined, source: CostSource = "repo
   return `${mark}$${usd.toFixed(2)}`;
 }
 
-const plural = (count: number, word: string) => `${tokens(count)} ${word}${count === 1 ? "" : "s"}`;
-
-/** A live agent card's one line: context, new tokens, cache reads apart, tool calls, files changed, cost. */
-export function usageLine(usage: SessionUsage): string {
-  return [
-    usage.context_pct == null ? "" : `${usage.context_pct}% context`,
-    `${tokens(usage.new_tokens)} new`,
-    usage.cache_read ? `${tokens(usage.cache_read)} cached` : "",
-    plural(usage.tool_calls, "tool"),
-    plural(usage.files_changed, "file"),
-    money(usage.cost_usd, usage.cost_source),
-  ].filter(Boolean).join(" · ");
-}
-
 /** A round number at or above `value` for the top of an axis: 1, 2 or 5 times a power of ten. */
 export function axisTop(value: number): number {
   if (!(value > 0)) return 1;
@@ -132,36 +113,12 @@ export function dayName(day: string): string {
   return `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][month - 1] ?? ""} ${date}`;
 }
 
-/** What a day's bar says under the chart. */
+/** What a day cost, over every source. */
+export const dayCost = (day: UsageDay) => SOURCES.reduce((sum, source) => sum + day.sources[source.id].cost_usd, 0);
+
+/** What a day's bar says under the chart: "Nov 10 · 3.2M tokens · $3.10". */
 export function dayReadout(day: UsageDay): string {
-  const parts = SOURCES.map((source) => ({ source, value: allTokens(day.sources[source.id]) })).filter((part) => part.value);
-  const cost = SOURCES.reduce((sum, source) => sum + day.sources[source.id].cost_usd, 0);
-  if (!parts.length && !cost) return `${dayName(day.day)} · nothing`;
-  return [dayName(day.day), `${tokens(parts.reduce((sum, part) => sum + part.value, 0))} tokens`, money(cost),
-    parts.map((part) => `${part.source.label} ${tokens(part.value)}`).join(", ")].filter(Boolean).join(" · ");
-}
-
-/**
- * A session's sparkline: new tokens (input and output) per five minutes as polyline
- * points in a `width` by `height` box, a pixel clear of its edges. Fewer than two steps
- * draw no line.
- */
-export function sparkPoints(series: UsageStep[], width: number, height: number): string {
-  if (series.length < 2) return "";
-  const values = series.map((step) => step.input + step.output);
-  const top = Math.max(1, ...values);
-  return values
-    .map((value, index) => `${((index / (values.length - 1)) * (width - 2) + 1).toFixed(1)},${(height - 1 - (value / top) * (height - 2)).toFixed(1)}`)
-    .join(" ");
-}
-
-const PIN = "rika.usage.pinned";
-/** The session home's widget is pinned to (Settings → AI → Usage → Pin), or null to follow the latest. */
-export function pinnedSession(storage: Pick<Storage, "getItem"> | undefined = globalThis.localStorage): string | null {
-  const key = storage?.getItem(PIN) ?? "";
-  return /^[0-9a-f]{16}$/.test(key) ? key : null;
-}
-export function pinSession(key: string | null, storage: Pick<Storage, "setItem" | "removeItem"> | undefined = globalThis.localStorage): void {
-  if (key) storage?.setItem(PIN, key);
-  else storage?.removeItem(PIN);
+  const total = SOURCES.reduce((sum, source) => sum + allTokens(day.sources[source.id]), 0);
+  const cost = dayCost(day);
+  return [dayName(day.day), ...(total || cost ? [`${tokens(total)} tokens`, money(cost)] : ["nothing"])].join(" · ");
 }

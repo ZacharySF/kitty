@@ -6,9 +6,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { transform } from 'esbuild';
 import { compileModule } from 'svelte/compiler';
-import {
-  megabytes, moduleObtainable, moduleReady, preselect, renewals, sameSelection, totalLine, totals, withoutDownload,
-} from '../src/lib/modulePicker.ts';
+import { USES, megabytes, moduleLine, moduleObtainable, moduleReady, preselect, renewals, sameSelection, totalLine, totals, wantedModules, withoutDownload } from '../src/lib/modulePicker.ts';
 
 const registry = JSON.parse(readFileSync(new URL('../../src/kitty/modules.json', import.meta.url), 'utf8'));
 const available = registry.modules.map(({ id, label, description, packs }) => ({ id, label, description, packs }));
@@ -24,11 +22,8 @@ const listing = (states = {}, error) => ({
 });
 const byId = (id) => available.find((item) => item.id === id);
 
-test('every module says what you do in one short line', () => {
-  for (const item of available) {
-    assert.match(item.description, /^[A-Z][^.]{10,60}$/, `${item.id}: ${item.description}`);
-    assert.doesNotMatch(item.description, /,.*,.*,/, `${item.id} lists what it contains`);
-  }
+test('every module says what it is for in five words at most', () => {
+  for (const item of available) assert.ok(moduleLine(item).split(' ').length <= 5, `${item.id}: ${moduleLine(item)}`);
 });
 
 test('before anything is touched every module without a download is on and downloads stay off', () => {
@@ -76,17 +71,17 @@ test('after an update the packs an older version left are wanted again: the save
 test('the total counts each pack once and names what is unsized', () => {
   const packs = listing();
   const none = totals(available, ['workspace'], packs);
-  assert.deepEqual([none.on, none.of, none.bytes, none.downloads.length], [1, 7, 0, 0]);
-  assert.equal(totalLine(none), '1 of 7 on, nothing to download');
+  assert.deepEqual([none.bytes, none.downloads.length], [0, 0]);
+  assert.equal(totalLine(none), '');
   const some = totals(available, ['workspace', 'math', 'brain'], packs);
   assert.deepEqual(some.downloads.map((pack) => pack.id), ['math', 'brain']);
-  assert.equal(totalLine(some), '3 of 7 on, 31.2 MB to download');
-  assert.equal(totalLine(totals(available, ['workspace', 'math', 'brain'], listing({ math: 'installed' }))), '3 of 7 on, 1.6 MB to download');
+  assert.equal(totalLine(some), '31.2 MB to download');
+  assert.equal(totalLine(totals(available, ['workspace', 'math', 'brain'], listing({ math: 'installed' }))), '1.6 MB to download');
   const all = totals(available, available.map((item) => item.id), packs);
-  assert.equal(totalLine(all), '7 of 7 on, 844 MB to download');
+  assert.equal(totalLine(all), '844 MB to download');
   const unsized = listing();
   unsized.packs.find((pack) => pack.id === 'brain').size = null;
-  assert.equal(totalLine(totals(available, ['math', 'brain'], unsized)), '2 of 7 on, 29.6 MB plus 1 download');
+  assert.equal(totalLine(totals(available, ['math', 'brain'], unsized)), '29.6 MB plus 1 download');
 });
 
 test('sizes read as megabytes, whole above a hundred, then gigabytes', () => {
@@ -283,4 +278,10 @@ test('the store', async (t) => {
     assert.equal(server.packs.voice, 'installed', 'what already arrived stays');
     assert.deepEqual([store.phase, store.progress], ['', null]);
   });
+});
+
+test('first run asks what you will use rika! for; each answer turns on its modules once', () => {
+  assert.deepEqual(USES.map((use) => use.label), ['Studying', 'Finding a job', 'Building with agents', 'Notes and a calendar']);
+  assert.deepEqual(wantedModules([]), []);
+  assert.deepEqual(wantedModules(['study', 'agents']), ['workspace', 'math', 'terminal', 'brain']);
 });

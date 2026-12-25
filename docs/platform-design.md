@@ -59,7 +59,7 @@ Hard rule from the user: "dont adapt any of these if it makes kitty worse". Expl
   - OpenRouter comes from an owner-only `.private/openrouter-key` file or an environment variable.
   - Anthropic, USAJOBS and Brave come only from environment variables.
   - There is no keyring.
-- **Graph:** Canvas 2D with d3-force on the main thread, plus optional 3D through `3d-force-graph`. Capped at 180 atlas nodes per section and 300 nodes per mind map.
+- **Graph:** Canvas 2D with d3-force on the main thread (the Brain's 2D map and Aspire); the Brain itself is three.js. Mind maps hold at most 300 nodes.
 - **Request guard:** checks exact Host and Origin plus an `X-Kitty-Request` header. This stops web pages but not local programs. (Since closed for `/api`: see [UI secret: what was built](#ui-secret-what-was-built).)
 
 ### Notion facts that shaped the design (primary sources)
@@ -279,7 +279,7 @@ Why the alternatives lost:
 - enabled modules;
 - every setting, including history retention (Q20) and the tag mode (Q13);
 - theme tokens;
-- dock and graph preferences;
+- graph preferences;
 - Tern plugin on or off;
 - custom CSS (Q9).
 
@@ -410,7 +410,7 @@ Built (auto-tags step):
 - **Matching** (`autotag.py`, pure Python, no new dependency): one Aho-Corasick automaton over every live tag's terms, cached per database until the `vocabulary` counter moves. Text is casefolded once (with an index map when folding changes length, e.g. `ß`); a hit counts only on word boundaries and outside skipped spans: backtick and fenced code, inline-code marks (UTF-16 ranges converted to code points), `code` blocks, URLs, e-mail addresses, and `#tag`, `[[page]]`, `((ref))`, `{{embed:ref}}` tokens. Only text-flow blocks of note pages are tagged (not page roots, documents, quick notes, canvas elements or a tag's own page).
 - **On the transaction path** (`tagging.py`): after a transaction's operations are applied, each changed block is scanned; *always* tags it does not carry (and never rejected) are attached as `auto` inside the same transaction, and `auto` tags whose words are gone are dropped (no rejection). The editor's socket transactions also return `suggestions` (`{block: {text, items: [{tag, name, start, end}]}}`, UTF-16 offsets) for *suggest* tags; `GET /api/blocks/page` includes them for the whole page. The editor's own 250 ms typing debounce is the debounce: a transaction goes out when typing pauses.
 - **Editor** (`BlockEditor.svelte`, logic in `blockTags.ts`): suggestions are underlined with the CSS Custom Highlight API (the contenteditable DOM is untouched) only while the block's text is the text they were computed for. With the caret on one, a pop-up offers **Tag #name** / **Ignore**; `Tab` attaches (`accepted`) and `Esc` ignores (`rejected`) via `blockKeymap.ts`. Attached tags show as chips (automatic ones dashed); `×` records `rejected`. `blockSync.ts` applies the server's `tagged` operations from the ack, since a window ignores the echo of its own transaction.
-- **Tag pages** (`TagPage.svelte` in the Notes side panel; chips and `#name` clicks open it): tagged blocks (backlinks) with how they were attached, unlinked mentions (blocks whose words match but that neither carry nor rejected the tag) and **Link all** (`accepted`, in transactions of up to 2,000 blocks). **Settings → Tags** (`TagSettings.svelte`) holds the mode and every tag's keywords, aliases and override.
+- **Tag pages** (`TagPage.svelte` in the Notes side panel; chips and `#name` clicks open it): tagged blocks (backlinks) with how they were attached, unlinked mentions (blocks whose words match but that neither carry nor rejected the tag) and **Link all** (`accepted`, in transactions of up to 2,000 blocks). **Settings → Advanced → Tags** (`TagSettings.svelte`) holds the mode and every tag's keywords, aliases and override.
 - **Cost** (measured by `tests/test_block_tags.py::test_perf_…`, 2,000-block page, 1,000-tag vocabulary with 3,000 keywords, this machine): a typing transaction takes 8.2 ms median (p95 9.6 ms) against 7.8 ms with tagging bypassed, so about 0.5 ms is tagging; one block scan is 28 µs; rebuilding the automaton after a tag change takes 15 ms; suggestions for the whole page (page load) take 73 ms on top of the 12 ms load.
 - **Not done:** adding a keyword does not rescan existing blocks (their mentions wait on the tag page for Link all); suggestions refresh on this window's own transactions and page loads, not on other windows' pushes; typing a new `#name` does not create a tag record (it stays a topic, as before, until one is made, e.g. with **Make #name a tag**, which then picks up every `#name` already written).
 
@@ -426,9 +426,10 @@ Built (auto-tags step):
 - Layout runs off the main thread.
 - Settled positions are stored in a projection table, so reopening is instant and only changed blocks re-settle.
 - WebGL draws the graph; WebGL2 is confirmed in kitty's window.
-- 3D stays for small graphs.
 - kitty ships a benchmark page with synthetic graphs of 1k, 10k and 50k nodes that reports frame times. No independent 10k-node, 60 fps benchmark exists, so kitty measures its own.
 - The server caps of 180 and 300 nodes are lifted for this renderer.
+
+**Not built.** Graphs are Canvas 2D with d3-force (`web/src/lib/graph.ts`), and there is no `graph_positions` table.
 
 Weakest point: CPU layout slows past about 100k nodes, where B would win.
 
@@ -639,7 +640,7 @@ The block backend lives in `src/kitty/core/blocks/` (no web imports).
   - `blockKeymap.ts`: one keyboard model for typing and for block selection (Esc, Shift+arrows, Ctrl/Cmd+Shift+arrows, Tab);
   - `blockSync.ts`: edits echo at once, go out one `txn` at a time with the page's `base` revision (typing as code-point splices), and re-sync on `reject`. Other windows' changes render under unconfirmed local edits. A Notes HTTP save runs `exclusive`ly so the two writers never race.
 - **Server additions:** `GET /api/blocks/page` (what the editor loads, with the `seq` it reflects); history sessions list every transaction as a `moment`; outline readers (citations, topics, mentions, search, `note_outline` via migration 046) treat every text-flow type as page text. The whole-outline `POST /api/notes/pages/:id/blocks` is gone; imports and portable copies still use `note_blocks.save_blocks`, which now keeps types and properties.
-- **Notes:** `NoteOutline.svelte` (editor plus citations, topics and unlinked mentions) replaces the textarea outline. Blocks drag onto a page in the sidebar or a page tab to move there. History (`BlockHistory.svelte`: sessions, a slider over every moment, read-only preview, Restore) and Trash (`BlockTrash.svelte`) open from the page's More menu.
+- **Notes:** `NoteOutline.svelte` (editor plus citations, topics and unlinked mentions) replaces the textarea outline. Blocks drag onto a page in the notes list to move there. History (`BlockHistory.svelte`: sessions, a slider over every moment, read-only preview, Restore) and Trash (`BlockTrash.svelte`) open from the page's ⋯ and the list's title menu.
 - **Not moved:** Documents keep their Markdown editor. A document is stored as exact-byte Markdown chunks (`convert.split_document`) for lossless export; moving it onto typed blocks needs a conversion of that format first. Quick notes keep their own editor.
 
 ## Pairing (Q7): what was built
@@ -648,7 +649,7 @@ The block backend lives in `src/kitty/core/blocks/` (no web imports).
 - **Pairing** (`src/kitty/core/clients.py`): requests live in memory for 5 minutes; at most 3 wait at once and 10 are accepted per 10 minutes (429 with `Retry-After`). Each has a public ID (kitty's UI), a 256-bit poll secret (the client's) and a 6-character code both sides show. On approval the client's next poll creates the client row and returns a `kitty_`-prefixed 256-bit token once; only its SHA-256 is stored (migration `038_clients.sql`: `clients` with `kind`, `scopes`, `origin`, `created_at`, `last_used_at`, `revoked_at`) and compared with `hmac.compare_digest`. `last_used_at` is written at most once a minute.
 - **Ingress** (`src/kitty/web_clients.py`, captures in `src/kitty/core/ingress.py`): `/api/ingress/*` skips the page guard but requires the exact loopback Host; an `Origin`, when present, must be an extension origin. Every route except pairing needs `Authorization: Bearer`, and each route needs one scope (`capture`: notes, inbox, mirror; `read`: recent titles). Every other API route refuses any `Authorization` header, so a token reaches nothing else. Captures run as one `blocks.transact` each and wake the live push. The Inbox is a note page flagged `inbox` in an "Inbox" notebook; a page mirror snapshot is a callout linked to the URL (`source_url`, `captured_at`), the selection as a quote and the readable text as a collapsed "Page text" toggle. Live mirror frames with screenshots (Q11) go to `/api/ingress/mirror/frame` and stay in memory (see [Browser mirror (Q11/Q12): what was built](#browser-mirror-q11q12-what-was-built)).
 - **CORS:** an extension pairs from its own `Origin`, which is recorded; its token is refused from any other origin (or none), and a non-extension client's token is refused from any origin. Preflight answers pairing for any extension origin and the token routes only for origins of live paired extensions (also `Access-Control-Allow-Private-Network`). Web page origins never pass. Extensions call from extension pages or the background, not content scripts.
-- **UI:** Settings → Connected apps (`ConnectedApps.svelte`) lists waiting requests with their codes (Approve/Deny) and paired clients (kind, scopes, origin, connected, last used, Revoke). `PairingPrompt.svelte` shows a waiting request as a non-blocking bar above every other view. Both poll `GET /api/clients` every 4 seconds while visible.
+- **UI:** Settings → Devices and apps (`ConnectedApps.svelte`) lists waiting requests with their codes (Approve/Deny) and paired clients (kind, scopes, origin, connected, last used, Revoke). `PairingPrompt.svelte` shows a waiting request as a non-blocking bar above every other view. Both poll `GET /api/clients` every 4 seconds while visible.
 - **Limits:** pending requests do not survive a restart. A crash (SIGKILL) leaves a stale endpoint file until the next start rewrites it; a client that finds no server there should treat the file as stale. Clients cannot yet verify that the server at the published origin is kitty!.
 
 ## UI secret: what was built
@@ -672,13 +673,13 @@ Peer sync (Q16) on Loro (Q5). Code: `src/kitty/core/blocks/crdt.py` (Loro page d
 - **The server is still the single writer (Q6).** `LoroPageDoc` (a subclass of `OrderedPageDoc`) validates every operation against the projection exactly as before, then mirrors the result into the page's document; a text splice stays a splice. A page with no document yet is seeded from its projection on its first operation. Each `op_log` row now carries its transaction's Loro update bytes (`crdt`); rows written before this step have none and replay from their JSON as before. `page_crdt` keeps a snapshot, rewritten every 64 rows; a page loads as snapshot + tail, and recently written documents stay cached in the server process (checked against the stored version vector), so a keystroke costs about 1 ms more than before (median 9.7 ms against 8.6 ms on a 2,000-block page; most of it is still loading the projection). `blocks.node` records which tree node each projected block came from.
 - **Per-device properties never sync:** `revision` (windows' stale-edit check), `number` (the Notes API address), `notebook_id`, `viewport`, `viewport_revision`, `last_opened`. A page carries its notebook's title instead; an arriving page is filed under this device's notebook of that title (created if missing) and given the next page number. Favourites and sidebar positions do sync.
 - **Merging** (`merge.merge`): a batch of Loro updates from a paired device is imported into each page's document; `crdt.project` turns the document back into blocks; the difference becomes one ordinary transaction per batch (`put` for a changed block, a `text` splice before it, `purge` for a block that is gone) with one `op_log` row per page logged under the device that made the changes. So History (sessions show the paired device's name), live push (windows apply `put` in `blockDoc.ts`), refs, topics, tags and the projection all see merges like local edits. *Always* tags attach to merged text; the page revision moves only when content changed. Deterministic rules, all functions of the document: a block added under a block deleted elsewhere goes to Trash with it and comes back with it; a block re-created on two devices keeps the older node and the other becomes a copy with its own ID; a block moved to two different pages stays on both, the page with the smaller ID keeping the block ID. A block tagged before its tag record arrives is attached when the record does.
-- **Pairing:** Settings → Devices → *Show a code* (6 characters, 5 minutes, three wrong tries retire it) on one device; *Enter a code* on the other, picking the device from the LAN list or typing its address (LAN IP, Tailscale name or IP; port 8770 by default). The code goes through SPAKE2 (as magic-wormhole does), so a passive listener learns nothing and an active one gets one guess per try; its key is the psk of a `Noise_XXpsk3_25519_ChaChaPoly_SHA256` handshake that exchanges and authenticates both long-term X25519 keys. Each device then lists the other in `peers` (its own trust list, separate from Q7's `clients`); the showing side records the other before confirming, so when the typing side reports success both already list each other. A try is spent when an attempt starts, so a wrong guess is counted before the other side sees the refusal. A device refuses to pair with its own device ID (a copied database). The private key lives in the Keys service as `SYNC_KEY_<device id prefix>` (keyring, else the owner-only file), never in SQLite.
+- **Pairing:** Settings → Devices and apps → *Show a code* (6 characters, 5 minutes, three wrong tries retire it) on one device; *Enter a code* on the other, picking the device from the LAN list or typing its address (LAN IP, Tailscale name or IP; port 8770 by default). The code goes through SPAKE2 (as magic-wormhole does), so a passive listener learns nothing and an active one gets one guess per try; its key is the psk of a `Noise_XXpsk3_25519_ChaChaPoly_SHA256` handshake that exchanges and authenticates both long-term X25519 keys. Each device then lists the other in `peers` (its own trust list, separate from Q7's `clients`); the showing side records the other before confirming, so when the typing side reports success both already list each other. A try is spent when an attempt starts, so a wrong guess is counted before the other side sees the refusal. A device refuses to pair with its own device ID (a copied database). The private key lives in the Keys service as `SYNC_KEY_<device id prefix>` (keyring, else the owner-only file), never in SQLite.
 - **Transport:** `Noise_IK_25519_ChaChaPoly_SHA256` on TCP (Noise implemented in `noise.py` over the `cryptography` package kitty! already locked, and checked against the cacophony and snow test vectors): mutual authentication with the paired keys, forward secrecy, an unknown key gets no reply at all. Why not libsodium/PyNaCl boxes: no forward secrecy and no handshake; Noise is the framework WireGuard uses and needs only primitives already in the lock.
 - **Discovery:** mDNS/DNS-SD (`_kitty-sync._tcp`, python-zeroconf), not a home-made UDP beacon: no port of kitty's own to open, coexists with avahi, and inspectable with `avahi-browse -r _kitty-sync._tcp`. Announcements carry only the device ID, name, a key fingerprint and whether a code is shown; they are never trusted.
 - **Protocol** (`protocol.py`): `hello` (each side says how much of the other's log it has applied), then each side in turn offers the pages its log changed since then, the other answers with its version vector per page, and only the Loro changes it lacks travel (whole documents for pages it lacks; a purged page travels as its document with the root gone), merged batch by batch, then acknowledged. When the other side is behind the compaction horizon (or ahead of the log, after a restore), every page is offered and the version vectors decide: the snapshot transfer.
-- **Compaction (Q15):** `history.compact` never folds rows above the lowest `acked_seq` of any paired device and rewrites a page's Loro snapshot before folding its tail. A paired device that never syncs holds history back; Settings → Devices says so, and unpairing releases it.
+- **Compaction (Q15):** `history.compact` never folds rows above the lowest `acked_seq` of any paired device and rewrites a page's Loro snapshot before folding its tail. A paired device that never syncs holds history back; Settings → Devices and apps says so, and unpairing releases it.
 - **Scheduler:** a device with unacknowledged changes syncs with each reachable paired device every 2 seconds (so edits arrive within seconds), otherwise every 30 seconds; *Sync now* is immediate; unreachable devices back off to 5 minutes. *Pause sync* stops both directions. `KITTY_SYNC=off` turns the service off, `KITTY_SYNC_PORT` picks the port and `KITTY_SYNC_DISCOVERY=off` stops announcing (tests use all three).
-- **Settings → Devices** (`Devices.svelte`, `devices.ts`): this device's name, fingerprint and addresses, Pause, Show a code / Enter a code, paired devices with status, last sync, address (editable for Tailscale), unacknowledged changes, Sync now and Unpair.
+- **Settings → Devices and apps** (`Devices.svelte`, `devices.ts`): this device's name, fingerprint and addresses, Sync notes on or off, Show a code / Enter a code, paired devices with status, last sync, address (editable for Tailscale), unacknowledged changes, Sync now and Unpair.
 - **Measured** (this machine; `tests/test_block_merge.py` scenarios, numbers from a script on the same code): a 2,000-block page sent whole is 581 KB; after 500 concurrent single-keystroke transactions on each of two devices, each side's update is 51.6 KB and merging it takes 175–198 ms; both pages then match exactly.
 - **Tests:** `tests/test_block_merge.py` (named concurrent scenarios plus 40 randomized runs: 20 on two devices with 100 random steps, 12 on three devices with 120 steps, 8 on three devices with moves between pages; every run ends with identical projections, refs, topics, tags and rejections on every device, the log of every page replaying to its projection, distinct sibling keys and, outside cross-page moves, every block and every typed token present unless a device deleted it). `tests/test_sync_service.py` (pairing, wrong codes, copies, sync, pause, unpair, unknown keys, compaction gating, snapshot transfer, three devices), `tests/test_web_devices.py` (two real web servers paired over HTTP; a page written on one reaches a window open on the other as a live push), `tests/test_sync_noise.py`, `tests/test_sync_channel.py`, `tests/test_sync_discovery.py`, `web/tests/devices.test.mjs`, `web/tests/devices.browser.test.mjs`, `web/tests/blockMerge.test.mjs`.
 - **Boundaries and known limits:** only block content syncs (pages, documents, quick notes, tags). Jobs, applications, calendar, study, notebooks and folders themselves, Settings and attachment files (images) stay on each device; an image block syncs but its file does not. An edit made on one device to a block another device moved to a different page while both were offline is kept in the source page's history, not on the moved block. A purge (Trash expiry) wins over a concurrent edit of the purged block. Two tag records with the same name made on two devices both stay (each attaches); delete one by hand. Documents keep their Markdown editor and sync as blocks. Pairing a device and syncing need both devices online at the same time (no relay, Q16 B).
@@ -689,7 +690,7 @@ Code: `src/kitty/core/builds/` (`document`, `css`, `store`, `project`, `share` a
 schema `kitty-build.schema.json`), migration `041_builds.sql`, rika-server's `server/src/builds/`
 (the build routes, the watcher and push, the projection, link fetching; docs/rust-core-design.md),
 `src/kitty/web_build.py` (the worker's `build_applied` hooks), `web/src/lib/build.svelte.ts`,
-`buildCore.ts`, `BuildEditor.svelte`, `BuildSettings.svelte`, `BuildStatus.svelte`. Dependency
+`buildCore.ts`, `BuildEditor.svelte`, `BuildSettings.svelte`. Dependency
 added with uv: `jsonschema` 4.26 (MIT;
 already in the lock through `mcp`).
 
@@ -706,19 +707,18 @@ already in the lock through `mcp`).
   `settings.tags.mode` (Q13), `settings.study` (focus and break lengths, sound, notifications),
   `settings.opportunities` (scheduled monitoring on/off and interval), `settings.tern.plugin`
   (the kitty Tern plugin may pair and send captures); `theme.base` (a built-in theme; default
-  Kitty), `theme.tokens`, `theme.css`; `ui.graph` (look, layout, physics),
-  `ui.atlas.hidden`, `ui.notes.pen_only`, `ui.terminal.coding_agent`, and the preferences the
-  redesign added (merged from main, 2026-11-02): `ui.appearance` (title font, density, motion,
-  motif, background), `ui.home.look` (Brain or 2D), `ui.brain` (the Brain's View panel settings
-  and picked colours), `ui.notifications.quiet` (quiet hours), `ui.flashcards.look` and
-  `ui.study` (study guide and plans views).
+  Black, whose id is `kitty`), `theme.tokens`, `theme.css`;
+  `ui.notes.pen_only`, `ui.terminal.coding_agent`, `ui.appearance` (density, motion, motif,
+  background), `ui.home` (modes and the one in use), `ui.brain` (Brain or 2D, the View panel's
+  settings and picked colours), `ui.notifications.quiet` (quiet hours), `ui.themes.installed`
+  and `ui.animations.on`.
 - **What it never holds:** notes, pages, documents, quick notes, tags and any block content;
   keys and credentials (Q10 Keys service, `.private/`); paired clients (Q7) and paired devices
   (Q16); applicant data (`config/profile.yaml`, `answers.yaml`, resumes, watchlists, tracks,
   sources, the opportunity-monitoring profile: major, track, interests, locations); device
   state (the study timezone, open note tabs, schema drafts, notification permission and the
-  notification ledger, recent ink colours, caches, and window layout: the home rail, the Brain's
-  View panel, the notes floating outline, the canvas pill, drawers and split widths). The schema has no place for them, export writes only the normalized build
+  notification ledger, recent ink colours, caches, and window layout: the folded sidebar, whether
+  the Brain's View panel is open, the notes outline, the canvas pill and split widths). The schema has no place for them, export writes only the normalized build
   (unknown and `x-` keys are dropped), and `tests/test_builds.py` checks a workspace seeded with
   synthetic secrets, credentials, a paired client, a profile and notes exports none of them.
 - **Format and errors.** `document.check` parses JSON with a position for every value and key
@@ -728,7 +728,7 @@ already in the lock through `mcp`).
   still loads, so builds made by a later kitty! (new themes, Brain view preferences) keep
   working. A newer format number is refused with "made by a newer kitty!".
 - **Theme tokens:** the 16 roles, `graph1`–`graph6` and `shadow` take hex colours and override
-  the base theme before Bracket derives its palette; any other name `n` sets `--n` on the page
+  the base theme's; any other name `n` sets `--n` on the page
   to a plain CSS value (checked: no `url()`, braces, semicolons, at-rules or `!important`).
 - **Custom CSS policy** (`css.py`, on CSS tokens, so escapes like `u\72l(` are decoded first):
   `url()` only for an inline base64 `data:image` (PNG, JPEG, GIF, WebP, AVIF; not SVG); no
@@ -753,10 +753,8 @@ already in the lock through `mcp`).
   removed; `modules.py` reads it only to migrate). The first projection takes the settings the
   file does not mention from the existing rows. Browser preferences (`kitty.theme`,
   `kitty.graph.look`, `kitty.graph.default-layout`, `kitty.atlas.physics`,
-  `kitty.atlas.hidden`, `kitty.notes.pen-only`, `kitty.coding-agent`, and main's
-  `kitty.appearance`, `kitty.home.look`, `kitty.brain.view`, `kitty.brain.colors`,
-  `kitty.notify.quiet`, `kitty.flashcards.deck-look`, `kitty.study.guide-view`,
-  `kitty.study.plan-view`) move once per workspace
+  `kitty.notes.pen-only`, `kitty.coding-agent`, `kitty.appearance`, `kitty.home.look`,
+  `kitty.brain.view`, `kitty.brain.colors`, `kitty.notify.quiet`) move once per workspace
   through `POST /api/build/local`, which fills only keys the build does not set; every browser
   then deletes those keys. No localStorage fallback remains.
 - **Live (Q9).** The live channel moved from the workspace module to the always-on core
@@ -772,11 +770,9 @@ already in the lock through `mcp`).
   the catalog's tokens, the engine presets for surface, focus, selection, motion and backdrop,
   and the lazily loaded motif modules of Kitty, Scythe and Liquid Glass) with the build's role
   tokens over the base theme's roles, the other tokens as custom properties, the custom CSS
-  scoped to `#app`, and safe mode on the base theme alone. Settings → Appearance (theme, presets,
-  title font, density, motion, motif, background, home and section-graph looks) writes the
-  build; a preset is one change.
-- **Build editor** (Settings → Build → *Open build editor*, or *Edit build* in Ctrl+K): a pane
-  docked at the right (the workbench narrows beside it), line numbers, marks at problem lines,
+  scoped to `#app`, and safe mode on the base theme alone. Settings → Look writes the build.
+- **Build editor** (Settings → Advanced → Build file → *Edit*): a pane
+  docked at the right (the page narrows beside it), line numbers, marks at problem lines,
   a problems list that moves the caret, the checked look applied to that window while typing,
   autosave of valid text and Ctrl+S, and a *changed elsewhere* choice (Reload / Keep mine).
 - **Sharing.** *Export build* downloads the normalized active build as `kitty-build.json`,
@@ -842,19 +838,19 @@ Code: `integrations/tern/` (the plugin, MIT, with its README: `plugin.toml`, `ho
 - **Commands (window half):** capture selection or pane to the Inbox, new quick note (prompt), save the last failed command's output (from the window's `command_finished`; an opt-in toast offers it), send a browser block's page (`snapshot`, text mode) or a picked element (`pick`) as a page snapshot, connect. Not a host hook: host halves have neither the keychain nor pane text.
 - **Inbox block (host half):** holds no token. It opens `kitty-tern://inbox?pane=N`, which the window half claims with `tern.route.link`; the window fetches `/api/ingress/recent` and sends the result back with `cx.session:event` (action `kitty-inbox`). It retries four times (a brand-new block can miss the first event), then says a plugin window is needed (Tern's web client runs no window Lua). Rows open `<origin>/#notes/<number>` or `#calendar`.
 - **Degrading:** no endpoint file, a stale one or a refused connection all answer "kitty! isn't running. Start kitty!, then try again."; nothing raises.
-- **Tests:** `integrations/tern/tests` (28 Luau tests: endpoint parsing, outcomes, UTF-8 cuts, request bodies, the block's state, view and keys, pairing, re-pairing, keychain fallbacks; run by `tests/test_tern_plugin.py` when `luau` is on PATH, and type-checked with `luau-lsp` against `tern plugin types`), `tests/test_tern_plugin.py` (install, update, takeover, foreign id, problems, build switch, removal, symlinks, module and missing-Tern gates; the synthetic `tern` gained `plugin dir|link|unlink|list`), `tests/test_web_clients.py` (the plugin's exact request sequence), `web/tests/dock.test.mjs` and `workspaceModules.test.mjs`.
+- **Tests:** `integrations/tern/tests` (28 Luau tests: endpoint parsing, outcomes, UTF-8 cuts, request bodies, the block's state, view and keys, pairing, re-pairing, keychain fallbacks; run by `tests/test_tern_plugin.py` when `luau` is on PATH, and type-checked with `luau-lsp` against `tern plugin types`), `tests/test_tern_plugin.py` (install, update, takeover, foreign id, problems, build switch, removal, symlinks, module and missing-Tern gates; the synthetic `tern` gained `plugin dir|link|unlink|list`), `tests/test_web_clients.py` (the plugin's exact request sequence) and `workspaceModules.test.mjs`.
 - **Smoke (2026-11-02, Tern 0.9.8, isolated config/daemon/HOME, Xvfb + private D-Bus, `kitty-web --demo`):** Install from the Tern view in Chromium → `plugin list` showed `kitty 0.1.0 ready` with host, window and the `inbox` block; *Connect to kitty!* showed the pairing code in a Tern toast, the same code appeared in kitty!'s bar, Approve → "Tern is connected"; *Capture pane* and *Save failed command output* (after `ls /nonexistent-kitty`) landed in kitty!'s Inbox page with `kitty-42` and the `No such file` output; the Inbox block listed the Inbox page (a bug found here, fixed: Tern draws a list's `empty` text beside its rows); revoking in kitty! made the next capture pair again, and after approval the capture landed under the new client; with no endpoint file and with a stale one the commands toasted "kitty! isn't running". The token reached Tern's secret store (`token_store: keychain`; Tern fell back to its owner-only files after its 120 s keyring wait).
 - **Not exercised:** browser commands (this Tern has no web engine: no WPE WebKit or WebKitGTK 4.1 libraries), selection capture (no selection could be made headlessly), the quick-note prompt, opening a row's link, a real desktop keychain, the window half on macOS, and the desktop bundle's copy (packaging was not run).
 
 ## Browser mirror (Q11/Q12): what was built
 
-Code: `integrations/browser/` (the extension, MIT, with its README: `src/background.ts`, `src/content.ts`, `src/panel.*`, `src/lib/{denylist,pace,frame,kitty,messages,pairing,controller,settings}.ts`, `manifest.mjs`, `build.mjs`), `src/kitty/core/mirror.py`, `src/kitty/web_mirror.py`, the frame routes in `src/kitty/web_clients.py`, `web/src/lib/{mirror.ts,mirrorStore.svelte.ts,MirrorPane.svelte}`, `BlockEditor.insertQuote`, the *Mirror* button in Notes and the address in Settings → Connected apps. Extension dependencies from npm, bundled unmodified: `@mozilla/readability` 0.6.0 (Apache-2.0) and `webextension-polyfill` 0.12.0 (MPL-2.0, the owner's Q12 choice); dev only: esbuild, TypeScript, `@types/webextension-polyfill`, `web-ext` (MPL-2.0, for `web-ext lint`).
+Code: `integrations/browser/` (the extension, MIT, with its README: `src/background.ts`, `src/content.ts`, `src/panel.*`, `src/lib/{denylist,pace,frame,kitty,messages,pairing,controller,settings}.ts`, `manifest.mjs`, `build.mjs`), `src/kitty/core/mirror.py`, `src/kitty/web_mirror.py`, the frame routes in `src/kitty/web_clients.py`, `web/src/lib/{mirror.ts,mirrorStore.svelte.ts,MirrorPane.svelte}`, `BlockEditor.insertQuote`, *Browser mirror* in a page's ⋯ and the address in Settings → Devices and apps. Extension dependencies from npm, bundled unmodified: `@mozilla/readability` 0.6.0 (Apache-2.0) and `webextension-polyfill` 0.12.0 (MPL-2.0, the owner's Q12 choice); dev only: esbuild, TypeScript, `@types/webextension-polyfill`, `web-ext` (MPL-2.0, for `web-ext lint`).
 
 - **Server.** `POST /api/ingress/mirror/frame` (`capture` scope) takes `{tab, url, title, text?, selection?, image?}`: http(s) URL, title ≤ 300, text ≤ 200,000 and selection ≤ 20,000 characters, request body ≤ 4 MiB; the screenshot is a data URL or base64 of at most 2 MiB that Pillow must fully decode as JPEG, PNG or WebP (declared type must match, ≤ 8192 px per side, ≤ 40 M pixels; GIF, SVG, truncated or mislabelled images are 415). Frames closer than 0.4 s per tab are 429 (`Retry-After: 1`). `POST /api/ingress/mirror/stop {tab}` drops a tab's mirror. CORS answers both only for the paired extension origin, like every token route. Each frame is pushed to every window over the live channel as `mirror` (text only when it changed) and a dropped mirror as `mirror_end`; windows read `GET /api/mirror` and the image at `GET /api/mirror/<id>/image?frame=<n>` (page guard, `nosniff`, `no-store`).
 - **Retention.** Frames live only in the server process (`core.mirror.Mirrors`): one frame per (client, tab), at most 4 tabs per client and 8 in all (the least recently updated goes), never in SQLite or on disk (tested by scanning the workspace for the image and selection bytes). A mirror is dropped when the extension stops it (switch off, tab closed, denied page or password field), after 150 s without a frame (a sweeper runs every 5 s once frames arrive), when its client is revoked, and when kitty! stops. Only passages the person quotes become blocks.
-- **Mirror pane.** Notes → Writing → *Mirror* (a dot while a tab is mirrored) opens a pane beside the editor: tabs when several are mirrored, the linked title, host, client and age, the screenshot, the browser selection (*Quote the browser selection*), the readable text with a *Quote* button per paragraph, and *Quote selection* for text selected in the pane; the retention is stated at its foot. A quote is one editor transaction (`insertQuote` → `quoteEdit`): a `callout` "Title · YYYY-MM-DD HH:MM" with the title linked (`marks`), `source_url` and `quoted_at`, holding a `quote` with the passage (≤ 20,000 characters), placed after the top-level block the caret was last in, else at the end of the page; consecutive quotes follow each other and the caret stays put.
+- **Mirror pane.** A page's ⋯ → *Browser mirror* ("(live)" while a tab is mirrored) opens a pane beside the editor: tabs when several are mirrored, the linked title, host, client and age, the screenshot, the browser selection (*Quote the browser selection*), the readable text with a *Quote* button per paragraph, and *Quote selection* for text selected in the pane. A quote is one editor transaction (`insertQuote` → `quoteEdit`): a `callout` "Title · YYYY-MM-DD HH:MM" with the title linked (`marks`), `source_url` and `quoted_at`, holding a `quote` with the passage (≤ 20,000 characters), placed after the top-level block the caret was last in, else at the end of the page; consecutive quotes follow each other and the caret stays put.
 - **Extension.** MV3 for both: Chrome-family `side_panel` + service worker (Chrome ≥ 120), Firefox `sidebar_action` + event page (Firefox ≥ 140, `data_collection_permissions` browsing activity and website content). Permissions `storage`, `scripting`, `alarms` (+ `sidePanel`), host access `<all_urls>`; no declared content scripts: the content script is injected only into a tab being mirrored or whose selection is sent, makes no network calls, reports changes (scroll, resize, selection, DOM) and answers `extract` (Readability text as paragraphs, selection, visible password field). Only the background and the panel call kitty!, and the extension pages' CSP allows `connect-src http://127.0.0.1:*` only; addresses other than 127.0.0.1/localhost are refused. Frames: at once when switched on, then ≤ 1 per 3 s while the page changes, one a minute while still (an alarm), screenshots (`captureVisibleTab`, JPEG 70 then 45 if over 2 MiB) only of the visible tab and discarded if the tab changed while capturing, ≥ 600 ms apart across tabs. Deny list (built in): non-http(s) pages and the add-on stores, private windows, banking/payment hosts and host labels containing bank words, password managers, sign-in hosts and paths, and pages with a visible password field; user rules `example.com`, `*.example.com`, `*shop*`, `example.com/path`.
-- **Pairing in the extension.** The person pastes kitty!'s address (Settings → Connected apps shows it with *Copy address*; the default is kitty-web's `http://127.0.0.1:8765`): an extension cannot read `.private/endpoint.json`. *Connect* probes the token route (kitty! answers 401 with its Bearer realm), pairs with the `capture` scope only, shows the code and polls every 2 s; the token is kept in `storage.local`. A 401 later forgets it and the panel pairs again by itself. The panel also hosts *Send selection to kitty! Inbox* (the existing `/api/ingress/mirror` snapshot) and the deny-list editor; the future note pop-up goes here too.
+- **Pairing in the extension.** The person pastes kitty!'s address (Settings → Devices and apps shows it with *Copy*; the default is kitty-web's `http://127.0.0.1:8765`): an extension cannot read `.private/endpoint.json`. *Connect* probes the token route (kitty! answers 401 with its Bearer realm), pairs with the `capture` scope only, shows the code and polls every 2 s; the token is kept in `storage.local`. A 401 later forgets it and the panel pairs again by itself. The panel also hosts *Send selection to kitty! Inbox* (the existing `/api/ingress/mirror` snapshot) and the deny-list editor; the future note pop-up goes here too.
 - **Tests.** `tests/test_web_mirror.py` (push to two windows, listing and image route, text pushed only on change, no op_log rows or disk bytes, stop, revoke, scope, origin binding, preflight, 10 image cases, WebP, size caps, field validation, pacing, per-client cap, module gate, the address, expiry with a fake clock); `integrations/browser/tests` (34 node tests: deny list, pacing, payloads, message checking, client, pairing with re-pairing, the background controller with a fake browser, manifests); `web/tests/mirror.test.mjs` (frames, quotes, placement); `web/tests/browserMirror.browser.test.mjs` (the built extension in Playwright's Chromium against `kitty-web --demo`: pair with the same code in both, mirror a local article and see screenshot, title, URL and Readability text in the Mirror pane, quote a paragraph, the browser selection and a pane selection into the note, send to the Inbox, stop on a password-field page, revoke → 401 → a new code); `web/tests/browserMirrorFirefox.browser.test.mjs` (the Firefox build installed as a temporary add-on in headless Firefox over WebDriver BiDi with a throwaway profile: pairs, mirrors with a screenshot, switching off drops it). `web-ext lint` on `dist/firefox`: 0 errors, 2 warnings (`innerHTML` inside Readability, on a detached copy).
 - **Not exercised:** the real side panel and sidebar chrome (the toolbar button; tests open `panel.html?tab=<id>` as a page), Brave and Edge, Firefox's install-time permission and data-consent prompts (the test profile grants host access by pref), Mozilla signing, Chrome's Local Network Access prompt (none appeared for the extension), and a screenshot larger than 2 MiB from a real HiDPI screen.
 
@@ -889,12 +885,8 @@ Tern plugin and browser extension follow it).
 - **Concept maps.** The one-time move reads the frozen `note_pages` canvas documents (the
   content the block migration converted) for pages still live in the projection; the page
   map routes look pages up in `note_page_index`.
-- **Interface.** Notes keeps main's layout (tabs, library drawer, floating "On this page"
-  outline, one-row header, Write/Canvas/Map) with the block editor as the page: the outline,
-  find and the word count read the editor's blocks; *Mirror* sits in the header beside Find;
-  *Page history…* and *Trash…* are in ⋯. Settings keeps main's paged index and adds Build,
-  Tags, Connected apps, Keys and Devices pages. Main's preferences are build preferences (see
-  [Builds](#builds-q8q9-what-was-built)).
+- **Interface.** The block editor is the note page: the outline and find read its blocks. Main's
+  preferences are build preferences (see [Builds](#builds-q8q9-what-was-built)).
 
 ## Merging main's v0.3.30 (2026-11-03)
 
@@ -908,12 +900,8 @@ replaced the herdr dock with the Rika bar. The stack was merged with it at `b416
   v0.3.31 shipped `045_rika_voice` (merged at `7edb625`), they became
   `046_text_flow_outline` and `047_search_index`. A database at v0.3.31's schema applies 032,
   033, 038-043, 046 and 047. Nothing in 038-043 reads the outline view 046 widens.
-- **The dock is gone, and so is `ui.dock`.** Main's clean cutover removed `Dock.svelte`,
-  `dock.ts` and `AgentActivity.svelte`; the build schema drops `ui.dock` (an old build's
-  `ui.dock` is an unknown group: kept, ignored) and `kitty.dock` is no longer collected from
-  browsers. The build editor and the build status bar sit above `--rika-space`. The Tern panes
-  (run a line, focus, capture, recent activity) moved from the dock's Agents view to the Tern
-  view's **Panes** section, which shares the view's status poll.
+- **No dock.** An old build's `ui.dock` is an unknown group: kept, ignored. The Tern panes (run a
+  line, focus, capture) are the Tern view's **Panes** section, which shares the view's status poll.
 - **Rika's tier models are build settings** (`settings.ai.rika_fast_model`,
   `rika_standard_model`, `rika_deep_model`, projected into `ai_settings` like the rest of
   `settings.ai`); a shared build that changes one is a held cost change, like `model`.
@@ -932,7 +920,7 @@ replaced the herdr dock with the Rika bar. The stack was merged with it at `b416
   number, Trash keeps the link and a purge clears it; plans read the note's title from
   `note_page_index`. Voice frames travel on the Rika stream through `kitty.web_socket` (UI
   secret required). The New Agent tab's agent choice stays the build's
-  `ui.terminal.coding_agent`; the Whisper model stays a Settings → AI row, not a build setting.
+  `ui.terminal.coding_agent`; the Whisper model is a Settings → Rika row, not a build setting.
 
 ## Search index: what was built
 
@@ -949,8 +937,8 @@ scheduled oracle"). Code: `src/kitty/core/search.py`, `src/kitty/core/blocks/sea
   prefixes for type-ahead, bm25 with titles weighted 8×) plus a `trigram` index (substring
   and CJK matches, which Notes find's `LIKE` always had). 1–2 character CJK queries match
   only the start of a run.
-- **Readers:** Ctrl K (`GET /api/search`, highlighted segments), Notes find, atlas section
-  search (`?search=`), mind-map backlinks and `mentions` (FTS phrase candidates, then the
+- **Readers:** Ctrl K (`GET /api/search`, highlighted segments), the notes list's search, the
+  section graphs' `?search=`, mind-map backlinks and `mentions` (FTS phrase candidates, then the
   existing token matcher in recency order), unlinked title mentions (titles found through
   the title column, then the old whole-word regex), related records (bm25 over the text's
   24 most distinctive terms, document frequencies from `search_vocab`). No per-source,
@@ -991,7 +979,7 @@ the §11 limit "MCP and CLI expose the job-search module only". Code:
 - **Reads** run in one SQLite read snapshot and return the op-log `seq` it reflects; every
   block carries `((id@seq))`. That pins the paper's §14.3 citation: the block as of `seq`,
   which `history.preview(page, seq)` rebuilds. A pinned citation is a block reference
-  (`tokens.REF` now accepts the `@seq` suffix, as does `NoteBlockText.svelte`), so citing
+  (`tokens.REF` now accepts the `@seq` suffix, as does `refsOf` (`web/src/lib/blockText.ts`)), so citing
   writes are visible in backlinks and Notes previews. `get_page` returns the tree (ids,
   types, content properties without view state or raw tag keys, attached tag names, order
   keys, children); canvases are counted, not listed. `search_blocks` uses the FTS index
@@ -1138,16 +1126,14 @@ mediator and journal), `src/kitty/core/agent_policy.py` (purpose labels, policie
   journal rows in the window, pinned `((id@seq))` citations in live text, or user holds, with a
   200k-row size cap that releases the oldest reasons (holds marked `size_cap`); journal rows no
   reason covers are deleted.
-- **UI.** Settings → Agents (`web/src/lib/agents/`, Connections group, `#settings/agents`):
-  the host's kernel, Landlock ABI, guarantee and what stays open; the sessions table, one
-  opening in the side drawer with its journal (newest first, Older pages by `next`), held state,
-  planted files, Hold/Release and End (confirmed); the policy's version, mode and source in a
-  mono editor, Simulate (flips, counts, replayed) and Apply, enabled only for the exact source
-  last simulated and confirmed; retention, purposes and tools read-only. A guarantee badge
-  (Full / Attribution only / Not mediated: success, warning, error roles plus a mark of its
-  own, `GuaranteeBadge.svelte`) is on Rika's drawer cards, the Rika bar chips (Rika's roster
-  carries `guarantee` from the same `pane_guarantees` as `/api/terminal/activity`) and the
-  new-Agent-tab notice (`mediation`). `kitty-web --demo` seeds five synthetic sessions, a
+- **UI.** Settings → Agents (`web/src/lib/agents/`, `#settings/agents`): what agents may do, in
+  words; the sessions, one opening in the side drawer with its journal (newest first, Older pages
+  by `next`), held state,
+  planted files, Hold/Release and End (confirmed); under More, the policy's source in a mono
+  editor, Simulate (flips, counts, replayed) and Apply, enabled only for the exact source last
+  simulated and confirmed, with retention, the host, purposes and tools read-only. A guarantee
+  badge (Full / Attribution only / Not mediated, `GuaranteeBadge.svelte`) is on a session and on
+  the notice after New agent. `kitty-web --demo` seeds five synthetic sessions, a
   policy version 1 and one hold (`src/kitty/core/agent_demo.py`); it never runs the launcher.
 - **Tests.** `tests/test_agent_bypass.py` (the battery, each check skipped below the ABI it
   needs), `tests/test_agent_mediation.py`, updated terminal tests;
@@ -1233,10 +1219,10 @@ routes, answered by rika-server) with `src/kitty/web_effects_worker.py` (their w
 ## Verified facts
 
 - **Tern bridge merged** (#21 status view, Open in Tern, kitty!'s own daemon; #33 dock panes):
-  - **Code:** `src/kitty/core/tern.py` (`TernRuntime`), `src/kitty/web_tern.py`, `web/src/lib/TernView.svelte` (Tern node under Plan) and `web/src/lib/TernPanes.svelte` (its Panes section; it was the dock's Agents view until main replaced the dock with the Rika bar).
+  - **Code:** `src/kitty/core/tern.py` (`TernRuntime`), `src/kitty/web_tern.py`, `web/src/lib/TernView.svelte` (Terminal → Tern) and `web/src/lib/TernPanes.svelte` (its Panes section).
   - **Daemon:** kitty!'s own, on `$XDG_RUNTIME_DIR/kitty/tern-<workspace hash>/daemon.sock` (directory 0700, owner-only socket); every `tern` kitty! runs targets only that socket, and pane actions only blocks of its `kitty` session (`kitty/<id>`). Quit closes kitty!'s Tern windows, stops following events and stops the daemon.
   - **Routes:** `GET /api/terminal/tern`; `POST /api/terminal/tern/{start,open,settings}` (#21) and `POST /api/terminal/tern/{new,run,focus,capture}` (#33). A capture saves the pane text as a quick note; a multi-line command is 400, a block outside kitty!'s session 404. Status includes exited panes with their exit status and recent `pane_spawned`/`pane_exited` events.
-  - **Automated checks (#33):** full pytest passed (2714 passed, 3 skipped), including 37 in `tests/test_web_tern.py`; `svelte-check` reported 0 errors; all 108 web tests passed, including the dock browser tests for Tern present and absent; the production build passed.
+  - **Automated checks (#33):** full pytest passed (2714 passed, 3 skipped), including 37 in `tests/test_web_tern.py`; `svelte-check` reported 0 errors; all 108 web tests passed; the production build passed.
   - **Live check (#33)** against real Tern 0.9.8 on an isolated daemon (own HOME/XDG/`TERN_CONFIG_DIR`, Xvfb, `STENCIL_GPU=cpu`), from kitty!'s UI in Chromium and in the native kitty! window: New pane, Run `echo kitty-$((6*7))`, the pane listed, Capture into quick note #1 (shows `kitty-42`) and Open note, Focus opened kitty!'s Tern window and, with it behind kitty!, raised it; `exit 3` showed the pane as exited 3 with its `pane_exited` event; a multi-line command was refused (400); Quit left no `tern` process or socket. The owner's default Tern socket had no daemon before or after. Isolated Tern windows show Stencil's closed-beta sign-in gate, so the pane inside the window was not seen.
 - **Tern constraints:**
   - Proprietary closed beta that requires a Stencil sign-in, so it cannot be bundled.

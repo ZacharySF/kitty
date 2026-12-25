@@ -11,7 +11,6 @@ test('a sentence becomes a title, a weekday date and a time', () => {
   assert.equal(p.date, '2026-11-06');
   assert.equal(p.start, 12 * 60 + 30);
   assert.equal(p.end, null);
-  assert.deepEqual(p.spans.map((s) => s.kind), ['day', 'time']);
 });
 
 test('relative days, pm times, durations, ranges, places and repeats', () => {
@@ -37,5 +36,5 @@ test('a bare length after the time: "gym tue 6pm 1h"', () => {
 
 test('plain titles are left alone', () => {
   const p = parseQuickEvent('Team retro', today);
-  assert.deepEqual([p.title, p.date, p.start, p.spans.length], ['Team retro', null, null, 0]);
+  assert.deepEqual([p.title, p.date, p.start], ['Team retro', null, null]);
 });

@@ -6,5 +6,5 @@
 - ``discovery``: LAN discovery over mDNS/DNS-SD (``_kitty-sync._tcp``).
 - ``peers``: this device's identity and the trust list of paired devices.
 - ``protocol``: version-vector exchange and Loro update transfer per page.
-- ``service``: the listener, the scheduler and the state Settings → Devices shows.
+- ``service``: the listener, the scheduler and the state Settings → Devices and apps shows.
 """

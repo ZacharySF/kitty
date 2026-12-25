@@ -54,7 +54,7 @@ def test_the_line_names_the_view_and_quotes_the_item():
     context = {"view": "flashcards", "item": {"kind": "deck", "id": 7, "title": "Biology", "detail": "3 cards due"}}
     assert focus.line(context) == 'Looking at: Flashcards · deck "Biology" (id 7) — "3 cards due"'
     assert focus.line({"view": "calendar"}) == "Looking at: Calendar"
-    assert focus.line({"view": "notes", "item": {"kind": "note_page", "title": "Draft"}}) == 'Looking at: Notes & canvas · note_page "Draft"'
+    assert focus.line({"view": "notes", "item": {"kind": "note_page", "title": "Draft"}}) == 'Looking at: Notes · note_page "Draft"'
     assert focus.line({"view": "sheets", "item": {"kind": "sheet", "id": 7, "title": "Tricks & patterns"}}) == (
         'Looking at: Sheets · sheet "Tricks & patterns" (id 7)')
     assert focus.line(None) == ""

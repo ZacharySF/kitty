@@ -4,30 +4,38 @@
   import { onBlockChange } from "../live";
   import { isConflict } from "../quickNotes";
   import { useFocus } from "../rika/focus.svelte";
-  import EditDrawer from "../ui/EditDrawer.svelte";
+  import SidePanel from "../SidePanel.svelte";
+  import { togglePanelFullscreen } from "../panelFullscreen";
   import OverflowMenu, { type OverflowItem } from "../ui/OverflowMenu.svelte";
   import QuickAdd from "../ui/QuickAdd.svelte";
   import Select, { type SelectOption } from "../ui/Select.svelte";
-  import { useWorkspaceContext } from "../workspaceContext.svelte";
+  import { toneOf } from "../ui/tile";
+  import { usePageMenu, useWorkspaceContext } from "../workspaceContext.svelte";
   import ColumnDrawer from "./ColumnDrawer.svelte";
   import {
     COLUMN_TYPES, MAX_COLUMNS, MAX_NAME, MAX_TITLE, TYPE_LABELS,
-    addColumn, addRow, cellText, deleteColumn, deleteRow, deleteSheet, exportSheet, getSheet, gridKey, moveCell, moveColumn, moveRow,
+    addColumn, addRow, cellText, deleteColumn, deleteRow, exportSheet, getSheet, gridKey, moveCell, moveColumn, moveRow,
     nextSort, parseCell, retryPlan, saveColumn, saveRow, saveSheet, sortRows,
     type CellPos, type GridMove, type Sheet, type SheetCell, type SheetColumn, type SheetColumnType, type SortState, type UnsavedEdits,
   } from "../sheets";
 
   /**
-   * One sheet: its title and class, and the grid. The active cell is a read-only field, so
+   * One sheet: its name, then the grid. The active cell is a read-only field, so
    * keys go to the grid rather than to the app's single-letter shortcuts; typing or Enter
    * edits it. Every write names the revision it was read at and the returned sheet replaces
    * the local one; a 409 means another window changed it first.
    */
-  let { sheet: initial, classes, ondeleted }: {
+  let { sheet: initial, classes, made, starts, onchanged, error = "" }: {
     sheet: Sheet;
     /** Class choices: "none" and subject IDs as strings. */
     classes: SelectOption[];
-    ondeleted: () => void;
+    /** Just made: its name is ready to be typed. */
+    made: boolean;
+    /** Menu items that start another sheet. */
+    starts: OverflowItem[];
+    onchanged: () => void;
+    /** What went wrong starting another one. */
+    error?: string;
   } = $props();
 
   const pane = useWorkspaceContext();
@@ -48,9 +56,9 @@
   let drawer = $state<"details" | { column: string } | null>(null);
   let drawerError = $state("");
   let newColumnType = $state<string>("text");
-  let titleDraft = $state("");
   let classDraft = $state("none");
   let grid = $state<HTMLElement>();
+  let rowMenu = $state(false);
   let queue: Promise<unknown> = Promise.resolve();
 
   const rows = $derived(sortRows(sheet.rows, sheet.columns, sort));
@@ -74,11 +82,6 @@
       : { state: "saved" });
     return () => pane.setStatus(null);
   });
-  $effect(() => {
-    pane.setTrail("sheets", [{ label: sheet.title }], () => (location.hash = "#sheets"));
-    return () => pane.clearTrail("sheets");
-  });
-
   /** Runs writes one after another, each against the sheet the previous one returned. */
   function change(run: (current: Sheet) => Promise<Sheet>): Promise<boolean> {
     pending += 1;
@@ -87,6 +90,7 @@
       try {
         sheet = await run(sheet);
         failure = "";
+        onchanged();
         return true;
       } catch (cause) {
         if (isConflict(cause)) conflict = true;
@@ -98,6 +102,15 @@
     });
     queue = done;
     return done;
+  }
+
+  export async function flush(): Promise<boolean> {
+    await commit();
+    await queue;
+    return !hasUnsavedChanges();
+  }
+  export function hasUnsavedChanges(): boolean {
+    return Boolean(editing || pending || unsavedCount);
   }
 
   async function reload() {
@@ -193,7 +206,10 @@
   }
 
   function discardUnsaved() {
-    if (!window.confirm(`Discard ${unsavedCount} unsaved ${unsavedCount === 1 ? "edit" : "edits"}?`)) return;
+    if (window.confirm(`Discard ${unsavedCount} unsaved ${unsavedCount === 1 ? "edit" : "edits"}?`)) discard();
+  }
+  export function discard() {
+    editing = null;
     unsaved = {};
     failure = "";
   }
@@ -329,7 +345,6 @@
   // ------------------------------------------------------------------ the sheet
 
   function openDetails() {
-    titleDraft = sheet.title;
     classDraft = classValue;
     drawerError = "";
     drawer = "details";
@@ -337,36 +352,34 @@
 
   async function saveDetails(event: SubmitEvent) {
     event.preventDefault();
-    const patch: { title?: string; subjectId?: number | null } = {};
-    if (titleDraft.trim() !== sheet.title) patch.title = titleDraft.trim();
-    if (classDraft !== classValue) patch.subjectId = classDraft === "none" ? null : Number(classDraft);
-    if (!Object.keys(patch).length) {
+    if (classDraft === classValue) {
       drawer = null;
       return;
     }
     const before = failure;
-    if (await change(current => saveSheet(current, patch))) drawer = null;
+    if (await change(current => saveSheet(current, { subjectId: classDraft === "none" ? null : Number(classDraft) }))) drawer = null;
     else if (!conflict) {
       drawerError = failure;
       failure = before;
     }
   }
 
-  function changeClass(value: string) {
-    if (value === classValue) return;
-    void change(current => saveSheet(current, { subjectId: value === "none" ? null : Number(value) }));
+  /** The name saves when it is left; an empty one goes back to what it was. */
+  function rename(event: Event & { currentTarget: HTMLInputElement }) {
+    const title = event.currentTarget.value.trim();
+    if (!title) event.currentTarget.value = sheet.title;
+    else if (title !== sheet.title) void change(current => saveSheet(current, { title }));
   }
-
-  async function trash() {
-    if (!window.confirm(`Move “${sheet.title}” and its rows to Trash?`)) return;
-    await queue;
-    try {
-      await deleteSheet(sheet);
-      ondeleted();
-    } catch (cause) {
-      if (isConflict(cause)) conflict = true;
-      else failure = (cause as Error).message;
-    }
+  function nameKey(event: KeyboardEvent & { currentTarget: HTMLInputElement }) {
+    if (event.key === "Escape") event.currentTarget.value = sheet.title;
+    else if (event.key !== "Enter") return;
+    event.preventDefault();
+    event.currentTarget.blur();
+    void focusActive();
+  }
+  /** A sheet just made is named first. */
+  function named(node: HTMLInputElement) {
+    if (made) node.select();
   }
 
   async function download(format: "csv" | "xlsx") {
@@ -377,17 +390,27 @@
     }
   }
 
-  const sheetItems = $derived<OverflowItem[]>([
-    { label: "Rename or change class…", onselect: openDetails },
-    { label: "Export CSV", icon: "download", onselect: () => void download("csv") },
-    { label: "Export XLSX", icon: "download", onselect: () => void download("xlsx") },
+  usePageMenu(() => [
+    { label: "Class…", onselect: openDetails },
+    { label: "Export CSV", onselect: () => void download("csv") },
+    { label: "Export XLSX", onselect: () => void download("xlsx") },
+    { label: "Full screen", kbd: "Ctrl F", onselect: () => grid && togglePanelFullscreen(grid) },
     { separator: true },
-    { label: "Insert row below", disabled: !activeRow, onselect: () => void insertBelow() },
-    { label: "Move row up", disabled: !activeRow || Boolean(sort) || cell.row === 0, onselect: () => void shiftRow(-1) },
-    { label: "Move row down", disabled: !activeRow || Boolean(sort) || cell.row >= rows.length - 1, onselect: () => void shiftRow(1) },
-    { separator: true },
-    { label: "Move to Trash", danger: true, onselect: () => void trash() },
+    ...starts,
   ]);
+  const rowItems = $derived<OverflowItem[]>([
+    { label: "Insert row below", onselect: () => void insertBelow() },
+    { label: "Move up", disabled: Boolean(sort) || cell.row === 0, onselect: () => void shiftRow(-1) },
+    { label: "Move down", disabled: Boolean(sort) || cell.row >= rows.length - 1, onselect: () => void shiftRow(1) },
+    { separator: true },
+    { label: "Delete row", danger: true, onselect: () => void removeRow() },
+  ]);
+  /** A row's number selects it and opens its actions. */
+  async function openRow(index: number) {
+    active = { row: index, col: cell.col };
+    await tick();
+    rowMenu = true;
+  }
 
   async function insertBelow() {
     const row = activeRow;
@@ -405,214 +428,219 @@
   }
 </script>
 
-<section class="sheet" aria-labelledby="sheet-title">
-  <header class="head">
-    <div class="title">
-      <a class="back" href="#sheets"><Icon name="arrow" size={13} />Sheets</a>
-      <h1 id="sheet-title">{sheet.title}</h1>
-    </div>
-    <div class="actions">
-      <div class="class-pick">
-        <Select label="Class" kind="list" options={classes} value={classValue} onchange={changeClass} />
-      </div>
-      <button type="button" class="pill primary page-action" onclick={() => void newRow()}><Icon name="plus" size={14} />Add row</button>
-      <OverflowMenu label="Sheet actions" items={sheetItems} />
-    </div>
-  </header>
-
-  {#if conflict}
-    <p class="error-banner" role="alert">
-      This sheet changed in another window. Reload it before editing.
-      {#if unsavedCount}Your {unsavedCount} unsaved {unsavedCount === 1 ? "edit is" : "edits are"} kept; save {unsavedCount === 1 ? "it" : "them"} again after reloading.{/if}
-      <button type="button" class="button" onclick={() => void reload()}>Reload</button>
-    </p>
-  {:else if failure}
-    <p class="error-banner" role="alert">{failure} <button type="button" class="button" onclick={() => (failure = "")}>Dismiss</button></p>
-  {/if}
-  {#if unsavedCount && !conflict}
-    <p class="error-banner" role="status">
-      {unsavedCount} unsaved {unsavedCount === 1 ? "edit" : "edits"} (marked in the grid).
-      <button type="button" class="button" disabled={pending > 0} onclick={() => void retryUnsaved()}>Save again</button>
-      <button type="button" class="button" onclick={discardUnsaved}>Discard</button>
-    </p>
-  {/if}
-
-  <div class="grid-scroll" bind:this={grid}>
-    <table role="grid" aria-label={sheet.title} aria-readonly={conflict}>
-      <thead>
-        <tr>
-          <th class="gutter" scope="col"><span class="sr-only">Row</span></th>
-          {#each sheet.columns as column, index (column.id)}
-            <th scope="col" class:number={column.type === "number"}
-              aria-sort={sort?.column === column.id ? (sort.dir === "asc" ? "ascending" : "descending") : undefined}>
-              <div class="column-head">
-                <button type="button" class="sort" aria-label={sortLabel(column)} title={sortLabel(column)}
-                  onclick={() => (sort = nextSort(sort, column.id))}>
-                  <span class="name">{column.name}</span>
-                  <span class="type">{TYPE_LABELS[column.type]}{column.default === "today" ? " · today" : ""}</span>
-                  {#if sort?.column === column.id}<span class="arrow" aria-hidden="true">{sort.dir === "asc" ? "↑" : "↓"}</span>{/if}
-                </button>
-                <OverflowMenu label={`${column.name} column actions`} items={columnItems(column, index)} />
-              </div>
-            </th>
-          {/each}
-          <th class="add-column" scope="col">
-            {#if sheet.columns.length < MAX_COLUMNS}
-              <QuickAdd label="Add column" placeholder="Column name" onsave={newColumn}>
-                {#snippet trigger(props)}
-                  <button type="button" class="icon-button" aria-label="Add column" title="Add column" {...props}><Icon name="plus" size={14} /></button>
-                {/snippet}
-                {#snippet chips()}
-                  <Select label="New column type" options={typeOptions} bind:value={newColumnType} />
-                {/snippet}
-              </QuickAdd>
-            {/if}
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each rows as row, rowIndex (row.id)}
-          <tr>
-            <th class="gutter" scope="row">{rowIndex + 1}</th>
-            {#each sheet.columns as column, colIndex (column.id)}
-              {@const isActive = rowIndex === cell.row && colIndex === cell.col}
-              {@const isEditing = isActive && editing?.row === row.id && editing.column === column.id}
-              {@const kept = unsaved[key(row.id, column.id)]}
-              {@const shown = saving[key(row.id, column.id)] ?? kept?.draft ?? cellText(row.cells[column.id])}
-              <td class:number={column.type === "number"} class:active={isActive} class:editing={isEditing} class:unsaved={Boolean(kept)}
-                title={kept ? "Not saved" : undefined}
-                aria-selected={isActive} onclick={() => { if (!isActive) { active = { row: rowIndex, col: colIndex }; void focusActive(); } }}
-                ondblclick={() => isActive && !isEditing && startEdit()}>
-                {#if isEditing && editing && column.type === "date"}
-                  <input data-active-cell type="date" aria-label={`${column.name}, row ${rowIndex + 1}`} aria-invalid={Boolean(cellError)}
-                    value={editing.draft} oninput={(event) => editing && (editing.draft = event.currentTarget.value)}
-                    onkeydown={editKey} onblur={() => void commit()} />
-                {:else if isActive}
-                  <input data-active-cell aria-label={`${column.name}, row ${rowIndex + 1}`} readonly={!isEditing || conflict}
-                    aria-invalid={isEditing && Boolean(cellError)} inputmode={column.type === "number" ? "decimal" : undefined}
-                    autocomplete="off" spellcheck={isEditing && column.type === "text"}
-                    value={isEditing && editing ? editing.draft : shown}
-                    oninput={(event) => editing && (editing.draft = event.currentTarget.value)}
-                    onkeydown={(event) => (isEditing ? editKey(event) : !conflict && navKey(event))}
-                    onblur={() => isEditing && void commit()} />
-                {:else}
-                  <span class="value" title={shown.length > 40 ? shown : undefined}>{shown}</span>
-                {/if}
-              </td>
-            {/each}
-            <td class="filler" aria-hidden="true"></td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-    {#if !rows.length}
-      <p class="empty">No rows yet. Add one to start.</p>
+<section class="sheet" aria-label={sheet.title}>
+  <div class="main">
+    {#if error}<p class="notice" role="alert"><span>{error}</span></p>{/if}
+    {#if conflict}
+      <p class="notice" role="alert">
+        <span>This sheet changed in another window. Reload it before editing.{#if unsavedCount}{" "}Your {unsavedCount} unsaved {unsavedCount === 1 ? "edit is" : "edits are"} kept; save {unsavedCount === 1 ? "it" : "them"} again after reloading.{/if}</span>
+        <button type="button" class="button" onclick={() => void reload()}>Reload</button>
+      </p>
+    {:else if failure}
+      <p class="notice" role="alert"><span>{failure}</span><button type="button" class="button" onclick={() => (failure = "")}>Dismiss</button></p>
     {/if}
-  </div>
-  <p class="cell-error" role="alert">{cellError}</p>
-  {#if activeRow}
-    <div class="row-actions">
-      <button type="button" class="pill" onclick={() => void removeRow()}>Delete row {cell.row + 1}</button>
+    {#if unsavedCount && !conflict}
+      <p class="notice" role="status">
+        <span>{unsavedCount} unsaved {unsavedCount === 1 ? "edit" : "edits"}</span>
+        <button type="button" class="button" disabled={pending > 0} onclick={() => void retryUnsaved()}>Save again</button>
+        <button type="button" class="button" onclick={discardUnsaved}>Discard</button>
+      </p>
+    {/if}
+
+    <header>
+      <input class="sheet-name" aria-label="Sheet name" value={sheet.title} maxlength={MAX_TITLE} autocomplete="off" onchange={rename} onkeydown={nameKey} {@attach named} />
+      {#if sheet.subject}<button type="button" class="class" title="Class" onclick={openDetails}><i style:background={classes.find(item => item.value === classValue)?.color ?? toneOf(sheet.subject)}></i><span>{sheet.subject}</span></button>{/if}
+    </header>
+    <div class="grid-scroll" bind:this={grid}>
+      <table role="grid" aria-label={sheet.title} aria-readonly={conflict}>
+        <thead>
+          <tr>
+            <th class="gutter" scope="col"><span class="sr-only">Row</span></th>
+            {#each sheet.columns as column, index (column.id)}
+              <th scope="col" class:number={column.type === "number"}
+                aria-sort={sort?.column === column.id ? (sort.dir === "asc" ? "ascending" : "descending") : undefined}>
+                <div class="column-head">
+                  <button type="button" class="sort" aria-label={sortLabel(column)} title={sortLabel(column)} onclick={() => (sort = nextSort(sort, column.id))}>
+                    <span class="name">{column.name}</span>
+                    {#if sort?.column === column.id}<span class="arrow" class:down={sort.dir === "desc"}><Icon name="up" size={12} /></span>{/if}
+                  </button>
+                  <span class="column-menu"><OverflowMenu label={`${column.name} column actions`} items={columnItems(column, index)} /></span>
+                </div>
+              </th>
+            {/each}
+            <th class="add-column" scope="col">
+              {#if sheet.columns.length < MAX_COLUMNS}
+                <QuickAdd label="Add column" placeholder="Column name" onsave={newColumn}>
+                  {#snippet trigger(props)}
+                    <button type="button" class="icon-button" aria-label="Add column" title="Add column" {...props}><Icon name="plus" size={14} /></button>
+                  {/snippet}
+                  {#snippet chips()}<Select label="New column type" options={typeOptions} bind:value={newColumnType} />{/snippet}
+                </QuickAdd>
+              {/if}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each rows as row, rowIndex (row.id)}
+            <tr>
+              <th class="gutter" scope="row">
+                {#if rowIndex === cell.row}<span class="sr-only">{rowIndex + 1}</span><OverflowMenu label={`Row ${rowIndex + 1} actions`} placement="bottom-start" items={rowItems} bind:open={rowMenu} />
+                {:else}<button type="button" class="row-number" tabindex="-1" aria-label={`Row ${rowIndex + 1} actions`} onclick={() => void openRow(rowIndex)}>{rowIndex + 1}</button>{/if}
+              </th>
+              {#each sheet.columns as column, colIndex (column.id)}
+                {@const isActive = rowIndex === cell.row && colIndex === cell.col}
+                {@const isEditing = isActive && editing?.row === row.id && editing.column === column.id}
+                {@const kept = unsaved[key(row.id, column.id)]}
+                {@const shown = saving[key(row.id, column.id)] ?? kept?.draft ?? cellText(row.cells[column.id])}
+                <td class:number={column.type === "number"} class:active={isActive} class:editing={isEditing} class:unsaved={Boolean(kept)}
+                  title={kept ? "Not saved" : undefined}
+                  aria-selected={isActive} onclick={() => { if (!isActive) { active = { row: rowIndex, col: colIndex }; void focusActive(); } }}
+                  ondblclick={() => isActive && !isEditing && startEdit()}>
+                  {#if isEditing && editing && column.type === "date"}
+                    <input data-active-cell type="date" aria-label={`${column.name}, row ${rowIndex + 1}`} aria-invalid={Boolean(cellError)}
+                      value={editing.draft} oninput={(event) => editing && (editing.draft = event.currentTarget.value)}
+                      onkeydown={editKey} onblur={() => void commit()} />
+                  {:else if isActive}
+                    <input data-active-cell aria-label={`${column.name}, row ${rowIndex + 1}`} readonly={!isEditing || conflict}
+                      aria-invalid={isEditing && Boolean(cellError)} inputmode={column.type === "number" ? "decimal" : undefined}
+                      autocomplete="off" spellcheck={isEditing && column.type === "text"}
+                      value={isEditing && editing ? editing.draft : shown}
+                      oninput={(event) => editing && (editing.draft = event.currentTarget.value)}
+                      onkeydown={(event) => (isEditing ? editKey(event) : !conflict && navKey(event))}
+                      onblur={() => isEditing && void commit()} />
+                  {:else}
+                    <span class="value" title={shown.length > 40 ? shown : undefined}>{shown}</span>
+                  {/if}
+                </td>
+              {/each}
+              <td class="filler" aria-hidden="true"></td>
+            </tr>
+          {/each}
+          <tr class="more"><td colspan={sheet.columns.length + 2}><button type="button" class="add-row" disabled={conflict} onclick={() => void newRow()}><Icon name="plus" size={14} />Row</button></td></tr>
+          <!-- An empty sheet still has its lines. -->
+          {#each { length: Math.max(0, 6 - rows.length) }, line (line)}<tr aria-hidden="true"><td colspan={sheet.columns.length + 2}></td></tr>{/each}
+        </tbody>
+      </table>
     </div>
+    {#if cellError}<p class="notice problem" role="alert">{cellError}</p>{/if}
+  </div>
+
+  {#if drawer === "details"}
+    <SidePanel title="Class" onclose={() => (drawer = null)}>
+      <form id="sheet-details" onsubmit={saveDetails}>
+        <Select label="Class" kind="list" options={classes} bind:value={classDraft} />
+        {#if drawerError}<p class="problem" role="alert">{drawerError}</p>{/if}
+      </form>
+      {#snippet footer()}
+        <button type="button" class="button" onclick={() => (drawer = null)}>Cancel</button>
+        <button type="submit" class="button primary" form="sheet-details" disabled={pending > 0}>Save</button>
+      {/snippet}
+    </SidePanel>
+  {:else if drawnColumn}
+    {#key drawnColumn.id}
+      <ColumnDrawer column={drawnColumn} error={drawerError} busy={pending > 0} onsave={(patch) => void editColumn(drawnColumn, patch)} onclose={() => (drawer = null)} />
+    {/key}
   {/if}
 </section>
 
-{#if drawer === "details"}
-  <EditDrawer title="Sheet" meta={sheet.title} closeLabel="Close sheet details" onclose={() => (drawer = null)}>
-    <form id="sheet-details" class="fields" onsubmit={saveDetails}>
-      <label class="field">
-        <span>Title</span>
-        <input bind:value={titleDraft} required maxlength={MAX_TITLE} autocomplete="off" />
-      </label>
-      <div class="field">
-        <span aria-hidden="true">Class</span>
-        <Select label="Class" kind="list" options={classes} bind:value={classDraft} />
-      </div>
-      {#if drawerError}<p class="problem" role="alert">{drawerError}</p>{/if}
-    </form>
-    {#snippet footer()}
-      <span class="grow"></span>
-      <button type="button" class="pill" onclick={() => (drawer = null)}>Cancel</button>
-      <button type="submit" class="pill primary" form="sheet-details" disabled={!titleDraft.trim() || pending > 0}>Save changes</button>
-    {/snippet}
-  </EditDrawer>
-{:else if drawnColumn}
-  {#key drawnColumn.id}
-    <ColumnDrawer column={drawnColumn} error={drawerError} busy={pending > 0}
-      onsave={(patch) => void editColumn(drawnColumn, patch)} ondelete={() => void removeColumn(drawnColumn)} onclose={() => (drawer = null)} />
-  {/key}
-{/if}
-
 <style>
   .sheet {
+    position: relative;
     display: flex;
-    flex-direction: column;
-    gap: 14px;
-    min-width: 0;
-    padding-bottom: 40px;
+    height: 100%;
+    min-height: 0;
   }
-  .head {
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 14px;
-    flex-wrap: wrap;
-  }
-  .title {
-    display: grid;
-    gap: 4px;
-    min-width: 0;
-  }
-  .title h1 {
-    margin: 0;
-    overflow-wrap: anywhere;
-  }
-  .back {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 24px;
-    width: fit-content;
-    color: var(--muted);
-    font-size: var(--fs-label);
-    font-weight: 600;
-    text-decoration: none;
-  }
-  .back :global(svg) {
-    transform: scaleX(-1);
-  }
-  .back:hover {
-    color: var(--ink);
-  }
-  .actions {
+  header {
     display: flex;
     align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
+    flex: none;
+    gap: 10px;
+    padding: 20px var(--page-x) 12px;
   }
-  .class-pick {
-    min-width: 150px;
-  }
-  .error-banner {
-    margin: 0;
-  }
-  .grid-scroll {
+  /* Outranks the shared field: a name on the page until it is edited. */
+  :global(:root:root body) .sheet-name {
+    flex: 0 1 auto;
+    field-sizing: content;
+    min-width: 180px;
     max-width: 100%;
-    max-height: calc(100vh - 220px);
-    overflow: auto;
-    border-top: 1px solid var(--hairline);
+    height: 36px;
+    margin-left: -10px;
+    padding: 0 10px;
+    border-color: transparent;
+    background: none;
+    font: 650 20px / 1.3 var(--font-ui);
+    letter-spacing: -0.01em;
+    text-overflow: ellipsis;
+  }
+  :global(:root:root body) .sheet-name:is(:hover, :focus) {
+    background: var(--wash);
+  }
+  .class {
+    display: flex;
+    align-items: center;
+    flex: 0 1 auto;
+    gap: 7px;
+    min-width: 0;
+    height: 28px;
+    padding: 0 11px;
+    border-radius: min(14px, var(--r-card));
+    background: var(--wash);
+    font: 500 var(--fs-control) / 1.3 var(--font-ui);
+  }
+  .class i {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: min(50%, var(--r-card));
+  }
+  .class span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .notice {
+    max-width: none;
+    display: flex;
+    align-items: center;
+    flex: none;
+    gap: 8px;
+    margin: 0;
+    padding: 8px var(--page-x);
     border-bottom: 1px solid var(--hairline);
   }
+  .notice > span {
+    flex: 1;
+  }
+  .notice.problem {
+    border-top: 1px solid var(--hairline);
+    border-bottom: 0;
+    color: var(--error);
+  }
+  .grid-scroll {
+    flex: 1;
+    min-height: 0;
+    margin: 0 var(--page-x);
+    padding-bottom: 32px;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  /* The table is as wide as the pane at least: the last, empty column takes what the others leave. */
   table {
+    min-width: 100%;
     border-collapse: separate;
     border-spacing: 0;
-    font-size: var(--fs-control);
+    font-size: var(--fs-subheading);
   }
   th,
   td {
-    height: var(--control-h);
+    height: 38px;
     padding: 0;
-    border-right: 1px solid var(--hairline);
     border-bottom: 1px solid var(--hairline);
     text-align: left;
     vertical-align: middle;
@@ -621,160 +649,198 @@
     position: sticky;
     top: 0;
     z-index: 2;
-    display: table-cell;
-    background: var(--surface);
-    font-weight: 600;
+    border-bottom: 0;
+    background: color-mix(in srgb, var(--ink) 6%, var(--solid-panel));
+    color: var(--muted);
+    font-weight: 550;
+  }
+  thead th:first-child {
+    border-radius: min(9px, var(--r-card)) 0 0 min(9px, var(--r-card));
+  }
+  thead th:last-child {
+    border-radius: 0 min(9px, var(--r-card)) min(9px, var(--r-card)) 0;
   }
   .gutter {
     position: sticky;
     left: 0;
     z-index: 1;
-    min-width: 40px;
-    padding: 0 8px;
-    background: var(--surface);
+    width: 48px;
+    min-width: 48px;
+    background: var(--solid-panel);
     color: var(--subtle);
-    font-family: var(--font-code);
-    font-size: 11px;
     font-weight: 400;
-    text-align: right;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
   }
   thead .gutter {
     z-index: 3;
+    background: color-mix(in srgb, var(--ink) 6%, var(--solid-panel));
+  }
+  .row-number {
+    width: 100%;
+    height: 37px;
+    padding: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+  }
+  .row-number:hover {
+    background: var(--wash);
+    color: var(--ink);
   }
   .column-head {
+    position: relative;
     display: flex;
     align-items: center;
-    gap: 2px;
-    padding-right: 2px;
   }
   .sort {
     display: flex;
-    align-items: baseline;
-    gap: 6px;
+    align-items: center;
     flex: 1;
+    gap: 6px;
     min-width: 0;
-    min-height: var(--control-h);
-    padding: 4px 8px;
-    border: 0;
-    background: transparent;
-    color: var(--ink);
+    height: 38px;
+    padding: 0 12px;
+    background: none;
+    color: inherit;
     font: inherit;
     text-align: left;
-    cursor: pointer;
+  }
+  .sort:hover {
+    color: var(--ink);
   }
   th.number .sort {
     justify-content: flex-end;
   }
   .sort .name {
     overflow: hidden;
-    white-space: nowrap;
     text-overflow: ellipsis;
-  }
-  .sort .type {
-    color: var(--muted);
-    font-size: 11px;
-    font-weight: 400;
     white-space: nowrap;
   }
-  .sort .arrow {
+  .arrow {
+    display: inline-flex;
     color: var(--accent);
   }
+  .arrow.down {
+    rotate: 180deg;
+  }
+  /* A column's ⋯ shows where the pointer or the focus is; always where there is no pointer. */
+  .column-menu {
+    position: absolute;
+    right: 4px;
+    background: color-mix(in srgb, var(--ink) 6%, var(--solid-panel));
+    opacity: 0;
+    transition: opacity var(--motion-ms, 140ms) ease;
+  }
+  th:is(:hover, :focus-within) .column-menu,
+  .column-menu:has(:global([aria-expanded="true"])) {
+    opacity: 1;
+  }
+  @media (hover: none) {
+    .column-menu {
+      opacity: 1;
+    }
+    .sort {
+      padding-right: 38px;
+    }
+  }
   .add-column {
+    width: 100%;
     padding: 0 4px;
-    border-right: 0;
+  }
+  .more td {
+    height: 40px;
+  }
+  .add-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    height: 39px;
+    padding: 0 0 0 17px;
+    background: none;
+    color: var(--muted);
+    font: 500 var(--fs-control) / 1 var(--font-ui);
+  }
+  .add-row:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--ink) 4%, transparent);
+    color: var(--ink);
   }
   td {
-    min-width: 140px;
-    max-width: 320px;
+    min-width: 170px;
+    max-width: 360px;
     cursor: cell;
   }
   td.number {
-    min-width: 90px;
-    text-align: right;
-    font-family: var(--font-code);
+    min-width: 120px;
     font-variant-numeric: tabular-nums;
+    text-align: right;
   }
   td.filler {
     min-width: 0;
-    border-right: 0;
     cursor: default;
   }
   .value {
     display: block;
-    padding: 0 8px;
+    padding: 0 12px;
     overflow: hidden;
-    white-space: nowrap;
     text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  td input {
+  /* Outranks the shared field: a cell's field sits flush in its cell. */
+  :global(:root:root body) td input[data-active-cell] {
     display: block;
     width: 100%;
-    height: calc(var(--control-h) - 1px);
+    height: 37px;
     min-width: 0;
-    margin: 0;
-    padding: 0 8px;
+    padding: 0 12px;
     border: 0;
     border-radius: 0;
-    background: transparent;
+    outline: none;
+    background: none;
+    box-shadow: none;
     color: inherit;
     font: inherit;
     text-align: inherit;
   }
   td.active {
-    box-shadow: inset 0 0 0 2px var(--accent);
+    outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+    outline-offset: -2px;
+  }
+  td.active:focus-within {
+    outline-color: var(--accent);
   }
   td.editing {
-    background: var(--surface-raised);
+    background: var(--sunk);
   }
+  /* An edit that is not saved keeps a warning corner. */
   td.unsaved {
-    box-shadow: inset 3px 0 0 var(--warning);
-  }
-  td.unsaved.active {
-    box-shadow: inset 0 0 0 2px var(--accent), inset 5px 0 0 var(--warning);
+    background: linear-gradient(225deg, var(--warning) 6px, transparent 6px);
   }
   td input[aria-invalid="true"] {
     color: var(--error);
   }
-  .empty {
-    margin: 0;
-    padding: 14px 8px;
-    color: var(--muted);
+  tr:is([aria-hidden], .more) td {
+    max-width: none;
+    cursor: default;
   }
-  .cell-error {
-    min-height: 1.3em;
-    margin: 0;
-    color: var(--error);
-    font-size: 12px;
-  }
-  .cell-error:empty {
-    min-height: 0;
-  }
-  .row-actions {
-    display: flex;
-    gap: 8px;
-  }
-  .fields {
-    display: grid;
-    gap: 14px;
-  }
-  .field {
-    display: grid;
-    gap: 6px;
-  }
-  .field > span {
-    font-size: var(--fs-label);
-    font-weight: 600;
-    color: var(--muted);
-  }
-  .field input {
-    height: var(--control-h);
-    min-width: 0;
-  }
-  .problem {
-    margin: 0;
-    color: var(--error);
-  }
-  .grow {
-    flex: 1;
+  @media (max-width: 760px) {
+    .notice {
+      padding-inline: 14px;
+    }
+    header {
+      flex-wrap: wrap;
+      row-gap: 4px;
+      padding: 8px 18px 10px;
+    }
+    .grid-scroll {
+      margin: 0 8px;
+    }
+    td {
+      min-width: 130px;
+    }
+    td.number {
+      min-width: 100px;
+    }
   }
 </style>

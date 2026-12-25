@@ -1,4 +1,4 @@
-"""Settings → Connected apps → Phone: the page routes that turn the surface on and add phones."""
+"""Settings → Devices and apps → Phone: the page routes that turn the surface on and add phones."""
 from __future__ import annotations
 
 import http.client

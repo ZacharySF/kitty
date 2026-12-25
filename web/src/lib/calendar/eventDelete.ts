@@ -20,10 +20,12 @@ export function deleteTarget<E extends Pick<CalendarEvent, "id" | "occurrence" |
   return event && !locked.has(event.calendar_id) ? event : null;
 }
 
-/** The edit that deletes an event: all of a single event, only this occurrence of a repeating one. */
-export const deleteBody = (event: Pick<CalendarEvent, "revision" | "occurrence" | "rrule">) => ({
+/** How much of a repeating event goes. */
+export type DeleteScope = "this" | "future" | "all";
+/** The edit that deletes an event: all of a single event, `scope` of a repeating one. */
+export const deleteBody = (event: Pick<CalendarEvent, "revision" | "occurrence" | "rrule">, scope: DeleteScope = "this") => ({
   revision: event.revision,
-  scope: event.rrule ? "this" : "all",
+  scope: event.rrule ? scope : "all",
   occurrence: event.occurrence,
   changes: {},
   delete: true,
