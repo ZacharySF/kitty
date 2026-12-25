@@ -38,7 +38,7 @@ In rika!, a paragraph can belong to a project, a question and next Tuesday's stu
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/screenshots/readme/rika.jpg" width="100%" alt="Rika's page: Chat, Agents, Memory and Usage as tabs, and a conversation in which three drafted email replies wait for Send."><br><b>Replies, already drafted.</b> Rika writes them and watches your coding agents. No reply is sent until you say so.</td>
-    <td width="50%" valign="top"><img src="docs/screenshots/readme/aero.jpg" width="100%" alt="The same home in the Aero theme: deep green with yellow, under streaks of light."><br><b>Make it yours.</b> A home for class and one for work, each with the cards you want, in any of eighteen themes.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/readme/aero.jpg" width="100%" alt="The same home in the Aero theme: deep blue with yellow, over a blurred photograph of a road."><br><b>Make it yours.</b> A home for class and one for work, each with the cards you want, in any of eighteen themes.</td>
   </tr>
 </table>
 
@@ -353,6 +353,6 @@ their features belongs to their authors.
 | [LearnHarness](https://github.com/amosblomqvist/learnharness) | AGPL-3.0 | The upstream learning app opened from Study, run as a separate local server in a cross-origin frame. Its licence and corresponding source ship in its pack. |
 | [Grinstead and Snell's *Introduction to Probability*](https://math.dartmouth.edu/~doyle/docs/prob/) | GNU FDL | Its exercises, used as a textbook source in Math, ship with their licence and source note in `third_party/grinstead-snell/`. |
 | [Tauri](https://tauri.app), [Svelte](https://svelte.dev), [Textual](https://textual.textualize.io), [three.js](https://threejs.org) | MIT (Tauri: MIT or Apache-2.0) | The desktop shell, the interface, the TUI and the Brain. |
-| [Lucide](https://lucide.dev), [Geist Pixel](https://vercel.com/font) | ISC, SIL OFL 1.1 | The icons, and the big numbers on Home. Their licences: [Lucide](docs/assets/ISC-Lucide.txt), [Geist](docs/assets/OFL-Geist.txt). |
+| [Lucide](https://lucide.dev), [Geist Pixel](https://vercel.com/font) | ISC, SIL OFL 1.1 | The icons, and the big numbers on Home. Their licences: [Lucide](web/public/licences/lucide-ISC.txt), [Geist](web/public/licences/geist-OFL.txt). |
 
 </details>
