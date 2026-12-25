@@ -30,7 +30,7 @@ import type { Theme } from "@nunera/bracket/theme";
  *    - CSS, first of all tokens: the surface (`--surface-fill`, `--surface-edge`,
  *      `--surface-shadow`…), `--hairline`, `--sunk`, `--tile-1…6`, and the hooks at the foot of
  *      `engine.css` (`--font-title`, `--place-fill`, `--primary-fill`, `--overlay-fill`,
- *      `--bullet`, `--rule`…). Then what no token says: an ornament on every pane
+ *      `--bullet`…). Then what no token says: an ornament on every pane
  *      (`.pane::after`), checkbox ticks, the focus ornament (`.theme-focus`);
  *    - `Art`: background art drawn once behind every surface (`ThemeLayer.svelte`);
  *    - `EmptyArt`: the illustration in every `EmptyState` (default: the sleeping cat);

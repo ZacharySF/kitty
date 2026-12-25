@@ -333,10 +333,6 @@ need a restart, and privacy or cost changes apply only when you tick them. **Mor
 build's name, author and description and earlier builds to **Roll back** to. Preferences
 of parts that no longer exist stay in the file and do nothing.
 
-`ui.graph` sets how the Brain's 2D map and Aspire's map are laid out: `layout` (`tree`,
-`clusters`, `sphere` or `force`) and `physics` (`repulsion`, `spring`, `damping`). It has no
-page in Settings; edit it in the file.
-
 **Safe mode** shows rika! without the build's CSS and theme tokens: Ctrl + Alt + Shift + S
 (again to leave), a window opened with `?safe`, or `kitty-web --safe`.
 

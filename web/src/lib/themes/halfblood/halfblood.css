@@ -58,10 +58,6 @@
 :root[data-theme="halfblood"]:not([data-motif="off"]) {
   --bullet: url("./sun-mask.svg") center / contain no-repeat;
   --bullet-size: 1.8;
-  --section-rule: transparent;
-  --rule:
-    repeating-linear-gradient(90deg, var(--hb-bone) 0 10px, transparent 10px 14px, var(--hb-bone) 14px 16px, transparent 16px 20px) 0 7px / 100% 1.5px no-repeat,
-    url("./drip-red.svg") repeat-x 9px 8px / 58px 9px;
 }
 @media (min-width: 761px) {
   :root[data-theme="halfblood"]:not([data-motif="off"]) {

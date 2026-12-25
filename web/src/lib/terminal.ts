@@ -51,7 +51,6 @@ export function terminalSocketUrl(
   return `${scheme}//${location.host}${socket}?${query}`;
 }
 
-export type AgentState = "idle" | "working" | "blocked" | "done" | "unknown";
 
 /** GET /api/terminal/tern (kitty/web_tern.py): the installed Tern and rika!'s own session. */
 export type TernBlock = {

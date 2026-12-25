@@ -20,8 +20,6 @@
 :root[data-theme="kitty"] {
   --font-ui: "TeX Gyre Heros", "Helvetica Neue", Helvetica, Arial, sans-serif;
   /* Helvetica draws small: every size is a step over the shared ones. */
-  --br-text-xs: 12px;
-  --br-text-sm: 13.5px;
   --fs-title: 19px;
   --fs-heading: 17px;
   --fs-subheading: 15.5px;
@@ -54,8 +52,6 @@
 }
 /* Text size: Larger is one step up from Standard. */
 :root[data-theme="kitty"][data-density="comfortable"] {
-  --br-text-xs: 13px;
-  --br-text-sm: 14.5px;
   --fs-title: 20px;
   --fs-heading: 18px;
   --fs-subheading: 16.5px;

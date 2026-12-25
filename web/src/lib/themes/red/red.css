@@ -61,7 +61,6 @@
 :root[data-theme="red"]:not([data-motif="off"]) {
   --bullet: url("./block.svg") center / contain no-repeat;
   --bullet-size: 1.5;
-  --rule: url("./rule.svg") left 5px / 400px 16px no-repeat;
 }
 
 /* Ticks: a white square; checked, a red brushed check that runs. */

@@ -128,25 +128,9 @@
     },
     "ui": {
       "type": "object",
-      "description": "Interface preferences. Unknown groups are kept and ignored: newer ones slot in, and older ones (flashcards, study, icons, looks, pages, rika, modes) are left alone.",
+      "description": "Interface preferences. Unknown groups are kept and ignored: newer ones slot in, and older ones (graph, flashcards, study, icons, looks, pages, rika, modes) are left alone.",
       "additionalProperties": {"type": "object"},
       "properties": {
-        "graph": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "layout": {"enum": ["tree", "clusters", "sphere", "force"], "default": "tree"},
-            "physics": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "repulsion": {"type": "number", "minimum": 0, "maximum": 300, "default": 60},
-                "spring": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.5},
-                "damping": {"type": "number", "minimum": 0.05, "maximum": 0.95, "default": 0.35}
-              }
-            }
-          }
-        },
         "notes": {
           "type": "object",
           "additionalProperties": false,

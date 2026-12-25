@@ -12,6 +12,7 @@
   import SidePanel from "./SidePanel.svelte";
   import OverflowMenu, { type OverflowItem } from "./ui/OverflowMenu.svelte";
   import Select from "./ui/Select.svelte";
+  import { isNoteKind, itemKey } from "./notes/place";
   import { togglePanelFullscreen } from "./panelFullscreen";
   import { useFocus } from "./rika/focus.svelte";
   /**
@@ -437,7 +438,7 @@
     await save();
     if (dirty || blocked) return;
     try {
-      accepted(await api<MapItem>("/schema/add-node", {map_id: current.id, revision: current.revision, label: page.title, parent_id: parent || undefined, source: {kind: "note_page", id: page.id}}));
+      await remade(await api<MapItem>("/schema/add-node", {map_id: current.id, revision: current.revision, label: page.title, parent_id: parent || undefined, source: {kind: "note_page", id: page.id}}));
       arrange("tree"); notePages = []; noteSearch = "";
     } catch (e) { failure(e); }
   }
@@ -639,6 +640,12 @@
     subjects = data.subjects;
     listed = true;
   }
+  /** Shows what the server made of the maps (split, merged, imported, undone); the list beside reads them again too. */
+  async function remade(item: MapItem) {
+    accepted(item);
+    onchanged?.();
+    await refresh();
+  }
   /** Counts what was asked for, so an answer that comes after a newer wish is dropped. */
   let opening = 0;
   async function open(id: number, force = false) {
@@ -735,13 +742,7 @@
     error = "";
     try {
       const forward = snapshot(), paired = current.paired_history;
-      accepted(
-        await api<MapItem>("/schema/undo", {
-          id: current.id,
-          revision: current.revision,
-        }),
-      );
-      await refresh();
+      await remade(await api<MapItem>("/schema/undo", {id: current.id, revision: current.revision}));
       if (!paired) future = [forward];
     } catch (e) {
       failure(e);
@@ -757,8 +758,7 @@
       if (!current.can_redo || dirty) return;
       busy = true; error = "";
       try {
-        accepted(await api<MapItem>("/schema/undo", {id: current.id, revision: current.revision, redo: true}));
-        await refresh();
+        await remade(await api<MapItem>("/schema/undo", {id: current.id, revision: current.revision, redo: true}));
       } catch (e) { failure(e); }
       finally { busy = false; }
       return;
@@ -773,12 +773,12 @@
     busy = true; error = "";
     try {
       const target = maps.find(m => m.id === targetId);
-      accepted(await api<MapItem>("/schema/transfer", {
+      const read = remade(await api<MapItem>("/schema/transfer", {
         id: current.id, revision: current.revision, node_id: nodeId,
         ...(target ? {target_id: target.id, target_revision: target.revision} : {}),
       }));
       frame();
-      await refresh();
+      await read;
     } catch (e) { failure(e); }
     finally { busy = false; }
   }
@@ -1663,14 +1663,7 @@
     error = "";
     try {
       const document = JSON.parse(await file.text());
-      accepted(
-        await api<MapItem>("/schema/import", {
-          title: document.title,
-          mode: document.mode,
-          document,
-        }),
-      );
-      await refresh();
+      await remade(await api<MapItem>("/schema/import", {title: document.title, mode: document.mode, document}));
     } catch (e) {
       failure(e);
     } finally {
@@ -1699,16 +1692,9 @@
     busy = true;
     error = "";
     try {
-      accepted(
-        await api<MapItem>("/schema/import-jobs", {
-          id: current.id,
-          revision: current.revision,
-          job_ids: jobIds,
-        }),
-      );
+      await remade(await api<MapItem>("/schema/import-jobs", {id: current.id, revision: current.revision, job_ids: jobIds}));
       jobIds = [];
       panel = "";
-      await refresh();
     } catch (e) {
       failure(e);
       blocked = error.includes("changed in another window");
@@ -1737,14 +1723,7 @@
     busy = true;
     error = "";
     try {
-      accepted(
-        await api<MapItem>("/schema/backlinks/apply", {
-          map_id: current.id,
-          revision: current.revision,
-          node_ids: nodeIds,
-        }),
-      );
-      await refresh();
+      await remade(await api<MapItem>("/schema/backlinks/apply", {map_id: current.id, revision: current.revision, node_ids: nodeIds}));
       await loadAutoLinks();
     } catch (e) {
       failure(e);
@@ -2209,7 +2188,7 @@
         <section class="mention">
           <div class="mention-head"><button type="button" class="row" onclick={() => focusNode(s.node_id)}>{s.label}</button>{#if fresh}<button type="button" class="button" disabled={!editable || dirty} onclick={() => void applyAutoLinks([s.node_id])}>Link</button>{/if}</div>
           {#each s.references as r (`${r.kind}:${r.id}`)}
-            <a href={`#${r.view}`} onclick={leaveFor}><span>{r.title}</span><small>{REF_KINDS[r.kind] ?? r.kind}{r.linked ? ", linked" : ""}</small></a>
+            <a href={`#${isNoteKind(r.view) ? itemKey({ kind: r.view, id: Number(r.id) }) : r.view}`} onclick={leaveFor}><span>{r.title}</span><small>{REF_KINDS[r.kind] ?? r.kind}{r.linked ? ", linked" : ""}</small></a>
           {/each}
           {#if s.truncated}<small>More not shown</small>{/if}
         </section>

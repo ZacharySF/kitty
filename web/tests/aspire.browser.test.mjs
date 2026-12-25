@@ -147,6 +147,25 @@ test('clicking an aspiration on the map opens it to edit; Save rewrites the bloc
   await context.close();
 });
 
+test('the panel takes the keyboard and gives it back; a quick note that links an aspiration opens itself', async () => {
+  await backend.request('/aspire', { text: 'Swim across the lake' });
+  const quick = await backend.request('/quick-notes/create', { body: 'Goggles for [[Swim across the lake]]' });
+  const { context, page, problems } = await open();
+  await showList(page);
+  const swim = list(page).getByRole('button', { name: 'Swim across the lake', exact: true });
+  await swim.press('Enter');
+  const panel = page.getByRole('complementary', { name: 'Swim across the lake' });
+  await panel.waitFor();
+  assert.ok(await panel.evaluate(node => node.contains(document.activeElement)), 'the panel did not take the keyboard');
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'detached' });
+  assert.ok(await swim.evaluate(node => node === document.activeElement), 'the keyboard did not go back to the row');
+  await list(page).getByRole('button', { name: /^Goggles for/ }).click();
+  await page.waitForURL(new RegExp(`#quick-notes/${quick.id}$`), { timeout: 10_000 });
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
 test('the capture never loses typed text: across a reload, a failed save and typing while it saves', async () => {
   const { context, page } = await open();
   await capture(page).fill('Unfinished thought');
@@ -227,7 +246,7 @@ test('dragging one aspiration onto another links them with an arrow; it goes bac
   assert.equal(data.nodes.find(node => node.id === id(one)).label, one, 'linking renamed the node');
   await page.waitForTimeout(300);
   const after = (await nodePoints(page, [one]))[one];
-  assert.ok(after && Math.hypot(after.x - before[one].x, after.y - before[one].y) < 40, 'the dragged node went back where it stood');
+  assert.ok(after && Math.hypot(after.x - before[one].x, after.y - before[one].y) < 8, 'the dragged node went back where it stood');
 
   // Keyboard: the panel's Link to.
   await showList(page);

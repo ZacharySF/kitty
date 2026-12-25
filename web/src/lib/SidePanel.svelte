@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { focusTrail } from "./focusTrail";
   import Icon from "./Icon.svelte";
 
   /**
@@ -15,11 +16,7 @@
     footer?: Snippet;
   } = $props();
 
-  function focusTrail(node: HTMLElement) {
-    const previous = document.activeElement as HTMLElement | null;
-    (node.querySelector<HTMLElement>("input:not([type=checkbox], [type=radio], [type=file], [type=hidden]), textarea") ?? node).focus({ preventScroll: true });
-    return { destroy: () => { if (node.contains(document.activeElement) && previous?.isConnected) previous.focus({ preventScroll: true }); } };
-  }
+  const FIELD = "input:not([type=checkbox], [type=radio], [type=file], [type=hidden]), textarea";
   function keydown(event: KeyboardEvent) {
     if (event.key !== "Escape" || event.defaultPrevented) return;
     event.preventDefault();
@@ -29,7 +26,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<aside class="side-panel" aria-label={title} tabindex="-1" use:focusTrail onkeydown={keydown}>
+<aside class="side-panel" aria-label={title} tabindex="-1" use:focusTrail={FIELD} onkeydown={keydown}>
   <header>
     <h2>{title}</h2>
     <button type="button" class="icon-button" aria-label={closeLabel} title={closeLabel} onclick={onclose}><Icon name="close" size={14} /></button>

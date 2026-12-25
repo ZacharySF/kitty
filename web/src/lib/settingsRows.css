@@ -44,8 +44,7 @@
 :root .settings-rows .set-group > :first-child > .set-row:first-child,
 :root .settings-rows .set-group > :first-child > li:first-child > .set-row:first-child,
 :root .settings-rows .set-group > .set-more:first-child > summary,
-:root .settings-rows .module-picker > .rows:first-child > .set-row:first-of-type,
-:root .settings-rows .br-panel .rows > .set-row:first-of-type {
+:root .settings-rows .module-picker > .rows:first-child > .set-row:first-of-type {
   border-top: 0;
 }
 :root .settings-rows .set-label {

@@ -260,7 +260,7 @@ def _cases() -> list[str]:
 
     # NaN and Infinity anywhere.
     for literal in ("NaN", "Infinity", "-Infinity"):
-        add('{"schema": 1, "ui": {"graph": {"physics": {"spring": %s}}}}' % literal)
+        add('{"schema": 1, "ui": {"brain": {"speed": %s}}}' % literal)
         add('{"schema": 1, "x-a": [%s, {"b": %s}]}' % (literal, literal))
         add('{"schema": %s}' % literal)
         add('{"schema": 1, "modules": [%s, %s]}' % (literal, literal))

@@ -300,8 +300,6 @@ describe("on a phone", () => {
     for (let y = grip.y + 20; y < PHONE.height - 90; y += 40) await touch("touchMove", x, y);
     await touch("touchMove", x, PHONE.height - 90);
     await page.waitForFunction(() => { const node = document.querySelector(".page-body"); return node.scrollTop + node.clientHeight >= node.scrollHeight - 2; }, null, { timeout: 15_000 });
-    const last = await rect(card(page, "study"));
-    await touch("touchMove", x, Math.min(last.y + last.height / 2, PHONE.height - 200));
     await touch("touchEnd");
     await prefIs(() => prefs.ui.home.modes[0].cards.at(-1), "today", "the card did not reach the end");
     assert.deepEqual(problems, []);

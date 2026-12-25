@@ -54,8 +54,6 @@
 :root[data-theme="speed"]:not([data-motif="off"]) {
   --bullet: url("./splat.svg") center / contain no-repeat;
   --bullet-size: 1.6;
-  --section-rule: transparent;
-  --rule: url("./stroke.svg") center / 100% 100% no-repeat;
 }
 
 /* Ticks: a square ink box; checked, a crimson check is sketched in and stamps down. */

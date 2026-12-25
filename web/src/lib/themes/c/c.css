@@ -62,10 +62,6 @@
 :root[data-theme="c"]:not([data-motif="off"]) {
   --bullet: url("./sigil-mask.svg") center / contain no-repeat;
   --bullet-size: 1.6;
-  --section-rule: transparent;
-  --rule:
-    url("./knot.svg") center / 28px 14px no-repeat,
-    url("./rope-h.svg") left center / 9.6px 8px repeat-x;
 }
 @media (min-width: 761px) {
   :root[data-theme="c"]:not([data-motif="off"]) {

@@ -132,13 +132,13 @@
 }
 /* On a pane a group is a hairlined card, with no fill, blur or shadow of its own; a card in a card is
    only what it holds. */
-:root body :is(.panel, .br-panel, .br-card, .surface) {
+:root body :is(.panel, .surface) {
   border: 1px solid var(--hairline);
   border-radius: min(10px, var(--r-panel));
   background: none;
   box-shadow: none;
 }
-:root body :is(.panel, .br-panel, .br-card, .surface) :is(.panel, .br-panel, .br-card, .surface) {
+:root body :is(.panel, .surface) :is(.panel, .surface) {
   border: 0;
   border-radius: 0;
 }
@@ -262,8 +262,8 @@
 }
 
 /* Where a theme's module puts its own colours and marks: tokens it sets on :root, each with the plain look as its
-   default. `--bullet` (a mask), `--rule` (a background round a section's hairline) and `--section-rule` are motif
-   marks: a module sets them under `:not([data-motif="off"])`. None of them may change the layout. */
+   default. `--bullet` (a mask) is a motif mark: a module sets it under `:not([data-motif="off"])`. None of them may
+   change the layout. */
 :root {
   /* Errors are read in small type on a tinted row: the theme's red, a step toward its ink. */
   --error: color-mix(in srgb, var(--br-danger) 60%, var(--ink));
@@ -298,34 +298,22 @@
 :root body .place[aria-current="page"] > svg {
   color: var(--place-mark);
 }
-:root body :is(.button, .pill, .br-btn).primary,
-:root body .br-btn[data-variant="solid"] {
+:root body :is(.button, .pill).primary {
   border-color: var(--primary-line);
   background: var(--primary-fill);
   box-shadow: var(--primary-shadow);
   color: var(--primary-ink);
 }
-:root body :is(.button, .pill, .br-btn).primary:hover:not(:disabled) {
+:root body :is(.button, .pill).primary:hover:not(:disabled) {
   background: var(--primary-hover);
 }
-:root body :is(dialog, [role="dialog"], [role="menu"], [role="listbox"], [popover], .br-tooltip, .br-toast) {
+:root body :is(dialog, [role="dialog"], [role="menu"], [role="listbox"], [popover]) {
   border-color: var(--overlay-line);
   background: var(--overlay-fill);
 }
 span.dot:not(.kitty-loader .dot) {
   mask: var(--bullet, none);
   scale: var(--bullet-size, 1);
-}
-/* A browser clips an <hr> to its own hairline. */
-hr.rule {
-  overflow: visible;
-}
-hr.rule::before {
-  content: "";
-  position: absolute;
-  inset: -7px 0 -6px;
-  background: var(--rule, none);
-  pointer-events: none;
 }
 
 /* Settings → Look → Theme ornaments off: a module marks what is only ornament in its art and frame. */

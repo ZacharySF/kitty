@@ -21,7 +21,7 @@ export function placeMap(sections: readonly PlaceSection[], counts: ReadonlyMap<
     // One group: the renderer draws lines between groups only under the pointer, and this is one map.
     nodes: places.map((place) => {
       const count = pagesOf(place).reduce((sum, view) => sum + (counts.get(view) ?? 0), 0);
-      return { id: place.id, label: place.label, group: "Pages", kind: "hub", detail: count ? `${count} in all` : "", href: `#${landing(place)}` };
+      return { id: place.id, label: place.label, group: "Pages", detail: count ? `${count} in all` : "", href: `#${landing(place)}` };
     }),
     links,
   };

@@ -1,5 +1,6 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { DESKTOP, PHONE, rect, startApp } from "./app.mjs";
 
 let app;
@@ -85,6 +86,9 @@ const nodeBoxes = (page) => page.evaluate(() => Object.fromEntries([...document.
 const mapNode = (page, label) => page.locator("svg.stage [data-node]").filter({ has: page.locator("text.label", { hasText: new RegExp(`^${label}$`) }) });
 
 const centre = async (locator) => { const box = await locator.boundingBox(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; };
+
+/** A row of the list beside the map. */
+const written = (page, name) => page.getByRole("navigation", { name: "Everything written" }).locator("button.row", { has: page.locator("strong", { hasText: new RegExp(`^${name}$`) }) });
 
 /** Waits until the map editor takes input again: it ignores keys and drags while it splits, undoes or reloads. */
 const editable = (page) => page.waitForFunction(() => document.querySelector(".schema")?.getAttribute("aria-busy") === "false");
@@ -406,6 +410,8 @@ describe("mind-map split and merge", () => {
     await mapNode(page, "Leaf").waitFor();
     await editable(page);
     assert.equal(await mapNode(page, "Transfer map").count(), 0);
+    await written(page, "Key ideas").and(page.locator('[aria-current="page"]')).waitFor();
+    await written(page, "Transfer map").waitFor();
     await page.keyboard.press("Control+z");
     await page.waitForFunction(() => document.querySelectorAll('svg.stage [data-node]').length === 0);
     await editable(page);
@@ -469,6 +475,30 @@ describe("one mind-map editor", () => {
     await page.waitForFunction(() => document.querySelector(".map-name")?.value === "Chrome map, renamed");
     await mapNode(page, "Open questions").waitFor();
     assert.equal(await page.locator("svg.stage path.edge.cross").count(), 1, "the saved connection was lost");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("an imported map opens and is in the list at once", async () => {
+    const { page, problems, context } = await open("schema");
+    await newMindMap(page, "Exported map");
+    await savedMap(page);
+    const [download] = await Promise.all([page.waitForEvent("download"), pageAction(page, "Export")]);
+    const map = JSON.parse(await readFile(await download.path(), "utf8"));
+    await page.locator('input[type="file"]').setInputFiles({ name: "map.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ ...map, title: "Carried over" })) });
+    await written(page, "Carried over").and(page.locator('[aria-current="page"]')).waitFor();
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("a mention opens the very page that mentions the topic", async () => {
+    const { page, problems, context } = await open("schema");
+    await newMindMap(page, "Clair de Lune");
+    await savedMap(page);
+    await pageAction(page, "Mentions…");
+    await page.getByRole("complementary", { name: "Mentions" }).getByRole("link", { name: /^Clair de Lune/ }).first().click();
+    await page.waitForFunction(() => document.querySelector('[aria-label="Page title"]')?.value === "Clair de Lune");
+    assert.match(await page.evaluate(() => location.hash), /^#notes\/\d+$/);
     assert.deepEqual(problems, []);
     await context.close();
   });

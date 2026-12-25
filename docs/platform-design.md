@@ -707,7 +707,7 @@ already in the lock through `mcp`).
   `settings.tags.mode` (Q13), `settings.study` (focus and break lengths, sound, notifications),
   `settings.opportunities` (scheduled monitoring on/off and interval), `settings.tern.plugin`
   (the kitty Tern plugin may pair and send captures); `theme.base` (a built-in theme; default
-  Black, whose id is `kitty`), `theme.tokens`, `theme.css`; `ui.graph` (layout, physics),
+  Black, whose id is `kitty`), `theme.tokens`, `theme.css`;
   `ui.notes.pen_only`, `ui.terminal.coding_agent`, `ui.appearance` (density, motion, motif,
   background), `ui.home` (modes and the one in use), `ui.brain` (Brain or 2D, the View panel's
   settings and picked colours), `ui.notifications.quiet` (quiet hours), `ui.themes.installed`

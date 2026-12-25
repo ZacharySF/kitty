@@ -4,7 +4,6 @@
  * The server owns validation; these only shape what the client applies.
  */
 import type { Problem } from "./api";
-import type { GraphLayout, GraphPhysics } from "./graph";
 
 export type HistoryEntry = { id: string; saved_at: string; reason: string; source: string; name: string; valid: boolean; revision: string };
 export type BuildTheme = { base: string; tokens: Record<string, string>; css: string };
@@ -34,8 +33,6 @@ export type BrainPreference = {
 /** Quiet hours (Q60) in minutes of the local day. */
 export type QuietPreference = { enabled: boolean; from: number; to: number; let_calendar: boolean; digest: boolean };
 export type BuildUi = {
-  /** The Brain's 2D map: its arrangement, and how firmly points push and pull (Aspire's map uses that too). */
-  graph: { layout: GraphLayout; physics: GraphPhysics };
   notes: { pen_only: boolean };
   terminal: { coding_agent: "omp" | "claude" | "codex" };
   appearance: AppearancePreference;
@@ -95,7 +92,6 @@ export const DEFAULT_BUILD: Build = {
   settings: {},
   theme: { base: "kitty", tokens: {}, css: "" },
   ui: {
-    graph: { layout: "tree", physics: { repulsion: 60, spring: 0.5, damping: 0.35 } },
     notes: { pen_only: false },
     terminal: { coding_agent: "omp" },
     appearance: { density: "compact", motion: "full", motif: true, background: "nebula" },
@@ -130,7 +126,7 @@ export function deepMerge<T>(target: T, patch: unknown): T {
   return result as T;
 }
 
-/** Old per-browser preferences (before builds) and where they land in the build. */
+/** Old per-browser preferences (before builds), removed once those that still exist have moved into the build. */
 export const LEGACY_KEYS = [
   "kitty.theme",
   "kitty.graph.look",
@@ -147,7 +143,6 @@ export const LEGACY_KEYS = [
 ] as const;
 
 type Reader = Pick<Storage, "getItem">;
-const PHYSICS_RANGE = { repulsion: [0, 300], spring: [0, 1], damping: [0.05, 0.95] } as const;
 
 function oneOf<T extends string, F extends T | undefined>(value: unknown, options: readonly T[], fallback: F): T | F {
   return options.includes(value as T) ? (value as T) : fallback;
@@ -169,22 +164,6 @@ export function collectLegacy(storage: Reader): { patch: { ui?: Record<string, u
 
   const theme = read("kitty.theme");
   if (theme && /^[a-z0-9][a-z0-9-]{0,39}$/.test(theme)) patch.theme = { base: theme };
-
-  const graph: Record<string, unknown> = {};
-  // Before tree-default.v2 the stored layout was an automatic Sphere, not a choice.
-  const layout = read("kitty.graph.default-layout");
-  if (read("kitty.graph.tree-default.v2") === "1" && ["tree", "clusters", "sphere", "force"].includes(layout ?? ""))
-    graph.layout = layout;
-  const physics = parse(read("kitty.atlas.physics"));
-  if (isObject(physics)) {
-    const values: Record<string, number> = {};
-    for (const [key, [min, max]] of Object.entries(PHYSICS_RANGE)) {
-      const value = physics[key];
-      if (typeof value === "number" && Number.isFinite(value)) values[key] = Math.min(max, Math.max(min, value));
-    }
-    if (Object.keys(values).length) graph.physics = values;
-  }
-  if (Object.keys(graph).length) ui.graph = graph;
 
   const penOnly = read("kitty.notes.pen-only");
   if (penOnly === "true" || penOnly === "false") ui.notes = { pen_only: penOnly === "true" };

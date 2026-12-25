@@ -2,7 +2,7 @@ import { api } from "../api";
 import type { onBlockChange } from "../live";
 import { listQuickNotes } from "../quickNotes";
 import { listSheets } from "../sheets";
-import { itemsOf, type Folder, type Listings, type NoteItem, type NoteKind, type Notebook, type PageSummary } from "./place";
+import { itemsOf, ROOT_KINDS, type Folder, type Listings, type NoteItem, type NoteKind, type Notebook, type PageSummary } from "./place";
 
 /** What the notes' settings hold (GET /api/notes). */
 export type NotePreferences = { allow_ai: boolean; retention_days: number; revision: number };
@@ -54,10 +54,9 @@ export class Written {
   follow(changes: typeof onBlockChange): () => void {
     const due = new Set<NoteKind>();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const kinds: Record<string, NoteKind> = { page: "notes", quick_note: "quick-notes", sheet: "sheets", document: "documents" };
     const stop = changes((change) => {
       if (!change) return void this.loadAll();
-      const kind = kinds[change.root?.type ?? ""];
+      const kind = ROOT_KINDS[change.root?.type ?? ""];
       if (!kind) return;
       due.add(kind);
       clearTimeout(timer);

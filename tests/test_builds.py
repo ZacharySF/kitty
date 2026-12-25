@@ -68,7 +68,7 @@ def test_problems_point_at_the_offending_line_and_column():
     assert syntax.errors[0].line == 3 and "not valid JSON" in syntax.errors[0].message
     duplicate = document.check('{"schema": 1,\n"name": "a",\n"name": "b"}')
     assert duplicate.errors[0].line == 3 and "duplicate key 'name'" in duplicate.errors[0].message
-    assert "NaN" in document.check('{"schema": 1, "ui": {"graph": {"physics": {"spring": NaN}}}}').errors[0].message
+    assert "NaN" in document.check('{"schema": 1, "ui": {"brain": {"speed": NaN}}}').errors[0].message
 
 
 def test_a_build_from_a_newer_kitty_or_without_a_version_is_refused_with_a_reason():
@@ -216,6 +216,7 @@ def test_a_file_from_before_the_cards_loads_without_a_word_and_without_its_old_h
         "home": {"look": "brain", "columns": [["agenda", "note"]], "hidden": ["week"], "rika_side": "left", "template": "student", "tile": "bento",
                  "looks": ["agenda:ring"], "tones": [], "spans": ["agenda:1"], "start": "chat", "chat_look": "rail"},
         "appearance": {"title_font": "fraunces", "density": "comfortable"},
+        "graph": {"look": "3d", "layout": "sphere", "physics": {"spring": 0.2}},
         "flashcards": {"look": "graph"}, "study": {"guide_view": "rail"}, "icons": {"on": True}, "looks": {"on": True}, "rika": {"text": "large"},
         "pages": {"moves": [], "widgets": []}, "modes": {"list": [{"id": "work", "name": "Work", "template": "job-search"}], "current": "work"},
     }
@@ -235,7 +236,7 @@ def test_a_build_has_exactly_the_documented_sections():
     assert set(document.schema()["properties"]["settings"]["properties"]) == {
         "ai", "notes", "history", "tags", "study", "opportunities", "tern"}
     assert set(document.schema()["properties"]["ui"]["properties"]) == {
-        "graph", "notes", "terminal", "appearance", "home", "brain", "notifications", "themes", "animations"}
+        "notes", "terminal", "appearance", "home", "brain", "notifications", "themes", "animations"}
 
 
 def test_export_never_carries_keys_credentials_devices_clients_or_applicant_data(tmp_path):

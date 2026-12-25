@@ -43,11 +43,6 @@
   --blossom: url("./blossom-mask.svg");
   --bullet: var(--blossom) center / contain no-repeat;
   --bullet-size: 1.6;
-  --section-rule: transparent;
-  --rule:
-    url("./blossom.svg") center / 11px 11px no-repeat,
-    linear-gradient(var(--hairline), var(--hairline)) left center / calc(50% - 12px) 1px no-repeat,
-    linear-gradient(var(--hairline), var(--hairline)) right center / calc(50% - 12px) 1px no-repeat;
 }
 
 /* Ticks: a rounded box that blooms into a sakura. */

@@ -45,7 +45,10 @@ export type NoteItem = {
   /** Null for a kind that cannot be a favourite. */
   favourite: boolean | null;
 };
+/** `notes/12`: an item's address, and its key in the list. */
 export const itemKey = (item: { kind: NoteKind; id: number }) => `${item.kind}/${item.id}`;
+/** The kind a root block (`page`, `sheet`…) is shown as. */
+export const ROOT_KINDS: Record<string, NoteKind> = { page: "notes", quick_note: "quick-notes", sheet: "sheets", document: "documents" };
 
 /** GET /api/notes, /quick-notes, /sheets, /schema and /documents: what the list reads of each. */
 export type PageSummary = { id: number; notebook_id: number; title: string; revision: number; updated_at: string; subject_id?: number | null; favorite?: boolean | number; snippet?: string };

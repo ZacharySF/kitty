@@ -371,7 +371,6 @@ describe("the Brain page is the Brain or the 2D map", () => {
     assert.equal(await stage(page).count(), 0);
     assert.equal(await page.getByRole("button", { name: "View", exact: true }).count(), 0);
     assert.equal((await savedBuild(page)).ui.brain.look, "2d");
-    assert.ok(!(await page.evaluate(() => window.harnessBuild.preferences.some((patch) => patch.ui?.graph))), "the page's choice leaves other graphs alone");
     await mount(page, "page");
     await map(page).waitFor();
     assert.equal(await current(page), "2D");

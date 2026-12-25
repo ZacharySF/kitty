@@ -76,16 +76,7 @@
   --gap: 8px;
   --page-x: 24px;
 
-  --br-font-ui: var(--font-ui);
-  --br-font-display: var(--font-ui);
-  --br-text-xs: 11.5px;
-  --br-text-sm: 12.5px;
-  --br-control-h: var(--control-h);
   --br-panel-p: 14px;
-  --br-gap: 9px;
-  --br-radius-sm: var(--r-chip);
-  --br-radius-md: var(--r-field);
-  --br-radius-lg: var(--r-menu);
 
   /* The theme's backdrop is painted on the root, so its art and the petals (z-index -1) show above it. */
   background: var(--backdrop, none), var(--solid-void, var(--br-void));
@@ -106,10 +97,7 @@
   --fs-chrome: 12px;
   --control-h: 32px;
   --control-h-lg: 36px;
-  --br-text-xs: 12px;
-  --br-text-sm: 13px;
   --br-panel-p: 16px;
-  --br-gap: 11px;
 }
 :root[data-window="transparent"] {
   background: var(--backdrop, none), color-mix(in srgb, var(--solid-void, #141414) 74%, transparent);
@@ -179,7 +167,7 @@ h3,
 p {
   margin-top: 0;
 }
-:root body :is(h1, h2, h3, .br-dialog__title) {
+:root:root :is(h1, h2, h3) {
   font-family: var(--font-ui);
   font-weight: 600;
   line-height: 1.25;
@@ -196,8 +184,7 @@ h3 {
 }
 code,
 pre,
-samp,
-.br-code {
+samp {
   font-family: var(--font-code);
 }
 svg {
@@ -402,7 +389,7 @@ kbd {
 }
 
 /* ── Controls ─────────────────────────────────────────────────────────────── */
-:root body :is(.button, .pill, .br-btn, .br-icon-btn):not(svg *) {
+:root body :is(.button, .pill, .br-btn):not(svg *) {
   height: var(--control-h);
   border-radius: var(--r-control);
   font: 500 var(--fs-control) / 1 var(--font-ui);
@@ -420,32 +407,27 @@ kbd {
   color: var(--ink);
   text-decoration: none;
 }
-:root body :is(.button, .pill, .br-btn):not([data-variant="solid"], .primary) {
+:root body :is(.button, .pill, .br-btn):not(.primary) {
   border-color: var(--hairline);
   background: color-mix(in srgb, var(--solid-panel, #1c1c1c) 34%, transparent);
 }
-:root body :is(.button, .pill, .br-btn):not([data-variant="solid"], .primary):hover:not(:disabled) {
+:root body :is(.button, .pill, .br-btn):not(.primary):hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--ink) 34%, transparent);
   background: var(--wash);
 }
-:root body .br-btn:is([data-variant="ghost"], [data-variant="link"]) {
-  border-color: transparent;
-  background: transparent;
-}
 /* The one primary action of a page. */
-:root body :is(.button, .pill, .br-btn).primary,
-:root body .br-btn[data-variant="solid"] {
+:root body :is(.button, .pill).primary {
   border-color: transparent;
   background: var(--accent);
   color: var(--on-accent);
 }
 /* A pressed toggle keeps one whole pair of colours. */
-:root body .button[aria-pressed="true"]:not([data-variant="solid"], .primary) {
+:root body .button[aria-pressed="true"]:not(.primary) {
   border-color: var(--press-fill, var(--accent));
   background: var(--press-fill, var(--accent));
   color: var(--press-ink, var(--on-accent));
 }
-:root body :is(.page-action, .br-btn[data-size="lg"]) {
+:root body .button.page-action {
   height: var(--control-h-lg);
   padding-inline: 14px;
 }
@@ -614,7 +596,7 @@ kbd {
   color: var(--muted);
 }
 /* One label voice for sections, fields and fold-outs: small, semibold, sentence case. */
-:root body :is(.eyebrow, .section-head, .br-section-title, .br-field__label) {
+:root body :is(.eyebrow, .section-head) {
   color: var(--muted);
   font: 600 var(--fs-label) / 1.3 var(--font-ui);
   letter-spacing: 0;
@@ -691,16 +673,10 @@ kbd {
   background: color-mix(in srgb, var(--error) 8%, transparent);
   color: var(--ink);
 }
-hr.rule {
-  position: relative;
-  margin: 0;
-  border: 0;
-  border-top: 1px solid var(--section-rule, var(--hairline));
-}
 
 /* ── Overlays: dialogs, menus, popovers ───────────────────────────────────────
    Higher specificity than component-scoped rules keeps every overlay the same. */
-:root body :is(dialog, [role="dialog"], [role="menu"], [role="listbox"], [popover], .br-tooltip, .br-toast) {
+:root body :is(dialog, [role="dialog"], [role="menu"], [role="listbox"], [popover]) {
   border: 1px solid var(--hairline);
   border-radius: var(--r-menu);
   background: color-mix(in srgb, var(--solid-panel, #1c1c1c) 94%, transparent);
@@ -735,18 +711,7 @@ hr.rule {
 :root body :is(dialog, [role="dialog"]) > header :is(h2, h3) {
   margin: 0;
 }
-:root body .br-dialog__header {
-  padding: 16px 20px;
-  margin-bottom: 0;
-}
-:root body .br-dialog__body {
-  padding: 20px;
-}
-:root body .br-dialog__footer {
-  padding: 14px 20px;
-}
-:root body dialog::backdrop,
-:root body .br-dialog-backdrop {
+:root body dialog::backdrop {
   background: var(--overlay-backdrop);
   backdrop-filter: blur(4px);
 }
@@ -789,37 +754,6 @@ dialog[open],
   justify-content: flex-end;
   gap: 8px;
   margin-top: 18px;
-}
-
-/* ── Bracket's controls, in the same terms ────────────────────────────────── */
-.br-btn::before,
-.br-btn::after,
-.br-tab::before,
-.br-tab::after,
-.br-panel__header::after,
-.br-section-title::after {
-  content: none;
-}
-.br-tab,
-.br-control,
-.br-chip {
-  border-radius: var(--r-field);
-}
-:root body :is(.br-panel__header, .br-card__title) {
-  font: 600 var(--fs-subheading) / 1.3 var(--font-ui);
-  letter-spacing: 0;
-  text-transform: none;
-}
-.br-tab,
-.br-control :is(input, select, textarea) {
-  font-size: var(--fs-control);
-  letter-spacing: 0;
-  text-transform: none;
-}
-/* A Bracket field draws its own border; its inner input fills the control line. */
-.br-control :is(input, select) {
-  height: calc(var(--control-h) - 2px);
-  padding-block: 0;
 }
 
 /* ── Full screen for one panel ────────────────────────────────────────────────

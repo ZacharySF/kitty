@@ -63,8 +63,6 @@
   --drip: url("./drip.svg");
   --bullet: url("./drop-mask.svg") center / contain no-repeat;
   --bullet-size: 1.7;
-  --section-rule: var(--bl-red);
-  --rule: var(--drip) repeat-x 0 7px / 58px 9px;
 }
 @media (min-width: 761px) {
   :root[data-theme="bloodluxe"]:not([data-motif="off"]) {

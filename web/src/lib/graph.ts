@@ -11,21 +11,18 @@ import { zoom, zoomIdentity, type ZoomTransform } from "d3-zoom";
 export type GraphNode = {
   id: string;
   label: string;
-  /** Picks the colour step; in "clusters" also the cluster. */
+  /** Picks the colour step. */
   group: string;
-  kind?: string;
   detail?: string;
   href?: string;
   /** Drawn a size larger in the theme's accent instead of its group's step, named first: what the map is about. */
   accent?: boolean;
 };
 export type GraphLink = { source: string; target: string; directed?: boolean };
-export type GraphLayout = "sphere" | "force" | "tree" | "clusters";
-export type GraphPhysics = { repulsion: number; spring: number; damping: number };
 export type GraphData = { nodes: GraphNode[]; links: GraphLink[] };
 export type GraphOptions = GraphData & {
-  layout: GraphLayout;
-  physics: GraphPhysics;
+  /** "tree": on rings round the best linked nodes; "force": wherever the links pull them. */
+  layout: "tree" | "force";
   onSelect?: (n: GraphNode) => void;
   /** A node that `canLink` dropped on another links them (an arrow from → to) and goes back to where it was. */
   onLink?: (from: GraphNode, to: GraphNode) => void;
@@ -83,7 +80,7 @@ export async function mountGraph(el: HTMLElement, opts: GraphOptions): Promise<G
   let degree = new Map<string, number>();
   const groups = new Map<string, { nodes: Node[]; color: string }>();
   const groupOrder: string[] = [];
-  const { layout, physics } = opts;
+  const { layout } = opts;
   let width = 1, height = 1, dpr = 1;
   let transform = zoomIdentity;
   /** The view still shows the automatic whole-graph fit (no user pan/zoom or node focus since). */
@@ -131,7 +128,7 @@ export async function mountGraph(el: HTMLElement, opts: GraphOptions): Promise<G
     muted = hex(style.getPropertyValue("--muted").trim(), "#8f86a0");
     hue = hex(style.getPropertyValue("--c1").trim(), ink);
     accent = hex(style.getPropertyValue("--accent").trim(), hue);
-    font = style.getPropertyValue("--br-font-ui").trim() || "sans-serif";
+    font = style.getPropertyValue("--font-ui").trim() || "sans-serif";
     tint();
     requestDraw();
   }
@@ -170,58 +167,50 @@ export async function mountGraph(el: HTMLElement, opts: GraphOptions): Promise<G
       if (!motion.matches && !opts.reducedMotion && simulation.alpha() > simulation.alphaMin()) requestDraw();
     });
   }
-  function targets() {
-    const names = [...groups.keys()];
-    const reach = Math.max(100, Math.sqrt(nodes.length) * 43);
-    const levels = new Map<string, number>();
-    if (layout === "tree") {
-      const degree = new Map(nodes.map(node => [node.id, 0]));
-      const neighbors = new Map(nodes.map(node => [node.id, [] as string[]]));
-      for (const link of links) {
-        const a = typeof link.source === "string" ? link.source : (link.source as Node).id;
-        const b = typeof link.target === "string" ? link.target : (link.target as Node).id;
-        degree.set(a, degree.get(a)! + 1); degree.set(b, degree.get(b)! + 1);
-        neighbors.get(a)!.push(b); neighbors.get(b)!.push(a);
-      }
-      const roots = [...nodes].sort((a, b) => degree.get(b.id)! - degree.get(a.id)!);
-      for (const root of roots) {
-        if (levels.has(root.id)) continue;
-        levels.set(root.id, 0);
-        const queue = [root.id];
-        for (let i = 0; i < queue.length; i++) for (const id of neighbors.get(queue[i])!) {
-          if (levels.has(id)) continue;
-          levels.set(id, levels.get(queue[i])! + 1); queue.push(id);
-        }
+  /** How many links each node is from the best linked node of its part. */
+  function rings(): Map<string, number> {
+    const found = new Map<string, number>();
+    const neighbors = new Map(nodes.map(node => [node.id, [] as string[]]));
+    for (const link of links) {
+      const a = link.source as string, b = link.target as string;
+      neighbors.get(a)!.push(b); neighbors.get(b)!.push(a);
+    }
+    for (const root of [...nodes].sort((a, b) => (degree.get(b.id) ?? 0) - (degree.get(a.id) ?? 0))) {
+      if (found.has(root.id)) continue;
+      found.set(root.id, 0);
+      const queue = [root.id];
+      for (const id of queue) for (const next of neighbors.get(id)!) {
+        if (found.has(next)) continue;
+        found.set(next, found.get(id)! + 1); queue.push(next);
       }
     }
-    for (const [name, group] of groups) group.nodes.forEach((node, index) => {
+    return found;
+  }
+  function targets() {
+    const ring = layout === "tree" ? rings() : null;
+    for (const group of groups.values()) group.nodes.forEach((node, index) => {
       const angle = index * Math.PI * (3 - Math.sqrt(5));
-      const groupAngle = names.indexOf(name) / names.length * Math.PI * 2 - Math.PI / 2;
-      if (layout === "clusters") {
-        const radius = names.length === 1 ? 0 : reach;
-        node.tx = Math.cos(groupAngle) * radius;
-        node.ty = Math.sin(groupAngle) * radius;
-      } else if (layout === "tree" || layout === "sphere") {
-        const radius = layout === "tree" ? (levels.get(node.id) ?? 0) * 90 : node.data.kind === "hub" ? reach * 0.45 : reach;
-        const theta = nodes.indexOf(node) / nodes.length * Math.PI * 2;
-        node.tx = Math.cos(theta) * radius; node.ty = Math.sin(theta) * radius;
-      } else { node.tx = 0; node.ty = 0; }
+      const radius = (ring?.get(node.id) ?? 0) * 90, theta = nodes.indexOf(node) / nodes.length * Math.PI * 2;
+      node.tx = Math.cos(theta) * radius; node.ty = Math.sin(theta) * radius;
       if (node.x === undefined) {
         node.x = node.tx + Math.cos(angle) * (20 + Math.sqrt(index) * 22);
         node.y = node.ty + Math.sin(angle) * (20 + Math.sqrt(index) * 22);
       }
     });
   }
-  function forces() {
-    simulation.force("charge", forceManyBody<Node>().strength(-physics.repulsion * 1.6).distanceMax(nodes.length >= 400 ? 400 : 320))
-      .force("link", forceLink<Node, Link>(links).id(node => node.id)
-        .distance(link => layout === "clusters" && (link.source as Node).data.group !== (link.target as Node).data.group ? 190 : 58)
-        .strength(link => physics.spring * (layout === "clusters" && (link.source as Node).data.group !== (link.target as Node).data.group ? 0.025 : 0.4)))
-      .force("x", forceX<Node>(node => node.tx).strength(layout === "force" ? 0.015 : 0.15))
-      .force("y", forceY<Node>(node => node.ty).strength(layout === "force" ? 0.015 : 0.15))
+  /** Lets the forces place the nodes. Those that `stand` on the map already keep their place: a change never reshuffles it. */
+  function settle(stand: Node[]) {
+    const held = stand.filter(node => node.fx == null);
+    for (const node of held) { node.fx = node.x; node.fy = node.y; }
+    const pull = layout === "force" ? 0.015 : 0.15;
+    simulation.force("charge", forceManyBody<Node>().strength(-96).distanceMax(nodes.length >= 400 ? 400 : 320))
+      .force("link", forceLink<Node, Link>(links).id(node => node.id).distance(58).strength(0.2))
+      .force("x", forceX<Node>(node => node.tx).strength(pull))
+      .force("y", forceY<Node>(node => node.ty).strength(pull))
       .force("collide", forceCollide<Node>(node => node.radius * (node.spiked ? 3.4 : 1.6) + 9))
-      .velocityDecay(physics.damping).alpha(1).stop();
-    simulation.tick(240);
+      .velocityDecay(0.35).alpha(1).stop();
+    if (stand.length < nodes.length) simulation.tick(240);
+    for (const node of held) { node.fx = null; node.fy = null; }
     simulation.alpha(0);
     requestDraw();
   }
@@ -466,7 +455,7 @@ export async function mountGraph(el: HTMLElement, opts: GraphOptions): Promise<G
       if (selected && !byId.has(selected)) selected = null;
       if (hovered && !byId.has(hovered)) hover(null);
       simulation.force("link", null).nodes(nodes);
-      targets(); forces();
+      targets(); settle(nodes.filter(node => old.has(node.id)));
       if (!old.size) fit();
     },
     focus(id) {

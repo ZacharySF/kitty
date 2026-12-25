@@ -3,11 +3,12 @@
   import { api } from "./api";
   import { prefersReducedMotion } from "./appearance";
   import EmptyState from "./EmptyState.svelte";
+  import { focusTrail } from "./focusTrail";
   import { goalHash } from "./goals/goals";
-  import { buildStore } from "./build.svelte";
   import { mountGraph, type GraphHandle, type GraphLink, type GraphNode } from "./graph";
   import Icon from "./Icon.svelte";
   import { onBlockChange } from "./live";
+  import { itemKey, ROOT_KINDS } from "./notes/place";
   import PageActions from "./PageActions.svelte";
   import FullscreenButton from "./ui/FullscreenButton.svelte";
   import Select from "./ui/Select.svelte";
@@ -29,12 +30,8 @@
   /** What is typed but not saved yet survives a reload or a closed tab. */
   const DRAFT = "kitty.aspire.draft";
   const KINDS: Record<Kind, string> = { aspiration: "Aspiration", note: "Note", goal: "Goal", tag: "Tag", topic: "Topic" };
-  /** Roots other than note pages that link an aspiration, and the view that opens each. */
-  const ROOTS: Record<string, { label: string; hash: string }> = {
-    document: { label: "Document", hash: "#documents" },
-    quick_note: { label: "Quick note", hash: "#quick-notes" },
-    sheet: { label: "Sheet", hash: "#sheets" },
-  };
+  /** What a note that is not a page is called. */
+  const ROOTS: Record<string, string> = { document: "Document", quick_note: "Quick note", sheet: "Sheet" };
 
   let draft = $state(readDraft());
   let saving = $state(false);
@@ -67,7 +64,7 @@
   const linked = $derived(data?.nodes.filter(node => node.kind !== "aspiration") ?? []);
   const graphData = $derived(data && {
     nodes: data.nodes.map((node): GraphNode => ({ id: node.id, label: node.label, group: KINDS[node.kind], accent: node.kind === "aspiration",
-      detail: node.type ? ROOTS[node.type]?.label : undefined })),
+      detail: node.type ? ROOTS[node.type] : undefined })),
     links: data.links.map(link => ({ source: link.source, target: link.target, directed: true })),
   });
   /** Every node's neighbours, either way along a link: the list's and the panel's connections. */
@@ -81,7 +78,7 @@
     }
     return found;
   });
-  const kindOf = (node: AspireNode) => (node.type && ROOTS[node.type]?.label) || KINDS[node.kind];
+  const kindOf = (node: AspireNode) => (node.type && ROOTS[node.type]) || KINDS[node.kind];
 
   async function load() {
     const ticket = ++loads;
@@ -118,8 +115,8 @@
       editing = node;
       editText = node.text ?? node.label;
       editError = "";
-    } else if (node.kind === "note") {
-      location.hash = node.type === "page" ? `#notes/${node.number}` : ROOTS[node.type ?? ""]?.hash ?? "#notes";
+    } else if (node.kind === "note" && node.number) {
+      location.hash = itemKey({ kind: ROOT_KINDS[node.type ?? "page"], id: node.number });
     } else if (node.kind === "goal" && node.ref !== null) {
       location.hash = goalHash(node.ref);
     } else {
@@ -173,7 +170,6 @@
       ...initial,
       layout: "force",
       allLinks: true,
-      physics: untrack(() => buildStore.build.ui.graph.physics),
       reducedMotion: prefersReducedMotion(),
       active: untrack(() => pane.active),
       onSelect: (picked) => {
@@ -260,11 +256,11 @@
     <span class="sr-only" role="status">{said}</span>
   </div>
 
-  {#if editing}
+  {#key editing?.id}{#if editing}
     {@const links = neighbours.get(editing.id) ?? []}
     {@const choices = (data?.nodes ?? []).filter(node => node.id !== editing?.id && !links.includes(node))}
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions (Escape closes the panel from any field in it) -->
-    <aside class="node" aria-label={editing.label} onkeydown={(event) => { if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); editing = null; } }}>
+    <aside class="node" aria-label={editing.label} tabindex="-1" use:focusTrail onkeydown={(event) => { if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); editing = null; } }}>
       <header>
         <textarea bind:value={editText} rows="2" maxlength="2000" aria-label="Thought"
           onkeydown={(event) => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void saveEdit(); } }}></textarea>
@@ -289,7 +285,7 @@
           onchange={(target) => { if (editing) void linkTo(editing, target); }} />
       {/if}
     </aside>
-  {/if}
+  {/if}{/key}
 </section>
 
 <style>
@@ -419,6 +415,7 @@
     min-height: 0;
     padding: 12px 20px 24px;
     border-left: 1px solid var(--hairline);
+    outline: none;
     overflow-y: auto;
     overscroll-behavior: contain;
     animation: node-in var(--motion-ms, 140ms) var(--motion-ease, ease);

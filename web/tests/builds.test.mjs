@@ -9,7 +9,7 @@ import {
 
 const storage = (values) => ({ getItem: (key) => (key in values ? values[key] : null) });
 
-test('every legacy key is listed for removal, including the delete-only tree marker', () => {
+test('every legacy key is listed for removal, including those of settings that are gone', () => {
   assert.deepEqual([...LEGACY_KEYS].sort(), [
     'kitty.appearance', 'kitty.atlas.physics', 'kitty.brain.colors', 'kitty.brain.view',
     'kitty.coding-agent', 'kitty.graph.default-layout', 'kitty.graph.look',
@@ -44,7 +44,6 @@ test('legacy preferences become one patch for the build', () => {
   assert.deepEqual(patch, {
     theme: { base: 'liquid-glass' },
     ui: {
-      graph: { layout: 'force', physics: { repulsion: 300, spring: 0.3 } },
       notes: { pen_only: true },
       terminal: { coding_agent: 'codex' },
       appearance: { density: 'comfortable', motion: 'reduced', motif: false, background: 'petals' },
@@ -57,7 +56,7 @@ test('legacy preferences become one patch for the build', () => {
   });
 });
 
-test('values the build would refuse are left out, and a stored Sphere from before tree-default.v2 is not a choice', () => {
+test('values the build would refuse are left out', () => {
   const { patch, keys } = collectLegacy(storage({
     'kitty.theme': 'Not A Theme!',
     'kitty.graph.look': 'hologram',

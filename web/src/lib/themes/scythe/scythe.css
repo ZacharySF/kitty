@@ -17,8 +17,6 @@
 :root[data-theme="scythe"]:not([data-motif="off"]) {
   --bullet: url("./crescent.svg") center / contain no-repeat;
   --bullet-size: 1.6;
-  --section-rule: transparent;
-  --rule: radial-gradient(50% 1.5px at 50% 50%, color-mix(in srgb, var(--br-lineHot) 80%, transparent), color-mix(in srgb, var(--br-lineHot) 45%, transparent) 60%, transparent) center / 100% 3px no-repeat;
 }
 /* Fine ticks at a pane's corners, inside its double rule. */
 :root[data-theme="scythe"]:not([data-motif="off"]) .pane::after {

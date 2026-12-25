@@ -49,7 +49,7 @@
   function draw(node: HTMLDivElement) {
     let gone = false;
     mountGraph(node, {
-      ...map, layout: buildStore.build.ui.graph.layout, physics: buildStore.build.ui.graph.physics, reducedMotion: prefersReducedMotion(), active: pane.active,
+      ...map, layout: "tree", reducedMotion: prefersReducedMotion(), active: pane.active,
       onSelect: (item) => { if (item.href) onview(item.href.slice(1) as AnyView); },
     }).then((handle) => { if (gone) handle.destroy(); else graph = handle; }, (cause) => (problem = (cause as Error).message));
     return () => {

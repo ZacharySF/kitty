@@ -60,10 +60,6 @@
 :root[data-theme="pretti"]:not([data-motif="off"]) {
   --bullet: url("./heart-mask.svg") center / contain no-repeat;
   --bullet-size: 1.8;
-  --section-rule: transparent;
-  --rule:
-    url("./heart-gloss.svg") center / 16px 14px no-repeat,
-    radial-gradient(circle, color-mix(in srgb, var(--pt-pink) 80%, transparent) 1.2px, transparent 1.7px) left center / 8px 8px repeat-x;
 }
 :root[data-theme="pretti"]:not([data-motif="off"]) :nth-child(even) > span.dot {
   --bullet: url("./star-mask.svg") center / contain no-repeat;
