@@ -425,9 +425,7 @@
   <Sidebar bind:this={sidebar} {sections} {view} current={place?.id ?? null} {marks} unread={notifier.unread}
     onplace={(next, inNewTab) => { if (inNewTab) newTab(next); else navigate(next); }}
     onsearch={() => (palette = true)} onsettings={() => openSettings()} onnotices={notifySources ? () => (notifier.drawer = !notifier.drawer) : undefined}>
-    {#snippet logo(folded)}
-      <TabSwitcher bind:this={tabBar} tabs={tabLabels} {activeId} word={!folded} onselect={selectTab} onclose={closeTab} onnew={() => newTab()} />
-    {/snippet}
+    {#snippet tabs()}<TabSwitcher bind:this={tabBar} tabs={tabLabels} {activeId} onselect={selectTab} onclose={closeTab} onnew={() => newTab()} />{/snippet}
     {#snippet next(folded)}{#if workspace}<NextUp {folded} study={studyTools} {revision} onview={navigate} />{/if}{/snippet}
     {#snippet notices()}{#if notifySources}<NotificationCenter onopen={openNotice} />{/if}{/snippet}
   </Sidebar>
