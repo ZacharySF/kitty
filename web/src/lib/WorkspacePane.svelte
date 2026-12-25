@@ -60,7 +60,7 @@
     openTab: (link) => ontab(link),
   });
 
-  let home: { focusSearch: () => void; edit: () => void } | undefined = $state();
+  let home: { focusSearch: () => void; edit: () => void; showModes: () => void } | undefined = $state();
   let find: { handleKey: (event: KeyboardEvent) => boolean } | undefined = $state();
   let pipeline: { handleKey: (event: KeyboardEvent) => Promise<boolean> } | undefined = $state();
   let study: { handleKey: (event: KeyboardEvent) => Promise<boolean> } | undefined = $state();
@@ -85,8 +85,9 @@
     if (isNoteKind(view)) return notes?.hasUnsavedChanges() ?? false;
     return false;
   }
-  /** Ctrl + Shift + Space: home's cards can be moved, hidden and added. */
+  /** Ctrl + Shift + Space: home's board is edited. Ctrl + Shift + M: its modes are shown. */
   export function editHome() { home?.edit(); }
+  export function showModes() { home?.showModes(); }
   export async function createCanvasPage(): Promise<boolean> {
     if (!active || !notes?.isCanvasFullscreen()) return false;
     await notes.newCanvasPage();

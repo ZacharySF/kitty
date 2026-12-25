@@ -1,13 +1,20 @@
 <script lang="ts">
-  import { flip } from "svelte/animate";
-  import { prefersReducedMotion } from "./appearance";
+  import { tick } from "svelte";
   import BriefChip from "./goals/BriefChip.svelte";
+  import AddBar from "./home/AddBar.svelte";
+  import Board from "./home/Board.svelte";
+  import { arrange, free, order, saved, type Item } from "./home/board";
   import { CARD_VIEWS } from "./home/cards";
-  import { CARDS, MAX_MODES, MODE_NAME_MAX, addMode, modeName, moveCard, removeMode, shownCards } from "./home/modes";
+  import Paper from "./home/cards/Paper.svelte";
+  import Shortcut from "./home/cards/Shortcut.svelte";
+  import Sticky from "./home/cards/Sticky.svelte";
+  import { addMode, MODE_NAME_MAX, modeName, removeMode, type HomeMode } from "./home/modes";
   import { homeModes, saveModes, useMode } from "./home/modes.svelte";
+  import ModeStrip from "./home/ModeStrip.svelte";
+  import { ASK, boardOf, linkOf, NEW_NOTE, pieceOf, piecesOf, SHORTCUT, writtenId, type Piece } from "./home/pieces";
   import Icon from "./Icon.svelte";
   import { activeModules } from "./modules.svelte";
-  import { beginDrag } from "./pointerDrag";
+  import { createQuickNote, TINTS } from "./quickNotes";
   import RikaInput from "./rika/RikaInput.svelte";
   import { rika } from "./rika/session.svelte";
   import { standsForRika } from "./rika/standIn.svelte";
@@ -15,150 +22,288 @@
   import { useWorkspaceContext } from "./workspaceContext.svelte";
 
   /**
-   * Home: one question with Rika's field under it, then the cards of the mode you are in (home/modes.ts), all one
-   * size. Asking opens her page. Edit (Ctrl + Shift + Space) lets you drag cards into another order, take them off or
-   * add them, and name, add or remove modes; every change is saved as it is made.
+   * Home: the board of the mode you are in (home/modes.ts), on it one question with Rika's field, cards, notes and
+   * whatever else was put there (home/pieces.ts). Edit (Ctrl + Shift + Space) changes nothing on the page but what the
+   * pointer does: pieces are dragged and sized where they stand (home/Board.svelte), and a bar at the foot adds more.
+   * Every change is saved as it is made, and Ctrl + Z takes it back.
    */
   let { revision, onview, onopenjob }: { revision: number; onview: (view: AnyView) => void; onopenjob: (id: number) => void } = $props();
   const pane = useWorkspaceContext();
+  let root = $state<HTMLElement>();
   let field = $state<RikaInput>();
+  let board = $state<Board>();
+  let bar = $state<AddBar>();
   let editing = $state(false);
-  let grid = $state<HTMLElement>();
-  let dragged = $state<string | null>(null);
-  let newName = $state("");
+  let holding = $state(false);
+  let error = $state("");
+  /** The strip of modes: to switch, or to add one. */
+  let strip = $state<"switch" | "add" | null>(null);
 
   const modes = $derived(homeModes());
   const mode = $derived(modes.mode);
-  const cards = $derived(shownCards(mode.cards, activeModules.enabled));
-  const spare = $derived(shownCards(CARDS.map((card) => card.id), activeModules.enabled).filter((card) => !mode.cards.includes(card.id)));
+  const pieces = $derived(piecesOf(mode, activeModules.enabled, activeModules.views));
+  /** A note without words yet is on the board but not saved with it. */
+  let blank = $state.raw<Item | null>(null);
+  const items = $derived.by(() => { const items = boardOf(pieces, mode.places); return blank ? [...items, blank] : items; });
+  const on = $derived(new Set(pieces.map((piece) => piece.id)));
+  const known = $derived(new Map(pieces.map((piece) => [piece.id, piece])));
+  const pieceFor = (id: string): Piece | null => known.get(id) ?? pieceOf(id, activeModules.enabled, activeModules.views);
   const waiting = $derived(rika.pending.length + rika.pendingPlans.length);
   standsForRika({ active: () => pane.active, focus: () => field?.focus() });
 
   export function focusSearch() { field?.focus(); }
-  export function edit() { editing = !editing; }
+  export async function edit() {
+    // The field with the name goes without saying that it changed.
+    if (typed !== null) rename();
+    editing = !editing;
+    naming = false;
+    past = [];
+    if (editing) return;
+    await tick();
+    if (document.activeElement === document.body) document.getElementById("main-content")?.focus({ preventScroll: true });
+  }
+  export function showModes() { strip = "switch"; }
 
-  const setCards = (next: string[]) => void saveModes(modes.list.map((item) => (item.id === mode.id ? { ...item, cards: next } : item)));
-  function drag(event: PointerEvent, id: string) {
-    const on = event.target as Element;
-    // A finger scrolls the page from anywhere but the card's handle.
-    if (!editing || on.closest("button") || (event.pointerType === "touch" && !on.closest(".grip"))) return;
-    event.preventDefault();
-    const order = mode.cards;
-    const page = grid?.closest<HTMLElement>(".page-body");
-    let at = { x: event.clientX, y: event.clientY }, frame = 0;
-    // The card under the pointer makes room as it passes: the order on screen is the order that is saved.
-    const arrange = (x: number, y: number) => {
-      const over = placeAt(x, y);
-      if (over && over !== id) setCards(moveCard(mode.cards, id, mode.cards.indexOf(over) > mode.cards.indexOf(id) ? mode.cards[mode.cards.indexOf(over) + 1] ?? null : over));
-    };
-    /** Held near the page's top or bottom edge, the card takes the page along. */
-    const roll = () => {
-      frame = requestAnimationFrame(roll);
-      const box = page?.getBoundingClientRect();
-      const pull = !box ? 0 : at.y < box.top + 60 ? -1 : at.y > box.bottom - 60 ? 1 : 0;
-      if (!pull) return;
-      page!.scrollTop += pull * 9;
-      arrange(at.x, at.y);
-    };
-    beginDrag(event, {
-      start: () => { dragged = id; roll(); },
-      move: (x, y) => { at = { x, y }; arrange(x, y); },
-      drop: (_zone, x, y) => { cancelAnimationFrame(frame); arrange(x, y); dragged = null; },
-      cancel: () => { cancelAnimationFrame(frame); dragged = null; setCards(order); },
-    });
+  // ----------------------------------------------------------------- saving
+  /** The modes before each change of this edit, for Undo. */
+  let past = $state.raw<{ list: HomeMode[]; use: string }[]>([]);
+  function save(list: HomeMode[], use = mode.id) {
+    past = [...past, { list: modes.list, use: mode.id }];
+    void saveModes(list, use);
   }
-  /** The card whose place is under the pointer: a card still sliding there already counts, so a quick drag lands right. */
-  function placeAt(x: number, y: number): string | null {
-    if (!grid) return null;
-    const box = grid.getBoundingClientRect();
-    const slots = [...grid.querySelectorAll<HTMLElement>("[data-card]")];
-    return slots.find((slot) => {
-      const left = x - box.left - slot.offsetLeft, top = y - box.top - slot.offsetTop;
-      return left >= 0 && top >= 0 && left < slot.offsetWidth && top < slot.offsetHeight;
-    })?.dataset.card ?? null;
+  function undo() {
+    const last = past.at(-1);
+    if (!last) return;
+    past = past.slice(0, -1);
+    void saveModes(last.list, last.use);
   }
-  /** The arrow keys move the focused card, for hands on the keyboard. */
-  function nudge(event: KeyboardEvent, id: string) {
-    const step = event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : 0;
-    if (!editing || !step || event.target !== event.currentTarget) return;
-    event.preventDefault();
-    const at = cards.findIndex((card) => card.id === id) + step;
-    if (at < 0 || at >= cards.length) return;
-    setCards(moveCard(mode.cards, id, step < 0 ? cards[at].id : cards[at + 1]?.id ?? null));
+  const change = (next: Partial<HomeMode>) => save(modes.list.map((item) => (item.id === mode.id ? { ...item, ...next } : item)));
+  /** What is not drawn (its module is off) stays among the cards, and keeps its place. */
+  const hidden = () => mode.cards.filter((id) => !on.has(id));
+  function place(next: readonly Item[]) {
+    if (blank) blank = next.find((item) => item.id === NEW_NOTE) ?? null;
+    const kept = next.filter((item) => item.id !== NEW_NOTE);
+    change({ cards: [...order(kept).map((item) => item.id).filter((id) => id !== ASK), ...hidden()], places: { ...mode.places, ...saved(kept) } });
   }
-  function rename(name: string) {
-    const label = modeName(name);
-    if (label) void saveModes(modes.list.map((item) => (item.id === mode.id ? { ...item, name: label } : item)));
+  const reorder = (ids: string[]) => change({ cards: [...ids.filter((id) => id !== ASK && id !== NEW_NOTE), ...hidden()] });
+  /** Something new takes the first free place. */
+  const add = (id: string, size = pieceFor(id)!.size) => place(arrange([...items.map((item) => item.id), id], saved(items), () => size));
+  function remove(id: string) {
+    if (id === NEW_NOTE) { blank = null; return; }
+    const { [id]: _, ...places } = mode.places ?? {};
+    change({ cards: mode.cards.filter((card) => card !== id), places });
   }
-  function create(event: SubmitEvent) {
-    event.preventDefault();
-    const next = addMode(modes.list, newName, mode.cards);
+
+  // ---------------------------------------------------------- notes on the board
+  /** Each new note takes the next colour. */
+  const tint = () => TINTS[mode.cards.filter((id) => id.startsWith("quick-")).length % TINTS.length];
+  async function write(text: string) {
+    try {
+      const note = await createQuickNote(text, tint());
+      add(writtenId("quick-notes", note.id), linkOf(text) ? SHORTCUT : undefined);
+      error = "";
+    } catch (cause) { error = (cause as Error).message; }
+  }
+  /** The note whose words are being written. */
+  let writing = $state<string | null>(null);
+  async function press(id: string) {
+    if (!id.startsWith("quick-")) return;
+    writing = id;
+    await tick();
+    root?.querySelector<HTMLElement>(`[data-card="${id}"] textarea`)?.focus();
+  }
+  /** An empty note under the pointer, ready to be written. */
+  function start(at: { x: number; y: number }) {
+    const { size } = pieceOf(NEW_NOTE, activeModules.enabled, activeModules.views) ?? {};
+    if (!size) return;
+    drafts += 1;
+    blank = { id: NEW_NOTE, ...free(items.filter((item) => item.id !== NEW_NOTE), size, { x: at.x - 1, y: at.y - 1 }) };
+  }
+  /** A note keeps its place on the page when its first words give it a number, so the words after them are not lost. */
+  let drafts = 0;
+  const keys = new Map<string, string>();
+  const keyOf = (id: string) => keys.get(id) ?? (id === NEW_NOTE ? `${NEW_NOTE}-${drafts}` : id);
+  function kept(note: number) {
+    if (!blank) return;
+    const id = writtenId("quick-notes", note);
+    keys.set(id, keyOf(NEW_NOTE));
+    const next = [...items.filter((item) => item.id !== NEW_NOTE), { ...blank, id }];
+    if (writing === NEW_NOTE) writing = id;
+    blank = null;
+    place(next);
+  }
+
+  // ------------------------------------------------------------------ modes
+  /** The name while it is typed. */
+  let typed = $state<string | null>(null);
+  function rename() {
+    const label = modeName(typed ?? "");
+    typed = null;
+    if (label && label !== mode.name) change({ name: label });
+  }
+  /** A new mode's name is typed first; Enter goes on to what it shows. */
+  let naming = $state(false);
+  function addNew(from: HomeMode) {
+    strip = null;
+    const next = addMode(modes.list, from);
     if (next === modes.list) return;
-    newName = "";
-    void saveModes(next, next[next.length - 1].id);
+    save(next, next[next.length - 1].id);
+    // An empty one is named and filled at once.
+    if (!from.cards.length) editing = naming = true;
   }
-  function drop() {
-    const next = removeMode(modes.list, mode.id);
-    void saveModes(next, next[0].id);
+  function drop(gone: HomeMode) {
+    const next = removeMode(modes.list, gone.id);
+    save(next, gone.id === mode.id ? next[0].id : mode.id);
+  }
+  function name(node: HTMLInputElement) {
+    if (naming) node.select();
+  }
+  function keydown(event: KeyboardEvent) {
+    if (!editing || !pane.active || holding || strip || event.defaultPrevented) return;
+    const text = event.target instanceof HTMLElement && event.target.matches("input, textarea") && (event.target as HTMLInputElement).value;
+    if (event.key === "Escape") void edit();
+    else if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "z" && !text) { event.preventDefault(); undo(); }
   }
 </script>
 
-<svelte:window onkeydown={(event) => { if (editing && pane.active && event.key === "Escape" && !event.defaultPrevented && !dragged) editing = false; }} />
+<svelte:window onkeydown={keydown} />
 
-<div class="home" class:editing>
-  <section class="ask">
-    <h1>What do you want to do?</h1>
-    <RikaInput bind:this={field} large onsent={() => onview("rika")} />
-    <div class="notes">
-      {#if waiting}<button type="button" class="button" onclick={() => onview("rika")}>Rika is waiting for you</button>{/if}
-      <BriefChip />
-    </div>
-  </section>
-
-  <section class="board" aria-label={`${mode.name} home`}>
-    <div class="bar">
-      <nav aria-label="Modes">
-        {#each modes.list as item (item.id)}
-          <button type="button" class="mode choice" aria-current={item.id === mode.id ? "true" : undefined} title="Ctrl + Shift + M" onclick={() => void useMode(item.id)}>{item.name}</button>
-        {/each}
-      </nav>
-      <button type="button" class="icon-button" aria-pressed={editing} aria-label={editing ? "Done editing" : "Edit home"} title={editing ? "Done" : "Edit · Ctrl Shift Space"} onclick={edit}><Icon name={editing ? "check" : "customise"} size={17} /></button>
-    </div>
-    {#if editing}
-      <div class="shelf" role="group" aria-label="Edit home">
-        <input value={mode.name} maxlength={MODE_NAME_MAX} aria-label="This mode's name" onchange={(event) => rename(event.currentTarget.value)} />
-        {#if modes.list.length > 1}<button type="button" class="button" onclick={drop}>Remove mode</button>{/if}
-        {#if modes.list.length < MAX_MODES}<form onsubmit={create}><input bind:value={newName} maxlength={MODE_NAME_MAX} placeholder="New mode" aria-label="New mode" /></form>{/if}
-        <span class="grow"></span>
-        {#each spare as card (card.id)}<button type="button" class="button" onclick={() => setCards([...mode.cards, card.id])}><Icon name="plus" size={14} />{card.label}</button>{/each}
-      </div>
-    {/if}
-    <div class="cards" bind:this={grid}>
-      {#each cards as card (card.id)}
-        {@const View = CARD_VIEWS[card.id]}
-        <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-        <div class="slot" class:dragged={dragged === card.id} data-card={card.id} role={editing ? "group" : undefined}
-          tabindex={editing ? 0 : undefined} aria-label={editing ? `${card.label}. Arrow keys move it.` : undefined}
-          animate:flip={{ duration: prefersReducedMotion() ? 0 : 200 }} onpointerdown={(event) => drag(event, card.id)} onkeydown={(event) => nudge(event, card.id)}>
-          <div class="hold" inert={editing}><View {card} {revision} {onview} {onopenjob} /></div>
-          {#if editing}<span class="grip" aria-hidden="true"><Icon name="grip" size={18} /></span><button type="button" class="off" aria-label={`Take ${card.label} off home`} title="Take off" onclick={() => setCards(mode.cards.filter((id) => id !== card.id))}><Icon name="close" size={15} /></button>{/if}
-        </div>
+<div class="home" bind:this={root}>
+  <header>
+    <nav aria-label="Modes">
+      {#each modes.list as item (item.id)}
+        {#if editing && item.id === mode.id}
+          <span class="mode name"><span aria-hidden="true">{typed ?? item.name}</span><input use:name value={typed ?? item.name} maxlength={MODE_NAME_MAX} aria-label="This mode's name"
+            oninput={(event) => (typed = event.currentTarget.value)} onchange={rename} onkeydown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); bar?.focus(); } }} /></span>
+        {:else}
+          <button type="button" class="mode choice" aria-current={item.id === mode.id ? "true" : undefined} onclick={() => void useMode(item.id)}>{item.name}</button>
+        {/if}
       {/each}
-    </div>
-  </section>
+      <button type="button" class="icon-button" aria-label="More modes" title="Modes · Ctrl Shift M" onclick={() => (strip = "add")}><Icon name="plus" size={16} /></button>
+    </nav>
+    {#if error}<p role="alert">{error}</p>{/if}
+    {#if editing}<button type="button" class="button primary" title="Esc" onclick={edit}>Done</button>
+    {:else}<button type="button" class="icon-button" aria-label="Edit home" title="Edit · Ctrl Shift Space" onclick={edit}><Icon name="customise" size={17} /></button>{/if}
+  </header>
+
+  <Board bind:this={board} bind:holding {items} {editing} {keyOf} label={(id) => pieceFor(id)?.label ?? ""} least={(id) => pieceFor(id)!.least}
+    onplace={place} onorder={reorder} onremove={remove} onwrite={start} onpress={(id) => void press(id)}>
+    {#snippet piece(id, rows)}
+      {@const one = pieceFor(id)}
+      {#if one?.kind === "written" && one.view === "quick-notes"}
+        <div class="piece" class:editing><Sticky id={one.item} tint={tint()} writing={writing === id} {revision} onkept={kept} onwriting={(on) => (writing = on ? id : null)} onempty={() => (blank = null)} /></div>
+      {:else if one}
+        <div class="piece" inert={editing}>
+          {#if one.kind === "ask"}
+            <section class="ask">
+              <h1>What do you want to do?</h1>
+              <RikaInput bind:this={field} large onsent={() => onview("rika")} />
+              <div class="notes">
+                {#if waiting}<button type="button" class="button" onclick={() => onview("rika")}>Rika is waiting for you</button>{/if}
+                <BriefChip />
+              </div>
+            </section>
+          {:else if one.kind === "card"}
+            {@const View = CARD_VIEWS[one.card.id]}
+            <View card={one.card} {rows} {revision} {onview} {onopenjob} />
+          {:else if one.kind === "go"}<Shortcut icon={one.page.icon} label={one.page.label} href={`#${one.page.id}`} />
+          {:else if one.item !== null}<Paper view={one.view} item={one.item} tone={one.tone} {rows} {revision} />{/if}
+        </div>
+      {/if}
+    {/snippet}
+  </Board>
+
+  {#if editing}
+    <AddBar bind:this={bar} {on} dragging={holding} quiet={naming} onwrite={(text) => void write(text)} onadd={add} ontake={(event, id) => board?.bring(event, id, pieceFor(id)!.size)}
+      onundo={past.length ? undo : undefined} ondone={edit} />
+  {/if}
 </div>
+{#if strip}<ModeStrip adding={strip === "add"} onuse={(id) => { strip = null; void useMode(id); }} onadd={addNew} onremove={drop} onclose={() => (strip = null)} />{/if}
 
 <style>
   .home {
-    max-width: 1180px;
+    display: flex;
+    flex-direction: column;
+    max-width: 1640px;
+    min-height: 100%;
     margin-inline: auto;
-    padding: 0 16px 48px;
+    padding: 0 var(--home-edge, 12px) 16px;
+  }
+  header,
+  nav {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  header {
+    justify-content: space-between;
+    min-height: 48px;
+    padding-inline: calc(var(--gap) / 2);
+  }
+  nav {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  header p {
+    flex: 1;
+    margin: 0;
+    color: var(--danger, var(--accent));
+    text-align: right;
+  }
+  .mode {
+    height: 32px;
+    padding: 0 11px;
+    border-radius: var(--r-control);
+    background: none;
+    color: var(--muted);
+    font: 500 var(--fs-control) / 1 var(--font-ui);
+    white-space: nowrap;
+  }
+  .mode:is(:hover, [aria-current="true"]) {
+    color: var(--ink);
+  }
+  /* The name is typed over where it stands: the field lies over the word and has its size. */
+  .name {
+    position: relative;
+    flex: none;
+    min-width: 34px;
+    line-height: 32px;
+  }
+  .name span {
+    visibility: hidden;
+    white-space: pre;
+  }
+  :global(:root body) .name input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 32px;
+    padding: 0 11px;
+    border: 0;
+    outline: none;
+    background: var(--chosen);
+    box-shadow: none;
+    color: var(--ink);
+    font: 500 var(--fs-control) / 1 var(--font-ui);
+  }
+  :global(:root body) .name input:focus {
+    box-shadow: inset 0 0 0 1.5px var(--br-lineHot);
+  }
+  .piece {
+    height: 100%;
+  }
+  /* A note's text, or the link it is, is taken by its card until it is pressed, so the whole note can be dragged. */
+  .piece.editing :global(:is(textarea:not(:focus), a)) {
+    pointer-events: none;
   }
   .ask {
     display: grid;
+    align-content: center;
     justify-items: center;
-    gap: 26px;
-    padding-block: 9vh 5vh;
+    gap: 20px;
+    height: 100%;
+    padding-inline: 8px;
   }
   :global(:root body) .ask h1 {
     margin: 0;
@@ -177,115 +322,16 @@
     gap: 14px;
     min-height: 32px;
   }
-  .bar,
-  .bar nav,
-  .shelf {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-  }
-  .bar {
-    justify-content: space-between;
-    padding-bottom: 6px;
-  }
-  .mode {
-    height: 32px;
-    padding: 0 11px;
-    border-radius: var(--r-control);
-    background: none;
-    color: var(--muted);
-    font: 500 var(--fs-control) / 1 var(--font-ui);
-  }
-  .mode:is(:hover, [aria-current="true"]) {
-    color: var(--ink);
-  }
-  .shelf {
-    flex-wrap: wrap;
-    gap: 8px;
-    padding-bottom: 12px;
-  }
-  .shelf input {
-    width: 150px;
-  }
-  .grow {
-    flex: 1;
-  }
-  /* Equal cards, every row as tall as its tallest. */
-  .cards {
-    position: relative;
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(310px, 100%), 1fr));
-    grid-auto-rows: 1fr;
-    gap: var(--gap);
-  }
-  .slot {
-    position: relative;
-    min-width: 0;
-    border-radius: var(--r-panel);
-  }
-  .hold,
-  .hold > :global(*) {
-    height: 100%;
-  }
-  .editing .slot {
-    outline: 1px dashed color-mix(in srgb, var(--ink) 30%, transparent);
-    outline-offset: -1px;
-    cursor: grab;
-    user-select: none;
-  }
-  .editing .slot:focus-visible {
-    outline: 2px solid var(--accent);
-  }
-  .editing .hold {
-    opacity: 0.75;
-  }
-  .slot.dragged {
-    z-index: 2;
-    outline: 2px solid var(--accent);
-    cursor: grabbing;
-  }
-  /* Where a finger takes hold of a card; a mouse can anywhere on it. */
-  .grip {
-    position: absolute;
-    top: 0;
-    right: 40px;
-    z-index: 1;
+  .notes:empty {
     display: none;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    color: var(--muted);
-    touch-action: none;
-  }
-  @media (any-pointer: coarse) {
-    .grip {
-      display: grid;
-    }
-  }
-  .off {
-    position: absolute;
-    top: 8px;
-    right: 8px;
-    z-index: 1;
-    display: grid;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    border-radius: var(--r-control);
-    background: var(--solid-raised);
-    box-shadow: 0 0 0 1px var(--hairline);
   }
   @media (max-width: 760px) {
     .home {
       padding-inline: 6px;
     }
-    /* In one column nothing stands beside a card: each is as tall as what it holds. */
-    .cards {
-      grid-auto-rows: auto;
-    }
     .ask {
       gap: 18px;
-      padding-block: 5vh 3vh;
+      padding-block: 4vh 3vh;
     }
   }
 </style>

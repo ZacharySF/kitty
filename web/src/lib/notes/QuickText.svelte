@@ -2,8 +2,8 @@
   import { noteTitle } from "../quickNotes";
   import type { QuickDraft } from "./quickDraft.svelte";
 
-  /** A quick note's words on a soft card in its colour, and what went wrong if they could not be saved. */
-  let { draft, autofocus = false, onescape }: { draft: QuickDraft; autofocus?: boolean; onescape?: () => void } = $props();
+  /** A quick note's words on a soft card in its colour, and what went wrong if they could not be saved. `small`: on Home's board. */
+  let { draft, small = false, autofocus = false, onescape }: { draft: QuickDraft; small?: boolean; autofocus?: boolean; onescape?: () => void } = $props();
 
   function focus(node: HTMLTextAreaElement) {
     if (!autofocus) return;
@@ -16,7 +16,7 @@
   }
 </script>
 
-<article class="quick" data-tint={draft.tint} data-quick-note={draft.note?.id} aria-label={`Quick note: ${noteTitle(draft.body)}`}>
+<article class="quick" class:small data-tint={draft.tint} data-quick-note={draft.note?.id} aria-label={`Quick note: ${noteTitle(draft.body)}`}>
   <textarea class="text" use:focus value={draft.body} oninput={(event) => draft.type(event.currentTarget.value)} onblur={() => void draft.flush()} onkeydown={keydown}
     placeholder="Write it down…" aria-label="Quick note text" spellcheck="true"></textarea>
   {#if draft.status === "conflict"}
@@ -52,6 +52,9 @@
     letter-spacing: -0.005em;
     caret-color: var(--accent);
   }
+  /* Over the text a strip to take the note by, as over a paper one's glue. */
+  .small { padding-top: 14px; border-radius: var(--r-panel); }
+  :global(:root body) .small .text { min-height: 0; padding: 0 16px 14px; font-size: 15px; line-height: 1.5; }
   .text:focus-visible { outline: none; box-shadow: none; }
   .problem { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 10px 28px 16px; }
   .problem span { flex: 1; min-width: 160px; overflow-wrap: anywhere; }

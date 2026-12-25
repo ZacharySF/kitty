@@ -10,9 +10,22 @@ after(() => app?.stop());
 
 const open = (options = {}) => app.open("today", { viewport: DESKTOP, ...options });
 const card = (page, id) => page.locator(`[data-card="${id}"]`);
-const cards = (page) => page.locator("[data-card]").evaluateAll((nodes) => nodes.map((node) => node.dataset.card));
+/** What stands on the board besides the question. */
+const cards = (page) => page.locator('[data-card]:not([data-card="ask"])').evaluateAll((nodes) => nodes.map((node) => node.dataset.card));
+const places = (page) => page.locator("[data-card]").evaluateAll((nodes) => Object.fromEntries(nodes.map((node) => { const box = node.getBoundingClientRect(); return [node.dataset.card, [box.x, box.y, box.width, box.height].map(Math.round).join(" ")]; })));
+const bar = (page) => page.getByRole("combobox", { name: "Write something, or find a page" });
+const edit = async (page) => { await page.keyboard.press("Control+Shift+Space"); await page.getByRole("button", { name: "Done", exact: true }).waitFor(); };
+/** Takes a card near its top left and lets it go with that corner this far (in columns and rows) from where it was. */
+async function drag(page, id, columns, rows, { drop = true } = {}) {
+  const box = await rect(card(page, id)), column = (await rect(page.locator(".board"))).width / 48;
+  await page.mouse.move(box.x + 40, box.y + 24);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 40 + (columns * column) / 2, box.y + 24 + (rows * 20) / 2, { steps: 6 });
+  await page.mouse.move(box.x + 40 + columns * column, box.y + 24 + rows * 20, { steps: 6 });
+  if (drop) await page.mouse.up();
+}
 const at = (page, hash) => page.waitForFunction((hash) => location.hash === hash, hash);
-const settled = (page) => page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== "running" || !animation.effect?.target?.closest?.(".cards")));
+const settled = (page) => page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== "running" || !animation.effect?.target?.closest?.(".board")));
 /** Two modes whose cards are known, whatever the defaults become. */
 const MODES = { ui: { home: { mode: "class", modes: [
   { id: "class", name: "Class", cards: ["today", "todo", "note", "study"] },
@@ -59,7 +72,7 @@ describe("cards", () => {
     const { page, problems, context } = await open({ build: MODES });
     await card(page, "study").waitFor();
     assert.deepEqual(await cards(page), ["today", "todo", "note", "study"]);
-    const sizes = await page.locator("[data-card]").evaluateAll((nodes) => nodes.map((node) => { const box = node.getBoundingClientRect(); return `${Math.round(box.width)}×${Math.round(box.height)}`; }));
+    const sizes = await page.locator('[data-card]:not([data-card="ask"])').evaluateAll((nodes) => nodes.map((node) => { const box = node.getBoundingClientRect(); return `${Math.round(box.width)}×${Math.round(box.height)}`; }));
     assert.equal(new Set(sizes).size, 1, sizes.join(", "));
     await card(page, "study").getByRole("button", { name: "Study", exact: true }).click();
     await at(page, "#study");
@@ -155,6 +168,27 @@ describe("cards", () => {
     await context.close();
   });
 
+  test("a page, a sheet, a map and a document show how they start, and one that was deleted says so", async () => {
+    const make = (path, body) => app.kitty.request(path, body);
+    const sheet = await make("/sheets/create", { title: "Grades", columns: [{ name: "Class", type: "text" }, { name: "Mark", type: "number" }] });
+    const [subject, mark] = sheet.columns.map((column) => column.id);
+    await make("/sheets/rows/add", { id: sheet.id, revision: sheet.revision, cells: { [subject]: "Thermodynamics", [mark]: 91 } });
+    const map = await make("/schema/create", { title: "Sailing", mode: "study" });
+    const notebook = (await make("/notes")).notebooks[0].id;
+    const paper = await make("/documents", { title: "Lab three", content: "# Aim\nMeasure the *drag* on a hull.", format: "markdown", notebook_id: notebook });
+    const cards = [`sheet-${sheet.id}`, `map-${map.id}`, `document-${paper.id}`, "page-99999"];
+    const { page, problems, context } = await open({ build: { ui: { home: { mode: "a", modes: [{ id: "a", name: "A", cards }] } } } });
+    await card(page, cards[0]).getByRole("cell", { name: "Thermodynamics" }).waitFor();
+    assert.deepEqual(await card(page, cards[0]).getByRole("cell").allTextContents(), ["Class", "Mark", "Thermodynamics", "91"]);
+    await card(page, cards[1]).getByRole("button", { name: "Sailing" }).waitFor();
+    await card(page, cards[2]).getByText("Measure the drag on a hull.").waitFor();
+    await card(page, "page-99999").getByText("It was deleted.").waitFor();
+    await card(page, cards[2]).getByRole("button", { name: "Lab three" }).click();
+    await at(page, `#documents/${paper.id}`);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
   test("only cards whose module is on are there", async () => {
     const { page, problems, context } = await open({ modules: [], build: MODES });
     await page.getByRole("textbox", { name: "Ask Rika" }).waitFor();
@@ -168,42 +202,277 @@ describe("cards", () => {
 });
 
 describe("editing", () => {
-  test("a card is dragged or moved with the arrow keys, taken off and added back; every change is saved as it is made", async () => {
-    const { page, problems, context, prefs } = await open({ build: MODES });
-    await card(page, "study").waitFor();
-    const saved = () => prefs.ui.home.modes.find((mode) => mode.id === "class").cards;
-    await page.keyboard.press("Control+Shift+Space");
-    await page.getByRole("button", { name: "Done editing" }).waitFor();
+  const saved = (prefs) => prefs.ui.home.modes.find((mode) => mode.id === "class");
 
-    await card(page, "today").focus();
-    await page.keyboard.press("ArrowRight");
-    await prefIs(saved, ["todo", "today", "note", "study"], "→ did not move the card");
-    await settled(page);
-
-    const from = await rect(card(page, "note")), to = await rect(card(page, "todo"));
-    await page.mouse.move(from.x + 60, from.y + 60);
-    await page.mouse.down();
-    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
-    await page.mouse.up();
-    await prefIs(saved, ["note", "todo", "today", "study"], "dragging did not move the card");
-    await settled(page);
-
-    await page.getByRole("button", { name: "Take Study off home" }).click();
-    await prefIs(saved, ["note", "todo", "today"], "the card was not taken off");
-    await page.getByRole("group", { name: "Edit home" }).getByRole("button", { name: "Goals", exact: true }).click();
-    await prefIs(saved, ["note", "todo", "today", "goals"], "the card was not added");
+  test("starting and ending it moves nothing, and the field to write in is ready", async () => {
+    const { page, problems, context } = await open({ build: MODES });
+    await card(page, "study").getByRole("button", { name: "Start focus" }).waitFor();
+    const before = await places(page);
+    const names = await page.getByRole("navigation", { name: "Modes" }).getByRole("button", { name: "Work" }).boundingBox();
+    await edit(page);
+    assert.deepEqual(await places(page), before);
+    assert.deepEqual(await page.getByRole("navigation", { name: "Modes" }).getByRole("button", { name: "Work" }).boundingBox(), names, "the names beside the edited one moved");
+    assert.ok(await bar(page).evaluate((node) => node === document.activeElement));
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Edit home" }).waitFor();
+    assert.deepEqual(await places(page), before);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("a card is dragged to any spot and is exactly there after a reload; nothing else moved", async () => {
+    const { page, problems, context, prefs } = await open({ build: MODES });
+    await card(page, "study").waitFor();
+    const before = await places(page);
+    await edit(page);
+    await drag(page, "study", 21, 5);
+    await prefIs(() => saved(prefs).places?.study, [21, 32, 16, 14], "the card is not where it was dropped");
+    await settled(page);
+    const { study: old, ...others } = before, { study: now, ...rest } = await places(page);
+    assert.deepEqual(rest, others);
+    assert.notEqual(now, old);
+    await page.keyboard.press("Escape");
     await page.reload();
-    await card(page, "goals").waitFor();
-    assert.deepEqual(await cards(page), ["note", "todo", "today", "goals"]);
+    await card(page, "study").waitFor();
+    assert.deepEqual(await places(page), { ...others, study: now });
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("the card in the hand stays under the pointer; the one it comes over makes way, and Escape puts all back", async () => {
+    const { page, problems, context, prefs } = await open({ build: MODES });
+    await card(page, "study").waitFor();
+    const before = await places(page);
+    await edit(page);
+    await drag(page, "today", 15, 1, { drop: false });
+    const [x, y] = before.today.split(" ").map(Number), column = (await rect(page.locator(".board"))).width / 48;
+    const held = await rect(card(page, "today"));
+    assert.ok(Math.abs(held.x - (x + 15 * column)) < 3 && Math.abs(held.y - (y + 20)) < 3, `the card is at ${held.x}, ${held.y}, not under the pointer`);
+    await page.waitForTimeout(400);
+    assert.equal((await places(page)).todo, before.today, "To do did not take the place that became free");
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await page.waitForTimeout(400);
+    assert.deepEqual(await places(page), before);
+    assert.equal(prefs.ui.home.modes[0].places, undefined, "a drag that was given up was saved");
+    await page.getByRole("button", { name: "Done", exact: true }).waitFor();
+    await drag(page, "today", 15, 1);
+    await prefIs(() => [saved(prefs).places?.today, saved(prefs).places?.todo], [[16, 13, 16, 14], [0, 13, 16, 14]]);
+    assert.deepEqual(saved(prefs).cards, ["todo", "today", "note", "study"], "the reading order did not follow");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("a card pulled by its corner grows and shows more; the ones under it make way", async () => {
+    const { page, problems, context, prefs } = await open({ build: MODES });
+    const todo = card(page, "todo");
+    await todo.getByRole("checkbox").first().waitFor();
+    const rows = await todo.getByRole("listitem").count();
+    await edit(page);
+    const box = await rect(todo);
+    await page.mouse.move(box.right - 12, box.bottom - 12);
+    await page.mouse.down();
+    await page.mouse.move(box.right - 12, box.bottom + 128, { steps: 8 });
+    await page.mouse.up();
+    await prefIs(() => saved(prefs).places?.todo, [16, 13, 16, 21]);
+    await settled(page);
+    assert.ok(await todo.getByRole("listitem").count() > rows, "the taller card shows no more");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("the arrow keys move a card, with Shift they size it, Delete takes it off, and Ctrl + Z takes each back", async () => {
+    const { page, problems, context, prefs } = await open({ build: MODES });
+    await card(page, "study").waitFor();
+    await edit(page);
+    await card(page, "study").focus();
+    await page.keyboard.press("ArrowDown");
+    await prefIs(() => saved(prefs).places?.study, [0, 28, 16, 14]);
+    await page.keyboard.press("ArrowRight");
+    await prefIs(() => saved(prefs).places.study, [1, 28, 16, 14], "the card lost the focus as it moved");
+    await page.keyboard.press("Shift+ArrowRight");
+    await prefIs(() => saved(prefs).places.study, [1, 28, 17, 14]);
+    await card(page, "today").focus();
+    await page.keyboard.press("ArrowRight");
+    await prefIs(() => saved(prefs).places.today, [16, 13, 16, 14], "a card is not carried past the one beside it");
+    await page.keyboard.press("Delete");
+    await prefIs(() => saved(prefs).cards, ["todo", "note", "study"]);
+    await page.keyboard.press("Control+z");
+    await prefIs(() => saved(prefs).cards, ["todo", "today", "note", "study"]);
+    assert.deepEqual(saved(prefs).places.today, [16, 13, 16, 14]);
+    for (let undo = 0; undo < 4; undo += 1) await page.keyboard.press("Control+z");
+    await prefIs(() => saved(prefs).places, undefined, "the first change was not taken back");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("what is typed becomes a note on the board, which is a quick note; two presses on an empty spot start one there", async () => {
+    const { page, problems, context, prefs } = await open({ build: MODES });
+    await card(page, "study").waitFor();
+    await edit(page);
+    await page.keyboard.type("Ask Priya about the lab");
+    await page.keyboard.press("Enter");
+    const typed = page.getByRole("article", { name: "Quick note: Ask Priya about the lab" });
+    await typed.waitFor();
+    assert.equal(await bar(page).inputValue(), "");
+    await prefIs(() => saved(prefs).cards.some((id) => /^quick-\d+$/.test(id)), true);
+
+    const board = await rect(page.locator(".board"));
+    await page.mouse.dblclick(board.x + board.width * 0.6, board.y + 33 * 20);
+    await page.keyboard.type("Bring ");
+    // It gets its number with its first words, and the words after them are not lost.
+    await prefIs(() => saved(prefs).cards.filter((id) => id.startsWith("quick-")).length, 2);
+    await page.keyboard.type("a coat");
+    const placed = page.getByRole("article", { name: "Quick note: Bring a coat" });
+    await placed.waitFor();
+    const at = Object.entries(saved(prefs).places).filter(([id]) => id.startsWith("quick-")).map(([, place]) => place).find(([x]) => x > 24);
+    assert.ok(at && Math.abs(at[0] - 28) <= 1 && Math.abs(at[1] - 32) <= 1, `it stands at ${at}`);
+    await page.mouse.click(board.x + 5, board.y + 5);
+    const notes = page.locator('[data-card^="quick-"]');
+    await page.mouse.dblclick(board.x + board.width * 0.95, board.y + 33 * 20);
+    await notes.nth(2).waitFor();
+    await page.keyboard.press("Escape");
+    await notes.nth(2).waitFor({ state: "detached" });
+    assert.equal(await notes.count(), 2, "a note without words stayed");
+    // Another one begins while the last is still being saved: each keeps its own words and place.
+    await page.mouse.click(board.x + board.width * 0.6, board.y + 35 * 20);
+    await page.keyboard.type("!");
+    await page.mouse.dblclick(board.x + board.width * 0.95, board.y + 33 * 20);
+    await page.waitForTimeout(700);
+    await page.keyboard.type("Third");
+    await page.getByRole("article", { name: "Quick note: Third" }).waitFor();
+    await prefIs(() => saved(prefs).cards.filter((id) => id.startsWith("quick-")).length, 3);
+    assert.deepEqual((await notes.locator("textarea").evaluateAll((nodes) => nodes.map((node) => node.value))).sort(), ["Ask Priya about the lab", "Bring a coat!", "Third"]);
+    await page.reload();
+    await page.getByRole("article", { name: "Quick note: Bring a coat!" }).waitFor();
+    await page.evaluate(() => (location.hash = "quick-notes"));
+    await page.getByRole("textbox", { name: "Quick note text" }).waitFor();
+    assert.equal(await page.getByRole("textbox", { name: "Quick note text" }).inputValue(), "Third");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("a note on the board is dragged by any part of it, written in after a press, and is written in as it is outside editing", async () => {
+    const { page, problems, context, prefs } = await open({ build: MODES });
+    await card(page, "study").waitFor();
+    await edit(page);
+    await page.keyboard.type("Call home");
+    await page.keyboard.press("Enter");
+    const note = page.locator('[data-card^="quick-"]'), text = note.getByRole("textbox", { name: "Quick note text" });
+    await text.waitFor();
+    const id = await note.getAttribute("data-card"), from = await rect(note), column = (await rect(page.locator(".board"))).width / 48;
+    await page.mouse.move(from.x + 60, from.y + 60);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 60 + 4 * column, from.y + 60 + 200, { steps: 10 });
+    await page.mouse.up();
+    await prefIs(() => { const [x, y] = saved(prefs).places?.[id] ?? []; return [x, y]; }, [20, 37]);
+    await settled(page);
+    const now = await rect(note);
+    await page.mouse.click(now.x + 60, now.y + 60);
+    await page.keyboard.type(" on Sunday");
+    await page.getByRole("article", { name: "Quick note: Call home on Sunday" }).waitFor();
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    await text.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" too");
+    assert.equal(await text.inputValue(), "Call home on Sunday too");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("a web address becomes a link: one press opens it, and while editing a press writes in it", async () => {
+    const { page, problems, context, prefs } = await open({ build: MODES });
+    await card(page, "study").waitFor();
+    await edit(page);
+    await page.keyboard.type("Canvas https://canvas.example.edu/");
+    await page.getByRole("option", { name: "New link", selected: true }).waitFor();
+    await page.keyboard.press("Enter");
+    const link = page.getByRole("link", { name: "Canvas" });
+    await link.waitFor();
+    assert.equal(await link.getAttribute("href"), "https://canvas.example.edu/");
+    await prefIs(() => Object.entries(saved(prefs).places ?? {}).filter(([id]) => id.startsWith("quick-")).map(([, [, , w, h]]) => [w, h]), [[10, 4]], "a link takes no more room than a shortcut");
+    await settled(page);
+    const box = await rect(link);
+    await page.mouse.click(box.x + 60, box.y + 30);
+    const text = page.locator('[data-card^="quick-"]').getByRole("textbox", { name: "Quick note text" });
+    await text.waitFor();
+    assert.equal(context.pages().length, 1, "it opened while editing");
+    await page.keyboard.press("Control+Home");
+    await page.keyboard.type("My ");
+    await page.keyboard.press("Escape");
+    await page.getByRole("link", { name: "My Canvas" }).waitFor();
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    await context.route("https://canvas.example.edu/", (route) => route.fulfill({ body: "ok" }));
+    const [opened] = await Promise.all([context.waitForEvent("page"), page.getByRole("link", { name: "My Canvas" }).click()]);
+    await opened.waitForURL("https://canvas.example.edu/");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("a page of the app and anything written are found by name, put on the board, and open from there", async () => {
+    const { page, problems, context, prefs } = await open({ build: MODES });
+    await card(page, "study").waitFor();
+    const listed = await page.evaluate(async () => (await (await fetch("/api/notes", { headers: { "X-Kitty-Request": "1", "X-Kitty-Secret": window.__KITTY_UI_SECRET__ } })).json()).pages.find((one) => !/^\d/.test(one.title)));
+    await edit(page);
+    await page.keyboard.type("calend");
+    await page.getByRole("option", { name: /^Calendar/, selected: true }).waitFor();
+    await page.keyboard.press("Enter");
+    await prefIs(() => saved(prefs).cards.includes("go-calendar"), true);
+    await page.keyboard.type(listed.title);
+    await page.getByRole("option", { name: new RegExp(listed.title.slice(0, 12)) }).last().click();
+    await prefIs(() => saved(prefs).cards.includes(`page-${listed.id}`), true);
+    const paper = card(page, `page-${listed.id}`);
+    await paper.getByRole("button", { name: listed.title }).waitFor({ state: "attached" });
+    await bar(page).fill(listed.title);
+    assert.equal(await page.getByRole("option", { name: "Page" }).count(), 0, "what is on the board is offered again");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await paper.getByRole("button", { name: listed.title }).click();
+    await at(page, `#notes/${listed.id}`);
+    await page.evaluate(() => (location.hash = "today"));
+    await card(page, "go-calendar").getByRole("link", { name: "Calendar" }).click();
+    await at(page, "#calendar");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("a card that is not on the board is pressed onto it, or dragged from the bar to its spot; let go over the bar it goes back", async () => {
+    const { page, problems, context, prefs } = await open({ build: MODES });
+    await card(page, "study").waitFor();
+    await edit(page);
+    const spare = page.getByRole("group", { name: "Add to home" });
+    await spare.getByRole("button", { name: "Goals", exact: true }).click();
+    await prefIs(() => saved(prefs).cards, ["today", "todo", "note", "study", "goals"]);
+    await spare.getByRole("button", { name: "Goals", exact: true }).waitFor({ state: "detached" });
+    const chip = await rect(spare.getByRole("button", { name: "New jobs" }));
+    const lift = async () => { await page.mouse.move(chip.x + 20, chip.y + 12); await page.mouse.down(); await page.mouse.move(chip.x + 20, chip.y - 60, { steps: 4 }); };
+    await lift();
+    await card(page, "jobs").waitFor();
+    await page.mouse.move(chip.x + 60, chip.y + 12, { steps: 4 });
+    await page.mouse.up();
+    await card(page, "jobs").waitFor({ state: "detached" });
+    assert.ok(!saved(prefs).cards.includes("jobs"));
+    await lift();
+    const board = await rect(page.locator(".board"));
+    await page.mouse.move(board.x + (40 / 48) * board.width, board.y + 29 * 20, { steps: 8 });
+    await page.mouse.up();
+    await prefIs(() => saved(prefs).places?.jobs, [32, 28, 16, 14]);
+    await spare.getByRole("button", { name: "New jobs" }).waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Take Goals off home" }).click({ force: true });
+    await prefIs(() => saved(prefs).cards.includes("goals"), false);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await prefIs(() => saved(prefs).cards.includes("goals"), true);
     assert.deepEqual(problems, []);
     await context.close();
   });
 });
 
 describe("modes", () => {
-  test("pressing one, or Ctrl + Shift + M from any page, changes the cards", async () => {
+  const strip = (page) => page.getByRole("dialog", { name: "Modes" });
+  const names = (prefs) => prefs.ui.home.modes.map((mode) => mode.name);
+  const centred = (page) => strip(page).locator('[aria-current="true"]').getAttribute("aria-label");
+
+  test("pressing one changes the board; Ctrl + Shift + M shows them all from any page, steps on, and Enter picks", async () => {
     const { page, problems, context, prefs } = await open({ build: MODES });
     await card(page, "study").waitFor();
     await page.getByRole("button", { name: "Work", exact: true }).click();
@@ -213,8 +482,18 @@ describe("modes", () => {
     await page.evaluate(() => (location.hash = "goals"));
     await at(page, "#goals");
     await page.keyboard.press("Control+Shift+M");
+    await strip(page).waitFor();
+    assert.equal(await centred(page), "Class");
+    await page.keyboard.press("Enter");
     await at(page, "#today");
     await card(page, "study").waitFor();
+    await page.keyboard.press("Control+Shift+M");
+    assert.equal(await centred(page), "Work");
+    await page.keyboard.press("Control+Shift+M");
+    assert.match(await centred(page), /^Add /, "the ready-made ones do not follow yours");
+    await page.keyboard.press("Escape");
+    await strip(page).waitFor({ state: "detached" });
+    assert.equal(prefs.ui.home.mode, "class");
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -226,27 +505,68 @@ describe("modes", () => {
     await page.keyboard.press("Control+Shift+M");
     await page.waitForTimeout(400);
     assert.equal(await page.evaluate(() => location.hash), "#profile");
+    assert.equal(await strip(page).count(), 0);
     assert.equal(prefs.ui.home.mode, "class");
     assert.deepEqual(problems, []);
     await context.close();
   });
 
-  test("a mode is added from the cards on screen, named, and removed", async () => {
+  test("+ offers ready-made modes: one press adds it and shows its board", async () => {
     const { page, problems, context, prefs } = await open({ build: MODES });
     await card(page, "study").waitFor();
-    const names = () => prefs.ui.home.modes.map((mode) => mode.name);
-    await page.getByRole("button", { name: "Edit home" }).click();
-    const shelf = page.getByRole("group", { name: "Edit home" });
-    await shelf.getByRole("textbox", { name: "New mode" }).fill("Exam week");
+    await page.getByRole("button", { name: "More modes" }).click();
+    assert.equal(await centred(page), "Add Exams");
     await page.keyboard.press("Enter");
-    await prefIs(names, ["Class", "Work", "Exam week"], "the mode was not added");
-    await page.getByRole("navigation", { name: "Modes" }).locator('[aria-current="true"]', { hasText: "Exam week" }).waitFor();
-    assert.deepEqual(await cards(page), ["today", "todo", "note", "study"]);
-    await shelf.getByRole("textbox", { name: "This mode's name" }).fill("Finals");
-    await page.keyboard.press("Tab");
-    await prefIs(names, ["Class", "Work", "Finals"], "the mode was not renamed");
-    await shelf.getByRole("button", { name: "Remove mode" }).click();
-    await prefIs(names, ["Class", "Work"], "the mode was not removed");
+    await prefIs(() => names(prefs), ["Class", "Work", "Exams"]);
+    await page.getByRole("navigation", { name: "Modes" }).locator('[aria-current="true"]', { hasText: "Exams" }).waitFor();
+    assert.ok((await cards(page)).includes("flashcards"));
+    await page.getByRole("button", { name: "More modes" }).click();
+    assert.equal(await strip(page).getByRole("button", { name: "Add Exams", exact: true }).count(), 0, "it is offered twice");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("an empty one is named at once, then filled; a name is changed where it stands, and kept when editing ends", async () => {
+    const { page, problems, context, prefs } = await open({ build: MODES });
+    await card(page, "study").waitFor();
+    await page.getByRole("button", { name: "More modes" }).click();
+    await page.keyboard.press("ArrowLeft");
+    for (let step = 0; step < 9 && (await centred(page)) !== "New mode"; step += 1) await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Enter");
+    await page.getByRole("textbox", { name: "This mode's name" }).waitFor();
+    await page.keyboard.type("Thesis");
+    await page.keyboard.press("Enter");
+    await prefIs(() => names(prefs), ["Class", "Work", "Thesis"]);
+    await page.keyboard.type("Chapter two by Friday");
+    await page.keyboard.press("Enter");
+    await page.getByRole("article", { name: "Quick note: Chapter two by Friday" }).waitFor();
+    await page.getByRole("button", { name: "Work", exact: true }).click();
+    await page.getByRole("textbox", { name: "This mode's name" }).fill("Job");
+    await page.keyboard.press("Enter");
+    await prefIs(() => names(prefs), ["Class", "Job", "Thesis"]);
+    await page.getByRole("textbox", { name: "This mode's name" }).fill("Jobs");
+    await page.keyboard.press("Control+Shift+Space");
+    await page.getByRole("button", { name: "Edit home" }).waitFor();
+    await prefIs(() => names(prefs), ["Class", "Jobs", "Thesis"]);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("one is removed in the strip and can be put back as it was; the last one stays", async () => {
+    const where = { ask: [0, 0, 48, 13], goals: [30, 20, 18, 10], jobs: [0, 13, 16, 14] };
+    const build = structuredClone(MODES);
+    build.ui.home.modes[1].places = where;
+    const { page, problems, context, prefs } = await open({ build });
+    await card(page, "study").waitFor();
+    await page.keyboard.press("Control+Shift+M");
+    await strip(page).getByRole("button", { name: "Remove Work" }).click();
+    await prefIs(() => names(prefs), ["Class"]);
+    assert.equal(await strip(page).getByRole("button", { name: /^Remove / }).count(), 0, "the last mode can be removed");
+    assert.equal(await centred(page), "Add Work");
+    await page.keyboard.press("Enter");
+    await prefIs(() => names(prefs), ["Class", "Work"]);
+    assert.deepEqual(prefs.ui.home.modes[1].places, where);
+    await card(page, "goals").waitFor();
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -266,11 +586,29 @@ describe("petals", () => {
   });
 });
 
+describe("in a narrow window", () => {
+  test("the cards follow each other without a gap, where they stand in a wide one is kept", async () => {
+    const build = structuredClone(MODES);
+    build.ui.home.modes[0].places = { ask: [0, 0, 48, 13], today: [10, 40, 16, 14], todo: [0, 60, 30, 20], note: [32, 13, 16, 9], study: [0, 13, 16, 14] };
+    const { page, problems, context, prefs } = await open({ viewport: { width: 700, height: 900 }, build });
+    await card(page, "study").waitFor();
+    const boxes = await page.locator("[data-card]").evaluateAll((nodes) => nodes.map((node) => { const { top, bottom } = node.getBoundingClientRect(); return { top, bottom }; }));
+    for (const box of boxes.slice(1)) assert.ok(boxes.some((other) => Math.abs(box.top - other.bottom) < 12), JSON.stringify(boxes));
+    await edit(page);
+    await card(page, "today").focus();
+    await page.keyboard.press("ArrowRight");
+    await prefIs(() => prefs.ui.home.modes[0].cards, ["todo", "today", "note", "study"]);
+    assert.deepEqual(prefs.ui.home.modes[0].places, build.ui.home.modes[0].places);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+});
+
 describe("on a phone", () => {
   test("the cards stack, the field is whole, and nothing scrolls sideways", async () => {
     const { page, problems, context } = await open({ viewport: PHONE, touch: true, build: MODES });
     await card(page, "study").waitFor();
-    const lefts = await page.locator("[data-card]").evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().left)));
+    const lefts = await page.locator('[data-card]:not([data-card="ask"])').evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().left)));
     assert.equal(new Set(lefts).size, 1);
     // A card is as tall as what it holds: today has a line or two, the to-do list a full card.
     const [today, todo] = [await rect(card(page, "today")), await rect(card(page, "todo"))];
@@ -302,9 +640,30 @@ describe("on a phone", () => {
     await touch("touchStart", x, grip.y + grip.height / 2);
     for (let y = grip.y + 20; y < PHONE.height - 90; y += 40) await touch("touchMove", x, y);
     await touch("touchMove", x, PHONE.height - 90);
-    await page.waitForFunction(() => { const node = document.querySelector(".page-body"); return node.scrollTop + node.clientHeight >= node.scrollHeight - 2; }, null, { timeout: 15_000 });
+    // Held at the screen's foot it takes the page along to the end of the cards, and no further.
+    await page.waitForFunction(() => document.querySelector('[data-card="study"]').getBoundingClientRect().bottom < innerHeight - 60, null, { timeout: 15_000 });
+    const end = () => page.evaluate(() => document.querySelector(".page-body").scrollTop);
+    await page.waitForTimeout(600);
+    const stopped = await end();
+    await page.waitForTimeout(300);
+    assert.equal(await end(), stopped, "the page never stops");
     await touch("touchEnd");
     await prefIs(() => prefs.ui.home.modes[0].cards.at(-1), "today", "the card did not reach the end");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("the field to write in opens no keyboard by itself, and a note written there joins the others", async () => {
+    const { page, problems, context, prefs } = await open({ viewport: PHONE, touch: true, build: MODES });
+    await card(page, "study").waitFor();
+    await page.getByRole("button", { name: "Edit home" }).tap();
+    await bar(page).waitFor();
+    await bar(page).tap();
+    await page.keyboard.type("Buy stamps");
+    await page.keyboard.press("Enter");
+    await page.getByRole("article", { name: "Quick note: Buy stamps" }).waitFor();
+    await prefIs(() => prefs.ui.home.modes[0].cards.length, 5);
+    assert.ok(await page.evaluate(() => document.querySelector(".page-body").scrollWidth <= document.querySelector(".page-body").clientWidth), "the page scrolls sideways");
     assert.deepEqual(problems, []);
     await context.close();
   });

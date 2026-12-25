@@ -40,13 +40,14 @@
   import Rika from "./lib/rika/Rika.svelte";
   import { rika } from "./lib/rika/session.svelte";
   import { setFocusView } from "./lib/rika/focus.svelte";
-  import { isModeChord, nextMode } from "./lib/home/modes.svelte";
+  import { isModeChord } from "./lib/home/modes";
   import { goalHash } from "./lib/goals/goals";
 
   type PaneHandle = {
     saveStatus: () => SaveStatus | null;
     hasUnsavedChanges: () => boolean;
     editHome: () => void;
+    showModes: () => void;
     createCanvasPage: () => Promise<boolean>;
     handleKey: (event: KeyboardEvent) => Promise<boolean>;
   };
@@ -327,13 +328,13 @@
   async function quickNote() {
     if (workspace && viewEnabled("quick-notes", enabled, external)) await quickCapture?.open(newNoteClass(view, studyClassFilter()));
   }
-  /** Ctrl + Shift + Space edits home, which opens first when it is not the page. */
-  async function editHome() {
+  /** Ctrl + Shift + Space edits home, Ctrl + Shift + M shows its modes; home opens first when it is not the page. */
+  async function atHome(run: (pane: PaneHandle | undefined) => void) {
     if (view !== "today") {
       if (!navigate("today")) return;
       await tick();
     }
-    activeTab.pane?.editHome();
+    run(activeTab.pane);
   }
   const carouselThemes = $derived(shownThemes(buildStore.build.ui.themes.installed, getTheme(buildStore.build.theme.base).id));
   /** Ctrl + O: every tab as a card to pick from. Ctrl + Y: the theme carousel. */
@@ -349,11 +350,11 @@
     const isModal = modal();
     if (isCloseTabShortcut(event, isModal)) return claim(event, () => { tabBar?.close(false); closeTab(activeId); });
     if (!workspace || isModal) return;
-    if (isModeChord(event)) return claim(event, () => { if (view === "today" || navigate("today")) void nextMode(); });
+    if (isModeChord(event)) return claim(event, () => atHome((pane) => pane?.showModes()));
     const context = focusContext(event.target as HTMLElement | null);
     if (context === "terminal") return;
     const action = noteChord(event, view, { terminal: false, modal: false, mathEnabled: viewEnabled("math", enabled, external) });
-    if (action) return claim(event, { palette: () => (palette = true), math: () => navigate("math"), "edit-home": editHome, "new-note": newNotePage, "quick-note": quickNote }[action]);
+    if (action) return claim(event, { palette: () => (palette = true), math: () => navigate("math"), "edit-home": () => atHome((pane) => pane?.editHome()), "new-note": newNotePage, "quick-note": quickNote }[action]);
     if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
     const key = event.key.toLowerCase();
     if (event.ctrlKey && ["tab", "pageup", "pagedown"].includes(key))

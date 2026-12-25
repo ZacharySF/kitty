@@ -1,13 +1,12 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import Icon from "../Icon.svelte";
-  import type { Card } from "./modes";
 
   /**
    * A card on home: a band of its colour as dots, its name (the way into its page) with one short word on the right,
-   * and what it shows, with what went wrong under it. Every card has the same frame and size.
+   * and what it shows, with what went wrong under it. Every card has the same frame, as large as it was made on the board.
    */
-  let { card, note = "", error = "", onopen, children }: { card: Card; note?: string; error?: string; onopen: () => void; children: Snippet } = $props();
+  let { card, note = "", error = "", onopen, children }: { card: { label: string; tone: readonly [number, number] }; note?: string; error?: string; onopen: () => void; children: Snippet } = $props();
 </script>
 
 <article class="home-card pane" aria-label={card.label} style:--tone={`var(--tile-${card.tone[0]})`} style:--tone-2={`var(--tile-${card.tone[1]})`}>
@@ -26,7 +25,8 @@
   .home-card {
     display: flex;
     flex-direction: column;
-    min-height: 236px;
+    height: 100%;
+    min-height: var(--card-least, 236px);
     overflow: hidden;
   }
   @media (max-width: 760px) {

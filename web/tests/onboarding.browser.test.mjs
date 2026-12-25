@@ -247,7 +247,7 @@ test("the tour points at one thing at a time, its card beside it, and Done goes 
   await tour.waitFor();
   assert.deepEqual(saved.at(-1), { welcome_completed: true });
   const titles = [];
-  const selectors = { "Everything is on the left": ".places", "Ask Rika": ".home .rika-compose", "What's next": ".next", "Your home": ".cards", Modules: '[data-tutorial="modules"]' };
+  const selectors = { "Everything is on the left": ".places", "Ask Rika": ".home .rika-compose", "What's next": ".next", "Your home": ".home > header", Modules: '[data-tutorial="modules"]' };
   for (;;) {
     const title = await tour.getByRole("heading").innerText();
     titles.push(title);
@@ -258,7 +258,7 @@ test("the tour points at one thing at a time, its card beside it, and Done goes 
     await page.waitForTimeout(400);
     const at = await aimed(page);
     assert.ok(at.inside, `${title}: ${JSON.stringify(at)}`);
-    if (title !== "Your home") assert.ok(at.apart, `${title}: the card covers what it points at`);
+    assert.ok(at.apart, `${title}: the card covers what it points at`);
     assert.equal(at.scrolled, 0, "the window scrolled");
     await shot(page, `tour-${titles.length}`);
     if (await tour.getByRole("button", { name: "Done" }).count()) break;

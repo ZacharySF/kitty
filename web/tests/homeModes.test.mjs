@@ -1,8 +1,9 @@
-// Home's modes and cards: which cards a mode shows, and how Ctrl + Shift + M steps through them.
+// Home's modes: what each shows, the ready-made ones, and the chord that opens them.
 // Run with Node >=22.6: node --experimental-strip-types --test tests/homeModes.test.mjs
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {CARDS, MAX_MODES, addMode, isModeChord, moveCard, removeMode, resolveModes, shownCards, stepMode} from '../src/lib/home/modes.ts';
+import {CARDS, MAX_MODES, addMode, isModeChord, moveCard, readyModes, removeMode, resolveModes, shownCards} from '../src/lib/home/modes.ts';
+import {ASK, boardOf, linkOf, pageId, pieceOf, piecesOf, writtenId} from '../src/lib/home/pieces.ts';
 import {DEFAULT_BUILD} from '../src/lib/buildCore.ts';
 import {navigation} from '../src/lib/workspace.ts';
 
@@ -36,11 +37,18 @@ test('Ctrl + Shift + M is the only mode chord, whatever the layout says the key 
   assert.equal(isModeChord(key({code: 'KeyN', key: 'N'})), false);
 });
 
-test('stepping goes round the modes', () => {
-  const list = [{id: 'a'}, {id: 'b'}, {id: 'c'}].map((mode) => ({...mode, name: mode.id, cards: []}));
-  assert.equal(stepMode(list, 'a'), 'b');
-  assert.equal(stepMode(list, 'c'), 'a');
-  assert.equal(stepMode(list, 'gone'), 'a');
+test('the ready-made modes offered are the ones you do not have, with the cards of the modules that are on', () => {
+  const {list} = resolveModes(DEFAULTS);
+  const ready = readyModes(list, ALL);
+  assert.ok(ready.length >= 3, `${ready.length} ready-made modes`);
+  assert.equal(new Set([...list, ...ready].map((mode) => mode.name)).size, list.length + ready.length, 'two modes share a name');
+  for (const mode of ready) for (const id of mode.cards) assert.ok(CARDS.some((card) => card.id === id), id);
+  const more = addMode(list, ready[0]);
+  assert.ok(!readyModes(more, ALL).some((mode) => mode.name === ready[0].name), 'one you have is offered again');
+  assert.ok(readyModes(list, []).every((mode) => shownCards(mode.cards, []).length), 'one without a card is offered');
+  let full = list;
+  while (full.length < MAX_MODES) full = addMode(full, {name: 'One more', cards: []});
+  assert.deepEqual(readyModes(full, ALL), [], 'more than there is room for');
 });
 
 test('a card shows only while its module is on, and one this rika! does not know never does', () => {
@@ -57,16 +65,45 @@ test('a dragged card lands before the one it is dropped on, or at the end, keepi
   assert.deepEqual(moveCard(cards, 'todo', 'todo'), cards);
 });
 
-test('a new mode copies the cards on screen under its own id; the last mode cannot go', () => {
+test('a mode is added under an id of its own, with its cards where they stood; the last mode cannot go', () => {
   const {list, mode} = resolveModes(DEFAULTS);
-  const more = addMode(list, 'Exam week', mode.cards);
-  assert.deepEqual(more.at(-1), {id: 'exam-week', name: 'Exam week', cards: mode.cards});
-  assert.equal(addMode(more, 'Exam week', []).at(-1).id, 'exam-week-2');
-  assert.equal(addMode(list, '   ', []), list, 'a mode needs a name');
-  assert.equal(addMode(list, '2026!', []).at(-1).id, 'mode', 'an id starts with a letter');
+  const places = {today: [3, 20, 16, 14]};
+  const more = addMode(list, {name: ' Exam  week ', cards: mode.cards, places});
+  assert.deepEqual(more.at(-1), {id: 'exam-week', name: 'Exam week', cards: mode.cards, places});
+  assert.equal(addMode(more, {name: 'Exam week', cards: []}).at(-1).id, 'exam-week-2');
+  assert.equal(addMode(list, {name: '   ', cards: []}), list, 'a mode needs a name');
+  assert.equal(addMode(list, {name: '2026!', cards: []}).at(-1).id, 'mode', 'an id starts with a letter');
+  assert.equal(addMode([list[1]], list[0]).at(-1).id, 'student', 'one put back is itself again');
   let full = list;
-  for (let at = 0; at < 20; at += 1) full = addMode(full, `Mode ${at}`, []);
+  for (let at = 0; at < 20; at += 1) full = addMode(full, {name: `Mode ${at}`, cards: []});
   assert.equal(full.length, MAX_MODES);
   assert.deepEqual(removeMode(list, 'student').map((item) => item.id), ['work']);
   assert.equal(removeMode([list[0]], 'student').length, 1);
+});
+
+test('anything written and any page can stand on the board, known by its id; the question always does, first', () => {
+  const external = [{module: 'desk', version: '1.0.0', id: 'people', label: 'People', icon: 'mail', group: 'study', first: false, ui: 'element', script: '', tag: ''}];
+  const mode = {cards: ['today', 'quick-3', 'page-12', 'sheet-4', 'map-5', 'document-6', 'go-calendar', 'go-m-desk-people', 'go-nowhere', 'who-knows', 'page-0x']};
+  assert.deepEqual(piecesOf(mode, ALL, external).map((piece) => piece.id),
+    [ASK, 'today', 'quick-3', 'page-12', 'sheet-4', 'map-5', 'document-6', 'go-calendar', 'go-m-desk-people']);
+  assert.deepEqual(piecesOf(mode, [], []).map((piece) => piece.id), [ASK], 'things of modules that are off are drawn');
+  const page = pieceOf('page-12', ALL, []);
+  assert.deepEqual([page.kind, page.view, page.item, page.label], ['written', 'notes', 12, 'Page']);
+  assert.equal(pieceOf('go-m-desk-people', ALL, external).label, 'People');
+  assert.equal(writtenId('quick-notes', 7), 'quick-7');
+  assert.equal(pageId('m/desk/people'), 'go-m-desk-people');
+});
+
+test('a mode without places gets a full board: the question over it, then its cards three across', () => {
+  const items = boardOf(piecesOf({cards: ['today', 'todo', 'note', 'study']}, ALL, []));
+  const [ask, ...cards] = items;
+  assert.deepEqual([ask.id, ask.x, ask.y, ask.w], [ASK, 0, 0, 48]);
+  assert.deepEqual(cards.map((item) => [item.id, item.x, item.y - ask.h]), [['today', 0, 0], ['todo', 16, 0], ['note', 32, 0], ['study', 0, cards[0].h]]);
+});
+
+test('a note that is one line with an address at its end is a link, by its name or its site; anything else is a note', () => {
+  assert.deepEqual(linkOf('https://canvas.example.edu/courses/12'), {href: 'https://canvas.example.edu/courses/12', label: 'canvas.example.edu'});
+  assert.deepEqual(linkOf(' Canvas  https://canvas.example.edu '), {href: 'https://canvas.example.edu/', label: 'Canvas'});
+  assert.deepEqual(linkOf('www.example.org/a'), {href: 'https://www.example.org/a', label: 'example.org'});
+  for (const text of ['', 'Read https://example.org tonight', 'https://example.org\nand more', 'javascript:alert(1)', 'https://', 'canvas']) assert.equal(linkOf(text), null, text);
 });
