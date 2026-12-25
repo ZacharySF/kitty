@@ -38,7 +38,7 @@ In rika!, a paragraph can belong to a project, a question and next Tuesday's stu
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/screenshots/readme/rika.jpg" width="100%" alt="Rika's page: Chat, Agents, Memory and Usage as tabs, and a conversation in which three drafted email replies wait for Send."><br><b>Replies, already drafted.</b> Rika writes them and watches your coding agents. No reply is sent until you say so.</td>
-    <td width="50%" valign="top"><img src="docs/screenshots/readme/aero.jpg" width="100%" alt="The same home in the Kitty theme: deep blue with yellow, over a blurred photograph of a road."><br><b>Make it yours.</b> A home for class and one for work, each with the cards you want, in any of eighteen themes.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/readme/aero.jpg" width="100%" alt="Another home in the Kitty theme, dark with yellow over a blurred film still: the question at the left, and around it two notes, a link, a page of notes, to-dos, study time and goals, each its own size."><br><b>Make it yours.</b> Drag anything anywhere, any size, and write on it. A home for class, one for work, in any of eighteen themes.</td>
   </tr>
 </table>
 
@@ -105,11 +105,13 @@ she remembers, and what all of it has used.
 <details>
 <summary><b>A home for each part of your day.</b> One for class, one for work, and any you make.</summary>
 
-A **mode** is a home: a name and the cards on it. rika! starts you with **Student** and
-**Work**, and **Ctrl + Shift + M** switches between them.
+A **mode** is a home: a board with the cards you want on it. rika! starts you with
+**Student** and **Work**. **Ctrl + Shift + M** slides through them, and on to ready-made ones
+for exams, a job hunt, a focus day or a day off.
 
-Press **Ctrl + Shift + Space** to drag the cards where you want them, take some off, add
-others, or make a mode of your own. Press Done and it stays that way.
+Press **Ctrl + Shift + Space** and the board is yours: drag anything anywhere, pull it to any
+size, write on it, or type the name of a page to put it there. It stays exactly where you let
+go.
 
 </details>
 
