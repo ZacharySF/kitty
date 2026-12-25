@@ -65,7 +65,8 @@ export type Listings = {
 };
 
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
-const plain = (text: string) => readable(text).replace(/\s+/g, " ").trim();
+/** Text as one line of a list reads: links as their words, without list marks. */
+const plain = (text: string) => readable(text.replace(/^\s*(?:[-+*]|\d+[.)])\s+/gm, "")).replace(/\s+/g, " ").trim();
 const counted = (count: number, one: string) => `${count} ${count === 1 ? one : `${one}s`}`;
 
 /** A day's page is stored under its date and called by it: "Wednesday, December 23". */
@@ -80,17 +81,19 @@ export const dayOf = (date: Date) => `${date.getFullYear()}-${String(date.getMon
 
 /** Everything written, newest first. */
 export function itemsOf(lists: Listings, now = new Date()): NoteItem[] {
-  const first = (body: string) => body.split("\n").map(plain).find(Boolean) ?? "";
+  const lines = (body: string) => body.split("\n").map(plain).filter(Boolean);
+  /** A map's topics after the one in its middle, which is its name. */
+  const topics = (title: string, names: string) => (names === title ? "" : names.startsWith(`${title}, `) ? names.slice(title.length + 2) : names);
   return [
     ...lists.pages.map((page): NoteItem => ({ kind: "notes", id: page.id, title: shownTitle(page.title, now), text: plain(page.snippet ?? ""), at: page.updated_at,
       revision: page.revision, subject: page.subject_id ?? null, notebook: page.notebook_id, favourite: Boolean(page.favorite) })),
-    ...lists.quick.map((note): NoteItem => ({ kind: "quick-notes", id: note.id, title: first(note.body).slice(0, 80) || "Empty note", text: plain(note.body.slice(note.body.indexOf(first(note.body)) + first(note.body).length)).slice(0, 140),
+    ...lists.quick.map((note): NoteItem => ({ kind: "quick-notes", id: note.id, title: (lines(note.body)[0] ?? "Empty note").slice(0, 80), text: lines(note.body).slice(1).join(" ").slice(0, 140),
       at: note.updated_at, revision: note.revision, subject: note.subject_id, notebook: null, favourite: note.pinned })),
     ...lists.sheets.map((sheet): NoteItem => ({ kind: "sheets", id: sheet.id, title: shownTitle(sheet.title, now), text: counted(sheet.row_count, "row"), at: sheet.updated_at,
       revision: sheet.revision, subject: sheet.subject_id, notebook: null, favourite: null })),
-    ...lists.maps.map((map): NoteItem => ({ kind: "schema", id: map.id, title: shownTitle(map.title, now), text: [map.topics === undefined ? "" : counted(map.topics, "topic"), plain(map.snippet ?? "")].filter(Boolean).join(" · "),
+    ...lists.maps.map((map): NoteItem => ({ kind: "schema", id: map.id, title: shownTitle(map.title, now), text: [map.topics === undefined ? "" : counted(map.topics, "topic"), topics(map.title, plain(map.snippet ?? ""))].filter(Boolean).join(" · "),
       at: map.updated_at, revision: map.revision, subject: null, notebook: null, favourite: null })),
-    ...lists.documents.map((item): NoteItem => ({ kind: "documents", id: item.id, title: shownTitle(item.title, now), text: plain((item.snippet ?? "").replace(/^\s*(?:[-+*]|\d+[.)])\s+/gm, "").replace(/[#*_>`]/g, "")), at: item.updated_at,
+    ...lists.documents.map((item): NoteItem => ({ kind: "documents", id: item.id, title: shownTitle(item.title, now), text: plain(item.snippet ?? "").replace(/[#*_>`]/g, "").trim(), at: item.updated_at,
       revision: item.revision, subject: null, notebook: item.notebook_id, favourite: null })),
   ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 }
