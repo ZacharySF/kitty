@@ -6,13 +6,21 @@
     references: Record<string, string>;
     citation_counts: Record<string, number>;
   };
+  /** GET /api/blocks/citations: one pinned citation ((id@seq)) checked against now. */
+  type Citation = {
+    cite: string; id: string; cited_seq: number; seq: number; changed: boolean;
+    status: "unchanged" | "changed" | "deleted" | "purged" | "compacted" | "unknown";
+    then: { text: string; type: string } | null; now: { text: string; type: string } | null;
+    diff: { op: "equal" | "delete" | "insert"; text: string }[];
+  };
+  const since = (status: Citation["status"]) => (status === "changed" ? "Source changed since cited" : status === "deleted" ? "Source in Trash since cited" : "Source removed since cited");
 </script>
 <script lang="ts">
   import { tick, type Snippet } from "svelte";
   import { api } from "./api";
   import Icon from "./Icon.svelte";
   import BlockEditor, { type OutlineBlock, type PageRef } from "./BlockEditor.svelte";
-  import NoteBlockText, { pinnedCites, type Citation } from "./NoteBlockText.svelte";
+  import { readable, refsOf, type Ref } from "./blockText";
   import { onBlockChange } from "./live";
   import TagPage from "./TagPage.svelte";
   import MirrorPane from "./MirrorPane.svelte";
@@ -55,10 +63,11 @@
   $effect(() => { void focusBlock; revealed = ""; });
   let editor = $state<ReturnType<typeof BlockEditor>>();
   type CitationContext = { id: string; page_id: number | null; title: string; text: string; count: number; contexts: { id: string; page_id: number; title: string; text: string; parent_text?: string }[]; next_offset: number | null };
-  type TopicContext = { kind: string; topic: string; blocks: { id: string; page_id: number; title: string; text: string }[]; count: number; next_offset: number | null };
+  type TagContext = { topic: string; blocks: { id: string; page_id: number; title: string; text: string }[]; count: number; next_offset: number | null };
   type Mention = { block_id: string; page_id: number; title: string; text: string };
   let context = $state<CitationContext | null>(null);
-  let topic = $state<TopicContext | null>(null);
+  /** What carries a tag that is only written in text; one with keywords has its own page (`tagId`). */
+  let tagged = $state<TagContext | null>(null);
   let mentions = $state<Mention[]>([]);
   let mentionsMore = $state(false);
   let error = $state("");
@@ -105,8 +114,8 @@
   function blocksChanged(list: OutlineBlock[]) {
     onblocks?.(list);
     headings = list.filter((block) => block.type.startsWith("heading_") && block.text.trim())
-      .map((block) => ({ id: block.id, label: block.text.replace(/[`*[\]]/g, "").trim(), level: Number(block.type.slice(-1)) }));
-    const found = [...new Set(list.flatMap((block) => pinnedCites(block.text)))];
+      .map((block) => ({ id: block.id, label: readable(block.text).replace(/[`*]/g, "").trim(), level: Number(block.type.slice(-1)) }));
+    const found = [...new Set(list.flatMap((block) => refsOf(block.text)).filter((ref) => ref.seq).map((ref) => `${ref.target}@${ref.seq}`))];
     if (found.join() !== cites.join()) { cites = found; checkCitations(); }
   }
   $effect(() => {
@@ -114,19 +123,38 @@
     return () => { clearTimeout(citeTimer); stop(); };
   });
   async function jump(id: string) { revealed = ""; await tick(); revealed = id; }
-  const panelOpen = $derived(Boolean(context || topic || tagId || source));
-  function closePanel() { context = null; topic = null; tagId = null; source = null; }
-  function showSource(citation: Citation) { source = citation; context = null; topic = null; tagId = null; }
+  const panelOpen = $derived(Boolean(context || tagged || tagId || source));
+  function closePanel() { context = null; tagged = null; tagId = null; source = null; }
 
-  async function citations(id: string) { try { context = await api(`/notes/blocks/${id}/contexts`); topic = null; tagId = null; source = null; error = ""; } catch (cause) { error = (cause as Error).message; } }
-  async function showTopic(kind: "page" | "tag", name: string) {
+  /** A pinned citation whose block changed, or went, after the cited moment. */
+  const outdated = (ref: Ref) => { const citation = ref.seq ? pinned[`${ref.target}@${ref.seq}`] : undefined; return citation?.changed ? citation : undefined; };
+  /** What a line links to; a cited block reads as its own words. Code has none: its `#` and brackets are code. */
+  function refs(block: BlockData): Ref[] {
+    if (block.type === "code") return [];
+    return refsOf(block.text).map((ref) => {
+      if (ref.kind === "page" || ref.kind === "tag") return ref;
+      const status = outdated(ref)?.status;
+      return { ...ref, shown: references[ref.target] ?? "…", ...(status ? { state: status, title: since(status) } : {}) };
+    });
+  }
+  function openRef(ref: Ref) {
+    if (ref.kind === "page") return onpage(ref.target);
+    if (ref.kind === "tag") return void showTag(ref.target);
+    const changed = outdated(ref);
+    if (!changed) return void citations(ref.target);
+    closePanel();
+    source = changed;
+  }
+  async function citations(id: string) { try { const found = await api<CitationContext>(`/notes/blocks/${id}/contexts`); closePanel(); context = found; error = ""; } catch (cause) { error = (cause as Error).message; } }
+  async function showTag(name: string) {
     try {
-      const found = kind === "tag" ? (await findTag(name)).id : null;
-      if (found) return openTag(found);
-      topic = await api(`/notes/topics?kind=${kind}&topic=${encodeURIComponent(name)}`); context = null; tagId = null; source = null; error = "";
+      const { id } = await findTag(name);
+      if (id) return openTag(id);
+      const found = await api<TagContext>(`/notes/topics?kind=tag&topic=${encodeURIComponent(name)}`);
+      closePanel(); tagged = found; error = "";
     } catch (cause) { error = (cause as Error).message; }
   }
-  function openTag(id: string) { tagId = id; context = null; topic = null; source = null; error = ""; }
+  function openTag(id: string) { closePanel(); tagId = id; error = ""; }
   async function makeTag(name: string) {
     try { openTag((await createTag({ name })).id); }
     catch (cause) { error = (cause as Error).message; }
@@ -137,10 +165,10 @@
     try { const result = await api<CitationContext>(`/notes/blocks/${current.id}/contexts?offset=${current.next_offset}`); if (context === current) context = { ...result, contexts: [...current.contexts, ...result.contexts] }; }
     catch (cause) { error = (cause as Error).message; }
   }
-  async function moreTopics() {
-    const current = topic;
+  async function moreTagged() {
+    const current = tagged;
     if (!current || current.next_offset === null) return;
-    try { const result = await api<TopicContext>(`/notes/topics?kind=${current.kind}&topic=${encodeURIComponent(current.topic)}&offset=${current.next_offset}`); if (topic === current) topic = { ...result, blocks: [...current.blocks, ...result.blocks] }; }
+    try { const result = await api<TagContext>(`/notes/topics?kind=tag&topic=${encodeURIComponent(current.topic)}&offset=${current.next_offset}`); if (tagged === current) tagged = { ...result, blocks: [...current.blocks, ...result.blocks] }; }
     catch (cause) { error = (cause as Error).message; }
   }
   async function copyReference(value: string) {
@@ -172,10 +200,8 @@
 </script>
 
 {#snippet extras(block: BlockData)}
-  {#if /\[\[|#\S|\(\(|\{\{embed:/.test(block.text)}
-    <div class="inline-preview" class:links={!/\(\(|\{\{embed:/.test(block.text)}><NoteBlockText text={block.text} linksOnly={!/\(\(|\{\{embed:/.test(block.text)} {references} citations={pinned} {onpage} ontopic={showTopic} onreference={citations} oncitation={showSource} /></div>
-  {/if}
-  {#if counts[block.id]}<button class="citations" onclick={() => void citations(block.id)}>{counts[block.id]} {counts[block.id] === 1 ? "citation" : "citations"}</button>{/if}
+  {@const count = counts[block.id]}
+  {#if count}{@const said = `${count} ${count === 1 ? "citation" : "citations"}`}<button class="citations" aria-label={said} title={said} onclick={() => void citations(block.id)}>{count}</button>{/if}
 {/snippet}
 
 <div class="text-note">
@@ -191,7 +217,7 @@
         {#if error}<p class="error" role="alert">{error}</p>{/if}
         <BlockEditor bind:this={editor} target={{ type: "page", number: pageId }} label="Text note blocks"
           pages={pages.filter((page) => page.id !== pageId).map((page) => ({ number: page.id, title: page.title }))}
-          focusBlock={focused} {extras} {onrevision} {onerror} {onopenpage} {oncreatepage} onblocks={blocksChanged} ontag={openTag}
+          focusBlock={focused} {refs} onref={openRef} {extras} {onrevision} {onerror} {onopenpage} {oncreatepage} onblocks={blocksChanged} ontag={openTag}
           actions={(block) => [
             { label: "Copy reference", onselect: () => void copyReference(`((${block.id}))`) },
             { label: "Copy embed", onselect: () => void copyReference(`{{embed:${block.id}}}`) },
@@ -200,7 +226,7 @@
         {#if mentions.length}
           <section class="mentions" aria-label="Unlinked mentions"><h3>Unlinked mentions</h3>
             {#each mentions as mention (`${mention.block_id}:${mention.page_id}`)}
-              <div class="mention"><span>{mention.text.slice(0, 160)}</span><button class="text-button" aria-label={`Link ${mention.title}`} onclick={() => link(mention)}>Link “{mention.title}”</button></div>
+              <div class="mention"><span>{readable(mention.text).slice(0, 160)}</span><button class="text-button" aria-label={`Link ${mention.title}`} onclick={() => link(mention)}>Link “{mention.title}”</button></div>
             {/each}
             {#if mentionsMore}<p class="muted">Link some to see the rest.</p>{/if}
           </section>
@@ -215,21 +241,21 @@
         <TagPage {tagId} onopen={(page, block) => onopen(page, block)} />
       {:else if context}
         <h3>{context.count === 1 ? "1 citation" : `${context.count} citations`}</h3>
-        {#if context.page_id}<button class="context" onclick={() => context?.page_id && onopen(context.page_id, context.id)}><strong>{context.title}</strong><span>{context.text}</span></button>{:else}<p class="context">{context.text}</p>{/if}
+        {#if context.page_id}<button class="context" onclick={() => context?.page_id && onopen(context.page_id, context.id)}><strong>{context.title}</strong><span>{readable(context.text)}</span></button>{:else}<p class="context">{readable(context.text)}</p>{/if}
         {#each context.contexts as item (item.id)}
           <button class="context" onclick={() => onopen(item.page_id, item.id)}>
-            <strong>{item.title}</strong>{#if item.parent_text}<small>{item.parent_text}</small>{/if}<span>{item.text}</span>
+            <strong>{item.title}</strong>{#if item.parent_text}<small>{readable(item.parent_text)}</small>{/if}<span>{readable(item.text)}</span>
           </button>
         {/each}
         {#if context.next_offset !== null}<button class="text-button" onclick={() => void moreContexts()}>Show more</button>{/if}
-      {:else if topic}
-        <h3>{topic.kind === "tag" ? `#${topic.topic}` : topic.topic}</h3>
-        {#each topic.blocks as item (item.id)}<button class="context" onclick={() => onopen(item.page_id, item.id)}><strong>{item.title}</strong><span>{item.text}</span></button>{:else}<p class="muted">No other block mentions it.</p>{/each}
-        {#if topic.next_offset !== null}<button class="text-button" onclick={() => void moreTopics()}>Show more</button>{/if}
-        {#if topic.kind === "tag"}<button class="button" onclick={() => topic && void makeTag(topic.topic)}>Make it a tag with keywords</button>{/if}
+      {:else if tagged}
+        <h3>#{tagged.topic}</h3>
+        {#each tagged.blocks as item (item.id)}<button class="context" onclick={() => onopen(item.page_id, item.id)}><strong>{item.title}</strong><span>{readable(item.text)}</span></button>{/each}
+        {#if tagged.next_offset !== null}<button class="text-button" onclick={() => void moreTagged()}>Show more</button>{/if}
+        <button class="button" onclick={() => tagged && void makeTag(tagged.topic)}>Make it a tag with keywords</button>
       {:else if source}
         <section class="source" aria-label="Source changed since" data-status={source.status}>
-          <h3><span class="dot" aria-hidden="true"></span>{source.status === "changed" ? "Source changed since cited" : source.status === "deleted" ? "Source in Trash since cited" : "Source removed since cited"}</h3>
+          <h3><span class="dot" aria-hidden="true"></span>{since(source.status)}</h3>
           <p class="diff" aria-label="What changed">{#each source.diff as part, at (at)}{#if part.op === "equal"}<span>{part.text}</span>{:else if part.op === "delete"}<del>{part.text}</del>{:else}<ins>{part.text}</ins>{/if}{/each}</p>
           <button class="text-button" onclick={() => source && void citations(source.id)}>Show its citations</button>
         </section>
@@ -254,11 +280,10 @@
   /* The block editor's handles hang in the margin, so the writing lines up with the title. */
   article > :global(.block-editor) { margin-left: calc(-1 * var(--gutter)); }
   .error { color: var(--error); }
-  /* A block with references is shown again with their text in place; one with links or tags only offers those. */
-  .inline-preview { padding: 0 0 6px; color: var(--muted); font-size: var(--fs-control); line-height: 1.6; white-space: pre-wrap; }
-  .inline-preview.links { display: flex; flex-wrap: wrap; gap: 2px 10px; padding-bottom: 4px; white-space: normal; }
-  .citations { padding: 0 0 4px; background: none; color: var(--subtle); font-size: var(--fs-label); }
-  .citations:hover { color: var(--accent); }
+  /* How often a line is cited, in the margin at its end. */
+  .citations { position: absolute; top: 9px; left: calc(100% + 4px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--wash); color: var(--muted); font-size: 11px; line-height: 18px; font-variant-numeric: tabular-nums; }
+  .citations:hover { color: var(--ink); }
+  @container (max-width: 760px) { .citations { left: 100%; padding: 0; background: none; } }
   .mentions { margin-top: 48px; border-top: 1px solid var(--hairline); }
   .mentions h3 { margin: 14px 0 4px; color: var(--muted); font-size: var(--fs-label); }
   .mention { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 40px; border-bottom: 1px solid var(--hairline); color: var(--muted); }

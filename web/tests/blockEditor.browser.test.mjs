@@ -272,6 +272,10 @@ test("inline bold, italic, code and links are formatting, not characters in the 
   assert.equal(saved1.text, "Alpha block about hash rings.");
   assert.deepEqual(saved1.properties.marks, [{ s: 0, e: 5, t: "a", href: "https://example.test/alpha" }, { s: 0, e: 5, t: "i" }]);
   assert.equal(await block(page, 1).locator("a em").textContent(), "Alpha");
+  // A click opens it, as it opens any link.
+  await page.evaluate(() => { window.open = (url) => { window.openedUrl = url; return null; }; });
+  await block(page, 1).locator("a").click();
+  assert.equal(await page.evaluate(() => window.openedUrl), "https://example.test/alpha");
   assert.deepEqual(problems, []);
   await context.close();
 });

@@ -38,7 +38,7 @@ In rika!, a paragraph can belong to a project, a question and next Tuesday's stu
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/screenshots/readme/rika.jpg" width="100%" alt="Rika's page: Chat, Agents, Memory and Usage as tabs, and a conversation in which three drafted email replies wait for Send."><br><b>Replies, already drafted.</b> Rika writes them and watches your coding agents. No reply is sent until you say so.</td>
-    <td width="50%" valign="top"><img src="docs/screenshots/readme/aero.jpg" width="100%" alt="The same home in the Aero theme: deep blue with yellow, over a blurred photograph of a road."><br><b>Make it yours.</b> A home for class and one for work, each with the cards you want, in any of eighteen themes.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/readme/aero.jpg" width="100%" alt="The same home in the Kitty theme: deep blue with yellow, over a blurred photograph of a road."><br><b>Make it yours.</b> A home for class and one for work, each with the cards you want, in any of eighteen themes.</td>
   </tr>
 </table>
 

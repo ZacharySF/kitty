@@ -82,8 +82,13 @@ const summary = (id) => {
 };
 const outlineResult = (id) => {
   const state = blocks(id);
+  const all = [...pages.keys()].flatMap((page) => blocks(page).blocks);
+  const cited = (text) => Array.from(text.matchAll(/\(\(([0-9a-f-]{36})/g), (match) => match[1]);
+  const counts = state.blocks.map((item) => [item.id, all.filter((other) => cited(other.text).includes(item.id)).length]);
   return { revision: state.revision, blocks: state.blocks.map((item, index) => ({ id: item.id, page_id: id, parent_id: item.parent_id === state.page_id ? null : item.parent_id,
-    text: item.text, ordering: index, collapsed: false, type: item.type, props: {} })), references: {}, citation_counts: {} };
+    text: item.text, ordering: index, collapsed: false, type: item.type, props: {} })),
+    references: Object.fromEntries(state.blocks.flatMap((item) => cited(item.text)).map((other) => [other, all.find((item) => item.id === other)?.text ?? ""])),
+    citation_counts: Object.fromEntries(counts.filter(([, count]) => count)) };
 };
 let preferences = { allow_ai: false, retention_days: 30, revision: 1 };
 // Map mode: no page has a mind map yet; creating one hands back a fake map id.
@@ -111,6 +116,13 @@ window.fetch = async (input, init = {}) => {
   if (path === "/notes/preferences" && method === "POST") {
     preferences = { allow_ai: body.allow_ai, retention_days: body.retention_days, revision: preferences.revision + 1 };
     return json(preferences);
+  }
+  if (path === "/notes/resolve" && method === "POST") return json(pageOf([...pages.keys()].find((id) => blocks(id).root.text === body.title)));
+  const contexts = /^\/notes\/blocks\/([0-9a-f-]+)\/contexts$/.exec(path);
+  if (contexts) {
+    const places = [...pages.keys()].flatMap((id) => blocks(id).blocks.map((item) => ({ id: item.id, page_id: id, title: blocks(id).root.text, text: item.text })));
+    const found = places.filter((place) => place.text.includes(`((${contexts[1]}`));
+    return json({ ...places.find((place) => place.id === contexts[1]), count: found.length, contexts: found, next_offset: null });
   }
   if (path === "/notes/daily" && method === "POST") {
     return json(pageOf(1));

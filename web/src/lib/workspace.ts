@@ -184,6 +184,7 @@ const shortcutGroups: ShortcutGroup[] = [
     shortcuts: [
       ["↑ / ↓ in the list", "Previous / next note"],
       ["/ in a page", "Add a block"],
+      ["Ctrl + Enter", "Open the link at the caret"],
     ],
   },
   {

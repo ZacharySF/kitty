@@ -2,6 +2,8 @@
  * Notes is one place: one list of everything written, and what is open beside it (NotesPlace.svelte). What is open is
  * one item of one kind, and the route names it: `#notes/12`, `#sheets/3`.
  */
+import { readable } from "../blockText.ts";
+
 export const NOTE_KINDS = ["notes", "quick-notes", "sheets", "schema", "documents"] as const;
 export type NoteKind = (typeof NOTE_KINDS)[number];
 export const isNoteKind = (view: string): view is NoteKind => (NOTE_KINDS as readonly string[]).includes(view);
@@ -63,7 +65,7 @@ export type Listings = {
 };
 
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
-const plain = (text: string) => text.replace(/\s+/g, " ").trim();
+const plain = (text: string) => readable(text).replace(/\s+/g, " ").trim();
 const counted = (count: number, one: string) => `${count} ${count === 1 ? one : `${one}s`}`;
 
 /** A day's page is stored under its date and called by it: "Wednesday, December 23". */
@@ -88,7 +90,7 @@ export function itemsOf(lists: Listings, now = new Date()): NoteItem[] {
       revision: sheet.revision, subject: sheet.subject_id, notebook: null, favourite: null })),
     ...lists.maps.map((map): NoteItem => ({ kind: "schema", id: map.id, title: shownTitle(map.title, now), text: [map.topics === undefined ? "" : counted(map.topics, "topic"), plain(map.snippet ?? "")].filter(Boolean).join(" · "),
       at: map.updated_at, revision: map.revision, subject: null, notebook: null, favourite: null })),
-    ...lists.documents.map((item): NoteItem => ({ kind: "documents", id: item.id, title: shownTitle(item.title, now), text: plain((item.snippet ?? "").replace(/[#*_>`]/g, "")), at: item.updated_at,
+    ...lists.documents.map((item): NoteItem => ({ kind: "documents", id: item.id, title: shownTitle(item.title, now), text: plain((item.snippet ?? "").replace(/^\s*(?:[-+*]|\d+[.)])\s+/gm, "").replace(/[#*_>`]/g, "")), at: item.updated_at,
       revision: item.revision, subject: null, notebook: item.notebook_id, favourite: null })),
   ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 }

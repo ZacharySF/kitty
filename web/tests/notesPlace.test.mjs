@@ -15,7 +15,7 @@ const lists = {
   quick: [{ id: 5, body: '\n Groceries\noat milk\neggs', pinned: false, subject_id: null, revision: 1, updated_at: at(1) }],
   sheets: [{ id: 6, title: 'Lab grades', row_count: 1, subject_id: null, revision: 1, updated_at: at(3) }],
   maps: [{ id: 8, title: 'Equilibrium', revision: 1, updated_at: at(20), topics: 12, snippet: 'ICE tables' }],
-  documents: [{ id: 9, title: 'Essay outline', notebook_id: 7, revision: 1, updated_at: '2025-06-02T12:00:00Z', snippet: '# Thesis\n**Cheap** storage' }],
+  documents: [{ id: 9, title: 'Essay outline', notebook_id: 7, revision: 1, updated_at: '2025-06-02T12:00:00Z', snippet: '# Thesis\n**Cheap** storage\n- two pencils\n1. go' }],
 };
 const items = itemsOf(lists, now);
 
@@ -26,7 +26,7 @@ test('a row says its title, when it changed and how it starts', () => {
     ['Lab grades', '1 row', 'Sun'],
     ['Equilibrium', '12 topics · ICE tables', 'Dec 3'],
     ['Pinned page', '', 'Nov 13'],
-    ['Essay outline', 'Thesis Cheap storage', 'Jun 2, 2025'],
+    ['Essay outline', 'Thesis Cheap storage two pencils go', 'Jun 2, 2025'],
   ]);
 });
 

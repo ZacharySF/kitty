@@ -507,9 +507,11 @@ so and never writes over it.
 `/` at the start of a line adds a block. Enter starts the next block, Tab nests it, Ctrl +
 Shift + ↑/↓ moves it. Drag a block onto another page in the list to move it there.
 
-- `[[Page title]]` links a page and `#name` a tag.
-- A block's menu copies a reference (`((id))`) or an embed (`{{embed:id}}`) that follows the
-  original, and lists its citations.
+- `[[Page title]]` links a page (`[[Page title|other words]]` under other words) and `#name` a
+  tag. It reads as its words and opens on a click; its brackets show while the caret is on it.
+- A block's menu copies a reference (`((id))`) or an embed (`{{embed:id}}`), which reads as the
+  original's text and follows it, and lists its citations. The number beside a line says how
+  often it is cited.
 - Below the page, **Unlinked mentions** are lines that name another page without linking it.
 - ⋯ → **Connections…** compares this page with your other notes and flashcards: links, title
   mentions and related ideas. This runs on your computer, without AI.
@@ -2481,7 +2483,7 @@ own icon and theme colour, and filters by it. **Undo this agent session…** (in
 each block's text now, struck through, and the text it goes back to. Then it reverts
 everything that session wrote on every page as one new step: anything someone else
 changed since is kept and listed, never overwritten. A block written with a pinned
-citation `((id@seq))` shows **source changed since** when the cited block changed after
+citation `((id@seq))` is underlined in the warning colour when the cited block changed after
 that moment; clicking it shows the change word by word.
 
 `kitty notes` belongs to the workspace module. Over HTTP (UI secret required, like

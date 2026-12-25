@@ -317,6 +317,93 @@ test("a live change never overwrites an unsaved local edit", async () => {
   await context.close();
 });
 
+test("a link reads as words in its sentence and opens on a click; its brackets show while the caret is on it", async () => {
+  const { page, problems, context } = await notes();
+  const line = block(page, 3);
+  // What stands in the line to read: brackets that are put away take no room.
+  const read = () => line.evaluate((node) => {
+    const wide = [...node.querySelectorAll("[data-syntax]")].map((mark) => mark.getBoundingClientRect().width > 0);
+    const copy = node.cloneNode(true);
+    copy.querySelectorAll("[data-syntax]").forEach((mark, index) => { if (!wide[index]) mark.remove(); });
+    return { line: copy.textContent, links: [...copy.querySelectorAll("[data-ref]")].map((ref) => ref.textContent) };
+  });
+  const reads = (text) => until(async () => (await read()).line === text, `the line reads: ${text}`);
+  const links = (...texts) => until(async () => (await read()).links.join("|") === texts.join("|"), `the links read: ${texts}`);
+  const saved = () => page.evaluate(() => window.notesHarness.saved(1).blocks.find((item) => item.text.includes("Replication")).text);
+  await reads("Replication details live in Raft notes.");
+  assert.equal(await line.textContent(), "Replication details live in [[Raft notes]].");
+  // Said once: no second copy of it under the line.
+  assert.equal(await page.locator(".block-row").nth(2).innerText(), "Replication details live in [[Raft notes]].");
+  // WebKit deletes what is not drawn (`display: none`) along with the character beside it.
+  assert.notEqual(await line.locator("[data-syntax]").first().evaluate((mark) => getComputedStyle(mark).display), "none");
+
+  // The caret beside or in the link brings the brackets out, and moving on puts them away.
+  await line.click({ position: { x: 6, y: 12 } });
+  await page.keyboard.press("End");
+  await reads("Replication details live in Raft notes.");
+  await page.keyboard.press("ArrowLeft");
+  await reads("Replication details live in [[Raft notes]].");
+  await more(page).focus();
+  await reads("Replication details live in Raft notes.");
+  await line.focus();
+  await reads("Replication details live in [[Raft notes]].");
+  await page.keyboard.press("Home");
+  await reads("Replication details live in Raft notes.");
+
+  // Typed links and tags become links as they are finished; what follows is plain text.
+  await page.keyboard.press("End");
+  await page.keyboard.type(" See [[Consistent hashing]]");
+  await links("Raft notes", "[[Consistent hashing]]");
+  // Without its last bracket it is text again; with it, a link again, and the typing goes on after it.
+  await page.keyboard.press("Backspace");
+  await links("Raft notes");
+  await page.keyboard.type("], and #logs too");
+  await reads("Replication details live in Raft notes. See Consistent hashing, and #logs too");
+  await links("Raft notes", "Consistent hashing", "#logs");
+  await until(async () => (await saved()) === "Replication details live in [[Raft notes]]. See [[Consistent hashing]], and #logs too", "the text is saved as typed");
+  // The caret at its edge is enough to open it with Ctrl+Enter; typing there stays outside it.
+  await page.keyboard.press("Home");
+  for (let step = 0; step < "Replication details live in ".length; step += 1) await page.keyboard.press("ArrowRight");
+  await links("[[Raft notes]]", "Consistent hashing", "#logs");
+  await page.keyboard.type("the ");
+  await until(async () => (await saved()).startsWith("Replication details live in the [[Raft notes]]."), "typing before a link stays before it");
+  await links("[[Raft notes]]", "Consistent hashing", "#logs");
+  await page.keyboard.press("Control+Enter");
+  await titleIs(page, "Raft notes");
+  await openPage(page, "Consistent hashing");
+  await titleIs(page, "Consistent hashing");
+
+  await line.getByText("Raft notes").click();
+  await titleIs(page, "Raft notes");
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("a cited line reads in the sentence, tells how often it is cited, and lists where", async () => {
+  const { page, problems, context } = await notes();
+  await page.waitForFunction(() => window.notesHarness.sockets.some((socket) => socket.readyState === 1));
+  const line = block(page, 3);
+  await line.waitFor();
+  await page.evaluate(() => window.notesHarness.server.commit([{ op: "text", id: "40000000-0000-4000-8000-000000000003",
+    text: "As in ((40000000-0000-4000-8000-000000000004))." }]));
+  const shown = () => line.locator("[data-ref=block]").evaluate((node) => getComputedStyle(node, "::after").content);
+  await until(async () => (await line.locator("[data-ref=block]").count()) === 1 && (await shown()) === '"A leader replicates log entries to followers."', "the cited words stand in the sentence");
+  assert.equal(await line.locator("[data-syntax]").evaluate((mark) => mark.getBoundingClientRect().width), 0, "the id is not shown");
+  await line.locator("[data-ref=block]").click();
+  const panel = page.getByRole("complementary", { name: "Reference contexts" });
+  await panel.getByRole("heading", { name: "1 citation" }).waitFor();
+  await panel.getByRole("button", { name: /^Raft notes/ }).click();
+  await titleIs(page, "Raft notes");
+  const count = page.getByRole("button", { name: "1 citation" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(await count.evaluate((node) => node.getBoundingClientRect().right <= node.closest(".page-scroll").getBoundingClientRect().right), "the count is cut off on a phone");
+  await page.setViewportSize(DEFAULT);
+  await count.click();
+  await panel.getByRole("button", { name: /^Consistent hashing/ }).waitFor();
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
 test("a pinned citation says when its source changed since and shows the change", async () => {
   const { page, problems, context } = await notes();
   await page.waitForFunction(() => window.notesHarness.sockets.some((socket) => socket.readyState === 1));
@@ -329,11 +416,12 @@ test("a pinned citation says when its source changed since and shows the change"
       text: "Replication details live in ((40000000-0000-4000-8000-000000000004@2))." }], undefined, agent);
   });
   await page.waitForTimeout(600);
-  assert.equal(await page.getByRole("button", { name: /source changed since/ }).count(), 0, "an unchanged source is not flagged");
+  const cited = block(page, 3).locator("[data-ref=block]");
+  assert.equal(await cited.getAttribute("data-state"), null, "an unchanged source is not flagged");
   await page.evaluate(() => window.notesHarness.editElsewhere(2, { text: "A leader replicates log entries to a majority." }));
-  const badge = page.getByRole("button", { name: "source changed since" });
-  await assert.doesNotReject(badge.waitFor());
-  await badge.click();
+  await until(async () => (await cited.getAttribute("data-state")) === "changed", "the citation is marked");
+  assert.equal(await cited.getAttribute("title"), "Source changed since cited");
+  await cited.click();
   const panel = page.getByRole("region", { name: "Source changed since" });
   await assert.doesNotReject(panel.waitFor());
   // A word diff: the cited words struck through, the new words marked as added, the rest plain.
@@ -351,7 +439,7 @@ test("a pinned citation says when its source changed since and shows the change"
   assert.notEqual(found.del.color, found.ins.color, "removed and added words read apart");
   assert.notEqual(found.del.background, "rgba(0, 0, 0, 0)", "removed words carry a delete wash");
   assert.notEqual(found.ins.background, "rgba(0, 0, 0, 0)", "added words carry an insert wash");
-  // Every theme keeps the marks and the pill AA over the side panel.
+  // Every theme keeps the marks AA over the side panel.
   for (const theme of THEMES) {
     await page.evaluate((id) => window.notesHarness.setTheme(id), theme.id);
     await page.waitForFunction((id) => document.documentElement.dataset.theme === id, theme.id);
@@ -361,8 +449,7 @@ test("a pinned citation says when its source changed since and shows the change"
     const ratios = await page.evaluate(([measure, grounds]) => {
       const contrast = new Function(`return (${measure})`)();
       const panel = document.querySelector('[aria-label="Source changed since"]');
-      return Object.fromEntries([["del", panel.querySelector("del")], ["ins", panel.querySelector("ins")],
-        ["pill", document.querySelector(".source-changed")]].map(([name, node]) => [name, contrast(node, grounds)]));
+      return Object.fromEntries([["del", panel.querySelector("del")], ["ins", panel.querySelector("ins")]].map(([name, node]) => [name, contrast(node, grounds)]));
     }, [textContrast.toString(), [theme.roles.void, theme.roles.panel, theme.roles.inset]]);
     assert.deepEqual(Object.entries(ratios).filter(([, ratio]) => ratio < 4.5), [], `${theme.label}: diff marks below AA`);
   }

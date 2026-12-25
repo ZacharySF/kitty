@@ -36,8 +36,8 @@
     moveBlocks, outdent, pasteAfter, split, topBlocks, turnInto, type Edit,
   } from "./blockEdits";
   import { keyCommand, type Command } from "./blockKeymap";
-  import { blocksMarkdown, concatMarks, marksHTML, marksOf, normalizeMarks, parseMarkdown, shortcut, sliceMarks, toggleMark, type Mark, type Spec } from "./blockText";
-  import { caretLines, caretOffsets, readEditable, setCaret, textRange } from "./blockDom";
+  import { blocksMarkdown, concatMarks, marksHTML, marksOf, normalizeMarks, parseMarkdown, shortcut, sliceMarks, toggleMark, type Mark, type Ref, type Spec } from "./blockText";
+  import { caretLines, caretOffsets, drawnAs, openRefs, readEditable, setCaret, textRange } from "./blockDom";
   import {
     acceptOps, attachedTags, liveSuggestions, mergeSuggestions, rejectOps, suggestionsAt, unnamedTags, type SuggestionItem, type Suggestions,
   } from "./blockTags";
@@ -45,14 +45,17 @@
   import Icon from "./Icon.svelte";
 
   let {
-    target, label = "Page blocks", pages = [], extras, actions, focusBlock = "",
-    onrevision, onerror, onopenpage, oncreatepage, ontag, onblocks,
+    target, label = "Page blocks", pages = [], refs = () => [], extras, actions, focusBlock = "",
+    onref, onrevision, onerror, onopenpage, oncreatepage, ontag, onblocks,
   }: {
     target: PageRef;
     label?: string;
     /** Pages a `/` link can point to. */
     pages?: { number: number; title: string }[];
-    /** Rendered under each block (references, citations). */
+    /** What a block's text links to (`refsOf`): drawn as words in the sentence, opened with a click or Ctrl+Enter (`onref`). */
+    refs?: (block: BlockData) => Ref[];
+    onref?: (ref: Ref) => void;
+    /** Rendered in each block, after its text (the citation count). */
     extras?: Snippet<[BlockData]>;
     /** More items for a block's menu. */
     actions?: (block: BlockData) => { label: string; onselect: () => void }[];
@@ -208,10 +211,16 @@
     hintBox = { x: box.left, y: box.bottom + 4 };
   });
 
+  /** The text whose links the caret has opened. */
+  let opened: HTMLElement | null = null;
+
   function trackCaret() {
     const active = root?.ownerDocument.activeElement as HTMLElement | null | undefined;
     const id = active?.dataset?.editable;
     const caret = active && id && root?.contains(active) ? caretOffsets(active) : null;
+    if (opened && opened !== active) openRefs(opened);
+    opened = caret ? active! : null;
+    if (opened && composing !== opened) openRefs(opened, caret!.start, caret!.end);
     const next = caret && id ? { id, ...caret } : null;
     if (next?.id !== caretAt?.id || next?.start !== caretAt?.start || next?.end !== caretAt?.end) caretAt = next;
     if (next) quoteAnchor = next.id;
@@ -318,19 +327,23 @@
   // The contenteditable of one block mirrors its text and marks; it is redrawn only when
   // the model differs from what the browser shows (another window's edit, a split),
   // never while an input method is composing in it.
-  function editable(node: HTMLElement, value: { text: string; marks: Mark[] }) {
+  function editable(node: HTMLElement, value: { text: string; marks: Mark[]; refs: Ref[] }) {
     let last = "";
-    const render = (next: { text: string; marks: Mark[] }) => {
+    const render = (next: { text: string; marks: Mark[]; refs: Ref[] }) => {
       if (composing === node) return;
       const wanted = normalizeMarks(next.marks, next.text.length);
       // Re-rendering the page calls this for every block; read the DOM only when this block's model moved.
-      const key = JSON.stringify([next.text, wanted]);
+      const key = JSON.stringify([next.text, wanted, next.refs]);
       if (key === last) return;
       last = key;
       const shown = readEditable(node);
-      if (shown.text === next.text && JSON.stringify(shown.marks) === JSON.stringify(wanted)) return;
+      const html = marksHTML(next.text, wanted, next.refs);
+      // Typing in or beside a link leaves its span too long, or a new one undrawn, though the text is right.
+      const linked = next.refs.length > 0 || !!node.querySelector("[data-ref]");
+      if (shown.text === next.text && JSON.stringify(shown.marks) === JSON.stringify(wanted) && (!linked || drawnAs(node, html))) return;
       const caret = node.ownerDocument.activeElement === node ? caretOffsets(node) : null;
-      node.innerHTML = marksHTML(next.text, wanted);
+      node.innerHTML = html;
+      void tick().then(() => paintSuggestions());
       if (caret) {
         // Keep the caret on the same text when an edit elsewhere in the block shifts it.
         let same = 0;
@@ -690,6 +703,14 @@
     const text = current.local.get(id).text;
     const caret = caretOffsets(element) ?? { start: 0, end: 0 };
     const mod = event.ctrlKey || event.metaKey;
+    if (mod && event.key === "Enter") {
+      const at = refs(current.local.get(id)).find((ref) => ref.s <= caret.start && caret.end <= ref.e);
+      if (at) {
+        event.preventDefault();
+        onref?.(at);
+        return;
+      }
+    }
     if (mod && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "a" && text && caret.start === 0 && caret.end === text.length) {
       event.preventDefault();
       element.blur();
@@ -829,12 +850,19 @@
     void run({ ops: [{ op: "set", id: state.id, props: { marks: marks.length ? marks : null } }], focus: { id: state.id, offset: state.end } });
   }
 
-  function onEditableClick(event: MouseEvent) {
-    const anchorElement = (event.target as HTMLElement).closest("a");
-    if (anchorElement && (event.ctrlKey || event.metaKey)) {
-      event.preventDefault();
-      window.open(anchorElement.href, "_blank", "noopener,noreferrer");
-    }
+  /** The link under the pointer, unless its brackets are out: then it is being edited. */
+  const linkUnder = (event: MouseEvent) => (event.target as HTMLElement).closest<HTMLElement>("a, [data-ref]:not([data-open])");
+  /** Pressing a link opens it (on the click); the caret stays where it is. */
+  function onEditableMousedown(event: MouseEvent) {
+    if (event.button === 0 && !event.shiftKey && linkUnder(event)) event.preventDefault();
+  }
+  function onEditableClick(event: MouseEvent, block: BlockData) {
+    const link = linkUnder(event);
+    if (!link) return;
+    event.preventDefault();
+    if (link instanceof HTMLAnchorElement) return void window.open(link.href, "_blank", "noopener,noreferrer");
+    const ref = refs(block)[[...(event.currentTarget as HTMLElement).querySelectorAll("[data-ref]")].indexOf(link)];
+    if (ref) onref?.(ref);
   }
 
   function setChecked(id: string, checked: boolean) {
@@ -952,7 +980,11 @@
   aria-busy={!sync && !loadError}
   onkeydown={onRootKeydown}
   onpointermove={onRootPointerMove}
-  onfocusout={(event) => { if (!root?.contains(event.relatedTarget as Node)) slash = null; }}
+  onfocusin={() => void tick().then(trackCaret)}
+  onfocusout={(event) => {
+    if (opened) openRefs(opened);
+    if (!root?.contains(event.relatedTarget as Node)) slash = null;
+  }}
 >
   {#each rows as row, index (row.block.id)}
     {@const block = row.block}
@@ -1017,7 +1049,7 @@
               data-editable={block.id}
               data-placeholder={placeholder[block.type] ?? PLACEHOLDER}
               spellcheck={block.type !== "code"}
-              use:editable={{ text: block.text, marks: marksOf(block) }}
+              use:editable={{ text: block.text, marks: marksOf(block), refs: refs(block) }}
               oninput={(event) => onInput(event, block.id)}
               onkeydown={(event) => onKeydown(event, block.id)}
               onpaste={(event) => onPaste(event, block.id)}
@@ -1025,7 +1057,8 @@
               oncompositionend={(event) => onCompositionEnd(event, block.id)}
               onfocus={() => { if (selected.length) selected = []; }}
               onpointerdown={(event) => { if (event.shiftKey && selected.length) { event.preventDefault(); selectRange(anchor, block.id); } else pressed = block.id; }}
-              onclick={onEditableClick}
+              onmousedown={onEditableMousedown}
+              onclick={(event) => onEditableClick(event, block)}
             ></div>
           </div>
           {#if block.type === "code"}
@@ -1124,7 +1157,7 @@
   .handle { cursor: grab; }
   :is(.fold, .toggle-arrow) > :global(svg) { transition: rotate var(--motion-ms, 140ms) var(--motion-ease, ease); }
   :is(.fold, .toggle-arrow)[aria-expanded="true"] > :global(svg) { rotate: 90deg; }
-  .block-body { flex: 1; min-width: 0; padding: 4px 0; }
+  .block-body { position: relative; flex: 1; min-width: 0; padding: 4px 0; }
   .line { display: flex; align-items: flex-start; gap: 6px; }
   .marker { flex: none; min-width: 18px; color: var(--muted); font-size: 16.5px; line-height: 1.65; text-align: center; user-select: none; }
   .marker.number { text-align: right; }
@@ -1134,6 +1167,19 @@
   .editable:empty::before { content: attr(data-placeholder); color: var(--subtle); pointer-events: none; }
   .type-text .editable:empty:not(:focus)::before { content: ""; }
   .editable.checked { color: var(--muted); text-decoration: line-through; }
+  /* A link reads as its words; what is written around them shows while the caret is on it. */
+  .editable :global(:is(a, [data-ref])) { color: color-mix(in srgb, var(--accent) 78%, var(--ink)); cursor: pointer; }
+  .editable :global([data-ref][data-open]) { cursor: text; }
+  .editable :global([data-ref]:not([data-open]):hover) { text-decoration: underline; text-underline-offset: 3px; }
+  .editable :global([data-syntax]) { color: var(--subtle); }
+  /* Shrunk, not `display: none`: WebKit deletes what is not drawn along with the character beside it. */
+  .editable :global([data-ref]:not([data-open]) [data-syntax]) { font-size: 0; }
+  /* A cited block's own words stand where its id is written, and an embedded one's on lines of their own. */
+  .editable :global([data-shown]) { color: inherit; }
+  .editable :global([data-shown]:not([data-open]))::after { content: attr(data-shown); border-bottom: 1px dashed color-mix(in srgb, var(--accent) 60%, transparent); }
+  .editable :global([data-shown][data-state]:not([data-open]))::after { border-bottom: 1px solid var(--warning); }
+  .editable :global([data-shown][data-state]:not([data-open], [data-state="changed"]))::after { border-bottom-color: var(--error); }
+  .editable :global([data-ref="embed"]:not([data-open]))::after { display: block; margin: 4px 0; padding: 8px 0; border: 1px solid var(--hairline); border-width: 1px 0; }
   .editable :global(code) { padding: .1em .3em; border-radius: var(--r-chip); background: var(--wash); font-size: .88em; }
   .type-heading_1 { margin-top: 22px; }
   .type-heading_2 { margin-top: 16px; }
@@ -1147,7 +1193,6 @@
   .type-callout .line { padding: 12px 16px; border-radius: var(--r-card); background: var(--wash); }
   .type-code .line { padding: 13px 16px; border-radius: var(--r-card); background: var(--wash); }
   .type-code .editable { overflow-x: auto; font-family: var(--font-code); font-size: 14.5px; line-height: 1.6; white-space: pre; overflow-wrap: normal; }
-  .type-code .block-body { position: relative; }
   :global(:root body) .block-row .language { position: absolute; top: 14px; right: 10px; width: 92px; height: 24px; padding: 0 6px; text-align: right; border-color: transparent; background: none; color: var(--subtle); font-size: var(--fs-label); }
   :global(:root body) .block-row .language:is(:hover, :focus) { border-color: var(--hairline); }
   .block-row:not(:hover, :focus-within) .language:placeholder-shown { opacity: 0; }
