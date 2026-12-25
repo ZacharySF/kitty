@@ -146,7 +146,7 @@ describe("notes pages", () => {
     await until(async () => (await headings.getByRole("button").allTextContents()).join() === "Alpha,Beta,Gamma,Delta", "the headings are listed");
     await headings.getByRole("button", { name: "Beta" }).click();
     await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Block 3");
-    await page.getByRole("button", { name: "#synthetic", exact: true }).first().click();
+    await block(page, 2).getByText("#synthetic").click();
     await page.getByRole("complementary", { name: "Reference contexts" }).getByRole("heading", { name: "#synthetic" }).waitFor();
     assert.deepEqual(problems, []);
     await context.close();
@@ -319,7 +319,7 @@ describe("notes canvas background", () => {
     // 200px minimum; sample once it has been resized to fill the shown stage.
     await page.waitForFunction(() => {
       const node = document.querySelector("canvas[aria-label^='Infinite drawing canvas']");
-      return node?.width > 0 && Math.abs(node.getBoundingClientRect().width - node.closest(".canvas-stage").clientWidth) < 1;
+      return node?.width > 0 && node.getBoundingClientRect().width > 0 && Math.abs(node.getBoundingClientRect().width - node.closest(".canvas-stage").clientWidth) < 1;
     });
     const kitty = await sample();
     assert.deepEqual(kitty.colours, [kitty.void], "the empty canvas is not one flat void colour (grid, dots or nebula showed)");
