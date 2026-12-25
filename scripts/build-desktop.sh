@@ -20,12 +20,13 @@ fi
 npm --prefix web ci
 npm --prefix web run build
 # Module packs' payloads (docs/rust-core-design.md, milestone 3): LearnHarness (no source
-# checkout, Git, npm or system Node is required by installed Study) and the Terminal module's
-# pinned herdr release, checksum-verified.
+# checkout, Git, npm or system Node is required by installed Study), the Terminal module's
+# pinned herdr release and the Resumes module's pinned Typst, both checksum-verified.
 uv run --locked python desktop/package_learnharness.py
 uv run --locked python desktop/fetch_herdr.py
+uv run --locked python desktop/fetch_typst.py
 # Every pack becomes an archive plus the index the release signs and publishes: the Brain's
-# web code leaves the website the installers carry, the Python packs' libraries and the two
+# web code leaves the website the installers carry, the Python packs' libraries and the
 # programs leave the backend below.
 rm -rf desktop/.build/packs
 uv run --locked python scripts/build-packs.py --dist web/dist --out desktop/.build/packs
@@ -34,9 +35,6 @@ uv run --locked --with pyinstaller==6.16.0 python desktop/package_backend.py
 cargo build --release --locked --manifest-path server/Cargo.toml
 triple="$(rustc -vV | sed -n 's/^host: //p')"
 install -m 0755 server/target/release/rika-server "desktop/binaries/rika-server-$triple"
-# The Resume Workshop's Rust engine: sandboxed compiles, PDF inspection and imports.
-cargo build --release --locked --manifest-path workshop-engine/Cargo.toml
-install -D -m 0755 workshop-engine/target/release/kitty-workshop "desktop/binaries/kitty-workshop-$triple"
 # CI delegates the native build/sign/upload to the official Tauri action.
 if [ "$prepare_only" = true ]; then
   exit 0

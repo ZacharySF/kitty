@@ -74,6 +74,16 @@ def test_open_view_reaches_the_brain_math_and_rika(ctx):
     assert run(off, "open_view", view="rika").data == {"view": "rika"}
 
 
+@pytest.mark.parametrize("name", ["resumes", "my resumes", "Resume", "resume workshop", "workshop", "resume editor"])
+def test_every_name_of_the_resumes_page_opens_it_with_its_own_module(ctx, name):
+    assert view_for(name) == "workshop" and "resumes" not in VIEWS
+    ctx.app.modules = ("applyai",)
+    with pytest.raises(ToolError, match="resume module"):
+        run(ctx, "open_view", view="workshop")
+    ctx.app.modules = ("resume",)
+    assert run(ctx, "open_view", view="workshop").client == {"type": "navigate", "view": "workshop"}
+
+
 def test_rika_knows_the_apps_pages_by_their_names_on_screen_and_the_modules_they_need(ctx):
     from kitty.core.rika.focus import VIEW_LABELS
     source = (Path(__file__).parents[1] / "web/src/lib/workspace.ts").read_text(encoding="utf-8")

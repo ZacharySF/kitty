@@ -30,9 +30,6 @@ def test_install_launcher_preserves_workspace_and_runtime_environment(tmp_path):
     server.write_text('#!/bin/sh\nprintf "front started\\n"\n'
                       'exec "$(dirname "$0")/../libexec/kitty-workspace/kitty-web/kitty-web"\n')
     server.chmod(0o755)
-    workshop = build / "kitty-workshop-x86_64-unknown-linux-gnu"
-    workshop.write_text('#!/bin/sh\nprintf "workshop\\n"\n')
-    workshop.chmod(0o755)
     icon = build / "icon.png"
     icon.write_bytes(b"fixture icon")
     data = tmp_path / "user data"
@@ -41,6 +38,9 @@ def test_install_launcher_preserves_workspace_and_runtime_environment(tmp_path):
     (data / "kitty/application/kitty-web").write_bytes(b"old onefile")
     # herdr used to be installed beside the app; it is a pack now.
     (data / "kitty/application/bin/kitty-herdr").write_bytes(b"old herdr")
+    # The Resume Workshop's engine, and the copy its last update kept.
+    for name in ("kitty-workshop", "kitty-workshop.previous"):
+        (data / "kitty/application/bin" / name).write_bytes(b"old engine")
     workspace = tmp_path / "existing workspace"
     workspace.mkdir()
     database = workspace / "apply.db"
@@ -52,7 +52,7 @@ def test_install_launcher_preserves_workspace_and_runtime_environment(tmp_path):
     env = os.environ | {"XDG_DATA_HOME": str(data), "XDG_BIN_HOME": str(tmp_path / "user bin"),
                         "LD_LIBRARY_PATH": "/fixture/nix/lib", "GST_PLUGIN_SYSTEM_PATH_1_0": "/fixture/nix/gstreamer"}
     result = subprocess.run([sys.executable, str(ROOT / "scripts/install-desktop.py"),
-                             "--binary", str(binary), "--backend", str(backend), "--server", str(server), "--workshop", str(workshop),
+                             "--binary", str(binary), "--backend", str(backend), "--server", str(server),
                              "--icon", str(icon), "--workspace", str(workspace)], env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     entry = (data / "applications/com.zacharysf.kitty.desktop").read_text()
@@ -65,6 +65,12 @@ def test_install_launcher_preserves_workspace_and_runtime_environment(tmp_path):
     assert database.read_bytes() == b"untouched database"
     assert sentinel.read_text() == "keep user configuration"
     assert "Terminal=false" in entry
+    # The resumes also open alone, from an entry of their own.
+    alone = (data / "applications/com.zacharysf.kitty.resumes.desktop").read_text()
+    fields = dict(line.split("=", 1) for line in alone.splitlines()[1:])
+    assert fields["Name"] == "Resumes" and Path(fields["Icon"]).read_bytes() == (ROOT / "desktop/icons/resumes.png").read_bytes()
+    opened = subprocess.run(shlex.split(fields["Exec"]), env={"PATH": os.environ["PATH"], "HOME": str(tmp_path)}, capture_output=True, text=True)
+    assert opened.stdout.splitlines()[2:5] == ["--workspace", str(workspace), "--resumes"]
     application = data / "kitty/application"
     assert (application / "bin/kitty-workspace").is_file()
     assert (application / "libexec/kitty-workspace/kitty-web/_internal/website.txt").read_text() == "bundled data"
@@ -72,13 +78,11 @@ def test_install_launcher_preserves_workspace_and_runtime_environment(tmp_path):
     assert not (application / "bin/kitty-herdr").exists()
     installed_server = application / "bin/rika-server"
     assert installed_server.read_bytes() == server.read_bytes() and os.access(installed_server, os.X_OK)
-    # The desktop app runs the Resume Workshop's Rust engine only from beside its own executable.
-    installed_workshop = application / "bin/kitty-workshop"
-    assert installed_workshop.read_bytes() == workshop.read_bytes() and os.access(installed_workshop, os.X_OK)
+    assert not list((application / "bin").glob("kitty-workshop*"))
     # Reinstalling swaps in a whole new backend directory and keeps the replaced one.
     (backend / "_internal/website.txt").write_text("new data")
     again = subprocess.run([sys.executable, str(ROOT / "scripts/install-desktop.py"),
-                            "--binary", str(binary), "--backend", str(backend), "--server", str(server), "--workshop", str(workshop),
+                            "--binary", str(binary), "--backend", str(backend), "--server", str(server),
                             "--icon", str(icon), "--workspace", str(workspace)], env=env, capture_output=True, text=True)
     assert again.returncode == 0, again.stderr
     assert (application / "libexec/kitty-workspace/kitty-web/_internal/website.txt").read_text() == "new data"
@@ -97,7 +101,7 @@ def test_install_without_workspace_uses_native_default(tmp_path):
     backend.mkdir()
     (backend / "kitty-web").write_bytes(binary.read_bytes())
     result = subprocess.run([sys.executable, str(ROOT / "scripts/install-desktop.py"), "--binary", str(binary),
-                             "--backend", str(backend), "--server", str(binary), "--workshop", str(binary), "--icon", str(icon)],
+                             "--backend", str(backend), "--server", str(binary), "--icon", str(icon)],
                             env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     launch = subprocess.run([str(tmp_path / "bin/kitty-workspace")], env=env, capture_output=True, text=True)
@@ -264,7 +268,7 @@ def _web_pack_build(tmp_path: Path) -> tuple[list[str], Path, Path]:
     (packs / "packs.json").write_text(json.dumps({"format": 1, "version": "9.9.9", "packs": [
         {"id": "brain", "version": "9.9.9", "file": "rika-pack-brain-9.9.9.tar.gz"}]}))
     command = [sys.executable, str(ROOT / "scripts/install-desktop.py"), "--binary", str(binary),
-               "--backend", str(backend), "--server", str(binary), "--workshop", str(binary),
+               "--backend", str(backend), "--server", str(binary),
                "--icon", str(icon), "--packs", str(packs)]
     return command, packs, tmp_path / "data/kitty/application/libexec/kitty-workspace/kitty-web/_internal/website"
 

@@ -7,6 +7,12 @@
       "packs": ["discovery"]
     },
     {
+      "id": "resume",
+      "label": "Resumes",
+      "description": "Write resumes from your facts",
+      "packs": ["typst"]
+    },
+    {
       "id": "workspace",
       "label": "Workspace",
       "description": "Write notes, plan your days and review cards on a schedule",
@@ -43,12 +49,17 @@
       "packs": ["brain"]
     }
   ],
-  "default": ["applyai", "workspace", "math", "learnharness", "terminal", "voice"],
+  "default": ["applyai", "resume", "workspace", "math", "learnharness", "terminal", "voice"],
   "packs": [
     {
       "id": "discovery",
       "label": "Job aggregators",
       "description": "JobSpy's search of Indeed, Google Jobs, ZipRecruiter and Glassdoor (python-jobspy, pandas)."
+    },
+    {
+      "id": "typst",
+      "label": "Typst",
+      "description": "The Typst program that draws resume pages."
     },
     {
       "id": "math",

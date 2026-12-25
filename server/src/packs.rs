@@ -27,7 +27,7 @@
 //!
 //! Under `$XDG_DATA_HOME/kitty/packs/`: `installed.json`, one `<id>-<version>-<random>/`
 //! directory per installed pack (`pack.json`, then `web/...`, `python/...`, `learnharness/...`
-//! or `bin/herdr`), the verified index cache (`index.json`, `index.json.sig`), `.tmp-*`
+//! or `bin/herdr`, `bin/typst`), the verified index cache (`index.json`, `index.json.sig`), `.tmp-*`
 //! downloads in progress and `.lock`.
 
 use std::collections::HashMap;
@@ -238,7 +238,7 @@ pub fn unpack(archive: &Path, entry: &Entry, tree: &Path) -> Result<(), String> 
             if let Some(parent) = target.parent() {
                 fs::DirBuilder::new().recursive(true).mode(0o755).create(parent).map_err(bad)?;
             }
-            // Programs (herdr, Node.js) stay executable; nothing is ever setuid or writable by others.
+            // Programs (herdr, Typst, Node.js) stay executable; nothing is ever setuid or writable by others.
             let executable = item.header().mode().map_err(bad)? & 0o111 != 0;
             let mut output = OpenOptions::new().write(true).create_new(true).mode(if executable { 0o755 } else { 0o644 })
                 .open(&target).map_err(bad)?;

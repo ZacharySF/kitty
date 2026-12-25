@@ -17,6 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.fixture
 def fetcher(monkeypatch):
+    # `python desktop/fetch_herdr.py` finds its neighbour the same way.
+    monkeypatch.syspath_prepend(str(ROOT / "desktop"))
     module = runpy.run_path(str(ROOT / "desktop" / "fetch_herdr.py"))
     pins = module["PINS"]
     pins.clear()

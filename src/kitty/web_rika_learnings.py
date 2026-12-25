@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 
 from kitty.core.rika import learnings
+from kitty.core.rika.tools import resumes
 
 PREFIX = "/api/rika/learnings"
 _ITEM = re.compile(re.escape(PREFIX) + r"/([1-9][0-9]{0,17})/(pin|forget)", re.ASCII)
@@ -44,7 +45,7 @@ def get(app, conn, path, query):
         return None
     if query:
         raise _error(400, "This route does not accept query parameters")
-    learnings.refresh(conn, app.config.resume_terms, modules=app.modules)
+    learnings.refresh(conn, app.config.resume_terms, resumes(app, conn), modules=app.modules)
     return learnings.overview(conn)
 
 

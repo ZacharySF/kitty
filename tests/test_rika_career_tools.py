@@ -9,22 +9,19 @@ from __future__ import annotations
 import dataclasses
 import threading
 from datetime import timedelta
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-import yaml
 
-from kitty.config import ResumeTermsFile
+from kitty import web_resume
 from kitty.core import applications, favorites, jobs, reminders
+from kitty.core.resume import library
 from kitty.core.rika import career_tools, tools
 from kitty.core.rika.tools import Context, ToolError, validate
-from kitty.core.workshop import ai, store
 from kitty.dates import now, to_iso
+from test_resume_library import VOCABULARY
+from test_resume_studio import folder  # noqa: F401 — two resumes and a fact file
 
-ROOT = Path(__file__).resolve().parents[1]
-VOCABULARY = ResumeTermsFile.model_validate(
-    yaml.safe_load((ROOT / "config" / "resume_terms.yaml.example").read_text(encoding="utf-8")))
 TOOLS = {tool.name: tool for tool in career_tools.TOOLS}
 NAMES = ("list_jobs", "read_job", "list_applications", "pipeline_summary", "list_reminders", "queue_job",
          "favorite_job", "update_application_status", "match_job_to_resume")
@@ -237,28 +234,31 @@ def test_update_application_status_describes_first_and_changes_only_when_run(ctx
         run(ctx, "update_application_status", status="offer")
 
 
-def test_match_job_to_resume_compares_posting_terms_only_with_consent(ctx):
-    conn = ctx.conn
-    made = job(conn, "Firmware Intern", company="Python Robotics",
-               jd_text="Python Robotics wants firmware experience, C++, Linux and an RTOS.")
-    store.create_doc(conn, title="Master", format="html", source="<p>Wrote firmware in C++ for robots.</p>")
-    ai.save_fact(conn, text="Built a small RTOS scheduler for a class", source="class project", confirmed=True)
-    ai.save_fact(conn, text="I use Linux daily", source="me", confirmed=False)
+def test_match_job_to_resume_names_the_best_resume_only_with_consent(ctx, folder):  # noqa: F811
+    conn, app = ctx.conn, ctx.app
+    made = job(conn, "Data Intern", company="Python Robotics", jd_text="Python Robotics wants C, Python and SQL.")
+    asks = run(ctx, "match_job_to_resume", job_id=made.id)
+    assert asks.data["asked"] == ["C", "Python", "SQL"] and asks.summary == "Data Intern asks for 3 terms"
 
-    private = run(ctx, "match_job_to_resume", job_id=made.id)
-    assert private.data["asked"] == ["C++", "Firmware", "Linux", "RTOS"]
-    assert "found" not in private.data and "Resume Workshop" in private.data["note"]
+    app.modules, app.live = ("workspace", "applyai", "resume"), SimpleNamespace(broadcast=lambda event: None)
+    web_resume.start(app)
+    try:
+        library.move(conn, str(folder))
+        private = run(ctx, "match_job_to_resume", job_id=made.id)
+        assert private.data == asks.data and "enable_resume_help" in private.data["note"]
 
-    ai.update_settings(conn, enabled=True)
-    report = run(ctx, "match_job_to_resume", job_id=made.id)
-    assert report.data["document"]["title"] == "Master" and report.data["compared_with"] == "document source"
-    assert report.data["found"] == ["C++", "Firmware"] and report.data["missing"] == ["Linux", "RTOS"]
-    # Only confirmed facts back a missing term.
-    assert [item["term"] for item in report.data["backed_by_facts"]] == ["RTOS"]
-    assert report.summary == "Firmware Intern asks for 4 terms; your resume has 2"
+        library.show_to_rika(conn, True)
+        report = run(ctx, "match_job_to_resume", job_id=made.id)
+        assert report.data["resume"] == {"id": "first.yaml", "title": "first"}
+        assert (report.data["found"], report.data["missing"], report.data["backed_by_facts"]) == (["C", "Python"], ["SQL"], [])
+        assert report.summary == "Data Intern asks for 3 terms; first has 2"
+        # Held against the one that is named, Python is only a fact.
+        named = run(ctx, "match_job_to_resume", job_id=made.id, resume_id="second.yaml").data
+        assert (named["resume"]["id"], named["missing"], named["backed_by_facts"]) == ("second.yaml", ["Python", "SQL"], ["Python"])
 
-    bare = job(conn, "Empty Intern", jd_text="")
-    with pytest.raises(ToolError, match="description"):
-        run(ctx, "match_job_to_resume", job_id=bare.id)
-    with pytest.raises(ToolError, match="document"):
-        run(ctx, "match_job_to_resume", job_id=made.id, doc_id="missing-doc")
+        with pytest.raises(ToolError, match="description"):
+            run(ctx, "match_job_to_resume", job_id=job(conn, "Empty Intern", jd_text="").id)
+        with pytest.raises(ToolError, match="no resume"):
+            run(ctx, "match_job_to_resume", job_id=made.id, resume_id="missing.yaml")
+    finally:
+        web_resume.stop(app)

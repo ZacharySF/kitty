@@ -216,7 +216,6 @@ def test_resume_pdf_selection_and_pinned_history(front, workspace, posting, tmp_
     resume = resumes.add_resume(workspace.conn, "Synthetic library entry", pdf)
     status, library, _ = front.request("/api/resumes")
     assert status == 200 and library["resumes"][0]["available"] is True
-    assert library["versions"] == []
     assert "file_path" not in library["resumes"][0]
     endpoint = f"/api/jobs/{posting.id}"
     assert front.request(endpoint, {"action": "resume", "value": resume.id})[0] == 200

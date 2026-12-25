@@ -1,11 +1,9 @@
-"""Rika's application and resume-tailoring tools: the preparation run and Workshop batches
-start only from an approved card, through the same reviewed effects the job list and
-Resume Workshop use. Nothing here submits an application. Synthetic data only."""
+"""Rika's application tools: the preparation run starts only from an approved card, through the
+same reviewed effect the job list uses. Nothing here submits an application. Synthetic data only."""
 from __future__ import annotations
 
 import dataclasses
 import threading
-from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
@@ -13,12 +11,11 @@ import pytest
 from kitty import web_automation
 from kitty.core import applications, effects, favorites, jobs
 from kitty.core.apply.filler import FillReport
-from kitty.core.rika import apply_tools, resume_tools, tools
+from kitty.core.rika import apply_tools, tools
 from kitty.core.rika.tools import Context, ToolError, validate
-from kitty.core.workshop import ai, batches, store
 from kitty.web_tasks import TaskRunner
 
-TOOLS = {tool.name: tool for tool in (*apply_tools.TOOLS, *resume_tools.TOOLS)}
+TOOLS = {tool.name: tool for tool in apply_tools.TOOLS}
 
 
 @pytest.fixture
@@ -66,16 +63,12 @@ def capture_start(app, monkeypatch):
     return started
 
 
-def test_the_tools_are_applyai_and_only_the_launches_wait_for_approval():
-    effects_of = {name: tool.effect for name, tool in TOOLS.items()}
-    assert {name: effects_of[name] for name in (
-        "plan_applications", "prepare_applications", "application_preparation_status", "stop_application_preparation",
-        "enable_hosted_resume_editing", "tailor_resumes", "resume_tailoring_status")} == {
+def test_the_tools_are_applyai_and_only_the_launch_waits_for_approval():
+    assert {name: tool.effect for name, tool in TOOLS.items()} == {
         "plan_applications": "read", "prepare_applications": "outward", "application_preparation_status": "read",
-        "stop_application_preparation": "change", "enable_hosted_resume_editing": "outward",
-        "tailor_resumes": "outward", "resume_tailoring_status": "read"}
+        "stop_application_preparation": "change"}
     assert all(tool.module == "applyai" for tool in apply_tools.TOOLS)
-    assert {tool.name for tool in apply_tools.TOOLS} <= set(tools.registry())
+    assert set(TOOLS) <= set(tools.registry())
     # No argument can submit, tick consent or turn on paid recovery.
     for bad in ({"job_ids": [1], "submit": True}, {"job_ids": [1], "authorize_recovery_ai": True},
                 {"job_ids": [1], "accept_terms": True}, {"job_ids": list(range(1, 52))}, {"sign_in": True}):
@@ -192,52 +185,3 @@ def test_status_reports_each_form_and_stop_keeps_the_tabs(ctx, app):
 
 def test_status_when_nothing_ran(ctx):
     assert run(ctx, "application_preparation_status").summary == "No application preparation has run since rika! started"
-
-
-def master(workspace):
-    return store.create_doc(workspace.conn, title="Synthetic master", format="html", source="<p>Built test rigs.</p>")
-
-
-def test_enabling_hosted_editing_is_an_approved_opt_in_that_says_what_leaves(ctx, workspace):
-    summary, detail = describe(ctx, "enable_hosted_resume_editing", max_cost_usd=0.25)
-    assert summary == "Turn on hosted resume editing"
-    assert "Contact redaction does not anonymize work history" in detail and "$0.25" in detail
-    assert not ai.get_settings(workspace.conn)["enabled"]
-    result = run(ctx, "enable_hosted_resume_editing", max_cost_usd=0.25)
-    settings = ai.get_settings(workspace.conn)
-    assert settings["enabled"] and Decimal(settings["max_cost_usd"]) == Decimal("0.25")
-    assert result.summary == "Turned on hosted resume editing (at most $0.25 per request)"
-
-
-def test_tailor_resumes_needs_the_opt_in_and_saved_descriptions(ctx, workspace):
-    doc = master(workspace)
-    described = posting(workspace, "Controls intern", number=10, jd_text="Build test rigs.")
-    with pytest.raises(ToolError, match="Enable hosted resume editing"):
-        describe(ctx, "tailor_resumes", job_ids=[described.id], doc_id=doc["id"])
-    ai.update_settings(workspace.conn, enabled=True, model_id="synthetic/model", max_cost_usd="0.10")
-    bare = posting(workspace, "Bare intern", number=11)
-    with pytest.raises(ToolError, match="Bare intern at Synthetic Example has no saved description"):
-        describe(ctx, "tailor_resumes", job_ids=[described.id, bare.id], doc_id=doc["id"])
-
-
-def test_tailor_resumes_card_caps_the_batch_and_run_starts_it(ctx, workspace, app, monkeypatch):
-    doc = master(workspace)
-    ai.update_settings(workspace.conn, enabled=True, model_id="synthetic/model", max_cost_usd="0.10")
-    first = posting(workspace, "Controls intern", number=12, jd_text="Build test rigs.")
-    second = posting(workspace, "Firmware intern", number=13, jd_text="Write firmware.")
-    summary, detail = describe(ctx, "tailor_resumes", job_ids=[first.id, second.id])
-    assert summary == "Tailor Synthetic master for 2 jobs (at most $0.20)"
-    assert "Controls intern at Synthetic Example" in detail and "synthetic/model" in detail
-    assert "nothing is applied, exported or sent to a company" in detail
-    ran = threading.Event()
-    monkeypatch.setattr(batches, "run", lambda app_, conn, batch_id: ran.set() or batches.get(conn, batch_id))
-    result = run(ctx, "tailor_resumes", job_ids=[first.id, second.id])
-    assert ran.wait(5)
-    batch = batches.get(workspace.conn, result.data["batch_id"])
-    assert batch["master_id"] == doc["id"] and Decimal(batch["max_cost_usd"]) == Decimal("0.20")
-    assert [item["job_id"] for item in batch["items"]] == [first.id, second.id]
-    assert result.client == {"type": "navigate", "view": "workshop"}
-    status = run(ctx, "resume_tailoring_status")
-    assert status.data["batch_id"] == batch["id"]
-    assert status.summary == "Tailoring Synthetic master for 2 jobs: 2 queued"
-    assert workspace.conn.execute("SELECT COUNT(*) FROM applications").fetchone()[0] == 0

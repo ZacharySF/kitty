@@ -5,8 +5,8 @@ The backend is a PyInstaller onedir, not a onefile: a onefile unpacks its whole 
 shipped unpacked (tauri.conf.json ``files``) and started in place by the desktop shell.
 
 It is the base only (docs/rust-core-design.md, milestone 3): the module packs' Python
-libraries (scripts/build-packs.py ``backend_excludes``), LearnHarness and herdr are downloads
-that rika-server installs and kitty.packs loads, so they are left out here.
+libraries (scripts/build-packs.py ``backend_excludes``), LearnHarness, herdr and Typst are
+downloads that rika-server installs and kitty.packs loads, so they are left out here.
 """
 from __future__ import annotations
 
@@ -50,6 +50,7 @@ def main() -> None:
         shutil.copyfile(source, examples / source.name)
     binaries = desktop / "binaries"
     excluded = _build_packs(root).backend_excludes()
+    dictionary = Path(importlib.util.find_spec("spellchecker").origin).parent / "resources/en.json.gz"
     command = [
         # Output: binaries/kitty-web/{kitty-web,_internal/}; sys._MEIPASS is _internal.
         sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onedir",
@@ -62,11 +63,13 @@ def main() -> None:
         "--add-data", f"{root / 'third_party/grinstead-snell'}:grinstead-snell",
         # The kitty Tern plugin's source (kitty.core.tern_plugin copies it into a workspace).
         "--add-data", f"{root / 'integrations/tern'}:tern-plugin",
+        # kitty.core.resume.lint checks English only; the other dictionaries are 6 MB nobody uses.
+        "--add-data", f"{dictionary}:spellchecker/resources",
         *(item for module in excluded for item in ("--exclude-module", module)),
     ]
     # These adapters load data/native libraries dynamically. Optional packages
     # are collected only when present in the project's locked environment.
-    for module in ("curl_cffi", "textual", "mcp", "google.auth", "google_auth_oauthlib", "fsrs", "icalendar", "pymupdf", "PIL", "zstandard"):
+    for module in ("curl_cffi", "textual", "mcp", "google.auth", "google_auth_oauthlib", "fsrs", "icalendar", "pymupdf", "PIL", "zstandard", "ruamel.yaml"):
         if importlib.util.find_spec(module) is not None:
             command.extend(["--collect-all", module])
     command.append(str(desktop / "backend.py"))
@@ -78,6 +81,9 @@ def main() -> None:
         raise SystemExit("Packaged backend lacks the executable kitty-web")
     if not (internal / "website/index.html").is_file():
         raise SystemExit("Packaged backend lacks the website")
+    for needed in (f"{package}/core/resume/assets/resume.typ", f"{package}/core/resume/terms.yaml", "spellchecker/resources/en.json.gz"):
+        if not (internal / needed).is_file():
+            raise SystemExit(f"Packaged backend lacks {needed}, which the Resumes module reads")
     # A pack's payload in the base would make it "built in" and the download pointless.
     for leaked in ("learnharness", *excluded):
         if (internal / leaked).exists():
@@ -88,9 +94,9 @@ def main() -> None:
         for name in directories:
             if os.path.islink(os.path.join(folder, name)):
                 raise SystemExit(f"Packaged backend has a linked directory: {os.path.join(folder, name)}")
-    # The onefile sidecar this layout replaced, and the herdr sidecar that is now a pack, must
-    # not be picked up by an installer.
-    for stale in (*binaries.glob("kitty-web-*"), *binaries.glob("kitty-herdr-*")):
+    # The onefile sidecar this layout replaced, the herdr sidecar that is now a pack and the
+    # Resume Workshop's engine must not be picked up by an installer.
+    for stale in (*binaries.glob("kitty-web-*"), *binaries.glob("kitty-herdr-*"), *binaries.glob("kitty-workshop-*")):
         stale.unlink()
     print(f"Packaged relocatable backend directory: {target}")
 

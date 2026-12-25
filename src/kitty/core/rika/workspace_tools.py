@@ -27,7 +27,7 @@ VIEWS: dict[str, str | None] = {
     "learnharness": "learnharness", "notes": "workspace", "quick-notes": "workspace", "sheets": "workspace",
     "schema": "workspace", "documents": "workspace", "flashcards": "workspace", "math": "math", "jobs": "applyai",
     "queue": "applyai", "pipeline": "applyai", "profile": "applyai", "questions": "applyai", "sources": "applyai",
-    "reports": "applyai", "workshop": "applyai", "resumes": "applyai", "rika": None, "brain": "brain",
+    "reports": "applyai", "workshop": "resume", "rika": None, "brain": "brain",
     "herdr": "terminal", "tern": "terminal", "agent-skills": "terminal", "settings": None,
 }
 #: Other names people use for views, for "open my mind maps" and the like; the names on screen come from focus.py.
@@ -40,7 +40,8 @@ VIEW_ALIASES = {
     "job queue": "queue", "applications": "pipeline", "application board": "pipeline", "application list": "pipeline",
     "reminders": "pipeline", "status emails": "pipeline", "application questions": "questions",
     "find companies": "sources", "reports": "reports", "job profile": "profile",
-    "resume editor": "workshop", "maths": "math", "mathematics": "math",
+    "resume": "workshop", "resume workshop": "workshop", "resume files": "workshop", "resume editor": "workshop",
+    "maths": "math", "mathematics": "math",
     "math practice": "math", "rika chat": "rika", "chat": "rika", "spreadsheets": "sheets", "spreadsheet": "sheets",
     "sheet": "sheets", "tricks log": "sheets",
 }

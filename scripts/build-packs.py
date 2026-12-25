@@ -11,8 +11,8 @@ only the executable bit kept). server/src/packs.rs installs them; kitty.packs us
   desktop/package_backend.py leaves the same modules out of the frozen backend
   (`backend_excludes`).
 * Program packs: LearnHarness (`learnharness/` from desktop/package_learnharness.py, its
-  licences and source under `licenses/`) and herdr (`bin/herdr` from desktop/fetch_herdr.py
-  with its licence).
+  licences and source under `licenses/`), herdr (`bin/herdr` from desktop/fetch_herdr.py) and
+  Typst (`bin/typst` from desktop/fetch_typst.py), each with its licence.
 
 The index `packs.json` lists each archive's size, SHA-256 and unpacked size. The release
 workflow signs it with the updater key (`tauri signer sign`, `packs.json.sig`) and
@@ -39,7 +39,7 @@ INDEX = "packs.json"
 FILES = "pack-files.json"
 BUILD = ROOT / "desktop/.build"
 sys.path.insert(0, str(ROOT / "src"))
-from kitty.packs import HERDR, PYTHON  # noqa: E402
+from kitty.packs import BINARIES, PYTHON  # noqa: E402
 
 #: A member of an archive: its name and either its bytes or the file to read, and whether it runs.
 Member = tuple[str, "bytes | Path", bool]
@@ -217,7 +217,18 @@ def herdr_members(build: Path = BUILD, root: Path = ROOT) -> list[Member]:
     binary = build / "herdr/herdr"
     if not binary.is_file():
         raise ValueError("pack herdr: run desktop/fetch_herdr.py first")
-    return [(HERDR, binary, True), ("licenses/herdr/LICENSE", root / "desktop/third_party/herdr/LICENSE", False)]
+    return [(BINARIES["herdr"][0], binary, True), *_tree(root / "desktop/third_party/herdr", "licenses/herdr")]
+
+
+def typst_members(build: Path = BUILD, root: Path = ROOT) -> list[Member]:
+    binary = build / "typst/typst"
+    if not binary.is_file():
+        raise ValueError("pack typst: run desktop/fetch_typst.py first")
+    return [(BINARIES["typst"][0], binary, True), *_tree(root / "desktop/third_party/typst", "licenses/typst")]
+
+
+def program_members(build: Path = BUILD) -> dict[str, list[Member]]:
+    return {"learnharness": learnharness_members(build), "herdr": herdr_members(build), "typst": typst_members(build)}
 
 
 # ------------------------------------------------------------------ the release
@@ -227,8 +238,8 @@ def build(dist: Path, out: Path, version: str, *, strip: bool = True, programs: 
     """Write every pack into `out`; return the index.
 
     Web packs come from `dist`'s pack-files.json (their files leave `dist` unless `strip` is
-    off); with `python` the Python packs, and with `programs` (desktop/.build) LearnHarness and
-    herdr too: a release builds all of them."""
+    off); with `python` the Python packs, and with `programs` (desktop/.build) the
+    program packs too: a release builds all of them."""
     listed = json.loads((dist / FILES).read_text(encoding="utf-8"))
     out.mkdir(parents=True, exist_ok=True)
     packs: dict[str, list[Member]] = {}
@@ -242,8 +253,7 @@ def build(dist: Path, out: Path, version: str, *, strip: bool = True, programs: 
         for pack, names in python_distributions().items():
             packs[pack] = python_members(names)
     if programs is not None:
-        packs["learnharness"] = learnharness_members(programs)
-        packs["herdr"] = herdr_members(programs)
+        packs.update(program_members(programs))
     entries = [write_archive(out / archive_name(pack, version), pack, version, members)
                for pack, members in sorted(packs.items())]
     if strip:

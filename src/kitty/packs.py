@@ -6,7 +6,8 @@ web code the front serves; the others are what this Python worker loads:
 * ``discovery``, ``math``, ``voice``: Python distributions (``PYTHON``), an extra
   ``python/`` folder on ``sys.path``;
 * ``learnharness``: the LearnHarness app and its Node.js runtime (``learnharness/``);
-* ``herdr``: the pinned herdr binary (``bin/herdr``), handed on as ``$KITTY_HERDR``.
+* ``herdr``: the pinned herdr binary (``bin/herdr``), handed on as ``$KITTY_HERDR``;
+* ``typst``: the pinned Typst that draws resumes (``bin/typst``), handed on as ``$KITTY_TYPST``.
 
 A source checkout and a full build carry all of them ("built in"). The base desktop install
 carries none: rika-server reads its signed installs (server/src/packs.rs) and passes the
@@ -22,6 +23,9 @@ import functools
 import importlib.util
 import json
 import os
+import re
+import shutil
+import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -37,10 +41,13 @@ PYTHON: dict[str, tuple[tuple[str, ...], str]] = {
 }
 #: Packs the page loads (web code, served by the front); never missing from the worker's view.
 WEB = frozenset({"brain", "themes", "animations"})
-PROGRAMS = frozenset({"learnharness", "herdr"})
+PROGRAMS = frozenset({"learnharness", "herdr", "typst"})
+#: The program packs that are one binary: its path in the pack, and the variable that names the one to run.
+BINARIES: dict[str, tuple[str, str]] = {"herdr": ("bin/herdr", "KITTY_HERDR"), "typst": ("bin/typst", "KITTY_TYPST")}
+#: Typst writes tagged PDFs, which screen readers and forms can follow, since this version.
+TYPST_FROM = (0, 14)
 LABELS: dict[str, str] = {pack["id"]: pack["label"] for pack in REGISTRY["packs"]}
 ENVIRONMENT = "KITTY_PACKS"
-HERDR = "bin/herdr"
 
 
 class PackMissing(RuntimeError):
@@ -71,13 +78,34 @@ def _executable(path: str | Path | None) -> bool:
     return bool(path) and Path(path).is_file() and os.access(path, os.X_OK)
 
 
+@functools.cache
+def _draws(program: str) -> bool:
+    """Whether this Typst is new enough for the pages, which are tagged PDFs."""
+    try:
+        said = subprocess.run([program, "--version"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    version = re.match(r"typst (\d+)\.(\d+)", said)
+    return version is not None and (int(version[1]), int(version[2])) >= TYPST_FROM
+
+
+def typst() -> str | None:
+    """The Typst that draws resumes: the one ``$KITTY_TYPST`` names, which an installed pack sets, else this computer's own."""
+    named = os.environ.get(BINARIES["typst"][1], "").strip()
+    found = named if _executable(named) else shutil.which("typst")
+    return found if found and _draws(found) else None
+
+
+def _runnable(pack: str) -> bool:
+    """Whether a ``BINARIES`` program can run now. herdr is only the one its variable names."""
+    return typst() is not None if pack == "typst" else _executable(os.environ.get(BINARIES[pack][1], "").strip())
+
+
 def _built_in() -> frozenset[str]:
     found = {pack for pack, (_dists, probe) in PYTHON.items() if importlib.util.find_spec(probe) is not None}
     if (_bundle() / "learnharness/server.js").is_file():
         found.add("learnharness")
-    if _executable(os.environ.get("KITTY_HERDR", "").strip()):
-        found.add("herdr")
-    return frozenset(found)
+    return frozenset(found | {pack for pack in BINARIES if _runnable(pack)})
 
 
 def _installed() -> dict[str, Path]:
@@ -101,8 +129,9 @@ def state() -> State:
         if pack in PYTHON and (folder / "python").is_dir():
             # After the bundle's own paths: the base's copy of any shared library wins.
             sys.path.append(str(folder / "python"))
-        elif pack == "herdr" and _executable(folder / HERDR):
-            os.environ["KITTY_HERDR"] = str(folder / HERDR)
+        elif pack in BINARIES and _payload_present(pack, folder):
+            path, variable = BINARIES[pack]
+            os.environ[variable] = str(folder / path)
     importlib.invalidate_caches()
     return State(built_in, {pack: folder for pack, folder in installed.items() if _payload_present(pack, folder)})
 
@@ -112,15 +141,15 @@ def _payload_present(pack: str, folder: Path) -> bool:
         return importlib.util.find_spec(PYTHON[pack][1]) is not None
     if pack == "learnharness":
         return (folder / "learnharness/server.js").is_file()
-    return _executable(folder / HERDR)
+    return _executable(folder / BINARIES[pack][0])
 
 
 def loaded(pack: str) -> bool:
-    # herdr is whatever $KITTY_HERDR names now (Settings reads the same variable); the
-    # installed pack's binary was put there by `state`.
-    if pack == "herdr":
+    # A binary is whatever its variable names now (Settings reads the same one); the
+    # installed pack's was put there by `state`.
+    if pack in BINARIES:
         state()
-        return _executable(os.environ.get("KITTY_HERDR", "").strip())
+        return _runnable(pack)
     return state().loaded(pack)
 
 

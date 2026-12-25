@@ -56,8 +56,7 @@ NON_CONTENT_PREFIXES = frozenset({
     # setup calls write nothing, so no sheet route needs a separate record event.
     "sheets",
     "math",  # practice controls; math_attempts and math_sprints are their own history
-    # Resume Workshop: workshop_revisions, proposals and batch items are its own history.
-    "workshop", "workshop-ai", "workshop-batches",
+    "resume",  # the resumes are files with a history of their own
 })
 #: Non-content routes inside content sections.
 SKIP = tuple(re.compile(pattern) for pattern in (

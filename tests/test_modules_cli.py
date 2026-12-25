@@ -176,7 +176,7 @@ def test_init_in_a_pre_module_workspace_keeps_every_module(home):
     shutil.copy(config / "tracks.yaml.example", config / "tracks.yaml")
     result = run("init", "--yes")
     assert result.exit_code == 0, result.output
-    assert "applyai, workspace" in flat(result)
+    assert "applyai, resume, workspace" in flat(result)
 
 
 def test_init_rejects_an_unknown_module_without_writing_anything(home):

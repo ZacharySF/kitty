@@ -1,28 +1,20 @@
-"""The Find table's fit cell and the job detail's Fit tab: posting skills against the resume.
+"""The Find table's fit cell and the job detail's Fit tab over HTTP: what each posting asks for against the resumes, and its pay.
 
-A posting's skills are the config/resume_terms.yaml terms it asks for (the ATS check's
-list). Each is covered by the resume Rika would compare (the job's tailored Workshop copy,
-else the newest master) or by a fact the user confirmed, or by neither. The local page
-shows it without the hosted-editing switch: nothing leaves the machine.
+Which resume is named and what covers a skill is ``kitty.core.resume.library.fit`` (tests/test_resume_library.py).
 """
 from __future__ import annotations
 
 import dataclasses
 import json
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-import yaml
 
-from kitty import web_jobs
-from kitty.config import ResumeTermsFile
+from kitty import web_jobs, web_resume
 from kitty.core import jobs, pay
-from kitty.core.workshop import ai, ats, store
-
-ROOT = Path(__file__).resolve().parents[1]
-VOCABULARY = ResumeTermsFile.model_validate(
-    yaml.safe_load((ROOT / "config" / "resume_terms.yaml.example").read_text(encoding="utf-8")))
+from kitty.core.resume import library
+from test_resume_library import VOCABULARY
+from test_resume_studio import folder  # noqa: F401 — two resumes and a fact file
 
 
 def job(conn, title, company="Example Robotics", **extra):
@@ -31,55 +23,17 @@ def job(conn, title, company="Example Robotics", **extra):
     return made
 
 
-def app_for(workspace):
-    return SimpleNamespace(settings=workspace.settings,
-                           config=dataclasses.replace(workspace.config, resume_terms=VOCABULARY),
-                           _no_query=lambda query: None)
+@pytest.fixture
+def app(workspace):
+    made = SimpleNamespace(settings=workspace.settings, config=dataclasses.replace(workspace.config, resume_terms=VOCABULARY),
+                           modules=("applyai", "resume"), live=SimpleNamespace(broadcast=lambda event: None))
+    web_resume.start(made)
+    yield made
+    web_resume.stop(made)
 
 
-def test_fit_ticks_posting_skills_covered_by_the_resume_or_a_confirmed_fact(workspace):
-    conn = workspace.conn
-    made = job(conn, "Firmware Intern", company="Python Robotics",
-               jd_text="Python Robotics wants firmware experience, C++, Linux and an RTOS.")
-    store.create_doc(conn, title="Master", format="html", source="<p>Wrote firmware in C++ for robots.</p>")
-    ai.save_fact(conn, text="Built a small RTOS scheduler for a class", source="class project", confirmed=True)
-    ai.save_fact(conn, text="I use Linux daily", source="me", confirmed=False)
-    # The hosted-editing switch stays off: the local page needs no consent to show your own data.
-    assert ai.get_settings(conn)["enabled"] is False
-
-    [report] = ats.fit(conn, workspace.settings, VOCABULARY, [made.id])
-    assert report["job_id"] == made.id
-    assert report["document"]["title"] == "Master" and report["compared_with"] == "document source"
-    assert [(skill["term"], skill["covered"]) for skill in report["skills"]] == [
-        ("C++", "resume"), ("Firmware", "resume"), ("RTOS", "fact"), ("Linux", None)]
-    assert report["skills"][2]["fact_ids"] and report["covered"] == 3 and report["total"] == 4
-
-
-def test_fit_prefers_the_copy_tailored_to_the_job_and_reports_postings_without_text(workspace):
-    conn = workspace.conn
-    first = job(conn, "Embedded Intern", jd_text="Embedded C and Linux experience.")
-    second = job(conn, "Data Intern", jd_text="SQL and Python for dashboards.")
-    bare = job(conn, "Mystery Intern", jd_text="")
-    store.create_doc(conn, title="Master", format="html", source="<p>Python and SQL.</p>")
-    store.create_doc(conn, title="For embedded", format="html", source="<p>Linux drivers.</p>", kind="tailored",
-                     job_id=first.id)
-
-    reports = {item["job_id"]: item for item in ats.fit(conn, workspace.settings, VOCABULARY, [first.id, second.id, bare.id, 99999])}
-    assert set(reports) == {first.id, second.id, bare.id}, "a missing job is left out"
-    assert reports[first.id]["document"]["title"] == "For embedded"
-    assert {skill["term"]: skill["covered"] for skill in reports[first.id]["skills"]}["Linux"] == "resume"
-    assert reports[second.id]["document"]["title"] == "Master"
-    assert reports[second.id]["covered"] == reports[second.id]["total"] == 2
-    assert reports[bare.id]["total"] == 0 and "description" in reports[bare.id]["error"].lower()
-
-
-def test_fit_without_any_workshop_resume_counts_only_confirmed_facts(workspace):
-    conn = workspace.conn
-    made = job(conn, "Data Intern", jd_text="SQL and Python for dashboards.")
-    ai.save_fact(conn, text="Wrote SQL reports for a club", source="me", confirmed=True)
-    [report] = ats.fit(conn, workspace.settings, VOCABULARY, [made.id])
-    assert report["document"] is None and report["compared_with"] is None
-    assert {skill["term"]: skill["covered"] for skill in report["skills"]} == {"Python": None, "SQL": "fact"}
+def fit(app, conn, *ids):
+    return web_jobs.get(app, conn, "/api/jobs/fit", {"ids": ",".join(map(str, ids))})["jobs"]
 
 
 def test_listed_pay_reads_the_source_payload_then_the_posting_text(workspace):
@@ -98,19 +52,30 @@ def test_listed_pay_reads_the_source_payload_then_the_posting_text(workspace):
     assert found[unknown.id] is None
 
 
-def test_fit_route_answers_a_page_of_ids_in_one_request(workspace):
-    from kitty.web_server import APIError
+def test_fit_answers_a_page_of_ids_in_one_request_with_the_pay(app, workspace, folder):  # noqa: F811
     conn = workspace.conn
-    made = job(conn, "Data Intern", jd_text="SQL and Python. $22/hr.")
-    other = job(conn, "Other Intern", jd_text="Python.")
-    store.create_doc(conn, title="Master", format="html", source="<p>Python</p>")
-    app = app_for(workspace)
-    result = web_jobs.get(app, conn, "/api/jobs/fit", {"ids": f"{made.id},{other.id}"})
-    assert [item["job_id"] for item in result["jobs"]] == [made.id, other.id]
-    assert result["jobs"][0]["covered"] == 1 and result["jobs"][0]["total"] == 2
-    assert result["jobs"][0]["pay"] == {"text": "$22/hr", "hourly": 22.0} and result["jobs"][1]["pay"] is None
-    for bad in ({}, {"ids": ""}, {"ids": "1,x"}, {"ids": "0"}, {"ids": ",".join(str(n) for n in range(1, 102))},
-                {"ids": "1", "extra": "1"}):
-        with pytest.raises(APIError) as caught:
-            web_jobs.get(app, conn, "/api/jobs/fit", bad)
-        assert caught.value.status == 400, bad
+    library.move(conn, str(folder))
+    made, other = job(conn, "Data Intern", jd_text="SQL and Python. $22/hr."), job(conn, "Other Intern", jd_text="Python.")
+    first, second = fit(app, conn, made.id, other.id, 99999)
+    assert (first["job_id"], second["job_id"]) == (made.id, other.id)  # a missing job is left out
+    assert first["skills"] == [{"term": "Python", "covered": "resume"}, {"term": "SQL", "covered": None}]
+    assert (first["covered"], first["total"], first["resume"]) == (1, 2, {"id": "first.yaml", "title": "first"})
+    assert first["pay"] == {"text": "$22/hr", "hourly": 22.0} and second["pay"] is None
+    assert not library.shown_to_rika(conn)  # your own page needs no permission to show your own data
+
+
+def test_without_the_resumes_module_or_a_resume_fit_lists_what_is_asked(app, workspace):
+    made = job(workspace.conn, "Data Intern", jd_text="SQL and Python.")
+    no_resume, = fit(app, workspace.conn, made.id)
+    off = SimpleNamespace(settings=app.settings, config=app.config, modules=("applyai",))
+    assert fit(off, workspace.conn, made.id) == [no_resume]
+    assert no_resume["resume"] is None and (no_resume["covered"], no_resume["total"]) == (0, 2)
+
+
+@pytest.mark.parametrize("query", [{}, {"ids": ""}, {"ids": "1,x"}, {"ids": "0"}, {"ids": ",".join(str(n) for n in range(1, 102))},
+                                   {"ids": "1", "extra": "1"}])
+def test_fit_refuses_anything_but_a_page_of_ids(app, workspace, query):
+    from kitty.web_server import APIError
+    with pytest.raises(APIError) as caught:
+        web_jobs.get(app, workspace.conn, "/api/jobs/fit", query)
+    assert caught.value.status == 400

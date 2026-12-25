@@ -73,6 +73,11 @@ class Tool:
                                                  "parameters": self.parameters}}
 
 
+def resumes(app, conn: sqlite3.Connection):
+    """The open resumes (kitty.core.resume.studio.Studio), or None while their module is off or there are none."""
+    return app.resume.studio(conn) if "resume" in app.modules else None
+
+
 # Schemas ----------------------------------------------------------------------
 
 def string(description: str, *, maximum: int = 500, minimum: int = 1, enum: tuple[str, ...] | None = None) -> dict:

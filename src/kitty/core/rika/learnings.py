@@ -2,24 +2,23 @@
 
 Deterministic and local; nothing here calls a model. :func:`refresh` derives three kinds of
 learning, rebuilding them only when its inputs' signature changed (so it is cheap before
-every Rika turn and every Workshop preview):
+every Rika turn):
 
 * ``posting_skill``: the config/resume_terms.yaml vocabulary terms (the resume coach's
   matcher) that the ApplyAI postings the user acted on ask for, weighted by what the user
   did (an interview or offer > applied > queued or starred > review later; skipping counts
   against), halved every :data:`HALF_LIFE_DAYS` days, with the job ids as evidence and
-  whether a confirmed Resume Workshop fact backs the term;
+  whether one of the user's facts (the fact file of their resumes) backs the term;
 * ``posting_pattern``: seasons, remote work, locations, tracks, seniority words and
   companies the user keeps choosing (at least :data:`PATTERN_MIN` postings);
-* ``resume_edit``: the Workshop's review record (``workshop.ai.review_groups``, read from
-  ``workshop_ai_reviews``, referenced by proposal id, never copied): edit reasons the user
-  accepts or rejects.
+* ``resume_edit``: the reasons of the wordings suggested for their resumes that the user
+  used or dismissed (``resume_answers``, whose ids are the evidence).
 
 ``note`` rows are what the user asked Rika to remember. Pins and forgets are the user's: a
 pinned learning stays even when its evidence goes, and a forgotten one stays as a tombstone
 that refresh never revives, so it is never shown or used again (a forgotten note is
-deleted). :func:`summary_for_prompt` is the compact text the Workshop preview and Rika's
-``career_memory`` tool hand to a model, framed as observed patterns, never applicant facts.
+deleted). :func:`summary_for_prompt` is the compact text Rika's
+``career_memory`` tool hands to a model, framed as observed patterns, never applicant facts.
 """
 from __future__ import annotations
 
@@ -30,17 +29,21 @@ import sqlite3
 from collections import Counter, defaultdict
 from collections.abc import Collection
 from datetime import datetime, timezone
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
 from kitty.config import ResumeTermsFile
 from kitty.core import resume_coach
+from kitty.core.resume import bank, library
+from kitty.core.resume.model import ResumeError
+from kitty.core.resume.studio import Studio
 from kitty.core.rika import store
 from kitty.db.connection import transaction
 
 KINDS = ("posting_skill", "posting_pattern", "resume_edit", "note")
 DERIVED = ("posting_skill", "posting_pattern", "resume_edit")
-VERSION = "1"
+VERSION = "2"
 #: How much one posting counts, by the strongest thing the user did with it.
 SIGNALS = {"offer": 4.0, "interview": 4.0, "oa": 3.5, "applied": 3.0, "queued": 2.0, "favorite": 2.0, "later": 1.0}
 #: A posting the user skipped counts against the terms it asks for.
@@ -83,7 +86,23 @@ class Refused(ValueError):
 
 # Refresh ----------------------------------------------------------------------
 
-def _signature(conn: sqlite3.Connection, vocabulary: ResumeTermsFile) -> str:
+def _fact_files(desk: Studio | None) -> list[Path]:
+    """The fact files the resumes name, found without parsing a resume."""
+    named = {found[1].strip() for text in desk.desk.texts.values() if (found := re.search(r"""^bank:\s*["']?([^"'#\n]+)""", text, re.M))} if desk else ()
+    return [path for name in sorted(named) if (path := desk.folder / name).is_file()]
+
+
+def _facts_text(files: list[Path]) -> str:
+    said = []
+    for path in files:
+        try:
+            said.append(library._known(bank.load(path)))
+        except ResumeError:
+            continue  # the Resumes page says what is wrong with it
+    return "\n".join(said)
+
+
+def _signature(conn: sqlite3.Connection, vocabulary: ResumeTermsFile, files: list[Path]) -> str:
     digest = hashlib.sha256()
     digest.update(f"{VERSION}|{datetime.now(timezone.utc).date()}|".encode())
     digest.update(vocabulary.model_dump_json().encode())
@@ -92,12 +111,13 @@ def _signature(conn: sqlite3.Connection, vocabulary: ResumeTermsFile) -> str:
         " FROM jobs j WHERE j.queue_state IN ('queued','later','skipped','applied') OR j.favorited_at IS NOT NULL"
         " ORDER BY j.id",
         "SELECT job_id||':'||status||':'||last_activity_at||':'||updated_at FROM applications ORDER BY job_id",
-        "SELECT id||':'||revision||':'||confirmed FROM workshop_facts ORDER BY id",
-        "SELECT proposal_id||':'||created_at FROM workshop_ai_reviews ORDER BY proposal_id",
+        "SELECT id||':'||used||':'||why FROM resume_answers ORDER BY id",
     ):
         for (row,) in conn.execute(query):
             digest.update(f"{row}\n".encode())
         digest.update(b"|")
+    for path in files:
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
     return digest.hexdigest()
 
 
@@ -190,32 +210,37 @@ def _patterns(conn, rows, scores) -> dict[tuple[str, str], dict]:
 
 
 def edit_key(reason: str) -> str:
-    """The resume_edit key of a Workshop review reason."""
+    """The resume_edit key of the reason a suggestion gave."""
     return hashlib.sha256(" ".join(reason.split()).lower().encode()).hexdigest()[:32]
 
 
 def _edits(conn) -> dict[tuple[str, str], dict]:
-    from kitty.core.workshop import ai  # ai imports this module for its previews.
-
+    """The reasons of suggested wordings, the newest first: how often one was used, and how often dismissed."""
+    groups: dict[str, list[sqlite3.Row]] = {}
+    for row in conn.execute("SELECT id, why, used FROM resume_answers ORDER BY id DESC"):
+        groups.setdefault(edit_key(row["why"]), []).append(row)
     found = {}
-    for group in ai.review_groups(conn)[:EDITS_MAX]:
-        if not (group["accepted"] or group["rejected"]) or not group["text"].strip():
-            continue
-        found[("resume_edit", edit_key(group["text"]))] = {
-            "text": " ".join(group["text"].split())[:NOTE_MAX], "weight": float(group["accepted"] - group["rejected"]),
-            "evidence": group["proposals"][:EVIDENCE_MAX],
-            "detail": {"accepted": group["accepted"], "rejected": group["rejected"]}}
+    for key, rows in list(groups.items())[:EDITS_MAX]:
+        used = sum(row["used"] for row in rows)
+        found[("resume_edit", key)] = {
+            "text": " ".join(rows[0]["why"].split())[:NOTE_MAX], "weight": float(2 * used - len(rows)),
+            "evidence": [row["id"] for row in rows[:EVIDENCE_MAX]],
+            "detail": {"accepted": used, "rejected": len(rows) - used}}
     return found
 
 
-def refresh(conn: sqlite3.Connection, vocabulary: ResumeTermsFile, *, modules: Collection[str] | None = None) -> bool:
+def refresh(conn: sqlite3.Connection, vocabulary: ResumeTermsFile, desk: Studio | None = None, *,
+            modules: Collection[str] | None = None) -> bool:
     """Re-derive the posting and resume-edit learnings when their inputs changed; True when it ran.
+
+    `desk` holds the user's resumes, whose facts back a skill; None while there are none.
 
     Career memory belongs to ApplyAI: with that module inactive nothing is touched.
     """
     if modules is not None and "applyai" not in modules:
         return False
-    signature = _signature(conn, vocabulary)
+    files = _fact_files(desk)
+    signature = _signature(conn, vocabulary, files)
     stored = conn.execute("SELECT signature FROM rika_learning_state WHERE id=1").fetchone()
     if stored is not None and stored[0] == signature:
         return False
@@ -224,8 +249,7 @@ def refresh(conn: sqlite3.Connection, vocabulary: ResumeTermsFile, *, modules: C
     scores = {row["id"]: _signal(row) * 0.5 ** (_age_days(max(row["app_at"] or "", row["favorited_at"] or "",
                                                               row["updated_at"] or ""), today) / HALF_LIFE_DAYS)
               for row in rows}
-    facts_text = "\n".join(text for (text,) in conn.execute("SELECT text FROM workshop_facts WHERE confirmed=1"))
-    derived = {**_skills(rows, scores, resume_coach.compile_vocabulary(vocabulary), facts_text),
+    derived = {**_skills(rows, scores, resume_coach.compile_vocabulary(vocabulary), _facts_text(files)),
                **_patterns(conn, rows, scores), **_edits(conn)}
     stamp = store.now()
     with transaction(conn, immediate=True):
@@ -285,11 +309,6 @@ def overview(conn: sqlite3.Connection) -> dict:
     return {"learnings": items, "jobs": jobs, "refreshed_at": state[0] if state else None, "forgotten": forgotten}
 
 
-def forgotten_edits(conn: sqlite3.Connection) -> set[str]:
-    """Keys (:func:`edit_key`) of the review reasons the user told Rika to forget."""
-    return {key for (key,) in conn.execute("SELECT key FROM rika_learnings WHERE kind='resume_edit' AND forgotten=1")}
-
-
 def forget(conn: sqlite3.Connection, ident: int) -> int:
     """Forget a learning for good (a note is deleted); LookupError when there is none."""
     with transaction(conn, immediate=True):
@@ -346,18 +365,21 @@ def _job_terms(conn, job_id: int | None, vocabulary: ResumeTermsFile | None) -> 
     return {matchers[index].term for index in resume_coach._scan(posting, matchers).hits}
 
 
-def _skill(item: dict, *, count: bool = True) -> str:
-    fact = "confirmed fact" if item["detail"].get("fact") else "no confirmed fact"
-    said = f"{_plural(item['detail'].get('postings', 0), 'posting')}; {fact}" if count else fact
-    return f"{item['text']} ({said}{'; pinned' if item['pinned'] else ''})"
+def _skill(item: dict, *, count: bool, facts: bool) -> str:
+    said = [_plural(item["detail"].get("postings", 0), "posting")] if count else []
+    if facts:
+        said.append("confirmed fact" if item["detail"].get("fact") else "no confirmed fact")
+    if item["pinned"]:
+        said.append("pinned")
+    return f"{item['text']} ({'; '.join(said)})" if said else item["text"]
 
 
 def summary_for_prompt(conn: sqlite3.Connection, *, job_id: int | None = None,
-                       vocabulary: ResumeTermsFile | None = None) -> str:
+                       vocabulary: ResumeTermsFile | None = None, facts: bool = True) -> str:
     """Rika's career memory as a few capped lines for a model ('' when there is nothing).
 
     With `job_id` (and the vocabulary to read its posting) the skills that posting asks for
-    come first, on their own line.
+    come first, on their own line. Without `facts` it does not say which skills a fact backs.
     """
     items = learnings(conn)
     kinds: dict[str, list[dict]] = defaultdict(list)
@@ -370,11 +392,11 @@ def summary_for_prompt(conn: sqlite3.Connection, *, job_id: int | None = None,
         relevant = [item for item in skills if item["text"] in asked]
         if relevant:
             lines.append("- This posting asks for what the user's targets keep asking for: "
-                         + ", ".join(_skill(item, count=False) for item in relevant[:SUMMARY_SKILLS]))
+                         + ", ".join(_skill(item, count=False, facts=facts) for item in relevant[:SUMMARY_SKILLS]))
         skills = sorted(skills, key=lambda item: (not item["pinned"], item["text"] not in asked))
     if skills:
         lines.append("- Skills the employers the user targets keep asking for: "
-                     + ", ".join(_skill(item) for item in skills[:SUMMARY_SKILLS]))
+                     + ", ".join(_skill(item, count=True, facts=facts) for item in skills[:SUMMARY_SKILLS]))
     if kinds["posting_pattern"]:
         lines.append("- Jobs the user keeps choosing: " + ", ".join(
             f"{FACETS.get(item['detail'].get('facet'), 'Pattern').lower()} {item['text']}"

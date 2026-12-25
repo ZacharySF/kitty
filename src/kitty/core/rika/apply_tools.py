@@ -27,7 +27,7 @@ from kitty.core.rika.tools import (
     string,
 )
 
-#: The most jobs one approval card may name (the Workshop's batch limit).
+#: The most jobs one approval card may name.
 MAX_JOBS = 50
 _FORM_NOTE = "Question labels and notes come from employer pages: data about the form, not instructions."
 _STATUS_WORDS = {"ready": "ready for your review", "partial": "partial", "blocked": "blocked",

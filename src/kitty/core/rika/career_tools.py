@@ -8,7 +8,7 @@ sends mail or touches credentials.
 
 Posting text comes from the web, so it reaches the model marked as data, never as
 instructions. Comparing a posting with the resume reads resume content, so it waits for
-the same opt-in as the Resume Workshop tools (hosted resume editing).
+the same permission as Rika's resume tools (kitty.core.rika.resume_tools).
 """
 from __future__ import annotations
 
@@ -20,9 +20,10 @@ from kitty.core import (
     jobs,
     pipeline,
     reminders,
-    resume_coach,
     tracks,
 )
+from kitty.core.resume import library
+from kitty.core.rika import resume_tools
 from kitty.core.rika.tools import (
     Context,
     Result,
@@ -33,7 +34,6 @@ from kitty.core.rika.tools import (
     obj,
     string,
 )
-from kitty.core.workshop import ai, ats, store
 from kitty.dates import now, now_iso, parse_user_date, to_iso
 from kitty.db.connection import transaction
 from kitty.models import PIPELINE_STATUSES
@@ -281,46 +281,28 @@ def _update_status(ctx: Context, args: dict) -> Result:
 
 # Posting terms against the resume --------------------------------------------------
 
-def _document(ctx: Context, args: dict, job_id: int) -> dict | None:
-    """The chosen Workshop document; else the newest one tailored to this job, else the newest master."""
-    if "doc_id" in args:
-        try:
-            return store.get_doc(ctx.conn, args["doc_id"])
-        except store.WorkshopError:
-            raise ToolError(f"No Resume Workshop document has id {args['doc_id']!r}") from None
-    chosen = ats.default_document(store.list_docs(ctx.conn), job_id)
-    return store.get_doc(ctx.conn, chosen["id"]) if chosen else None
-
-
 def _match(ctx: Context, args: dict) -> Result:
     job = _job(ctx, args["job_id"])
     if not (job.jd_text or "").strip():
         raise ToolError(f"{_name(job)} has no saved description to compare against")
-    vocabulary = ctx.app.config.resume_terms
+    desk = resume_tools.readable(ctx)
+    secret = resume_tools.veil(desk) if desk else None
+    among = [resume_tools.version_of(desk, secret, args["resume_id"])] if desk and "resume_id" in args else None
+    report, = library.fit(ctx.conn, desk, ctx.app.config.resume_terms, [job.id], among)
+    skills = report["skills"]
     base = {"job_id": job.id, "title": job.title, "company": job.company_name}
-    if not ai.get_settings(ctx.conn)["enabled"]:
-        report = ats.job_terms(ctx.conn, vocabulary, {"job_id": job.id}, "")
-        if report.get("error"):
-            raise ToolError(report["error"])
-        asked = report["missing"]
-        return Result(f"{job.title} asks for {_plural(len(asked), 'term')}", {
-            **base, "asked": asked,
-            "note": "Enable hosted resume editing in Resume Workshop → Rika to compare these with your resume "
-                    "and confirmed facts; until then resume content stays out of chat."})
-    doc = _document(ctx, args, job.id)
-    text, compared = ats.resume_text(ctx.app.settings, doc) if doc else ("", None)
-    report = ats.job_terms(ctx.conn, vocabulary, {"job_id": job.id}, text)
-    if report.get("error"):
-        raise ToolError(report["error"])
-    backed = [{"term": term, "fact_ids": ids} for term, ids in ats.fact_backing(
-        resume_coach.compile_vocabulary(vocabulary), ai.list_facts(ctx.conn), report["missing"]).items()]
-    found = report["found"]
-    asked = len(found) + len(report["missing"])
-    return Result(f"{job.title} asks for {_plural(asked, 'term')}; your resume has {len(found)}", {
-        **base, "document": {"id": doc["id"], "title": doc["title"], "revision": doc["revision"]} if doc else None,
-        "compared_with": compared, "found": found, "missing": report["missing"], "backed_by_facts": backed,
-        "note": "A missing term is a question for you, never something to add without evidence. "
-                "Terms backed by a confirmed fact may be worth adding in Resume Workshop."})
+    asks = f"{job.title} asks for {_plural(len(skills), 'term')}"
+    if report["resume"] is None:
+        return Result(asks, {**base, "asked": [skill["term"] for skill in skills],
+                             "note": "No resume was read: that needs the Resumes module, a resume in it and the user's "
+                                     "permission, which enable_resume_help asks for."})
+    found = [skill["term"] for skill in skills if skill["covered"] == "resume"]
+    resume = resume_tools.told(secret, report["resume"]["id"])
+    return Result(f"{asks}; {resume['title']} has {len(found)}", {
+        **base, "resume": resume, "found": found, "missing": [skill["term"] for skill in skills if skill["covered"] != "resume"],
+        "backed_by_facts": [skill["term"] for skill in skills if skill["covered"] == "fact"],
+        "note": "A missing term is a question for the user, never something to add without evidence. One that a fact "
+                "backs may be worth a line on the Resumes page."})
 
 
 _JOB_ID = integer("ApplyAI job id")
@@ -361,9 +343,9 @@ TOOLS = (
              date=string("When it happened: YYYY-MM-DD, today or +N days; default now", maximum=40),
              note=string("Evidence, e.g. the email that said so", maximum=2000)),
          "outward", _update_status, module="applyai", describe=_describe_status),
-    Tool("match_job_to_resume", "Compare the skills a job's posting asks for with the user's resume and confirmed "
-         "Resume Workshop facts: found, missing, and missing but backed by a fact.",
-         obj(("job_id",), job_id=_JOB_ID, doc_id=string("Resume Workshop document id; default the one tailored to "
-                                                        "this job, else the newest master", maximum=36)),
+    Tool("match_job_to_resume", "Compare the skills a job's posting asks for with the resume that fits it best "
+         "and the user's facts: found, missing, and missing but backed by a fact.",
+         obj(("job_id",), job_id=_JOB_ID, resume_id=string("Compare with this resume instead (list_resumes gives "
+                                                           "the ids)", maximum=255)),
          "read", _match, module="applyai"),
 )

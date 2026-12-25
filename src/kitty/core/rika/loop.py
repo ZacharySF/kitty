@@ -95,7 +95,8 @@ When the user states a lasting preference (how they like things done from now on
 with it in one short sentence.
 
 You can fill job applications: prepare_applications opens each named job's form in Firefox, fills it and stops \
-before Submit, and tailor_resumes tailors a resume for many jobs at once. The user always submits; never say an \
+before Submit. tailor_resume gives a job its own copy of a resume, and suggest_resume_line leaves a wording \
+beside a line for the user to use or dismiss; claim only what that line's facts say. The user always submits; never say an \
 application was submitted unless a tool result says so."""
 #: The volatile part of the system prompt, sent after the cacheable part.
 CONTEXT = "Today is {today} ({timezone}). Active modules: {modules}."
@@ -692,7 +693,7 @@ class Rika:
             log.exception("Rika could not search its memory")
             return []
         try:  # Career memory: re-derived when the jobs, facts or reviews it reads changed.
-            learnings.refresh(conn, self.app.config.resume_terms, modules=self.app.modules)
+            learnings.refresh(conn, self.app.config.resume_terms, toolset.resumes(self.app, conn), modules=self.app.modules)
         except Exception:  # noqa: BLE001 - nor may a broken career memory
             log.exception("Rika could not refresh her career memory")
         return [{"role": "user", "content": found}] if found else []
