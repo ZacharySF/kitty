@@ -51,13 +51,15 @@
       <Tile name={job.company} size={52} />
       <span class="text">
         <b>{job.title}</b>
-        <span class="who">{[job.company, job.deadline_at && `Due ${shortDate(job.deadline_at)}`].filter(Boolean).join(" · ")}</span>
-        <span class="stand" class:ask={standing.ask}>{standing.words}</span>
+        <span class="who">{[job.company, job.deadline_at && `Due ${shortDate(job.deadline_at)}`.replaceAll(" ", "\u00a0")].filter(Boolean).join(" · ")}</span>
+        {#if standing.next !== "fill"}<span class="stand" class:ask={standing.ask}>{standing.words}</span>{/if}
       </span>
     </button>
-    <span class="bar" role="img" aria-label={["Not filled in yet", "Being filled in", "Filled in, not sent"][standing.step]}>
-      {#each [0, 1, 2] as part (part)}<i class:done={part < standing.step} class:now={part === standing.step}></i>{/each}
-    </span>
+    {#if standing.step}
+      <span class="bar" role="img" aria-label={standing.step === 1 ? "Being filled in" : "Filled in, not sent"}>
+        {#each [0, 1, 2] as part (part)}<i class:done={part < standing.step} class:now={part === standing.step}></i>{/each}
+      </span>
+    {/if}
     {#if standing.next && !(open && asking) && !(open && standing.next === "resume")}<button type="button" class="button big" disabled={waits} title={waits ? "When Rika is done with the others" : undefined} onclick={() => onnext(standing.next!)}>{NEXT[standing.next]}</button>{/if}
   </div>
   {#if open}
@@ -91,14 +93,15 @@
 
 <style>
   .top {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 118px auto;
+    display: flex;
     align-items: center;
     gap: 0 18px;
     padding-right: 20px;
   }
   .head {
     display: grid;
+    flex: 1;
+    min-width: 0;
     grid-template-columns: 52px minmax(0, 1fr);
     align-items: center;
     gap: 18px;
@@ -133,7 +136,9 @@
   }
   .bar {
     display: flex;
+    flex: none;
     gap: 5px;
+    width: 118px;
   }
   .bar i {
     flex: 1;
@@ -195,21 +200,23 @@
   }
   @media (max-width: 760px) {
     .top {
-      grid-template-columns: minmax(0, 1fr) auto;
+      flex-wrap: wrap;
+      justify-content: flex-end;
       gap: 0 16px;
       padding: 0 14px 14px;
     }
     .head {
-      grid-column: 1 / -1;
+      flex-basis: 100%;
       grid-template-columns: 52px minmax(0, 1fr);
       gap: 14px;
       padding: 14px 0;
     }
-    b {
+    b,
+    .who {
       white-space: normal;
     }
     .bar {
-      max-width: 118px;
+      margin-right: auto;
     }
     .rest {
       padding: 0 14px 14px;
