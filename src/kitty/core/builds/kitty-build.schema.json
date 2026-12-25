@@ -160,7 +160,7 @@
         "home": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Home's modes (Student, Work, …), each the cards home shows while it is on; Ctrl+Shift+M steps through them. An older file's widgets, templates and looks (the pattern keys) are kept and ignored.",
+          "description": "Home's modes (Student, Work, …), each a board of its own; Ctrl+Shift+M shows them all. An older file's widgets, templates and looks (the pattern keys) are kept and ignored.",
           "patternProperties": {
             "^look$": {},
             "^columns$": {},
@@ -197,10 +197,19 @@
                 "properties": {
                   "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$"},
                   "name": {"type": "string", "maxLength": 24},
-                  "cards": {"type": "array", "maxItems": 24, "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$"}, "description": "The cards in order. One this rika! does not know, or whose module is off, is kept and not drawn."}
+                  "cards": {"type": "array", "maxItems": 60, "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$"}, "description": "What stands on home, in reading order: a card (`today`), something written (`page-12`, `quick-3`) or a way to a page (`go-calendar`). One this rika! does not know, or whose module is off, is kept and not drawn."},
+                  "places": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "maxProperties": 61,
+                    "patternProperties": {
+                      "^[a-z][a-z0-9-]{0,39}$": {"type": "array", "maxItems": 4, "items": {"type": "integer", "minimum": 0, "maximum": 4000}}
+                    },
+                    "description": "Where each stands, as [column, row, columns wide, rows tall] on a board 48 columns across with rows of 20 px; `ask` is the question with Rika's field. One without a place takes the first free one."
+                  }
                 }
               },
-              "description": "The modes in the order Ctrl+Shift+M visits them; an id seen twice is ignored, and none means the defaults.",
+              "description": "The modes in order; an id seen twice is ignored, and none means the defaults.",
               "default": [
                 {"id": "student", "name": "Student", "cards": ["today", "todo", "note", "study", "flashcards", "goals"]},
                 {"id": "work", "name": "Work", "cards": ["today", "todo", "note", "jobs", "applications", "agents"]}

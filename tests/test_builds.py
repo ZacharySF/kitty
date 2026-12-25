@@ -210,6 +210,25 @@ def test_homes_modes_are_kept_and_bad_ones_refused():
         assert not document.check(json.dumps({"schema": 1, "ui": {"home": bad}})).ok, bad
 
 
+def test_where_homes_cards_stand_is_kept():
+    mode = {"id": "work", "name": "Work", "cards": ["jobs", "quick-3"], "places": {"ask": [0, 0, 48, 13], "jobs": [4, 13, 20, 9], "quick-3": [30, 14, 12, 9]}}
+    checked = document.check(json.dumps({"schema": 1, "ui": {"home": {"modes": [mode], "mode": "work"}}}))
+    assert checked.ok and checked.warnings == []
+    assert checked.build["ui"]["home"]["modes"] == [mode]
+    for bad in ({"jobs": [0, 0, 16.5, 9]}, {"jobs": [-1, 0, 16, 9]}, {"jobs": [0, 0, 16, 9, 1]}, {"jobs": "left"}, {"jobs": [0, 9999, 16, 9]}):
+        assert not document.check(json.dumps({"schema": 1, "ui": {"home": {"modes": [{**mode, "places": bad}]}}})).ok, bad
+
+
+def test_a_shared_build_leaves_out_what_only_this_workspace_has():
+    """A card of a note or a page carries its number here; on another computer that is another note, or none."""
+    build = document.defaults()
+    build["ui"]["home"]["modes"] = [{"id": "work", "name": "Work", "cards": ["quick-3", "jobs", "page-12", "go-calendar"],
+                                     "places": {"ask": [0, 0, 48, 13], "quick-3": [0, 13, 12, 9], "page-12": [12, 13, 16, 14], "jobs": [28, 13, 16, 14]}}]
+    shared = json.loads(share.export_text(build))["ui"]["home"]["modes"]
+    assert shared == [{"id": "work", "name": "Work", "cards": ["jobs", "go-calendar"], "places": {"ask": [0, 0, 48, 13], "jobs": [28, 13, 16, 14]}}]
+    assert build["ui"]["home"]["modes"][0]["cards"][0] == "quick-3", "sharing changed the build in use"
+
+
 def test_a_file_from_before_the_cards_loads_without_a_word_and_without_its_old_home():
     """Retired preferences: nothing to warn the owner about, nothing left for the page to read."""
     old = {

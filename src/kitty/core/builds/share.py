@@ -18,12 +18,15 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from typing import Any
 
 from kitty import __version__
 from kitty.core.builds import document
 
 RESTART_PATHS = ("modules",)
+#: A card on home of something written here: on another computer its number is another thing, or none.
+WRITTEN_CARD = re.compile(r"(?:page|quick|sheet|map|document)-[0-9]+")
 
 
 class ShareError(Exception):
@@ -115,9 +118,14 @@ def resolve(current: dict[str, Any], incoming_text: str, *, accept_sensitive: bo
 
 
 def export_text(active: dict[str, Any]) -> str:
-    """The shareable file for an active build: complete, stamped with this rika! version."""
+    """The shareable file for an active build: complete but for home's cards of things written here, stamped with this
+    rika! version."""
     build = copy.deepcopy(active)
     build["kitty_version"] = __version__
+    for mode in build["ui"]["home"]["modes"]:
+        mode["cards"] = [card for card in mode["cards"] if not WRITTEN_CARD.fullmatch(card)]
+        if "places" in mode:
+            mode["places"] = {card: place for card, place in mode["places"].items() if not WRITTEN_CARD.fullmatch(card)}
     ordered = {"schema": build.pop("schema"), "kitty_version": build.pop("kitty_version"), **build}
     return document.dump(ordered)
 

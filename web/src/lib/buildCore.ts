@@ -46,7 +46,7 @@ export type BuildUi = {
   animations: { on: boolean };
 };
 /** One of home's modes and the cards it shows, in order. */
-export type HomeMode = { id: string; name: string; cards: string[] };
+export type HomeMode = { id: string; name: string; cards: string[]; places?: Record<string, number[]> };
 export type Build = {
   schema: number;
   kitty_version: string;

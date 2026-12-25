@@ -6,7 +6,7 @@
 
 use super::document::{self, Problem};
 use super::failure::{first_error, Failure};
-use super::value::{dump, dump_document, dump_str, py_eq, text, Dict, Text, Value};
+use super::value::{dump, dump_document, dump_str, lossy, py_eq, text, Dict, Text, Value};
 
 const RESTART_PATHS: [&str; 1] = ["modules"];
 const SENSITIVE_PATHS: [&str; 7] = [
@@ -150,7 +150,33 @@ pub fn resolve(current: &Value, incoming: &[u32], accept_sensitive: bool) -> Res
     })
 }
 
-/// `export_text`: the shareable file for an active build, stamped with this rika! version.
+/// Whether a card on home shows something written here: on another computer its number is another thing, or none.
+fn written_here(card: &[u32]) -> bool {
+    lossy(card).split_once('-').is_some_and(|(kind, number)| {
+        ["page", "quick", "sheet", "map", "document"].contains(&kind) && !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())
+    })
+}
+fn leave_out_written(build: &mut Dict) {
+    let Some(Value::Dict(ui)) = build.get_str_mut("ui") else { return };
+    let Some(Value::Dict(home)) = ui.get_str_mut("home") else { return };
+    let Some(Value::List(modes)) = home.get_str_mut("modes") else { return };
+    for mode in modes {
+        let Value::Dict(mode) = mode else { continue };
+        if let Some(Value::List(cards)) = mode.get_str_mut("cards") {
+            cards.retain(|card| !card.as_str().is_some_and(|id| written_here(id)));
+        }
+        if let Some(Value::Dict(places)) = mode.get_str_mut("places") {
+            let mut kept = Dict::new();
+            for (id, place) in places.iter().filter(|(id, _)| !written_here(id)) {
+                kept.insert(id.clone(), place.clone());
+            }
+            *places = kept;
+        }
+    }
+}
+
+/// `export_text`: the shareable file for an active build without home's cards of things written here, stamped with this
+/// rika! version.
 pub fn export_text(active: &Value, version: &str) -> Result<Text, Failure> {
     let active = active.as_dict().ok_or_else(Failure::internal)?;
     let schema = active.get_str("schema").cloned().ok_or_else(Failure::internal)?;
@@ -162,5 +188,6 @@ pub fn export_text(active: &Value, version: &str) -> Result<Text, Failure> {
             ordered.insert(key.clone(), value.clone());
         }
     }
+    leave_out_written(&mut ordered);
     Ok(dump_document(&Value::Dict(ordered)))
 }
