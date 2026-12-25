@@ -51,7 +51,7 @@ export type NavItem = { id: AnyView; label: string; icon: string };
 const SLUG = "[a-z][a-z0-9]*(?:-[a-z0-9]+)*";
 const EXTERNAL_ID = new RegExp(`^m/${SLUG}/${SLUG}$`);
 const EXTERNAL_HASH = new RegExp(`^(m/${SLUG}/${SLUG})(?:/|$)`);
-/** Drawn for an add-on whose icon name rika! does not know (the Modules settings icon). */
+/** Drawn for an add-on whose symbol rika! does not know, or already uses for a page of its own. */
 export const GENERIC_ICON = "atlas";
 
 export function externalViewId(view: Pick<ExternalView, "module" | "id">): ExternalViewId {
@@ -64,8 +64,10 @@ export function isExternalViewId(value: string): value is ExternalViewId {
 export function externalViewFor(view: string, external: Externals): ExternalView | undefined {
   return isExternalViewId(view) ? external.find(item => externalViewId(item) === view) : undefined;
 }
+const TAKEN: ReadonlySet<string> = new Set(navigation.map((item) => ICONS[item.icon]));
 function externalItem(view: ExternalView): NavItem {
-  return { id: externalViewId(view), label: view.label, icon: Object.hasOwn(ICONS, view.icon) ? view.icon : GENERIC_ICON };
+  const drawing = Object.hasOwn(ICONS, view.icon) ? ICONS[view.icon] : undefined;
+  return { id: externalViewId(view), label: view.label, icon: drawing && !TAKEN.has(drawing) ? view.icon : GENERIC_ICON };
 }
 
 type Enabled = readonly string[];
