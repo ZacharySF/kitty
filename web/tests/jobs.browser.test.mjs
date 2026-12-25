@@ -312,6 +312,9 @@ test("Apply: nearest deadline first, one step a card, and nothing starts before 
   await page.getByRole("heading", { name: "3 to apply to" }).waitFor();
   assert.deepEqual(await page.locator("article b").allInnerTexts(), ["Sooner", "Later", "Bare"]);
   await card(page, "Bare").getByText("Needs a resume").waitFor();
+  // Before Rika starts there is nothing to report: the job and its button.
+  assert.deepEqual((await card(page, "Sooner").innerText()).replaceAll("\u00a0", " ").split("\n").filter(Boolean), ["S", "Sooner", "Sooner Co · Due Jan 2", "Fill it in"]);
+  assert.equal(await page.getByRole("article").getByRole("img", { name: /filled in/i }).count(), 0, "a bar stands on a form that was not started");
 
   await page.getByRole("button", { name: "Fill in all" }).click();
   const plan = page.getByRole("dialog", { name: "Fill in 2 forms" });
@@ -324,6 +327,7 @@ test("Apply: nearest deadline first, one step a card, and nothing starts before 
   await plan.getByRole("button", { name: "Start" }).click();
   await card(page, "Sooner").getByText("Filling in…").waitFor();
   await page.getByText("Filling in, 1 of 2").waitFor();
+  await card(page, "Sooner").getByRole("img", { name: "Being filled in" }).waitFor();
   await card(page, "Later").getByText("Waiting its turn").waitFor();
   const start = calls.find(([name]) => name === "start")[1];
   assert.deepEqual([start.effect_id, start.digest, start.confirmed, start.authorize_recovery_ai], ["e", "d", true, false]);
