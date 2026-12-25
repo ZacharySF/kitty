@@ -489,15 +489,15 @@ describe("beside the grid", () => {
       };
       const box = () => page.getByRole("checkbox", { name: "Complete Stubborn" });
       await refused(box(), false, "Week");
-      await page.getByRole("button", { name: "Dismiss" }).click();
+      await page.getByRole("button", { name: "Dismiss", exact: true }).click();
       await show(page, "Plan");
       await refused(box(), false, "Plan");
-      await page.getByRole("button", { name: "Dismiss" }).click();
+      await page.getByRole("button", { name: "Dismiss", exact: true }).click();
       await menu(page, "Calendars");
       await refused(page.getByRole("dialog", { name: "Calendars" }).getByRole("checkbox", { name: "Personal" }), true, "Calendars");
       await page.keyboard.press("Escape");
       await menu(page, "All tasks");
-      await page.getByRole("button", { name: "Dismiss" }).click();
+      await page.getByRole("button", { name: "Dismiss", exact: true }).click();
       await refused(box(), false, "All tasks");
     });
   });

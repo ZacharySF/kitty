@@ -311,11 +311,11 @@ export async function api<T>(path: string, body?: unknown, { keepalive = false }
     cache: "no-store",
     keepalive,
   });
-  const data = await response
-    .json()
-    .catch(() => ({ error: `Request failed (${response.status})` }));
-  if (!response.ok)
-    throw new ApiError(data.error || `Request failed (${response.status})`, response.status, Array.isArray(data.problems) ? data.problems : []);
+  const failed = `Request failed (${response.status})`;
+  const data = await response.json().catch(() => {
+    throw new ApiError(response.ok ? "The answer was cut short" : failed, response.status);
+  });
+  if (!response.ok) throw new ApiError(data.error || failed, response.status, Array.isArray(data.problems) ? data.problems : []);
   return data as T;
 }
 
