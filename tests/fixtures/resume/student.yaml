@@ -1,0 +1,64 @@
+# Synthetic person. Every bullet names the bank facts it was written from (see bank.yaml).
+name: Jordan Avery Lee
+contact:
+  - Austin, TX
+  - (512) 555-0142
+  - jordan.lee@example.com
+  - linkedin.com/in/jordan-avery-lee
+  - github.com/jordanalee
+bank: bank.yaml
+posting: posting.txt
+layout: {template: classic, page: letter, pages: 1}
+sections:
+  - title: Education
+    entries:
+      - title: B.S. in Electrical Engineering
+        org: Example State University
+        location: Austin, TX
+        end: 2029-05
+        expected: true
+        note: "GPA 3.7/4.0. Coursework: circuits, digital logic, embedded systems, data structures"
+  - title: Experience
+    entries:
+      - title: Electronics Lab Assistant
+        org: Example State University
+        location: Austin, TX
+        start: 2026-01
+        end: present
+        bullets:
+          - {text: "Prepare and repair 24 benches of scopes, supplies and function generators before weekly labs for about 140 students", from: [lab.benches]}
+          - {text: "Wrote a one-page probe and grounding checklist after 3 faults kept recurring; all 6 lab sections now use it", from: [lab.checklist]}
+      - title: Shift Lead
+        org: Corner Street Coffee
+        location: Austin, TX
+        start: 2024-06
+        end: 2025-12
+        bullets:
+          - {text: "Ran 4-person weekend shifts serving about 300 customers a day; trained 7 new hires on register and bar", from: [cafe.shifts, cafe.training]}
+  - title: Projects
+    entries:
+      - title: Battery Pack Monitor
+        tags: [STM32, C, KiCad, CAN]
+        url: github.com/jordanalee/pack-monitor
+        start: 2026-03
+        end: 2026-10
+        bullets:
+          - {text: "Designed a 4-layer board that reads 12 cell voltages within 3 mV of a bench meter from 0 to 45 °C", from: [pack.board, pack.accuracy]}
+          - {text: "Cut sleep current from 410 µA to 38 µA by gating the divider and moving sampling to DMA", from: [pack.sleep]}
+          - {text: "Traced dropped CAN frames to ground bounce near the shunt with a scope, then fixed it on revision B", from: [pack.debug]}
+      - title: Line-Following Robot
+        org: IEEE Student Branch
+        tags: [Python, C++, PID control]
+        start: 2025-09
+        end: 2026-04
+        bullets:
+          - {text: "Wrote the motor control loop on a team of 4; finished 3rd of 18 at the regional competition", from: [robot.control, robot.result]}
+          - {text: "Logged every run to CSV and tuned gains from the plots, which took lap time from 41 s to 29 s", from: [robot.tuning]}
+  - title: Technical Skills
+    groups:
+      - {label: Languages, items: [C, C++, Python, Verilog (coursework)]}
+      - {label: Hardware, items: [STM32, KiCad, CAN, I²C, SPI, reflow and hand soldering]}
+      - {label: Lab and tools, items: [oscilloscope, logic analyzer, Git, Linux, MATLAB]}
+  - title: Honors
+    items:
+      - {text: "Dean's List, two semesters (2025, 2026)", from: [honor.dean]}

@@ -1,0 +1,20 @@
+Embedded Systems Intern, Summer 2027
+Northfield Instruments, Austin, TX (on-site)
+
+What you will do
+Bring up sensor boards with our firmware team and write test code that runs in the lab every night.
+
+Basic qualifications
+- Pursuing a BS in Electrical or Computer Engineering, graduating between December 2028 and June 2030
+- Programming in C or C++
+- Experience with lab equipment such as oscilloscopes and logic analyzers
+- Able to work on-site in Austin for 12 weeks starting May 2027
+- Expected graduation month and year must be shown on your resume
+
+Preferred qualifications
+- Python for test automation
+- RTOS experience (FreeRTOS or Zephyr)
+- Communication buses: SPI, I2C, CAN
+- GPA of 3.3 or higher
+
+We cannot sponsor visas for this role. Applicants must be authorized to work in the United States.

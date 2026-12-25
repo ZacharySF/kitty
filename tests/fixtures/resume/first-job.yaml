@@ -1,0 +1,43 @@
+# Synthetic person. First paid job: school, care work and volunteering count as experience.
+name: Priya Venkatesan
+contact: ["Galveston, TX", (409) 555-0117, priya.venkatesan@example.com]
+layout: {template: plain, page: letter, pages: 1}
+sections:
+  - title: Availability
+    text: "Weekdays after 3:30 p.m., all day Saturday and Sunday; can start June 1. Has own transport."
+  - title: Experience
+    entries:
+      - title: Algebra Tutor (volunteer)
+        org: Bayview High School Library
+        location: Galveston, TX
+        start: 2025-09
+        end: present
+        bullets:
+          - "Tutor 4 ninth-graders every Tuesday and Thursday; plan each session from their last quiz"
+          - "Covered the sign-in desk alone when the librarian was out, about 30 students an afternoon"
+      - title: Child Care for Neighbors
+        org: Private households
+        location: Galveston, TX
+        start: 2023-06
+        end: present
+        bullets:
+          - "Look after 2 families' children, ages 3 to 9, up to 6 hours at a time; both families have booked every summer since 2023"
+      - title: Concession Stand Volunteer
+        org: Bayview Band Boosters
+        location: Galveston, TX
+        start: 2024-08
+        end: 2025-11
+        bullets:
+          - "Took cash and card orders at 11 home games; counted the drawer with a parent at close"
+  - title: Education
+    entries:
+      - title: High School Diploma
+        org: Bayview High School
+        location: Galveston, TX
+        end: 2027-05
+        expected: true
+        note: "GPA 3.6/4.0"
+  - title: Skills and Certifications
+    items:
+      - "Conversational Tamil, fluent English"
+      - "CPR and First Aid, American Red Cross, valid through March 2028"
