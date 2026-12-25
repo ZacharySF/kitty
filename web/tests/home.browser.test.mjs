@@ -27,7 +27,7 @@ describe("asking", () => {
     await field.fill("add a task Water the plants");
     await page.getByRole("button", { name: "Send" }).click();
     await at(page, "#rika");
-    await page.getByText("Added the task Water the plants.").first().waitFor();
+    await page.getByText(/^Added the task Water the plants\.?$/).first().waitFor();
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -272,6 +272,9 @@ describe("on a phone", () => {
     await card(page, "study").waitFor();
     const lefts = await page.locator("[data-card]").evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().left)));
     assert.equal(new Set(lefts).size, 1);
+    // A card is as tall as what it holds: today has a line or two, the to-do list a full card.
+    const [today, todo] = [await rect(card(page, "today")), await rect(card(page, "todo"))];
+    assert.ok(today.height < todo.height - 40, `today is ${today.height}px tall, the to-do list ${todo.height}px`);
     const field = await rect(page.locator(".rika-field"));
     assert.ok(field.left >= 0 && field.right <= PHONE.width, JSON.stringify(field));
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector(".page-body").scrollWidth <= document.querySelector(".page-body").clientWidth));

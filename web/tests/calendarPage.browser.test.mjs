@@ -60,13 +60,20 @@ async function dropOnto(page, source, target) {
 async function calendar(options, body, hash = "calendar") {
   const { page, problems, context } = await open(hash, options);
   page.setDefaultTimeout(10_000);
-  if (hash === "calendar") await week(page).waitFor({ timeout: 60_000 });
+  if (hash === "calendar") await page.getByRole("region", { name: options.viewport === PHONE ? "Day calendar" : "Week calendar" }).waitFor({ timeout: 60_000 });
   await body(page);
   assert.deepEqual(problems, []);
   await context.close();
 }
 
 describe("one surface", () => {
+  // Seven columns cannot be read on a phone.
+  test("a window opens on the week, a phone on today", async () => {
+    for (const [viewport, view] of [[DESKTOP, "Week"], [PHONE, "Day"]]) await calendar({ viewport }, async (page) => {
+      assert.equal(await tabs(page).locator('[aria-current="page"]').textContent(), view);
+    });
+  });
+
   for (const [name, viewport] of [["the owner's window", DESKTOP], ["a phone", PHONE]])
     test(`in ${name} every view starts right under the header, fills the pane and scrolls only inside, never sideways`, () => calendar({ viewport }, async (page) => {
       for (const view of VIEWS) {

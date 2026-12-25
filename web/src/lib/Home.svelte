@@ -279,6 +279,10 @@
     .home {
       padding-inline: 6px;
     }
+    /* In one column nothing stands beside a card: each is as tall as what it holds. */
+    .cards {
+      grid-auto-rows: auto;
+    }
     .ask {
       gap: 18px;
       padding-block: 5vh 3vh;

@@ -29,6 +29,11 @@
     min-height: 236px;
     overflow: hidden;
   }
+  @media (max-width: 760px) {
+    .home-card {
+      min-height: 0;
+    }
+  }
   .band {
     flex: none;
     margin: 1px 1px 0;

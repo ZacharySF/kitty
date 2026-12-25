@@ -34,7 +34,8 @@
   const isActive = $derived(active && pane.active);
   type Snapshot = { calendars: Cal[]; events: Event[]; tasks: Task[]; subjects: Subject[] };
   let data = $state<Snapshot>({ calendars: [], events: [], tasks: [], subjects: [] });
-  let view = $state<CalendarView>("week");
+  /** Seven columns cannot be read on a phone: it opens on the day. */
+  let view = $state<CalendarView>(matchMedia("(max-width: 760px)").matches ? "day" : "week");
   /** The calendar and its two quiet pages, opened from ⋯; each has an address, `#calendar/<slug>`. */
   const SECTIONS = [
     { id: "calendar", label: "Calendar", slug: "" },
@@ -687,7 +688,8 @@
     invalidDropTarget = "";
     dragMessage = "";
     dragEvent = null;
-    suppressClickUntil = Date.now() + 350;
+    // The click a drop ends with is not a click; without a drag (a tab left) every click is.
+    if (suppressClickUntil === Number.POSITIVE_INFINITY) suppressClickUntil = Date.now() + 350;
   }
   function dragTask(task: Task, event: DragEvent) {
     if (!isActive || pending || !task.id) { event.preventDefault(); return; }
