@@ -42,12 +42,12 @@ The private checkpoint records progress, not new authorization.
   account), watched accounts only, paced, and a refused session stops the run.
 - Optional paid triage requires explicit cost estimation/approval and a hard cap.
   Redact contact details before sending resume text. The `kitty resumes` improver
-  stays local and deterministic. Resume Workshop cloud help (Rika edits and company
-  research) is off by default and runs only after an explicit opt-in, with a
-  per-request cost cap, a redacted preview the user confirms before anything is
-  sent, edits that must cite confirmed applicant facts, and a human review before
-  any edit lands. Compiles and document parsing stay local in the sandboxed Rust
-  engine (`workshop-engine/`).
+  stays local and deterministic. Rika reads the Resumes module's resumes only after an
+  explicit opt-in (`library.show_to_rika`, off by default), never the name, contact
+  details or confidential facts (`rika/resume_tools.hide`), and can only leave a wording
+  beside a line: one that claims what no fact supports is refused, and the user uses or
+  dismisses each one. The module makes no model calls of its own; its pages are drawn
+  locally by Typst from our own template (`core/resume/`).
 
 ## UI changes
 

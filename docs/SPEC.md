@@ -305,6 +305,7 @@ Stage 1: done.
   Sources and limits are in `docs/APPLICATION_AUTONOMY_RESEARCH.md`.
 - Built-in modules: the core shell, settings, AI-provider/budget controls and local
   storage infrastructure are always available. `applyai` owns career workflows;
+  `resume` owns the resumes and their facts (`docs/resume-module-design.md`);
   `workspace` owns notes/documents/study/planning; `terminal` owns kitty!'s bundled,
   pinned herdr session. They do not depend on each
   other. The `modules` list of `config/build.json` (`docs/platform-design.md` Q8;
