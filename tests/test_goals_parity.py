@@ -80,6 +80,8 @@ def seed(conn):
 
 def test_the_front_reads_goals_as_the_python_core_does(settings):
     with closing(connect(settings.db_path)) as conn:
+        # "Today" is the calendar's: a new workspace's takes this computer's zone when the site starts.
+        conn.execute("UPDATE calendar_calendars SET timezone='America/Chicago' WHERE id='personal'")
         linked, free = seed(conn)
         listing = plain(goals.listing(conn))
         details = {ident: plain(goals.get(conn, ident)) for ident in (linked, free)}

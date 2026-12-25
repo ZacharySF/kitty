@@ -13,6 +13,7 @@ import shutil
 from contextlib import closing
 from datetime import date, datetime, timezone
 from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
 
 import pytest
 from terminal_support import RIKA_SERVER, front_site
@@ -314,13 +315,18 @@ def test_the_front_writes_sheets_as_the_python_core_does(workspace, tmp_path, mo
     assert date.today().isoformat() in json.dumps(added[0]["rows"])
 
 
-def test_a_today_column_fills_in_the_local_date(workspace):
-    with front_site(workspace.settings) as site:
+def test_a_today_column_and_todays_page_take_this_computers_date_not_utcs(workspace):
+    now = datetime.now(timezone.utc)
+    zone = "Pacific/Kiritimati" if now.hour >= 10 else "Pacific/Pago_Pago"  # 14 hours ahead or 11 behind: never UTC's date
+    today = now.astimezone(ZoneInfo(zone)).date().isoformat()
+    with front_site(workspace.settings, {"TZ": zone}) as site:
         status, made = site.request(PREFIX + "create", {"template": "tricks"})
         assert status == 200 and made["columns"][2] == {"id": made["columns"][2]["id"], "name": "Date logged", "type": "date",
                                                         "default": "today"}
         status, added = site.request(PREFIX + "rows/add", {"id": made["id"], "revision": made["revision"]})
-        assert status == 200 and added["rows"][0]["cells"] == {made["columns"][2]["id"]: date.today().isoformat()}
+        assert status == 200 and added["rows"][0]["cells"] == {made["columns"][2]["id"]: today}
+        status, page = site.request("/api/notes/daily", {})
+        assert status == 200 and page["title"] == today
 
 
 def test_quant_setup_over_http_is_idempotent(workspace):
