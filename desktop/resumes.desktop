@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Resumes
+Comment=Your resumes beside the page they print
+Categories=Office;
+Keywords=resume;cv;job;
+Exec=kitty-workspace --resumes
+Icon=com.zacharysf.kitty.resumes
+Terminal=false
+StartupNotify=true

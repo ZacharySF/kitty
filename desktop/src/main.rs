@@ -2,6 +2,7 @@ mod appimage_update;
 mod autostart;
 mod notifications;
 mod owner;
+mod resumes;
 mod update_lifecycle;
 mod updates;
 mod workspace_path;
@@ -283,10 +284,6 @@ fn start_backend(root: &Path, safe: bool) -> Result<Started, Box<dyn std::error:
     // The Terminal module runs only rika!'s pinned herdr, never one from the environment:
     // rika-server hands the worker the signed `herdr` pack's binary (server/src/packs.rs).
     command.env_remove("KITTY_HERDR");
-    // The Resume Workshop compiles only through the bundled engine; rika-server passes the
-    // variable on to the worker it starts.
-    command.env_remove("KITTY_WORKSHOP");
-    if let Some(engine) = sidecar(directory, "kitty-workshop", staging.as_deref()) { command.env("KITTY_WORKSHOP", engine); }
     command.args(front_arguments(&binary, root, safe));
     let child = command
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
@@ -364,7 +361,7 @@ fn start_backend(root: &Path, safe: bool) -> Result<Started, Box<dyn std::error:
 
 /// A start-up that never reached readiness: the reason in an error dialog (the app exits when
 /// it is dismissed) and the front's whole stderr in `.private/startup-error.log` and on ours.
-fn report_startup_failure(app: &tauri::AppHandle, root: &Path, error: &(dyn std::error::Error + 'static)) {
+fn report_startup_failure(app: &tauri::AppHandle, name: &str, root: &Path, error: &(dyn std::error::Error + 'static)) {
     let (reason, details) = match error.downcast_ref::<StartupFailed>() {
         Some(failed) => (failed.reason.clone(), failed.details.clone()),
         None => (error.to_string(), format!("{error}\n")),
@@ -372,10 +369,10 @@ fn report_startup_failure(app: &tauri::AppHandle, root: &Path, error: &(dyn std:
     let log = root.join(".private/startup-error.log");
     let logged = fs::write(&log, &details).is_ok();
     eprint!("{details}");
-    let mut message = format!("rika! could not start.\n\n{reason}");
+    let mut message = format!("{name} could not start.\n\n{reason}");
     if logged { message.push_str(&format!("\n\nThe full report is in {}.", log.display())); }
     let handle = app.clone();
-    app.dialog().message(message).title("rika!").kind(MessageDialogKind::Error)
+    app.dialog().message(message).title(name).kind(MessageDialogKind::Error)
         .show(move |_| handle.exit(1));
 }
 
@@ -506,6 +503,8 @@ fn main() {
     // no umask: files under the user's profile are already the user's alone.)
     #[cfg(unix)]
     unsafe { libc::umask(0o077); }
+    let context = tauri::generate_context!();
+    if resumes::wanted(std::env::args()) { return resumes::run(context); }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if wants_quick_note(&args) { open_quick_note(app, "quick-note".into()) } else { show(app) }
@@ -526,7 +525,7 @@ fn main() {
             let (backend, origin, secret, commands, frames) = match start_backend(&root, safe) {
                 Ok(started) => started,
                 Err(error) => {
-                    report_startup_failure(app.handle(), &root, error.as_ref());
+                    report_startup_failure(app.handle(), "rika!", &root, error.as_ref());
                     return Ok(());
                 }
             };
@@ -639,7 +638,7 @@ fn main() {
             }
             _ => {},
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Unable to start rika!: verify the packaged backend and local workspace");
     app.run(|app, event| {
         if let RunEvent::ExitRequested { api, .. } = event {
