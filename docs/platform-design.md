@@ -979,7 +979,7 @@ the §11 limit "MCP and CLI expose the job-search module only". Code:
 - **Reads** run in one SQLite read snapshot and return the op-log `seq` it reflects; every
   block carries `((id@seq))`. That pins the paper's §14.3 citation: the block as of `seq`,
   which `history.preview(page, seq)` rebuilds. A pinned citation is a block reference
-  (`tokens.REF` now accepts the `@seq` suffix, as does `NoteBlockText.svelte`), so citing
+  (`tokens.REF` now accepts the `@seq` suffix, as does `refsOf` (`web/src/lib/blockText.ts`)), so citing
   writes are visible in backlinks and Notes previews. `get_page` returns the tree (ids,
   types, content properties without view state or raw tag keys, attached tag names, order
   keys, children); canvases are counted, not listed. `search_blocks` uses the FTS index
