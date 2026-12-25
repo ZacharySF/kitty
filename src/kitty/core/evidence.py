@@ -1,7 +1,8 @@
 """Source-owned facts and the evidence behind the selected version of each field.
 
 Personal notes, workflow, resume choices and reminder dates never enter this merge.
-Every nonempty observation is retained, including evidence that loses arbitration.
+Every nonempty observation is kept, including evidence that loses arbitration; a source
+that says what it said before only moves that observation's date.
 """
 from __future__ import annotations
 
@@ -39,6 +40,36 @@ def chosen_facts(conn: sqlite3.Connection, job_id: int) -> dict[str, dict[str, A
         "WHERE s.job_id = f.job_id AND s.field = f.field AND s.accepted = 1)", (job_id,),
     )
     return {row["field"]: {**dict(row), "value": json.loads(row["value_json"])} for row in rows}
+
+
+def _observe(
+    conn: sqlite3.Connection, job_id: int, field: str, value: Any, *, source: str,
+    source_url: str | None, observed_at: str, authority: int, accepted: bool,
+) -> None:
+    """One row per source and value: a posting that is checked every day does not grow.
+
+    The newest accepted row is the chosen fact, so a value that comes back after another one
+    is written anew and its old row goes.
+    """
+    key = (job_id, field, int(accepted))
+    said = json.dumps(value)
+    repeats = [row["id"] for row in conn.execute(
+        "SELECT id FROM source_facts WHERE job_id = ? AND field = ? AND accepted = ? "
+        "AND source = ? AND value_json = ? ORDER BY id DESC", (*key, source, said),
+    )]
+    newest = conn.execute(
+        "SELECT MAX(id) FROM source_facts WHERE job_id = ? AND field = ? AND accepted = ?", key,
+    ).fetchone()[0]
+    if repeats and repeats[0] == newest:
+        conn.execute("UPDATE source_facts SET source_url = ?, observed_at = ?, authority = ? WHERE id = ?",
+                     (source_url, observed_at, authority, repeats.pop(0)))
+    else:
+        conn.execute(
+            "INSERT INTO source_facts(job_id,field,source,source_url,observed_at,authority,value_json,accepted) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            (job_id, field, source, source_url, observed_at, authority, said, int(accepted)),
+        )
+    conn.executemany("DELETE FROM source_facts WHERE id = ?", [(repeat,) for repeat in repeats])
 
 
 def merge_facts(
@@ -81,23 +112,16 @@ def merge_facts(
         if old is None and populated and legacy:
             old = {"source": "legacy", "authority": source_authority(legacy["source"]),
                    "observed_at": legacy["last_seen_at"], "value": current}
-            conn.execute(
-                "INSERT INTO source_facts(job_id,field,source,source_url,observed_at,authority,value_json,accepted) "
-                "VALUES (?,?,?,?,?,?,?,1)",
-                (job_id, field, "legacy", None, old["observed_at"],
-                 old["authority"], json.dumps(current)),
-            )
+            _observe(conn, job_id, field, current, source="legacy", source_url=None,
+                     observed_at=old["observed_at"], authority=old["authority"], accepted=True)
         accepted = old is None or rank > old["authority"] or (
             rank == old["authority"] and (old["source"] == "legacy" or timestamp >= old["observed_at"])
         )
         if (accepted and old and rank == old["authority"] and timestamp == old["observed_at"]
                 and field == "jd_text" and len(str(value)) < len(str(old["value"]))):
             accepted = False
-        conn.execute(
-            "INSERT INTO source_facts(job_id,field,source,source_url,observed_at,authority,value_json,accepted) "
-            "VALUES (?,?,?,?,?,?,?,?)",
-            (job_id, field, source, source_url, timestamp, rank, json.dumps(value), int(accepted)),
-        )
+        _observe(conn, job_id, field, value, source=source, source_url=source_url,
+                 observed_at=timestamp, authority=rank, accepted=accepted)
         if not accepted or value == current:
             continue
         stored = json.dumps(value) if field == "degrees" else value
