@@ -1,217 +1,160 @@
+<!-- The banner and buttons are drawn by art/ in github.com/ZacharySF/ZacharySF. -->
 <p align="center">
-  <img src="docs/assets/rika-hero.svg" width="846" alt="rika! — a home for your beautifully tangled mind. A local-first workspace for connected ideas.">
+  <picture><source media="(max-width: 600px)" srcset="docs/assets/banner-phone.svg"><img src="docs/assets/banner.svg" width="100%" alt="rika!: a home for your beautifully tangled mind. The rika! cat looks out of its box beside the name. On the right is the Brain view, a brain made of thousands of glowing threads in coral, apricot and sky, one point for everything you've written, studied and planned."></picture>
 </p>
 
 <p align="center">
-  Notes become connections. Connections become something you can build.<br>
-  A local-first desktop workspace for your notes, documents, study and plans.
+  Your notes, documents, studying and plans, in one desktop app.<br>
+  They're kept on your own computer, and your notes can link to each other, down to a paragraph.<br>
+  Rika, its optional AI assistant, reads what changed and drafts your replies. You press Send.
 </p>
 
 <p align="center">
-  <a href="https://github.com/ZacharySF/rika/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ZacharySF/rika?style=flat-square&label=release&labelColor=000&color=333"></a>
-  <a href="https://github.com/ZacharySF/kitty/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/ZacharySF/kitty/ci.yml?branch=main&style=flat-square&label=ci&labelColor=000"></a>
-  <img alt="Linux x86_64" src="https://img.shields.io/badge/linux-x86__64-333?style=flat-square&labelColor=000">
-  <a href="LICENSE"><img alt="MIT licensed" src="https://img.shields.io/badge/license-MIT-333?style=flat-square&labelColor=000"></a>
-</p>
-
-<p align="center">
-  <b><a href="https://github.com/ZacharySF/rika/releases/latest">Download for Linux ↗</a></b>
-  &nbsp; / &nbsp; <a href="#quick-start">Take it for a spin</a>
-  &nbsp; / &nbsp; <a href="docs/GUIDE.md">Read the field guide</a><br>
-  <sub>AppImage + .deb · Signed updates · MIT licensed</sub>
-</p>
-
-<p align="center">
-  <a href="#at-a-glance">At a glance</a> ·
-  <a href="#your-workspace">Your workspace</a> ·
-  <a href="#rika">Rika</a> ·
-  <a href="#make-it-yours">Make it yours</a> ·
-  <a href="#modules">Modules</a> ·
-  <a href="#quick-start">Quick start</a> ·
+  <a href="#download"><b>Download</b></a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#a-look-around">A look around</a> ·
+  <a href="#keys-worth-knowing">Keys</a> ·
+  <a href="#run-it">Run it</a> ·
   <a href="#under-the-hood">Under the hood</a> ·
   <a href="#reference">Reference</a>
 </p>
 
-<br>
+## What rika! is
 
-<p align="center"><b>A little less scattered. A lot more connected.</b></p>
+The thing you're looking for is always in the other app. The note is in one place, the reading is in another, and the deadline they both belong to is on a calendar that has never heard of either.
 
-<p align="center">
-  <img src="docs/screenshots/readme/home.jpg" width="100%" alt="The rika! home on black: a sidebar of places with the next task at its top; beside it the question 'What do you want to do?' over one large field, and six equal cards for today, to-dos, a quick note, study, flashcards and goals.">
-</p>
-<p align="center"><sub>Home: say what you want done, or pick up where the day is.</sub></p>
+In rika!, a paragraph can belong to a project, a question and next Tuesday's study session all at once. You don't have to file it right the first time. Write it down, link it when you know where it goes, and **home shows you what's next**:
 
-<br>
-
-## At a glance
+<img src="docs/screenshots/readme/home.jpg" width="100%" alt="The rika! home on black: a sidebar of places with the next task at its top; beside it the question 'What do you want to do?' over one large field, and six equal cards for today, to-dos, a quick note, study, flashcards and goals.">
 
 <table>
   <tr>
-    <td width="33%" valign="top">
-      <b>Write</b><br>
-      <sub>Pages with <code>[[wiki]]</code> links and <code>((block))</code> references, drawings, mind maps, sheets, documents and quick notes, all in one list.</sub>
-    </td>
-    <td width="33%" valign="top">
-      <b>Plan</b><br>
-      <sub>A calendar, tasks and goals, with flashcards and study beside the material you're learning.</sub>
-    </td>
-    <td width="33%" valign="top">
-      <b>See</b><br>
-      <sub>The Brain: every record and every edit as a point on a 3D brain or a flat 2D map.</sub>
-    </td>
+    <td width="50%" valign="top"><img src="docs/screenshots/readme/notes.jpg" width="100%" alt="Notes: one list of pages, a document, a map, a sheet and quick notes on the left; the open page, 'Hash tables and collisions', on the right."><br><b>Write it down.</b> Pages, drawings, mind maps, sheets, documents and quick notes, in one list, newest first.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/readme/study.jpg" width="100%" alt="Study: three class cards, each with its hours this week and a play button; beside them the to-do list and a bar for each day of the week."><br><b>Pick a class, press play.</b> The timer runs, and its tasks, exams and hours are on the same page.</td>
   </tr>
   <tr>
-    <td width="33%" valign="top">
-      <b>Delegate</b><br>
-      <sub>Rika reads what changed, drafts the replies and keeps an eye on your coding agents. You press Send.</sub>
-    </td>
-    <td width="33%" valign="top">
-      <b>Shape</b><br>
-      <sub>Give class and work a home each, with the cards you want on it, and pick Black or one of seventeen other themes.</sub>
-    </td>
-    <td width="33%" valign="top">
-      <b>Grow</b><br>
-      <sub>Switch modules on and off. Heavy parts download as signed packs only when you ask for them.</sub>
-    </td>
+    <td width="50%" valign="top"><img src="docs/screenshots/readme/calendar.jpg" width="100%" alt="The calendar's week view: Day, Week, Month, Agenda, Year and Plan as tabs in one header row with the range and New event; below it a hairline grid of softly tinted events and a line marking the time now."><br><b>Give it a time.</b> A calendar, tasks and goals, with flashcards beside what you're learning.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/readme/brain.jpg" width="100%" alt="The Brain: a glass brain threaded in red, orange, yellow, green and blue, above a legend that counts notes, applications, jobs, calendar, study, sheets and more."><br><b>See all of it at once.</b> Every record and every edit is a point in the Brain, and a flat map shows how the sections connect.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/screenshots/readme/rika.jpg" width="100%" alt="Rika's page: Chat, Agents, Memory and Usage as tabs, and a conversation in which three drafted email replies wait for Send."><br><b>Replies, already drafted.</b> Rika writes them and watches your coding agents. No reply is sent until you say so.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/readme/aero.jpg" width="100%" alt="The same home in the Aero theme: deep green with yellow, under streaks of light."><br><b>Make it yours.</b> A home for class and one for work, each with the cards you want, in any of eighteen themes.</td>
   </tr>
 </table>
 
-<br>
+<p align="center"><sub>These show a demo workspace with made-up data.</sub></p>
 
-## Your workspace
+## Download
 
-### Your mind isn't a filing cabinet.
+<p>
+  <a href="https://github.com/ZacharySF/rika/releases/latest"><picture><source media="(max-width: 600px)" srcset="docs/assets/download-linux-phone.svg"><img src="docs/assets/download-linux.svg" width="512" alt="Download for Linux: AppImage or .deb, for Ubuntu 22.04 and newer"></picture></a>
+  <a href="https://github.com/ZacharySF/rika#which-file"><img src="docs/assets/download-nixos.svg" width="158" alt="NixOS: run the AppImage with appimage-run"></a>
+  <a href="#run-it"><img src="docs/assets/run-source.svg" width="158" alt="Source: run it yourself"></a>
+</p>
 
-A paragraph can belong to a project, a question and next Tuesday's study session.
-rika! gives those connections somewhere to live: one SQLite database on your
-machine, with a place for each kind of thing instead of another pile of tabs.
+1. Get the latest release above.
+2. Install the `.deb` with your software installer, or run the AppImage.
+3. Open rika! and press **Get started**. You don't need an account.
 
-### 01 &nbsp; Catch the thought
+<details>
+<summary><b>Updating, backing up, and other computers</b></summary>
 
-Write in blocks. Link a page with `[[wiki]]` links or refer to the exact passage
-with `((block))` references. Turn the page into a canvas and draw on it, or lay the
-idea out as a mind map.
+| If… | Then… |
+| --- | --- |
+| you want the newest version | Use **Check for updates** in the app. Updates are signed, and your workspace stays where it is. |
+| you want a backup | **Settings › Backup** saves the whole workspace to one file and restores it into a new folder. [How it works](docs/GUIDE.md#backup-and-restore) |
+| you use two computers | [Device sync](docs/GUIDE.md#device-sync) carries your notes. It doesn't carry attachments, calendar, study, jobs or settings. |
+| you want your notes on GitHub | [GitHub backup](docs/GUIDE.md#github-backup) copies them there. It can't restore them. |
+| you're on Windows, macOS or ARM | There's no build for those yet. It's Linux x86_64 only: Ubuntu 22.04 or newer, or glibc 2.35 or newer for the AppImage. |
 
-Pages, quick notes, sheets, maps and documents sit in one list, newest first.
-You don't have to know where an idea belongs before you write it down.
-
-<img src="docs/screenshots/readme/notes.jpg" width="100%" alt="Notes: one list of pages, a document, a map, a sheet and quick notes on the left; the open page, 'Hash tables and collisions', on the right.">
-<p align="center"><sub>Notes: everything you wrote on the left, the one you're in on the right.</sub></p>
-
-### 02 &nbsp; Give it somewhere to go
-
-Each class has a card with one button: press it and the timer runs. Its tasks, exams
-and hours are on the same page. The one thing to do next stays at the top of the
-sidebar wherever you are; while a focus runs, that's your timer.
-
-<img src="docs/screenshots/readme/study.jpg" width="100%" alt="Study: three class cards, each with its hours this week and a play button; beside them the to-do list and a bar for each day of the week.">
-<p align="center"><sub>Study: pick a class, press play.</sub></p>
-
-<img src="docs/screenshots/readme/calendar.jpg" width="100%" alt="The calendar's week view: Day, Week, Month, Agenda, Year and Plan as tabs in one header row with the range and New event; below it a hairline grid of softly tinted events and a line marking the time now.">
-<p align="center"><sub>The calendar: one row of controls, then the week.</sub></p>
-
-### 03 &nbsp; Follow the thread
-
-Every record and every edit becomes a glowing point in the **Brain**: a map of
-everything you've written, studied and planned. Prefer flat ground? Switch to
-**2D**, where every point carries its name.
-
-<img src="docs/screenshots/readme/brain.jpg" width="100%" alt="The Brain: a glass brain threaded in red, orange, yellow, green and blue, above a legend that counts notes, applications, jobs, calendar, study, sheets and more.">
-<p align="center"><sub>The Brain. Demo workspace, synthetic data.</sub></p>
+</details>
 
 <br>
 
-## Rika
+## How it works
 
-### Someone to hand the loose ends to.
+**Catch the thought.** Write in blocks. Link a page with `[[wiki]]` links, or point at one exact passage with `((block))` references. Follow the backlinks, spread an idea across a canvas, or turn it into a mind map. Sheets, documents, PDFs and floating quick notes sit in the same list, so you don't have to know where an idea belongs before you write it down.
 
-Rika reads what changed overnight and tells you in a few lines. She drafts the
-replies; **you** press Send. Ask her for something by typing, or by talking if
-you turn Voice on. Press **Ctrl + R** and she's there over whatever page you're on;
-dock her to the side if you want her to stay.
+**Give it somewhere to go.** Press play on a class and the timer runs. Keep flashcards beside the material you're learning, put the next step on your calendar or task list, set a goal, and see what moves it. The one thing to do next stays at the top of the sidebar, wherever you are.
+
+**Follow the thread.** The Brain is a map of everything you've written, studied and planned. If you'd rather have flat ground, the 2D map shows your sections and how they connect.
+
+**Hand off the loose ends.** Rika reads what changed overnight and tells you in a few lines. She drafts the replies and you send them. Type to her, or talk if you turn Voice on, and press **Ctrl + R** to bring her up over whatever page you're on. She thinks with a cloud model on your own key, so what she reads to answer you leaves your computer. Without a key she only runs simple commands.
+
+**Keep the parts you use.** Everything past the core is a switch. Turn a part off and it leaves the menus, but its data stays. The heavy ones download only when you ask for them.
+
+<br>
+
+## A look around
+
+What's in it, one line each. Open any of them to read more.
+
+<details>
+<summary><b>Rika.</b> She reads, drafts and keeps an eye on your agents.</summary>
 
 Rika thinks with a cloud model through [OpenRouter](https://openrouter.ai), on your
 own key, so what you ask her and what she reads to answer goes there. It's optional:
 without a key she still runs simple commands, and notes, plans and study don't need one.
 
 She has a page of her own for everything else: the conversation, the coding agents
-working for you, what she remembers, and what all of it has used.
+working for you (what each is doing, how full its context is, what it has cost), what
+she remembers, and what all of it has used.
 
-<img src="docs/screenshots/readme/rika.jpg" width="100%" alt="Rika's page: Chat, Agents, Memory and Usage as tabs, and a conversation in which three drafted email replies wait for Send.">
-<p align="center"><sub>Rika's page. Nothing leaves your computer until you press Send.</sub></p>
+</details>
 
-<br>
+<details>
+<summary><b>A home for each part of your day.</b> One for class, one for work, and any you make.</summary>
 
-## Make it yours
+A **mode** is a home: a name and the cards on it. rika! starts you with **Student** and
+**Work**, and **Ctrl + Shift + M** switches between them.
 
-### Your desk, not ours.
+Press **Ctrl + Shift + Space** to drag the cards where you want them, take some off, add
+others, or make a mode of your own. Press Done and it stays that way.
 
-A **mode** is a home: a name and the cards on it. rika! starts you with one for study and
-one for work; **Ctrl + Shift + M** switches. Press **Ctrl + Shift + Space** to drag cards
-where you want them, take some off, add others, or make a mode of your own.
+</details>
 
-### Black by default. Loud when you want it.
+<details>
+<summary><b>Themes.</b> Black by default. Seventeen more when you want them.</summary>
 
-rika! opens in **Black**: white type and hairlines. There are seventeen more, from
-Nord and Gruvbox to **Kitty**, a record sleeve from about 1999 with a different film
-still behind it every time you open it. Press **Ctrl + Y** to slide through yours
-live; Enter keeps one, Esc puts the old one back.
+rika! opens in **Black**: white type and hairlines. There are seventeen more, from Nord
+and Gruvbox to **Kitty**, a record sleeve from about 1999 with a different film still
+behind it every time you open it. Choose the ones you like in **Settings › Look**, then
+press **Ctrl + Y** to slide through them live; Enter keeps one, Esc puts yours back.
 
-Set **Motion** to Lively and pages rise into place while the marker of where you are
-glides over. Everything stops if your system asks for less motion.
+Set **Motion** to Lively and pages rise into place while the marker of where you are glides
+over. Everything stops if your system asks for less motion.
 
-<p align="center">
-  <img src="docs/screenshots/readme/aero.jpg" width="49%" alt="The same home in the Aero theme: deep green with yellow, under streaks of light.">
-  <img src="docs/screenshots/readme/themes.jpg" width="49%" alt="The theme carousel: a row of theme cards across the page, which already wears the one in the middle.">
-</p>
-<p align="center"><sub>Left: the Aero theme. Right: Ctrl + Y, trying another one on.</sub></p>
+<img src="docs/screenshots/readme/themes.jpg" width="100%" alt="The theme carousel: a row of theme cards across the page, which already wears the one in the middle.">
 
-### Keys worth knowing
+</details>
 
-| Keys | What they do |
-| --- | --- |
-| <kbd>Ctrl</kbd> <kbd>K</kbd> | Search pages, notes, jobs and commands |
-| <kbd>Ctrl</kbd> <kbd>R</kbd> | Rika over the page; again or Esc closes her |
-| <kbd>Ctrl</kbd> <kbd>←</kbd> <kbd>→</kbd> · <kbd>←</kbd> <kbd>→</kbd> | Next place in the sidebar · next tab of the page |
-| <kbd>[</kbd> | Fold the sidebar |
-| <kbd>Ctrl</kbd> <kbd>N</kbd> · <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd> | New note · quick note |
-| <kbd>Ctrl</kbd> <kbd>Tab</kbd> · <kbd>Ctrl</kbd> <kbd>T</kbd> · <kbd>Ctrl</kbd> <kbd>W</kbd> · <kbd>Ctrl</kbd> <kbd>O</kbd> | Next tab · new tab · close tab · every tab |
-| <kbd>Ctrl</kbd> <kbd>F</kbd> | Fill the screen with the page |
-| <kbd>Ctrl</kbd> <kbd>Y</kbd> | Slide through your themes live |
-| <kbd>?</kbd> | Every shortcut |
+<details>
+<summary><b>Modules.</b> Every part past the core, one switch each.</summary>
 
-<br>
-
-## Modules
-
-### A workspace, not a fixed collection of tools.
-
-Keep the parts you use. Turn off the parts you don't.
-Add a terminal when you're building, enable ApplyAI when you're looking for work,
-or download the Brain when you want to see it all at once.
-
-<p align="center">
-  <img src="docs/screenshots/readme/modules.jpg" width="72%" alt="Settings, Modules: a switch for each of ApplyAI, Workspace, Math, LearnHarness, Terminal, Voice and Brain, with a few words on what it does.">
-</p>
+<img src="docs/screenshots/readme/modules.jpg" width="100%" alt="Settings, Modules: a switch for each of ApplyAI, Workspace, Math, LearnHarness, Terminal, Voice and Brain, with a few words on what it does.">
 
 | Module | What it brings |
 | --- | --- |
 | **Core** · always on | Home, Rika, tabs, search, settings and module selection. |
-| **Workspace** | Notes, drawings, sheets, mind maps, documents and quick notes; flashcards, study, calendar, tasks and goals. |
+| **Workspace** | Notes, drawings, sheets, mind maps, documents and floating quick notes; flashcards, study, calendar, tasks and goals. |
 | **Terminal** · download | Your own [herdr](https://github.com/herdrdev/herdr) session in a tab. Open omp, Claude or Codex in labelled agent tabs with live activity. |
 | **ApplyAI** · optional | Career: Jobs and Resumes. It fills forms but **never submits an application** and never invents facts about the applicant. |
 | **Math**, **LearnHarness**, **Voice** · download | Checked math practice, the LearnHarness app inside Study, and talking to Rika. Each fetches what it needs when you turn it on. |
 | **Brain** · download | Your workspace as a 3D brain or a 2D map, as its own view. |
 
-More themes and lively motion are downloads too: ask for them in **Settings → Look**.
+The installer carries the window, Rika and the core. Everything heavier is a **pack**: it downloads from the release
+when you switch its module on, is checked against a signed list, and is removed when you switch it off and say so.
+More themes and livelier motion are packs too: ask for them in **Settings › Look**.
 
-### Small to install. Yours to grow.
+Disabled modules disappear from navigation, routes, workers and MCP tools;
+**their data stays intact**. Install add-ons from a GitHub release in
+**Settings › Modules**, checked against the release's SHA-256.
+The [module guide](docs/MODULES.md) explains the format and how to publish one.
 
-The installer carries the window, Rika and the core. Everything heavier is a
-**pack**: downloaded from the release when you switch its module on, checked
-against a signed list, and removed again when you switch it off and say so.
+</details>
 
-### From a thought to a terminal
+<details>
+<summary><b>A terminal in a tab.</b> Your own terminal sessions, with each coding agent in a tab of its own.</summary>
 
 The Terminal module streams herdr into the window over a same-origin WebSocket.
 Open the full herdr view in a tab, with coding agents in their own tabs.
@@ -220,50 +163,42 @@ If you separately install [Stencil Tern](https://stencil.so/tern), rika! can
 also drive its own Tern session: list live and exited panes, run a command,
 focus a pane, or capture one to a quick note.
 
-### Looking for work?
+</details>
 
-Three steps: **Find** a job and say Apply or Skip, let rika! fill in the forms under
-**Apply**, then **Track** what you sent, from applied to offer, with the emails that answer.
+<details>
+<summary><b>Looking for work.</b> It finds jobs and fills in the forms. It never presses Submit.</summary>
+
+Three steps, three tabs. **Find** a job and say Apply or Skip. Under **Apply**, rika! fills in
+the forms of the ones you picked. Then **Track** what you sent, from applied to offer, with
+the emails that answer.
 
 <img src="docs/screenshots/readme/jobs.jpg" width="100%" alt="Jobs with the tabs Find, Apply and Track: a short list of new jobs, and the open one with two buttons, Apply and Skip.">
-<p align="center"><sub>Apply or Skip. rika! stops before Submit, every time.</sub></p>
 
-### Leave the clutter. Keep the data.
+It fills in what it knows, never makes up anything about you, and stops before Submit every time.
 
-Disabled modules disappear from navigation, routes, workers and MCP tools;
-**their data stays intact**. Install add-ons from a GitHub release in
-**Settings → Modules**, checked against the release's SHA-256.
-The [module guide](docs/MODULES.md) explains the format and how to publish one.
+</details>
 
 <br>
 
-## Quick start
+## Keys worth knowing
 
-### The desktop app
+| Keys | What they do |
+| --- | --- |
+| <kbd>Ctrl</kbd> <kbd>K</kbd> | Search pages, notes, jobs and commands |
+| <kbd>Ctrl</kbd> <kbd>R</kbd> | Rika over the page; again or Esc closes her |
+| <kbd>Ctrl</kbd> <kbd>←</kbd> <kbd>→</kbd> · <kbd>←</kbd> <kbd>→</kbd> | Next place in the sidebar · next tab of the page |
+| <kbd>[</kbd> | Fold the sidebar |
+| <kbd>Ctrl</kbd> <kbd>N</kbd> · <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd> | New note · quick note |
+| <kbd>Ctrl</kbd> <kbd>Tab</kbd> · <kbd>Ctrl</kbd> <kbd>T</kbd> · <kbd>Ctrl</kbd> <kbd>W</kbd> · <kbd>Ctrl</kbd> <kbd>O</kbd> | Next tab · new tab · close tab · every open tab |
+| <kbd>Ctrl</kbd> <kbd>F</kbd> | Fill the screen with the page |
+| <kbd>Ctrl</kbd> <kbd>Y</kbd> | Slide through your themes live |
+| <kbd>?</kbd> | Every shortcut |
 
-1. **[Download the latest release.](https://github.com/ZacharySF/rika/releases/latest)**
-2. Install the `.deb` with your software installer, or run the AppImage.
-3. Open rika! from your application launcher and press **Get started**.
+<br>
 
-Updates are signed: use **Check for updates** inside the app. Your workspace
-lives apart from the application and stays put across updates.
+## Run it
 
-Linux x86_64 only for now (Ubuntu 22.04+, or glibc 2.35+ for the AppImage).
-There is no Windows, macOS or ARM build.
-
-[Settings → Backup](docs/GUIDE.md#backup-and-restore) saves the whole workspace to one
-file and restores it into a new folder. [Device sync](docs/GUIDE.md#device-sync)
-carries notes only, not attachments, calendar, study, jobs or settings, and
-[GitHub backup](docs/GUIDE.md#github-backup) copies notes but has no restore.
-
-<p align="center">
-  <img src="docs/screenshots/readme/welcome.jpg" width="62%" alt="The first window: 'Welcome to rika!', one sentence, and the buttons Get started and Skip setup.">
-</p>
-<p align="center"><sub>First launch. No account needed.</sub></p>
-
-### Run from source
-
-Requirements: Git, Python 3.12 with [uv](https://docs.astral.sh/uv/), Node 22+ and Rust (cargo).
+You need Git, Python 3.12 with [uv](https://docs.astral.sh/uv/), Node 22 or newer, and Rust. This opens a throwaway workspace full of made-up data:
 
 ```bash
 git clone https://github.com/ZacharySF/kitty.git
@@ -275,24 +210,23 @@ cargo build --release --manifest-path server/Cargo.toml   # rika-server, the loc
 uv run kitty-web --demo
 ```
 
-The demo uses a **disposable workspace with synthetic data**. Open the printed
-`http://127.0.0.1:…` address, not `localhost`: the server checks the exact Host.
-
-For a real workspace:
+Open the `http://127.0.0.1:…` address it prints. `localhost` won't work, because the server checks the exact host. When you want a workspace of your own:
 
 ```bash
 uv run kitty init
 uv run kitty-web
 ```
 
-The [full guide](docs/GUIDE.md) covers modules, the desktop build, configuration
-and every command. The repository and CLI still use the `kitty` name.
+The project used to be called `kitty`, so the repository and the command still are. It has nothing to do with the `kitty` terminal. The [full guide](docs/GUIDE.md) covers modules, the desktop build, configuration and every command.
 
 <br>
 
 ## Under the hood
 
-### Architecture
+Nothing in the core knows about a screen, so the app, the command line, the terminal interface and the MCP server all work on the same database. It began in Python and is moving to Rust one route at a time. A route moves only with a test that it answers exactly as the Python did ([how, and what stays](docs/rust-core-design.md)).
+
+<details>
+<summary><b>How the pieces connect</b></summary>
 
 ```mermaid
 flowchart LR
@@ -324,15 +258,10 @@ flowchart LR
   Worker -->|"terminal socket"| Herdr
 ```
 
-Two rules hold the layout together. Nothing under `src/kitty/core/` imports a UI
-framework, so the website, desktop app, CLI, TUI and MCP server all call the
-same functions against the same database. And the core is moving to Rust one
-route at a time: a route moves only with a test that it answers exactly as the
-Python it replaces ([how, and what stays in Python](docs/rust-core-design.md)).
+</details>
 
-### Engineering notes
-
-**Your data**
+<details>
+<summary><b>Your data.</b> Edits are never silently lost.</summary>
 
 - **Edits are never silently lost.** Pages, folders and block outlines carry a revision;
   a save against a stale revision is rejected, and a second window editing the
@@ -343,7 +272,10 @@ Python it replaces ([how, and what stays in Python](docs/rust-core-design.md)).
 - **History is append-only where it matters.** Application status changes are
   events; undo appends a reverting event instead of rewriting history.
 
-**Security and shipping**
+</details>
+
+<details>
+<summary><b>Security.</b> The local server isn't an open door.</summary>
 
 - **The local server is not an open door.** It binds to loopback, checks the
   exact Host and Origin, requires a custom header on every mutation, and requires
@@ -355,7 +287,10 @@ Python it replaces ([how, and what stays in Python](docs/rust-core-design.md)).
 - **It ships.** Tauri builds signed Linux installers in CI and the app updates
   itself, including through an `appimage-run` launcher on NixOS.
 
-**Rust and Python**
+</details>
+
+<details>
+<summary><b>Rust and Python.</b> Rust where it pays, Python where its libraries matter.</summary>
 
 - **Rust where it pays.** Calendar, search, goals, study, flashcards, mind maps,
   backlinks, opportunities and settings are answered by rika-server; the
@@ -366,7 +301,31 @@ Python it replaces ([how, and what stays in Python](docs/rust-core-design.md)).
   own WebDriver BiDi client and stops at every human boundary: sign-in
   challenges, consent, unknown answers and the final submit.
 
-### Develop
+</details>
+
+<br>
+
+## Reference
+
+Svelte 5 and TypeScript in front, Python and Rust behind, SQLite underneath, in a [Tauri](https://tauri.app) window. [MIT licensed](LICENSE); bundled third-party components keep their own licences.
+
+<details>
+<summary><b>Where to read more</b></summary>
+
+| Looking for… | Start here |
+| --- | --- |
+| Setup, configuration and everyday use | [Full guide](docs/GUIDE.md) |
+| Exact behaviour and contracts | [Behaviour spec](docs/SPEC.md) |
+| Building and publishing an add-on | [Module guide](docs/MODULES.md) |
+| The move to Rust: rules, what is built, what stays | [Rust core design](docs/rust-core-design.md) |
+| Rika: how she is put together | [Rika design](docs/rika-design.md) |
+| Why the interface looks the way it does | [Design decisions](docs/design-decisions.md) |
+| Linux installers and release notes | [Desktop releases](https://github.com/ZacharySF/rika/releases/latest) |
+
+</details>
+
+<details>
+<summary><b>Develop</b></summary>
 
 ```bash
 uv run pytest -n auto                           # Python core, web adapter, TUI
@@ -380,21 +339,10 @@ the demo; run them one file at a time. CI runs the Python tests, the frontend
 check and the web unit tests on every pull request. The README's screenshots come
 from the demo through [`scripts/screens/`](scripts/screens/README.md).
 
-<br>
+</details>
 
-## Reference
-
-| Looking for… | Start here |
-| --- | --- |
-| Setup, configuration and everyday use | [Full guide](docs/GUIDE.md) |
-| Exact behaviour and contracts | [Behaviour spec](docs/SPEC.md) |
-| Building and publishing an add-on | [Module guide](docs/MODULES.md) |
-| The move to Rust: rules, what is built, what stays | [Rust core design](docs/rust-core-design.md) |
-| Rika: how she is put together | [Rika design](docs/rika-design.md) |
-| Why the interface looks the way it does | [Design decisions](docs/design-decisions.md) |
-| Linux installers and release notes | [Desktop releases](https://github.com/ZacharySF/rika/releases/latest) |
-
-## Built on
+<details>
+<summary><b>Built on</b></summary>
 
 rika! integrates these projects rather than reimplementing them; credit for
 their features belongs to their authors.
@@ -405,10 +353,6 @@ their features belongs to their authors.
 | [LearnHarness](https://github.com/amosblomqvist/learnharness) | AGPL-3.0 | The upstream learning app opened from Study, run as a separate local server in a cross-origin frame. Its licence and corresponding source ship in its pack. |
 | [Grinstead and Snell's *Introduction to Probability*](https://math.dartmouth.edu/~doyle/docs/prob/) | GNU FDL | Its exercises, used as a textbook source in Math, ship with their licence and source note in `third_party/grinstead-snell/`. |
 | [Tauri](https://tauri.app), [Svelte](https://svelte.dev), [Textual](https://textual.textualize.io), [three.js](https://threejs.org) | MIT (Tauri: MIT or Apache-2.0) | The desktop shell, the interface, the TUI and the Brain. |
+| [Lucide](https://lucide.dev), [Geist Pixel](https://vercel.com/font) | ISC, SIL OFL 1.1 | The icons, and the big numbers on Home. Their licences: [Lucide](docs/assets/ISC-Lucide.txt), [Geist](docs/assets/OFL-Geist.txt). |
 
-The README wordmark uses [Fraunces](https://fraunces.undercase.xyz), by Undercase
-Type, with a subset embedded under the [SIL Open Font License](docs/assets/OFL-Fraunces.txt).
-
-## License
-
-[MIT](LICENSE). Bundled third-party components keep their own licences.
+</details>
