@@ -11,7 +11,7 @@ import { USES, megabytes, moduleLine, moduleObtainable, moduleReady, preselect, 
 const registry = JSON.parse(readFileSync(new URL('../../src/kitty/modules.json', import.meta.url), 'utf8'));
 const available = registry.modules.map(({ id, label, description, packs }) => ({ id, label, description, packs }));
 const MB = 1e6;
-const SIZES = { discovery: 168.5 * MB, math: 29.6 * MB, learnharness: 270 * MB, herdr: 29 * MB, voice: 344.9 * MB, brain: 1.6 * MB };
+const SIZES = { discovery: 168.5 * MB, typst: 55.8 * MB, math: 29.6 * MB, learnharness: 270 * MB, herdr: 29 * MB, voice: 344.9 * MB, brain: 1.6 * MB };
 /** `GET /api/packs` with every pack downloadable, but for the states given. */
 const listing = (states = {}, error) => ({
   version: '0.3.36', index: error ? { error } : {},
@@ -78,7 +78,7 @@ test('the total counts each pack once and names what is unsized', () => {
   assert.equal(totalLine(some), '31.2 MB to download');
   assert.equal(totalLine(totals(available, ['workspace', 'math', 'brain'], listing({ math: 'installed' }))), '1.6 MB to download');
   const all = totals(available, available.map((item) => item.id), packs);
-  assert.equal(totalLine(all), '844 MB to download');
+  assert.equal(totalLine(all), '899 MB to download');
   const unsized = listing();
   unsized.packs.find((pack) => pack.id === 'brain').size = null;
   assert.equal(totalLine(totals(available, ['math', 'brain'], unsized)), '29.6 MB plus 1 download');

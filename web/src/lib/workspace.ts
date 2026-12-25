@@ -27,8 +27,7 @@ export const navigation = [
   { id: "questions", label: "Form answers", icon: "questions", module: "applyai" },
   { id: "sources", label: "Job sources", icon: "sources", module: "applyai" },
   { id: "reports", label: "Application reports", icon: "reports", module: "applyai" },
-  { id: "workshop", label: "Resume Workshop", icon: "resumes", module: "applyai" },
-  { id: "resumes", label: "Resume files", icon: "resumes", module: "applyai" },
+  { id: "workshop", label: "Resumes", icon: "resumes", module: "resume" },
   { id: "rika", label: "Rika", icon: "actor-rika", module: null },
   { id: "brain", label: "Brain", icon: "brain", module: "brain" },
   { id: "herdr", label: "herdr", icon: "terminal", module: "terminal" },
@@ -81,7 +80,7 @@ export function viewEnabled(view: AnyView, enabled: Enabled, external: Externals
   return owner === null || enabled.includes(owner);
 }
 /** Views that run on a module's pack (kitty.packs): with the pack missing they show its download. */
-const viewPacks: Partial<Record<View, string>> = { math: "math", learnharness: "learnharness", herdr: "herdr" };
+const viewPacks: Partial<Record<View, string>> = { math: "math", learnharness: "learnharness", herdr: "herdr", workshop: "typst" };
 /** The pack `view` needs that this process lacks (`modules.missing`), or null. */
 export function missingPack(view: View, missing: readonly string[]): string | null {
   const pack = viewPacks[view];
@@ -93,7 +92,7 @@ export function isView(value: string): value is View {
 /** What old links called a page that has since merged into another. */
 const HASH_ALIASES: Record<string, View> = {
   apply: "queue", find: "jobs", career: "jobs", inbox: "jobs", favorites: "jobs", triage: "jobs", finder: "sources",
-  applications: "pipeline", reminders: "pipeline", mail: "pipeline", learning: "questions", ai: "settings",
+  applications: "pipeline", reminders: "pipeline", mail: "pipeline", learning: "questions", ai: "settings", resumes: "workshop",
 };
 /**
  * The view a route hash (without `#`) opens: `<view>/<detail>` for built-ins,
@@ -264,15 +263,15 @@ const shortcutGroups: ShortcutGroup[] = [
   },
   {
     title: "Resumes",
-    module: "applyai",
+    module: "resume",
     shortcuts: [
-      ["t / Shift + T", "Next / previous track"],
-      ["g", "Generate candidate"],
-      ["v", "Review selected version"],
-      ["o / Enter", "Open selected PDF"],
-      ["p", "Review before promotion"],
-      ["x", "Review before rejection"],
-      ["b", "Rollback controls"],
+      ["↑ / ↓", "Previous / next line"],
+      ["Enter", "Write the line, or finish it"],
+      ["Space", "Put the line on the page, or take it off"],
+      ["Alt + ↑ ↓", "Move the line, project or section"],
+      ["Ctrl + Z / Ctrl + Shift + Z", "Undo / redo"],
+      ["Ctrl + B", "Bold"],
+      ["Ctrl + S", "Export the PDFs"],
     ],
   },
   {

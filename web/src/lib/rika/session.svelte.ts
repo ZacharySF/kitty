@@ -1,5 +1,6 @@
 import { api, socketProtocols } from "../api";
 import { activeModules } from "../modules.svelte";
+import { openResume } from "../resume/handoff.svelte";
 import { isView } from "../workspace";
 import { currentContext, focusSent } from "./focus.svelte";
 import { notifier } from "../notifications.svelte";
@@ -206,6 +207,7 @@ export class RikaSession {
         this.watchAgents(event.agents);
         break;
       case "navigate":
+        if (event.view === "workshop" && event.params?.id) openResume({ id: event.params.id });
         this.onnavigate(event.view);
         break;
       case "plan":

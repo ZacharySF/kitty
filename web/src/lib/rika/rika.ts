@@ -127,7 +127,7 @@ export type StreamEvent =
   | { type: "tier"; message_id: Id; tier: Tier; model: string; reply_to?: Id | null }
   | { type: "agents"; agents: RikaAgent[] }
   /** A client action: Rika opened a view (also recorded as an `open_view` action). */
-  | { type: "navigate"; view: string; params?: Record<string, unknown> }
+  | { type: "navigate"; view: string; params?: { /** The resume to open on the Resumes page. */ id?: string } }
   /** On-device speech to text, answering this page only (kitty.core.rika.voice). */
   | ({ type: "voice.state"; state: "loading" | "listening" | "finishing" | "cancelled" } & VoiceEvent)
   | ({ type: "voice.partial"; text: string } & VoiceEvent)
@@ -435,7 +435,6 @@ export function focusContext(view: string, item: RikaFocus | null): RikaContext 
 
 /** A few things worth asking about each kind of open item (the side panel's suggestion chips). */
 const SUGGESTIONS: Record<string, readonly string[]> = {
-  resume_version: ["How did this version do?", "Check this resume against the job"],
   profile_section: ["What's missing from this section?", "Tighten this section"],
   reminder: ["What's the next step here?", "Move this to tomorrow"],
   note_page: ["Summarize this page", "Make flashcards from this page", "What should I add here?"],
@@ -446,7 +445,7 @@ const SUGGESTIONS: Record<string, readonly string[]> = {
   math_topic: ["Explain this topic simply", "Give me a practice problem"],
   job: ["How well do I match this job?", "What should my cover letter stress?", "Save this job"],
   application: ["What's the next step here?", "Draft a follow-up note"],
-  resume_document: ["Check this resume against the job", "Tighten the bullet points"],
+  resume: ["Which lines are weakest?", "Suggest a stronger wording"],
   document: ["Summarize this document", "Make flashcards from this document"],
   map: ["Summarize this map", "What's missing from this map?"],
   goal: ["How am I doing on this goal?", "Break this goal into steps"],

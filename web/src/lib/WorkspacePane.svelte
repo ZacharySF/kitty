@@ -202,12 +202,8 @@
       <Pipeline bind:this={pipeline} demo={workspace?.demo ?? true} {onchange} {onopenjob} />
     {/await}
   {:else if view === "workshop"}
-    {#await import("./ResumeWorkshop.svelte")}{@render pending()}{:then { default: ResumeWorkshop }}
-      <ResumeWorkshop bind:this={workshop} {onview} />
-    {/await}
-  {:else if view === "resumes"}
-    {#await import("./Library.svelte")}{@render pending()}{:then { default: Library }}
-      <Library demo={workspace?.demo ?? true} {onopenjob} />
+    {#await import("./resume/Resumes.svelte")}{@render pending()}{:then { default: Resumes }}
+      <Resumes bind:this={workshop} />
     {/await}
   {:else if view === "sources"}
     {#await import("./Sources.svelte")}{@render pending()}{:then { default: Sources }}
@@ -215,7 +211,7 @@
     {/await}
   {:else if view === "profile"}
     {#await import("./Profile.svelte")}{@render pending()}{:then { default: Profile }}
-      <Profile bind:this={profile} onresume={() => onview("resumes")} />
+      <Profile bind:this={profile} onresume={viewEnabled("workshop", activeModules.enabled) ? () => onview("workshop") : undefined} />
     {/await}
   {:else if view === "reports"}
     {#await import("./Reports.svelte")}{@render pending()}{:then { default: Reports }}
