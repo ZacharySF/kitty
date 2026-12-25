@@ -28,6 +28,7 @@ import re
 import sqlite3
 import time
 import tempfile
+import unicodedata
 from contextlib import ExitStack, closing, suppress
 from dataclasses import dataclass, field
 from enum import Enum
@@ -314,9 +315,15 @@ def approved_resume(
     return resume
 
 
+def _resume_name(owner: str) -> str:
+    """What an employer sees the uploaded file called: `Pat_Tester_Resume.pdf`."""
+    plain = unicodedata.normalize("NFKD", owner).encode("ascii", "ignore").decode().replace("'", "")
+    return "_".join([*re.findall(r"[A-Za-z0-9-]+", plain), "Resume"]) + ".pdf"
+
+
 def _upload_approved(
     frame: Frame, key: str, path: Path, approval: effects.Effect, job_id: int,
-    conn: sqlite3.Connection, settings: Settings,
+    conn: sqlite3.Connection, settings: Settings, owner: str,
 ) -> None:
     job = jobs_core.get_job(conn, job_id)
     resume = approved_resume(approval, conn, settings, job) if job is not None else None
@@ -329,14 +336,16 @@ def _upload_approved(
     if hashlib.sha256(content).hexdigest() != resume.file_hash:
         raise ApprovalError(APPROVAL_CHANGED)
     # Firefox can read its File object at the later human submit, after the worker
-    # exits. Keep a private, content-addressed artifact instead of a temporary or
-    # mutable library path. Never overwrite an existing approved artifact.
-    folder = settings.data_dir / "approved_resumes"
-    frozen = folder / f"{resume.file_hash}.pdf"
+    # exits. Keep a private artifact in a folder named by its content instead of a
+    # temporary or mutable library path. Never overwrite an existing approved artifact.
+    approved = settings.data_dir / "approved_resumes"
+    folder = approved / resume.file_hash
+    frozen = folder / _resume_name(owner)
     try:
-        if folder.is_symlink():
-            raise ApprovalError(APPROVAL_CHANGED)
-        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        for private in (approved, folder):
+            if private.is_symlink():
+                raise ApprovalError(APPROVAL_CHANGED)
+            private.mkdir(parents=True, exist_ok=True, mode=0o700)
         if not frozen.exists() and not frozen.is_symlink():
             with tempfile.NamedTemporaryFile(dir=folder) as staged:
                 staged.write(content)
@@ -1143,7 +1152,7 @@ def fill_job(
                 page, config, resume_path, company=job.company_name,
                 tracks=job.tracks, jurisdiction=jurisdiction,
                 upload_resume=(lambda frame, key, path: _upload_approved(
-                    frame, key, path, approval, job.id, conn, settings
+                    frame, key, path, approval, job.id, conn, settings, config.profile.name
                 )) if approval is not None else None,
                 checkpoint=checkpoint,
             )
