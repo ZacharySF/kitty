@@ -251,12 +251,6 @@
   color: var(--select-ink);
   box-shadow: var(--select-edge);
 }
-/* Segmented controls (Bracket's ToggleGroup): the pressed segment reads as a selection. */
-:root body .toggle-group .br-btn[aria-pressed="true"] {
-  background: var(--select-fill);
-  border-color: color-mix(in srgb, var(--br-signal) 45%, transparent);
-  color: var(--select-ink);
-}
 ::selection {
   background: color-mix(in srgb, var(--br-signal) 34%, transparent);
 }

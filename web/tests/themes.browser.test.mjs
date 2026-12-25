@@ -80,7 +80,6 @@ async function switchTheme(page, id) {
  * hidden, the page screenshotted, and the image scanned in the page.
  */
 async function backdropExtremes(page) {
-  // Opacity, not visibility: Bracket's buttons pin an inline `visibility: visible` on their labels.
   // The frame paints above content at the window's edges, never behind text: it is not backdrop.
   const hide = (opacity) => page.evaluate((value) => document.querySelectorAll("#specimen, .theme-frame").forEach((node) => (node.style.opacity = value)), opacity);
   await hide("0");
@@ -107,7 +106,7 @@ async function backdropExtremes(page) {
 }
 
 /**
- * Worst-case contrast of each `[data-sample]` (and Bracket's pressed toggle) over each
+ * Worst-case contrast of each `[data-sample]` (and the parts named below) over each
  * backdrop extreme: every background layer between the element and <body> is composited
  * (colours, and for gradients the stop that is worst for the text).
  */
@@ -130,7 +129,7 @@ function sampleContrasts(page, backdrops) {
     const lum = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
     const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
     const COLOUR = /(?:rgba?|color|hsla?|oklch|oklab|lab|lch)\([^()]*(?:\([^()]*\)[^()]*)*\)|#[0-9a-f]{3,8}\b|transparent/gi;
-    const named = { "page title": ".page-head h1", "current place": '.place[aria-current="page"] .label', place: ".place:not([aria-current]) .label", "group label": ".group-label", "current tab": '.tab[aria-current="page"]', tab: ".tab:not([aria-current])", "pressed segment": '.toggle-group .br-btn[aria-pressed="true"]' };
+    const named = { "page title": ".page-head h1", "current place": '.place[aria-current="page"] .label', place: ".place:not([aria-current]) .label", "group label": ".group-label", "current tab": '.tab[aria-current="page"]', tab: ".tab:not([aria-current])", "pressed segment": '.select-segments [aria-pressed="true"]' };
     const samples = [...document.querySelectorAll("[data-sample]"), ...Object.entries(named).map(([label, selector]) => Object.assign(document.querySelector(selector), { sampleName: label }))];
     probe.remove();
     const results = [];
@@ -247,7 +246,7 @@ describe("a theme leaves the layout alone", () => {
     page.evaluate(() => {
       const main = document.querySelector("main").getBoundingClientRect();
       const at = (selector) => { const box = document.querySelector(selector).getBoundingClientRect(); return [box.left - main.left, box.top - main.top, box.height].map(Math.round); };
-      return { head: at(".page-head"), tick: at("[data-tick]"), task: at("main label"), rule: at("hr.rule"), primary: at("main .button.primary"), option: at('[role="option"]') };
+      return { head: at(".page-head"), tick: at("[data-tick]"), task: at("main label"), primary: at("main .button.primary"), option: at('[role="option"]') };
     });
 
   test("ornaments, marks and frames move nothing inside a pane; a phone has no frame", async () => {
@@ -309,8 +308,7 @@ describe("theme motion yields to Reduce motion", () => {
         const still = await motion(page);
         assert.equal(still.ms, "0ms", `${name}: motion token`);
         assert.equal(still.animated, 0, `${name}: animations still running`);
-        // Bracket's own reduced-motion rule leaves 1ms, which is no visible motion.
-        assert.ok(still.transition.split(",").every((value) => parseFloat(value) <= 0.001), `${name}: transitions ${still.transition}`);
+        assert.ok(still.transition.split(",").every((value) => parseFloat(value) === 0), `${name}: transitions ${still.transition}`);
         assert.deepEqual(problems, []);
         await context.close();
       }
@@ -324,12 +322,10 @@ describe("switching themes swaps the motif layer without a reload", () => {
     await page.evaluate(() => (window.__sameDocument = true));
     const motif = () =>
       page.evaluate(() => {
-        const divider = getComputedStyle(document.querySelector("hr.rule"), "::before");
         const tick = getComputedStyle(document.querySelector("[data-tick]"), "::after");
         return {
           art: document.querySelector(".theme-art")?.dataset.themeArt ?? null,
           motif: document.documentElement.dataset.themeMotif ?? null,
-          divider: divider.backgroundImage,
           tick: `${tick.backgroundImage} ${tick.maskImage ?? ""}`,
           empty: document.querySelector(".kitty-empty [data-empty-art]")?.dataset.emptyArt ?? null,
           loader: document.querySelector(".kitty-loader [data-loader-art]")?.dataset.loaderArt ?? null,
@@ -339,7 +335,6 @@ describe("switching themes swaps the motif layer without a reload", () => {
     const kitty = await motif();
     assert.equal(kitty.art, "blossom", "blossom backdrop");
     assert.equal(kitty.motif, "blossom");
-    assert.match(kitty.divider, /url\(/, "petal divider");
     assert.match(kitty.tick, /themes\/blossom/, "blossom tick");
     assert.equal(kitty.empty, "blossom");
     assert.equal(kitty.loader, "blossom");
@@ -347,19 +342,16 @@ describe("switching themes swaps the motif layer without a reload", () => {
     await switchTheme(page, "liquid-glass");
     const glass = await motif();
     assert.equal(glass.art, "liquid-glass");
-    assert.doesNotMatch(glass.divider, /url\(/, "no petals on glass");
     assert.doesNotMatch(glass.tick, /themes\//, "no blossom tick on glass");
     assert.equal(glass.empty, "liquid-glass");
 
     await switchTheme(page, "harness");
     const plain = await motif();
     assert.deepEqual([plain.art, plain.motif, plain.empty, plain.loader], [null, null, "default", "default"], "Harness has no motif module");
-    assert.doesNotMatch(plain.divider, /url\(/);
 
     await switchTheme(page, "blossom");
     const back = await motif();
     assert.equal(back.art, "blossom");
-    assert.match(back.divider, /url\(/);
     assert.equal(back.empty, "blossom");
 
     assert.equal(await page.evaluate(() => window.__sameDocument), true, "the page did not reload");
@@ -370,11 +362,9 @@ describe("switching themes swaps the motif layer without a reload", () => {
   test("Appearance → Theme motif off hides Blossom's marks but keeps its glass", async () => {
     const { page, problems, context } = await harness("blossom", { appearance: { motif: false } });
     const state = await page.evaluate(() => ({
-      divider: getComputedStyle(document.querySelector("hr.rule"), "::before").backgroundImage,
       tick: getComputedStyle(document.querySelector("[data-tick]"), "::after").maskImage,
       blur: getComputedStyle(document.querySelector("[data-surface-sample]"), "::before").backdropFilter,
     }));
-    assert.equal(state.divider, "none");
     assert.doesNotMatch(state.tick, /themes\//);
     assert.match(state.blur, /blur\(/);
     assert.deepEqual(problems, []);
@@ -383,10 +373,9 @@ describe("switching themes swaps the motif layer without a reload", () => {
 });
 
 describe("Q12 themes: SPEED, c and red own their motif layers", () => {
-  /** The motif as the harness shows it now: art, frame, divider, bullet, tick, empty and loader art. */
+  /** The motif as the harness shows it now: art, frame, bullet, tick, empty and loader art. */
   const marks = (page) =>
     page.evaluate(() => {
-      const divider = getComputedStyle(document.querySelector("hr.rule"), "::before");
       const tick = getComputedStyle(document.querySelector("[data-tick]"), "::after");
       const dot = getComputedStyle(document.querySelector("span.dot"));
       const visible = (node) => !!node && getComputedStyle(node).display !== "none" && getComputedStyle(node).visibility !== "hidden";
@@ -394,7 +383,6 @@ describe("Q12 themes: SPEED, c and red own their motif layers", () => {
         art: document.querySelector(".theme-art")?.dataset.themeArt ?? null,
         frame: document.querySelector(".theme-frame")?.dataset.themeFrame ?? null,
         ornaments: [...document.querySelectorAll(".theme-art [data-ornament], .theme-frame [data-ornament]")].filter(visible).length,
-        divider: divider.backgroundImage,
         bullet: dot.maskImage,
         tick: `${tick.backgroundImage} ${tick.maskImage}`,
         empty: document.querySelector(".kitty-empty [data-empty-art]")?.dataset.emptyArt ?? null,
@@ -403,7 +391,7 @@ describe("Q12 themes: SPEED, c and red own their motif layers", () => {
     });
   const FRAMED = { speed: null, c: "c", red: "red" };
 
-  test("SPEED → c → red → SPEED swaps art, frame, dividers, bullets, ticks, empty and loader art without a reload", async () => {
+  test("SPEED → c → red → SPEED swaps art, frame, bullets, ticks, empty and loader art without a reload", async () => {
     const { page, problems, context } = await harness("speed");
     await page.evaluate(() => (window.__sameDocument = true));
     const seen = {};
@@ -413,7 +401,6 @@ describe("Q12 themes: SPEED, c and red own their motif layers", () => {
       assert.equal(now.art, id, `${id} background art`);
       assert.equal(now.frame, FRAMED[id], `${id} frame`);
       assert.ok(now.ornaments > 0, `${id} ornaments`);
-      assert.match(now.divider, /url\(/, `${id} divider`);
       assert.match(now.bullet, /url\(/, `${id} bullet`);
       assert.match(now.tick, new RegExp(`themes/${id}`), `${id} tick`);
       assert.equal(now.empty, id, `${id} empty-state art`);
@@ -422,7 +409,7 @@ describe("Q12 themes: SPEED, c and red own their motif layers", () => {
       seen[id] = now;
     }
     // Three different worlds, not one motif recoloured.
-    for (const key of ["divider", "bullet", "tick"]) assert.equal(new Set(["speed", "c", "red"].map((id) => seen[id][key])).size, 3, `${key} differs per theme`);
+    for (const key of ["bullet", "tick"]) assert.equal(new Set(["speed", "c", "red"].map((id) => seen[id][key])).size, 3, `${key} differs per theme`);
     assert.equal(await page.evaluate(() => window.__sameDocument), true, "the page did not reload");
     assert.deepEqual(problems, []);
     await context.close();
@@ -433,7 +420,6 @@ describe("Q12 themes: SPEED, c and red own their motif layers", () => {
       const { page, problems, context } = await harness(id, { appearance: { motif: false } });
       const off = await marks(page);
       const theme = THEMES.find((entry) => entry.id === id);
-      assert.equal(off.divider, "none");
       assert.doesNotMatch(off.bullet, /url\(/);
       assert.doesNotMatch(off.tick, /themes\//);
       assert.equal(off.ornaments, 0, "ornaments hidden");
@@ -473,12 +459,10 @@ describe("pretti, BloodLuxe and half blood own their motif layers", () => {
   const layers = (page) =>
     page.evaluate(() => {
       const frame = document.querySelector(".theme-frame");
-      const divider = getComputedStyle(document.querySelector("hr.rule"), "::before");
       const dot = getComputedStyle(document.querySelector("span.dot"));
       return {
         art: document.querySelector(".theme-art")?.dataset.themeArt ?? null,
         frame: frame && getComputedStyle(frame.querySelector("[data-ornament]")).display !== "none" ? frame.dataset.themeFrame : null,
-        divider: divider.backgroundImage,
         bullet: dot.maskImage ?? dot.webkitMaskImage,
         empty: document.querySelector(".kitty-empty [data-empty-art]")?.dataset.emptyArt ?? null,
         loader: document.querySelector(".kitty-loader [data-loader-art]")?.dataset.loaderArt ?? null,
@@ -486,7 +470,7 @@ describe("pretti, BloodLuxe and half blood own their motif layers", () => {
       };
     });
 
-  test("pretti → BloodLuxe → half blood → Blossom swaps art, frame, bullets, dividers, loader and empty art", async () => {
+  test("pretti → BloodLuxe → half blood → Blossom swaps art, frame, bullets, loader and empty art", async () => {
     const { page, problems, context } = await harness("pretti");
     await page.evaluate(() => (window.__sameDocument = true));
 
@@ -494,7 +478,6 @@ describe("pretti, BloodLuxe and half blood own their motif layers", () => {
     assert.equal(pretti.art, "pretti", "airbrushed graffiti ground");
     assert.equal(pretti.frame, null, "pretti closes in with a vignette, not a frame");
     assert.match(pretti.bullet, /url\(/, "heart and star bullets");
-    assert.match(pretti.divider, /url\(|gradient/, "candy divider");
     assert.equal(pretti.loader, "pretti", "spiral loader");
     assert.equal(pretti.empty, "pretti", "butterfly empty state");
     assert.ok(await page.locator('[data-loader-art="pretti"] .spiral').count(), "the loader is a spiral");
@@ -503,7 +486,6 @@ describe("pretti, BloodLuxe and half blood own their motif layers", () => {
     const luxe = await layers(page);
     assert.equal(luxe.art, "bloodluxe", "marbled sky");
     assert.equal(luxe.frame, "bloodluxe", "barbed-wire window frame");
-    assert.match(luxe.divider, /url\(/, "dripping section rule");
     assert.notEqual(luxe.bullet, pretti.bullet, "no pretti hearts on BloodLuxe");
     assert.equal(luxe.empty, "bloodluxe");
     assert.equal(luxe.loader, "bloodluxe");
@@ -512,7 +494,6 @@ describe("pretti, BloodLuxe and half blood own their motif layers", () => {
     const half = await layers(page);
     assert.equal(half.art, "halfblood", "ultramarine cloud field");
     assert.equal(half.frame, "halfblood", "bone filigree frame");
-    assert.match(half.divider, /url\(/, "dripping section rule");
     assert.equal(half.empty, "halfblood");
     assert.equal(half.loader, "halfblood");
     assert.ok(await page.locator('[data-theme-art="halfblood"] :is(.sun, .moon)').count() >= 2, "sun-eye and crescent-moon ornaments");
@@ -534,7 +515,6 @@ describe("pretti, BloodLuxe and half blood own their motif layers", () => {
       const { page, problems, context } = await harness(id, { appearance: { motif: false } });
       const plain = await layers(page);
       assert.equal(plain.frame, null, "no frame");
-      assert.equal(plain.divider, "none", "no motif divider");
       assert.ok(!/url\(/.test(plain.bullet ?? ""), "plain bullets");
       assert.equal(plain.surface, marked.surface, "surfaces keep their fill");
       assert.equal(plain.art, id, "the backdrop stays (it is the ground, not a mark)");

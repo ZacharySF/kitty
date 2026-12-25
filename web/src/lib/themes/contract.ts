@@ -1,5 +1,5 @@
 import type { Component } from "svelte";
-import type { Theme } from "@nunera/bracket/theme";
+import type { RoleToken } from "../buildCore";
 
 /**
  * The theme contract: a theme is a world, not a tint.
@@ -8,7 +8,7 @@ import type { Theme } from "@nunera/bracket/theme";
  *
  * 1. **Tokens** (`ThemeTokens`, listed in `catalog.ts`). Plain data, applied synchronously
  *    before the app mounts by `applyTheme()` in `index.ts`:
- *    - `roles` / `graph` / `shadow`: Bracket's 16 colour roles, the six data colours
+ *    - `roles` / `graph` / `shadow`: the 16 colour roles, the six data colours
  *      (`--c1..--c6`) and the overlay shadow tint;
  *    - `surface`: what a surface is made of (glass, paper, flat or frame), its fill
  *      opacity over the backdrop and its corner radius;
@@ -76,7 +76,7 @@ export type ThemeId =
   | "halfblood"
   | "aero";
 
-export type Palette = Omit<Theme, "name">;
+export type Palette = Record<RoleToken, string>;
 
 /** Glass: translucent, frosted, lit along its top edge. Paper: matte, opaque, grain.
  *  Flat: opaque fill. Frame: square corners, a double hairline, flat fill. */
@@ -117,7 +117,7 @@ export type ThemeTokens = {
   id: ThemeId;
   label: string;
   scheme: "dark" | "light";
-  /** Bracket's 16 semantic roles. */
+  /** The 16 colour roles (`--br-*`). */
   roles: Palette;
   /** Data colours (--c1..--c6): subjects, calendars, graph groups. Six distinct hues. */
   graph: readonly [string, string, string, string, string, string];

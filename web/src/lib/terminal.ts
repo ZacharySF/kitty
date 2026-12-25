@@ -1,17 +1,11 @@
 import type { ITheme } from "@xterm/xterm";
-
-/** Bracket's semantic roles, as listed for each theme in themes.ts. */
-export type ThemeRoles = {
-  void: string; panel: string; inset: string; raised: string; line: string; lineHot: string;
-  ink: string; mute: string; dim: string; structure: string; signal: string; go: string;
-  reference: string; caution: string; alternate: string; danger: string;
-};
+import type { Palette } from "./themes/contract";
 
 /**
  * A transparent terminal (the page's glass shows through) drawn in theme
  * roles. rika!'s herdr config uses the same Harness roles for its own chrome.
  */
-export function terminalTheme(roles: ThemeRoles): ITheme {
+export function terminalTheme(roles: Palette): ITheme {
   return {
     background: "#00000000",
     foreground: roles.ink,
@@ -50,7 +44,6 @@ export function terminalSocketUrl(
   const query = new URLSearchParams({ token, cols: String(cols), rows: String(rows) });
   return `${scheme}//${location.host}${socket}?${query}`;
 }
-
 
 /** GET /api/terminal/tern (kitty/web_tern.py): the installed Tern and rika!'s own session. */
 export type TernBlock = {

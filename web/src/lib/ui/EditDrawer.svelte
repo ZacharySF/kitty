@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { fly } from "svelte/transition";
+  import { FIRST_FIELD, focusTrail } from "../focusTrail";
   import Icon from "../Icon.svelte";
 
   /**
@@ -36,23 +37,10 @@
   const id = $props.id();
   const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  let drawer: HTMLElement | undefined;
+  let drawer = $state<HTMLElement>();
   /** Moves focus to the drawer's first field. */
   export function focusField() {
-    drawer?.querySelector<HTMLElement>("input:not([type=checkbox], [type=radio], [type=hidden]), textarea, [data-autofocus]")?.focus();
-  }
-  /** Focuses the first field on open (unless the opener keeps focus) and, if focus is still in the drawer when it is gone, returns it to where it came from. */
-  function focusTrail(node: HTMLElement) {
-    const previous = document.activeElement as HTMLElement | null;
-    drawer = node;
-    if (autofocus) focusField();
-    return {
-      destroy: () => {
-        // Closing takes a moment, in which another control may have taken focus. Focus in a removed drawer falls to the body.
-        const now = document.activeElement;
-        if (previous?.isConnected && (now === document.body || node.contains(now))) previous.focus({ preventScroll: true });
-      },
-    };
+    drawer?.querySelector<HTMLElement>(FIRST_FIELD)?.focus();
   }
 
   function keydown(event: KeyboardEvent) {
@@ -63,7 +51,7 @@
 </script>
 
 <div class="edit-drawer" class:docked role="dialog" aria-modal="false" tabindex="-1" aria-labelledby={`${id}-title`} style:--tone={accent || undefined}
-  use:focusTrail onkeydown={keydown} transition:fly={{ x: 40, duration: reduced ? 0 : 200 }}>
+  bind:this={drawer} use:focusTrail={autofocus ? FIRST_FIELD : null} onkeydown={keydown} transition:fly={{ x: 40, duration: reduced ? 0 : 200 }}>
   <header>
     <div class="heading">
       <h2 id={`${id}-title`}>{title}</h2>

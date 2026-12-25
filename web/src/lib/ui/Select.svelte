@@ -30,12 +30,11 @@
 </script>
 
 <script lang="ts">
-  import { ToggleGroup } from "@nunera/bracket";
   import Popover from "./Popover.svelte";
 
   /**
-   * Q7: rika!'s one dropdown. Four or fewer choices become segments (Bracket's
-   * ToggleGroup); longer lists open the themed glass listbox; `search` adds a filter
+   * Q7: rika!'s one dropdown. Four or fewer choices become segments; longer lists
+   * open the themed glass listbox; `search` adds a filter
    * field (and an optional create row) for lists that grow, such as decks and
    * notebooks; `timezone` is the searchable list of IANA zones. The browser's own
    * select menu is never shown.
@@ -96,18 +95,15 @@
   const rows = $derived(shown.length + (creating ? 1 : 0));
   const dotted = $derived(all.some((option) => option.color));
 
-  // Segments: ToggleGroup clears its value when the pressed segment is clicked again; a select keeps it.
-  let segment = $state("");
-  $effect.pre(() => {
-    segment = value;
-  });
-  function pickSegment(next: string | string[]) {
-    if (typeof next !== "string" || !next) {
-      segment = value;
-      return;
-    }
-    value = next;
-    onchange?.(next);
+  /** The segment Tab lands on; the arrows go on from there. */
+  const stop = $derived((options.find((option) => option.value === value && !option.disabled) ?? options.find((option) => !option.disabled))?.value);
+  function segmentKey(event: KeyboardEvent & { currentTarget: HTMLElement }) {
+    const segments = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button:enabled")];
+    const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+    const next = event.key === "Home" ? 0 : event.key === "End" ? -1 : step ? (segments.indexOf(document.activeElement as HTMLButtonElement) + step) % segments.length : null;
+    if (next === null) return;
+    event.preventDefault();
+    segments.at(next)?.focus();
   }
 
   const optionId = (index: number) => `${uid}-option-${index}`;
@@ -193,9 +189,11 @@
 </script>
 
 {#if mode === "segments"}
-  <div class="select-segments" {id}>
-    <ToggleGroup items={options.map((option) => ({ id: option.value, label: option.label, disabled: option.disabled }))}
-      bind:value={segment} {label} {disabled} onchange={pickSegment} />
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions (the segments take the keys) -->
+  <div class="select-segments" {id} role="group" aria-label={label} onkeydown={segmentKey}>
+    {#each options as option (option.value)}
+      <button type="button" aria-pressed={option.value === value} disabled={disabled || option.disabled} tabindex={option.value === stop ? 0 : -1} onclick={() => choose(option)}>{option.label}</button>
+    {/each}
   </div>
 {:else}
   <Popover bind:this={popover} bind:open {label} role="none" focus="first" class="select-popover" onopen={opened}>
@@ -436,9 +434,6 @@
   /* Segments: one pill, the chosen segment carries the theme's selection pair. */
   .select-segments {
     display: inline-flex;
-  }
-  .select-segments :global(.toggle-group) {
-    display: inline-flex;
     align-items: center;
     gap: 2px;
     height: var(--control-h);
@@ -447,23 +442,20 @@
     border-radius: var(--r-control);
     background: color-mix(in srgb, var(--solid-inset, #111) 40%, transparent);
   }
-  :global(:root body) .select-segments :global(.toggle-group .br-btn) {
+  .select-segments button {
     height: 100%;
-    min-height: 0;
-    margin: 0;
     padding: 0 10px;
-    border: 0;
     border-radius: var(--r-control);
-    background: transparent;
+    background: none;
     color: var(--muted);
     font: 500 12px/1 var(--font-ui);
+    white-space: nowrap;
   }
-  :global(:root body) .select-segments :global(.toggle-group .br-btn:hover:not(:disabled)) {
+  .select-segments button:hover:not(:disabled) {
     color: var(--ink);
   }
-  :global(:root body) .select-segments :global(.toggle-group .br-btn[aria-pressed="true"]) {
-    background: var(--select-fill, color-mix(in srgb, var(--ink) 90%, var(--accent)));
-    color: var(--select-ink, var(--solid-void, #141414));
-    box-shadow: inset 0 0 0 1px var(--select-edge, transparent);
+  .select-segments button[aria-pressed="true"] {
+    background: var(--select-fill);
+    color: var(--select-ink);
   }
 </style>

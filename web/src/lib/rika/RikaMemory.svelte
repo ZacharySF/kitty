@@ -245,7 +245,7 @@
     opacity: 1;
   }
   /* A line is changed, and a new one written, where it stands. */
-  :global(:root body) .memory input.edit:not([class*="br-"]) {
+  :global(:root:root body) .memory input.edit {
     flex: 1;
     min-width: 0;
     padding: 0;

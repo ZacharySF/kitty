@@ -157,9 +157,9 @@ async function shot(page, name) {
 describe("module packs", () => {
   test("a base install has no Brain files; home shows no Brain and Settings → Modules offers it", async () => {
     const { page, context, problems } = await open();
-    await page.locator(".home").waitFor();
+    await page.getByRole("heading", { name: "What do you want to do?" }).waitFor();
     assert.equal(await page.getByRole("heading", { name: "Brain isn't installed" }).count(), 0, "home offers the Brain's download");
-    assert.equal(await page.getByRole("navigation", { name: "Places" }).getByRole("button", { name: "Brain" }).count(), 0, "the Brain is in the navigation");
+    assert.equal(await page.getByRole("navigation", { name: "Places" }).getByRole("link", { name: "Brain" }).count(), 0, "the Brain is in the navigation");
     if (shots) await page.screenshot({ path: join(shots, "home-brain-not-installed.png") });
     for (const name of listed) assert.equal(await asset(page, name), 404, `${name} is still served`);
     await page.goto(`${kitty.origin}/#settings/modules`);
@@ -251,7 +251,7 @@ describe("module packs", () => {
     await kitty.stop();
     kitty = await start();
     const { page, context, problems } = await open();
-    await page.getByRole("navigation", { name: "Places" }).getByRole("button", { name: "Brain" }).click();
+    await page.getByRole("navigation", { name: "Places" }).getByRole("link", { name: "Brain" }).click();
     await page.waitForFunction(() => location.hash === "#brain");
     // The Brain, drawn: never the card that offers its download.
     await page.locator("[data-brain-stage] canvas").first().waitFor({ timeout: 30_000 });
@@ -297,7 +297,7 @@ describe("module packs", () => {
     await kitty.stop();
     kitty = await start();
     const after = await open("", { desktop: commands });
-    await after.page.getByRole("navigation", { name: "Places" }).getByRole("button", { name: "Brain" }).click();
+    await after.page.getByRole("navigation", { name: "Places" }).getByRole("link", { name: "Brain" }).click();
     await after.page.locator("[data-brain-stage] canvas").first().waitFor({ timeout: 30_000 });
     assert.equal(await after.page.locator("[data-pack-missing]").count(), 0);
     assert.equal(await after.page.locator("dialog.module-download[open]").count(), 0);

@@ -2,7 +2,6 @@
 // `?page` her own page; `?modules=a,b` sets the active modules (voice input needs `voice`). The test serves /api/* and
 // the stream with a scripted stand-in. The look comes from a stand-in build, as in every harness.
 import { mount } from "svelte";
-import "@nunera/bracket/styles.css";
 import "/src/styles.css";
 import "/src/lib/themes/engine.css";
 import { loadBuild } from "/src/lib/build.svelte.ts";

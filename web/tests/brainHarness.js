@@ -1,7 +1,6 @@
 // Browser fixture for tests/brain.browser.test.mjs. Mounts the Brain's stage or page (or a
 // graph that must never show it) against whatever `/api/*` the test routes.
 import { mount, unmount, flushSync } from "svelte";
-import "@nunera/bracket/styles.css";
 import "/src/styles.css";
 import "/src/lib/themes/engine.css";
 import { setActiveModules } from "/src/lib/modules.svelte.ts";

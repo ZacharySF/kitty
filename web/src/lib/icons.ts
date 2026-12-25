@@ -1,6 +1,6 @@
 /**
  * rika!'s icon set: one 24px outline path per name, all on the same grid and stroke. Drawn from
- * Lucide (ISC, docs/assets/ISC-Lucide.txt) but for the cat, the agents' marks and the pen-only hand.
+ * Lucide (ISC, web/public/licences/lucide-ISC.txt) but for the cat, the agents' marks and the pen-only hand.
  * Add-on modules name these too, so a name is never dropped, only redrawn.
  */
 export const ICON_STROKE = 1.75;

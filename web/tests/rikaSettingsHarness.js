@@ -2,7 +2,6 @@
 // (with its Rika pages) and the real Rika UI; the test serves /api/* with a scripted stand-in.
 // The look comes from a stand-in build, as in every harness on the platform stack.
 import { mount } from "svelte";
-import "@nunera/bracket/styles.css";
 import "/src/styles.css";
 import "/src/lib/themes/engine.css";
 import { loadBuild, setTheme } from "/src/lib/build.svelte.ts";

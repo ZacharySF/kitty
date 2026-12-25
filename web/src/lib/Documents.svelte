@@ -439,7 +439,7 @@
     color: var(--ink);
   }
   /* Outranks the shared field: the title and the text sit on the page itself. */
-  :global(:root body) .main :is(.title, .plain, .lines):not([class*="br-"]) {
+  :global(:root:root body) .main :is(.title, .plain, .lines) {
     display: block;
     width: 100%;
     border: 0;

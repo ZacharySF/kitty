@@ -6,7 +6,6 @@ import { loadBuild, lookApplied, toggleSafe } from "./lib/build.svelte";
 import { isSafeShortcut } from "./lib/buildCore";
 import { installDither } from "./lib/dither";
 import { keepLive } from "./lib/live";
-import "@nunera/bracket/styles.css";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/fredoka";
 import "@fontsource-variable/jetbrains-mono";

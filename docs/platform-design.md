@@ -728,7 +728,7 @@ already in the lock through `mcp`).
   still loads, so builds made by a later kitty! (new themes, Brain view preferences) keep
   working. A newer format number is refused with "made by a newer kitty!".
 - **Theme tokens:** the 16 roles, `graph1`–`graph6` and `shadow` take hex colours and override
-  the base theme before Bracket derives its palette; any other name `n` sets `--n` on the page
+  the base theme's; any other name `n` sets `--n` on the page
   to a plain CSS value (checked: no `url()`, braces, semicolons, at-rules or `!important`).
 - **Custom CSS policy** (`css.py`, on CSS tokens, so escapes like `u\72l(` are decoded first):
   `url()` only for an inline base64 `data:image` (PNG, JPEG, GIF, WebP, AVIF; not SVG); no

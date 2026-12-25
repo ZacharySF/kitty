@@ -558,7 +558,7 @@
     padding: 20px var(--page-x) 12px;
   }
   /* Outranks the shared field: a name on the page until it is edited. */
-  :global(:root body) .sheet-name:not([class*="br-"]) {
+  :global(:root:root body) .sheet-name {
     flex: 0 1 auto;
     field-sizing: content;
     min-width: 180px;
@@ -572,7 +572,7 @@
     letter-spacing: -0.01em;
     text-overflow: ellipsis;
   }
-  :global(:root body) .sheet-name:not([class*="br-"]):is(:hover, :focus) {
+  :global(:root:root body) .sheet-name:is(:hover, :focus) {
     background: var(--wash);
   }
   .class {
@@ -788,7 +788,7 @@
     white-space: nowrap;
   }
   /* Outranks the shared field: a cell's field sits flush in its cell. */
-  :global(:root body) td input[data-active-cell]:not([class*="br-"]) {
+  :global(:root:root body) td input[data-active-cell] {
     display: block;
     width: 100%;
     height: 37px;

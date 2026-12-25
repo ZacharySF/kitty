@@ -76,7 +76,10 @@ describe("study exams", () => {
     const add = page.getByRole("dialog", { name: "Add exam" });
     await add.getByRole("textbox", { name: "Add exam" }).fill(`Quick ${stamp}`);
     await add.getByRole("button", { name: /Choose exam date$/ }).click();
-    await page.getByRole("dialog", { name: "Choose exam date" }).getByRole("button", { name: day(0), exact: true }).click();
+    // It opens on the month an exam is likely in, two weeks on.
+    const picker = page.getByRole("dialog", { name: "Choose exam date" });
+    if (!(await picker.getByRole("button", { name: day(0), exact: true }).count())) await picker.getByRole("button", { name: "Previous month" }).click();
+    await picker.getByRole("button", { name: day(0), exact: true }).click();
     await add.getByRole("textbox", { name: "Add exam" }).press("Enter");
     await card(`Quick ${stamp}`).getByText("Today", { exact: true }).waitFor();
     await page.getByRole("combobox", { name: "Class", exact: true }).click();

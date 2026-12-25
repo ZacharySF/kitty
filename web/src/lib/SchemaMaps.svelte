@@ -2395,7 +2395,7 @@
   .edge-label.active {
     fill: var(--accent);
   }
-  :global(:root body) .inline-label:not([class*="br-"]) {
+  :global(:root:root body) .inline-label {
     width: 100%;
     height: 100%;
     padding: 0 12px;
@@ -2406,7 +2406,7 @@
     font: 500 13.5px var(--font-ui);
   }
   /* The map's name stands on the canvas, quiet until it is edited. */
-  :global(:root body) .map-name:not([class*="br-"]) {
+  :global(:root:root body) .map-name {
     position: absolute;
     top: 14px;
     left: 14px;
@@ -2420,7 +2420,7 @@
     letter-spacing: -0.01em;
     text-overflow: ellipsis;
   }
-  :global(:root body) .map-name:not([class*="br-"]):is(:hover, :focus) {
+  :global(:root:root body) .map-name:is(:hover, :focus) {
     background: color-mix(in srgb, var(--ink) 5%, var(--solid-panel));
   }
 
@@ -2492,7 +2492,7 @@
     font-weight: 600;
   }
   /* Outranks the shared field: the name reads as the panel's title until it is edited. */
-  :global(:root body) .topic-head .name:not([class*="br-"]) {
+  :global(:root:root body) .topic-head .name {
     flex: 1;
     min-width: 0;
     padding: 0 6px;
@@ -2501,7 +2501,7 @@
     font-weight: 600;
     text-overflow: ellipsis;
   }
-  :global(:root body) .topic-head .name:not([class*="br-"]):is(:hover, :focus) {
+  :global(:root:root body) .topic-head .name:is(:hover, :focus) {
     border-color: var(--hairline);
   }
   .topic textarea {

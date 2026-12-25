@@ -232,7 +232,7 @@ export function collectLegacy(storage: Reader): { patch: { ui?: Record<string, u
   return { patch, keys };
 }
 
-/** Bracket's semantic roles: tokens with these names override the base theme's roles. */
+/** The colour roles of a theme: tokens with these names override the base theme's. */
 export const ROLE_TOKENS = [
   "void", "panel", "inset", "raised", "line", "lineHot", "ink", "mute", "dim",
   "structure", "signal", "go", "reference", "caution", "alternate", "danger",

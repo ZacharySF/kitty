@@ -88,7 +88,7 @@ test('deep merge replaces arrays and values, merges objects and never mutates it
   assert.equal(deepMerge({ a: 1 }, { a: undefined }).a, 1);
 });
 
-test('tokens map to Bracket roles, graph colours, the shadow tint and custom properties', () => {
+test('tokens map to colour roles, graph colours, the shadow tint and custom properties', () => {
   assert.equal(tokenProperty('graph1'), '--c1');
   assert.equal(tokenProperty('graph6'), '--c6');
   assert.equal(tokenProperty('graph7'), '--graph7');

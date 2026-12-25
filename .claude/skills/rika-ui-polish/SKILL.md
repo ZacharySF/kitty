@@ -25,8 +25,8 @@ If this file disagrees with those docs, the docs win. Say so in your report.
 ## Plan first: three lines in your reply, before code
 
 1. Surface: which part of the page changes, and which existing parts you reuse (`web/src/lib/ui/*`: Select,
-   Popover, QuickAdd, EditDrawer, OverflowMenu, StatusDot, ToastStack; EmptyState; Loader; Bracket
-   Button, Panel, Badge, ToggleGroup). Add a new component only when two places need it.
+   Popover, QuickAdd, EditDrawer, OverflowMenu, StatusDot, ToastStack; EmptyState; Loader; the classes in
+   `styles.css`: `.button`, `.pill`, `.panel`, `.slab`, `.choice`). Add a new component only when two places need it.
 2. Keyboard path: how the task is done without a mouse, key by key.
 3. Words: every new visible string, with its word count.
 

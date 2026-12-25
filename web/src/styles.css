@@ -7,6 +7,37 @@
   font-display: swap;
 }
 
+/* The ground every rule stands on: a layer, so anything said outside it wins, whatever its weight. */
+@layer reset {
+  html,
+  body,
+  #app {
+    height: 100%;
+  }
+  input,
+  select,
+  textarea,
+  button {
+    appearance: none;
+  }
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
+  }
+  p {
+    max-width: 75ch;
+    margin: 0 0 10px;
+    color: var(--muted);
+  }
+  :focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: 1px;
+  }
+}
+
 :root {
   --ink: var(--br-ink);
   --muted: var(--br-mute);
@@ -107,7 +138,9 @@
 }
 
 /* ── Elements ─────────────────────────────────────────────────────────────── */
-* {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
 :root body {
@@ -117,6 +150,7 @@
   background: none;
   overscroll-behavior: none;
   font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
   line-height: 1.45;
 }
 :root[data-density="comfortable"] body {
@@ -138,11 +172,11 @@ summary {
   -webkit-tap-highlight-color: transparent;
 }
 /* A reset, so it never outranks a class that says otherwise. */
-:where(button, input, select, textarea):where(:not([class*="br-"])) {
+:where(button, input, select, textarea) {
   font: inherit;
   color: var(--ink);
 }
-:where(button:not([class*="br-"])) {
+:where(button) {
   border: 0;
   cursor: pointer;
 }
@@ -152,6 +186,7 @@ button:disabled {
 }
 a {
   color: var(--accent);
+  text-underline-offset: 3px;
 }
 /* Timing comes from the theme's motion style (lib/themes/engine.css). */
 button,
@@ -192,7 +227,7 @@ svg {
 }
 
 /* Fields: a hairlined well on the control line. */
-:root body :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea):not([class*="br-"]) {
+:root:root body :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea) {
   border: 1px solid var(--hairline);
   border-radius: var(--r-field);
   background-color: var(--sunk);
@@ -309,7 +344,7 @@ input[type="checkbox"]:disabled {
 input:is([type="radio"], [type="range"]) {
   accent-color: var(--accent);
 }
-/* Bracket's reset takes a slider's own look, which leaves a grey block. */
+/* A slider keeps its own look: without one it is a grey block. */
 input[type="range"] {
   appearance: auto;
 }
@@ -329,9 +364,14 @@ details[open] > summary {
   color: var(--ink);
 }
 kbd {
+  display: inline-flex;
+  align-items: center;
+  min-height: 18px;
   padding: 1px 5px;
   border: 1px solid var(--hairline);
   border-radius: var(--r-chip);
+  background: var(--br-inset);
+  box-shadow: inset 0 -1px var(--br-lineHot);
   color: var(--subtle);
   font: 500 var(--fs-chrome) / 1.4 var(--font-ui);
   white-space: nowrap;
@@ -389,7 +429,7 @@ kbd {
 }
 
 /* ── Controls ─────────────────────────────────────────────────────────────── */
-:root body :is(.button, .pill, .br-btn):not(svg *) {
+:root body :is(.button, .pill):not(svg *) {
   height: var(--control-h);
   border-radius: var(--r-control);
   font: 500 var(--fs-control) / 1 var(--font-ui);
@@ -407,11 +447,11 @@ kbd {
   color: var(--ink);
   text-decoration: none;
 }
-:root body :is(.button, .pill, .br-btn):not(.primary) {
+:root body :is(.button, .pill):not(.primary) {
   border-color: var(--hairline);
   background: color-mix(in srgb, var(--solid-panel, #1c1c1c) 34%, transparent);
 }
-:root body :is(.button, .pill, .br-btn):not(.primary):hover:not(:disabled) {
+:root body :is(.button, .pill):not(.primary):hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--ink) 34%, transparent);
   background: var(--wash);
 }
@@ -786,10 +826,6 @@ html[data-panel-fullscreen] body :is(
   [role="dialog"][aria-modal="true"], [role="dialog"][aria-modal="true"] *
 ) {
   visibility: visible;
-}
-/* Bracket's Button sets an inline visibility on its label, which would show through a full-screen terminal. */
-html[data-panel-fullscreen] body .contents:not([data-kitty-panel][data-panel-fullscreen] *, dialog[open] *, [role="dialog"][aria-modal="true"] *) {
-  visibility: hidden !important;
 }
 
 /* Words the block editor suggests as tags, drawn with the Custom Highlight API: the text itself is untouched. */

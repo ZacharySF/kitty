@@ -206,7 +206,7 @@
   }
   /* The field box is the label, not the input, so the words never sit in a second box: this outranks the app's shared
      field styles. */
-  :global(:root body) .rika-field input.words:not([class*="br-"]) {
+  :global(:root:root body) .rika-field input.words {
     flex: 1;
     min-width: 0;
     height: 46px;
@@ -217,7 +217,7 @@
     box-shadow: none;
     font: var(--fs-subheading) var(--font-ui);
   }
-  :global(:root body) .large input.words:not([class*="br-"]) {
+  :global(:root:root body) .large input.words {
     height: 58px;
     font-size: 16px;
   }
@@ -278,7 +278,7 @@
       row-gap: 0;
       padding-bottom: 7px;
     }
-    :global(:root body) .rika-field input.words:not([class*="br-"]) {
+    :global(:root:root body) .rika-field input.words {
       flex-basis: calc(100% - 40px);
       height: 44px;
     }

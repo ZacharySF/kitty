@@ -1,11 +1,11 @@
 <!-- Browser fixture for tests/themes.browser.test.mjs: the app's own sidebar and page header round one page of shared controls, every sample synthetic. -->
 <script>
-  import { Button, ToggleGroup } from "@nunera/bracket";
   import EmptyState from "/src/lib/EmptyState.svelte";
   import Loader from "/src/lib/Loader.svelte";
   import PageHead from "/src/lib/PageHead.svelte";
   import Sidebar from "/src/lib/Sidebar.svelte";
   import ThemeLayer from "/src/lib/themes/ThemeLayer.svelte";
+  import Select from "/src/lib/ui/Select.svelte";
 
   let view = $state("week");
   let done = $state(true);
@@ -38,12 +38,11 @@
           <li><span class="dot" style:background="var(--c2)"></span><label><input type="checkbox" bind:checked={done} data-tick /> Draw SN1 vs SN2 comparison</label></li>
           <li><span class="dot" style:background="var(--c3)"></span><label><input type="checkbox" /> Finish eigenvalue problem set</label></li>
         </ul>
-        <hr class="rule" />
         <div class="row">
-          <ToggleGroup label="Range" items={[{ id: "day", label: "Day" }, { id: "week", label: "Week" }, { id: "month", label: "Month" }]} bind:value={view} />
+          <Select label="Range" options={[{ value: "day", label: "Day" }, { value: "week", label: "Week" }, { value: "month", label: "Month" }]} bind:value={view} />
           <button type="button" class="button" aria-pressed="true" data-sample="pressed toggle">Focus</button>
           <button type="button" class="button primary" data-sample="primary">Start focus</button>
-          <Button data-focus-target>Study ahead</Button>
+          <button type="button" class="button" data-focus-target>Study ahead</button>
         </div>
         <div role="listbox" aria-label="Decks" class="listbox">
           <div role="option" aria-selected="true" tabindex="-1" data-sample="selected option">Eigen everything</div>

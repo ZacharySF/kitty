@@ -190,7 +190,7 @@
   .open .field {
     border-bottom: 1px solid var(--hairline);
   }
-  :global(:root body) .field input.query:not([class*="br-"]) {
+  :global(:root:root body) .field input.query {
     flex: 1;
     min-width: 0;
     height: 54px;
