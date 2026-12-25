@@ -123,7 +123,8 @@
     // A piece taken near an edge does not scroll the page until it has been away from there.
     let away = false;
     const place = () => {
-      const box = board!.getBoundingClientRect();
+      if (!board) return;
+      const box = board.getBoundingClientRect();
       const next = wide
         ? move(base, id, { x: Math.round(((hand.x - grab.x - box.x) / box.width) * COLUMNS), y: Math.min(lowest, Math.round((hand.y - grab.y - box.y) / ROW)) })
         : pass(held!.items, id);
@@ -133,11 +134,12 @@
     /** Near the page's top or bottom edge the piece takes the page along, as far as the board goes. The wheel scrolls under it. */
     let seen = page.scrollTop;
     const roll = () => {
+      if (!board) return;
       frame = requestAnimationFrame(roll);
       const box = page.getBoundingClientRect();
       const pull = hand.y < box.y + 60 ? -1 : hand.y > box.bottom - 60 ? 1 : 0;
       if (!pull) away = true;
-      else if (away && (pull < 0 || board!.getBoundingClientRect().bottom > box.bottom - 60)) page.scrollTop += pull * 9;
+      else if (away && (pull < 0 || board.getBoundingClientRect().bottom > box.bottom - 60)) page.scrollTop += pull * 9;
       if (page.scrollTop === seen) return;
       seen = page.scrollTop;
       place();
@@ -223,7 +225,7 @@
     if (!same(next, items)) onplace(next);
   }
   function write(event: MouseEvent) {
-    if (!editing || event.target !== board) return;
+    if (!editing || !wide || event.target !== board) return;
     const box = board!.getBoundingClientRect();
     onwrite({ x: Math.round(((event.clientX - box.x) / box.width) * COLUMNS), y: Math.round((event.clientY - box.y) / ROW) });
   }
@@ -234,7 +236,7 @@
   style:--columns={COLUMNS} style:--row={`${ROW}px`} style:--rows={rows} style:--spare={SPARE} ondblclick={write}>
   {#if held && wide && !held.sizing}
     {@const place = held.items.find((item) => item.id === held!.id)!}
-    <div class="landing" style:--x={place.x} style:--y={place.y} style:--w={place.w} style:--h={place.h}></div>
+    <div class="spot" style:--x={place.x} style:--y={place.y} style:--w={place.w} style:--h={place.h}></div>
   {/if}
   {#each drawn as item (keyOf(item.id))}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -291,7 +293,7 @@
     min-width: 0;
     border-radius: var(--r-panel);
   }
-  .wide > :is(.slot, .landing) {
+  .wide > :is(.slot, .spot) {
     position: absolute;
     top: calc(var(--y) * var(--row));
     left: calc(var(--x) / var(--columns) * 100%);
@@ -307,7 +309,7 @@
     height: 100%;
     border-radius: var(--r-panel);
   }
-  .landing::before {
+  .spot::before {
     display: block;
     height: 100%;
     border-radius: var(--r-panel);

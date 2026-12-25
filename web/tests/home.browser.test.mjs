@@ -607,6 +607,12 @@ describe("in a narrow window", () => {
     await page.keyboard.press("ArrowRight");
     await prefIs(() => prefs.ui.home.modes[0].cards, ["todo", "today", "note", "study"]);
     assert.deepEqual(prefs.ui.home.modes[0].places, build.ui.home.modes[0].places);
+    // Something new comes last here, and takes a free place there; the order chosen here stays.
+    await page.getByRole("group", { name: "Add to home" }).getByRole("button", { name: "Goals", exact: true }).click();
+    await prefIs(() => prefs.ui.home.modes[0].cards, ["todo", "today", "note", "study", "goals"]);
+    const { goals, ...others } = prefs.ui.home.modes[0].places;
+    assert.deepEqual(others, build.ui.home.modes[0].places);
+    assert.deepEqual(goals, [16, 13, 16, 14]);
     assert.deepEqual(problems, []);
     await context.close();
   });

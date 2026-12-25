@@ -86,8 +86,11 @@
     change({ cards: [...order(kept).map((item) => item.id).filter((id) => id !== ASK), ...hidden()], places: { ...mode.places, ...saved(kept) } });
   }
   const reorder = (ids: string[]) => change({ cards: [...ids.filter((id) => id !== ASK && id !== NEW_NOTE), ...hidden()] });
-  /** Something new takes the first free place. */
-  const add = (id: string, size = pieceFor(id)!.size) => place(arrange([...items.map((item) => item.id), id], saved(items), () => size));
+  /** Something new takes the first free place; the others stay as they are, their order in a narrow window too. */
+  function add(id: string, size = pieceFor(id)!.size) {
+    const all = arrange([...items.map((item) => item.id), id], saved(items), () => size);
+    change({ cards: [...mode.cards, id], places: { ...mode.places, ...saved(all.slice(-1)) } });
+  }
   function remove(id: string) {
     if (id === NEW_NOTE) { blank = null; return; }
     const { [id]: _, ...places } = mode.places ?? {};
