@@ -68,7 +68,7 @@ tarball's **top level** (not a sub-folder) contains `rika-module.json`.
   "process": { "command": ["node", "server.js"], "cwd": ".",
                "env": { "LH_DATA_DIR": "{data}", "PORT": "{port}", "HOSTNAME": "127.0.0.1" },
                "health": "/", "ready_timeout_s": 30 },
-  "view": { "id": "learn", "label": "Learn", "icon": "graduation-cap", "group": "study",
+  "view": { "id": "learn", "label": "Learn", "icon": "mail", "group": "study",
             "first": true, "ui": "iframe" }
 }
 ```
@@ -92,7 +92,7 @@ Unknown fields are errors (so a typo cannot silently change behaviour).
 | `view` | optional; at most one view per module |
 | `view.id` | same rule as `id` |
 | `view.label` | navigation label, at most 40 characters |
-| `view.icon` | icon name (`graduation-cap`); unknown names show a generic icon |
+| `view.icon` | icon name (`mail`); an unknown name, or the symbol of a page rika! has, shows a generic icon |
 | `view.group` | `plan`, `study`, `jobs` or `settings`: the sidebar section it joins (the first, unnamed one, Study, Career or Rika) |
 | `view.first` | `true` puts the view first in its section (default `false`: last) |
 | `view.ui` | `"element"` for `python` modules, `"iframe"` for `process` modules |

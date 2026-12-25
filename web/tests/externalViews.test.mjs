@@ -26,10 +26,10 @@ test('an add-on page is open while its module is active, whatever built-in modul
   assert.equal(viewEnabled('study',[],external),false);
 });
 
-test('an add-on page carries its own label and falls back to a generic icon for an unknown name',()=>{
-  const external=[view({icon:'math'}),view({module:'odd-mod',icon:'not-an-icon'})];
-  assert.equal(navItem('m/demo-mod/demo',external)?.icon,'math');
-  assert.equal(navItem('m/odd-mod/demo',external)?.icon,'atlas');
+test('an add-on page carries its own label and symbol; one a page of rika! has, or no name of one, becomes the generic one',()=>{
+  const external=[view({icon:'mail'}),view({module:'odd-mod',icon:'not-an-icon'}),view({module:'sum-mod',icon:'math'}),view({module:'cards-mod',icon:'flashcards'})];
+  assert.equal(navItem('m/demo-mod/demo',external)?.icon,'mail');
+  for(const id of ['odd-mod','sum-mod','cards-mod']) assert.equal(navItem(`m/${id}/demo`,external)?.icon,'atlas',id);
   assert.equal(navItem('m/odd-mod/demo',external)?.label,'Demo');
   assert.equal(navItem('notes')?.label,'Notes');
   assert.equal(navItem('m/odd-mod/demo',[]),undefined);

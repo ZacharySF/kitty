@@ -1,16 +1,17 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import BrandMark from "./BrandMark.svelte";
   import Icon from "./Icon.svelte";
   import { landing, type Place, type PlaceSection } from "./places";
   import type { AnyView } from "./workspace";
 
   /**
-   * The app's one navigation: the logo (the open tabs) with search, notifications and Settings, the next step, then
+   * The app's one navigation: the logo (Home) with the open tabs, search, notifications and Settings, the next step, then
    * every place in four short sections. `[` or the row at its foot folds it to icons, which it also does by itself in a
    * narrow window; on a phone it is a sheet behind the bar at the bottom. `marks` puts a dot on a place that waits
    * for you, with why.
    */
-  let { sections, current, view, marks, unread, onplace, onsearch, onnotices, onsettings, logo, next, notices }: {
+  let { sections, current, view, marks, unread, onplace, onsearch, onnotices, onsettings, tabs, next, notices }: {
     sections: PlaceSection[];
     /** The place on screen. */
     current: string | null;
@@ -22,7 +23,8 @@
     /** Opens the notification centre; absent when nothing sends any. */
     onnotices?: () => void;
     onsettings: () => void;
-    logo: Snippet<[boolean]>;
+    /** The open tabs, beside the logo. */
+    tabs: Snippet;
     next: Snippet<[boolean]>;
     notices: Snippet;
   } = $props();
@@ -48,10 +50,10 @@
     pick = folded ? "open" : "folded";
     try { localStorage.setItem(KEY, pick); } catch { /* It still folds in this window. */ }
   }
-  function press(event: MouseEvent, place: Place) {
+  function press(event: MouseEvent, to: AnyView) {
     event.preventDefault();
     close();
-    onplace(landing(place), event.ctrlKey || event.metaKey);
+    onplace(to, event.ctrlKey || event.metaKey);
   }
   const PHONE = ["home", "calendar", "study", "rika"];
   const onPhone = $derived(sections.flatMap((section) => section.places).filter((place) => PHONE.includes(place.id)));
@@ -61,14 +63,20 @@
 
 {#snippet row(place: Place)}
   <a class="place choice" href={`#${landing(place)}`} aria-current={place.id === current ? "page" : undefined} data-place={place.id}
-    aria-label={marks[place.id] ? `${place.label}, ${marks[place.id]}` : undefined} title={marks[place.id] ?? (folded ? place.label : undefined)} onclick={(event) => press(event, place)}>
+    aria-label={marks[place.id] ? `${place.label}, ${marks[place.id]}` : undefined} title={marks[place.id] ?? (folded ? place.label : undefined)} onclick={(event) => press(event, landing(place))}>
     <Icon name={place.icon} size={17} /><span class="label">{place.label}</span>{#if marks[place.id]}<i class="mark" aria-hidden="true"></i>{/if}
   </a>
 {/snippet}
 
 <aside class="side pane" class:folded class:sheet aria-label="Sidebar">
   <div class="head">
-    {@render logo(folded)}
+    <div class="brand">
+      <a class="wordmark" href="#today" aria-label="rika! home" title="Home" onclick={(event) => press(event, "today")}>
+        <span class="brand-mark"><BrandMark size={24} /></span>
+        {#if !folded}<span class="word" aria-hidden="true">rika<span class="brand-dot">!</span></span>{/if}
+      </a>
+      {@render tabs()}
+    </div>
     <div class="tools">
       <button type="button" class="icon-button" aria-label="Search" title="Search · Ctrl K" onclick={() => { close(); onsearch(); }}><Icon name="search" size={17} /></button>
       {#if onnotices}<button type="button" class="icon-button" data-notification-anchor aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"} title="Notifications" onclick={() => { close(); onnotices(); }}><Icon name="bell" size={17} />{#if unread}<i class="mark" aria-hidden="true"></i>{/if}</button>{/if}
@@ -96,7 +104,7 @@
   {@render notices()}
   <nav class="phone-bar" aria-label="Main">
     {#each onPhone as place (place.id)}
-      <a class="choice" href={`#${landing(place)}`} aria-current={place.id === current && !sheet ? "page" : undefined} onclick={(event) => press(event, place)}><Icon name={place.icon} size={20} />{place.label}</a>
+      <a class="choice" href={`#${landing(place)}`} aria-current={place.id === current && !sheet ? "page" : undefined} onclick={(event) => press(event, landing(place))}><Icon name={place.icon} size={20} />{place.label}</a>
     {/each}
     <button type="button" class="choice" aria-expanded={sheet} onclick={() => (sheet = !sheet)}><Icon name="menu" size={20} />More</button>
   </nav>
@@ -113,6 +121,7 @@
     padding: 10px 8px 8px;
   }
   .head,
+  .brand,
   .tools {
     display: flex;
     align-items: center;
@@ -121,6 +130,28 @@
   .head {
     justify-content: space-between;
     min-height: 34px;
+  }
+  .wordmark {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    height: 34px;
+    padding: 0 8px 0 5px;
+    border-radius: var(--r-control);
+    color: var(--ink);
+    font: 600 20px/1 var(--font-wordmark);
+    text-decoration: none;
+  }
+  .wordmark:hover {
+    background: var(--wash);
+  }
+  .brand-mark {
+    display: grid;
+    place-items: center;
+    color: var(--solid-void);
+  }
+  .brand-dot {
+    color: var(--accent);
   }
   .icon-button {
     position: relative;
@@ -210,8 +241,11 @@
   .folded {
     width: 56px;
   }
-  .folded :is(.head, .tools) {
+  .folded :is(.head, .brand, .tools) {
     flex-direction: column;
+  }
+  .folded .wordmark {
+    padding: 0 5px;
   }
   .folded .head {
     gap: 8px;

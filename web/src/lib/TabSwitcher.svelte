@@ -1,21 +1,17 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import BrandMark from "./BrandMark.svelte";
   import Icon from "./Icon.svelte";
   import StatusDot from "./ui/StatusDot.svelte";
   import type { SaveStatus } from "./workspaceContext.svelte";
 
   /**
-   * The rika! logo, at the sidebar's top, is the tab control: pressing it lists the open tabs to
-   * switch, close or add to. With more than one open, their count sits on the mark. `status` is the
-   * view's save state (Q3), drawn as a dot beside the tab's name.
+   * The open tabs, beside the logo: once there is more than one, their count, which lists them to switch, close or
+   * add to. `status` is the view's save state (Q3), drawn as a dot beside the tab's name.
    */
   type Tab = { id: string; label: string; icon: string; status: SaveStatus | null };
-  let { tabs, activeId, word = true, onselect, onclose, onnew }: {
+  let { tabs, activeId, onselect, onclose, onnew }: {
     tabs: Tab[];
     activeId: string;
-    /** The name beside the mark; the folded sidebar shows the mark alone. */
-    word?: boolean;
     onselect: (id: string) => void;
     onclose: (id: string) => void;
     onnew: () => void;
@@ -53,25 +49,26 @@
     close(false);
     onselect(id);
   }
-  /** Closes a tab and keeps focus in the list, on the tab that took its place. */
+  /** Closes a tab and keeps focus in the list, on the tab that took its place; the last one left needs no list. */
   async function drop(id: string) {
     const at = tabs.findIndex((tab) => tab.id === id);
     onclose(id);
     await tick();
+    if (tabs.length < 2) {
+      open = false;
+      document.getElementById("main-content")?.focus({ preventScroll: true });
+      return;
+    }
     const rows = root?.querySelectorAll<HTMLButtonElement>(".tab-pick");
     rows?.[Math.min(at, rows.length - 1)]?.focus();
   }
 </script>
 
 <svelte:window onpointerdown={event => { if (open && !root?.contains(event.target as Node)) close(false); }} />
+{#if tabs.length > 1}
 <div class="tab-switcher" bind:this={root} onkeydown={key} role="presentation">
-  <button bind:this={trigger} class="wordmark" aria-haspopup="dialog" aria-expanded={open}
-    aria-label={tabs.length > 1 ? `Tabs, ${tabs.length} open` : "Tabs"} title="Tabs · Ctrl Tab switches, Ctrl O shows all"
-    onclick={() => void toggle()}>
-    <span class="brand-mark" aria-hidden="true"><BrandMark size={24} /></span>
-    {#if tabs.length > 1}<span class="tab-count" aria-hidden="true">{tabs.length}</span>{/if}
-    {#if word}<span class="word" aria-hidden="true">rika<span class="brand-dot">!</span></span>{/if}
-  </button>
+  <button type="button" bind:this={trigger} class="icon-button" aria-haspopup="dialog" aria-expanded={open} aria-label={`Tabs, ${tabs.length} open`}
+    title="Tabs · Ctrl Tab switches, Ctrl O shows all" onclick={() => void toggle()}><span class="tab-count" aria-hidden="true">{tabs.length}</span></button>
   {#if open}
     <div class="tab-popup" role="dialog" aria-label="Open tabs">
       <ul class="tab-list">
@@ -89,47 +86,25 @@
     </div>
   {/if}
 </div>
+{/if}
 
 <style>
   .tab-switcher {
     position: relative;
     display: inline-flex;
   }
-  .wordmark {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    height: 34px;
-    padding: 0 8px 0 5px;
-    border-radius: var(--r-control);
-    background: none;
-    font: 600 20px/1 var(--font-wordmark);
+  .icon-button {
+    width: 30px;
+    height: 30px;
   }
-  .wordmark:is(:hover, [aria-expanded="true"]) {
-    background: var(--wash);
-  }
-  .brand-mark {
-    display: grid;
-    place-items: center;
-    color: var(--solid-void);
-  }
-  .brand-dot {
-    color: var(--accent);
-  }
-  /* On the mark's corner: the mark clips what it holds, so the count sits beside it in the button. */
+  /* A window with a number in it, as browsers draw their tabs. */
   .tab-count {
-    position: absolute;
-    top: -1px;
-    left: 20px;
-    min-width: 16px;
-    height: 16px;
-    padding: 0 4px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 3px;
+    border: 1.5px solid currentColor;
     border-radius: min(5px, var(--r-panel));
-    background: var(--accent);
-    box-shadow: 0 0 0 2px var(--solid-panel);
-    color: var(--on-accent);
-    font: 600 10.5px/16px var(--font-ui);
+    font: 650 11px/15px var(--font-ui);
     font-variant-numeric: tabular-nums;
     text-align: center;
   }

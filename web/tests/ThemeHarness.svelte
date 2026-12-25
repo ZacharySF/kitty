@@ -22,7 +22,7 @@
 <ThemeLayer />
 <div class="harness" id="specimen">
   <Sidebar {sections} current="study" view="study" marks={{}} unread={0} onplace={none} onsearch={none} onsettings={none}>
-    {#snippet logo()}<span class="wordmark"><span class="word">rika<span class="brand-dot">!</span></span></span>{/snippet}
+    {#snippet tabs()}{/snippet}
     {#snippet next()}{/snippet}
     {#snippet notices()}{/snippet}
   </Sidebar>

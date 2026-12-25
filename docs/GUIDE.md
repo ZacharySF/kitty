@@ -233,7 +233,7 @@ The sidebar is the only navigation. Its places, by section:
 | Career | **Jobs** (Find, Apply, Track) · **Resumes** (Workshop, Files) |
 | Rika | **Chat** · **Brain** · **Terminal** (herdr, Tern, Skills) |
 
-Above them are the logo, search, notifications, Settings and the next step. Only places
+Above them are the logo, which goes home, search, notifications, Settings and the next step. Only places
 whose module is on show; an add-on's page is a place of its own. A dot on a place means
 something there waits for you: an approval in Chat, a due reminder in Jobs.
 
@@ -247,9 +247,9 @@ and the next math lesson or review; older overdue things; what comes in the next
 days. Its arrow lists what follows, with a box to tick tasks and reminders off, and
 **Start focus**. While the study timer runs, this block is the timer, on every page.
 
-**Tabs.** The logo lists the open tabs; its number is how many. Ctrl-click a place to open
-it in a new tab. A tab in Notes is named after what is open in it. Closing the last tab
-opens Home.
+**Tabs.** Ctrl + T or a Ctrl-click on a place opens another tab. Once there is more than one,
+their number stands beside the logo and lists them. A tab in Notes is named after what is open
+in it. Closing the last tab opens Home.
 
 **Narrow windows.** Below 1080 px the sidebar folds to icons unless you opened it. On a
 phone there is a bar with Home, Calendar, Study, Chat and **More**.

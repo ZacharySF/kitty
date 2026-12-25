@@ -358,10 +358,11 @@ describe("Rika over a page", () => {
 });
 
 describe("tabs and themes", () => {
-  const logo = (page) => page.getByRole("button", { name: /^Tabs/ });
-  /** The open tabs' names in order and which is active, read from the logo's menu. */
+  const logo = (page) => page.getByRole("link", { name: "rika! home" });
+  const count = (page) => page.getByRole("button", { name: /^Tabs, \d+ open$/ });
+  /** The open tabs' names in order and which is active, read from the list their count opens. */
   async function tabState(page) {
-    await logo(page).click();
+    await count(page).click();
     const list = page.getByRole("dialog", { name: "Open tabs" });
     await list.waitFor();
     const names = await list.locator(".tab-name").allTextContents();
@@ -381,24 +382,45 @@ describe("tabs and themes", () => {
     await page.getByRole("button", { name: "Tabs, 3 open" }).waitFor();
   }
 
-  test("the logo is the tab switcher: it counts the tabs, lists them to switch or close, and Escape gives focus back", async () => {
+  test("the logo goes home from any page, with the sidebar open or folded; with Ctrl in a new tab", async () => {
     const { page, problems, context } = await open("calendar");
-    await logo(page).waitFor();
-    assert.equal(await logo(page).getAttribute("aria-label"), "Tabs");
+    await logo(page).click();
+    await at(page, "#today");
+    assert.equal(await count(page).count(), 0, "a count stands beside the logo with one tab open");
+    await place(page, "Goals").click();
+    await at(page, "#goals");
+    await page.getByRole("button", { name: "Collapse the sidebar" }).click();
+    await logo(page).click();
+    await at(page, "#today");
+    await place(page, "Goals").click();
+    await logo(page).click({ modifiers: ["Control"] });
+    await at(page, "#today");
+    assert.deepEqual((await tabState(page)).names, ["Goals", "Home"]);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("more than one tab has its count beside the logo: it lists them to switch or close, and Escape gives focus back", async () => {
+    const { page, problems, context } = await open("calendar");
+    await place(page, "Calendar").waitFor();
     await page.keyboard.press("Control+t");
     await at(page, "#today");
     await page.getByRole("button", { name: "Tabs, 2 open" }).click();
     const list = page.getByRole("dialog", { name: "Open tabs" });
     assert.deepEqual(await list.locator(".tab-name").allTextContents(), ["Calendar", "Home"]);
+    await page.keyboard.press("Escape");
+    await list.waitFor({ state: "detached" });
+    assert.ok(await count(page).evaluate((node) => node === document.activeElement), "focus did not return to the count");
+    await count(page).click();
     await list.getByRole("button", { name: "Calendar", exact: true }).click();
     await at(page, "#calendar");
     await list.waitFor({ state: "detached" });
-    await logo(page).click();
+    // The last one closed leaves nothing to switch to: the list and the count go, and the page has the keyboard.
+    await count(page).click();
     await list.getByRole("button", { name: "Close Home tab" }).click();
-    await page.waitForFunction(() => document.querySelector('[aria-label="Tabs"]'));
-    await page.keyboard.press("Escape");
     await list.waitFor({ state: "detached" });
-    assert.ok(await logo(page).evaluate((node) => node === document.activeElement), "focus did not return to the logo");
+    assert.equal(await count(page).count(), 0);
+    assert.ok(await page.evaluate(() => document.activeElement?.id === "main-content"), "the keyboard was left nowhere");
     assert.deepEqual(problems, []);
     await context.close();
   });
