@@ -15,6 +15,7 @@ from pypdf import PdfWriter
 
 from kitty import web_notes
 from kitty.core import blocks, notes
+from kitty.core.builds import store as build_store
 from kitty.web_server import APIError
 from kitty.web_tasks import TaskRunner
 
@@ -219,11 +220,24 @@ def test_retention_only_removes_unused_references_and_rejects_stale_privacy(work
     with pytest.raises(notes.NotesError) as conflict:
         notes.preferences(conn, workspace.settings.root, 1, True, 30)
     assert conflict.value.status == 409
-    assert notes.cleanup(conn, root) == {"removed": 1}
+    assert notes.cleanup(conn, workspace.settings.root, root) == {"removed": 1}
     assert notes.attachment_bytes(conn, root, keep["id"])
     with pytest.raises(notes.NotesError):
         notes.attachment_bytes(conn, root, discard["id"])
     assert notes.page(conn, page["id"])["document"]["elements"]
+
+
+def test_a_picture_on_home_outlives_the_cleanup(workspace):
+    """Home's boards are in the build file, not in the database, so the cleanup looks there too."""
+    conn, settings = workspace.conn, workspace.settings
+    shown, unused = (notes.register(conn, settings.data_dir, image_data(), name)[0]["id"] for name in ("On home", "Unused"))
+    build_store.edit(settings.root, lambda build: build_store.section(build, "ui", "home").update(
+        modes=[{"id": "mine", "name": "Mine", "cards": ["today"]}, {"id": "other", "name": "Other", "cards": [f"image-{shown}"]}]))
+    notes.preferences(conn, settings.root, 1, False, 0)
+    assert notes.cleanup(conn, settings.root, settings.data_dir) == {"removed": 1}
+    assert notes.attachment_bytes(conn, settings.data_dir, shown)
+    with pytest.raises(notes.NotesError):
+        notes.attachment_bytes(conn, settings.data_dir, unused)
 
 
 def test_registered_attachment_rejects_path_escape_and_symlink(workspace, tmp_path):

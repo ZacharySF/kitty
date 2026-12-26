@@ -1,19 +1,22 @@
 import { safeHref } from "../blockText.ts";
 import type { NoteKind } from "../notes/place.ts";
 import { searchPages } from "../places.ts";
-import { viewEnabled, type AnyView, type Externals, type NavItem } from "../workspace.ts";
-import { arrange, COLUMNS, type Item, type Size } from "./board.ts";
+import { noteLink, viewEnabled, viewFromHash, type AnyView, type Externals, type NavItem } from "../workspace.ts";
+import { arrange, COLUMNS, ROW, WIDE, type Item, type Size } from "./board.ts";
 import { shownCards, type Card, type HomeMode } from "./modes.ts";
 
 /**
  * What stands on Home's board, each known by its id: the question with Rika's field (`ask`, always there), a card of
- * Home's own (`today`), something written (`page-12`, `quick-3`), or a way to a page (`go-calendar`). Pure.
+ * Home's own (`today`), something written (`page-12`, `quick-3`), a picture (`image-` and its number in Notes), or a way
+ * to a page (`go-calendar`). Pure.
  */
 export type Piece = { id: string; label: string; size: Size; least: Size } & (
   | { kind: "ask" }
   | { kind: "card"; card: Card }
   /** `item` is null for a note that has no words yet. */
   | { kind: "written"; view: NoteKind; item: number | null; tone: readonly [number, number] }
+  /** `image` is null while it is on its way to being stored. */
+  | { kind: "picture"; image: string | null }
   | { kind: "go"; page: NavItem }
 );
 export const ASK = "ask";
@@ -34,8 +37,23 @@ type Word = keyof typeof WRITTEN;
 const wordOf = (view: NoteKind) => (Object.keys(WRITTEN) as Word[]).find((word) => WRITTEN[word].view === view)!;
 export const writtenId = (view: NoteKind, item: number) => `${wordOf(view)}-${item}`;
 export const writtenLabel = (view: NoteKind): string => WRITTEN[wordOf(view)].label;
+export const pictureId = (image: string) => `image-${image}`;
+/** What a picture of so many pixels takes, in its own proportions: at most a third of the board across, and a window's height. */
+export function pictureSize(width: number, height: number): Size {
+  const rows = (height / width) * WIDE;
+  const w = Math.max(4, Math.min(16, Math.round(18 / rows), Math.ceil(width / (ROW * WIDE))));
+  return { w, h: Math.max(3, Math.round(w * rows)) };
+}
 /** An add-on's page has slashes in its name, which an id cannot. */
 export const pageId = (view: AnyView) => `go-${view.replaceAll("/", "-")}`;
+
+/** What one of the app's own addresses (`calendar`, `notes/12`) is on the board; null for Home and for none. */
+export function addressId(hash: string): string | null {
+  const link = noteLink(hash);
+  if (link && link.id !== "new") return writtenId(link.view, link.id);
+  const view = viewFromHash(hash);
+  return view && view !== "today" ? pageId(view) : null;
+}
 
 /** A note that is one line with a web address at its end is a way there, by the name before it or by its site. */
 export function linkOf(text: string): { href: string; label: string } | null {
@@ -56,6 +74,8 @@ export function pieceOf(id: string, enabled: readonly string[], external: Extern
     const note = view === "quick-notes";
     return { id, label, kind: "written", view, item: item === "new" ? null : Number(item), tone, size: note ? { w: 12, h: 9 } : { w: 16, h: 14 }, least: note ? { w: 5, h: 3 } : { w: 9, h: 5 } };
   }
+  const [picture, image = null] = /^image-(?:([0-9a-f]{32})|new-\d+)$/.exec(id) ?? [];
+  if (picture) return viewEnabled("notes", enabled) ? { id, label: "Picture", kind: "picture", image, size: { w: 12, h: 12 }, least: { w: 4, h: 3 } } : null;
   const page = searchPages(enabled, external).find((one) => pageId(one.id) === id);
   return page ? { id, label: page.label, kind: "go", page, size: SHORTCUT, least: { w: 5, h: 3 } } : null;
 }

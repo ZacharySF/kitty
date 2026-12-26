@@ -26,6 +26,22 @@ async function drag(page, id, columns, rows, { drop = true } = {}) {
 }
 const at = (page, hash) => page.waitForFunction((hash) => location.hash === hash, hash);
 const settled = (page) => page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== "running" || !animation.effect?.target?.closest?.(".board")));
+/** What a drag or the clipboard carries: a drawn picture, whose pixels are all different when `noise` is set. */
+const carried = (page, width, height, { name = "cat.png", type = "image/png", noise = false } = {}) => page.evaluateHandle(async ([width, height, name, type, noise]) => {
+  const canvas = Object.assign(document.createElement("canvas"), { width, height }), draw = canvas.getContext("2d");
+  draw.fillStyle = "#e08";
+  draw.fillRect(0, 0, width, height);
+  if (noise) {
+    const pixels = draw.createImageData(width, height);
+    for (let at = 0; at < pixels.data.length; at += 65536) crypto.getRandomValues(pixels.data.subarray(at, at + 65536));
+    for (let at = 3; at < pixels.data.length; at += 4) pixels.data[at] = 255;
+    draw.putImageData(pixels, 0, 0);
+  }
+  const data = new DataTransfer();
+  data.items.add(new File([await new Promise((done) => canvas.toBlob(done, type))], name, { type }));
+  return data;
+}, [width, height, name, type, noise]);
+const pictures = (page) => page.locator('[data-card^="image-"]');
 /** Two modes whose cards are known, whatever the defaults become. */
 const MODES = { ui: { home: { mode: "class", modes: [
   { id: "class", name: "Class", cards: ["today", "todo", "note", "study"] },
@@ -314,6 +330,123 @@ describe("editing", () => {
     await context.close();
   });
 
+  test("a picture goes on the board: pasted, dropped where it is to stand, or picked", async () => {
+    const { page, problems, context, prefs } = await open({ build: MODES });
+    const stored = () => saved(prefs).cards.filter((id) => /^image-[0-9a-f]{32}$/.test(id));
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await card(page, "study").waitFor();
+    await edit(page);
+    await page.evaluate(async () => {
+      const canvas = Object.assign(document.createElement("canvas"), { width: 2000, height: 1000 });
+      canvas.getContext("2d").fillRect(0, 0, 2000, 1000);
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": await new Promise((done) => canvas.toBlob(done)) })]);
+    });
+    await page.keyboard.press("Control+v");
+    // It is there at once, before it is stored.
+    await pictures(page).locator("img").waitFor({ timeout: 1500 });
+    await prefIs(() => stored().length, 1);
+    const box = await rect(pictures(page));
+    assert.ok(Math.abs(box.width / box.height - 2) < 0.2, `a picture twice as wide as tall takes ${Math.round(box.width)} × ${Math.round(box.height)}`);
+
+    const board = await rect(page.locator(".board"));
+    await page.locator(".board").dispatchEvent("drop", { dataTransfer: await carried(page, 300, 300), clientX: board.x + (board.width * 39) / 48, clientY: board.y + 40 * 20 });
+    await prefIs(() => stored().length, 2);
+    const [x, y, w, h] = saved(prefs).places[stored().at(-1)];
+    assert.ok(Math.abs(x + w / 2 - 39) <= 1 && Math.abs(y + h / 2 - 40) <= 1, `let go at 39, 40 its middle is at ${x + w / 2}, ${y + h / 2}`);
+
+    const buffer = Buffer.from(await page.evaluate(() => Object.assign(document.createElement("canvas"), { width: 90, height: 60 }).toDataURL("image/png").split(",")[1]), "base64");
+    await page.getByRole("group", { name: "Add to home" }).locator('input[type="file"]').setInputFiles([{ name: "one.png", mimeType: "image/png", buffer }, { name: "two.png", mimeType: "image/png", buffer }]);
+    await prefIs(() => stored().length, 4);
+    assert.equal(new Set(stored()).size, 4);
+
+    // The desktop app reads a file let go on its window itself, and hands it over.
+    await page.evaluate(([data, x, y]) => window.dispatchEvent(new CustomEvent("kitty:files", { detail: { x, y, files: [{ name: "three.png", data }] } })), [buffer.toString("base64"), board.x + (board.width * 8) / 48, board.y + 50 * 20]);
+    await prefIs(() => stored().length, 5);
+    const [hx, hy, hw, hh] = saved(prefs).places[stored().at(-1)];
+    assert.ok(Math.abs(hx + hw / 2 - 8) <= 1 && Math.abs(hy + hh / 2 - 50) <= 1, `let go at 8, 50 its middle is at ${hx + hw / 2}, ${hy + hh / 2}`);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await prefIs(() => stored().length, 4);
+
+    // Undo takes the last one off again; what is left is read from where it is stored.
+    await page.getByRole("button", { name: "Undo" }).click();
+    await prefIs(() => stored().length, 3);
+    await page.reload();
+    await pictures(page).nth(2).locator("img").waitFor();
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-card^="image-"] img')].every((image) => image.complete && image.naturalWidth > 0));
+    assert.deepEqual((await pictures(page).locator("img").evaluateAll((nodes) => nodes.map((node) => node.naturalWidth))).sort((a, b) => b - a), [1600, 300, 90], "one larger than the board can use is stored smaller");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("what is dragged in stands where it is let go: a place from the sidebar, a link with its name, words", async () => {
+    const { page, problems, context, prefs } = await open({ build: MODES });
+    await card(page, "study").waitFor();
+    const calendar = page.getByRole("navigation", { name: "Places" }).getByRole("link", { name: "Calendar", exact: true });
+    const board = await rect(page.locator(".board"));
+    const to = { x: board.x + (board.width * 24) / 48, y: board.y + 38 * 20 };
+    const near = async (id, column, row) => {
+      const [x, y, w, h] = saved(prefs).places[id];
+      assert.ok(Math.abs(x + w / 2 - column) <= 1 && Math.abs(y + h / 2 - row) <= 1, `${id}: let go at ${column}, ${row} its middle is at ${x + w / 2}, ${y + h / 2}`);
+    };
+    // Outside editing a link dragged by accident changes nothing.
+    await calendar.dragTo(page.locator(".board"), { targetPosition: { x: 40, y: 200 } });
+    assert.deepEqual(await cards(page), ["today", "todo", "note", "study"]);
+    await edit(page);
+    await calendar.hover();
+    await page.mouse.down();
+    await page.mouse.move(to.x - 60, to.y - 60, { steps: 6 });
+    await page.mouse.move(to.x, to.y, { steps: 4 });
+    await page.mouse.up();
+    await prefIs(() => saved(prefs).cards.includes("go-calendar"), true);
+    await near("go-calendar", 24, 38);
+    const drop = (types, column, row) => page.locator(".board").evaluate((board, [types, column, row]) => {
+      const data = new DataTransfer(), box = board.getBoundingClientRect();
+      for (const [type, value] of Object.entries(types)) data.setData(type, value);
+      board.dispatchEvent(new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true, clientX: box.x + (box.width * column) / 48, clientY: box.y + row * 20 }));
+    }, [types, column, row]);
+    const notes = () => saved(prefs).cards.filter((id) => id.startsWith("quick-"));
+    await drop({ "text/uri-list": "https://canvas.example.edu/courses/7", "text/html": '<a href="https://canvas.example.edu/courses/7">Course page</a>' }, 38, 38);
+    await page.getByRole("link", { name: "Course page" }).waitFor();
+    await prefIs(() => notes().length, 1);
+    await near(notes()[0], 38, 38);
+    await drop({ "text/plain": "Ask Mira for the photos" }, 10, 48);
+    await page.getByRole("article", { name: "Quick note: Ask Mira for the photos" }).waitFor();
+    await prefIs(() => notes().length, 2);
+    await near(notes()[1], 10, 48);
+    assert.equal(await page.evaluate(() => location.hash), "#today");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("a photo as a phone takes it fits; what is not a picture says so; copied text stays text", async () => {
+    const { page, problems, context, prefs } = await open({ build: MODES });
+    await card(page, "study").waitFor();
+    await edit(page);
+    const drop = async (dataTransfer) => page.locator(".board").dispatchEvent("drop", { dataTransfer, clientX: 700, clientY: 700 });
+    await drop(await carried(page, 4000, 3000, { name: "photo.jpg", type: "image/jpeg", noise: true }));
+    await prefIs(() => saved(prefs).cards.filter((id) => /^image-[0-9a-f]{32}$/.test(id)).length, 1);
+    await drop(await page.evaluateHandle(() => { const data = new DataTransfer(); data.items.add(new File(["Buy milk"], "list.txt", { type: "text/plain" })); return data; }));
+    await page.getByRole("alert").getByText("list.txt is not a picture.").waitFor();
+    // A copied table brings a picture of itself along.
+    const table = await carried(page, 40, 40, { name: "image.png" });
+    const taken = await table.evaluate((data) => {
+      data.setData("text/plain", "Mon\t9:00");
+      const event = new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
+      document.activeElement.dispatchEvent(event);
+      return event.defaultPrevented;
+    });
+    assert.equal(taken, false, "a copied table was pasted as a picture of it");
+    // The desktop app's engine only says that a file was copied, not which.
+    await page.evaluate(() => {
+      const data = { types: ["text/uri-list"], files: [], getData: () => "" };
+      document.activeElement.dispatchEvent(Object.defineProperty(new ClipboardEvent("paste", { bubbles: true, cancelable: true }), "clipboardData", { value: data }));
+    });
+    await page.getByRole("alert").getByText("Drag that file here, or pick it in the bar.").waitFor();
+    assert.equal(await pictures(page).count(), 1);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
   test("what is typed becomes a note on the board, which is a quick note; two presses on an empty spot start one there", async () => {
     const { page, problems, context, prefs } = await open({ build: MODES });
     await card(page, "study").waitFor();
@@ -445,7 +578,9 @@ describe("editing", () => {
   });
 
   test("a card that is not on the board is pressed onto it, or dragged from the bar to its spot; let go over the bar it goes back", async () => {
-    const { page, problems, context, prefs } = await open({ build: MODES });
+    // A busy page runs its timers late: the press after a drag is a press all the same.
+    const setup = (context) => context.addInitScript(() => { const later = window.setTimeout; window.setTimeout = (run, wait, ...rest) => later(run, wait || 1500, ...rest); });
+    const { page, problems, context, prefs } = await open({ build: MODES, setup });
     await card(page, "study").waitFor();
     await edit(page);
     const spare = page.getByRole("group", { name: "Add to home" });

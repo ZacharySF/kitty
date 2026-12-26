@@ -12,8 +12,9 @@
   /**
    * What goes on the board, while Home is edited. What is typed becomes a note on it, or finds a card, a page of the app
    * or anything written; Home's cards that are not on the board stand beside the field. Any of them is pressed or dragged.
+   * Pictures are picked here too, besides being pasted or dropped.
    */
-  let { on, dragging, quiet, onwrite, onadd, ontake, onundo, ondone }: {
+  let { on, dragging, quiet, onwrite, onadd, ontake, onpictures, onundo, ondone }: {
     /** What is on the board already. */
     on: ReadonlySet<string>;
     /** Whether something is in the hand: the bar gets out of the way. */
@@ -23,6 +24,7 @@
     onwrite: (text: string) => void;
     onadd: (id: string) => void;
     ontake: (event: PointerEvent, id: string) => void;
+    onpictures: (files: File[]) => void;
     /** Takes the last change back; undefined when there is none. */
     onundo: (() => void) | undefined;
     ondone: () => void;
@@ -76,6 +78,7 @@
     }
   }
   let field = $state<HTMLInputElement>();
+  let picker = $state<HTMLInputElement>();
   export function focus() { field?.focus({ preventScroll: true }); }
   /** The field is ready for the next words, except where that would open a keyboard over half the screen. */
   function ready() { if (window.matchMedia("(pointer: fine)").matches) focus(); }
@@ -96,6 +99,10 @@
   <div class="spare">
     {#each spare as card (card.id)}<button type="button" class="button" onpointerdown={(event) => ontake(event, card.id)} onclick={() => { onadd(card.id); ready(); }}><Icon name="plus" size={13} />{card.label}</button>{/each}
   </div>
+  {#if viewEnabled("notes", activeModules.enabled)}
+    <input bind:this={picker} type="file" accept="image/*" multiple hidden onchange={(event) => { onpictures([...event.currentTarget.files ?? []]); event.currentTarget.value = ""; }} />
+    <button type="button" class="icon-button" aria-label="Add a picture" title="Picture · or paste one" onclick={() => picker?.click()}><Icon name="picture" size={17} /></button>
+  {/if}
   {#if onundo}<button type="button" class="icon-button" aria-label="Undo" title="Undo · Ctrl Z" onclick={onundo}><Icon name="undo" size={17} /></button>{/if}
 </div>
 
@@ -133,7 +140,7 @@
     }
   }
   /* The bar is the field's box. */
-  :global(:root:root body) .add input {
+  :global(:root:root body) .add input[role] {
     flex: 1 1 240px;
     min-width: 200px;
     padding: 0;

@@ -197,7 +197,7 @@
                 "properties": {
                   "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$"},
                   "name": {"type": "string", "maxLength": 24},
-                  "cards": {"type": "array", "maxItems": 60, "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$"}, "description": "What stands on home, in reading order: a card (`today`), something written (`page-12`, `quick-3`) or a way to a page (`go-calendar`). One this rika! does not know, or whose module is off, is kept and not drawn."},
+                  "cards": {"type": "array", "maxItems": 60, "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$"}, "description": "What stands on home, in reading order: a card (`today`), something written (`page-12`, `quick-3`), a picture (`image-` and its number in Notes) or a way to a page (`go-calendar`). One this rika! does not know, or whose module is off, is kept and not drawn."},
                   "places": {
                     "type": "object",
                     "additionalProperties": false,

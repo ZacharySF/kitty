@@ -816,16 +816,19 @@ def restore(conn: sqlite3.Connection, data_dir: Path, notebook_id: Any, value: A
         raise
 
 
-def cleanup(conn: sqlite3.Connection, data_dir: Path) -> dict:
-    """Explicit retention cleanup only removes unreferenced rasters, never pages."""
-    root, removed = attachment_root(data_dir), 0
+def cleanup(conn: sqlite3.Connection, root: Path, data_dir: Path) -> dict:
+    """Explicit retention cleanup only removes rasters that neither a page nor home shows, never pages."""
+    from kitty.core.builds import store
+
+    storage, removed = attachment_root(data_dir), 0
     with transaction(conn):
         # Establish the SQLite writer lock before inspecting references or
         # touching files, so concurrent saves cannot race retention cleanup.
         conn.execute("UPDATE note_preferences SET revision=revision WHERE id=1")
         days = conn.execute("SELECT retention_days FROM note_preferences WHERE id=1").fetchone()[0]
         cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
-        referenced = set()
+        # Home's pictures are cards of its modes, in the build file.
+        referenced = set(re.findall(r'"image-([0-9a-f]{32})"', store.read_text(root) or ""))
         for row in conn.execute("SELECT properties FROM blocks WHERE type IN ('image','canvas')"):
             item = json.loads(row[0])
             if "attachment" in item:
@@ -837,13 +840,13 @@ def cleanup(conn: sqlite3.Connection, data_dir: Path) -> dict:
             if row["id"] in referenced:
                 continue
             path = Path(row["filepath"])
-            if not path.is_symlink() and path.resolve().parent == root and path.name == f"{row['id']}.png":
+            if not path.is_symlink() and path.resolve().parent == storage and path.name == f"{row['id']}.png":
                 path.unlink(missing_ok=True)
                 conn.execute("DELETE FROM note_attachments WHERE id=?", (row["id"],))
                 removed += 1
         registered = {row[0] for row in conn.execute("SELECT id FROM note_attachments")}
         cutoff_epoch = datetime.fromisoformat(cutoff).timestamp()
-        for path in root.iterdir():
+        for path in storage.iterdir():
             if re.fullmatch(r"[a-f0-9]{32}\.png", path.name) and path.stem not in registered and not path.is_symlink() and path.is_file() and path.stat().st_mtime <= cutoff_epoch:
                 path.unlink()
                 removed += 1

@@ -26,7 +26,7 @@ from kitty.core.builds import document
 
 RESTART_PATHS = ("modules",)
 #: A card on home of something written here: on another computer its number is another thing, or none.
-WRITTEN_CARD = re.compile(r"(?:page|quick|sheet|map|document)-[0-9]+")
+WRITTEN_CARD = re.compile(r"(?:page|quick|sheet|map|document)-[0-9]+|image-[0-9a-f]{32}")
 
 
 class ShareError(Exception):

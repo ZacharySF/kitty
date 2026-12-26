@@ -2,7 +2,7 @@
 // Run with Node >=22.6: node --experimental-strip-types --test tests/homeBoard.test.mjs
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {COLUMNS, arrange, free, grow, meets, move, order, step} from '../src/lib/home/board.ts';
+import {COLUMNS, arrange, fit, free, grow, meets, move, order, step} from '../src/lib/home/board.ts';
 
 const card = (x, y, w = 16, h = 14) => ({x, y, w, h});
 const at = (items) => Object.fromEntries(items.map((item) => [item.id, [item.x, item.y, item.w, item.h]]));
@@ -21,6 +21,16 @@ test('a saved place that is broken, off the board or on top of another is put ri
   assert.ok(apart(items));
   assert.ok(items.every((item) => item.x >= 0 && item.x + item.w <= COLUMNS && item.y >= 0), JSON.stringify(items));
   assert.deepEqual(at(items).b, [0, 0, 16, 14], 'the one that was right moved');
+});
+
+test('a picture let go in a gap is as large as the gap allows; where there is room it keeps its size', () => {
+  const items = arrange(['ask', 'study'], {ask: [0, 0, 34, 13], study: [32, 24, 16, 14]}, SIZE);
+  assert.deepEqual(fit(items, {w: 16, h: 13}, {x: 41, y: 7}), {x: 34, y: 2, w: 14, h: 11}, 'its middle is not where it was let go');
+  assert.deepEqual(fit(items, {w: 12, h: 10}, {x: 20, y: 40}), {x: 14, y: 35, w: 12, h: 10});
+  // Let go in the middle of a card it takes the nearest room, in its own size.
+  const place = fit(SIX, {w: 12, h: 10}, {x: 24, y: 7});
+  assert.deepEqual([place.w, place.h], [12, 10]);
+  assert.ok(apart([...SIX, place]), JSON.stringify(place));
 });
 
 test('a card dropped where there is room stays exactly there, and nothing else moves', () => {

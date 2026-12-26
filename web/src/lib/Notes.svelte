@@ -3,7 +3,7 @@
   import CanvasColorMenu from "./CanvasColorMenu.svelte";
   import EmptyState from "./EmptyState.svelte";
   import PageActions from "./PageActions.svelte";
-  import { awaitImport } from "./notes/importFile";
+  import { awaitImport, base64 } from "./notes/importFile";
   import { editedAt, shownTitle, type KindProps, type Notebook, type PageSummary } from "./notes/place";
   import { api, apiFetch, apiObjectUrl, followApiLink, type TaskRecord } from "./api";
   import AIReview from "./AIReview.svelte";
@@ -1472,15 +1472,9 @@
     error = "";
     operationStatus = "Rasterizing reference locally…";
     try {
-      const data = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result).split(",")[1]);
-        reader.onerror = () => reject(new Error("Cannot read file"));
-        reader.readAsDataURL(file);
-      });
       const result = await awaitImport<{
         attachments: { id: string; width: number; height: number }[];
-      }>(await api("/notes/attachments", { data, name: file.name }));
+      }>(await api("/notes/attachments", { data: await base64(file), name: file.name }));
       const center = world(width / 2, height / 2, view);
       let y = center[1];
       const added = result.attachments.map((a) => {

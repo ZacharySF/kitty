@@ -37,7 +37,7 @@ use serde_json::{Map, Value};
 
 use crate::ported::{fail, Call, Ctx, Done, Fault, Group};
 
-pub use files::route;
+pub use files::{is_id as is_attachment_id, route};
 pub(crate) use library::SNIPPET;
 
 pub static GROUP: Group = Group { owns, module: Some("workspace"), answer };

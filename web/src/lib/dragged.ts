@@ -1,0 +1,31 @@
+/**
+ * Whether a drag brings a file or an address: what a page may take, and what would open in place of the app where none
+ * does. A field takes the addresses let go on it as text.
+ *
+ * The desktop app's engine calls a file an address and keeps back which: the window reads it and hands it over (`onFiles`).
+ */
+export function bringsAddress(event: DragEvent): boolean {
+  const types = event.dataTransfer?.types ?? [];
+  if (types.includes("Files")) return !(event.target as Element).matches('input[type="file"]');
+  return types.includes("text/uri-list") && !inField(event);
+}
+export const inField = (event: DragEvent) => !!(event.target as Element).closest("input, textarea, [contenteditable]");
+
+/** Files the desktop app's window hands over (desktop/src/dropped.rs), and where they were let go. */
+export function onFiles(take: (files: File[], at: { clientX: number; clientY: number }) => void): () => void {
+  const typeOf = (name: string) => (/\.jpe?g$/i.test(name) ? "image/jpeg" : /\.svg$/i.test(name) ? "image/svg+xml" : "");
+  const hear = (event: Event) => {
+    const { x, y, files } = (event as CustomEvent<{ x: number; y: number; files: { name: string; data: string }[] }>).detail;
+    take(files.map(({ name, data }) => new File([Uint8Array.from(atob(data), (byte) => byte.charCodeAt(0))], name, { type: typeOf(name) })), { clientX: x, clientY: y });
+  };
+  window.addEventListener("kitty:files", hear);
+  return () => window.removeEventListener("kitty:files", hear);
+}
+
+/** The words a drag brings: an address, after its name when it has one, or the text. */
+export function draggedText(data: DataTransfer): string {
+  const address = data.getData("text/uri-list").split(/\r?\n/).find((line) => line && !line.startsWith("#"));
+  if (!address) return data.getData("text/plain").trim();
+  const name = new DOMParser().parseFromString(data.getData("text/html"), "text/html").body.textContent?.replace(/\s+/g, " ").trim();
+  return name && name !== address ? `${name} ${address}` : address;
+}

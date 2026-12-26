@@ -23,13 +23,18 @@ const MAX_ATTACHMENT_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_IMPORT_BYTES: usize = 12 * 1024 * 1024;
 const DOWNLOAD: &str = "/api/notes/attachments/";
 
-fn is_png_name(name: &str) -> bool {
-    name.len() == 36 && name.ends_with(".png") && name[..32].bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+/// A registered reference's id: 32 lowercase hex.
+pub fn is_id(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// `web_notes.download`'s path: `/api/notes/attachments/<32 lowercase hex>`.
+fn is_png_name(name: &str) -> bool {
+    name.strip_suffix(".png").is_some_and(is_id)
+}
+
+/// `web_notes.download`'s path: `/api/notes/attachments/<id>`.
 pub fn is_download(path: &str, mutation: bool) -> bool {
-    !mutation && path.strip_prefix(DOWNLOAD).is_some_and(|id| id.len() == 32 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+    !mutation && path.strip_prefix(DOWNLOAD).is_some_and(is_id)
 }
 
 /// `GET /api/notes/attachments/<id>`: the registered PNG (`image/png`, the front's headers).
@@ -131,9 +136,12 @@ pub fn export_page(conn: &Connection, data_dir: &Path, number: i64) -> Done<Valu
               "viewport": result["viewport"], "attachments": attachments, "blocks": blocks}))
 }
 
-/// The ids an image block or a legacy raw canvas names (`"attachment" in item`, the raw elements).
+/// The references in use: home's pictures (`image-<id>` among its modes' cards, in the build file), and the ids an image
+/// block or a legacy raw canvas names (`"attachment" in item`, the raw elements).
 fn referenced(conn: &Connection) -> Done<HashSet<String>> {
-    let mut found = HashSet::new();
+    let build = crate::builds::file_text().map_err(|(status, message)| fail(status, message))?;
+    let mut found: HashSet<String> = build.split("\"image-").skip(1).filter_map(|rest| rest.split_once('"'))
+        .filter(|(id, _)| is_id(id)).map(|(id, _)| id.to_owned()).collect();
     let mut add = |value: Option<&Value>| -> Done<()> {
         match value {
             Some(Value::String(id)) => {
@@ -171,7 +179,7 @@ fn modified(meta: &std::fs::Metadata) -> Option<f64> {
     Some(since.as_secs() as f64 + f64::from(since.subsec_nanos()) * 1e-9)
 }
 
-/// `notes.cleanup`: remove unreferenced references older than the retention window, never pages.
+/// `notes.cleanup`: remove references that neither a page nor home shows, older than the retention window; never pages.
 pub fn cleanup(conn: &Connection, data_dir: &Path) -> Done<Value> {
     let root = attachment_root(data_dir)?;
     let removed = within(conn, false, || {

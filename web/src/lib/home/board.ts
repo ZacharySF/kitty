@@ -11,7 +11,7 @@ export type Saved = Record<string, number[]>;
 const SNUG = 6;
 const REACH = 24;
 /** A column is about this many rows wide on a full window. */
-const WIDE = 1.3;
+export const WIDE = 1.3;
 
 export const meets = (a: Place, b: Place) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const clear = (place: Place, items: readonly Place[]) => !items.some((item) => meets(place, item));
@@ -41,6 +41,16 @@ function nearest<T extends Place>(wish: T, items: readonly Place[], reach: numbe
 
 /** The free place nearest to (x, y), however far; nothing moves for it. */
 export const free = (items: readonly Place[], size: Size, at: { x: number; y: number }): Place => nearest(within({ ...size, ...at }), items, Infinity)!;
+
+/** Where a picture let go with its middle at (x, y) stands: near there, no larger than `size` and than there is room for. */
+export function fit(items: readonly Place[], size: Size, at: { x: number; y: number }): Place {
+  const around = ({ w, h }: Size) => within({ x: Math.round(at.x - w / 2), y: Math.round(at.y - h / 2), w, h });
+  for (let w = size.w; w >= Math.min(4, size.w); w -= 1) {
+    const place = nearest(around({ w, h: Math.max(3, Math.round((size.h * w) / size.w)) }), items, SNUG);
+    if (place) return place;
+  }
+  return nearest(around(size), items, Infinity)!;
+}
 
 /** `held` stays; each card under it goes to the nearest room, or, when one finds none, they and what follows go down. */
 function makeWay(others: readonly Item[], held: Item): Item[] {

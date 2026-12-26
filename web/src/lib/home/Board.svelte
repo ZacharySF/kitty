@@ -153,10 +153,11 @@
         landing = id;
         held = null;
         if (!items.some((item) => item.id === id)) {
-          // The browser takes letting go over the button it was dragged from for a press.
-          const press = (event: Event) => event.stopPropagation();
+          // The browser takes letting go over the button it was dragged from for a press of it. That click, if there is
+          // one, comes before the next press begins; one from the keyboard has no detail.
+          const press = (event: MouseEvent) => { if (event.detail) event.stopPropagation(); };
           window.addEventListener("click", press, { capture: true, once: true });
-          setTimeout(() => window.removeEventListener("click", press, true));
+          window.addEventListener("pointerdown", () => window.removeEventListener("click", press, true), { capture: true, once: true });
           // Let go over the bar it goes back.
           if (zone === "bar") return;
         }
@@ -224,10 +225,15 @@
     const next = event.shiftKey ? grow(items, item.id, { w: item.w + x, h: item.h + y }, least(item.id)) : step(items, item.id, x, y);
     if (!same(next, items)) onplace(next);
   }
-  function write(event: MouseEvent) {
-    if (!editing || !wide || event.target !== board) return;
+  /** The column and row under the pointer; none in a narrow window, where nothing stands at a place of its own. */
+  export function under(event: { clientX: number; clientY: number }) {
+    if (!wide) return undefined;
     const box = board!.getBoundingClientRect();
-    onwrite({ x: Math.round(((event.clientX - box.x) / box.width) * COLUMNS), y: Math.round((event.clientY - box.y) / ROW) });
+    return { x: Math.round(((event.clientX - box.x) / box.width) * COLUMNS), y: Math.round((event.clientY - box.y) / ROW) };
+  }
+  function write(event: MouseEvent) {
+    const at = editing && event.target === board && under(event);
+    if (at) onwrite(at);
   }
 </script>
 
@@ -261,6 +267,9 @@
     grid-template-columns: repeat(auto-fill, minmax(min(310px, 100%), 1fr));
     grid-auto-rows: 1fr;
     gap: var(--gap);
+  }
+  .board:not(.wide) {
+    --picture-most: 420px;
   }
   .board:not(.wide) > [data-card="ask"] {
     grid-column: 1 / -1;
