@@ -356,6 +356,7 @@ Ctrl + Shift + Space, starts and ends editing:
 - Paste a picture, drop one from your files on its spot (that works without editing too), or
   pick one with the button in the bar. It is stored on this computer with the pictures of
   Notes, at most 1600 pixels wide or tall.
+- Drag a link or words in from another window, or a place from the sidebar, to its spot.
 - With a card in focus the arrow keys move it, Shift + arrows size it and Delete takes it
   off. Ctrl + Z undoes.
 
