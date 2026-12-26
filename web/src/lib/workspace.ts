@@ -281,7 +281,7 @@ const shortcutGroups: ShortcutGroup[] = [
     title: "Brain",
     module: "brain",
     shortcuts: [
-      ["Drag / scroll", "Turn / zoom, or pan / zoom the 2D map"],
+      ["Drag / scroll", "Turn / zoom"],
       ["Click a group", "Open it on its own; Escape returns to all"],
     ],
   },

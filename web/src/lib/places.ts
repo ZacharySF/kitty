@@ -48,14 +48,6 @@ const SECTIONS: readonly { label: string; group: string; places: readonly Defini
   },
 ];
 
-/** Places that work together, by id: the lines between them on the Brain's 2D map. */
-export const PLACE_LINKS: readonly [string, string][] = [
-  ["calendar", "goals"], ["calendar", "study"], ["calendar", "jobs"], ["goals", "study"], ["goals", "jobs"],
-  ["study", "notes"], ["study", "flashcards"], ["study", "math"], ["notes", "flashcards"], ["math", "flashcards"],
-  ["notes", "jobs"], ["jobs", "resumes"], ["notes", "resumes"],
-  ["rika", "terminal"], ["rika", "goals"], ["rika", "notes"], ["rika", "jobs"],
-];
-
 type Enabled = readonly string[];
 const enabledTabs = (tabs: readonly [View, string][] | undefined, enabled: Enabled): PlaceTab[] =>
   (tabs ?? []).filter(([view]) => viewEnabled(view, enabled)).map(([view, label]) => ({ view, label }));

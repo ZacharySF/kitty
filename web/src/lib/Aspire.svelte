@@ -168,8 +168,6 @@
     const initial = untrack(() => graphData!);
     void mountGraph(target, {
       ...initial,
-      layout: "force",
-      allLinks: true,
       reducedMotion: prefersReducedMotion(),
       active: untrack(() => pane.active),
       onSelect: (picked) => {

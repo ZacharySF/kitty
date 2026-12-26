@@ -36,7 +36,6 @@ async function open({ reducedMotion = "reduce", brain = BRAIN, status = 200, set
   await context.route("**/api/**", (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/api/brain") return status === 200 ? route.fulfill({ json: brain }) : route.fulfill({ status, json: { error: "Not found" } });
-    if (path === "/api/atlas") return route.fulfill({ json: { sections: [{ kind: "notes", label: "Notes", view: "notes", count: 3 }] } });
     return route.fulfill({ status: 503, json: { error: "synthetic harness" } });
   });
   // The view settings start in the harness's build (moved there from the old key, as on upgrade); the open panel is device state.
@@ -53,7 +52,7 @@ async function open({ reducedMotion = "reduce", brain = BRAIN, status = 200, set
   await page.waitForFunction(() => !!window.brainHarness);
   return { page, problems, context };
 }
-const mount = (page, kind, options = {}) => page.evaluate(([kind, options]) => window.brainHarness.mount(kind, options), [kind, options]);
+const mount = (page, kind) => page.evaluate((kind) => window.brainHarness.mount(kind), kind);
 const screenPoint = (page, id) => page.evaluate((id) => window.brainHarness.screenPoint(id), id);
 const worldPoint = (page, id) => page.evaluate((id) => window.brainHarness.worldPoint(id), id);
 const drawn = (page) => page.locator("[data-brain-stage] canvas[data-points]");
@@ -356,27 +355,24 @@ describe("brain stage", () => {
   });
 });
 
-describe("the Brain page is the Brain or the 2D map", () => {
-  const tabs = (page) => page.getByRole("navigation", { name: "Brain view" });
-  const current = (page) => tabs(page).locator('[aria-current="page"]').innerText();
-  const map = (page) => page.getByRole("region", { name: "Your pages, as a map" }).locator("canvas");
+describe("the Brain's page", () => {
+  for (const [saved, storage] of [["nothing saved", {}], ["the retired 2D map saved", { "kitty.graph.look": "2d", "kitty.home.look": "2d" }]])
+    test(`it opens on the Brain, the only view there is, with ${saved}`, async () => {
+      const { page, problems, context } = await open({ fresh: true, storage });
+      await mount(page, "page");
+      await brainReady(page);
+      assert.equal(await page.getByRole("navigation", { name: "Brain view" }).count(), 0);
+      assert.equal(await page.getByRole("button", { name: "2D" }).count(), 0);
+      assert.ok(!("look" in (await savedBuild(page)).ui.brain));
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
 
-  test("it opens on the Brain; the header's tabs choose the 2D map, which has no View settings, and the choice is remembered", async () => {
-    const { page, problems, context } = await open({ fresh: true });
+  test("where 3D graphics are missing it says so", async () => {
+    const { page, context } = await open({ fresh: true });
+    await page.evaluate(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { return /webgl/.test(kind) ? null : get.call(this, kind, ...rest); }; });
     await mount(page, "page");
-    await brainReady(page);
-    assert.deepEqual(await tabs(page).getByRole("button").allInnerTexts(), ["Brain", "2D"]);
-    await tabs(page).getByRole("button", { name: "2D" }).click();
-    await map(page).waitFor();
-    assert.equal(await stage(page).count(), 0);
-    assert.equal(await page.getByRole("button", { name: "View", exact: true }).count(), 0);
-    assert.equal((await savedBuild(page)).ui.brain.look, "2d");
-    await mount(page, "page");
-    await map(page).waitFor();
-    assert.equal(await current(page), "2D");
-    await tabs(page).getByRole("button", { name: "Brain" }).click();
-    await brainReady(page);
-    assert.deepEqual(problems, []);
+    await page.getByRole("heading", { name: "The Brain cannot be drawn here" }).waitFor({ timeout: 90_000 });
     await context.close();
   });
 
@@ -449,20 +445,6 @@ describe("the Brain page is the Brain or the 2D map", () => {
       };
       const seen = await corner();
       assert.ok(seen.every((value, c) => Math.abs(value - backdrop[c]) <= 4), `the stage's corner shows ${seen}, not the backdrop ${backdrop}`);
-      assert.deepEqual(problems, []);
-      await context.close();
-    });
-  }
-
-  for (const [saved, shown] of [["3d", "brain"], ["brain", "brain"], ["2d", "2d"]]) {
-    test(`an old shared look of ${saved} opens the Brain page as ${shown}`, async () => {
-      // Saved by a rika! from before builds; moved into the build on first start.
-      const { page, problems, context } = await open({ storage: { "kitty.graph.look": saved } });
-      await mount(page, "page");
-      if (shown === "brain") await brainReady(page);
-      else await map(page).waitFor();
-      assert.equal(await current(page), shown === "brain" ? "Brain" : "2D");
-      assert.equal((await savedBuild(page)).ui.brain.look, shown);
       assert.deepEqual(problems, []);
       await context.close();
     });

@@ -3,10 +3,9 @@ import { select } from "d3-selection";
 import { zoom, zoomIdentity, type ZoomTransform } from "d3-zoom";
 
 /**
- * The canvas map behind Aspire and the Brain's 2D view: a constellation. Every node is a point sized by how linked it
- * is, hubs carry a crisp four-point spike, groups are lightness steps of one hue, links inside a group are thin lines
- * and links across groups show only for the node in focus. The canvas is for a pointer: whoever mounts one also offers
- * a list (and `focus(id)`) to a keyboard or screen reader.
+ * The canvas map behind Aspire: a constellation. Every node is a point sized by how linked it is, hubs carry a crisp
+ * four-point spike, groups are lightness steps of one hue and links are thin lines. The canvas is for a pointer: whoever
+ * mounts one also offers a list (and `focus(id)`) to a keyboard or screen reader.
  */
 export type GraphNode = {
   id: string;
@@ -14,23 +13,18 @@ export type GraphNode = {
   /** Picks the colour step. */
   group: string;
   detail?: string;
-  href?: string;
   /** Drawn a size larger in the theme's accent instead of its group's step, named first: what the map is about. */
   accent?: boolean;
 };
 export type GraphLink = { source: string; target: string; directed?: boolean };
 export type GraphData = { nodes: GraphNode[]; links: GraphLink[] };
 export type GraphOptions = GraphData & {
-  /** "tree": on rings round the best linked nodes; "force": wherever the links pull them. */
-  layout: "tree" | "force";
   onSelect?: (n: GraphNode) => void;
   /** A node that `canLink` dropped on another links them (an arrow from → to) and goes back to where it was. */
   onLink?: (from: GraphNode, to: GraphNode) => void;
   canLink?: (n: GraphNode) => boolean;
   reducedMotion?: boolean;
   active?: boolean;
-  /** Every link shows at rest, not only the links inside a group. */
-  allLinks?: boolean;
 };
 export type GraphHandle = {
   /** Where a node is drawn, in viewport pixels. */
@@ -43,7 +37,7 @@ export type GraphHandle = {
   destroy(): void;
 };
 
-type Node = SimulationNodeDatum & { id: string; data: GraphNode; radius: number; spiked: boolean; color: string; tx: number; ty: number };
+type Node = SimulationNodeDatum & { id: string; data: GraphNode; radius: number; spiked: boolean; color: string };
 type Link = SimulationLinkDatum<Node> & { directed?: boolean };
 type Point = { x: number; y: number };
 type Box = { x: number; y: number; w: number; h: number };
@@ -80,7 +74,6 @@ export async function mountGraph(el: HTMLElement, opts: GraphOptions): Promise<G
   let degree = new Map<string, number>();
   const groups = new Map<string, { nodes: Node[]; color: string }>();
   const groupOrder: string[] = [];
-  const { layout } = opts;
   let width = 1, height = 1, dpr = 1;
   let transform = zoomIdentity;
   /** The view still shows the automatic whole-graph fit (no user pan/zoom or node focus since). */
@@ -167,46 +160,22 @@ export async function mountGraph(el: HTMLElement, opts: GraphOptions): Promise<G
       if (!motion.matches && !opts.reducedMotion && simulation.alpha() > simulation.alphaMin()) requestDraw();
     });
   }
-  /** How many links each node is from the best linked node of its part. */
-  function rings(): Map<string, number> {
-    const found = new Map<string, number>();
-    const neighbors = new Map(nodes.map(node => [node.id, [] as string[]]));
-    for (const link of links) {
-      const a = link.source as string, b = link.target as string;
-      neighbors.get(a)!.push(b); neighbors.get(b)!.push(a);
-    }
-    for (const root of [...nodes].sort((a, b) => (degree.get(b.id) ?? 0) - (degree.get(a.id) ?? 0))) {
-      if (found.has(root.id)) continue;
-      found.set(root.id, 0);
-      const queue = [root.id];
-      for (const id of queue) for (const next of neighbors.get(id)!) {
-        if (found.has(next)) continue;
-        found.set(next, found.get(id)! + 1); queue.push(next);
-      }
-    }
-    return found;
-  }
-  function targets() {
-    const ring = layout === "tree" ? rings() : null;
+  /** A new node starts on its group's spiral round the middle. */
+  function start() {
     for (const group of groups.values()) group.nodes.forEach((node, index) => {
-      const angle = index * Math.PI * (3 - Math.sqrt(5));
-      const radius = (ring?.get(node.id) ?? 0) * 90, theta = nodes.indexOf(node) / nodes.length * Math.PI * 2;
-      node.tx = Math.cos(theta) * radius; node.ty = Math.sin(theta) * radius;
-      if (node.x === undefined) {
-        node.x = node.tx + Math.cos(angle) * (20 + Math.sqrt(index) * 22);
-        node.y = node.ty + Math.sin(angle) * (20 + Math.sqrt(index) * 22);
-      }
+      if (node.x !== undefined) return;
+      const angle = index * Math.PI * (3 - Math.sqrt(5)), away = 20 + Math.sqrt(index) * 22;
+      node.x = Math.cos(angle) * away; node.y = Math.sin(angle) * away;
     });
   }
   /** Lets the forces place the nodes. Those that `stand` on the map already keep their place: a change never reshuffles it. */
   function settle(stand: Node[]) {
     const held = stand.filter(node => node.fx == null);
     for (const node of held) { node.fx = node.x; node.fy = node.y; }
-    const pull = layout === "force" ? 0.015 : 0.15;
     simulation.force("charge", forceManyBody<Node>().strength(-96).distanceMax(nodes.length >= 400 ? 400 : 320))
       .force("link", forceLink<Node, Link>(links).id(node => node.id).distance(58).strength(0.2))
-      .force("x", forceX<Node>(node => node.tx).strength(pull))
-      .force("y", forceY<Node>(node => node.ty).strength(pull))
+      .force("x", forceX<Node>(0).strength(0.015))
+      .force("y", forceY<Node>(0).strength(0.015))
       .force("collide", forceCollide<Node>(node => node.radius * (node.spiked ? 3.4 : 1.6) + 9))
       .velocityDecay(0.35).alpha(1).stop();
     if (stand.length < nodes.length) simulation.tick(240);
@@ -237,12 +206,11 @@ export async function mountGraph(el: HTMLElement, opts: GraphOptions): Promise<G
       if (b.id === focus) neighbors.add(a.id);
     }
     const at = new Map(nodes.map(node => [node.id, transform.apply([node.x!, node.y!])] as const));
-    // Links: straight thin lines. At rest only those inside a group (every one with `allLinks`); the focused node shows all of its own.
+    // Links: straight thin lines; those of the focused node stand out.
     ctx.lineCap = "round";
     for (const link of links) {
       const a = link.source as Node, b = link.target as Node;
       const same = a.data.group === b.data.group, touching = !!focus && (a.id === focus || b.id === focus);
-      if (!same && !touching && !opts.allLinks) continue;
       const [ax, ay] = at.get(a.id)!, [bx, by] = at.get(b.id)!;
       // Solid enough to stay a line under compositor upscaling (thin translucent hairlines smear).
       ctx.globalAlpha = touching ? 1 : focus ? 0.16 : 0.62;
@@ -437,7 +405,7 @@ export async function mountGraph(el: HTMLElement, opts: GraphOptions): Promise<G
         if (byId.has(item.id)) continue;
         if (!groupOrder.includes(item.group)) groupOrder.push(item.group);
         const previous = old.get(item.id);
-        const node: Node = { id: item.id, data: item, radius: 2.4, spiked: false, color: ink, tx: 0, ty: 0, x: previous?.x, y: previous?.y, fx: previous?.fx, fy: previous?.fy };
+        const node: Node = { id: item.id, data: item, radius: 2.4, spiked: false, color: ink, x: previous?.x, y: previous?.y, fx: previous?.fx, fy: previous?.fy };
         byId.set(item.id, node);
         if (!groups.has(item.group)) groups.set(item.group, { nodes: [], color: ink });
         groups.get(item.group)!.nodes.push(node);
@@ -455,7 +423,7 @@ export async function mountGraph(el: HTMLElement, opts: GraphOptions): Promise<G
       if (selected && !byId.has(selected)) selected = null;
       if (hovered && !byId.has(hovered)) hover(null);
       simulation.force("link", null).nodes(nodes);
-      targets(); settle(nodes.filter(node => old.has(node.id)));
+      start(); settle(nodes.filter(node => old.has(node.id)));
       if (!old.size) fit();
     },
     focus(id) {

@@ -62,7 +62,6 @@ async function open({ configured = false, identity = null, theme, google = {}, m
     const answer = google[step]?.(state) ?? { json: { ok: true } };
     return route.fulfill(answer);
   });
-  // The 2D look keeps the home behind the card cheap to draw in a software-rendered browser.
   await routeBuild(context, { ...(theme ? { theme: { base: theme } } : {}) });
   if (SHOTS) context.setDefaultTimeout(180_000);
   const page = await context.newPage();

@@ -83,7 +83,7 @@ export function brainView(saved: Partial<Record<keyof BrainPreference, unknown>>
 }
 
 /** A view as the build stores it (`panel` stays on the device). */
-export function brainPreference(view: BrainView): Omit<BrainPreference, "colors" | "look"> {
+export function brainPreference(view: BrainView): Omit<BrainPreference, "colors"> {
   return {
     layout: view.layout, group_by: view.groupBy, labels: view.labels, turning: view.turning, speed: view.speed,
     lines: view.lines, scaffold: view.scaffold, point_size: view.pointSize, background: view.background,

@@ -1002,12 +1002,11 @@ reply.
 
 ## Brain
 
-Every record and every edit in the workspace as a point in a brain, or the sidebar's places as a
-**2D** map that opens them. Drag turns, the wheel zooms. Pressing a group, in the brain or the
-legend, opens it alone; Escape goes back. **View** sets the layout, grouping, labels, turning and
-each group's colour. Without WebGL only the 2D map is drawn. The switch between the two and the
-View panel are kept in the build (`ui.brain`), which can also set the turning `speed`,
-`point_size`, `lines`, `scaffold` and `background`.
+Every record and every edit in the workspace as a point in a brain. Drag turns, the wheel zooms.
+Pressing a group, in the brain or the legend, opens it alone; Escape goes back. **View** sets the
+layout, grouping, labels, turning and each group's colour. It is drawn with WebGL. The View panel is
+kept in the build (`ui.brain`), which can also set the turning `speed`, `point_size`, `lines`,
+`scaffold` and `background`.
 
 ### Brain data (`/api/brain`)
 

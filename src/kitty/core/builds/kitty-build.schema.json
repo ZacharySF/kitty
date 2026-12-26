@@ -221,9 +221,9 @@
         "brain": {
           "type": "object",
           "additionalProperties": false,
-          "description": "The Brain page: the Brain or the 2D map, and its View panel (whether the panel is open stays on each device).",
+          "description": "The Brain's View panel (whether the panel is open stays on each device). An older file's choice of the 2D map is kept and ignored.",
+          "patternProperties": {"^look$": {}},
           "properties": {
-            "look": {"enum": ["brain", "2d"], "default": "brain"},
             "layout": {"enum": ["anatomy", "spheres", "wheel"], "default": "anatomy"},
             "group_by": {"enum": ["section", "group", "type"], "default": "section"},
             "labels": {"enum": ["off", "sections", "hover"], "default": "hover"},

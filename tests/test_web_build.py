@@ -139,14 +139,14 @@ def test_an_external_editor_save_is_applied_live_and_an_invalid_one_keeps_the_la
 def test_settings_screens_and_the_editor_change_the_same_file(running):
     window = Window(running)
     try:
-        assert running.request("/api/build/preferences", {"ui": {"brain": {"look": "2d"}}, "theme": {"base": "nord"},
+        assert running.request("/api/build/preferences", {"ui": {"brain": {"layout": "wheel"}}, "theme": {"base": "nord"},
                                                           "name": "Desk"})[0] == 200
         pushed = window.build()
-        assert pushed["build"]["ui"]["brain"]["look"] == "2d" and pushed["build"]["theme"]["base"] == "nord"
+        assert pushed["build"]["ui"]["brain"]["layout"] == "wheel" and pushed["build"]["theme"]["base"] == "nord"
         text = json.loads(pushed["text"])
-        assert text["ui"]["brain"] == {"look": "2d"} and text["name"] == "Desk"
+        assert text["ui"]["brain"] == {"layout": "wheel"} and text["name"] == "Desk"
         assert running.request("/api/build/preferences", {"theme": {"css": "x"}})[0] == 400
-        assert running.request("/api/build/preferences", {"ui": {"brain": {"look": "4d"}}})[0] == 400
+        assert running.request("/api/build/preferences", {"ui": {"brain": {"layout": "cube"}}})[0] == 400
         assert running.request("/api/build/preferences", {"ui": {"brain": {"speed": 9}}})[0] == 400
         assert running.request("/api/build/preferences", {"keys": {}})[0] == 400
         revision = running.request("/api/tags")[1]["revision"]
@@ -203,7 +203,8 @@ def test_local_preferences_move_once_and_never_overwrite_the_build(running):
     assert build["local_preferences_moved"] is True
     ui = build["build"]["ui"]
     assert ui["appearance"]["density"] == "comfortable" and ui["home"]["mode"] == "work"
-    assert (ui["brain"]["look"], ui["brain"]["layout"]) == ("2d", "spheres"), "the build's own layout wins"
+    assert "look" not in ui["brain"], "the retired choice of the 2D map is still read"
+    assert ui["brain"]["layout"] == "spheres", "the build's own layout wins"
     assert ui["brain"]["colors"]["section"] == {"notes": "#aabbcc"}
     assert ui["notifications"]["quiet"] == {"enabled": True, "from": 1380, "to": 420, "let_calendar": True, "digest": True}
     assert build["build"]["theme"]["base"] == "liquid-glass"
@@ -357,7 +358,7 @@ def test_the_front_projects_builds_with_python_s_writes(tmp_path):
         same("save")
         # editing: a Settings screen's preferences
         # In the route's own order (name, author, description, then ui and theme): new keys land in that order.
-        patch = {"author": "Someone", "ui": {"brain": {"look": "2d"}}, "theme": {"base": "nord"}}
+        patch = {"author": "Someone", "ui": {"brain": {"layout": "wheel"}}, "theme": {"base": "nord"}}
         assert running.request("/api/build/preferences", patch) == (200, {"ok": True})
         with project.editing(conn, twin.root) as build:
             merge(build, patch)
