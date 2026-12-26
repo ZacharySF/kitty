@@ -6,7 +6,9 @@ tiered by hand is never touched. Then:
   * jobs whose tracks all have triage_depth 'rules' (part-time) get a rules tier,
     and never reach the model;
   * everything else goes to the model, unless llm_cache already holds an answer
-    for exactly this input (job, model, prompt) - then that answer is reused free.
+    for this job, model and prompt - then that answer is reused free. The resumes
+    in the prompt do not count: they change far more often than they change where a
+    job ranks. Jobs the model never ranked go before those it ranks again.
 
 Two ways to call the model: `now` (one request at a time, cap checked before
 each) and `batch` (Message Batches API, half price, results within 24 h; the
@@ -73,6 +75,7 @@ class TriagePlan:
     """Everything a run needs, built without calling the model."""
 
     system: str
+    lasting: str                                                   # the same without the resumes: what a saved answer rests on
     schema: dict
     resume_lines: dict[str, list[str]]                             # label -> lines (as stored)
     resume_ids: dict[str, int]                                     # label -> resumes.id
@@ -128,6 +131,20 @@ def _cached_answer(conn: sqlite3.Connection, job_id: int, model: str, digest: st
     return row["response_json"] if row else None
 
 
+def _saved_answer(conn: sqlite3.Connection, config: Config, plan: TriagePlan, job_id: int, user: str) -> str | None:
+    """The answer kept for this posting under these preferences; before the resumes were left out, its key held the whole prompt."""
+    for system in (plan.lasting, plan.system):
+        answer = _cached_answer(conn, job_id, config.triage.model, input_hash(config, system, user))
+        if answer is not None:
+            return answer
+    return None
+
+
+def usable(answer: str, plan: TriagePlan) -> bool:
+    """Whether a saved answer can still be applied: the resume it picked may be gone."""
+    return json.loads(answer).get("resume") in plan.resume_ids
+
+
 def base_plan(conn: sqlite3.Connection, config: Config, settings: Settings) -> TriagePlan:
     """The parts of a plan that do not depend on the jobs: prompt, schema, resumes."""
     resumes = _resumes(conn, settings, config)
@@ -136,6 +153,7 @@ def base_plan(conn: sqlite3.Connection, config: Config, settings: Settings) -> T
     texts = [text for _, text in resumes]
     return TriagePlan(
         system=system_prompt(config, texts),
+        lasting=system_prompt(config, []),
         schema=answer_schema([text.label for text in texts]),
         resume_lines={text.label: text.lines for text in texts},
         resume_ids={text.label: resume_id for resume_id, text in resumes},
@@ -156,6 +174,7 @@ def plan_triage(
         queue_states=["new", "queued"], tracks=[track] if track else None, not_applied=True,
         order="best", prefer_cities=config.prefer_cities, prefer_remote=config.profile.open_to_remote,
     ))
+    waiting: list[tuple[Job, str]] = []
     for job in jobs:
         if job.tier_source == "manual" or not job.tracks:
             continue
@@ -166,17 +185,18 @@ def plan_triage(
             continue                                   # rules tier only (in plan.rules)
         priority, notes = companies.get(job.company_id, (0, None))
         user = user_prompt(job, config, company_priority=priority, company_notes=notes)
-        digest = input_hash(config, plan.system, user)
-        answer = _cached_answer(conn, job.id, config.triage.model, digest)
-        if answer is not None:
-            if job.tier_source != "llm":
-                plan.cached.append((job, answer))
+        answer = _saved_answer(conn, config, plan, job.id, user)
+        if answer is not None and job.tier_source == "llm":
             continue
-        if limit is not None and len(plan.to_send) >= limit:
+        if answer is not None and usable(answer, plan):
+            plan.cached.append((job, answer))
             continue
+        waiting.append((job, user))
+    waiting.sort(key=lambda one: one[0].tier_source == "llm")
+    for job, user in waiting[:limit]:
         plan.to_send.append(job)
         plan.users[job.id] = user
-        plan.hashes[job.id] = digest
+        plan.hashes[job.id] = input_hash(config, plan.lasting, user)
     return plan
 
 
@@ -427,7 +447,7 @@ def collect_batches(conn: sqlite3.Connection, config: Config, settings: Settings
                 user = user_prompt(
                     job, config, company_priority=company["priority"], company_notes=company["notes"]
                 )
-                if input_hash(config, plan.system, user) != meta["input_hash"]:
+                if meta["input_hash"] not in (input_hash(config, plan.lasting, user), input_hash(config, plan.system, user)):
                     result.errors.append(
                         f"{job.id} {job.company_name}: inputs changed while batch was pending; "
                         "cached the old answer without applying it"

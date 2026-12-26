@@ -113,6 +113,20 @@ def test_router_request_redaction_validation_and_replay(router_space, monkeypatc
     assert cached.cached_applied == 1 and cached.sent == 0
 
 
+def test_a_job_is_asked_about_again_when_its_answer_names_a_resume_that_is_gone(router_space, monkeypatch):
+    space = router_space
+    sent = _mock(monkeypatch, lambda request: httpx.Response(200, json=_response(space)))
+    _run(space)
+    jobs_core.set_tier(space.conn, space.job_id, "B", reason="automatic", tier_source="rules")
+    path = space.settings.root / "resumes" / "newest.txt"
+    path.write_text("Synthetic\nRust")
+    resumes_core.add_resume(space.conn, "newest", path)
+    space.conn.execute("UPDATE resumes SET active = 0 WHERE label = ?", (space.label,))
+    space.conn.commit()
+    space.label = "newest"
+    assert _run(space).applied == 1 and len(sent) == 2
+
+
 def test_provider_identity_separates_the_same_model_cache(router_space, monkeypatch):
     space = router_space
     plan = _plan(space)
