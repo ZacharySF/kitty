@@ -1,5 +1,7 @@
 mod appimage_update;
 mod autostart;
+#[cfg(target_os = "linux")]
+mod dropped;
 mod notifications;
 mod owner;
 mod resumes;
@@ -567,6 +569,8 @@ fn main() {
                 .title("rika!").inner_size(1280.0, 850.0).min_inner_size(760.0, 500.0)
                 .visible(!hidden)
                 .transparent(true)
+                // What is dropped on the window reaches the page, not Tauri (files on Linux: dropped.rs).
+                .disable_drag_drop_handler()
                 .initialization_script(TRANSPARENT_MARKER)
                 .initialization_script(window_script)
                 .devtools(cfg!(debug_assertions))
@@ -590,6 +594,8 @@ fn main() {
                     }
                     NewWindowResponse::Deny
                 }).build()?;
+            #[cfg(target_os = "linux")]
+            dropped::watch(&window)?;
             let handle = app.handle().clone();
             window.on_window_event(move |event| {
                 if let WindowEvent::CloseRequested { api, .. } = event {
