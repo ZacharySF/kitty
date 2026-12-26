@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import dataclasses
+import json
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,7 +12,7 @@ import pytest
 
 from kitty import web_resume
 from kitty.core import favorites, resumes
-from kitty.core.resume import build, heat, library
+from kitty.core.resume import build, heat, library, studio
 from kitty.web_server import APIError, route_module, route_pack
 from kitty.web_tasks import TaskRunner
 from test_resume_library import VOCABULARY, job
@@ -65,6 +66,18 @@ def test_a_workspace_without_resumes_can_start_from_a_file(app, workspace):
     made = post(app, workspace, "/start", title="Software", name="devon.txt", data=base64.b64encode(LETTER.encode()).decode())
     assert made == {"id": "Software.yaml"} and get(app, workspace, "/open", id="Software.yaml")["doc"]["name"] == "Devon Lee"
     assert [card["title"] for card in get(app, workspace, "")["versions"]] == ["Software"]
+
+
+def test_the_window_with_only_the_resumes_has_the_recruiter_lists_rika_has(here, workspace, tmp_path, monkeypatch):
+    lists = tmp_path / "rika" / "data" / studio.LISTS
+    lists.parent.mkdir(parents=True)
+    panel = {"title": "What I look for", "url": "https://example.org", "date": "2026-01-01", "asks": ["Knives"]}
+    lists.write_text(json.dumps({"roles": [{"role": "Cook", "aliases": [], "intern": False, "videos": 1, "latest": panel, "repeated": []}]}))
+    assert get(here, workspace, "")["roles"] == []
+    monkeypatch.setenv(library.OF, str(tmp_path / "rika"))
+    web_resume.stop(here)
+    web_resume.start(here)  # as in that window's own program
+    assert get(here, workspace, "")["roles"] == ["Cook"]
 
 
 def test_or_from_an_empty_page(app, workspace):

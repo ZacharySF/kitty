@@ -54,7 +54,7 @@ class Room:
         folder = library.home(conn, self.app.settings)
         with self._lock:
             if self._studio is None or self._studio.folder != folder.resolve() or not self._studio.desk.versions:
-                made = studio.Studio(folder, self.app.settings.data_dir / studio.LISTS) if folder.is_dir() else None
+                made = studio.Studio(folder, library.lists(self.app.settings)) if folder.is_dir() else None
                 self._studio = made if made and made.desk.versions else None
             self._asked = time.monotonic()
             if self._studio and (self._watch is None or not self._watch.is_alive()):

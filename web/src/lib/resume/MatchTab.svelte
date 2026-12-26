@@ -117,6 +117,7 @@
 <style>
   .match {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 14px;
     padding: 18px 20px 48px;
   }
@@ -155,6 +156,7 @@
   }
   section {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
   }
   .pick {
     display: flex;
