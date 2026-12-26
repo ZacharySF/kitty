@@ -31,6 +31,7 @@ from kitty.core.triage.run import (
     _cache,
     _cached_answer,
     _use_answer,
+    usable,
 )
 from kitty.dates import now_iso
 from kitty.db.connection import transaction
@@ -211,7 +212,7 @@ def run_now(conn: sqlite3.Connection, config: Config, plan: TriagePlan, settings
                     continue
                 # Replaying an already-executed plan must not repeat a paid call.
                 cached = _cached_answer(conn, job.id, config.triage.model, plan.hashes[job.id])
-                if cached is not None:
+                if cached is not None and (job.tier_source == "llm" or usable(cached, plan)):
                     if job.tier_source != "llm":
                         with transaction(conn):
                             result.cached_applied += _use_answer(conn, config, plan, job, cached, result)

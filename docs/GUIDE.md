@@ -2341,7 +2341,9 @@ B fast queue, C kept with a reason), one registered resume with a one-sentence
 reason, and up to three edit notes. A note is kept only if its JD phrase is
 really in the posting and its resume line is really in that resume; notes say
 what to check, never resume text to paste. Answers are cached per (job, model,
-prompt), so rerunning costs nothing until a posting or resume changes.
+prompt), so rerunning costs nothing until a posting, your profile or your
+preferences change. A resume you edit or export does not rank ranked jobs again;
+the next new job is read against it. Jobs never ranked always go first.
 
 Free, no model call: every discover gives each kept job a rules tier straight
 away (A open to underclassmen, B eligible or no bar found, C filtered out with

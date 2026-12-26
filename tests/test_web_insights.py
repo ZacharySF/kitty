@@ -145,7 +145,7 @@ def test_posting_preview_is_local_and_rejects_invalid_ids(app, workspace, postin
 
 
 def test_triage_fresh_estimate_cap_and_replay_boundary(app, workspace, monkeypatch):
-    plan = TriagePlan(system="synthetic", schema={}, resume_lines={}, resume_ids={})
+    plan = TriagePlan(system="synthetic", lasting="synthetic", schema={}, resume_lines={}, resume_ids={})
     monkeypatch.setattr(web.triage, "plan_triage", lambda *args, **kwargs: plan)
     monkeypatch.setattr(web.triage, "make_client", lambda *args: pytest.fail("Empty plan must not create paid client"))
     web.post(app, workspace.conn, "/api/triage/estimate", {"limit": 1})
@@ -170,7 +170,7 @@ def test_triage_fresh_estimate_cap_and_replay_boundary(app, workspace, monkeypat
 
 
 def test_triage_changed_inputs_prevent_paid_calls(app, workspace, monkeypatch):
-    plan = TriagePlan(system="synthetic", schema={}, resume_lines={}, resume_ids={})
+    plan = TriagePlan(system="synthetic", lasting="synthetic", schema={}, resume_lines={}, resume_ids={})
     monkeypatch.setattr(web.triage, "plan_triage", lambda *args, **kwargs: plan)
     monkeypatch.setattr(web.triage, "run_now", lambda *args: pytest.fail("Stale estimate must not run"))
     web.post(app, workspace.conn, "/api/triage/estimate", {})
@@ -239,7 +239,7 @@ def test_source_toggle_persists_and_selected_run_remains_bounded(app, workspace,
 
 
 def test_batch_and_collect_reuse_core_without_new_requests_on_collect(app, workspace, monkeypatch):
-    plan = TriagePlan(system="synthetic", schema={}, resume_lines={}, resume_ids={})
+    plan = TriagePlan(system="synthetic", lasting="synthetic", schema={}, resume_lines={}, resume_ids={})
     monkeypatch.setattr(web.triage, "plan_triage", lambda *args, **kwargs: plan)
     monkeypatch.setattr(web.triage, "make_client", lambda *args: pytest.fail("No request is needed"))
     monkeypatch.setattr(web.triage, "submit_batch", lambda *args: RunResult(mode="batch", pending=False))
