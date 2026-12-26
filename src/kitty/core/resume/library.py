@@ -24,7 +24,7 @@ from . import model, written
 from .bank import Bank
 from .model import ResumeError
 from .source import Desk
-from .studio import Studio, titled
+from .studio import LISTS, Studio, titled
 
 #: Statuses that show somebody read it.
 _ANSWERED = ("oa", "interview", "offer")
@@ -53,6 +53,11 @@ def _theirs(root: Path) -> Path:
     except sqlite3.Error:  # none yet, or an older rika! that has no résumés page
         named = None
     return Path(named[0]) if named and named[0] else root / "resumes" / "sources"
+
+
+def lists(settings: Settings) -> Path:
+    """The recruiter lists the person keeps with rika!'s data; the window with only the résumés reads the same ones."""
+    return (Path(other) / "data" if (other := os.environ.get(OF)) else settings.data_dir) / LISTS
 
 
 def move(conn: sqlite3.Connection, named: str) -> Path | None:

@@ -23,29 +23,42 @@
       <span></span>
       {#each columns as one (one.id)}<button type="button" class="column choice" title={`Open ${one.title}`} onclick={() => open(one.id)}><b>{one.title}</b><small>{trouble(desk.standing[one.id])}</small></button>{/each}
     </div>
-    {#each board.blocks as block (block.name)}
-      <h2>{block.title}</h2>
-      {#each block.lines as line (line.name)}
-        <div class="row">
-          <button type="button" class="say" title={line.text.replaceAll("**", "")} onclick={() => desk.openLine(block, line)}><Rich text={line.text} /></button>
-          {#each columns as one (one.id)}
-            {@const on = board.docs[one.id].entries[block.name]?.names.includes(line.name) ?? false}
-            <button type="button" class="cell" role="checkbox" aria-checked={on} aria-label={`${line.text.slice(0, 60)}: ${one.title}`} onclick={() => void desk.flip(one.id, block, line, !on)}><i></i></button>
-          {/each}
-        </div>
+    <div class="lines">
+      {#each board.blocks as block (block.name)}
+        <h2>{block.title}</h2>
+        {#each block.lines as line (line.name)}
+          <div class="row">
+            <button type="button" class="say" title={line.text.replaceAll("**", "")} onclick={() => desk.openLine(block, line)}><Rich text={line.text} /></button>
+            {#each columns as one (one.id)}
+              {@const on = board.docs[one.id].entries[block.name]?.names.includes(line.name) ?? false}
+              <button type="button" class="cell" role="checkbox" aria-checked={on} aria-label={`${line.text.slice(0, 60)}: ${one.title}`} onclick={() => void desk.flip(one.id, block, line, !on)}><i></i></button>
+            {/each}
+          </div>
+        {/each}
       {/each}
-    {/each}
-    {#if !board.blocks.length}<p>These resumes share no lines yet. A copy shares the lines of the resume it was made from only when they stand in a common file.</p>{/if}
+      {#if !board.blocks.length}<p>These resumes share no lines yet. A copy shares the lines of the resume it was made from only when they stand in a common file.</p>{/if}
+    </div>
   {/if}
 </div>
 
 <style>
-  /* The last column stops short of the edge, clear of the scroll bar over it. */
+  /* The names stand over the lines, not on them: a glass panel has no one colour that would hide a line behind a name. */
   .board {
+    display: grid;
+    grid-template: auto minmax(0, 1fr) / minmax(calc(242px + var(--columns) * 64px), 1fr);
     min-width: 0;
     height: 100%;
-    overflow: auto;
-    padding: 0 12px 32px 10px;
+    overflow: auto hidden;
+  }
+  /* The last column stops short of the edge, clear of the scroll bar over it; one that takes room takes it above, too. */
+  .head,
+  .lines {
+    padding: 0 12px 0 10px;
+    scrollbar-gutter: stable;
+  }
+  .lines {
+    overflow: hidden auto;
+    padding-bottom: 32px;
   }
   .row {
     display: grid;
@@ -56,26 +69,23 @@
     background: color-mix(in srgb, var(--ink) 4%, transparent);
   }
   .head {
-    position: sticky;
-    top: 0;
-    z-index: 3;
-    border-radius: 0;
-    background: var(--solid-panel, var(--surface));
+    overflow: hidden;
   }
   .column {
     display: grid;
     align-content: end;
     gap: 2px;
     margin-top: 8px;
-    padding: 8px 4px;
+    padding: 8px 0;
     border-radius: min(8px, var(--r-card));
     background: none;
     text-align: center;
   }
   .column b {
-    font-size: var(--fs-control);
+    font-size: var(--fs-label);
     font-weight: 550;
     line-height: 1.25;
+    overflow-wrap: anywhere;
   }
   small {
     color: var(--warning);

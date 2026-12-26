@@ -494,6 +494,45 @@ test('a line opens without its words moving sideways, and the last column clears
   await close();
 });
 
+test('long names stay inside their columns', async () => {
+  const { id } = await kitty.request('/jobs/add', { company: 'Gulf Coast Regional Medical Branch of the State University System', title: 'Patient Services Specialist I - South Shore Primary Care and Pediatrics Group - Evenings', url: 'https://example.invalid/patient', description: 'Requirements\n- C' });
+  await kitty.request('/jobs/bulk', { ids: [id], action: 'state', value: 'queued' });
+  write('sources/Telecommunications_Infrastructure.yaml', SECOND);
+  const { page, close } = await open({ width: 1200 });
+  await tab(page, 'Match').click();
+  await page.getByRole('button', { name: /Patient Services/ }).waitFor();
+  const over = await page.locator('.match :is(.pick, textarea)').evaluateAll((all) => all.map((one) => one.getBoundingClientRect().right - one.closest('.work').getBoundingClientRect().right).filter((by) => by > 0));
+  assert.deepEqual(over, [], 'the list ends where its column ends');
+  await tab(page, 'All lines').click();
+  await page.locator('.board .column', { hasText: 'Telecommunications Infrastructure' }).waitFor();
+  const wide = await page.locator('.board .column').evaluateAll((all) => all.map((one) => {
+    const words = document.createRange(); words.selectNodeContents(one.querySelector('b'));
+    return words.getBoundingClientRect().width - one.getBoundingClientRect().width;
+  }).filter((by) => by > 0.5));
+  assert.deepEqual(wide, [], 'a name is no wider than its column');
+  await close();
+  unlinkSync(path('sources/Telecommunications_Infrastructure.yaml'));
+});
+
+test('the names over the grid stay while its lines scroll, and no line passes behind them', async () => {
+  const { page, close } = await open({ height: 330 });
+  await tab(page, 'All lines').click();
+  const head = page.locator('.board .head'), last = page.locator('.board .row').last();
+  await last.waitFor();
+  const stood = await head.boundingBox();
+  assert.ok((await last.boundingBox()).y > 330, 'there is something to scroll');
+  await last.scrollIntoViewIfNeeded();
+  await until('the last line in view', async () => { const { y, height } = await last.boundingBox(); return y + height <= 331; });
+  assert.deepEqual(await head.boundingBox(), stood);
+  // Themes with a glass panel have no one colour to hide a line behind, so nothing may lie under the names.
+  assert.ok(await head.evaluate((names) => {
+    let scrolls = names.closest('.board').querySelector('.row:not(.head)');
+    while (!/auto|scroll/.test(getComputedStyle(scrolls).overflowY)) scrolls = scrolls.parentElement;
+    return scrolls.getBoundingClientRect().top >= names.getBoundingClientRect().bottom - 0.5;
+  }));
+  await close();
+});
+
 test('the first resume is read out of a file', async () => {
   const empty = join(root, 'empty');
   mkdirSync(empty);
