@@ -1,6 +1,6 @@
 //! ApplyAI's local job routes, answered by the front over the workspace database: the job
 //! lists and their selection, one job and its actions, the bulk actions, the tool panel, the
-//! options, the pipeline, the reminders and the resume library's reads (the deleted handlers
+//! options, the pipeline, the reminders and the registered PDFs (the deleted handlers
 //! of `kitty.web_jobs`, `web_resumes` and `WebApplication._applyai_get`/`_mutate_job`), with
 //! the same answers, refusals, order of checks and rows.
 //!
@@ -75,11 +75,9 @@ fn owns(path: &str, mutation: bool) -> bool {
             || ident(path, "/api/jobs/", "").is_some()
             || reminder_route(path).is_some()
     } else {
-        matches!(path, "/api/jobs" | "/api/jobs/selection" | "/api/job-options" | "/api/pipeline" | "/api/reminders"
-                       | "/api/resumes" | "/api/resumes/workflow")
+        matches!(path, "/api/jobs" | "/api/jobs/selection" | "/api/job-options" | "/api/pipeline" | "/api/reminders" | "/api/resumes")
             || ident(path, "/api/job-tools/", "").is_some()
             || ident(path, "/api/jobs/", "").is_some()
-            || path.strip_prefix("/api/resumes/versions/").is_some_and(resumes::is_version)
     }
 }
 

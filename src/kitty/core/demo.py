@@ -7,6 +7,7 @@ Workspace seed helpers are also used with isolated test databases.
 from __future__ import annotations
 
 import json
+import shutil
 import sqlite3
 from datetime import timedelta
 from pathlib import Path
@@ -270,6 +271,20 @@ def reset_demo(settings: Settings, config: Config) -> dict[str, int]:
         return seed(conn, settings, config)
     finally:
         conn.close()
+
+
+def seed_resumes(settings: Settings) -> None:
+    """Three resumes of one invented person that share their lines, and a wording Rika left beside one of them."""
+    from kitty.core.resume import library
+    from kitty.core.resume.studio import Studio
+
+    folder = settings.resumes_dir / "sources"
+    if folder.exists():
+        return
+    shutil.copytree(Path(library.__file__).parent / "assets" / "demo", folder.parent, dirs_exist_ok=True)
+    desk = Studio(folder)
+    section = next(one for one in desk.open("Embedded.yaml")["doc"]["sections"] if one["title"] == "Projects")
+    desk.suggest("Embedded.yaml", section["entries"][0]["lines"][2]["key"], "Found that ground bounce near the shunt dropped CAN frames, with a scope, and fixed it on revision B", "leads with what you found")
 
 
 def seed_aspirations(conn: sqlite3.Connection) -> None:

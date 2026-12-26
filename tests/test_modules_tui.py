@@ -117,9 +117,9 @@ async def test_toggling_persists_a_pending_selection_that_waits_for_restart(core
         assert load_modules(config_dir) == ()
         assert _states(app)["applyai"] == ("disabled", "disabled")
 
-        await pilot.press("down", "enter")              # enter toggles too: workspace
+        await pilot.press("down", "enter")              # enter toggles too: resume
         await pilot.pause()
-        assert load_modules(config_dir) == ("workspace",)
+        assert load_modules(config_dir) == ("resume",)
         assert app.modules == ()
 
 

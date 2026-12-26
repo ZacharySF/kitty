@@ -56,13 +56,14 @@ def copy_careers(config_dir: Path) -> None:
 
 
 def test_registry_constants_and_metadata():
-    assert MODULE_IDS == ("applyai", "workspace", "math", "learnharness", "terminal", "voice", "brain")
+    assert MODULE_IDS == ("applyai", "resume", "workspace", "math", "learnharness", "terminal", "voice", "brain")
     # A workspace without a selection keeps every module rika! had before packs; the Brain is new.
-    assert DEFAULT_MODULES == ("applyai", "workspace", "math", "learnharness", "terminal", "voice")
+    assert DEFAULT_MODULES == ("applyai", "resume", "workspace", "math", "learnharness", "terminal", "voice")
     assert {key: MODULE_PACKS[key] for key in MODULE_IDS} == {
-        "applyai": ("discovery",), "workspace": (), "math": ("math",), "learnharness": ("learnharness",),
+        "applyai": ("discovery",), "resume": ("typst",), "workspace": (), "math": ("math",), "learnharness": ("learnharness",),
         "terminal": ("herdr",), "voice": ("voice",), "brain": ("brain",)}
-    assert [pack["id"] for pack in REGISTRY["packs"]] == ["discovery", "math", "learnharness", "herdr", "voice", "brain", "themes", "animations"]
+    assert [pack["id"] for pack in REGISTRY["packs"]] == [
+        "discovery", "typst", "math", "learnharness", "herdr", "voice", "brain", "themes", "animations"]
     assert all(pack["label"] and pack["description"] for pack in REGISTRY["packs"])
     assert [item["id"] for item in available_modules()] == list(MODULE_IDS)
     assert all(item["label"] and item["description"] for item in available_modules())
@@ -164,7 +165,7 @@ def test_require_module_raises_a_readable_error_when_disabled(tmp_path):
 
 
 def test_normalize_rejects_non_ids_and_duplicates():
-    assert normalize_modules(["voice", "terminal", "learnharness", "math", "workspace", "applyai"]) == DEFAULT_MODULES
+    assert normalize_modules(["voice", "terminal", "learnharness", "math", "workspace", "resume", "applyai"]) == DEFAULT_MODULES
     assert normalize_modules(["brain", "applyai"]) == ("applyai", "brain")
     for bad in (["Workspace"], ["applyai", "applyai"], [None], [["applyai"]], ["applyai/../x"]):
         with pytest.raises(ValueError):

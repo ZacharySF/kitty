@@ -154,7 +154,7 @@ def main() -> None:
     if not args.worker:
         parser.exit(1, "The desktop backend runs only behind rika-server (--worker).\n")
     # The packs rika-server installed ($KITTY_PACKS): their libraries join sys.path and
-    # herdr's path $KITTY_HERDR before the workspace opens (kitty.packs).
+    # herdr's and Typst's paths $KITTY_HERDR and $KITTY_TYPST before the workspace opens (kitty.packs).
     importlib.import_module(f"{package}.packs").state()
     # Read before the owner channel starts: stdin is the owner pipe from then on.
     try:

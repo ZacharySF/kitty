@@ -1,0 +1,72 @@
+# Synthetic person. Academic CV: no page cap, date column, publications as hanging paragraphs in citation style.
+name: Tobias Lindqvist-Amari
+contact: ["Port Harbor, WA", (360) 555-0153, tobias.lindqvist@example.edu, orcid.org/0000-0000-0000-0000, tlindqvist.example.org]
+layout: {template: academic, page: letter, pages: 3}
+sections:
+  - title: Education
+    entries:
+      - title: Ph.D. in Oceanography
+        org: Port Harbor State University
+        start: 2021-08
+        end: 2027-05
+        expected: true
+        note: "Dissertation: *Sediment resuspension under ship wakes in shallow bays*. Chair: Dr. Miriam Castellanos"
+      - title: B.S. in Physics, magna cum laude
+        org: Redwood College
+        start: 2016-08
+        end: 2020-05
+  - title: Research Interests
+    text: "Sediment transport, ship-generated waves, acoustic Doppler methods, open coastal data"
+  - title: Publications
+    items:
+      - "**Lindqvist-Amari, T.**, Castellanos, M., & Boateng, K. (2026). Ship wakes as a sediment source in microtidal bays. *Journal of Coastal Processes*, 41(2), 118–137."
+      - "Boateng, K., **Lindqvist-Amari, T.**, & Castellanos, M. (2024). A low-cost turbidity mooring for shallow water. *Ocean Instruments*, 12(4), 301–315."
+  - title: Manuscripts under Review
+    items:
+      - "**Lindqvist-Amari, T.** & Castellanos, M. Wake height thresholds for resuspension over cohesive beds. Submitted to *Estuarine Research*, October 2026."
+  - title: Research Experience
+    entries:
+      - title: Graduate Research Assistant
+        org: Coastal Dynamics Lab, Port Harbor State University
+        start: 2021-08
+        end: present
+        bullets:
+          - "Designed and ran a 14-week mooring array of 6 turbidity sensors and 2 current profilers across a ship channel"
+          - "Wrote the processing code in Python that turns raw profiler files into quality-flagged data; released it with a tutorial"
+          - "Trained 5 undergraduates in small-boat deployment and sediment grain-size analysis"
+      - title: Research Technician
+        org: Redwood College Wave Flume
+        start: 2020-06
+        end: 2021-07
+        bullets:
+          - "Calibrated 12 wave gauges and rebuilt the paddle controller after repeated drift; repeat runs then agreed within 2 mm"
+  - title: Teaching
+    entries:
+      - title: Instructor of Record, Introductory Oceanography
+        org: Port Harbor State University
+        start: 2025-01
+        end: 2025-05
+        bullets:
+          - "Taught 48 students in lecture and one field lab; rewrote the tides unit around local gauge data"
+      - title: Teaching Assistant, Fluid Mechanics for Earth Scientists
+        org: Port Harbor State University
+        start: 2022-08
+        end: 2024-05
+  - title: Fellowships and Grants
+    entries:
+      - title: Coastal Hazards Graduate Fellowship ($34,000 a year)
+        org: State Sea Grant
+        start: 2024-08
+        end: 2026-07
+      - title: Student Research Grant ($2,400)
+        org: Estuarine Science Society
+        start: 2023
+        end: 2023
+  - title: Presentations
+    items:
+      - "Ship wakes and turbidity: what a 14-week record shows. Talk, Ocean Sciences Meeting, February 2026."
+      - "Building a mooring for under $900. Poster, Coastal Instruments Workshop, June 2023."
+  - title: Service
+    items:
+      - "Reviewer, *Ocean Instruments*, 2025 to present"
+      - "Co-organizer, graduate seminar on open data, 2024"

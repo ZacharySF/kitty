@@ -20,13 +20,13 @@
     "category": "Productivity",
     "shortDescription": "Private local opportunities, learning and planning workspace",
     "icon": ["icons/icon.png", "icons/icon.ico"],
-    "externalBin": ["binaries/rika-server", "binaries/kitty-workshop"],
+    "externalBin": ["binaries/rika-server"],
     "resources": {
       "../third_party/grinstead-snell/LICENSE": "licenses/grinstead-snell/LICENSE",
       "../third_party/grinstead-snell/SOURCE.txt": "licenses/grinstead-snell/SOURCE.txt"
     },
     "linux": {
-      "deb": { "depends": ["libwebkit2gtk-4.1-0", "libgtk-3-0", "libayatana-appindicator3-1", "xdg-utils", "gstreamer1.0-plugins-base", "gstreamer1.0-plugins-good", "gstreamer1.0-pulseaudio", "pkexec"], "conflicts": ["kitty-workspace"], "replaces": ["kitty-workspace"], "files": { "/usr/libexec/kitty-workspace/kitty-web": "binaries/kitty-web" } },
+      "deb": { "depends": ["libwebkit2gtk-4.1-0", "libgtk-3-0", "libayatana-appindicator3-1", "xdg-utils", "gstreamer1.0-plugins-base", "gstreamer1.0-plugins-good", "gstreamer1.0-pulseaudio", "pkexec"], "conflicts": ["kitty-workspace"], "replaces": ["kitty-workspace"], "files": { "/usr/libexec/kitty-workspace/kitty-web": "binaries/kitty-web", "/usr/share/applications/com.zacharysf.kitty.resumes.desktop": "resumes.desktop", "/usr/share/icons/hicolor/256x256/apps/com.zacharysf.kitty.resumes.png": "icons/resumes.png" } },
       "appimage": { "bundleMediaFramework": true, "files": { "/usr/libexec/kitty-workspace/kitty-web": "binaries/kitty-web" } }
     }
   },

@@ -345,8 +345,8 @@ test("the question preselects modules, the list shows the chosen ones with sizes
   assert.equal((await total.innerText()).trim(), "60.2 MB to download");
   await shot(page, "picker-list-sizes-total");
 
-  await card.getByRole("button", { name: "Show all 7 modules" }).click();
-  assert.equal((await moduleRows(card)).length, 7);
+  await card.getByRole("button", { name: "Show all 8 modules" }).click();
+  assert.equal((await moduleRows(card)).length, 8);
   // Every line says what you do, in one line, with no full stop.
   for (const line of await card.locator(".set-desc").allInnerTexts()) assert.match(line, /^[A-Z][^.]*$/, line);
   await shot(page, "picker-show-all");
@@ -412,8 +412,8 @@ test("offline the bundled list still shows; a module that needs a download canno
   assert.deepEqual(await moduleRows(card), ["workspace", "math"]);
   await card.getByRole("button", { name: "Building with agents", exact: true }).click();
   assert.deepEqual(await moduleRows(card), ["workspace", "math"], "an answer chose a module that cannot be downloaded");
-  await card.getByRole("button", { name: "Show all 7 modules" }).click();
-  assert.equal((await moduleRows(card)).length, 7);
+  await card.getByRole("button", { name: "Show all 8 modules" }).click();
+  assert.equal((await moduleRows(card)).length, 8);
   const brain = card.getByRole("switch", { name: "Brain" });
   assert.ok(await brain.isDisabled());
   assert.equal(await brain.getAttribute("title"), "rika! could not reach GitHub to check for downloads");

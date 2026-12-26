@@ -1,0 +1,23 @@
+base: common.yaml
+about: Boards and firmware
+sections:
+  - use: education
+  - title: Technical Skills
+    groups:
+      - {label: Languages, items: [C, C++, Python, Verilog (coursework)]}
+      - {label: Hardware, items: [STM32, ESP32, KiCad, CAN, I²C, SPI, soldering]}
+      - {label: Lab and tools, items: [oscilloscope, logic analyzer, Git, Linux, MATLAB]}
+  - title: Projects
+    lead: title
+    entries:
+      - {use: pack}
+      - {use: weather}
+      - {use: robot}
+  - title: Experience
+    entries:
+      - {use: lab, lines: [benches, checklist, stock]}
+      - {use: tutor}
+      - {use: cafe, lines: [shifts, training]}
+  - title: Honors
+    items:
+      - {text: "Dean's List, two semesters (2025, 2026)", from: [school.dean]}

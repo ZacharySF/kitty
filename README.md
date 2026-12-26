@@ -138,7 +138,8 @@ over. Everything stops if your system asks for less motion.
 | **Core** · always on | Home, Rika, tabs, search, settings and module selection. |
 | **Workspace** | Notes, drawings, sheets, mind maps, documents and floating quick notes; flashcards, study, calendar, tasks and goals. |
 | **Terminal** · download | Your own [herdr](https://github.com/herdrdev/herdr) session in a tab. Open omp, Claude or Codex in labelled agent tabs with live activity. |
-| **ApplyAI** · optional | Career: Jobs and Resumes. It fills forms but **never submits an application** and never invents facts about the applicant. |
+| **ApplyAI** · optional | Career: Jobs. It fills forms but **never submits an application** and never invents facts about the applicant. |
+| **Resumes** · download | Write resumes from one set of facts, drawn beside your text in ten looks, in rika! or in a window of its own. Rika suggests wordings only after you allow it, and only what your facts support. |
 | **Math**, **LearnHarness**, **Voice** · download | Checked math practice, the LearnHarness app inside Study, and talking to Rika. Each fetches what it needs when you turn it on. |
 | **Brain** · download | Your workspace as a 3D brain or a 2D map, as its own view. |
 
@@ -354,5 +355,7 @@ their features belongs to their authors.
 | [Grinstead and Snell's *Introduction to Probability*](https://math.dartmouth.edu/~doyle/docs/prob/) | GNU FDL | Its exercises, used as a textbook source in Math, ship with their licence and source note in `third_party/grinstead-snell/`. |
 | [Tauri](https://tauri.app), [Svelte](https://svelte.dev), [Textual](https://textual.textualize.io), [three.js](https://threejs.org) | MIT (Tauri: MIT or Apache-2.0) | The desktop shell, the interface, the TUI and the Brain. |
 | [Lucide](https://lucide.dev), [Geist Pixel](https://vercel.com/font) | ISC, SIL OFL 1.1 | The icons, and the big numbers on Home. Their licences: [Lucide](web/public/licences/lucide-ISC.txt), [Geist](web/public/licences/geist-OFL.txt). |
+| [Typst](https://github.com/typst/typst) | Apache-2.0 | The program that draws the Resumes module's pages, downloaded as a pack at a pinned version. Its licence and notice ship in the pack. |
+| Source Sans 3, Source Serif 4, TeX Gyre Termes, Carlito, Caladea | SIL OFL 1.1, GUST, Apache-2.0 | The letters resume pages are set in. Their licences are in `src/kitty/core/resume/assets/fonts/licenses/`. |
 
 </details>

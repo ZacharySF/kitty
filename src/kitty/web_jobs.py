@@ -9,7 +9,7 @@ actions, the tool panel, the options, the pipeline and the reminders itself
 - ``GET /api/pipeline/funnel``: how far applications got (``pipeline.stage_reach``), the
   strip above Track's board.
 - ``GET /api/jobs/fit?ids=1,2,…``: for up to one page of jobs, the posting skills and what
-  covers each (``workshop.ats.fit``: the resume or a confirmed Workshop fact) and the pay the
+  covers each (``resume.library.fit``: the best-fitting resume or a fact) and the pay the
   posting lists (``core.pay``); Find's table asks once per page, the job detail for one job.
 - ``POST /api/jobs/metadata``: a public page fetched in the task runner.
 - ``POST /api/jobs/add``: a posting through ``jobs.upsert_job``, the dedupe and evidence write
@@ -105,7 +105,7 @@ FIT_IDS = 100
 
 
 def _fit(app, conn, query):
-    from kitty.core.workshop import ats
+    from kitty.core.resume import library
     from kitty.web_server import APIError
     raw = query.get('ids', '') if set(query) <= {'ids'} else ''
     parts = raw.split(',') if raw else []
@@ -113,9 +113,10 @@ def _fit(app, conn, query):
             part.isascii() and part.isdigit() and part[0] != '0' and len(part) <= 18 for part in parts):
         raise APIError(400, f'ids must be 1 to {FIT_IDS} job ids separated by commas')
     ids = list(dict.fromkeys(int(part) for part in parts))
+    desk = app.resume.studio(conn) if 'resume' in app.modules else None
     listed = pay.listed(conn, ids)
     return {'jobs': [{**report, 'pay': listed.get(report['job_id'])}
-                     for report in ats.fit(conn, app.settings, app.config.resume_terms, ids)]}
+                     for report in library.fit(conn, desk, app.config.resume_terms, ids)]}
 
 
 def post(app, conn, path, body):

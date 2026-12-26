@@ -9,14 +9,10 @@ below is staged; upgrading herdr means changing the version and both digests her
 """
 from __future__ import annotations
 
-import argparse
-import hashlib
-import os
-import subprocess
-import tempfile
-import urllib.request
 from collections.abc import Callable
 from pathlib import Path
+
+from pinned_program import download, matches, run, stage, verify
 
 HERDR_VERSION = "0.9.5"
 RELEASE = "https://github.com/herdrdev/herdr/releases/download/v{version}/{asset}"
@@ -29,45 +25,16 @@ PINS: dict[str, tuple[str, str]] = {
 }
 
 
-def download(url: str) -> bytes:
-    with urllib.request.urlopen(url, timeout=120) as response:
-        return response.read()
-
-
 def install(triple: str, folder: Path, fetch: Callable[[str], bytes] = download) -> Path:
     """Stage ``herdr`` in `folder`, verified against the pin."""
     if triple not in PINS:
         raise SystemExit(f"There is no pinned herdr {HERDR_VERSION} release for {triple}")
     asset, digest = PINS[triple]
     target = folder / "herdr"
-    if target.is_file() and hashlib.sha256(target.read_bytes()).hexdigest() == digest:
+    if matches(target, digest):
         return target
-    data = fetch(RELEASE.format(version=HERDR_VERSION, asset=asset))
-    if hashlib.sha256(data).hexdigest() != digest:
-        raise SystemExit(f"herdr {HERDR_VERSION} {asset} does not match its pinned SHA-256; refusing to pack it")
-    folder.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary = tempfile.mkstemp(prefix=f".{target.name}.", dir=folder)
-    try:
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(data)
-        os.chmod(temporary, 0o755)
-        os.replace(temporary, target)
-    except BaseException:
-        Path(temporary).unlink(missing_ok=True)
-        raise
-    return target
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--from", dest="source", type=Path, help="Verify and stage this downloaded release asset")
-    args = parser.parse_args()
-    host = subprocess.check_output(["rustc", "-vV"], text=True)
-    triple = next(line.removeprefix("host: ") for line in host.splitlines() if line.startswith("host: "))
-    fetch = (lambda _url: args.source.read_bytes()) if args.source else download
-    target = install(triple, Path(__file__).resolve().parent / ".build/herdr", fetch)
-    print(f"Staged pinned herdr {HERDR_VERSION}: {target}")
+    return stage(verify(asset, fetch(RELEASE.format(version=HERDR_VERSION, asset=asset)), digest), target)
 
 
 if __name__ == "__main__":
-    main()
+    run(__doc__, "herdr", install)

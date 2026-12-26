@@ -1,25 +1,18 @@
-"""Local resume registration and immutable, explicitly reviewed candidate workflow.
+"""Registering a finished PDF that applications can send as it is.
 
-rika-server answers the library's reads itself (``GET /api/resumes``, ``/api/resumes/workflow``
-and ``/api/resumes/versions/<id>``, server/src/jobs/resumes.rs). The coach (pypdf),
-registration, generation, decisions and the downloads stay here.
+The resumes themselves are kitty.web_resume's; rika-server lists the registered PDFs
+(``GET /api/resumes``, server/src/jobs/resumes.rs).
 """
 from __future__ import annotations
 
 import base64
 import binascii
-from contextlib import closing
-from dataclasses import asdict
 import hashlib
-import json
 from pathlib import Path
-import re
 import tempfile
 
-from kitty.core import resume_coach, resumes, resume_versions
-from kitty.db import connect
+from kitty.core import resumes
 
-_VERSION = r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
 MAX_UPLOAD = 8 * 1024 * 1024
 
 
@@ -45,30 +38,7 @@ def _confirmed(body):
         raise APIError(400, "Explicit confirmation is required")
 
 
-def _track(app, body):
-    from kitty.web_server import APIError
-    track = _text(body, "track", maximum=200)
-    if app.config.track(track) is None:
-        raise APIError(400, "Unknown resume track")
-    return track
-
-
-def _version(conn, settings, version_id):
-    from kitty.web_server import APIError
-    if not conn.execute("SELECT 1 FROM resume_versions WHERE id=?", (version_id,)).fetchone():
-        raise APIError(404, "Resume version not found")
-    try:
-        return resume_versions.get_version(conn, settings, version_id)
-    except (ValueError, OSError) as exc:
-        raise APIError(409, "Resume audit is unavailable or has changed; restore immutable artifacts") from exc
-
-
 def get(app, conn, path, query):
-    if path == "/api/resumes/coach":
-        _keys(query, ("track",))
-        track = _track(app, query) if query.get("track") else None
-        return {"reports": [asdict(report) for report in resume_coach.coach(
-            conn, app.config, app.settings, track=track)]}
     return None
 
 
@@ -112,72 +82,4 @@ def post(app, conn, path, body):
             raise APIError(409, str(exc)) from exc
         except OSError as exc:
             raise APIError(400, "Cannot read or import the selected local PDF") from exc
-    if path == "/api/resumes/generate":
-        _keys(body, ("track", "source", "min_postings", "confirm"))
-        _confirmed(body)
-        track = _track(app, body)
-        source_text = _text(body, "source", optional=True)
-        source = Path(source_text).expanduser() if source_text else None
-        if source is not None and not source.is_absolute():
-            source = app.settings.root / source
-        minimum = body.get("min_postings", 5)
-        if type(minimum) is not int or not 1 <= minimum <= 1000:
-            raise APIError(400, "min_postings must be an integer from 1 to 1000")
-        config, settings = app.config, app.settings
-
-        def generate():
-            # Rendering must not retain a WAL read snapshot before the candidate INSERT.
-            # Core owns its atomic persistence and multi-write review decisions.
-            with closing(connect(settings.db_path)) as own:
-                version = resume_versions.create_candidate(own, config, settings, track, source,
-                                                           min_postings=minimum)
-                return {"version_id": version["id"], "valid": version["validation"]["valid"]}
-
-        return {"task": app.tasks.start("resume-generation", generate)}
-    if path == "/api/resumes/rollback":
-        _keys(body, ("track", "confirm"))
-        _confirmed(body)
-        track = _track(app, body)
-        try:
-            return {"default": resume_versions.rollback(conn, app.config, app.settings, track)}
-        except ValueError as exc:
-            raise APIError(409, str(exc)) from exc
-    match = re.fullmatch(r"/api/resumes/versions/" + _VERSION + r"/(promote|reject)", path)
-    if match:
-        _keys(body, ("confirm",))
-        _confirmed(body)
-        _version(conn, app.settings, match[1])
-        try:
-            if match[2] == "promote":
-                result = resume_versions.promote(conn, app.config, app.settings, match[1])
-            else:
-                result = resume_versions.reject(conn, app.settings, match[1])
-            return {"version": result}
-        except ValueError as exc:
-            raise APIError(409, str(exc)) from exc
-        except OSError as exc:
-            raise APIError(409, "Resume artifacts unavailable; decision was not completed") from exc
     return None
-
-
-def download(app, conn, path, query):
-    from kitty.web_server import APIError
-    match = re.fullmatch(r"/api/resumes/versions/" + _VERSION + r"/(pdf|audit|diff)", path)
-    if not match:
-        return None
-    _keys(query, ())
-    version = _version(conn, app.settings, match[1])
-    if match[2] == "audit":
-        return json.dumps(version, ensure_ascii=False, indent=2).encode(), "application/json", f"resume-{match[1]}-audit.json"
-    if match[2] == "diff":
-        return version["diff"].encode(), "text/plain; charset=utf-8", f"resume-{match[1]}.diff"
-    try:
-        pdf = Path(version["pdf_path"])
-        if pdf.stat().st_size > MAX_UPLOAD:
-            raise APIError(409, "Candidate PDF exceeds preview limit")
-        data = pdf.read_bytes()
-    except OSError as exc:
-        raise APIError(409, "Candidate PDF is unavailable; inspect validation errors") from exc
-    if hashlib.sha256(data).hexdigest() != version["artifacts"].get("candidate.pdf") or not data.startswith(b"%PDF-"):
-        raise APIError(409, "Candidate PDF identity changed; preview refused")
-    return data, "application/pdf", None

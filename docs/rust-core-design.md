@@ -94,6 +94,7 @@ shared by two modules downloads once. Activation stays at start-up.
 | `devices` | Pairing and sync | – |
 | `terminal` | herdr, Tern, agent tabs | herdr (29 MB) |
 | `applyai` | Job search and applications | discovery worker (python-jobspy) |
+| `resume` | Resumes written from one set of facts | Typst (56 MB) |
 
 Build format 1 selections are upgraded when read: `workspace` becomes notes,
 documents, maps, calendar, study, flashcards, math, learnharness and
@@ -403,8 +404,9 @@ selection: base only.
 
    The packs, downloaded only with their modules (archive / unpacked): `voice` 128.5 / 444.0 MB,
    `learnharness` 89.7 / 276.1 MB, `discovery` 71.5 / 205.0 MB, `herdr` 10.7 / 30.3 MB, `math`
-   6.4 / 29.6 MB, `brain` 0.45 / 1.6 MB. Start to ready does not change: a base start never
-   imported the pack libraries; the gain is the download and the disk. Next: PyMuPDF (the
+   6.4 / 29.6 MB, `brain` 0.45 / 1.6 MB; since the Resumes module, `typst` 25.1 / 55.8 MB (the
+   pinned release `desktop/fetch_typst.py` stages, handed to the worker as `$KITTY_TYPST`).
+   Start to ready does not change: a base start never imported the pack libraries; the gain is the download and the disk. Next: PyMuPDF (the
    largest base library) as a Documents pack once Workspace is split.
 4. **Modules, one by one.** Notes and blocks (loro is already Rust), calendar,
    study, flashcards (`fsrs` crate), goals, maps, opportunities, brain, search,
@@ -1418,9 +1420,8 @@ selection: base only.
    restore, notes, status, track, resume and the owner's own `applied` record), `POST
    /api/jobs/bulk` (tier, state, not eligible, add track, favorite, delete), `POST
    /api/job-tools/<id>` (deadline, next action, undo, tracks) and `POST /api/reminders`,
-   `/restore` and `/<id>[/complete|snooze|delete]` (`server/src/jobs/`), and the resume
-   library's reads, `GET /api/resumes`, `/api/resumes/workflow` and `/api/resumes/versions/<id>`
-   (`resumes.rs`), with the deleted handlers' refusals and order of checks and the answers and
+   `/restore` and `/<id>[/complete|snooze|delete]` (`server/src/jobs/`), and the
+   registered PDFs, `GET /api/resumes` (`resumes.rs`), with the deleted handlers' refusals and order of checks and the answers and
    rows of `kitty.core.jobs`, `favorites`, `applications`, `followups`, `reminders`, `pipeline`,
    `today.due_reminders`, `resume_versions.get_version` and `web_server._pdf_bytes`. Job rows
    are `_JOB_SELECT` with `_attach` and `Job.from_row` (`deadline_at or source_deadline_at`,

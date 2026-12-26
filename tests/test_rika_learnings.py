@@ -1,16 +1,14 @@
-"""Rika's career memory (kitty.core.rika.learnings): synthetic postings, facts and reviews only."""
+"""Rika's career memory (kitty.core.rika.learnings): synthetic postings, facts and answers only."""
 from __future__ import annotations
 
-import json
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal
-from types import SimpleNamespace
 
 import pytest
 
 from kitty.config import ResumeTerm, ResumeTermGroup, ResumeTermsFile
+from kitty.core.resume import studio
 from kitty.core.rika import learnings
-from kitty.core.workshop import ai, store
+from test_resume_studio import folder  # noqa: F401 — two resumes and a fact file
 
 VOCABULARY = ResumeTermsFile(groups=[ResumeTermGroup(name="software", terms=[
     ResumeTerm(term="Python", aliases=["python"]),
@@ -63,18 +61,23 @@ def jobs(workspace):
     }
 
 
-def test_refresh_weights_skills_by_what_the_user_did(workspace, jobs):
-    c = workspace.conn
-    ai.save_fact(c, text="Built data pipelines in Python.", source="Records", confirmed=True)
-    ai.save_fact(c, text="Ran SQL reports.", source="Records", confirmed=False)
-    assert learnings.refresh(c, VOCABULARY) is True
+@pytest.fixture
+def desk(folder):  # noqa: F811
+    return studio.Studio(folder)
+
+
+def test_refresh_weights_skills_by_what_the_user_did(workspace, jobs, desk):
+    c, bank = workspace.conn, desk.folder.parent / "bank.yaml"
+    bank.write_text(bank.read_text().replace("source: photos", "source: SQL dump").replace(
+        "  clock:", "  ledger: {what: Ledger, facts: {n: {fact: Ran SQL reports, source: said, confidential: true}}}\n  clock:"))
+    assert learnings.refresh(c, VOCABULARY, desk) is True
     skills = _by_key(c, "posting_skill")
     assert list(skills)[0] == "Python"
     assert skills["Python"]["detail"]["postings"] == 3
     assert set(skills["Python"]["evidence"]) == {jobs["applied"], jobs["queued"], jobs["favorite"]}
     assert skills["Python"]["detail"]["fact"] is True
     assert skills["Kubernetes"]["detail"] == {**skills["Kubernetes"]["detail"], "postings": 1, "fact": False}
-    # Applied (with an interview) outweighs one skipped posting; an unconfirmed fact is not a fact.
+    # Applied (with an interview) outweighs one skipped posting; a confidential fact backs nothing.
     assert skills["SQL"]["detail"]["against"] == 1 and skills["SQL"]["detail"]["fact"] is False
     assert skills["Python"]["weight"] > skills["SQL"]["weight"] > 0
     # Rust is only in a skipped posting and one never acted on.
@@ -148,16 +151,17 @@ def test_notes_are_validated_capped_and_forgetting_one_deletes_it(workspace):
         learnings.add_note(c, "One too many")
 
 
-def test_summary_for_a_job_names_what_it_asks_for(workspace, jobs):
+def test_summary_for_a_job_names_what_it_asks_for(workspace, jobs, desk):
     c = workspace.conn
-    ai.save_fact(c, text="Built data pipelines in Python.", source="Records", confirmed=True)
     target = _job(c, "g", "Kubernetes and Python required.")
-    learnings.refresh(c, VOCABULARY)
+    learnings.refresh(c, VOCABULARY, desk)
     summary = learnings.summary_for_prompt(c, job_id=target, vocabulary=VOCABULARY)
     assert "not applicant facts" in summary
     line = next(line for line in summary.splitlines() if line.startswith("- This posting"))
     assert "Kubernetes" in line and "Python" in line and "SQL" not in line
-    assert "Python (3 postings; confirmed fact)" in summary
+    assert "Python (3 postings; confirmed fact)" in summary and "Kubernetes (no confirmed fact)" in line
+    private = learnings.summary_for_prompt(c, job_id=target, vocabulary=VOCABULARY, facts=False)
+    assert "Python (3 postings)" in private and "confirmed fact)" not in private
     assert len(summary) <= learnings.SUMMARY_CHARS
     assert learnings.summary_for_prompt(workspace.conn, job_id=10**9, vocabulary=VOCABULARY)  # unknown job: general
 
@@ -172,67 +176,57 @@ def test_inactive_applyai_leaves_posting_memory_alone(workspace, jobs):
     assert learnings.learnings(workspace.conn) == []
 
 
-# Resume edits and the Workshop preview ---------------------------------------------------
+# Resume edits and facts -------------------------------------------------------------------
 
-def _enabled(workspace):
-    app = SimpleNamespace(settings=workspace.settings, config=SimpleNamespace(resume_terms=VOCABULARY))
-    ai.update_settings(workspace.conn, enabled=True, model_id="synthetic/model", max_cost_usd="1")
-    return app
+def _answered(conn, why, used):
+    return conn.execute("INSERT INTO resume_answers(why,used,created_at) VALUES(?,?,'t')", (why, int(used))).lastrowid
 
 
-def _provider(monkeypatch, text):
-    from kitty.core.rika import llm
-    monkeypatch.setattr(llm, "prepare", lambda app, conn, model, messages, tools:
-                        llm.Call(model, {"model": model, "messages": messages}, "synthetic", Decimal("0.01"), "binding"))
-    monkeypatch.setattr(llm, "reserve", lambda conn, call: "reservation")
-    monkeypatch.setattr(llm, "settle", lambda *args: None)
-    monkeypatch.setattr(llm, "stream", lambda call, on_token: llm.Reply(text=text, cost=Decimal("0.001")))
-
-
-def _reviewed(workspace, monkeypatch, app, reason, accept):
+def test_what_was_done_with_suggestions_becomes_edit_habits_by_reason(workspace):
     c = workspace.conn
-    fact = ai.save_fact(c, text="Built a prototype.", source="Records", confirmed=True)
-    doc = store.create_doc(c, title="Synthetic", format="html", source="Built a prototype.")
-    _provider(monkeypatch, json.dumps({"summary": "Concise", "hunks": [{
-        "find": "Built a prototype.", "replace": "Built the prototype.", "reason": reason, "fact_ids": [fact["id"]]}]}))
-    preview = ai.preview_edit(app, c, doc_id=doc["id"], instruction="Clarify")
-    proposal = ai.run_edit(app, c, preview_id=preview["id"], digest=preview["digest"])
-    ai.review_proposal(c, proposal["id"], base_revision=1,
-                       accept_ids=[proposal["hunks"][0]["id"]] if accept else [], confirmed=True)
-    return proposal["id"]
+    answers = [_answered(c, why, used) for why, used in (
+        ("Lead with the result", True), ("Drop the article", False), ("lead with  the result", True), ("Lead with the result", False))]
+    assert learnings.refresh(c, VOCABULARY) is True
+    edits = _by_key(c, "resume_edit")
+    lead, article = edits[learnings.edit_key("Lead with the result")], edits[learnings.edit_key("Drop the article")]
+    assert (lead["text"], lead["detail"], lead["evidence"]) == ("Lead with the result", {"accepted": 2, "rejected": 1}, [answers[3], answers[2], answers[0]])
+    assert (article["detail"], article["evidence"]) == ({"accepted": 0, "rejected": 1}, [answers[1]])
+    summary = learnings.summary_for_prompt(c)
+    assert "accepts: “Lead with the result” (2 accepted, 1 rejected)" in summary and "rejects: “Drop the article”" in summary
 
 
-def test_resume_reviews_become_edit_habits_referencing_proposals(workspace, monkeypatch):
-    app = _enabled(workspace)
-    accepted = _reviewed(workspace, monkeypatch, app, "Lead with the result", accept=True)
-    rejected = _reviewed(workspace, monkeypatch, app, "Drop the article", accept=False)
-    learnings.refresh(workspace.conn, VOCABULARY)
-    edits = {item["text"]: item for item in learnings.learnings(workspace.conn) if item["kind"] == "resume_edit"}
-    assert edits["Lead with the result"]["detail"] == {"accepted": 1, "rejected": 0}
-    assert edits["Lead with the result"]["evidence"] == [accepted]
-    assert edits["Drop the article"]["detail"] == {"accepted": 0, "rejected": 1}
-    assert edits["Drop the article"]["evidence"] == [rejected]
-    summary = learnings.summary_for_prompt(workspace.conn)
-    assert "Lead with the result" in summary and "Drop the article" in summary
-
-
-def test_workshop_preview_shows_the_summary_without_forgotten_learnings(workspace, monkeypatch, jobs):
-    app = _enabled(workspace)
+def test_a_forgotten_reason_stays_forgotten_when_it_is_answered_again(workspace):
     c = workspace.conn
-    _reviewed(workspace, monkeypatch, app, "Lead with the result", accept=True)
-    _reviewed(workspace, monkeypatch, app, "Drop the article", accept=False)
+    _answered(c, "Drop the article", False)
     learnings.refresh(c, VOCABULARY)
-    forgotten = next(i for i in learnings.learnings(c) if i["text"] == "Drop the article")
-    learnings.forget(c, forgotten["id"])
-    learnings.forget(c, _by_key(c, "posting_skill")["SQL"]["id"])
-    learnings.add_note(c, "Reach me at person@example.test")
-    doc = store.create_doc(c, title="Synthetic", format="html", source="Built a prototype.")
-    _provider(monkeypatch, "{}")
-    preview = ai.preview_edit(app, c, doc_id=doc["id"], instruction="Clarify", job_id=jobs["queued"])
-    payload = json.loads(preview["redacted_payload"]["messages"][1]["content"])
-    summary = payload["context"]["rika_memory_not_applicant_evidence"]
-    assert "Kubernetes" in summary and "Lead with the result" in summary
-    body = json.dumps(preview["redacted_payload"])
-    assert "Drop the article" not in body
-    assert "SQL" not in summary
-    assert "person@example.test" not in body
+    learnings.forget(c, _by_key(c, "resume_edit")[learnings.edit_key("Drop the article")]["id"])
+    _answered(c, "drop the article", True)
+    assert learnings.refresh(c, VOCABULARY) is True and _by_key(c, "resume_edit") == {}
+
+
+def test_a_new_fact_counts_at_the_next_refresh_and_nothing_else_does(workspace, jobs, desk):
+    c, bank = workspace.conn, desk.folder.parent / "bank.yaml"
+    learnings.refresh(c, VOCABULARY, desk)
+    assert _by_key(c, "posting_skill")["Kubernetes"]["detail"]["fact"] is False
+    desk.suggest("first.yaml", "s0.e0.b0", "Built the pressure sensor board", "Shorter")
+    assert learnings.refresh(c, VOCABULARY, desk) is False  # a suggestion is not a fact
+    bank.write_text(bank.read_text().replace("Slept 59 seconds a minute", "Ran it on Kubernetes"))
+    assert learnings.refresh(c, VOCABULARY, desk) is True
+    assert _by_key(c, "posting_skill")["Kubernetes"]["detail"]["fact"] is True
+
+
+@pytest.mark.parametrize("named", ["bank: ../bank.yaml", 'bank: "../bank.yaml"  # mine', "bank: ../missing.yaml", "bank: ../broken.yaml", ""])
+def test_the_fact_file_may_be_quoted_missing_broken_or_not_named(workspace, jobs, folder, named):  # noqa: F811
+    (folder.parent / "broken.yaml").write_text("entries: [")
+    common = folder / "common.yaml"
+    common.write_text(common.read_text().replace("bank: ../bank.yaml", named))
+    learnings.refresh(workspace.conn, VOCABULARY, studio.Studio(folder))
+    assert _by_key(workspace.conn, "posting_skill")["Python"]["detail"]["fact"] is ("/bank.yaml" in named)
+
+
+def test_refreshing_again_reads_no_resume(workspace, jobs, desk, monkeypatch):
+    from kitty.core.resume import model
+    learnings.refresh(workspace.conn, VOCABULARY, desk)
+    monkeypatch.setattr(model, "read_yaml", lambda *_: pytest.fail("parsed a file to find that nothing changed"))
+    monkeypatch.setattr(model, "load", lambda *_: pytest.fail("parsed a resume to find that nothing changed"))
+    assert learnings.refresh(workspace.conn, VOCABULARY, desk) is False

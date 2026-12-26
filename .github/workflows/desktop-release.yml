@@ -61,7 +61,7 @@ jobs:
           bash scripts/build-desktop.sh --prepare-only
       - name: Sign the module pack index
         # scripts/build-packs.py (run by build-desktop.sh) built every module pack (the Brain's web
-        # code, the Python packs, LearnHarness and herdr) into desktop/.build/packs; its index is
+        # code, the Python packs, LearnHarness, herdr and Typst) into desktop/.build/packs; its index is
         # signed with the updater key, which the app embeds and rika-server verifies it against
         # (server/src/packs.rs).
         env:
@@ -78,8 +78,8 @@ jobs:
             tests/test_learnharness_runtime.py \
             tests/test_external_modules.py tests/test_web_external_modules.py \
             tests/test_web_server.py tests/test_web_jobs.py tests/test_web_tasks.py \
-            tests/test_web_terminal.py tests/test_herdr_bundle.py \
-            tests/test_packs.py tests/test_base_packs.py tests/test_workshop_render.py
+            tests/test_web_terminal.py tests/test_herdr_bundle.py tests/test_typst_bundle.py \
+            tests/test_packs.py tests/test_base_packs.py
           cargo test --manifest-path desktop/Cargo.toml --locked
       - name: Build signed installers
         uses: tauri-apps/tauri-action@v1
@@ -128,12 +128,18 @@ jobs:
           test "$(dpkg-deb --field release-assets/*.deb Package)" = rika-workspace
           # The Terminal module's herdr pack carries exactly the pinned herdr, with its Apache-2.0
           # licence; the installers carry no herdr.
-          pinned="$(uv run --no-project python -c 'import runpy; print(runpy.run_path("desktop/fetch_herdr.py")["PINS"]["x86_64-unknown-linux-gnu"][1])')"
+          pinned="$(PYTHONPATH=desktop uv run --no-project python -c 'from fetch_herdr import PINS; print(PINS["x86_64-unknown-linux-gnu"][1])')"
           mkdir release-herdr && tar -xzf release-assets/rika-pack-herdr-*.tar.gz -C release-herdr
           test "$(sha256sum release-herdr/bin/herdr | cut -d ' ' -f 1)" = "$pinned"
           cmp release-herdr/licenses/herdr/LICENSE desktop/third_party/herdr/LICENSE
+          # The Resumes module's typst pack likewise: the pinned program, its licence and NOTICE.
+          pinned="$(PYTHONPATH=desktop uv run --no-project python -c 'from fetch_typst import PINS; print(PINS["x86_64-unknown-linux-gnu"][2])')"
+          mkdir release-typst && tar -xzf release-assets/rika-pack-typst-*.tar.gz -C release-typst
+          test "$(sha256sum release-typst/bin/typst | cut -d ' ' -f 1)" = "$pinned"
+          diff -r release-typst/licenses/typst desktop/third_party/typst
           dpkg-deb -x release-assets/*.deb release-deb
           test ! -e release-deb/usr/bin/kitty-herdr
+          test ! -e release-deb/usr/bin/kitty-workshop
           # The base's own bundled licences sit in the productName folder.
           cmp release-deb/usr/lib/rika!\ Workspace/licenses/grinstead-snell/LICENSE third_party/grinstead-snell/LICENSE
           # The backend ships unpacked (desktop/package_backend.py), where the shell looks for it

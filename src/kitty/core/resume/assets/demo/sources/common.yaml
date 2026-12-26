@@ -1,0 +1,91 @@
+# What the demo's resumes share: the name, the look, and every job and project with all its lines. Each resume
+# picks the lines it prints. Jordan Avery Lee and everything here is invented.
+name: Jordan Avery Lee
+contact:
+  - Austin, TX
+  - jordan.lee@example.com
+  - linkedin.com/in/jordan-avery-lee
+  - github.com/jordanalee
+bank: ../facts.yaml
+save_as: "../Jordan_Lee_{version}_Resume"
+layout: {template: house, page: letter, pages: 1, spacing: 0.5}
+shared:
+  education:
+    title: Education
+    entries:
+      - title: B.S. in Electrical Engineering
+        org: Example State University
+        location: Austin, TX
+        end: 2029-05
+        expected: true
+        note: "GPA 3.7/4.0. Coursework: circuits, digital logic, embedded systems, data structures"
+  lab:
+    title: Electronics Lab Assistant
+    org: Example State University
+    location: Austin, TX
+    start: 2026-01
+    end: present
+    lines:
+      benches: {text: "Prepare and repair **24 benches** of scopes, supplies and function generators before weekly labs for about 140 students", from: [lab.benches]}
+      checklist: {text: "Wrote a one-page probe and grounding checklist after 3 faults kept coming back; all 6 lab sections now use it", from: [lab.checklist]}
+      help: {text: "Help about 15 students an evening find wiring faults during open lab", from: [lab.help]}
+      stock: {text: "Count parts every Friday and write the reorder list; labs have not run out of a part since March 2026", from: [lab.stock]}
+  tutor:
+    title: Physics Tutor
+    org: Example State Learning Center
+    location: Austin, TX
+    start: 2025-09
+    end: 2025-12
+    lines:
+      hours: {text: "Tutored introductory physics 6 hours a week, about 25 students over the term", from: [tutor.hours]}
+      sheets: {text: "Wrote 8 worked-example sheets the center still hands out", from: [tutor.sheets]}
+  cafe:
+    title: Shift Lead
+    org: Corner Street Coffee
+    location: Austin, TX
+    start: 2024-06
+    end: 2025-12
+    lines:
+      shifts: {text: "Ran 4-person weekend shifts serving about 300 customers a day", from: [cafe.shifts]}
+      training: {text: "Trained 7 new hires on register and bar", from: [cafe.training]}
+      close: {text: "Closed the till within $2 on 9 of 10 nights", from: [cafe.close]}
+  pack:
+    title: Battery Pack Monitor
+    tags: [STM32, C, KiCad, CAN]
+    url: github.com/jordanalee/pack-monitor
+    start: 2026-03
+    end: 2026-10
+    lines:
+      board: {text: "Designed a 4-layer board that reads 12 cell voltages **within 3 mV** of a bench meter from 0 to 45 °C", from: [pack.board, pack.accuracy]}
+      sleep: {text: "Cut sleep current from **410 µA to 38 µA** by gating the divider and moving sampling to DMA", from: [pack.sleep]}
+      debug: {text: "Traced dropped CAN frames to ground bounce near the shunt with a scope, then fixed it on revision B", from: [pack.debug]}
+  robot:
+    title: Line-Following Robot
+    org: IEEE Student Branch
+    tags: [Python, C++, PID control]
+    start: 2025-09
+    end: 2026-04
+    lines:
+      control: {text: "Wrote the motor control loop on a team of 4; finished **3rd of 18** at the regional competition", from: [robot.control, robot.result]}
+      tuning: {text: "Logged every run to CSV and tuned gains from the plots, which took lap time from 41 s to 29 s", from: [robot.tuning]}
+  planner:
+    title: Course Planner
+    tags: [Python, FastAPI, SQLite, TypeScript]
+    url: github.com/jordanalee/course-planner
+    start: 2026-06
+    end: 2026-11
+    lines:
+      app: {text: "Built a course planner that checks prerequisites and time conflicts, used by **60 students** in its first term", from: [planner.app]}
+      search: {text: "Moved course search to an SQLite full-text index; 4,200 courses answer in **9 ms instead of 310 ms**", from: [planner.search]}
+      tests: {text: "Wrote 85 tests for the prerequisite rules after a wrong rule locked 2 students out", from: [planner.tests]}
+      deploy: {text: "Deployed it with Docker on a $5 server that restarts by itself; one 20-minute outage in the first term", from: [planner.deploy]}
+  weather:
+    title: Weather Station
+    tags: [ESP32, C++, MQTT, Python, SQLite]
+    url: github.com/jordanalee/weather-station
+    start: 2025-10
+    end: 2026-02
+    lines:
+      station: {text: "Built a station that reports temperature, humidity and rain every 5 minutes over MQTT", from: [weather.station]}
+      battery: {text: "Stretched two AA cells from **6 days to 11 weeks** by moving the radio behind deep sleep", from: [weather.battery]}
+      gaps: {text: "Stored readings on the device while the network was down, so 4 months of data have no gap", from: [weather.gaps]}

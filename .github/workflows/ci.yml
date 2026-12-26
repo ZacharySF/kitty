@@ -44,12 +44,11 @@ jobs:
         # Ubuntu 24.04's AppArmor default makes Chrome abort in its zygote; the
         # resume PDF renderer tests launch the runner's Chrome.
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Test and build the Resume Workshop engine
-        # The workshop tests drive the real Rust engine binary.
+      - name: Fetch the pinned Typst
+        # The resume tests draw real pages with the program the `typst` pack carries.
         run: |
-          cargo test --locked --manifest-path workshop-engine/Cargo.toml
-          cargo build --release --locked --manifest-path workshop-engine/Cargo.toml
+          uv run --locked python desktop/fetch_typst.py
+          echo "KITTY_TYPST=$GITHUB_WORKSPACE/desktop/.build/typst/typst" >> "$GITHUB_ENV"
       - name: Run pytest
         # Firefox ships on the runner image, so the browser-driving tests run too.
         run: uv run --locked pytest -q -n auto

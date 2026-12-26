@@ -1,0 +1,50 @@
+# Synthetic person. Experienced trade: cards with test and expiry dates first, then process, material and position in every job.
+name: Rosalind Achterberg
+headline: Structural and Pipe Welder
+contact: ["Lake Charles, LA", (337) 555-0148, rosalind.achterberg@example.com]
+layout: {template: plain, page: letter, pages: 1}
+sections:
+  - title: Certifications and Cards
+    items:
+      - "AWS D1.1, 3G and 4G plate, FCAW: tested Feb 2024, continuity current through Nov 2026"
+      - "ASME Section IX, 6G carbon steel pipe, GTAW root and SMAW fill: tested Aug 2025, current"
+      - "TWIC, expires Sep 2029"
+      - "OSHA 30-Hour Construction, completed Mar 2022"
+  - title: Experience
+    entries:
+      - title: Pipe Welder
+        org: Calcasieu Mechanical Contractors
+        location: Lake Charles, LA
+        start: 2021-05
+        end: present
+        bullets:
+          - "Weld 2- to 12-inch carbon and stainless process pipe on refinery shutdowns, GTAW root and SMAW fill"
+          - "Passed X-ray on 341 of 350 joints in 2025, from the quality department's weld log"
+          - "Fit up from isometric drawings; twice this year sent back a spool cut to the wrong length before it was tacked"
+      - org: Sabine Barge and Repair
+        location: Port Arthur, TX
+        start: 2014-02
+        end: 2021-04
+        roles:
+          - title: Structural Welder
+            start: 2016-08
+            end: 2021-04
+            bullets:
+              - "Replaced hull and deck plate in all positions, FCAW and SMAW, including inside ballast tanks"
+              - "Ran a 4-person night crew for 5 weeks while the foreman was out: gave out the work, signed hot-work permits, kept the log"
+          - title: Welder Helper
+            start: 2014-02
+            end: 2016-08
+            bullets:
+              - "Ground, tacked and moved plate by overhead crane; passed the 3G plate test on the first try"
+  - title: Skills
+    groups:
+      - {label: Processes, items: [FCAW, SMAW (stick), GTAW (TIG)]}
+      - {label: Fitting, items: [isometric drawings, fit-up, overhead crane]}
+      - {label: Languages, items: [Spanish (job site)]}
+  - title: Education
+    entries:
+      - title: Welding Certificate
+        org: Bayou Technical College
+        location: Lake Charles, LA
+        end: 2013-12

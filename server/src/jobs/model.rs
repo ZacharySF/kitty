@@ -303,7 +303,6 @@ pub struct Resume {
     pub label: Value,
     pub file_path: Value,
     pub file_hash: Value,
-    pub description: Value,
     pub default_tracks: Value,
     pub active: bool,
 }
@@ -314,7 +313,6 @@ pub fn resume(map: &Map<String, Value>) -> Done<Resume> {
         label: at(map, "label")?.clone(),
         file_path: at(map, "file_path")?.clone(),
         file_hash: at(map, "file_hash")?.clone(),
-        description: at(map, "description")?.clone(),
         default_tracks: loads_list(at(map, "default_tracks")?)?,
         active: py::truthy(at(map, "active")?),
     })

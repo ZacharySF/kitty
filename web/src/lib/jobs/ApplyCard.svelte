@@ -2,8 +2,9 @@
   import { api, type JobDetail, type Resume } from "../api";
   import Select from "../ui/Select.svelte";
   import Tile from "../ui/Tile.svelte";
-  import type { View } from "../workspace";
-  import { tailorForJob } from "../workshopHandoff";
+  import { activeModules } from "../modules.svelte";
+  import { openResume } from "../resume/handoff.svelte";
+  import { viewEnabled, type View } from "../workspace";
   import Answers from "./Answers.svelte";
   import { NEXT, type Next, type Standing } from "./apply";
   import { shortDate } from "./words";
@@ -70,10 +71,10 @@
         <span class="name">Resume</span>
         <Select label="Resume" kind="list" placeholder="Choose…" value={String(job.resume?.id ?? "")} onchange={(value) => void save({ action: "resume", value: Number(value) })}
           options={resumes.map((item) => ({ value: String(item.id), label: item.label, hint: item.available || demo ? undefined : "No PDF", disabled: !item.available && !demo }))} />
-        <button type="button" class="button" title="Opens the Resume Workshop with this job" onclick={() => {
-          tailorForJob({ id: job.id, company: job.company, title: job.title });
+        {#if viewEnabled("workshop", activeModules.enabled)}<button type="button" class="button" title="Holds your best-fitting resume against this job" onclick={() => {
+          openResume({ job: { id: job.id, company: job.company, title: job.title } });
           onview("workshop");
-        }}>Tailor</button>
+        }}>Tailor</button>{/if}
       </div>
       <div class="line">
         <span class="name">{filled.length ? "Filled in" : "Rika types"}</span>

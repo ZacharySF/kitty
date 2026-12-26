@@ -1,0 +1,80 @@
+# Synthetic person. Two pages, promotions nested under one employer, scope line under each company.
+name: Renata Okonkwo-Ruiz
+headline: Operations leader, food manufacturing and cold-chain logistics
+contact: ["Columbus, OH", (614) 555-0186, renata.okonkwo@example.com, linkedin.com/in/renata-okonkwo-ruiz]
+layout: {template: executive, page: letter, pages: 2, lead: org}
+sections:
+  - title: Summary
+    text: "Runs multi-site plants and distribution for perishable goods: 19 years in the industry, 4 sites, 610 staff, $148M in output. Known for fixing late, over-budget lines without cutting food-safety time."
+  - title: Experience
+    entries:
+      - org: Lakeshore Provisions
+        location: Columbus, OH
+        start: 2017-04
+        end: present
+        note: "Private maker of chilled ready meals; $148M revenue, 4 plants, 3 cold stores"
+        roles:
+          - title: Vice President, Operations
+            start: 2021-09
+            end: present
+            note: "Reports to the CEO; owns a $96M operating budget and 610 staff through 5 directors"
+            bullets:
+              - "Raised on-time, in-full delivery from 87% to 96% in five quarters by moving order cutoff to 2 p.m. and adding a Sunday pick"
+              - "Closed the Dayton plant and moved 3 lines to Columbus in 11 weeks; 72 of 94 affected staff took roles at other sites"
+              - "Negotiated a 5-year refrigerated freight contract that held cost per pallet flat while spot rates rose about 14%"
+              - "Set the capital plan behind two automated case packers ($4.2M); both paid back inside 26 months against a 30-month target"
+              - "Hired 3 of the 5 current directors and promoted 2 from shift supervisor"
+          - title: Director of Manufacturing
+            start: 2017-04
+            end: 2021-08
+            note: "Ran 2 plants, 240 staff, 9 lines"
+            bullets:
+              - "Cut unplanned downtime from 11% to 6% of run hours by giving maintenance a fixed four-hour window every week"
+              - "Passed 9 consecutive SQF audits with no major findings, including 2 unannounced visits"
+              - "Reduced giveaway on the soup line by 1.8 points after replacing volumetric fillers with check-weighed ones"
+      - org: Harlan Foods
+        location: Toledo, OH
+        start: 2010-06
+        end: 2017-03
+        note: "Publicly traded frozen vegetables; $900M revenue"
+        roles:
+          - title: Plant Manager
+            start: 2013-02
+            end: 2017-03
+            bullets:
+              - "Led a 130-person plant through a line replacement during harvest; shipped 98% of contracted volume that season"
+              - "Brought recordable injuries down from 9 to 2 a year after moving safety walks from managers to line crews"
+          - title: Production Supervisor
+            start: 2010-06
+            end: 2013-01
+            bullets:
+              - "Supervised 34 people on second shift; wrote the changeover checklist still used on all 5 blanching lines"
+      - title: Quality Technician
+        org: Great Plains Dairy
+        location: Lima, OH
+        start: 2007-05
+        end: 2010-05
+        bullets:
+          - "Tested incoming milk and finished product on a 12-hour rotation; stopped 3 shipments that failed temperature logs"
+  - title: Board Service
+    entries:
+      - title: Director, Audit and Risk Committee
+        org: Mid-Ohio Food Collective
+        start: 2022-01
+        end: present
+        bullets:
+          - "Oversaw the move to a new cold store; asked for the independent refrigeration survey that found an undersized ammonia system"
+  - title: Education
+    entries:
+      - title: B.S. in Food Science
+        org: The Ohio State University
+        location: Columbus, OH
+      - title: Executive Program in Supply Chain
+        org: Michigan State University
+        location: East Lansing, MI
+        start: 2019
+        end: 2019
+  - title: Certifications
+    items:
+      - "Preventive Controls Qualified Individual (PCQI), FSPCA, 2018"
+      - "Six Sigma Black Belt, ASQ, 2014, recertified 2023"

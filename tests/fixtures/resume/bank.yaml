@@ -1,0 +1,63 @@
+# The fact bank: everything true about one person, in one place. Résumés are cut from it; nothing on a
+# résumé may be stronger than its fact here. Facts come from the person or their records, never from a posting.
+person: Jordan Avery Lee
+updated: 2026-12-01
+entries:
+  school:
+    what: B.S. in Electrical Engineering, Example State University, Austin, TX
+    start: 2025-08
+    end: 2029-05
+    status: in progress
+    tools: [MATLAB, Verilog]
+    facts:
+      gpa: {fact: "Cumulative GPA 3.7 of 4.0", source: unofficial transcript 2026-08}
+      courses: {fact: "Took circuits, digital logic, embedded systems, data structures; Verilog only in the digital logic labs", source: transcript}
+  lab:
+    what: Electronics Lab Assistant, Example State University, Austin, TX
+    start: 2026-01
+    end: present
+    tools: [oscilloscope, logic analyzer]
+    facts:
+      benches:
+        fact: Prepares and repairs 24 benches (scopes, supplies, function generators) before weekly labs; about 140 students a week
+        role: owned
+        source: lab roster and bench inventory
+      checklist:
+        fact: Wrote a one-page probe and grounding checklist after the same three faults kept coming back; all six lab sections use it
+        role: owned
+        source: said 2026-12-01; checklist on the course page
+  cafe:
+    what: Shift Lead, Corner Street Coffee, Austin, TX
+    start: 2024-06
+    end: 2025-12
+    facts:
+      shifts: {fact: "Ran weekend shifts of four people, about 300 customers a day", role: led, source: "said 2026-12-01; register reports", exact: estimate}
+      training: {fact: Trained seven new hires on register and bar, role: led, source: said 2026-12-01}
+  pack:
+    what: Battery Pack Monitor, personal project
+    start: 2026-03
+    end: 2026-10
+    status: done
+    tools: [STM32, C, KiCad, CAN, I²C, SPI, Git, Linux, oscilloscope, reflow and hand soldering]
+    facts:
+      board: {fact: "Designed a four-layer board that reads 12 cell voltages", role: designed, source: repo hardware/ rev B}
+      accuracy: {fact: "Readings stay within 3 mV of a bench meter from 0 to 45 °C", source: repo data/accuracy.csv}
+      sleep: {fact: "Sleep current went from 410 µA to 38 µA after gating the divider and moving sampling to DMA", role: implemented, source: repo data/sleep.csv}
+      debug: {fact: "Dropped CAN frames came from ground bounce near the shunt, found with a scope; revision B fixed it", role: owned, source: repo notes.md}
+  robot:
+    what: Line-Following Robot, IEEE Student Branch, team of four
+    start: 2025-09
+    end: 2026-04
+    status: done
+    tools: [Python, C++, PID control]
+    facts:
+      control: {fact: "Wrote the motor control loop on a team of four; the others did chassis, sensors and power", role: implemented, source: repo history}
+      result: {fact: "Team finished 3rd of 18 at the regional competition", role: contributed, source: results page}
+      tuning: {fact: "Logged every run to CSV and tuned gains from the plots; lap time went from 41 s to 29 s", role: owned, source: repo logs/}
+  honor:
+    what: Dean's List, Example State University
+    facts:
+      dean: {fact: "Dean's List in two semesters, 2025 and 2026", source: transcript}
+gaps:
+  - No internship yet
+  - No FPGA work outside coursework

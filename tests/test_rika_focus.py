@@ -57,6 +57,8 @@ def test_the_line_names_the_view_and_quotes_the_item():
     assert focus.line({"view": "notes", "item": {"kind": "note_page", "title": "Draft"}}) == 'Looking at: Notes · note_page "Draft"'
     assert focus.line({"view": "sheets", "item": {"kind": "sheet", "id": 7, "title": "Tricks & patterns"}}) == (
         'Looking at: Sheets · sheet "Tricks & patterns" (id 7)')
+    assert focus.line({"view": "workshop", "item": {"kind": "resume", "id": "Software_Engineering.yaml", "title": "Software Engineering", "detail": "1 page"}}) == (
+        'Looking at: Resumes · resume "Software Engineering" (id "Software_Engineering.yaml") — "1 page"')
     assert focus.line(None) == ""
 
 

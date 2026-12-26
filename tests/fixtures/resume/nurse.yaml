@@ -1,0 +1,53 @@
+# Synthetic person. New-graduate nurse: licence status first, clinical placements with unit type and hours.
+name: Danielle Marchetti-Boone, BSN, RN
+contact: ["Houston, TX", (713) 555-0164, danielle.marchetti@example.com, linkedin.com/in/danielle-marchetti-boone]
+layout: {template: classic, page: letter, pages: 1}
+sections:
+  - title: Licenses and Certifications
+    items:
+      - "Registered Nurse, Texas, multistate, active, expires Aug 2028"
+      - "Basic Life Support (BLS), American Heart Association, expires May 2028"
+      - "Advanced Cardiovascular Life Support (ACLS), American Heart Association, expires Jun 2028"
+  - title: Education
+    entries:
+      - title: Bachelor of Science in Nursing
+        org: Gulf Plains University
+        location: Houston, TX
+        start: 2022-08
+        end: 2026-05
+        note: "GPA 3.7/4.0"
+  - title: Clinical Experience
+    entries:
+      - title: Preceptorship, Medical Intensive Care
+        org: St. Brendan Medical Center
+        location: Houston, TX
+        start: 2026-02
+        end: 2026-05
+        note: "20-bed unit, 180 hours"
+        bullets:
+          - "Cared for 1 to 2 ventilated patients per shift with a preceptor, including drips, central lines and hourly neuro checks"
+          - "Caught a heparin rate that did not match the new order during a bedside double check; the order was corrected before the change of shift"
+      - title: Medical-Surgical Rotation
+        org: Memorial Bayou Hospital
+        location: Pasadena, TX
+        start: 2025-08
+        end: 2025-12
+        note: "32-bed telemetry unit, 135 hours"
+        bullets:
+          - "Managed 4 patients per shift by the final month: assessments, wound care, insulin and discharge teaching"
+          - "Gave discharge teaching in English and Italian; used an interpreter line for all other languages"
+  - title: Work Experience
+    entries:
+      - title: Patient Care Technician
+        org: Memorial Bayou Hospital
+        location: Pasadena, TX
+        start: 2023-06
+        end: present
+        note: "24 hours a week during term"
+        bullets:
+          - "Take vitals, draw labs and turn patients on a 30-bed floor; train new technicians on lift equipment, 9 so far"
+          - "Reported a rising oxygen need on an overnight round; the patient moved to intermediate care within the hour"
+  - title: Skills
+    groups:
+      - {label: Clinical, items: [ventilated patients, central lines, telemetry, wound care, phlebotomy]}
+      - {label: Systems, items: [Epic, Pyxis, Alaris pumps]}

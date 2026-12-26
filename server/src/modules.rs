@@ -511,8 +511,8 @@ mod tests {
             _ => unreachable!(),
         };
         assert_eq!(normalize(&items("[\"terminal\", \"applyai\"]")), Ok(vec!["applyai".to_owned(), "terminal".to_owned()]));
-        assert_eq!(normalize(&items("[1]")).unwrap_err(), "unknown module 1; use ['applyai', 'workspace', 'math', 'learnharness', 'terminal', 'voice', 'brain']");
-        assert_eq!(normalize(&items("[true]")).unwrap_err(), "unknown module True; use ['applyai', 'workspace', 'math', 'learnharness', 'terminal', 'voice', 'brain']");
+        assert_eq!(normalize(&items("[1]")).unwrap_err(), "unknown module 1; use ['applyai', 'resume', 'workspace', 'math', 'learnharness', 'terminal', 'voice', 'brain']");
+        assert_eq!(normalize(&items("[true]")).unwrap_err(), "unknown module True; use ['applyai', 'resume', 'workspace', 'math', 'learnharness', 'terminal', 'voice', 'brain']");
         assert_eq!(normalize(&items("[\"applyai\", \"applyai\"]")).unwrap_err(), "duplicate module 'applyai'");
     }
 }

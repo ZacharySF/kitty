@@ -28,8 +28,8 @@
       "description": "Enabled feature modules. Applies the next time rika! starts.",
       "type": "array",
       "uniqueItems": true,
-      "items": {"enum": ["applyai", "workspace", "math", "learnharness", "terminal", "voice", "brain"]},
-      "default": ["applyai", "workspace", "math", "learnharness", "terminal", "voice"]
+      "items": {"enum": ["applyai", "resume", "workspace", "math", "learnharness", "terminal", "voice", "brain"]},
+      "default": ["applyai", "resume", "workspace", "math", "learnharness", "terminal", "voice"]
     },
     "settings": {
       "type": "object",

@@ -1,0 +1,85 @@
+# The demo's fact file: everything true about one invented person, in one place. A resume may say less than this, never more.
+person: Jordan Avery Lee
+updated: 2026-12-01
+entries:
+  school:
+    what: B.S. in Electrical Engineering, Example State University, Austin, TX
+    start: 2025-08
+    end: 2029-05
+    status: in progress
+    tools: [MATLAB, Verilog]
+    facts:
+      gpa: {fact: "Cumulative GPA 3.7 of 4.0", source: transcript}
+      courses: {fact: "Took circuits, digital logic, embedded systems and data structures; Verilog only in the digital logic labs", source: transcript}
+      dean: {fact: "Dean's List in two semesters, 2025 and 2026", source: transcript}
+  lab:
+    what: Electronics Lab Assistant, Example State University, Austin, TX
+    start: 2026-01
+    end: present
+    tools: [oscilloscope, logic analyzer]
+    facts:
+      benches: {fact: "Prepares and repairs 24 benches (scopes, supplies, function generators) before weekly labs; about 140 students a week", role: owned, source: lab roster}
+      checklist: {fact: "Wrote a one-page probe and grounding checklist after the same three faults kept coming back; all six lab sections use it", role: owned, source: course page}
+      help: {fact: "Helps students find wiring faults during open lab on Tuesdays, about 15 students an evening", role: owned, source: said 2026-12-01}
+      stock: {fact: "Counts parts every Friday and writes the reorder list; labs have not run out of a part since March 2026", role: owned, source: stock sheet}
+  cafe:
+    what: Shift Lead, Corner Street Coffee, Austin, TX
+    start: 2024-06
+    end: 2025-12
+    tools: [register, espresso bar, inventory counts]
+    facts:
+      shifts: {fact: "Ran weekend shifts of four people, about 300 customers a day", role: led, source: register reports, exact: estimate}
+      training: {fact: "Trained seven new hires on register and bar", role: led, source: said 2026-12-01}
+      close: {fact: "Closed the till within 2 dollars on 9 of 10 nights", role: owned, source: register reports}
+  pack:
+    what: Battery Pack Monitor, personal project
+    start: 2026-03
+    end: 2026-10
+    status: done
+    tools: [STM32, C, KiCad, CAN, I²C, SPI, Git, Linux, oscilloscope, soldering]
+    facts:
+      board: {fact: "Designed a four-layer board that reads 12 cell voltages", role: designed, source: repo hardware/ rev B}
+      accuracy: {fact: "Readings stay within 3 mV of a bench meter from 0 to 45 °C", source: repo data/accuracy.csv}
+      sleep: {fact: "Sleep current went from 410 µA to 38 µA after gating the divider and moving sampling to DMA", role: implemented, source: repo data/sleep.csv}
+      debug: {fact: "Dropped CAN frames came from ground bounce near the shunt, found with a scope; revision B fixed it", role: owned, source: repo notes.md}
+      cost: {fact: "One board costs 41 dollars in parts at a quantity of five", source: repo bom.csv}
+  robot:
+    what: Line-Following Robot, IEEE Student Branch, team of four
+    start: 2025-09
+    end: 2026-04
+    status: done
+    tools: [Python, C++, PID control]
+    facts:
+      control: {fact: "Wrote the motor control loop on a team of four; the others did chassis, sensors and power", role: implemented, source: repo history}
+      result: {fact: "Team finished 3rd of 18 at the regional competition", role: contributed, source: results page}
+      tuning: {fact: "Logged every run to CSV and tuned gains from the plots; lap time went from 41 s to 29 s", role: owned, source: repo logs/}
+      limits: {fact: "The chassis, sensors and power were the work of the three others", source: said 2026-12-01}
+  planner:
+    what: Course Planner, web app
+    start: 2026-06
+    end: 2026-11
+    status: done
+    tools: [Python, FastAPI, SQLite, TypeScript, Git, Docker]
+    facts:
+      app: {fact: "Built a course planner that checks prerequisites and time conflicts, used by 60 students in its first term", role: implemented, source: site analytics}
+      search: {fact: "Moved course search from a scan to an SQLite full-text index; 4,200 courses answer in 9 ms instead of 310 ms", role: implemented, source: repo bench/}
+      tests: {fact: "Wrote 85 tests for the prerequisite rules after a wrong rule locked two students out", role: owned, source: repo tests/}
+      deploy: {fact: "Runs in Docker on a 5-dollar server and restarts by itself; one outage of 20 minutes in the first term", role: implemented, source: uptime log}
+  weather:
+    what: Weather Station, personal project
+    start: 2025-10
+    end: 2026-02
+    status: done
+    tools: [ESP32, C++, MQTT, Python, SQLite, soldering]
+    facts:
+      station: {fact: "Built an ESP32 weather station that reports temperature, humidity and rain every five minutes over MQTT", role: implemented, source: repo firmware/}
+      battery: {fact: "Runs 11 weeks on two AA cells after moving the radio behind deep sleep; the first version lasted 6 days", role: implemented, source: repo power.csv}
+      gaps: {fact: "Stores readings on the device while the network is down, so 4 months of data have no gap", role: implemented, source: repo data/}
+  tutor:
+    what: Physics Tutor, Example State Learning Center, Austin, TX
+    start: 2025-09
+    end: 2025-12
+    tools: [Python]
+    facts:
+      hours: {fact: "Tutored introductory physics 6 hours a week, about 25 students over the term", role: owned, source: sign-in sheet}
+      sheets: {fact: "Wrote 8 worked-example sheets the center still hands out", role: owned, source: said 2026-12-01}

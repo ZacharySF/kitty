@@ -5,8 +5,11 @@ from types import SimpleNamespace
 
 import pytest
 
+from kitty import web_resume
+from kitty.core.resume import library
 from kitty.core.rika import learning_tools, learnings
 from kitty.core.rika.tools import Context, ToolError
+from test_resume_studio import folder  # noqa: F401 — two resumes and a fact file
 from test_rika_learnings import VOCABULARY, _job
 
 TOOL = {tool.name: tool for tool in learning_tools.TOOLS}["career_memory"]
@@ -53,3 +56,18 @@ def test_forgotten_learnings_stay_out(ctx):
     learnings.forget(ctx.conn, python["id"])
     data = TOOL.run(ctx, {}).data
     assert data["posting_skills"] == [] and "Python" not in data["summary"]
+
+
+def test_whether_a_fact_backs_a_skill_is_told_only_once_rika_may_read_the_resumes(ctx, folder):  # noqa: F811
+    _job(ctx.conn, "a", "Python.", state="applied", applied="applied")
+    ctx.app.modules, ctx.app.live = ("applyai", "resume"), SimpleNamespace(broadcast=lambda event: None)
+    web_resume.start(ctx.app)
+    try:
+        library.move(ctx.conn, str(folder))
+        private = TOOL.run(ctx, {}).data
+        assert "fact" not in private["posting_skills"][0] and "Python (1 posting)" in private["summary"]
+        library.show_to_rika(ctx.conn, True)
+        told = TOOL.run(ctx, {}).data
+        assert told["posting_skills"][0]["fact"] is True and "Python (1 posting; confirmed fact)" in told["summary"]
+    finally:
+        web_resume.stop(ctx.app)

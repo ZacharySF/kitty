@@ -1,10 +1,11 @@
 """Built-in feature modules: which of them a workspace has switched on.
 
-Seven independent modules sit on top of an always-on core (shell, settings, AI
+Eight independent modules sit on top of an always-on core (shell, settings, AI
 provider and budget, Rika's text chat):
 
 * ``applyai``   - jobs, discovery, sources, companies, profile, resumes, questions,
   preparation, recovery, applications, follow-ups, mail and career reports;
+* ``resume``    - writing resumes from one set of facts, drawn by Typst;
 * ``workspace`` - notes, documents, canvas, schema, backlinks, flashcards, study,
   calendar, tasks and opportunities;
 * ``math``      - topics, lessons, sprints and answer checking (SymPy);

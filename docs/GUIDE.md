@@ -7,8 +7,8 @@ Two rules the code enforces:
 
 1. rika! never submits an application. It fills forms; you submit.
 2. It never invents facts about you. Form answers come from `config/answers.yaml` and
-   your saved details. The local resume editor makes candidates you review; it never
-   promotes one by itself.
+   your saved details. The Resumes page marks every line none of your facts backs, and
+   nothing Rika suggests reaches a resume without your yes.
 
 **Contents**
 
@@ -41,7 +41,6 @@ data/             apply.db (real) and demo.db (throwaway), gitignored
 resumes/          your resume files, gitignored
 src/kitty/        core/ (behaviour), db/ (migrations), cli/, tui/, mcp_server.py, web_server.py
 server/           rika-server, the Rust front of the website
-workshop-engine/  the Resume Workshop's compiler sandbox (Rust)
 web/              the Svelte website; built into web/dist/
 desktop/          the Tauri desktop app
 tests/            pytest; web/tests/ holds the website's
@@ -85,7 +84,8 @@ uv run kitty-web --demo           # the website, in a disposable workspace
 
 | Module | What it adds | Download |
 | --- | --- | --- |
-| ApplyAI (`applyai`) | Jobs, Resumes and their commands | JobSpy's job aggregators |
+| ApplyAI (`applyai`) | Jobs and their commands | JobSpy's job aggregators |
+| Resumes (`resume`) | Resumes, in rika! or in a window of its own | Typst, which draws the pages |
 | Workspace (`workspace`) | Calendar, Aspire, Study, Notes, Flashcards | none |
 | Math (`math`) | Math | the Math engine (SymPy) |
 | LearnHarness (`learnharness`) | The LearnHarness study app, in Study's ⋯ menu | the app and its Node.js runtime |
@@ -107,8 +107,9 @@ What crosses modules, such as job deadlines in the calendar, shows only while bo
 
 The selection is the `modules` list of [the build file](#builds). A workspace from before
 modules keeps all of them but the Brain; `config/modules.yaml` moves into
-`config/build.json` on the first open. The database has one set of migrations for every
-module; turning one off never drops tables.
+`config/build.json` on the first open. A selection saved when resumes were still part of
+ApplyAI has them off until you turn them on. The database has one set of migrations for
+every module; turning one off never drops tables.
 
 ### External modules
 
@@ -136,8 +137,8 @@ and **Animations** (Settings → Look → Motion → Lively).
 
 A row in Settings → Modules shows the size of what it still needs. A pack can be removed
 (**Remove download**) once its module is off and saved. A source checkout has the Python
-packs, LearnHarness once `desktop/package_learnharness.py` has built it, and herdr when
-`$KITTY_HERDR` names one.
+packs, LearnHarness once `desktop/package_learnharness.py` has built it, herdr when
+`$KITTY_HERDR` names one, and Typst when `$KITTY_TYPST` names one or `typst` is on `PATH`.
 
 Packs are published with each desktop release on GitHub (`ZacharySF/rika`): an archive per
 pack and an index, `packs.json`, signed with the same key as the app's updates. rika!
@@ -230,7 +231,7 @@ The sidebar is the only navigation. Its places, by section:
 | --- | --- |
 | | **Home** · **Calendar** · **Goals** (List, Aspire) |
 | Study | **Study** · **Notes** · **Flashcards** · **Math** |
-| Career | **Jobs** (Find, Apply, Track) · **Resumes** (Workshop, Files) |
+| Career | **Jobs** (Find, Apply, Track) · **Resumes** |
 | Rika | **Chat** · **Brain** · **Terminal** (herdr, Tern, Skills) |
 
 Above them are the logo, which goes home, search, notifications, Settings and the next step. Only places
@@ -681,16 +682,16 @@ Three steps: **Find** jobs, **Apply** to them, **Track** what came of it. The he
 leads to **Your details**, **Form answers**, **Job sources** and **Reports**. The
 [terminal UI](#the-terminal-ui) and the [commands](#finding-jobs) work on the same data.
 
-Before the first form, fill in Your details and add a resume PDF under
-[Resumes → Files](#files).
+Before the first form, fill in Your details, and write a resume or add its PDF under
+[Resumes](#resumes).
 
 ### Find
 
 **New** shows what came in during the last two weeks and is not decided yet, best fit first;
 the filter button has older ones, the type and the order. `A` or **Apply** moves a job to the
 next step, `X` or **Skip** sets it aside, and either opens the next one, with Undo for eight
-seconds. `S` saves it, `O` opens the posting. **Skills** marks what your Workshop resume names
-or a fact you confirmed backs.
+seconds. `S` saves it, `O` opens the posting. **Skills** marks what your best-fitting resume
+names or one of your facts backs.
 
 **Find new jobs** runs every enabled free [source](#finding-jobs). ⋯ has **Add a job…** (a link
 and, if you want, what its page says), **Check if still open** (up to 100 of the listed
@@ -716,8 +717,8 @@ employer's page confirms (Greenhouse, Lever and Ashby), the application appears 
 itself; for other sites press **I sent it**. What the filler can and cannot do is under
 [Applying](#applying).
 
-An open card also has the job's resume, **Tailor** (the Workshop, with this job linked), your
-notes and **Remove**. **Teach Rika this form** shows where a
+An open card also has the job's resume, **Tailor** (Resumes, with the one that fits this job
+best held against it), your notes and **Remove**. **Teach Rika this form** shows where a
 [lesson](#teaching-the-filler-kitty-apply-learn) could help.
 
 ### Track
@@ -752,55 +753,59 @@ tables and exports in CSV and JSON.
 
 ## Resumes
 
-### Workshop
+One page to write resumes, and one set of facts behind them. It needs the Resumes module, not
+ApplyAI; jobs, fit and tracks appear when both are on. Start from a PDF or Word resume you have,
+or from an empty page. Why it works this way is in
+[resume-module-design.md](resume-module-design.md).
 
-**Resumes → Workshop** edits resume sources beside a live PDF preview. Sources are HTML, Typst
-or LaTeX; multi-file projects and Overleaf ZIP exports keep their files and their `% !TEX
-program`. PDF and DOCX imports become plain editable text with the original kept under
-`originals/`; scanned PDFs use local Tesseract OCR and say so. Every save is a revision, and an
-edit from another window never overwrites your draft. **Export PDF** downloads the PDF and adds
-it to Files without changing a default or an application.
+**Lines** is what the open resume says, beside the real page, which is redrawn as you type. Click
+a line, or click the page and write on it. The box in front of a shared line puts it on this
+resume or takes it off. Grips move lines, projects and whole sections; after a section moves, one
+press gives the others the same order. An amber mark is a line whose last row holds a word or
+two, with how much to cut. **Format** picks one of ten looks, the spacing and which dates show.
+Every change is written at once and can be undone.
 
-A **master** is a base resume. A company version copies one of its revisions and can be linked
-to a job. The tools beside the preview:
+**Lines rest on facts.** The fact file holds what is true about you and who said so. A figure or
+a tool that no fact supports is marked beside its line; **It is true** records it as a fact, with
+you as the source. A fact marked `confidential` is never offered for a page.
 
-- **Check** reads the PDF's text layer as a resume parser would, after every compile: missing
-  contact details, headings, undated experience, columns, unreadable characters, tiny text,
-  more than two pages. For a linked job it lists which `config/resume_terms.yaml` terms the
-  posting asks for and the resume lacks. It is a readability report, not a score, and does not
-  predict any employer's system.
-- **Tailor** makes a version for one job, or a draft for each of many under one total cost
-  limit. Nothing is applied or sent.
-- **Facts** holds the switch for cloud help and the facts Rika may use.
-- **History** has revisions, project files, downloads and how sent versions did.
+- **Match** holds the resume against a job from your list, a posting you paste, what a track's
+  newest saved postings ask for, or a recruiter's list: what is missing, what is true but not on
+  the page, what is only listed, and what a line shows. It gives no percentage. **Copy for this
+  job** makes that job's own copy.
+- **Checks** lists claims without a fact, weak wording, and what an application form reads from
+  the finished PDF. It is a readability report and does not predict any employer's system.
+- **All lines** shows every shared line against every resume; press to print one in more of them.
+- **Files** says which resume each track sends, how often each was sent and answered, where the
+  resumes are kept, and whether Rika may read them. Add a finished PDF you made elsewhere here.
+- **History**, in ⋯, keeps the start of each session and every export. Going back can be undone.
 
-**Cloud help is off until you turn it on.** It allows company research from public pages and
-Rika's edit proposals through the OpenRouter model you name. Each request shows its redacted
-text and maximum cost first. An edit must cite a fact you confirmed and lands only when you
-accept it. Contact details are removed, but work history still identifies you.
+**Export** (`Ctrl + S`) writes the PDFs. With ApplyAI on, each is filed under the resume's title
+for applications to use. An application keeps the exact PDF it was sent with, under a dated
+label; jobs you have not applied to follow the newest export.
 
-**Compiling is local and sandboxed.** `kitty-workshop` (`workshop-engine/`) runs each compiler
-in bubblewrap with no network, an empty environment and no access to your home folder. It
-looks for compilers at `KITTY_<NAME>` (absolute paths) or on `PATH`: `chromium` (HTML),
-`typst`, `tectonic` (needs `KITTY_TECTONIC_BUNDLE`, a local `.ttb`/`.zip` or a complete bundle
-folder; downloads are off), `pdflatex`, `lualatex`, `bwrap` and `tesseract`. The page lists what
-is missing. A source checkout builds the engine with
-`cargo build --release --manifest-path workshop-engine/Cargo.toml`; `KITTY_WORKSHOP` points
-`kitty-web` at another build.
+**Resumes are files.** Each is a YAML file in `resumes/sources/`, or in a folder you name, so a
+text editor or a coding agent can change it and the page follows within a second. A change touches
+only the characters it is about, so your comments survive. `common.yaml` holds what several
+resumes share: your name, the contact line, and the projects and jobs, of which each resume prints
+the lines it wants. Documents of the Resume Workshop, which this page replaced, are written to
+`resumes/old-workshop/` once.
 
-The LaTeX templates compile with pdfLaTeX. Jake's Resume (Jake Gutierrez, MIT) needs the TeX
-Live packages `preprint`, `marvosym`, `titlesec`, `enumitem` and `fancyhdr`. Classic, Modern and
-Compact use `sourceserifpro`, `sourcesanspro` and `ly1`, else Latin Modern; as HTML they use
-Source Serif 4 and Source Sans 3 when installed, else Liberation. A missing package is named in
-the compile error.
+**A window of its own.** **Resumes** in the app menu, or `kitty-workspace --resumes`, opens this
+page alone, whether rika! is running, closed, or has the module off. It uses the same folder and
+look, so a change made in one is in the other within a second. ApplyAI files what it exports the
+next time the page opens in rika!. Without Typst it downloads the same pack rika! would. Its few
+files are in `~/.local/share/kitty/resumes/`.
 
-### Files
+**Recruiter view** simulates where a recruiter's eyes go in the first seconds, with
+[resume-heatmap](https://github.com/kalebtkim/resume-heatmap). That project has no licence, so
+rika! does not ship it: the first time, it is fetched at a pinned version, checked and bundled on
+this computer, which needs Bun or Node.js. Lists of what recruiters ask for appear when your own
+`recruiter-roles.json` lies in the resume folder or in `data/`.
 
-**Resumes → Files** holds the PDFs applications can use. rika! copies an upload; the copy sent
-with an application stays as it was. **Improve for a track** compares a resume's words with
-postings and makes a local candidate; **Review versions** shows its exact changes. Approving one
-changes only the default for future jobs without a chosen resume. The rules are under
-[Resume files and the coach](#resume-files-and-the-coach).
+**What leaves the computer: nothing.** The page calls no model. Pages are drawn here by Typst: the
+program `$KITTY_TYPST` names, else the `typst` on `PATH`, else the module's pack. Only Rika's chat
+can send resume text, after you allow it ([Rika](#rika)).
 
 ## Rika
 
@@ -823,12 +828,17 @@ tools read is treated as data, never as instructions.
   and goals, link things, save preferences, draft email replies, open pages, search. Undo refuses
   when you changed the thing since.
 - With ApplyAI, also at once: read jobs, applications and reminders; queue, skip or star a job;
-  compare a posting with your resume (only while cloud help is on).
+  compare a posting with the resume that fits it best.
+- With Resumes, once you let her read them (she asks with a card; the switch is in Resumes →
+  Files): read your resumes and the facts behind each line, leave a new wording beside a line, and
+  give a job its own copy of a resume. A wording never changes the line until you use it, and one
+  that claims what no fact supports is refused. Your name, contact details and confidential facts
+  are taken out of what she reads. She never exports or sends a resume.
 - After your approval, on a card that says what will happen and what it costs: anything without
   Trash, module changes, starting a coding agent, running a shell command, sending an email,
-  filling application forms, changing an application's status, tailoring resumes in a batch (at
-  most 50 jobs and $100), turning on cloud help, researching a company, and a request over
-  today's budget. An approval expires after ten minutes or when rika! quits.
+  filling application forms, changing an application's status, reading your resumes for the first
+  time, and a request over today's budget. An approval expires after ten minutes or when rika!
+  quits.
 - Never: submit an application, contact a company, connect a GitHub repository or approve for you.
 
 **Dates.** A task or event with a clear date is added at once. When the words can mean more than
@@ -878,9 +888,10 @@ model; undoing its result forgets it. **Settings → Rika → Learned shortcuts*
 **Forget**.
 
 **Memory** (her page) has what you told her about yourself, which goes with every request (at most
-40 lines, 4,000 characters), and, with ApplyAI, what she learned from the jobs and resume edits
-you chose. Lines can be edited, pinned or forgotten. Its search looks through a local index of
-your notes, edits, jobs, calendar, email and goals; up to six matching items go with a request.
+40 lines, 4,000 characters), and, with ApplyAI, what she learned from the jobs you chose and the
+wordings you used or dismissed. Lines can be edited, pinned or forgotten. Its search looks through
+a local index of your notes, edits, jobs, calendar, email and goals; up to six matching items go
+with a request.
 Note text goes to a model only while **Let AI read selected text** is on (Notes → list title →
 **Storage and privacy…**); otherwise she gets titles and ids. **How she answers** in Settings sets
 length and tone.
@@ -1509,10 +1520,10 @@ rewritten.
 ### Build and install a local launcher (including NixOS)
 
 For development/build machines, the existing packaging script builds the locked
-website, builds LearnHarness and stages the pinned herdr release
-(`desktop/fetch_herdr.py` downloads it and refuses any binary whose SHA-256 differs
-from its pin; `--from <downloaded asset>` verifies an already downloaded file
-instead), turns every module pack into an archive with `scripts/build-packs.py`
+website, builds LearnHarness and stages the pinned herdr and Typst releases
+(`desktop/fetch_herdr.py` and `desktop/fetch_typst.py` download them and refuse any file
+whose SHA-256 differs from its pin; `--from <downloaded asset>` verifies an already downloaded
+file instead), turns every module pack into an archive with `scripts/build-packs.py`
 (`desktop/.build/packs/`), freezes the rest of the locked Python backend into a
 relocatable `kitty-web` directory (`desktop/binaries/kitty-web/`, a PyInstaller onedir,
 without the packs' libraries), builds the Rust front (`server/`) as the `rika-server` sidecar, then
@@ -1544,23 +1555,24 @@ nix develop 'path:./desktop#host-toolchain' --offline --command \
 # To keep using an existing workspace, add: --workspace /absolute/path/to/workspace
 ```
 
-The installer copies the built app and its `rika-server` and `kitty-workshop` sidecars to
+The installer copies the built app and its `rika-server` sidecar to
 `$XDG_DATA_HOME/kitty/application/bin` (default `~/.local/share/kitty/application`)
 and the backend directory to `application/libexec/kitty-workspace/kitty-web`, the
 same layout as the `.deb`; a reinstall keeps the replaced backend beside it as
-`kitty-web.previous` and removes the flat files of earlier installations. The web
+`kitty-web.previous` and removes the flat files and the `kitty-workshop` engine of earlier
+installations. The web
 packs' files (the Brain, Themes, Animations) go back into the installed website from
 this build's own archives in `desktop/.build/packs`: a pack downloaded from the
 release names that release's hashed chunks, which a source build of the same
 version does not import, so the Brain would otherwise show "Brain isn't installed".
 A missing archive stops the install before anything is replaced. It
-installs the icon and **rika!** application-menu entry, and creates
+installs the icons and the **rika!** and **Resumes** application-menu entries, and creates
 `$XDG_BIN_HOME/kitty-workspace` (default `~/.local/bin/kitty-workspace`).
 It captures only runtime library/schema/media settings from the build environment,
 not secrets, and does not depend on the repository at launch. Keep those Nix
 runtime store paths available. The launcher does not run `nix develop` or need an
 open terminal. The installer never copies over or deletes workspace files.
-`--binary`, `--backend` (the backend directory), `--server`, `--workshop`, `--packs`
+`--binary`, `--backend` (the backend directory), `--server`, `--packs`
 (the pack archives and their `packs.json`) and `--icon` can select explicit build artifacts.
 Alternatively, `--appimage /absolute/path/to/downloaded.AppImage` installs a
 published AppImage rather than loose binaries. Its writable installed location
@@ -1621,8 +1633,8 @@ before the official [Tauri release action](https://github.com/tauri-apps/tauri-a
 uploads the `.deb`, `.AppImage`, their `.sig` files and `latest.json` to a **draft** in the
 public releases repository. A guard downloads the actual uploaded files and validates the
 version/tag, nonempty complete assets, signatures and installer-specific `linux-x86_64-deb` /
-`linux-x86_64-appimage` metadata, that the herdr pack carries the pinned herdr and the
-installers none, and that both installers carry the same unpacked backend (which must start),
+`linux-x86_64-appimage` metadata, that the herdr and Typst packs carry the pinned programs
+and the installers neither, and that both installers carry the same unpacked backend (which must start),
 before publishing as latest. A failed guard leaves a draft, not a new public updater feed. No
 rika! source archive, checkout, private workspace or applicant data is uploaded by the workflow.
 The LearnHarness pack includes LearnHarness's public corresponding source and licenses; GitHub's
@@ -2593,7 +2605,7 @@ are not rewritten. Rollback restores the prior default, not historical rows.
 
 The [resume improver research](RESUME_IMPROVER_RESEARCH.md) retains primary-source comparisons
 of Jobscan, Teal, Rezi, Resume Worded, Reactive Resume and Google Docs. Open-ended rewriting
-stays outside this bounded improver; the [Workshop](#workshop) is the source editor.
+stays outside this bounded improver; the [Resumes page](#resumes) is where you write.
 
 ## The terminal UI
 

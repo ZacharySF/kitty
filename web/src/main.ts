@@ -30,10 +30,11 @@ async function start() {
   await lookApplied();
   // Every window stays on the live channel for build pushes.
   keepLive();
-  // `#quick-note[/<id>]` is a standalone floating note, not a workspace view.
-  const quickNote = /^#quick-note(\/|$)/.test(window.location.hash);
-  if (quickNote) document.documentElement.dataset.surface = "quick-note";
-  mount(quickNote ? QuickNoteWindow : App, { target: document.getElementById("app")! });
+  // `#quick-note[/<id>]` is a standalone floating note and `#resume-window` the resumes alone: not workspace views.
+  const alone = /^#(quick-note|resume-window)(\/|$)/.exec(window.location.hash)?.[1];
+  if (alone) document.documentElement.dataset.surface = alone;
+  const Surface = alone === "resume-window" ? (await import("./ResumeWindow.svelte")).default : alone ? QuickNoteWindow : App;
+  mount(Surface, { target: document.getElementById("app")! });
   // Outside #app, so the build's custom CSS (scoped to #app) can never hide it.
   const status = document.createElement("div");
   status.id = "kitty-build-status";

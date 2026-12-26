@@ -3,7 +3,6 @@
   import UsageSection from "../usage/UsageSection.svelte";
   import { usePageTabs, useWorkspaceContext } from "../workspaceContext.svelte";
   import type { View } from "../workspace";
-  import { memoryRequest } from "./memoryRequest.svelte";
   import RikaAgents from "./RikaAgents.svelte";
   import RikaConversation from "./RikaConversation.svelte";
   import RikaInput from "./RikaInput.svelte";
@@ -27,13 +26,6 @@
     tab = "chat";
     void tick().then(() => field?.focus());
   } });
-
-  // "Memory" from the Workshop's "Rika remembers" strip, whether this page was open or opens for it.
-  $effect(() => {
-    if (!memoryRequest.pending) return;
-    memoryRequest.pending = false;
-    tab = "memory";
-  });
 </script>
 
 <div class="page-fill" data-fills-window>

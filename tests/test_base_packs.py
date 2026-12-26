@@ -3,9 +3,9 @@ and used (scripts/build-packs.py, server/src/packs.rs, kitty.packs; docs/rust-co
 milestone 3).
 
 A "base" worker is the checkout's Python with every library a pack carries hidden (the frozen
-backend's `backend_excludes`) and no LearnHarness or herdr: what the desktop installer ships.
-The Python packs are built from the real locked libraries; LearnHarness and herdr from
-synthetic payloads. Everything is signed with a throwaway key and served from loopback.
+backend's `backend_excludes`) and no LearnHarness, herdr or Typst: what the desktop installer
+ships. The Python packs are built from the real locked libraries; the programs from synthetic
+payloads. Everything is signed with a throwaway key and served from loopback.
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ from pack_support import VERSION, Key, Release, build_packs
 from terminal_support import front_site, make_root
 
 REPO = Path(__file__).resolve().parents[1]
-WORKER_PACKS = ["discovery", "math", "learnharness", "herdr", "voice"]
+WORKER_PACKS = ["discovery", "typst", "math", "learnharness", "herdr", "voice"]
 
 
 def default_root(tmp_path: Path):
@@ -41,7 +41,7 @@ def default_root(tmp_path: Path):
 @pytest.fixture(scope="module")
 def base_python(tmp_path_factory) -> list[str]:
     """The worker command of a base install: this Python with everything the packs carry hidden
-    (a site-packages linking to everything else), no LearnHarness and no herdr."""
+    (a site-packages linking to everything else), no LearnHarness, no herdr and no Typst."""
     import kitty
 
     hidden = set(build_packs.backend_excludes())
@@ -56,8 +56,11 @@ def base_python(tmp_path_factory) -> list[str]:
     source = Path(kitty.__file__).resolve().parents[1]
     empty = tmp_path_factory.mktemp("no-bundle")
     # `python -S`: no site-packages but the filtered one; the checkout's LearnHarness build and
-    # any $KITTY_HERDR are not this worker's (the desktop shell clears $KITTY_HERDR too).
+    # any $KITTY_HERDR are not this worker's (the desktop shell clears $KITTY_HERDR too), nor is
+    # this computer's own Typst.
     code = (f"import sys; sys.path[:0] = [{str(folder)!r}, {str(source)!r}]; import os; os.environ.pop('KITTY_HERDR', None); "
+            "os.environ.pop('KITTY_TYPST', None); import shutil; which = shutil.which; "
+            "shutil.which = lambda name, *rest, **named: None if name == 'typst' else which(name, *rest, **named); "
             f"import pathlib, kitty.packs; kitty.packs._bundle = lambda: pathlib.Path({str(empty)!r}); "
             "from kitty.web_server import main; main()")
     return [sys.executable, "-S", "-c", code]
@@ -146,9 +149,10 @@ def _program_payloads(folder: Path) -> Path:
     (app / "node").chmod(0o755)
     (folder / "learnharness-legal").mkdir()
     (folder / "learnharness-legal/LICENSE").write_text("synthetic licence\n")
-    (folder / "herdr").mkdir()
-    (folder / "herdr/herdr").write_text("#!/bin/sh\nexit 0\n")
-    (folder / "herdr/herdr").chmod(0o755)
+    for program in ("herdr", "typst"):
+        (folder / program).mkdir()
+        (folder / program / program).write_text(f"#!/bin/sh\necho '{program} 0.15.1 (synthetic)'\n")
+        (folder / program / program).chmod(0o755)
     return folder
 
 
@@ -156,7 +160,7 @@ def test_program_packs_keep_their_layout_and_executables_and_build_reproducibly(
     payloads = _program_payloads(tmp_path / "build")
     archives = {}
     for run in ("one", "two"):
-        members = {"learnharness": build_packs.learnharness_members(payloads), "herdr": build_packs.herdr_members(payloads)}
+        members = build_packs.program_members(payloads)
         archives[run] = {pack: build_packs.write_archive(tmp_path / f"{run}-{pack}.tar.gz", pack, VERSION, items)
                          for pack, items in members.items()}
     assert [entry["sha256"] for entry in archives["one"].values()] == [entry["sha256"] for entry in archives["two"].values()]
@@ -168,10 +172,16 @@ def test_program_packs_keep_their_layout_and_executables_and_build_reproducibly(
         assert {member.name: member.mode for member in tar.getmembers()} == {
             "pack.json": 0o644, "bin/herdr": 0o755, "licenses/herdr/LICENSE": 0o644}
         assert tar.extractfile("licenses/herdr/LICENSE").read() == (REPO / "desktop/third_party/herdr/LICENSE").read_bytes()
+    with tarfile.open(tmp_path / "one-typst.tar.gz") as tar:
+        assert {member.name: member.mode for member in tar.getmembers()} == {
+            "pack.json": 0o644, "bin/typst": 0o755, "licenses/typst/LICENSE": 0o644, "licenses/typst/NOTICE": 0o644}
+        assert b"Apache License" in tar.extractfile("licenses/typst/LICENSE").read()
     with pytest.raises(ValueError, match="package_learnharness"):
         build_packs.learnharness_members(tmp_path / "nothing")
     with pytest.raises(ValueError, match="fetch_herdr"):
         build_packs.herdr_members(tmp_path / "nothing")
+    with pytest.raises(ValueError, match="fetch_typst"):
+        build_packs.typst_members(tmp_path / "nothing")
 
 
 def _publish(tmp_path: Path, release: Release, key: Key, pack: str) -> dict:
@@ -181,8 +191,7 @@ def _publish(tmp_path: Path, release: Release, key: Key, pack: str) -> dict:
     if pack in runtime.PYTHON:
         members = build_packs.python_members(build_packs.python_distributions()[pack])
     else:
-        payloads = _program_payloads(tmp_path / "payloads")
-        members = build_packs.learnharness_members(payloads) if pack == "learnharness" else build_packs.herdr_members(payloads)
+        members = build_packs.program_members(_program_payloads(tmp_path / "payloads"))[pack]
     entry = build_packs.write_archive(out / build_packs.archive_name(pack, VERSION), pack, VERSION, members, level=1)
     index = {"format": 1, "version": VERSION, "packs": [entry]}
     release.publish(key, index, {entry["file"]: (out / entry["file"]).read_bytes()})
@@ -192,7 +201,7 @@ def _publish(tmp_path: Path, release: Release, key: Key, pack: str) -> dict:
 #: A route each pack's module serves once the pack is loaded (herdr's needs a running session,
 #: so it is only checked to be let through).
 USES = {"math": "/api/math/topics", "voice": "/api/rika/voice", "learnharness": "/api/extensions/learnharness",
-        "herdr": "/api/terminal/agents", "discovery": None}
+        "herdr": "/api/terminal/agents", "discovery": None, "typst": None}
 
 
 @pytest.mark.parametrize("pack", WORKER_PACKS)
@@ -214,8 +223,8 @@ def test_a_worker_pack_installs_verified_and_the_next_start_uses_it(tmp_path, re
     assert record["sha256"] == entry["sha256"] and record["installed_size"] == entry["installed_size"]
     tree = folder / record["dir"]
     assert json.loads((tree / "pack.json").read_text()) == {"id": pack, "version": VERSION}
-    if pack == "herdr":
-        assert stat.S_IMODE((tree / "bin/herdr").stat().st_mode) == 0o755
+    if pack in ("herdr", "typst"):
+        assert stat.S_IMODE((tree / "bin" / pack).stat().st_mode) == 0o755
     if pack == "learnharness":
         assert stat.S_IMODE((tree / "learnharness/node").stat().st_mode) == 0o755
         assert (tree / "learnharness/.next/BUILD_ID").is_file()
@@ -277,3 +286,52 @@ def test_a_herdr_pack_becomes_the_pinned_herdr(tmp_path, monkeypatch):
         assert "herdr" not in runtime.built_in()
     finally:
         runtime.state.cache_clear()
+
+
+def _typst(folder: Path, says: str = "typst 0.15.1 (9dfd3a08)") -> Path:
+    program = folder / "bin/typst"
+    program.parent.mkdir(parents=True)
+    program.write_text(f"#!/bin/sh\necho '{says}'\n")
+    program.chmod(0o755)
+    return program
+
+
+@pytest.fixture
+def no_typst(tmp_path, monkeypatch):
+    """A computer without Typst; `packs` settles again for this test alone."""
+    (tmp_path / "empty").mkdir()
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    # Recorded so the variable state() sets is undone afterwards.
+    monkeypatch.setenv("KITTY_TYPST", "")
+    monkeypatch.delenv("KITTY_PACKS", raising=False)
+    runtime.state.cache_clear()
+    yield
+    runtime.state.cache_clear()
+
+
+def test_a_typst_pack_becomes_the_typst_that_draws_resumes(tmp_path, monkeypatch, no_typst):
+    program = _typst(tmp_path / "typst-pack")
+    monkeypatch.setenv("KITTY_PACKS", json.dumps({"typst": str(tmp_path / "typst-pack")}))
+    assert runtime.loaded("typst") and os.environ["KITTY_TYPST"] == str(program)
+    assert "typst" not in runtime.built_in() and "typst" not in runtime.missing(["resume"])
+
+
+@pytest.mark.parametrize("found", ["named", "on PATH"])
+def test_this_computers_own_typst_needs_no_download(tmp_path, monkeypatch, no_typst, found):
+    program = _typst(tmp_path / "own")
+    monkeypatch.setenv(*(("KITTY_TYPST", str(program)) if found == "named" else ("PATH", str(program.parent))))
+    assert "typst" in runtime.built_in() and runtime.missing(["resume"]) == []
+
+
+@pytest.mark.parametrize("says, good", [("typst 0.11.1 (50068f8f)", False), ("typst 0.14.0", True), ("typst 1.0.0", True), ("something else", False)])
+def test_only_a_typst_new_enough_to_draw_the_pages_counts(tmp_path, monkeypatch, no_typst, says, good):
+    program = _typst(tmp_path / "own", says)
+    monkeypatch.setenv("PATH", str(program.parent))
+    assert ("typst" in runtime.built_in()) is good and (runtime.typst() == str(program)) is good
+
+
+def test_without_typst_the_resume_module_misses_its_pack(tmp_path, monkeypatch, no_typst):
+    monkeypatch.setenv("KITTY_TYPST", str(tmp_path / "gone"))
+    assert "typst" not in runtime.built_in() and runtime.missing(["resume"]) == ["typst"]
+    with pytest.raises(runtime.PackMissing, match="Typst isn't installed"):
+        runtime.require("typst")

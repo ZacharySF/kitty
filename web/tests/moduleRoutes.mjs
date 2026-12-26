@@ -4,7 +4,7 @@
 
 const MB = 1e6;
 /** Download sizes as docs/rust-core-design.md gives them. */
-export const PACK_SIZES = { discovery: 168.5 * MB, math: 29.6 * MB, learnharness: 270 * MB, herdr: 29 * MB, voice: 344.9 * MB, brain: 1.6 * MB };
+export const PACK_SIZES = { discovery: 168.5 * MB, typst: 55.8 * MB, math: 29.6 * MB, learnharness: 270 * MB, herdr: 29 * MB, voice: 344.9 * MB, brain: 1.6 * MB };
 
 /**
  * `configured`: the saved selection (also what runs, until a save changes it). `ready`: packs

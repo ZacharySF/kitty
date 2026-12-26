@@ -26,7 +26,7 @@
   let answers = $state<string[]>([]);
   let showAll = $state(false);
   let failure = $state("");
-  const MODULE_ICONS: Record<string, string> = { applyai: "jobs", workspace: "notes", math: "math", learnharness: "learnharness", terminal: "terminal", voice: "voice", brain: "brain" };
+  const MODULE_ICONS: Record<string, string> = { applyai: "jobs", resume: "resumes", workspace: "notes", math: "math", learnharness: "learnharness", terminal: "terminal", voice: "voice", brain: "brain" };
   const available = $derived(store.modules?.available ?? []);
   const configured = $derived(store.modules?.configured ?? []);
   const base = $derived(fresh ? withoutDownload(available, store.packs) : configured);

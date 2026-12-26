@@ -1,0 +1,53 @@
+# Synthetic person. U.S. federal (USAJOBS): two pages is a hard gate; every job needs month/year dates and hours per week.
+name: Marcus Delacroix-Hale
+contact: ["San Antonio, TX", (210) 555-0139, marcus.delacroix@example.com]
+layout: {template: plain, page: letter, pages: 2}
+sections:
+  - title: Work Experience
+    entries:
+      - title: IT Support Specialist
+        org: Alamo Regional Health System
+        location: San Antonio, TX
+        start: 2023-03
+        end: present
+        note: "40 hours per week. Supervisor may be contacted."
+        bullets:
+          - "Resolve about 45 service desk tickets a week for 1,300 staff at 6 clinics: accounts, VPN, printing, Windows 11 and mobile devices"
+          - "Moved 410 laptops from Windows 10 to Windows 11 with Microsoft Intune; wrote the rollback steps used on the 7 machines that failed"
+          - "Apply monthly security patches to 38 Windows servers in a maintenance window and record the results against the NIST SP 800-53 control list"
+          - "Investigate phishing reports in Microsoft Defender; quarantined 3 campaigns in 2025 before any credentials were entered"
+          - "Wrote 14 knowledge articles; password-reset calls fell from about 60 to 20 a month after the self-service guide"
+      - title: Computer Technician
+        org: Mission Trail School District
+        location: San Antonio, TX
+        start: 2020-08
+        end: 2023-02
+        note: "40 hours per week. Supervisor may be contacted."
+        bullets:
+          - "Maintained 900 student devices and 60 classroom displays across 4 schools with 1 other technician"
+          - "Rebuilt the asset inventory after an audit found 112 missing records; the next audit had 3"
+          - "Replaced 22 network switches over two summers under a network engineer; labeled and documented every port"
+      - title: Student Help Desk Assistant
+        org: Rio Salado Community College
+        location: San Antonio, TX
+        start: 2019-01
+        end: 2020-05
+        note: "15 hours per week"
+        bullets:
+          - "Answered walk-up and phone requests for a campus of 5,000 students; closed about 20 a shift"
+  - title: Education
+    entries:
+      - title: Associate of Applied Science in Network Administration
+        org: Rio Salado Community College
+        location: San Antonio, TX
+        start: 2018-08
+        end: 2020-05
+        note: "GPA 3.4/4.0, 62 semester hours"
+  - title: Certifications
+    items:
+      - "CompTIA Security+ CE, June 2024, valid through June 2027"
+      - "CompTIA Network+, May 2020, renewed 2023"
+  - title: Skills
+    groups:
+      - {label: Systems, items: [Windows 11, Windows Server 2022, Active Directory, Microsoft Intune, Microsoft Defender]}
+      - {label: Networking, items: [TCP/IP, DNS, DHCP, VLANs, VPN]}

@@ -120,3 +120,12 @@ def test_rika_product_name_keeps_updater_and_package_identity():
     deb = config["bundle"]["linux"]["deb"]
     assert "kitty-workspace" in deb["conflicts"] and "kitty-workspace" in deb["replaces"]
     assert "usr/lib/rika!\\ Workspace/licenses" in workflow and "kitty!" not in workflow
+
+
+def test_the_package_puts_the_resumes_in_the_menu_too():
+    config = json.loads((ROOT / "desktop/tauri.conf.json").read_text())
+    files = config["bundle"]["linux"]["deb"]["files"]
+    entry = (ROOT / "desktop" / files["/usr/share/applications/com.zacharysf.kitty.resumes.desktop"]).read_text()
+    fields = dict(line.split("=", 1) for line in entry.splitlines()[1:])
+    assert fields["Exec"] == f"{config['mainBinaryName']} --resumes"
+    assert (ROOT / "desktop" / files[f"/usr/share/icons/hicolor/256x256/apps/{fields['Icon']}.png"]).read_bytes().startswith(b"\x89PNG")

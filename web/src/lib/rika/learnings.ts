@@ -13,7 +13,7 @@ export type Learning = {
   key: string;
   text: string;
   weight: number;
-  /** Job ids for posting learnings, Workshop proposal ids for resume edits. */
+  /** Job ids for posting learnings, the ids of your answers for resume edits. */
   evidence: (number | string)[];
   detail: Partial<SkillDetail & PatternDetail & EditDetail>;
   pinned: boolean;
@@ -38,17 +38,6 @@ export function learningNote(item: Learning): string {
   if (item.kind === "note") return "Note";
   if (item.kind === "resume_edit") return (item.detail.accepted ?? 0) >= (item.detail.rejected ?? 0) ? "Edit you keep" : "Edit you turn down";
   return `${item.kind === "posting_skill" ? "Skill" : FACETS[item.detail.facet ?? ""] ?? "Pattern"} in ${postings(item.detail.postings ?? 0)}`;
-}
-
-/** The first `count` posting skills, for the Workshop's "Rika remembers" strip. */
-export function topSkills(items: Learning[], count = 5): Learning[] {
-  return items.filter((item) => item.kind === "posting_skill").slice(0, count);
-}
-
-/** "4 postings · confirmed fact", a skill's tooltip in the Workshop's strip. */
-export function skillLine(item: Learning): string {
-  const against = item.detail.against ? ` · ${item.detail.against} skipped` : "";
-  return `${postings(item.detail.postings ?? 0)}${against} · ${item.detail.fact ? "confirmed fact" : "no confirmed fact"}`;
 }
 
 /** The evidence jobs of a posting learning that still exist, as "Title · Company". */

@@ -5,7 +5,7 @@ On NixOS invoke inside the build dependency shell. Only runtime library/schema
 settings are captured, never API keys, shell setup or a reference to the checkout.
 
 Loose files mirror the .deb layout under ``application/``: ``bin/kitty-workspace``,
-``bin/rika-server``, ``bin/kitty-workshop`` (the Resume Workshop engine) and the unpacked backend in ``libexec/kitty-workspace/kitty-web/``,
+``bin/rika-server`` and the unpacked backend in ``libexec/kitty-workspace/kitty-web/``,
 where the desktop binary looks for them (desktop/src/main.rs ``sidecar`` and ``BACKEND``).
 herdr, like every module's payload, is a pack the app downloads (server/src/packs.rs). The web packs
 (the Brain, Themes, Animations) are the exception: their files go back into the installed website from
@@ -148,28 +148,24 @@ def main() -> None:
     parser.add_argument("--appimage", type=Path, help="Install a signed published AppImage instead of loose build files")
     parser.add_argument("--backend", type=Path, help="Packaged backend directory (default: desktop/binaries/kitty-web)")
     parser.add_argument("--server", type=Path, help="rika-server front (default: sole desktop/binaries/rika-server-* file)")
-    parser.add_argument("--workshop", type=Path, help="Resume Workshop engine (default: sole desktop/binaries/kitty-workshop-* file)")
     parser.add_argument("--icon", type=Path, default=root / "desktop/icons/icon.png")
     parser.add_argument("--workspace", type=Path, help="Reuse this workspace; omitted means the native default")
     parser.add_argument("--appimage-runner", type=Path, help="Launch the AppImage through this runner (NixOS: appimage-run)")
     parser.add_argument("--packs", type=Path, default=root / "desktop/.build/packs",
                         help="This build's pack archives and packs.json (default: desktop/.build/packs)")
     args = parser.parse_args()
-    if args.appimage is not None and any(getattr(args, name) is not None for name in ("backend", "server", "workshop")):
-        parser.error("--appimage excludes --backend, --server and --workshop")
+    if args.appimage is not None and any(getattr(args, name) is not None for name in ("backend", "server")):
+        parser.error("--appimage excludes --backend and --server")
     if args.appimage is None:
         if args.backend is None:
             args.backend = root / "desktop/binaries/kitty-web"
-        for option, pattern, label in (("server", "rika-server-*", "staged rika-server"),
-                                       ("workshop", "kitty-workshop-*", "staged Resume Workshop engine")):
-            if getattr(args, option) is None:
-                candidates = list((root / "desktop/binaries").glob(pattern))
-                if len(candidates) != 1:
-                    parser.error(f"pass --{option} when there is not exactly one {label}")
-                setattr(args, option, candidates[0])
+        if args.server is None:
+            candidates = list((root / "desktop/binaries").glob("rika-server-*"))
+            if len(candidates) != 1:
+                parser.error("pass --server when there is not exactly one staged rika-server")
+            args.server = candidates[0]
     executables = ([(args.appimage, "kitty.AppImage")] if args.appimage is not None else
-                   [(args.binary, "bin/kitty-workspace"), (args.server, "bin/rika-server"),
-                    (args.workshop, "bin/kitty-workshop")])
+                   [(args.binary, "bin/kitty-workspace"), (args.server, "bin/rika-server")])
     for source in [*(source for source, _ in executables), args.icon]:
         if not source.is_file():
             parser.error(f"missing build artifact: {source}")
@@ -186,8 +182,8 @@ def main() -> None:
     bin_dir = Path(os.environ.get("XDG_BIN_HOME", home / ".local/bin")).expanduser().resolve()
     application = data / "kitty/application"
     applications = data / "applications"
-    icon = data / "icons/hicolor/128x128/apps/com.zacharysf.kitty.png"
-    for directory in (application, applications, bin_dir, icon.parent):
+    icons = data / "icons/hicolor/128x128/apps"
+    for directory in (application, applications, bin_dir, icons):
         directory.mkdir(parents=True, exist_ok=True)
     launcher = bin_dir / "kitty-workspace"
     installed_image = application / "kitty.AppImage"
@@ -215,11 +211,11 @@ def main() -> None:
         atomic_copy(source, destination)
     if args.appimage is None:
         atomic_copy_tree(args.backend, application / "libexec/kitty-workspace/kitty-web", website_files)
-        # The flat layout of the earlier onefile backend, and the herdr that is now a pack.
-        for name in ("kitty-workspace", "kitty-web", "kitty-herdr", "bin/kitty-herdr"):
+        # The flat layout of the earlier onefile backend, the herdr that is now a pack, and the
+        # Resume Workshop's engine, which the Resumes module replaced.
+        for name in ("kitty-workspace", "kitty-web", "kitty-herdr", "bin/kitty-herdr", "bin/kitty-workshop"):
             for obsolete in (application / name, application / f"{name}.previous"):
                 obsolete.unlink(missing_ok=True)
-    shutil.copy2(args.icon, icon)
     lines = ["#!/bin/sh", "# Captured runtime dependencies; no build shell is needed at launch.", *runtime]
     # Never let an ambient developer workspace leak into a desktop installation.
     lines.append("unset KITTY_HOME KITTY_DB")
@@ -233,11 +229,15 @@ def main() -> None:
     launcher.write_text("\n".join(lines) + "\n")
     launcher.chmod(0o755)
     entry = applications / "com.zacharysf.kitty.desktop"
-    entry.write_text("[Desktop Entry]\nType=Application\nName=rika!\n"
-                     "Comment=Private local opportunities, learning and planning workspace\n"
-                     f"Exec={desktop_quote(str(launcher))}\n"
-                     f"Icon={str(icon).replace(chr(92), chr(92) * 2)}\n"
-                     "Terminal=false\nCategories=Office;Utility;\nStartupNotify=true\n")
+    # The resumes also open alone, with rika! closed or beside it (desktop/src/resumes.rs).
+    for file, picture, option, fields in (
+            (entry, args.icon, "", "Name=rika!\nComment=Private local opportunities, learning and planning workspace\nCategories=Office;Utility;\n"),
+            (applications / "com.zacharysf.kitty.resumes.desktop", root / "desktop/icons/resumes.png", " --resumes",
+             "Name=Resumes\nComment=Your resumes beside the page they print\nCategories=Office;\nKeywords=resume;cv;job;\n")):
+        icon = icons / f"{file.stem}.png"
+        shutil.copy2(picture, icon)
+        file.write_text(f"[Desktop Entry]\nType=Application\n{fields}Exec={desktop_quote(str(launcher))}{option}\n"
+                        f"Icon={str(icon).replace(chr(92), chr(92) * 2)}\nTerminal=false\nStartupNotify=true\n")
     database_updater = shutil.which("update-desktop-database")
     if database_updater:
         subprocess.run([database_updater, str(applications)], check=True)

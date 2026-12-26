@@ -1,0 +1,19 @@
+base: common.yaml
+about: Web and backend internships
+sections:
+  - use: education
+  - title: Technical Skills
+    groups:
+      - {label: Languages, items: [Python, TypeScript, C++, C]}
+      - {label: Tools, items: [FastAPI, SQLite, Docker, MQTT, Git, Linux]}
+  - title: Projects
+    lead: title
+    entries:
+      - {use: planner}
+      - {use: weather, lines: [gaps, station]}
+      - {use: robot, lines: [tuning, control]}
+  - title: Experience
+    entries:
+      - {use: lab, lines: [checklist, help, benches]}
+      - {use: tutor}
+      - {use: cafe, lines: [shifts, training]}

@@ -2,16 +2,14 @@
 Python core on two copies of one seeded workspace.
 
 The reference owns the deleted handlers' glue (`web_jobs.get/post`'s list, options, pipeline,
-reminder, tool-panel and bulk branches, `WebApplication._applyai_get` and `_mutate_job`, and
-`web_resumes.get`'s library reads). A file clock makes every stamp, freshness, follow-up,
-snooze and posting-age cutoff comparable without masking anything. The worker keeps the
-dashboard, public metadata, adding a posting, the profile editors, resume registration,
-generation, the coach, decisions and downloads.
+reminder, tool-panel and bulk branches, `WebApplication._applyai_get` and `_mutate_job`). A
+file clock makes every stamp, freshness, follow-up, snooze and posting-age cutoff comparable
+without masking anything. The worker keeps the dashboard, public metadata, adding a posting,
+the profile editors and resume registration.
 """
 from __future__ import annotations
 
 import dataclasses
-import hashlib
 import json
 import re
 import shutil
@@ -41,7 +39,6 @@ QUEUE_STATES = {"new", "queued", "later", "skipped", "not_eligible"}
 STATUSES = {"applied", "oa", "interview", "offer", "rejected", "ghosted", "withdrawn"}
 ELIGIBILITY = {"eligible", "boosted", "ambiguous", "unknown", "ineligible"}
 LATER_STATUSES = frozenset({"oa", "interview", "offer", "rejected", "ghosted", "withdrawn"})
-VERSION = r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
 NO_NETWORK = "http://127.0.0.1:9/"
 
 
@@ -56,11 +53,6 @@ class Clock:
 def clocked(patch):
     for module in (dates, jobs, reminders, followups, today, models):
         patch.setattr(module, "now", Clock.now)
-
-
-def _resume_keys(query, allowed):
-    if set(query) - set(allowed):
-        raise APIError(400, "Unknown resume request fields")
 
 
 class Reference:
@@ -258,30 +250,7 @@ class Reference:
                              "available": _pdf_available(self.settings, resume),
                              "is_default": resume.id in defaults}
                             for resume in resumes.list_resumes(conn)],
-                "versions": [{key: version[key] for key in ("id", "track", "status", "is_default", "created_at")}
-                             for version in resume_versions.list_versions(conn, self.settings)],
             }
-        if path == "/api/resumes/workflow":
-            _resume_keys(query, ())
-            defaults = {name: resume_versions.default_resume(conn, app.config, name) for name in app.config.track_names}
-            return {"tracks": app.config.track_names,
-                    "defaults": {name: item.label if item else None for name, item in defaults.items()},
-                    "resumes": [{"id": item.id, "label": item.label, "description": item.description,
-                                 "available": _pdf_available(app.settings, item),
-                                 "default_tracks": [name for name, selected in defaults.items()
-                                                    if selected and selected.id == item.id]}
-                                for item in resumes.list_resumes(conn)],
-                    "versions": [dict(row) for row in conn.execute(
-                        "SELECT id,track,status,created_at FROM resume_versions ORDER BY created_at DESC,rowid DESC")]}
-        match = re.fullmatch(r"/api/resumes/versions/" + VERSION, path)
-        if match:
-            _resume_keys(query, ())
-            if not conn.execute("SELECT 1 FROM resume_versions WHERE id=?", (match[1],)).fetchone():
-                raise APIError(404, "Resume version not found")
-            try:
-                return {"version": resume_versions.get_version(conn, self.settings, match[1])}
-            except (ValueError, OSError) as exc:
-                raise APIError(409, "Resume audit is unavailable or has changed; restore immutable artifacts") from exc
         raise APIError(404, "API route not found")
 
     # --------------------------------------------------------------------- writes
@@ -586,28 +555,6 @@ def pdf(path, text):
     return path
 
 
-def version(root, conn, number, track, *, status="candidate", resume_id=None, tamper=False, errors=None, created):
-    version_id = f"{number:08x}-0000-4000-8000-{number:012x}"
-    folder = root / "data" / "resume_versions" / version_id
-    folder.mkdir(parents=True)
-    (folder / "candidate.pdf").write_bytes(b"%PDF-1.4 candidate " + str(number).encode())
-    (folder / "source.html").write_text(f"<html><body>Version {number} ✓</body></html>", encoding="utf-8")
-    artifacts = {path.name: resumes.file_hash(path) for path in sorted(folder.iterdir())}
-    manifest = {"id": version_id, "track": track, "created_at": created, "status": "ignored", "score": 0.1 * number,
-                "patches": [{"before": "a", "after": "b", "evidence": ["Posting 1", "Ünïcode"]}],
-                "validation": {"valid": True, "errors": errors if errors is not None else [], "offline": False},
-                "artifacts": artifacts, "manifest_path": str(folder / "manifest.json"), "pdf_path": str(folder / "candidate.pdf")}
-    manifest_path = folder / "manifest.json"
-    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-    if tamper:
-        (folder / "candidate.pdf").write_bytes(b"%PDF-1.4 tampered")
-    conn.execute("INSERT INTO resume_versions (id,track,status,source_path,source_hash,pdf_path,manifest_path,manifest_hash,resume_id,created_at) "
-                 "VALUES (?,?,?,?,?,?,?,?,?,?)",
-                 (version_id, track, status, str(folder / "source.html"), "0" * 64, str(folder / "candidate.pdf"),
-                  str(manifest_path), resumes.file_hash(manifest_path), resume_id, created))
-    return version_id, manifest_path
-
-
 def seed(workspace, base, monkeypatch):
     root, conn = workspace.settings.root, workspace.conn
     write_config(root)
@@ -716,14 +663,6 @@ def seed(workspace, base, monkeypatch):
         conn.execute("INSERT INTO screening_questions (text, norm_hash, first_seen_job_id, times_seen, answered, created_at, updated_at) "
                      "VALUES ('Are you authorized?', 'h1', ?, 2, 0, ?, ?)", (j13, iso(base), iso(base)))
 
-        # Resume versions: valid, an artifact changed, promoted and the track's default.
-        created = iso(base - timedelta(days=3))
-        seeded["v1"], seeded["v1_manifest"] = version(root, conn, 1, "quant", created=created)
-        seeded["v2"], _ = version(root, conn, 2, "gpu", tamper=True, errors=["render warning"], created=created)
-        seeded["v3"], _ = version(root, conn, 3, "gpu", status="promoted", resume_id=zeta.id, errors="ab",
-                                  created=iso(base - timedelta(days=4)))
-        conn.execute("INSERT INTO resume_version_history (track,action,version_id,from_resume_id,to_resume_id,created_at) "
-                     "VALUES ('gpu','promote',?,NULL,?,?)", (seeded["v3"], zeta.id, created))
         conn.commit()
     seeded["j"] = [seeded[f"j{number}"] for number in range(1, 15)]
     return seeded
@@ -822,21 +761,6 @@ def scenario(call, seeded, base, root, modules=MODULE_IDS):
     # The resume library.
     do("/api/resumes")
     do("/api/resumes", expect=400, x="1")
-    do("/api/resumes/workflow")
-    do("/api/resumes/workflow", expect=400, track="quant")
-    for key in ("v1", "v2", "v3"):
-        do(f"/api/resumes/versions/{seeded[key]}")
-    do("/api/resumes/versions/00000000-0000-4000-8000-000000000999", expect=404)
-    do(f"/api/resumes/versions/{seeded['v1']}", expect=400, x="1")
-    manifest = seeded["v1_manifest"]
-    original = manifest.read_bytes()
-    manifest.write_bytes(original + b" ")
-    try:
-        if allowed:
-            do("/api/resumes", expect=500)
-            do(f"/api/resumes/versions/{seeded['v1']}", expect=409)
-    finally:
-        manifest.write_bytes(original)
 
     # One job's actions.
     do(f"/api/jobs/{j6}", {"action": "favorite", "value": True})
@@ -972,7 +896,6 @@ def scenario(call, seeded, base, root, modules=MODULE_IDS):
     do("/api/job-options")
     do("/api/jobs", saved="9")
     do("/api/jobs", view="inbox")
-    do("/api/resumes/workflow")
     do(f"/api/jobs/{j8}", {"action": "applied", "value": True})
     for path in ("/api/jobs", "/api/jobs/selection", "/api/pipeline", "/api/reminders", "/api/resumes"):
         do(path)
@@ -1088,8 +1011,7 @@ def test_the_worker_answers_only_the_python_job_routes(workspace, tmp_path):
     app = WebApplication(workspace.settings, workspace.config, tmp_path, ui_session="ui-test")
     try:
         for path in ("/api/jobs", "/api/jobs/selection", f"/api/jobs/{job.id}", "/api/job-options", "/api/pipeline",
-                     "/api/reminders", f"/api/job-tools/{job.id}", "/api/resumes", "/api/resumes/workflow",
-                     "/api/resumes/versions/00000000-0000-4000-8000-000000000001"):
+                     "/api/reminders", f"/api/job-tools/{job.id}", "/api/resumes"):
             with pytest.raises(APIError, match="API route not found"):
                 app.get_json(conn, path, {})
         for path in (f"/api/jobs/{job.id}", "/api/jobs/bulk", "/api/reminders", "/api/reminders/restore", "/api/reminders/1",
@@ -1109,7 +1031,6 @@ def test_the_worker_answers_only_the_python_job_routes(workspace, tmp_path):
         assert status == 200 and added["created"] is True
         status, listed = site.request("/api/jobs", None)
         assert status == 200 and {item["company"] for item in listed["jobs"]} >= {"Front Added", "Synthetic"}
-        assert site.request("/api/resumes/coach")[0] == 200
         assert site.request("/api/internal/jobs/config")[0] == 404
         assert site.request("/api/jobs/metadata", {"url": "https://example.invalid", "confirmed": False}) == (
             400, {"error": "Confirm the public metadata request"})

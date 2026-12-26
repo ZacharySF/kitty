@@ -1,0 +1,16 @@
+base: common.yaml
+about: Work beside classes
+sections:
+  - title: Experience
+    entries:
+      - {use: cafe}
+      - {use: lab, lines: [help, stock, benches]}
+      - {use: tutor}
+  - use: education
+  - title: Projects
+    lead: title
+    entries:
+      - {use: robot, lines: [control]}
+  - title: Skills
+    groups:
+      - {label: At work, items: [register, espresso bar, inventory counts]}

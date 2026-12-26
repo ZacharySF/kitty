@@ -34,3 +34,17 @@ def test_demo_seed_has_jobs_across_tracks_and_a_full_pipeline(workspace):
         assert jobs_core.count_jobs(conn, jobs_core.JobFilter(tiers=["A"], not_applied=True)) >= 1
     finally:
         conn.close()
+
+
+def test_the_demo_has_resumes_that_fit_their_page_and_claim_nothing_their_facts_do_not_say(workspace):
+    from kitty.core.resume import library, studio
+
+    demo_core.seed_resumes(workspace.settings)
+    desk = studio.Studio(library.home(workspace.conn, workspace.settings))
+    assert desk.desk.versions == ["Embedded.yaml", "Part_time.yaml", "Software.yaml"]
+    for version in desk.desk.versions:
+        assert desk.page(version)["fits"]
+        assert [one["message"] for one in desk.checks(version)["found"] if one["level"] == "error"] == []
+    ideas = [line["ideas"] for section in desk.open("Embedded.yaml")["doc"]["sections"] for entry in section["entries"] for line in entry["lines"] if line["ideas"]]
+    assert len(ideas) == 1  # a wording to use or dismiss
+    demo_core.seed_resumes(workspace.settings)  # a second start changes nothing

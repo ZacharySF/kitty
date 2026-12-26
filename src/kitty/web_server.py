@@ -132,13 +132,13 @@ ROUTE_MODULES: tuple[tuple[str, str], ...] = tuple(sorted((
         "/api/career", "/api/dashboard", "/api/job-options", "/api/jobs", "/api/pipeline", "/api/reminders",
         "/api/job-tools", "/api/automation", "/api/questions", "/api/resumes", "/api/profile",
         "/api/sources", "/api/finder", "/api/reports", "/api/mail", "/api/triage",
-        "/api/workshop", "/api/workshop-ai", "/api/workshop-batches",
         "/api/postings", "/api/schema/jobs", "/api/schema/import-jobs", "/api/atlas/sections/jobs")),
     *((prefix, "workspace") for prefix in (
         "/api/calendar", "/api/opportunities", "/api/study", "/api/flashcards", "/api/notes",
         "/api/documents", "/api/schema", "/api/backlinks", "/api/ai/preview", "/api/ai/mind-map",
         "/api/ai/run", "/api/atlas/sections", "/api/quick-notes", "/api/sheets",
         "/api/blocks", "/api/tags", "/api/mirror", "/api/aspire")),
+    ("/api/resume", "resume"),
     ("/api/math", "math"),
     ("/api/extensions/learnharness", "learnharness"),
     ("/api/terminal", "terminal"),
@@ -149,7 +149,7 @@ ROUTE_MODULES: tuple[tuple[str, str], ...] = tuple(sorted((
 #: /api/rika), and with that module on but the pack missing it answers 409 (download it first).
 ROUTE_PACKS: tuple[tuple[str, str], ...] = (
     ("/api/terminal/agent-skills", ""), ("/api/terminal/tern", ""), ("/api/terminal", "herdr"),
-    ("/api/math", "math"), ("/api/extensions/learnharness", "learnharness"), ("/api/rika/voice", "voice"),
+    ("/api/math", "math"), ("/api/extensions/learnharness", "learnharness"), ("/api/rika/voice", "voice"), ("/api/resume", "typst"),
 )
 #: Extension modules per feature module, in dispatch order; None is the always-on core.
 #: The live channel starts first and the build second: other extensions read both.
@@ -157,10 +157,10 @@ EXTENSIONS: tuple[tuple[str | None, str], ...] = (
     (None, "web_live"), (None, "web_build"),
     ("applyai", "web_jobs"), ("applyai", "web_career"), ("applyai", "web_automation"), ("applyai", "web_learn"),
     ("applyai", "web_resumes"),
-    ("applyai", "web_workshop"), ("applyai", "web_workshop_ai"), ("applyai", "web_workshop_batches"),
     ("applyai", "web_profile"), ("applyai", "web_insights"), ("applyai", "web_apply_accounts"),
     ("workspace", "web_calendar"), ("workspace", "web_opportunities"), ("workspace", "web_study"),
     ("workspace", "web_notes"), ("workspace", "web_documents"), ("workspace", "web_sheets"), ("workspace", "web_aspire"),
+    ("resume", "web_resume"),
     ("math", "web_math"),
     (None, "web_ai"), (None, "web_usage"),
     (None, "web_atlas"), ("brain", "web_brain"),
@@ -542,9 +542,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 if path == "/api/desktop/command" and not self.headers.get_all("Origin", []):
                     raise APIError(403, "Missing local request origin")
                 self.server.app._no_query(query)
-                # 16 MiB workshop assets grow to ~22 MiB in base64 JSON.
-                workshop_upload = path == "/api/workshop" or path.startswith("/api/workshop/")
-                body = self._body(maximum=24 * 1024 * 1024 if workshop_upload else MAX_BODY)
+                body = self._body()
                 with self.server.app.mutation_lock:
                     with closing(connect(self.server.app.settings.db_path)) as conn:
                         result = self.server.app.mutate(conn, path, body)
@@ -755,6 +753,10 @@ def _serve(settings: Settings, static_dir: Path, *, safe: bool, front: tuple[str
             from kitty.core import demo
 
             demo.seed(workspace.conn, settings, workspace.config)
+        if settings.demo and workspace.config.enabled("resume"):
+            from kitty.core.demo import seed_resumes
+
+            seed_resumes(settings)
         if settings.demo:
             from kitty.core import agent_demo
             from kitty.core.rika import demo_seed

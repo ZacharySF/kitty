@@ -35,7 +35,7 @@ const SECTIONS: readonly { label: string; group: string; places: readonly Defini
     places: [
       { id: "jobs", label: "Jobs", icon: "jobs", tabs: [["jobs", "Find"], ["queue", "Apply"], ["pipeline", "Track"]],
         more: [["profile", "Your details"], ["questions", "Form answers"], ["sources", "Job sources"], ["reports", "Reports"]] },
-      { id: "resumes", label: "Resumes", icon: "resumes", tabs: [["workshop", "Workshop"], ["resumes", "Files"]] },
+      { id: "resumes", label: "Resumes", icon: "resumes", tabs: [["workshop", "Resumes"]] },
     ],
   },
   {

@@ -14,7 +14,7 @@
   const showError = $derived(!!buildStore.error && buildStore.error !== dismissedError);
   const showSafe = $derived(buildStore.safe || buildStore.custom);
   const visible = $derived(showSafe || showProblem || showError);
-  const inApp = document.documentElement.dataset.surface !== "quick-note";
+  const inApp = !document.documentElement.dataset.surface;
 
   /** Into the top layer when the browser has popovers; otherwise the highest fixed layer. */
   function topLayer(node: HTMLElement) {
