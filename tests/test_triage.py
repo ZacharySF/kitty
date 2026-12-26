@@ -10,7 +10,7 @@ import pytest
 
 from kitty.core import jobs as jobs_core
 from kitty.core import resumes as resumes_core
-from kitty.core.triage.run import collect_batches, plan_triage, run_now, submit_batch
+from kitty.core.triage.run import collect_batches, input_hash, plan_triage, run_now, submit_batch
 from kitty.core.triage.prompt import AnswerError, parse_answer
 
 JD = "You will write firmware. Experience with SPI and I2C buses is a plus. Python required."
@@ -123,6 +123,57 @@ def test_a_second_run_reuses_the_saved_answer_for_free(space):
     assert plan.to_send == [] and plan.cached == [] and plan.rules == []
 
 
+def _rank(space):
+    """The model ranks what waits; returns the plan it followed."""
+    plan = plan_triage(space.conn, space.config, space.settings)
+    run_now(space.conn, space.config, plan, FakeClient(_answer(space.label)))
+    return plan
+
+
+def _register(space, label, text):
+    path = space.settings.root / "resumes" / f"{label}.txt"
+    path.write_text(text)
+    return resumes_core.add_resume(space.conn, label, path)
+
+
+def test_a_changed_resume_does_not_rank_ranked_jobs_again(space):
+    _rank(space)
+    (space.settings.root / "resumes" / "resume.txt").write_text(RESUME + "\nWrote a compiler")
+    newest = _register(space, "Newest", "Pat Example\nProgramming: Rust")
+    for track in space.config.tracks.tracks:
+        space.conn.execute("INSERT INTO resume_default_overrides(track, resume_id, history_id) VALUES(?, ?, NULL)", (track.name, newest.id))
+
+    plan = plan_triage(space.conn, space.config, space.settings)
+    assert plan.to_send == [] and plan.cached == []
+    assert "Wrote a compiler" in plan.system and "Rust" in plan.system      # the next job is told what they say now
+
+
+def test_answers_saved_when_resumes_were_part_of_the_key_still_count(space):
+    plan = _rank(space)
+    old = input_hash(space.config, plan.system, plan.users[space.ids.model])
+    space.conn.execute("UPDATE llm_cache SET input_hash = ? WHERE job_id = ?", (old, space.ids.model))
+    assert plan_triage(space.conn, space.config, space.settings).to_send == []
+
+
+def test_jobs_never_ranked_go_before_jobs_ranked_under_other_preferences(space):
+    _rank(space)
+    new = jobs_core.upsert_job(space.conn, company="New Co", title="Newest Intern", url="https://example.com/new", jd_text=JD,
+                               tracks=[next(t.name for t in space.config.tracks.tracks if t.triage_depth == "llm")], eligibility="ambiguous")[0].id
+    guided = replace(space.config, triage=space.config.triage.model_copy(update={"guidance": "Rank robotics first."}))
+    assert [job.id for job in plan_triage(space.conn, guided, space.settings).to_send] == [new, space.ids.model]
+    assert [job.id for job in plan_triage(space.conn, guided, space.settings, limit=1).to_send] == [new]
+
+
+def test_a_saved_answer_naming_a_resume_that_is_gone_is_asked_for_again(space):
+    _rank(space)
+    jobs_core.set_tier(space.conn, space.ids.model, "B", reason="open to undergraduates", tier_source="rules")
+    assert [job.id for job, _ in plan_triage(space.conn, space.config, space.settings).cached] == [space.ids.model]
+    _register(space, "Newest", "Pat Example\nProgramming: Rust")
+    space.conn.execute("UPDATE resumes SET active = 0 WHERE label = ?", (space.label,))
+    plan = plan_triage(space.conn, space.config, space.settings)
+    assert plan.cached == [] and [job.id for job in plan.to_send] == [space.ids.model]
+
+
 def test_the_cost_cap_stops_a_run_before_it_spends_more(space):
     capped = replace(space.config, triage=space.config.triage.model_copy(update={"max_cost_usd_per_run": 0.0}))
     client = FakeClient(_answer(space.label))
@@ -149,6 +200,14 @@ def test_a_batch_is_applied_only_once_it_has_ended(space):
     job = _get(space, space.ids.model)
     assert done.applied == 1 and (job.tier, job.tier_source) == ("A", "llm")
     assert collect_batches(space.conn, space.config, space.settings, client) == []   # collected once
+
+
+def test_a_batch_still_counts_when_a_resume_changed_while_it_was_pending(space):
+    client = FakeClient(_answer(space.label))
+    submit_batch(space.conn, space.config, plan_triage(space.conn, space.config, space.settings), client)
+    (space.settings.root / "resumes" / "resume.txt").write_text(RESUME + "\nWrote a compiler")
+    [done] = collect_batches(space.conn, space.config, space.settings, client)
+    assert done.applied == 1 and _get(space, space.ids.model).tier_source == "llm"
 
 
 def test_late_batch_cannot_restore_a_verdict_from_an_old_description(space):
