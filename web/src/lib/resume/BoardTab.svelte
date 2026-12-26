@@ -11,6 +11,17 @@
     void desk.layBoard();
     return () => (desk.board = null);
   });
+  let head = $state<HTMLElement>();
+  let tracks = $state("");
+  // The rows copy the columns the names came out with. (A subgrid would say it in CSS, but WebKit carries none into a box that scrolls.)
+  $effect(() => {
+    void columns;
+    if (!head) return;
+    const names = head;
+    const watch = new ResizeObserver(() => (tracks = getComputedStyle(names).gridTemplateColumns));
+    for (const name of names.children) watch.observe(name);
+    return () => watch.disconnect();
+  });
   function open(id: string) {
     desk.tab = "lines";
     void desk.open(id);
@@ -19,11 +30,11 @@
 
 <div class="board" style:--columns={columns.length}>
   {#if board}
-    <div class="row head">
+    <div class="row head" bind:this={head}>
       <span></span>
       {#each columns as one (one.id)}<button type="button" class="column choice" title={`Open ${one.title}`} onclick={() => open(one.id)}><b>{one.title}</b><small>{trouble(desk.standing[one.id])}</small></button>{/each}
     </div>
-    <div class="lines">
+    <div class="lines" style:--tracks={tracks}>
       {#each board.blocks as block (block.name)}
         <h2>{block.title}</h2>
         {#each block.lines as line (line.name)}
@@ -45,7 +56,7 @@
   /* The names stand over the lines, not on them: a glass panel has no one colour that would hide a line behind a name. */
   .board {
     display: grid;
-    grid-template: auto minmax(0, 1fr) / minmax(calc(242px + var(--columns) * 64px), 1fr);
+    grid-template: auto minmax(0, 1fr) / minmax(min-content, 1fr);
     min-width: 0;
     height: 100%;
     overflow: auto hidden;
@@ -56,19 +67,23 @@
     padding: 0 12px 0 10px;
     scrollbar-gutter: stable;
   }
+  /* Its width is the names' alone, or their columns could widen with it but never narrow again. */
   .lines {
+    contain: inline-size;
     overflow: hidden auto;
     padding-bottom: 32px;
   }
   .row {
     display: grid;
-    grid-template-columns: minmax(220px, 1fr) repeat(var(--columns), minmax(64px, 92px));
+    grid-template-columns: var(--tracks);
     border-radius: min(8px, var(--r-card));
   }
   .row:not(.head):is(:hover, :focus-within) {
     background: color-mix(in srgb, var(--ink) 4%, transparent);
   }
+  /* A column is at least as wide as the longest word of its name. */
   .head {
+    grid-template-columns: minmax(220px, 1fr) repeat(var(--columns), minmax(min-content, 92px));
     overflow: hidden;
   }
   .column {
@@ -76,7 +91,7 @@
     align-content: end;
     gap: 2px;
     margin-top: 8px;
-    padding: 8px 0;
+    padding: 8px 2px;
     border-radius: min(8px, var(--r-card));
     background: none;
     text-align: center;
@@ -85,7 +100,6 @@
     font-size: var(--fs-label);
     font-weight: 550;
     line-height: 1.25;
-    overflow-wrap: anywhere;
   }
   small {
     color: var(--warning);

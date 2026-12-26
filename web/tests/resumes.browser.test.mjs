@@ -510,6 +510,19 @@ test('long names stay inside their columns', async () => {
     return words.getBoundingClientRect().width - one.getBoundingClientRect().width;
   }).filter((by) => by > 0.5));
   assert.deepEqual(wide, [], 'a name is no wider than its column');
+  const broken = await page.locator('.board .column b').evaluateAll((all) => all.filter((one) => {
+    const words = document.createRange(); words.selectNodeContents(one);
+    return new Set([...words.getClientRects()].map((box) => Math.round(box.top))).size > one.textContent.trim().split(/\s+/).length;
+  }).map((one) => one.textContent));
+  assert.deepEqual(broken, [], 'no word is broken in two');
+  const apart = await page.locator('.board .row:not(.head)').first().evaluate((row) => [...row.querySelectorAll('.cell')].map((cell, n) => Math.abs(cell.getBoundingClientRect().left - row.closest('.board').querySelectorAll('.column')[n].getBoundingClientRect().left)).filter((by) => by > 0.5));
+  assert.deepEqual(apart, [], 'each cell stands under its name');
+  const wideOf = () => page.locator('.board .lines .say').first().evaluate((say) => say.getBoundingClientRect().width);
+  const before = await wideOf();
+  await page.setViewportSize({ width: 1500, height: 942 });
+  await until('the lines to take the room', async () => await wideOf() > before + 200);
+  await page.setViewportSize({ width: 1200, height: 942 });
+  await until('the lines to give it back', async () => Math.abs(await wideOf() - before) < 1);
   await close();
   unlinkSync(path('sources/Telecommunications_Infrastructure.yaml'));
 });
