@@ -47,7 +47,7 @@ test('legacy preferences become one patch for the build', () => {
       notes: { pen_only: true },
       terminal: { coding_agent: 'codex' },
       appearance: { density: 'comfortable', motion: 'reduced', motif: false, background: 'petals' },
-      brain: { look: '2d',
+      brain: {
         layout: 'wheel', group_by: 'type', labels: 'off', turning: false, speed: 3, lines: true, scaffold: false, point_size: 0.5,
         background: 'black', colors: { section: { notes: '#aabbcc' }, group: {}, type: {} },
       },
@@ -67,19 +67,18 @@ test('values the build would refuse are left out', () => {
   }));
   assert.deepEqual(patch, {});
   assert.equal(keys.length, 6);
-  // The Brain page's choice used to share the graph look: an old 2D stays 2D, anything else is the Brain (the default).
-  assert.deepEqual(collectLegacy(storage({ 'kitty.graph.look': '2d' })).patch, { ui: { brain: { look: '2d' } } });
-  assert.deepEqual(collectLegacy(storage({ 'kitty.graph.look': '3d' })).patch, {});
+  // The Brain's 2D map is gone: a choice between the two is cleared away, not moved.
+  assert.deepEqual(collectLegacy(storage({ 'kitty.graph.look': '2d', 'kitty.home.look': '2d' })), { patch: {}, keys: ['kitty.graph.look', 'kitty.home.look'] });
   const denied = { getItem() { throw new Error('denied'); } };
   assert.deepEqual(collectLegacy(denied), { patch: {}, keys: [] });
 });
 
 test('deep merge replaces arrays and values, merges objects and never mutates its inputs', () => {
   const before = structuredClone(DEFAULT_BUILD);
-  const merged = deepMerge(DEFAULT_BUILD, { ui: { brain: { look: '2d' }, themes: { installed: ['nord'] } }, theme: { base: 'nord' } });
+  const merged = deepMerge(DEFAULT_BUILD, { ui: { brain: { layout: 'wheel' }, themes: { installed: ['nord'] } }, theme: { base: 'nord' } });
   assert.deepEqual(DEFAULT_BUILD, before);
-  assert.equal(merged.ui.brain.look, '2d');
-  assert.equal(merged.ui.brain.layout, 'anatomy');
+  assert.equal(merged.ui.brain.layout, 'wheel');
+  assert.equal(merged.ui.brain.group_by, 'section');
   assert.deepEqual(merged.ui.themes.installed, ['nord']);
   assert.deepEqual(deepMerge(merged, { ui: { themes: { installed: [] } } }).ui.themes.installed, []);
   assert.equal(merged.theme.base, 'nord');

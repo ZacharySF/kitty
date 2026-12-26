@@ -21,7 +21,7 @@ window.graphHarness = {
   selected,
   async mount() {
     handle = await mountGraph(stage, {
-      ...data, layout: "tree", reducedMotion: true,
+      ...data, reducedMotion: true,
       onSelect: (node) => selected.push(node.id),
     });
     await window.graphHarness.settled();

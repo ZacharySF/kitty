@@ -4,7 +4,7 @@ import { mount, unmount, flushSync } from "svelte";
 import "/src/styles.css";
 import "/src/lib/themes/engine.css";
 import { setActiveModules } from "/src/lib/modules.svelte.ts";
-import { setPreferences, setTheme } from "/src/lib/build.svelte.ts";
+import { setTheme } from "/src/lib/build.svelte.ts";
 import { installBuild } from "./buildStub.js";
 import BrainHarness from "./BrainHarness.svelte";
 
@@ -13,10 +13,9 @@ let instance = null;
 
 const brainHarness = {
   /** Replaces the fixture with a fresh `kind` ("stage" | "page"). */
-  mount(kind, { look } = {}) {
+  mount(kind) {
     if (instance) unmount(instance);
     host.replaceChildren();
-    if (look) void setPreferences({ ui: { brain: { look } } });
     setActiveModules(["workspace", "brain"]);
     instance = mount(BrainHarness, { target: host, props: { kind } });
     flushSync();

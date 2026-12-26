@@ -98,8 +98,8 @@ Unknown fields are errors (so a typo cannot silently change behaviour).
 | `view.ui` | `"element"` for `python` modules, `"iframe"` for `process` modules |
 | `view.element` | `element` only: `{"script": "ui/view.js", "tag": "rika-math-view"}`; `tag` is a custom element name (it contains a hyphen) |
 
-The view opens at `#m/<module-id>/<view-id>` and is a place of its own in the sidebar, in search
-and on the Brain's 2D map. rika! draws the pane and its header with the view's name, so the view
+The view opens at `#m/<module-id>/<view-id>` and is a place of its own in the sidebar and in
+search. rika! draws the pane and its header with the view's name, so the view
 draws no title of its own. An `element` view stands in `.module-view`, right under the scrolling
 `.page-body`; set `data-fills-window` on `.module-view` to take the whole pane, edge to edge, and
 scroll inside it.

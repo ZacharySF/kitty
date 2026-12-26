@@ -59,7 +59,7 @@ Hard rule from the user: "dont adapt any of these if it makes kitty worse". Expl
   - OpenRouter comes from an owner-only `.private/openrouter-key` file or an environment variable.
   - Anthropic, USAJOBS and Brave come only from environment variables.
   - There is no keyring.
-- **Graph:** Canvas 2D with d3-force on the main thread (the Brain's 2D map and Aspire); the Brain itself is three.js. Mind maps hold at most 300 nodes.
+- **Graph:** Canvas 2D with d3-force on the main thread (Aspire); the Brain is three.js. Mind maps hold at most 300 nodes.
 - **Request guard:** checks exact Host and Origin plus an `X-Kitty-Request` header. This stops web pages but not local programs. (Since closed for `/api`: see [UI secret: what was built](#ui-secret-what-was-built).)
 
 ### Notion facts that shaped the design (primary sources)
@@ -709,7 +709,7 @@ already in the lock through `mcp`).
   (the kitty Tern plugin may pair and send captures); `theme.base` (a built-in theme; default
   Black, whose id is `kitty`), `theme.tokens`, `theme.css`;
   `ui.notes.pen_only`, `ui.terminal.coding_agent`, `ui.appearance` (density, motion, motif,
-  background), `ui.home` (modes and the one in use), `ui.brain` (Brain or 2D, the View panel's
+  background), `ui.home` (modes and the one in use), `ui.brain` (the View panel's
   settings and picked colours), `ui.notifications.quiet` (quiet hours), `ui.themes.installed`
   and `ui.animations.on`.
 - **What it never holds:** notes, pages, documents, quick notes, tags and any block content;

@@ -15,9 +15,8 @@ export type AppearancePreference = {
   background: "nebula" | "petals";
 };
 export type BrainGrouping = "section" | "group" | "type";
-/** The Brain page: the Brain or the 2D map (`look`), and its View panel (brain/brainSettings.ts); whether the panel is open stays per device. */
+/** The Brain's View panel (brain/brainSettings.ts); whether the panel is open stays per device. */
 export type BrainPreference = {
-  look: "brain" | "2d";
   layout: "anatomy" | "spheres" | "wheel";
   group_by: BrainGrouping;
   labels: "off" | "sections" | "hover";
@@ -103,7 +102,7 @@ export const DEFAULT_BUILD: Build = {
       mode: "student",
     },
     brain: {
-      look: "brain", layout: "anatomy", group_by: "section", labels: "hover", turning: true, speed: 0.5, lines: false,
+      layout: "anatomy", group_by: "section", labels: "hover", turning: true, speed: 0.5, lines: false,
       scaffold: true, point_size: 1, background: "transparent", colors: { section: {}, group: {}, type: {} },
     },
     notifications: { quiet: { enabled: false, from: 1320, to: 450, let_calendar: true, digest: true } },
@@ -182,9 +181,6 @@ export function collectLegacy(storage: Reader): { patch: { ui?: Record<string, u
   }
 
   const brain: Record<string, unknown> = {};
-  // The Brain page's choice used to share the graph look: an old "2d" stays 2D, "3d" becomes the Brain.
-  const atlas = read("kitty.home.look") ?? (read("kitty.graph.look") === "2d" ? "2d" : null);
-  if (atlas === "brain" || atlas === "2d") brain.look = atlas;
   const view = parse(read("kitty.brain.view"));
   if (isObject(view)) {
     // `panel` (whether the View panel is open) stays on this device.

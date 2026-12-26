@@ -384,8 +384,7 @@ Stage 1: done.
   undecorated, always-on-top window (from the page, the tray's "New quick note" or
   `kitty-workspace --quick-note`), with the main window's navigation guard and no IPC.
 - The interface is specified in `docs/design-decisions.md`, sections **One window** and
-  **Softer**. The Brain's 2D map (`web/src/lib/placeMap.ts`) draws the sidebar's places
-  on the canvas graph Aspire also uses (`web/src/lib/graph.ts`). Browser checks run with
+  **Softer**. Aspire draws on a canvas graph (`web/src/lib/graph.ts`). Browser checks run with
   `PLAYWRIGHT_BROWSERS_PATH=<browser-store-path> PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=true node --test web/tests/<name>.browser.test.mjs`;
   NixOS browsers are supplied by `nix shell nixpkgs#playwright-driver.browsers`.
 - 2026-11-03: Agents reach notes as blocks (platform design, "Block API"). With the

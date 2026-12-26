@@ -1,4 +1,4 @@
-// The canvas map behind Aspire and the Brain's 2D view (src/lib/graph.ts), with a real pointer.
+// The canvas map behind Aspire (src/lib/graph.ts), with a real pointer.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";

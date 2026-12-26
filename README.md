@@ -77,7 +77,7 @@ In rika!, a paragraph can belong to a project, a question and next Tuesday's stu
 
 **Give it somewhere to go.** Press play on a class and the timer runs. Keep flashcards beside the material you're learning, put the next step on your calendar or task list, set a goal, and see what moves it. The one thing to do next stays at the top of the sidebar, wherever you are.
 
-**Follow the thread.** The Brain is a map of everything you've written, studied and planned. If you'd rather have flat ground, the 2D map shows your sections and how they connect.
+**Follow the thread.** The Brain is a map of everything you've written, studied and planned. Turn it, zoom in, or open one part on its own.
 
 **Hand off the loose ends.** Rika reads what changed overnight and tells you in a few lines. She drafts the replies and you send them. Type to her, or talk if you turn Voice on, and press **Ctrl + R** to bring her up over whatever page you're on. She thinks with a cloud model on your own key, so what she reads to answer you leaves your computer. Without a key she only runs simple commands.
 
@@ -143,7 +143,7 @@ over. Everything stops if your system asks for less motion.
 | **ApplyAI** · optional | Career: Jobs. It fills forms but **never submits an application** and never invents facts about the applicant. |
 | **Resumes** · download | Write resumes from one set of facts, drawn beside your text in ten looks, in rika! or in a window of its own. Rika suggests wordings only after you allow it, and only what your facts support. |
 | **Math**, **LearnHarness**, **Voice** · download | Checked math practice, the LearnHarness app inside Study, and talking to Rika. Each fetches what it needs when you turn it on. |
-| **Brain** · download | Your workspace as a 3D brain or a 2D map, as its own view. |
+| **Brain** · download | Your workspace as a 3D brain, as its own view. |
 
 The installer carries the window, Rika and the core. Everything heavier is a **pack**: it downloads from the release
 when you switch its module on, is checked against a signed list, and is removed when you switch it off and say so.

@@ -124,7 +124,7 @@ these of their decisions still hold.
 - **The dither** is the one ornament, from Cram: a strip of grain under the current place and tab, a band on a card that stands for something with a colour, meters, the grain in the ask field. Drawn once at device pixels (`dither.ts`); a theme only colours it.
 - **Type:** Inter for everything read; Geist Pixel for a page's one big number; JetBrains Mono only for code and terminals; Fredoka for the wordmark. Sentence case, no tracking, no capitals.
 - **Settings** are ten pages: Look, Modules, Notifications, Rika, Accounts, Keys, Devices and apps, Agents, Backup, Advanced. Motion is Off, Calm or Lively (Lively is the Animations download: pages rise into place and the marker of where you are slides; turning pages, tilting widgets and press rings are gone).
-- **The Brain's 2D view** is the sidebar's places as a map; hiding sections by dragging them, and the sections list, are gone.
+- **The Brain** is one view. The 2D map of the sidebar's places is gone (owner, 26 Dec 2026: "get rid of 2D"): it said what the sidebar says.
 - **Themes** keep their colours, surfaces, art and corners; they dress the panes, the current place, titles and the frame, and never move the layout by more than their frame.
 
 ## Softer (23 Dec 2026, evening: the owner's feedback on One window; it wins over the section above)
@@ -135,4 +135,4 @@ these of their decisions still hold.
 - **Notes** is one page: one list of everything written (pages, quick notes, sheets, maps, documents) by when it changed, and what is open beside it. The notebook tree, the five tabs, the quick-note wall, the sheet list and the map and document pickers are gone.
 - **Study** opens on your classes in their colours, each with a play button; while a focus runs its class fills the left with the time. To do and the week stand beside it. The pixel clock, Tools, Study's own maps and the guide panel are gone; plans are the Exams tab.
 - **No component library.** The Bracket package's stylesheet and four fonts were loaded at every start only to be overridden. Its one control still in use, the segmented switch, is `ui/Select.svelte`'s own; what the app took from its reset is the `reset` layer in `styles.css`. The 16 colour roles keep their `--br-*` names.
-- **A map stands still.** On Aspire and the Brain's 2D view a change places what is new and moves nothing that stood; how they are laid out is no longer a setting.
+- **A map stands still.** On Aspire a change places what is new and moves nothing that stood; how they are laid out is no longer a setting.

@@ -14,7 +14,7 @@ provider and budget, Rika's text chat):
   user's installed Stencil Tern when present (kitty.core.tern). Off means no herdr
   or Tern process, socket or terminal route exists;
 * ``voice``     - Rika's on-device speech to text (faster-whisper);
-* ``brain``     - the atlas home (3D brain and 2D map) and the 3D graph look.
+* ``brain``     - every record and edit as a point in a 3D brain.
 
 Every module but ``workspace`` needs a pack, a download (docs/rust-core-design.md,
 milestone 3): the Brain's web code, or the Python libraries and programs kitty.packs

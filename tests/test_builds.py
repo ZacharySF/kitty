@@ -237,6 +237,7 @@ def test_a_file_from_before_the_cards_loads_without_a_word_and_without_its_old_h
                  "looks": ["agenda:ring"], "tones": [], "spans": ["agenda:1"], "start": "chat", "chat_look": "rail"},
         "appearance": {"title_font": "fraunces", "density": "comfortable"},
         "graph": {"look": "3d", "layout": "sphere", "physics": {"spring": 0.2}},
+        "brain": {"look": "2d", "layout": "wheel"},
         "flashcards": {"look": "graph"}, "study": {"guide_view": "rail"}, "icons": {"on": True}, "looks": {"on": True}, "rika": {"text": "large"},
         "pages": {"moves": [], "widgets": []}, "modes": {"list": [{"id": "work", "name": "Work", "template": "job-search"}], "current": "work"},
     }
@@ -245,6 +246,7 @@ def test_a_file_from_before_the_cards_loads_without_a_word_and_without_its_old_h
     ui = checked.build["ui"]
     assert ui["home"] == document.defaults()["ui"]["home"]
     assert ui["appearance"]["density"] == "comfortable" and "title_font" not in ui["appearance"]
+    assert ui["brain"]["layout"] == "wheel" and "look" not in ui["brain"]
     assert set(ui) == set(document.defaults()["ui"])
 
 
