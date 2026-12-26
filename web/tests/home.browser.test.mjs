@@ -330,6 +330,34 @@ describe("editing", () => {
     await context.close();
   });
 
+  test("with a mouse the question goes to either side like any piece; a laptop with a touch screen shows handles only when a finger needs them", async () => {
+    const { page, problems, context, prefs } = await open({ build: MODES, touch: true });
+    await card(page, "study").waitFor();
+    await edit(page);
+    const handles = (count) => page.waitForFunction((count) => [...document.querySelectorAll(".grip")].filter((grip) => grip.offsetParent).length === count, count);
+    await page.mouse.move(700, 120);
+    await page.mouse.move(720, 140);
+    await handles(0);
+    await drag(page, "ask", 8, 0);
+    await prefIs(() => saved(prefs).places?.ask, [16, 0, 32, 13], "the question did not go to the right");
+    await drag(page, "ask", -16, 0);
+    await prefIs(() => saved(prefs).places.ask, [0, 0, 32, 13], "the question did not go to the left");
+    // The study card beside it, where there is room now.
+    await settled(page);
+    await drag(page, "study", 32, -27);
+    await prefIs(() => [saved(prefs).places.ask, saved(prefs).places.study], [[0, 0, 32, 13], [32, 0, 16, 14]]);
+    const cdp = await context.newCDPSession(page);
+    const at = await rect(card(page, "todo"));
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: at.x + 80, y: at.y + 200 }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await handles(5);
+    await page.waitForTimeout(1100);
+    await page.mouse.move(740, 160);
+    await handles(0);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
   test("a picture goes on the board: pasted, dropped where it is to stand, or picked", async () => {
     const { page, problems, context, prefs } = await open({ build: MODES });
     const stored = () => saved(prefs).cards.filter((id) => /^image-[0-9a-f]{32}$/.test(id));

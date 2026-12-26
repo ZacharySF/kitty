@@ -101,7 +101,7 @@
   /* The question's field. */
   .piece i {
     place-self: center;
-    width: min(56%, 100%);
+    width: 88%;
     height: 20px;
     border: 1px solid var(--hairline);
     border-radius: min(6px, var(--r-panel));

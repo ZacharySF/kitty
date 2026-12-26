@@ -41,6 +41,14 @@
   let width = $state(0);
   const wide = $derived(width >= WIDE);
   let held = $state.raw<{ id: string; items: readonly Item[]; sizing: boolean } | null>(null);
+  /** Whether a finger works the board: it needs a handle, and cannot point at a piece to see what it can do. */
+  let finger = $state(window.matchMedia("(pointer: coarse)").matches);
+  let touched = -Infinity;
+  function feel(event: PointerEvent) {
+    if (event.pointerType === "touch") { finger = true; touched = event.timeStamp; }
+    // A tap can be followed by a mouse's events of its own.
+    else if (event.timeStamp - touched > 1000) finger = false;
+  }
   $effect(() => { holding = held !== null; });
   const shown = $derived(held?.items ?? items);
   const rows = $derived(Math.max(...shown.map((item) => item.y + item.h)));
@@ -237,8 +245,10 @@
   }
 </script>
 
+<svelte:window onpointerdowncapture={editing ? feel : undefined} onpointermovecapture={editing ? feel : undefined} />
+
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="board" class:wide class:editing class:holding={held} bind:this={board} bind:clientWidth={() => width, (value) => { if (value) width = value; }}
+<div class="board" class:wide class:editing class:finger class:holding={held} bind:this={board} bind:clientWidth={() => width, (value) => { if (value) width = value; }}
   style:--columns={COLUMNS} style:--row={`${ROW}px`} style:--rows={rows} style:--spare={SPARE} ondblclick={write}>
   {#if held && wide && !held.sizing}
     {@const place = held.items.find((item) => item.id === held!.id)!}
@@ -429,13 +439,11 @@
     background: var(--solid-raised, var(--solid-panel));
     box-shadow: 0 0 0 1px var(--hairline);
   }
-  @media (any-pointer: coarse) {
-    .grip {
-      display: grid;
-    }
-    .editing .slot > :is(.off, .corner) {
-      opacity: 1;
-    }
+  .finger .grip {
+    display: grid;
+  }
+  .finger.editing .slot > :is(.off, .corner) {
+    opacity: 1;
   }
   @media (max-width: 760px) {
     /* In one column nothing stands beside a piece: each is as tall as what it holds. */

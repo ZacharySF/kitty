@@ -345,8 +345,9 @@ what she found for your goals today ([Rika](#rika)).
 **The board.** Everything on Home stands where you put it. The button at the top right, or
 Ctrl + Shift + Space, starts and ends editing:
 
-- Drag anything, the question with its field too, to any spot. What is in the way moves over,
-  and back when you pass on. It stays exactly where you let go.
+- Drag anything, the question with its field too, to any spot (with a finger, by the handle
+  that shows once you touch the board). What is in the way moves over, and back when you pass
+  on. It stays exactly where you let go.
 - Pull its lower right corner for its size. A taller card shows more.
 - Type in the bar at the bottom: Enter puts the words on the board as a note, or picks the
   page, note, sheet, map or document they name. Drag one from there to drop it on its spot.

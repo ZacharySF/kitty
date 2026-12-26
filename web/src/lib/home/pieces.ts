@@ -20,6 +20,8 @@ export type Piece = { id: string; label: string; size: Size; least: Size } & (
   | { kind: "go"; page: NavItem }
 );
 export const ASK = "ask";
+/** The question stands in the middle, as wide as its field needs: there is room beside it, and it can go to either side. */
+const ASK_PLACE = [8, 0, 32, 13];
 /** What a way to a page or a site takes. */
 export const SHORTCUT: Size = { w: 10, h: 4 };
 /** A note being written that is not stored yet. */
@@ -64,7 +66,7 @@ export function linkOf(text: string): { href: string; label: string } | null {
 
 /** What `id` stands for; null for what this rika! does not know or whose module is off. */
 export function pieceOf(id: string, enabled: readonly string[], external: Externals): Piece | null {
-  if (id === ASK) return { id, label: "Ask Rika", kind: "ask", size: { w: COLUMNS, h: 13 }, least: { w: 24, h: 11 } };
+  if (id === ASK) return { id, label: "Ask Rika", kind: "ask", size: { w: ASK_PLACE[2], h: ASK_PLACE[3] }, least: { w: 24, h: 11 } };
   const [card] = shownCards([id], enabled);
   if (card) return { id, label: card.label, kind: "card", card, size: { w: 16, h: 14 }, least: { w: 9, h: 6 } };
   const [, word, item] = /^([a-z]+)-(\d+|new)$/.exec(id) ?? [];
@@ -84,5 +86,8 @@ export function piecesOf(mode: Pick<HomeMode, "cards">, enabled: readonly string
 }
 /** Where every piece stands: its saved place, or the first that is free. */
 export function boardOf(pieces: readonly Piece[], places: HomeMode["places"] = {}): Item[] {
-  return arrange(pieces.map((piece) => piece.id), places, (id) => pieces.find((piece) => piece.id === id)!.size);
+  const [x, y, w, h] = places[ASK] ?? ASK_PLACE;
+  // The question was as wide as the board at first, and is saved so on boards arranged then.
+  const ask = x === 0 && w === COLUMNS && h === ASK_PLACE[3] ? [ASK_PLACE[0], y, ASK_PLACE[2], h] : [x, y, w, h];
+  return arrange(pieces.map((piece) => piece.id), { ...places, [ASK]: ask }, (id) => pieces.find((piece) => piece.id === id)!.size);
 }

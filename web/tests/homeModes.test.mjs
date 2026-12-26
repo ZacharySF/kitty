@@ -3,6 +3,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {CARDS, MAX_MODES, addMode, isModeChord, moveCard, readyModes, removeMode, resolveModes, shownCards} from '../src/lib/home/modes.ts';
+import {move} from '../src/lib/home/board.ts';
 import {ASK, addressId, boardOf, linkOf, pageId, pictureId, pictureSize, pieceOf, piecesOf, writtenId} from '../src/lib/home/pieces.ts';
 import {DEFAULT_BUILD} from '../src/lib/buildCore.ts';
 import {navigation} from '../src/lib/workspace.ts';
@@ -120,8 +121,17 @@ test('a picture stands on the board under the number it is stored by, in its own
 test('a mode without places gets a full board: the question over it, then its cards three across', () => {
   const items = boardOf(piecesOf({cards: ['today', 'todo', 'note', 'study']}, ALL, []));
   const [ask, ...cards] = items;
-  assert.deepEqual([ask.id, ask.x, ask.y, ask.w], [ASK, 0, 0, 48]);
+  assert.deepEqual([ask.id, ask.x, ask.y, ask.w], [ASK, 8, 0, 32]);
   assert.deepEqual(cards.map((item) => [item.id, item.x, item.y - ask.h]), [['today', 0, 0], ['todo', 16, 0], ['note', 32, 0], ['study', 0, cards[0].h]]);
+});
+
+test('there is room beside the question: a card let go there makes it step aside; one saved as wide as the board stands in the middle', () => {
+  const pieces = piecesOf({cards: ['today', 'todo']}, ALL, []);
+  const places = (items) => items.map(({x, y, w, h}) => [x, y, w, h]);
+  assert.deepEqual(places(move(boardOf(pieces), 'today', {x: 32, y: 0})).slice(0, 2), [[0, 0, 32, 13], [32, 0, 16, 14]]);
+  const cards = {today: [0, 15, 16, 14], todo: [16, 15, 16, 14]};
+  assert.deepEqual(places(boardOf(pieces, {ask: [0, 2, 48, 13], ...cards})), [[8, 2, 32, 13], cards.today, cards.todo]);
+  assert.deepEqual(places(boardOf(pieces, {ask: [3, 0, 40, 12], ...cards}))[0], [3, 0, 40, 12], 'one placed by hand moved');
 });
 
 test('a note that is one line with an address at its end is a link, by its name or its site; anything else is a note', () => {
