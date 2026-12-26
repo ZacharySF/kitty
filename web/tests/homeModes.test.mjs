@@ -3,7 +3,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {CARDS, MAX_MODES, addMode, isModeChord, moveCard, readyModes, removeMode, resolveModes, shownCards} from '../src/lib/home/modes.ts';
-import {ASK, boardOf, linkOf, pageId, pieceOf, piecesOf, writtenId} from '../src/lib/home/pieces.ts';
+import {ASK, addressId, boardOf, linkOf, pageId, pictureId, pictureSize, pieceOf, piecesOf, writtenId} from '../src/lib/home/pieces.ts';
 import {DEFAULT_BUILD} from '../src/lib/buildCore.ts';
 import {navigation} from '../src/lib/workspace.ts';
 
@@ -92,6 +92,29 @@ test('anything written and any page can stand on the board, known by its id; the
   assert.equal(pieceOf('go-m-desk-people', ALL, external).label, 'People');
   assert.equal(writtenId('quick-notes', 7), 'quick-7');
   assert.equal(pageId('m/desk/people'), 'go-m-desk-people');
+});
+
+test('one of the app\'s own addresses is that page, or that note', () => {
+  assert.equal(addressId('calendar'), 'go-calendar');
+  assert.equal(addressId('notes/12'), 'page-12');
+  assert.equal(addressId('quick-notes'), 'go-quick-notes');
+  assert.equal(addressId('m/desk/people'), 'go-m-desk-people');
+  assert.equal(addressId('today'), null, 'Home does not stand on Home');
+  assert.equal(addressId('nowhere'), null);
+});
+
+test('a picture stands on the board under the number it is stored by, in its own proportions', () => {
+  const image = '0a'.repeat(16);
+  assert.equal(pictureId(image), `image-${image}`);
+  const piece = pieceOf(pictureId(image), ALL, []);
+  assert.deepEqual([piece.kind, piece.image, piece.label], ['picture', image, 'Picture']);
+  assert.equal(pieceOf('image-12', ALL, []), null);
+  assert.equal(pieceOf(pictureId(image), ['applyai'], []), null, 'Notes keeps the pictures, and it is off');
+  // A column is 1.3 rows wide on a full window.
+  assert.deepEqual(pictureSize(1600, 1200), {w: 16, h: 16});
+  assert.deepEqual(pictureSize(1200, 1600), {w: 10, h: 17}, 'a tall one is not taller than the window');
+  assert.deepEqual(pictureSize(3000, 500), {w: 16, h: 3});
+  assert.deepEqual(pictureSize(48, 48), {w: 4, h: 5}, 'a small one is not blown up');
 });
 
 test('a mode without places gets a full board: the question over it, then its cards three across', () => {

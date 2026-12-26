@@ -2,6 +2,7 @@
   import { onMount, tick } from 'svelte';
   import Select from './ui/Select.svelte';
   import { api, followApiLink, type TaskRecord } from './api';
+  import { base64 } from './notes/importFile';
   let { notebookId, onimport, documentId = 0, documentRevision = 0, onbeforeimport, ondocumentimport, onimportstate }: {
     notebookId?: number; onimport?: (pageId: number) => void;
     documentId?: number; documentRevision?: number; onbeforeimport?: () => Promise<boolean>;
@@ -53,11 +54,7 @@
     return record.result as T;
   }
   async function encode(file: File): Promise<Upload> {
-    const data = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader(); reader.onerror = () => reject(new Error('Unable to read selected file'));
-      reader.onload = () => resolve(String(reader.result).split(',')[1]); reader.readAsDataURL(file);
-    });
-    return { name: file.name, path: file.webkitRelativePath || file.name, data };
+    return { name: file.name, path: file.webkitRelativePath || file.name, data: await base64(file) };
   }
   async function choose(files: File[]) {
     if (busy || !files.length) return;

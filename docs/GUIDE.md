@@ -353,6 +353,9 @@ Ctrl + Shift + Space, starts and ends editing:
   A web address, with a name before it if you like, becomes a link.
 - Press twice on a free spot to write a note right there. A note on the board is a quick
   note, so it is in Notes too; taking it off the board does not delete it.
+- Paste a picture, drop one from your files on its spot (that works without editing too), or
+  pick one with the button in the bar. It is stored on this computer with the pictures of
+  Notes, at most 1600 pixels wide or tall.
 - With a card in focus the arrow keys move it, Shift + arrows size it and Delete takes it
   off. Ctrl + Z undoes.
 
@@ -365,7 +368,7 @@ Focus, Day off) and an empty one; Enter picks, the bin beside a name removes. **
 names opens it at the ones to add. While editing, type over a mode's name to change it.
 
 Every change is saved as you make it, in the build's `ui.home`. A card whose module is off is
-not drawn but keeps its place. A shared build leaves out your notes and pages.
+not drawn but keeps its place. A shared build leaves out your notes, pages and pictures.
 
 The cards are Today, To do, Quick note, Study, Flashcards, Goals, New jobs, Applications
 and Agents. To do mixes tasks with job reminders; its field adds a task due today. In Quick

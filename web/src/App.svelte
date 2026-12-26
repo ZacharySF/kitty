@@ -42,6 +42,7 @@
   import { setFocusView } from "./lib/rika/focus.svelte";
   import { isModeChord } from "./lib/home/modes";
   import { goalHash } from "./lib/goals/goals";
+  import { bringsAddress } from "./lib/dragged";
 
   type PaneHandle = {
     saveStatus: () => SaveStatus | null;
@@ -336,6 +337,12 @@
     }
     run(activeTab.pane);
   }
+  /** What no page takes would open in place of the app. */
+  function refuseDrop(event: DragEvent) {
+    if (event.defaultPrevented || !bringsAddress(event)) return;
+    event.preventDefault();
+    event.dataTransfer!.dropEffect = "none";
+  }
   const carouselThemes = $derived(shownThemes(buildStore.build.ui.themes.installed, getTheme(buildStore.build.theme.base).id));
   /** Ctrl + O: every tab as a card to pick from. Ctrl + Y: the theme carousel. */
   let overview = $state(false);
@@ -417,7 +424,7 @@
   }
 </script>
 
-<svelte:window onpopstate={readRoute} onhashchange={readRoute} onkeydown={keyboard} />
+<svelte:window onpopstate={readRoute} onhashchange={readRoute} onkeydown={keyboard} ondragover={refuseDrop} />
 <svelte:head><title>{tabLabels.find(tab => tab.id === activeId)?.label} · rika!</title></svelte:head>
 <ThemeLayer />
 {#if view === "today" && buildStore.build.ui.appearance.background === "petals"}<PetalDrift />{/if}

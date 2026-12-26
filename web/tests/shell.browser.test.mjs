@@ -18,6 +18,28 @@ const onPage = (page) => page.evaluate(() => { document.activeElement?.blur?.();
 const current = (page) => places(page).locator('[aria-current="page"]').allInnerTexts().then((texts) => texts.map((text) => text.trim()));
 const tab = (page) => page.locator('[data-page-tabs] [aria-current="page"]');
 
+test("a file let go where nothing takes it does not open in place of the app; Home takes pictures", async () => {
+  const { page, problems, context } = await open("calendar");
+  await place(page, "Calendar").waitFor();
+  // Chrome names a file as one; the desktop app's engine gives its address.
+  const over = (named) => page.evaluate((named) => {
+    const data = new DataTransfer();
+    if (named) data.items.add(new File(["x"], "cat.png", { type: "image/png" }));
+    else data.setData("text/uri-list", "file:///home/me/cat.png");
+    // A drag made by a script keeps no effect that is set on it.
+    Object.defineProperty(data, "dropEffect", { value: "", writable: true });
+    const event = new DragEvent("dragover", { dataTransfer: data, bubbles: true, cancelable: true });
+    document.getElementById("main-content").dispatchEvent(event);
+    return [event.defaultPrevented, data.dropEffect];
+  }, named);
+  for (const named of [true, false]) assert.deepEqual(await over(named), [true, "none"]);
+  await place(page, "Home").click();
+  await page.locator('[data-card="ask"]').waitFor();
+  for (const named of [true, false]) assert.deepEqual(await over(named), [true, "copy"]);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
 describe("sidebar", () => {
   test("it lists every place in four short sections, marks the one on screen and opens the one pressed; Settings, search and the bell stand at its top", async () => {
     const { page, problems, context } = await open("calendar");

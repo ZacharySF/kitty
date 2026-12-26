@@ -144,6 +144,7 @@ const shortcutGroups: ShortcutGroup[] = [
       ["Ctrl + Space", "Math"],
       ["Ctrl + Shift + Space", "Edit the board; again when done"],
       ["Two presses on a free spot", "Write a note there, while editing"],
+      ["Ctrl + V", "Put a picture there, while editing"],
       ["Arrows · Shift + arrows", "Move · size the card in focus, while editing"],
       ["Delete · Ctrl + Z", "Take it off · undo, while editing"],
       ["Ctrl + Shift + M", "Every mode, and more to add"],
