@@ -42,7 +42,7 @@ APPLYAI_POSTS = ("/api/jobs/add", "/api/automation/start", "/api/resumes/registe
 APPLYAI_FRONT_GETS = ("/api/jobs", "/api/resumes", "/api/reminders", "/api/pipeline")
 APPLYAI_FRONT_POSTS = ("/api/reminders",)
 # The calendar's local routes are rika-server's (tests/test_calendar.py); these two are Python's.
-WORKSPACE_GETS = ("/api/calendar/google/status", "/api/notes", "/api/schema", "/api/study", "/api/flashcards",
+WORKSPACE_GETS = ("/api/calendar/google/status", "/api/notes", "/api/schema", "/api/study/subjects", "/api/flashcards",
                   "/api/opportunities", "/api/atlas/sections/notes")
 WORKSPACE_POSTS = ("/api/notes/pages", "/api/calendar/import/preview", "/api/schema/create",
                    "/api/ai/preview", "/api/ai/mind-map/preview", "/api/ai/run",

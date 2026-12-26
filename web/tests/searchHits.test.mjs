@@ -28,7 +28,7 @@ test('a hit opens its record: a note page by link, a job in its drawer, a card t
   assert.deepEqual(hitTarget(hit('tag', 'abc', 'settings')), { hash: '#settings/advanced' });
   assert.deepEqual(hitTarget(hit('flashcard_note', 3, 'flashcards')),
     { view: 'flashcards', storage: ['kitty.flashcards.open-note', '3'] });
-  assert.deepEqual(hitTarget(hit('study_task', 9, 'study')), { view: 'study', storage: ['kitty.study.open-task', '9'] });
+  assert.deepEqual(hitTarget(hit('study_subject', 9, 'settings')), { hash: '#settings/advanced' });
   assert.deepEqual(hitTarget(hit('calendar_event', 'evt', 'calendar')), { view: 'calendar' });
 });
 

@@ -18,10 +18,10 @@ test('keyboard help lists only reachable shortcuts',()=>{
   assert.deepEqual(titles([]),['Everywhere','Home']);
   assert.ok(titles(['brain']).includes('Brain'));
   assert.ok(titles(['voice']).includes('Talk to Rika'));
-  assert.ok(titles(['workspace']).includes('Study'));
+  assert.ok(titles(['workspace']).includes('Calendar'));
   assert.ok(!titles(['workspace']).includes('Finding jobs'));
   assert.ok(titles(['applyai']).includes('Finding jobs'));
-  assert.ok(!titles(['applyai']).includes('Study'));
+  assert.ok(!titles(['applyai']).includes('Calendar'));
   const keys=(enabled)=>shortcutsFor(enabled).flatMap(group=>group.shortcuts.map(([key])=>key));
   // Ctrl + X / C / V are the clipboard's.
   for (const enabled of [[], ['applyai'], ['workspace']])

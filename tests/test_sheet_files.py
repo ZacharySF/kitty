@@ -103,7 +103,7 @@ def test_day_first_dates_are_recognised_when_a_day_exceeds_twelve(workspace):
 
 def test_csv_import_creates_a_typed_sheet_in_a_class(workspace):
     conn = workspace.conn
-    subject = study.save_entity(conn, "subjects", {"name": "Quant"})["item"]["id"]
+    subject = study.save_subject(conn, {"name": "Quant"})["item"]["id"]
     sheet = sheet_files.import_sheet(conn, {"format": "csv", "data": "Problem,Score\n1a,4\n2b,x\n",
                                             "title": "Set 3", "subject_id": subject})
     assert sheet["title"] == "Set 3" and sheet["subject_id"] == subject

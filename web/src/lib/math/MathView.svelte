@@ -177,13 +177,13 @@
     mixedRun += 1;
   }
 
-  /** Practice can start a Study cycle on Math (Settings), never interrupting one already running. */
+  /** Practice can start the focus timer on Math (Settings), never interrupting one already running. */
   async function practising() {
     if (!settings.focus) return;
     try {
       await startMathFocus();
     } catch (cause) {
-      error = `Study focus didn't start: ${(cause as Error).message}`;
+      error = `The focus timer didn't start: ${(cause as Error).message}`;
     }
   }
 

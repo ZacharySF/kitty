@@ -144,9 +144,10 @@ describe("page header", () => {
   test("every page has its name once, in the same place, and only what is inside the pane scrolls", async () => {
     const { page, problems, context } = await open("calendar", { viewport: { width: 1280, height: 720 } });
     await title(page).waitFor();
-    const views = await page.evaluate(async () => (await import("/src/lib/workspace.ts")).navigation.map((item) => item.id));
+    // Home and Study (Cram's own pages) fill the pane and have no header.
+    const views = await page.evaluate(async () => { const { BARE, navigation } = await import("/src/lib/workspace.ts"); return navigation.map((item) => item.id).filter((id) => !BARE.includes(id)); });
     let seat = null;
-    for (const view of views.filter((id) => id !== "today")) {
+    for (const view of views) {
       await page.evaluate((view) => (location.hash = view), view);
       await at(page, `#${view}`);
       // The page's own code has arrived when the first loader is gone.
@@ -282,6 +283,55 @@ describe("next step", () => {
     await page.getByRole("button", { name: "What's next" }).click();
     await page.locator(".next-list").getByRole("button", { name: "Stop", exact: true }).click();
     await next.getByText(/^\d\d:\d\d$/).waitFor({ state: "detached" });
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+});
+
+describe("the timer, which has no page of its own", () => {
+  test("pressing it opens its controls where you are; folded, it pauses and goes on", async () => {
+    const { page, problems, context } = await open("goals");
+    page.on("dialog", (dialog) => void dialog.accept());
+    const next = page.locator(".next"), list = page.locator(".next-list");
+    await page.getByRole("button", { name: "What's next" }).click();
+    await list.getByRole("button", { name: "Start focus" }).click();
+    await next.getByRole("button", { name: /^Focus \d\d:\d\d/ }).click();
+    await list.getByRole("button", { name: "Stop", exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => location.hash), "#goals");
+    await page.keyboard.press("Escape");
+    await onPage(page);
+    await page.keyboard.press("[");
+    await page.waitForFunction(() => document.querySelector(".side").getBoundingClientRect().width < 80);
+    await next.getByRole("button", { name: /^Pause · Focus \d\d:\d\d/ }).click();
+    await next.getByRole("button", { name: /^Resume · Focus \d\d:\d\d/ }).waitFor();
+    await onPage(page);
+    await page.keyboard.press("[");
+    await page.getByRole("button", { name: "What's next" }).click();
+    await list.getByRole("button", { name: "Stop", exact: true }).click();
+    await next.getByText(/^\d\d:\d\d$/).waitFor({ state: "detached" });
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("its settings stand beside it: how long a focus and a break are, and how each ends", async () => {
+    const { page, problems, context } = await open("goals");
+    await page.getByRole("button", { name: "What's next" }).click();
+    const list = page.locator(".next-list");
+    await list.getByRole("button", { name: "Timer settings" }).click();
+    const saved = () => page.waitForResponse((response) => response.url().endsWith("/api/study/settings") && response.ok()).then((response) => response.json());
+    for (const [label, option, field, seconds] of [["Focus length", "45 min", "focus_seconds", 2700], ["Break length", "10 min", "short_break_seconds", 600]]) {
+      await list.getByRole("combobox", { name: label }).click();
+      const answer = saved();
+      await page.getByRole("option", { name: option, exact: true }).click();
+      const { settings } = await answer;
+      assert.equal(settings[field], seconds, label);
+      await list.getByRole("combobox", { name: label }).getByText(option).waitFor();
+    }
+    const answer = saved();
+    const sound = list.getByRole("checkbox", { name: "Sound at phase end" });
+    const was = await sound.isChecked();
+    await sound.click();
+    assert.equal((await answer).settings.sound, !was);
     assert.deepEqual(problems, []);
     await context.close();
   });

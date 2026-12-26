@@ -636,8 +636,8 @@ describe("against the real demo backend", () => {
 
 describe("launchers", () => {
   test("Ctrl K 'Mental math sprint' and 'Next math lesson' open Math on that mode", async () => {
-    const { page, problems, context } = await open("study");
-    await page.getByRole("heading", { name: "Study", level: 1 }).waitFor({ timeout: 90_000 });
+    const { page, problems, context } = await open("notes");
+    await page.getByRole("heading", { name: "Notes", level: 1 }).waitFor({ timeout: 90_000 });
     const palette = async (text, label) => {
       await page.keyboard.press("Control+k");
       const dialog = page.getByRole("dialog", { name: "Search rika!" });
@@ -654,7 +654,7 @@ describe("launchers", () => {
     await context.close();
   });
 
-  test("with focus practice on, a sprint starts a Study cycle on the Math class", async () => {
+  test("with focus practice on, a sprint starts the focus timer on the class Math", async () => {
     const { page, problems, context } = await open("math", {
       storage: { "kitty.math.mode": "sprint", "kitty.math.settings": JSON.stringify({ mode: "zetamac", duration_s: 30, ops: ["add"], focus: true }) },
     });
@@ -662,7 +662,7 @@ describe("launchers", () => {
       await page.getByRole("group", { name: "Mental math sprint" }).getByRole("button", { name: "Start sprint" }).click();
       await page.waitForResponse((response) => response.url().endsWith("/api/study/timer") && response.request().method() === "POST" && response.ok());
       const timer = await page.evaluate(async () => (await (await fetch("/api/study/timer", { cache: "no-store", headers: { "X-Kitty-Secret": window.__KITTY_UI_SECRET__ } })).json()).timer);
-      const subjects = await page.evaluate(async () => (await (await fetch("/api/study", { cache: "no-store", headers: { "X-Kitty-Secret": window.__KITTY_UI_SECRET__ } })).json()).subjects);
+      const subjects = await page.evaluate(async () => (await (await fetch("/api/study/subjects", { cache: "no-store", headers: { "X-Kitty-Secret": window.__KITTY_UI_SECRET__ } })).json()).subjects);
       assert.equal(timer.status, "running");
       assert.equal(subjects.find((subject) => subject.id === timer.subject_id)?.name, "Math");
     } finally {

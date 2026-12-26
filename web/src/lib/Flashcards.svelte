@@ -175,8 +175,8 @@
   }
 
   function draftFrom(event: Event) {
-    const { purpose, text, page_id } = (event as CustomEvent<{ purpose: string; text: string; page_id?: string }>).detail ?? {};
-    if (!pane.active || purpose !== "flashcards") return;
+    if (!pane.active) return;
+    const { text, page_id } = (event as CustomEvent<{ text: string; page_id?: string }>).detail;
     leave();
     drafting = { text, pageId: page_id ?? "" };
   }
@@ -193,14 +193,14 @@
     } catch { /* Without storage, pages can still hand over through their events. */ }
   });
   onMount(() => {
-    window.addEventListener("kitty-study-text", draftFrom);
+    window.addEventListener("kitty-card-text", draftFrom);
     window.addEventListener("kitty-flashcards-changed", load);
     try {
       const saved = JSON.parse(sessionStorage.getItem(PRACTICE_KEY) || "null");
       if (saved && typeof saved.study_id === "string" && typeof saved.deck_id === "number" && typeof saved.search === "string" && saved.mode === "cram") resumable = saved;
     } catch { /* Nothing to go on with. */ }
     return () => {
-      window.removeEventListener("kitty-study-text", draftFrom);
+      window.removeEventListener("kitty-card-text", draftFrom);
       window.removeEventListener("kitty-flashcards-changed", load);
     };
   });

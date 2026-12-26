@@ -351,3 +351,46 @@ def test_rika_learnings_table_keeps_kinds_json_and_one_row_per_key(tmp_path):
                 conn.execute(statement)
     finally:
         conn.close()
+
+
+def test_projects_and_tasks_study_kept_leave_the_search_index_and_an_asked_check_in_still_has_answers(tmp_path):
+    """069: Study is Cram. The rows stay in their tables; nothing finds them, and Rika's task tools know one kind of task."""
+    import json
+    import shutil
+
+    from kitty.core import search
+    from kitty.core.rika import tools
+
+    early = tmp_path / "before-cram"
+    early.mkdir()
+    for migration in available_migrations():
+        if migration.version < 69:
+            shutil.copy(migration.path, early / migration.path.name)
+    conn = connect(tmp_path / "study.sqlite")
+    try:
+        migrate(conn, early)
+        conn.execute("INSERT INTO study_projects(name) VALUES('Quantum report')")
+        conn.execute("INSERT INTO study_tasks(title) VALUES('Quantum homework')")
+        conn.execute("INSERT INTO study_subjects(name) VALUES('Quantum optics')")
+        conn.execute("INSERT INTO search_docs(kind,ref,title) VALUES('study_task','7','Quantum reading')")
+        conn.execute("INSERT INTO rika_messages(id,conversation_id,role,text,created_at) VALUES('m','c','rika','Did you finish?','t')")
+        old = [{"tool": "complete_task", "args": {"task_id": "t1", "kind": "task"}},
+               {"tool": "reschedule_task", "args": {"task_id": "t1", "kind": "task", "due": "tomorrow"}}]
+        for ident, status in (("asked", "pending"), ("done", "applied")):
+            conn.execute("INSERT INTO rika_plans(id,message_id,request_id,items_json,segments_json,duration_s,status,created_at)"
+                         " VALUES(?,'m','m',?,'[]',0,?,'t')", (ident, json.dumps([{"calls": old}]), status))
+        migrate(conn)
+        assert [(hit["kind"], hit["title"], hit["view"]) for hit in search.search(conn, "quantum")["hits"]] == [
+            ("study_subject", "Quantum optics", "settings")]
+        conn.execute("UPDATE study_tasks SET title='Quantum again'")
+        assert conn.execute("SELECT count(*) FROM search_pending").fetchone()[0] == 0
+        assert search.check(conn)["ok"] and search.check(conn)["missing_triggers"] == []
+        assert conn.execute("SELECT count(*) FROM study_projects").fetchone()[0] == conn.execute(
+            "SELECT count(*) FROM study_tasks").fetchone()[0] == 1
+        registry = tools.registry()
+        for item in json.loads(conn.execute("SELECT items_json FROM rika_plans WHERE id='asked'").fetchone()[0]):
+            for call in item["calls"]:
+                tools.validate(registry[call["tool"]].parameters, call["args"])
+        assert '"kind"' in conn.execute("SELECT items_json FROM rika_plans WHERE id='done'").fetchone()[0]
+    finally:
+        conn.close()

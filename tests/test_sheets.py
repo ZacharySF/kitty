@@ -9,7 +9,7 @@ from kitty.core import block_api, sheets, study
 
 
 def _subject(conn, name="Linear algebra"):
-    return study.save_entity(conn, "subjects", {"name": name})["item"]["id"]
+    return study.save_subject(conn, {"name": name})["item"]["id"]
 
 
 def _col(sheet, name):
@@ -161,7 +161,7 @@ def test_a_deleted_class_leaves_its_sheets_unassigned(workspace):
     subject = _subject(conn, "Chemistry")
     sheets.create(conn, "Labs", subject_id=subject)
     revision = conn.execute("SELECT revision FROM study_subjects WHERE id=?", (subject,)).fetchone()[0]
-    study.save_entity(conn, "subjects", {"action": "delete", "id": subject, "revision": revision})
+    study.save_subject(conn, {"action": "delete", "id": subject, "revision": revision})
     assert sheets.get(conn, 1)["subject_id"] is None and sheets.get(conn, 1)["subject"] is None
     assert sheets.list_sheets(conn, subject_id=subject) == []
 

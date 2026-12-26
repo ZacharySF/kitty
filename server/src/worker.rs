@@ -46,8 +46,9 @@ pub struct Worker {
     pub digest: Option<crate::bootstrap::DigestSettings>,
     /// The packs the worker has and lacks (`kitty.packs.readiness`).
     pub packs: WorkerPacks,
-    /// The loopback ports of the worker's framed external-module servers, fixed at its start-up
-    /// (`kitty.web_external_modules`); the front's Content-Security-Policy frames them.
+    /// The loopback ports the worker's pages frame, fixed at its start-up: add-ons' servers
+    /// (`kitty.web_external_modules`) and the door to Cram while Study may show it (`kitty.web_cram`).
+    /// The front's Content-Security-Policy allows them.
     pub frame_ports: Vec<u16>,
     /// The folder of the math textbook's `exercises.json` (`kitty.core.math.textbook.directory()`).
     pub math_textbook: Option<std::path::PathBuf>,
@@ -120,8 +121,9 @@ fn loopback_port(origin: &str) -> Option<u16> {
 
 impl Worker {
     /// Start the worker for the front at `public_origin` and wait for its readiness line.
-    /// `packs` is `$KITTY_PACKS`, the installed packs' folders (crate::packs `worker_env`).
-    pub async fn start(launch: &Launch, public_origin: &str, flags: &[String], packs: &str) -> Result<Self, WorkerError> {
+    /// `environment` adds what only the front knows: `$KITTY_PACKS`, the installed packs' folders
+    /// (crate::packs `worker_env`), and `$KITTY_CRAM_DOOR`, the port of the door to Cram (crate::cram).
+    pub async fn start(launch: &Launch, public_origin: &str, flags: &[String], environment: &[(&str, String)]) -> Result<Self, WorkerError> {
         let front_secret = crate::auth::token_hex(32);
         let ui_session = format!("ui-{}", crate::auth::token_hex(12));
         let mut child = Command::new(&launch.program)
@@ -130,7 +132,7 @@ impl Worker {
             .arg("--public-origin")
             .arg(public_origin)
             .args(flags)
-            .env("KITTY_PACKS", packs)
+            .envs(environment.iter().map(|(name, value)| (name, value)))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())

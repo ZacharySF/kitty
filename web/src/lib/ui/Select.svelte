@@ -51,6 +51,7 @@
     oncreate,
     createLabel = (query: string) => `Create “${query}”`,
     createAlways = false,
+    onopen,
     onchange,
   }: {
     value?: string;
@@ -69,6 +70,8 @@
     createLabel?: (query: string) => string;
     /** Keeps the create row (e.g. "New deck") even before anything is typed. */
     createAlways?: boolean;
+    /** For options that are looked up when somebody looks at them. */
+    onopen?: () => void;
     onchange?: (value: string) => void;
   } = $props();
 
@@ -138,6 +141,7 @@
   }
 
   function opened(panel: HTMLElement) {
+    onopen?.();
     if (triggerElement) panel.style.minWidth = `${Math.max(triggerElement.offsetWidth, 200)}px`;
     query = "";
     const selected = all.findIndex((option) => option.value === value);

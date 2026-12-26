@@ -38,7 +38,7 @@ def _(pattern: str) -> re.Pattern:
 PATTERNS = (
     ("terminal", _(r"open (?:a |the |new |a new )?(?:terminal|tern(?: window)?)")),
     ("view", _(r"(?:open|go to|show(?: me)?) (?:the |my )?(?P<view>[\w &-]{2,40}?)(?: view| page)?")),
-    ("task", _(r"add (?:a |an )?(?:todo|task)(?: to)? (?P<title>.+)")),
+    ("task", _(r"(?:add (?:a |an )?(?:todo|(?:study )?task)(?: to)?|(?:new )?study task) (?P<title>.+)")),
     ("event", _(r"add (?:an? )?event (?P<title>.+)")),
     ("node", _(r"add (?:a |an )?(?:canvas )?(?:node|sticky(?: note)?) (?P<text>.+)")),
     ("connect_nodes", _(r"connect (?:the )?nodes? (?P<a>.+?) (?:to|and|with) (?P<b>.+)")),
@@ -48,8 +48,7 @@ PATTERNS = (
     ("card", _(r"(?:new|add(?: a)?|make(?: a)?) (?:flash)?card (?P<front>.+?) ?/ ?(?P<back>.+)")),
     ("page", _(r"(?:new|create(?: a)?|make(?: a)?|add(?: a)?) (?:note )?page (?P<title>.+)")),
     ("append", _(r"append (?P<text>.+) to (?:the page )?(?P<page>.+)")),
-    ("subject", _(r"(?:new|add(?: a)?) (?:study )?subject (?P<name>.+)")),
-    ("study_task", _(r"(?:new |add (?:a )?)?study task (?P<title>.+?)(?: for (?P<subject>.+))?")),
+    ("subject", _(r"(?:new|add(?: a)?) (?:(?:study )?subject|class) (?P<name>.+)")),
     ("search", _(r"(?:find|search(?: for)?|look up) (?P<query>.+)")),
     ("worker", _(r"start (?:an? |the )?(?P<kind>omp|claude|codex|agent|worker)(?: agent| worker)?"
                  r"(?: (?:to|on|for) (?P<task>.+))?")),
@@ -137,11 +136,6 @@ def _plan(name: str, match: re.Match, conn: sqlite3.Connection) -> Plan | None:
         return Plan([("append_block", {"text": group["text"], "page": group["page"]})])
     if name == "subject":
         return Plan([("create_subject", {"name": group["name"]})])
-    if name == "study_task":
-        args = {"title": group["title"]}
-        if group["subject"]:
-            args["subject"] = group["subject"]
-        return Plan([("create_study_task", args)])
     if name == "search":
         return Plan([("search", {"query": group["query"]})])
     if name == "worker":

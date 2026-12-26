@@ -1,25 +1,13 @@
 import { api } from "../api";
+import { createClass, loadClasses } from "../noteClasses";
+import { deviceZone, type TimerResult } from "../studyTimer.svelte";
 
-/** The Study timer is the one timer: Math only starts a cycle on its Math subject, creating that subject once. */
-type Subject = { id: number; name: string };
-type TimerState = { timer: { revision: number; status: "idle" | "running" | "paused" }; settings: { timezone: string } };
-
-const MATH_SUBJECT = "Math";
-const MATH_COLOR = "#5b8def";
-
-/** Starts a Study cycle tagged Math, unless one is already running. */
+/** Starts the one focus timer on the class Math, which is made once; a timer already running stays as it is. */
 export async function startMathFocus(): Promise<void> {
-  const [state, { subjects }] = await Promise.all([api<TimerState>("/study/timer"), api<{ subjects: Subject[] }>("/study")]);
-  if (state.timer.status !== "idle") return;
-  const subject = subjects.find((item) => item.name.toLowerCase() === MATH_SUBJECT.toLowerCase())
-    ?? (await api<{ item: Subject }>("/study/subjects", { action: "save", name: MATH_SUBJECT, color: MATH_COLOR })).item;
+  const [{ timer }, classes] = await Promise.all([api<TimerResult>("/study/timer"), loadClasses(true)]);
+  if (timer.status !== "idle") return;
+  const math = classes.find((one) => one.name.toLowerCase() === "math") ?? (await createClass("Math"));
   window.dispatchEvent(new CustomEvent("kitty-study-unlock-sound"));
-  await api("/study/timer", {
-    action: "start",
-    revision: state.timer.revision,
-    request_id: crypto.randomUUID(),
-    subject_id: subject.id,
-    timezone: state.settings.timezone,
-  });
+  await api("/study/timer", { action: "start", revision: timer.revision, request_id: crypto.randomUUID(), subject_id: math.id, timezone: deviceZone });
   window.dispatchEvent(new CustomEvent("kitty-study-changed"));
 }

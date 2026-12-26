@@ -92,7 +92,7 @@ test("a subject-linked event has the subject's colour and none to pick", async (
   const { page, problems, context } = await calendar();
   await open(page, "Optics lecture");
   await more(page);
-  assert.equal((await drawer(page).getByRole("combobox", { name: "Study subject" }).textContent()).trim(), "Physics");
+  assert.equal((await drawer(page).getByRole("combobox", { name: "Class" }).textContent()).trim(), "Physics");
   assert.equal(await colours(page).count(), 0, "a colour can be picked although the subject sets it");
   assert.deepEqual(problems, []);
   await context.close();
@@ -113,8 +113,8 @@ test("an unlinked event picks a palette slot live and saves the slot, or links a
 
   await open(page, "Lunch with Mira");
   await more(page);
-  await drawer(page).getByRole("combobox", { name: "Study subject" }).click();
-  await page.getByRole("listbox", { name: "Study subject" }).getByRole("option", { name: "Physics" }).click();
+  await drawer(page).getByRole("combobox", { name: "Class" }).click();
+  await page.getByRole("listbox", { name: "Class" }).getByRole("option", { name: "Physics" }).click();
   await colours(page).waitFor({ state: "detached" });
   await until(async () => (await tone(block(page, "Lunch with Mira"))) === "rgb(49, 162, 188)", "linking recolours live");
   await drawer(page).getByRole("button", { name: "Save" }).click();

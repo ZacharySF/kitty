@@ -3,7 +3,7 @@
   import { PALETTE, cssColor, isSlot, subjectOf, type Subject } from "./palette";
 
   /**
-   * Study subject plus colour for a calendar or an event. A linked subject (its own, or `inherited` from the
+   * Class plus colour for a calendar or an event. A linked subject (its own, or `inherited` from the
    * event's calendar) sets the colour, so there is none to pick; otherwise a row of the theme's colours.
    */
   let { subjects, subject = $bindable(), color = $bindable(), inherited = null }: {
@@ -22,10 +22,10 @@
 {/snippet}
 
 {#if subjects.length}
-  <div class="field"><span>Subject</span>
-    <Select label="Study subject" kind="list" value={own ? String(own.id) : ""}
+  <div class="field"><span>Class</span>
+    <Select label="Class" kind="list" value={own ? String(own.id) : ""}
       onchange={(value) => (subject = value ? Number(value) : null)}
-      options={[{ value: "", label: inherited?.subject ? `${inherited.subject.name}, from ${inherited.name}` : "No subject", color: inherited?.subject?.color },
+      options={[{ value: "", label: inherited?.subject ? `${inherited.subject.name}, from ${inherited.name}` : "No class", color: inherited?.subject?.color },
         ...subjects.map((item) => ({ value: String(item.id), label: item.name, color: item.color }))]} />
   </div>
 {/if}

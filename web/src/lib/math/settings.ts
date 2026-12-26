@@ -6,7 +6,7 @@ export type MathSettings = {
   mode: SprintMode;
   duration_s: number;
   ops: Operation[];
-  /** Start a Study focus cycle on the Math subject when a sprint or lesson starts. */
+  /** Starts the focus timer on the class Math when a sprint or lesson starts. */
   focus: boolean;
 };
 

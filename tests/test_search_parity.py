@@ -75,8 +75,6 @@ def populate(conn, rng: random.Random, size: int = 30) -> None:
             tags.create(conn, {"name": f"Tag {index} {rng.choice(WORDS)}"[:60], "keywords": [rng.choice(WORDS)[:30]],
                                "aliases": [f"alias{index}"]})
         conn.execute("INSERT INTO study_subjects(name) VALUES(?)", (_text(rng) or "Subject",))
-        conn.execute("INSERT INTO study_tasks(title,checklist_json) VALUES(?,?)", (_text(rng) or "Task", json.dumps(
-            [{"id": "a", "text": _text(rng), "done": False}, "loose", {"text": 3}] if index % 2 else {"text": "not a list"})))
         conn.execute("""INSERT INTO calendar_events(id,calendar_id,title,start,end,timezone,data,updated_at,source_key)
             VALUES(?,'personal',?,'2026-02-01','2026-02-02','UTC',?,?,?)""",
                      (f"evt{index}", _text(rng) or "Event", json.dumps({"description": _text(rng)}) if index % 4 else "{bad",
@@ -134,7 +132,7 @@ def test_sync_writes_the_rows_python_writes(workspace, tmp_path, seed):
         # A second change set: updates and deletes queue the same records again.
         for target in (conn, other):
             target.execute("UPDATE study_subjects SET name=name||' renamed' WHERE id % 2 = 0")
-            target.execute("DELETE FROM study_tasks WHERE id % 3 = 0")
+            target.execute("DELETE FROM calendar_tasks WHERE id LIKE '%3'")
             target.execute("UPDATE companies SET display_name='Renamed Optics' WHERE id=(SELECT MIN(id) FROM companies)")
             target.execute("UPDATE flash_types SET fields=? WHERE id % 2 = 1", (json.dumps(["Back", "Front"]),))
             target.execute("UPDATE jobs SET jd_text='&lt;b&gt; plain' WHERE id % 4 = 1")

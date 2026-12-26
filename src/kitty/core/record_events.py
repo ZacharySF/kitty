@@ -57,6 +57,7 @@ NON_CONTENT_PREFIXES = frozenset({
     "sheets",
     "math",  # practice controls; math_attempts and math_sprints are their own history
     "resume",  # the resumes are files with a history of their own
+    "cram",  # Cram keeps its own data; rika! only starts it
 })
 #: Non-content routes inside content sections.
 SKIP = tuple(re.compile(pattern) for pattern in (
@@ -138,11 +139,7 @@ ROUTES = (
     _route(rf"/api/documents/{ID}", "document", "save"),
     _route(r"/api/documents", "document", "create"),
     _route(r"/api/documents/import", "document", "import"),
-    _route(r"/api/study/(subjects|projects|targets|tasks|exams|plan)",
-           lambda match, body: _singular(match[1]), _body_action()),
-    _route(r"/api/study/sessions", "session", _body_action(), logged=lambda body: body.get("id") is None),
-    _route(r"/api/study/guide", "guide", "save"),
-    _route(r"/api/study/generate-plan", "plan", "generate"),
+    _route(r"/api/study/subjects", "subject", _body_action()),
     _route(r"/api/schema/(create|import|add-node|save|delete|undo|import-jobs)", "map", _group),
     _route(r"/api/schema/backlinks/apply", "map", "link"),
     _route(r"/api/opportunities", "opportunity", "create"),

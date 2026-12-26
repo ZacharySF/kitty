@@ -1,6 +1,6 @@
 //! Files let go on the window (Linux). WebKitGTK tells a page nothing about them, so they are read here and handed to the
-//! page as a `kitty:files` event, which Home takes pictures from. Links, words and what the page itself drags reach it as
-//! in any browser.
+//! page as a `kitty:files` event: Home takes pictures from it, Study gives it to Cram. Links, words and what the page itself
+//! drags reach it as in any browser.
 use std::{cell::RefCell, fs, path::{Path, PathBuf}, rc::Rc, thread};
 
 use base64::Engine;

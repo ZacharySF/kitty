@@ -5,7 +5,7 @@
 </script>
 
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import { createAttachmentKey } from "svelte/attachments";
 
   /**
@@ -91,7 +91,8 @@
     if (!open || !node) return;
     node.showPopover?.();
     place();
-    onopen?.(node);
+    // Once: what it reads must not open it again.
+    untrack(() => onopen?.(node));
     if (focus === "first") (node.querySelector<HTMLElement>("[data-autofocus]") ?? node.querySelector<HTMLElement>(FOCUSABLE) ?? node).focus({ preventScroll: true });
     else if (focus === "panel") node.focus({ preventScroll: true });
     const outside = (event: PointerEvent) => {

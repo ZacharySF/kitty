@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import Icon from "./Icon.svelte";
   import { api } from "./api";
+  import type { CramCourse } from "./cram/courses";
   import { hitIcon, hitLabel, hitTarget, markName, nameRank, oneLine, paletteGroups, plain, searchPath, type Row, type SearchHit, type SearchResult, type Segment } from "./searchHits";
   import { searchPages } from "./places";
   import { viewEnabled, type AnyView } from "./workspace";
@@ -13,8 +14,8 @@
 
   /**
    * Ctrl K: one field and, once you type, one list: pages, your things and the few actions that have no button in sight.
-   * Pages and actions match by name; your things (notes, documents, tags, study, calendar, flashcards and jobs) come
-   * from the full-text index. Escape or a click outside closes.
+   * Pages, actions, mind maps and Cram's courses match by name; your other things (notes, documents, tags, classes,
+   * calendar, flashcards and jobs) come from the full-text index. Escape or a click outside closes.
    */
   let { enabled, onclose, onview, onopenjob, onadd, onhelp, onreload, onnewcard, onterminal, ontheme }: {
     enabled: readonly string[];
@@ -45,6 +46,7 @@
 
   const mapsOn = $derived(viewEnabled("schema", enabled));
   let maps = $state<{ id: number; title: string }[]>([]);
+  let courses = $state<CramCourse[]>([]);
   function openMap(id: number | "new" = "new") { location.hash = `#schema/${id}`; }
   const mathOn = $derived(viewEnabled("math", enabled));
   function openMath(kind: MathLaunch) {
@@ -73,6 +75,7 @@
     ...searchPages(enabled, activeModules.views).map((page) => named("Pages", page.label, { meta: page.place === page.label ? "" : page.place, icon: page.icon, run: () => onview(page.id) })),
     ...actions.map((action) => named("Actions", action.label, { meta: action.meta ?? "", icon: action.icon, run: action.run })),
     ...maps.map((map) => named("Your things", map.title, { meta: "Mind map", icon: "schema", run: () => openMap(map.id) })),
+    ...courses.map((course) => named("Your things", course.title, { meta: "Course", icon: "study", run: () => { location.hash = `#study/c/${encodeURIComponent(course.id)}`; } })),
     ...found.map((hit): Row => ({
       group: "Your things", label: plain(hit.title_marks) || hit.title || "Untitled", meta: hitLabel(hit), icon: hitIcon(hit),
       marks: hit.title_marks.length ? hit.title_marks : [[hit.title || "Untitled", false]], run: () => open(hit),
@@ -96,12 +99,13 @@
     dialog.showModal();
     field?.focus();
   });
-  // Ctrl K can open before the modules are read; the maps load once Mind maps is known to be on.
-  let mapsRequested = false;
+  // Ctrl K can open before the modules are read; maps and courses load once their module is known to be on.
+  let requested = false;
   $effect(() => {
-    if (!mapsOn || mapsRequested) return;
-    mapsRequested = true;
+    if (!mapsOn || requested) return;
+    requested = true;
     void api<{ maps: { id: number; title: string }[] }>("/schema").then((result) => { maps = result.maps; }).catch(() => { /* Maps stay reachable through Notes. */ });
+    void api<{ courses: CramCourse[] }>("/cram/courses").then((result) => { courses = result.courses; }).catch(() => { /* Courses stay reachable through Study. */ });
   });
   $effect(() => {
     const wanted = query.trim();

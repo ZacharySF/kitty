@@ -19,7 +19,7 @@
   <legend>Operations</legend>
   {#each OPERATIONS as item (item.op)}<label><input type="checkbox" checked={settings.ops.includes(item.op)} onchange={() => toggle(item.op)} />{item.label}<small>{item.range}</small></label>{/each}
 </fieldset>
-<label><input type="checkbox" checked={settings.focus} onchange={(event) => onchange({ ...settings, focus: event.currentTarget.checked })} />Start the Study timer too</label>
+<label><input type="checkbox" checked={settings.focus} onchange={(event) => onchange({ ...settings, focus: event.currentTarget.checked })} />Start the focus timer too</label>
 
 <style>
   .row {

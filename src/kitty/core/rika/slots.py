@@ -1,7 +1,7 @@
 """Confirm before act: is the date of an item Rika is about to add clear enough to write?
 
-``create_event``, ``create_task`` and ``create_study_task`` carry their date as an ISO
-value and, in ``said``, the user's own words for it. :func:`check` reads those words
+``create_event`` and ``create_task`` carry their date as an ISO value and, in ``said``,
+the user's own words for it. :func:`check` reads those words
 (:mod:`~kitty.core.rika.when`) and decides. The call runs at once (with Undo, design
 Q9 A) when the words have one reading, it lies ahead and the ISO value agrees with it.
 Otherwise Rika asks one question whose choices are the readings:
@@ -26,9 +26,9 @@ from zoneinfo import ZoneInfo
 from kitty.core.rika import tools as toolset, when
 
 #: The argument that holds each dated tool's date.
-DATED = {"create_event": "start", "create_task": "due", "create_study_task": "due_date", "reschedule_task": "due"}
+DATED = {"create_event": "start", "create_task": "due", "reschedule_task": "due"}
 #: The tools :func:`check` asks about, and the plan area of each.
-ASKED = {"create_event": "calendar", "create_task": "tasks", "create_study_task": "tasks"}
+ASKED = {"create_event": "calendar", "create_task": "tasks"}
 NEEDS_USER = {"status": "needs_user", "summary": "Waiting for the user to pick the date; do not retry"}
 
 
@@ -51,8 +51,7 @@ def with_date(tool: str, args: dict, day: date, at: time | None) -> dict:
     """`args` of a dated tool with its date set to `day` (at `at`, or the whole day)."""
     slot = DATED[tool]
     changed = {key: value for key, value in args.items() if key != "said"}
-    study = tool == "create_study_task" or args.get("kind") == "study_task"
-    stamp = day.isoformat() if at is None or study else f"{day.isoformat()}T{at:%H:%M}"
+    stamp = day.isoformat() if at is None else f"{day.isoformat()}T{at:%H:%M}"
     if tool == "create_event":
         length = None
         if at is not None and not args.get("all_day") and "end" in args:
@@ -103,9 +102,6 @@ def check(tool: str, args: dict, *, now: datetime, zone: ZoneInfo) -> dict | Non
     today = local.date()
     found = when.readings(said, now=now, zone=zone, need_time=event and (value is None or value[1] is None))
     options = list(found.readings)
-    if tool == "create_study_task":  # a study task is due on a day, never at a time
-        options = [when.Reading(day, None, when.label(day, None, today))
-                   for day in dict.fromkeys(option.day for option in options)]
     title = args.get("title", "")
     if not options:
         # No words to read: the ISO value stands unless it has passed.
@@ -146,7 +142,7 @@ def items(asked: list[dict], tools: dict) -> list[dict]:
                          {"label": choice["label"], "calls": [{"tool": ask["tool"], "args": choice["args"]}]}
                          for choice in ask["choices"]]},
                      "choice": ask["choice"], "result": None,
-                     "slot": {"tool": ask["tool"], "base": 0, "time": ask["tool"] != "create_study_task"}})
+                     "slot": {"tool": ask["tool"], "base": 0, "time": True}})
     return made
 
 

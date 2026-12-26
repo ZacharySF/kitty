@@ -2,7 +2,7 @@
   import { provideWorkspaceContext, type PageHeadParts, type SaveStatus, type WorkspaceTrail } from "./workspaceContext.svelte";
   import type { Bootstrap } from "./api";
   import { isNoteKind, type NoteKind } from "./notes/place";
-  import { externalViewFor, missingPack, navItem, viewEnabled, type AnyView, type NoteLink, type View } from "./workspace";
+  import { BARE, externalViewFor, missingPack, navItem, viewEnabled, type AnyView, type NoteLink, type View } from "./workspace";
   import { activeModules } from "./modules.svelte";
   import Home from "./Home.svelte";
   import PackMissing from "./PackMissing.svelte";
@@ -63,7 +63,6 @@
   let home: { focusSearch: () => void; edit: () => void; showModes: () => void } | undefined = $state();
   let find: { handleKey: (event: KeyboardEvent) => boolean } | undefined = $state();
   let pipeline: { handleKey: (event: KeyboardEvent) => Promise<boolean> } | undefined = $state();
-  let study: { handleKey: (event: KeyboardEvent) => Promise<boolean> } | undefined = $state();
   let math: { handleKey: (event: KeyboardEvent) => boolean } | undefined = $state();
   let profile: { hasUnsavedChanges: () => boolean } | undefined = $state();
   let workshop: { hasUnsavedChanges: () => boolean } | undefined = $state();
@@ -102,7 +101,6 @@
       return true;
     }
     if (view === "pipeline") return await pipeline?.handleKey(event) ?? false;
-    if (view === "study") return await study?.handleKey(event) ?? false;
     if (view === "math") return math?.handleKey(event) ?? false;
     if (view === "jobs") return find?.handleKey(event) ?? false;
     return false;
@@ -110,11 +108,11 @@
 </script>
 
 {#snippet pending()}<Loader kind="view" label="rika! is waking up…" />{/snippet}
-<!-- Home is its own page: no header, its cards on the backdrop. -->
-{#if view !== "today"}
+<!-- Home's cards and Cram's panes stand on the backdrop itself. -->
+{#if !BARE.includes(view)}
   <PageHead {view} {place} {title} {trail} {status} {head} {onview} counts={{ queue: workspace?.counts?.queued, pipeline: workspace?.counts?.applications }} onrika={view === "rika" ? undefined : () => rika.show()} />
 {/if}
-<div class="page-body" class:home={view === "today"}>
+<div class="page-body" class:bare={BARE.includes(view)}>
 {#key `${isNoteKind(view) ? "notes" : view}:${epoch}:${initialJobId}`}
   {#if !viewEnabled(view, activeModules.enabled, activeModules.views)}
     <!-- Disabled modules never mount or fetch; App redirects such tabs to the atlas. -->
@@ -179,8 +177,8 @@
       <NotesPlace bind:this={notes} {view} {open} {revision} demo={workspace?.demo ?? true} {onitem} />
     {/await}
   {:else if view === "study"}
-    {#await import("./Study.svelte")}{@render pending()}{:then { default: Study }}
-      <Study bind:this={study} {revision} />
+    {#await import("./Cram.svelte")}{@render pending()}{:then { default: Cram }}
+      <Cram />
     {/await}
   {:else if view === "math"}
     {#await import("./math/MathView.svelte")}{@render pending()}{:then { default: MathView }}
@@ -236,9 +234,6 @@
     overflow: auto;
     overscroll-behavior: contain;
   }
-  .page-body.home {
-    padding: 0;
-  }
   /* A page that fills the pane (its root carries data-fills-window) gets all of it inside the pane's hairline, and
      scrolls inside itself. */
   .page-body:has(> :global([data-fills-window])) {
@@ -251,6 +246,11 @@
   .page-body > :global([data-fills-window]) {
     min-width: 0;
     min-height: 0;
+  }
+  .page-body.bare {
+    margin: 0;
+    padding: 0;
+    border-radius: 0;
   }
   @media (max-width: 760px) {
     .page-body {

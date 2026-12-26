@@ -51,8 +51,6 @@ struct Route {
     undone: bool,
     /// The entity is the singular of the path's first group (`subjects` -> `subject`).
     grouped: bool,
-    /// `logged`: a new record (no `id` in the body) has its own history and is not captured.
-    own_history_when_new: bool,
     /// The id is the body's field of this name, whatever the path and the result say.
     ident_field: Option<&'static str>,
     /// `/api/notes/reorder`: the entity is the body's `kind` (notebooks, folders), else a page.
@@ -65,7 +63,7 @@ struct Route {
 
 /// The `ROUTES` of the sections whose mutations the front answers.
 static ROUTES: LazyLock<Vec<Route>> = LazyLock::new(|| {
-    let route = |pattern: &str, entity, action, undone| Route { pattern: compile(pattern), entity, action, undone, grouped: false, own_history_when_new: false, ident_field: None, entity_from_kind: false, logged_actions: &[], single_id: false };
+    let route = |pattern: &str, entity, action, undone| Route { pattern: compile(pattern), entity, action, undone, grouped: false, ident_field: None, entity_from_kind: false, logged_actions: &[], single_id: false };
     vec![
         route(&format!(r"/api/notes/pages/{ID}/blocks"), "page", Name::Fixed("outline"), false),
         route(&format!(r"/api/notes/pages/{ID}/organize"), "page", Name::Fixed("organize"), false),
@@ -83,10 +81,7 @@ static ROUTES: LazyLock<Vec<Route>> = LazyLock::new(|| {
         Route { grouped: true, ..route(r"/api/flashcards/(deck|type|note)", "", Name::Fixed("save"), false) },
         route(r"/api/flashcards/action", "card", Name::Flashcard, false),
         Route { ident_field: Some("deck_id"), ..route(r"/api/flashcards/import", "deck", Name::Fixed("import"), false) },
-        Route { grouped: true, ..route(r"/api/study/(subjects|projects|targets|tasks|exams|plan)", "", Name::Body, false) },
-        Route { own_history_when_new: true, ..route(r"/api/study/sessions", "session", Name::Body, false) },
-        route(r"/api/study/guide", "guide", Name::Fixed("save"), false),
-        route(r"/api/study/generate-plan", "plan", Name::Fixed("generate"), false),
+        route(r"/api/study/subjects", "subject", Name::Body, false),
         route(r"/api/calendar/calendars/delete", "calendar", Name::Fixed("delete"), false),
         route(r"/api/calendar/calendars", "calendar", Name::Fixed("save"), false),
         route(r"/api/calendar/events/(?P<id>[A-Za-z0-9_-]{1,100})", "event", Name::Fixed("save"), false),
@@ -170,9 +165,6 @@ fn classify(conn: &Connection, path: &str, body: &Map<String, Value>, result: &V
             (entity, path_id, ident, action)
         }
         Some((route, found)) => {
-            if route.own_history_when_new && body.get("id").is_none_or(Value::is_null) {
-                return None;
-            }
             if body.get("action").and_then(Value::as_str).is_some_and(|action| route.logged_actions.contains(&action)) {
                 return None;
             }

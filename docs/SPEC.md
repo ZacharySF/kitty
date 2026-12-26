@@ -337,10 +337,15 @@ Stage 1: done.
   External agents use named-session CLI commands to create their own labelled tabs
   and target returned pane IDs. Agent states are herdr's own detected ones, not
   inferred from a launch receipt, and reading them never starts herdr.
-- Study includes LearnHarness, a contained cross-origin frame of the independent
-  AGPL-3.0-only upstream app at fixed `http://127.0.0.1:3210`. Native Study tools
-  remain separate; upstream app code is unchanged. Provider logins use the
-  explicit new-tab link.
+- Study is Cram (`github.com/nunera/cram`), a separate program with its own data,
+  server and updates: rika! shows whichever version answers on the user's computer
+  (`127.0.0.1:7357`, `KITTY_CRAM_PORT`), starts an installed one when none does, and
+  never installs or updates it. rika-server passes it through one more loopback
+  address (`server/src/cram`) that only this rika!'s page may frame; Cram's code is
+  unchanged, and its own Host and Origin rules hold at that address.
+- LearnHarness is a contained cross-origin frame of the independent
+  AGPL-3.0-only upstream app at fixed `http://127.0.0.1:3210`, found with Ctrl+K;
+  upstream app code is unchanged. Provider logins use the explicit new-tab link.
 - Desktop packages include a production Next standalone server and Node.js.
   **Start** invokes protected
   `POST /api/extensions/learnharness/start` with an empty body; it accepts no URL,
@@ -612,3 +617,16 @@ Stage 1: done.
   (`POST /api/learn/auto {enabled}`, saved to `config/apply.yaml` through the profile editor's
   versioned save). The demo seeds one finished lesson. Checks: `uv run pytest
   tests/test_web_learn.py`.
+- 2026-12-26: Study is Cram. The page of classes, tasks, exams, plans, guides and weekly
+  statistics is gone, with `GET /api/study` and the POST routes `projects`, `targets`,
+  `tasks`, `exams`, `plan`, `generate-plan`, `guide`, `returns` and `sessions`. What stays:
+  classes (`GET|POST /api/study/subjects`; made in any class picker, which offers Cram's
+  courses too, and named, coloured and deleted in Settings → Advanced), the focus timer
+  (`GET|POST /api/study/timer`, `POST /api/study/settings`) with its study sessions, and
+  Rika's `log_study_session`. `GET /api/cram` says whether Cram runs and at which address its
+  page is framed, `POST /api/cram/start` starts it, `GET /api/cram/courses` gives Home's card,
+  Ctrl+K and Rika's `list_courses` each course with today's open steps and its next exam.
+  Rika's `create_study_task` and the `study_task` kind of her task tools are gone: study work
+  is a task like any other. Migration 069 takes projects and tasks out of the search index;
+  every stored row stays in its table. Checks: `uv run pytest tests/test_cram.py
+  tests/test_study.py tests/test_study_parity.py`; `web/tests/cram.browser.test.mjs`.

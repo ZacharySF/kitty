@@ -35,4 +35,4 @@ def _seed_checkin(conn: sqlite3.Connection) -> None:
     yesterday = datetime.now(ZoneInfo(zone)).date() - timedelta(days=1)
     task = calendar.save_task(conn, {"title": "Email the lab report to Dr. Chen", "due": yesterday.isoformat(),
                                      "timezone": zone})
-    followups.schedule(conn, "task", task["id"])
+    followups.schedule(conn, task["id"])
