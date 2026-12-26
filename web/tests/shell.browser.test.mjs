@@ -18,6 +18,29 @@ const onPage = (page) => page.evaluate(() => { document.activeElement?.blur?.();
 const current = (page) => places(page).locator('[aria-current="page"]').allInnerTexts().then((texts) => texts.map((text) => text.trim()));
 const tab = (page) => page.locator('[data-page-tabs] [aria-current="page"]');
 
+test("the first press after something was dragged is a press too, where the engine leaves out that the pointer went down", async () => {
+  const { page, problems, context } = await open("calendar");
+  await place(page, "Calendar").waitFor();
+  const presses = () => page.evaluate(() => window.__presses);
+  await page.evaluate(() => {
+    window.__presses = [];
+    window.addEventListener("pointerdown", (event) => window.__presses.push([event.clientX, event.clientY, event.button, event.pointerType]));
+    const main = document.getElementById("main-content");
+    main.dispatchEvent(new DragEvent("dragstart", { bubbles: true }));
+    // WebKitGTK: only the mouse is told of this press.
+    main.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, clientX: 40, clientY: 50, buttons: 1 }));
+  });
+  assert.deepEqual(await presses(), [[40, 50, 0, "mouse"]]);
+  // Any other press is reported once.
+  await page.mouse.click(700, 60);
+  assert.equal((await presses()).length, 2);
+  await page.evaluate(() => document.getElementById("main-content").dispatchEvent(new DragEvent("dragstart", { bubbles: true })));
+  await page.mouse.click(700, 60);
+  assert.equal((await presses()).length, 3);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
 test("a file let go where nothing takes it does not open in place of the app; Home takes pictures", async () => {
   const { page, problems, context } = await open("calendar");
   await place(page, "Calendar").waitFor();
