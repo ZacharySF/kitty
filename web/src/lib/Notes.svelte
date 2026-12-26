@@ -1588,7 +1588,7 @@
   }
   function makeFlashcards() {
     if (!selectedText) return;
-    window.dispatchEvent(new CustomEvent("kitty-study-text", { detail: { purpose: "flashcards", text: selectedText, page_id: pageId } }));
+    window.dispatchEvent(new CustomEvent("kitty-card-text", { detail: { text: selectedText, page_id: pageId } }));
   }
   function previewSummary() {
     if (!selectedText) return;

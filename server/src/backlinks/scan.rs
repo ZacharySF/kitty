@@ -20,12 +20,10 @@ pub const PER_TERM: usize = 24;
 const EDGE_LABEL: &str = "mentioned in";
 
 /// `VIEWS` in its order (`ORDER`): each kind, the view that opens it and its `NAMES` entry.
-pub const KINDS: [(&str, &str, &str); 9] = [
+pub const KINDS: [(&str, &str, &str); 7] = [
     ("note_page", "notes", "note page"),
     ("sheet", "sheets", "sheet"),
-    ("study_subject", "study", "study subject"),
-    ("study_project", "study", "study project"),
-    ("study_task", "study", "study task"),
+    ("study_subject", "settings", "class"),
     ("calendar_event", "calendar", "calendar event"),
     ("calendar_task", "calendar", "calendar task"),
     ("job", "jobs", "job"),
@@ -66,8 +64,6 @@ fn specs(kind: &str) -> &'static [Spec] {
         join: "JOIN blocks r ON r.id=d.page_id", filter: "d.kind='block' AND r.type='sheet' AND r.parent_id IS NULL",
         order: "r.updated_at DESC,number DESC,d.id" }];
     const SUBJECT: &[Spec] = &[plain("d.kind='study_subject'", "", "CAST(d.ref AS INTEGER) DESC")];
-    const PROJECT: &[Spec] = &[plain("d.kind='study_project'", "", "CAST(d.ref AS INTEGER) DESC")];
-    const TASK: &[Spec] = &[plain("d.kind='study_task'", "", "CAST(d.ref AS INTEGER) DESC")];
     const EVENT: &[Spec] = &[plain("d.kind='calendar_event'", "JOIN calendar_events e ON e.id=d.ref", "e.updated_at DESC,e.id")];
     const CALENDAR_TASK: &[Spec] = &[plain("d.kind='calendar_task'", "JOIN calendar_tasks t ON t.id=d.ref", "t.updated_at DESC,t.id")];
     // Card fronts link back to their deck; deck review stays in Flashcards.
@@ -79,8 +75,6 @@ fn specs(kind: &str) -> &'static [Spec] {
         "note_page" => NOTE_PAGE,
         "sheet" => SHEET,
         "study_subject" => SUBJECT,
-        "study_project" => PROJECT,
-        "study_task" => TASK,
         "calendar_event" => EVENT,
         "calendar_task" => CALENDAR_TASK,
         "flashcard_deck" => DECK,
@@ -535,7 +529,7 @@ pub fn apply(maps: &Maps, body: &Obj) -> Done<Value> {
                     let angle = 2.0 * PI * at as f64 / pending.len().max(1) as f64 - PI / 2.0;
                     let stripped = py::strip(&item.title);
                     let title = if stripped.is_empty() { name(item.kind) } else { stripped };
-                    let kind = if matches!(item.kind, "note_page" | "study_subject" | "study_project" | "flashcard_deck") { "topic" } else { "idea" };
+                    let kind = if matches!(item.kind, "note_page" | "study_subject" | "flashcard_deck") { "topic" } else { "idea" };
                     let mut added = Map::new();
                     added.insert("id".into(), json!(target));
                     added.insert("kind".into(), json!(kind));

@@ -4,6 +4,7 @@
   import { studyTimer } from "./studyTimer.svelte";
   import { timerAlerts } from "./timerAlerts.svelte";
   import TimerRing from "./TimerRing.svelte";
+  import TimerSettings from "./TimerSettings.svelte";
   import Popover from "./ui/Popover.svelte";
   import { upNext } from "./upNext.svelte";
   import { whenLabel, type Row } from "./upNext";
@@ -11,11 +12,13 @@
 
   /**
    * The sidebar's one card: the next thing to do (upNext.ts), one press away. Its arrow lists what comes
-   * after and starts a focus. While a study timer runs the block is that timer, wherever you are.
+   * after, starts a focus and holds the timer's settings. While a focus runs the block is that timer, wherever you are.
    */
   let { folded = false, study, revision, onview }: { folded?: boolean; study: boolean; revision: number; onview: (view: View) => void } = $props();
   const SHOWN = 6;
   let open = $state(false);
+  let settings = $state(false);
+  $effect(() => { if (!open) settings = false; });
   const rows = $derived(upNext.rows.slice(0, SHOWN));
   const first = $derived<Row | undefined>(rows[0]);
   const timer = $derived(study ? studyTimer.result?.timer : undefined);
@@ -25,7 +28,9 @@
   let seenTrouble = $state("");
   const trouble = $derived(studyTimer.error === seenTrouble ? "" : studyTimer.error);
   $effect(() => { if (!studyTimer.error) seenTrouble = ""; });
-  const name = $derived(running ? `${studyTimer.phase} ${studyTimer.clock}` : first ? `Next: ${first.title}` : "Start focus");
+  /** What the timer's button would do; folded, that is all there is to press. */
+  const turn = $derived(timer?.status === "running" ? "Pause" : "Resume");
+  const name = $derived(running ? `${folded ? `${turn} · ` : ""}${studyTimer.phase} ${studyTimer.clock}` : first ? `Next: ${first.title}` : "Start focus");
 
   onMount(() => {
     const release = [upNext.use(), ...(study ? [studyTimer.use(), timerAlerts.start()] : [])];
@@ -46,12 +51,16 @@
     upNext.open(row, onview);
   }
   function press() {
-    if (running) onview("study");
+    if (running && folded) void studyTimer.act(turn.toLowerCase());
+    else if (running) open = true;
     else if (first) go(first);
     else void studyTimer.act("start");
   }
 </script>
 
+{#snippet more()}
+  <button type="button" class="icon-button" aria-label="Timer settings" title="Timer settings" aria-expanded={settings} onclick={() => (settings = !settings)}><Icon name="settings" size={16} /></button>
+{/snippet}
 {#if study || first}
   <div class="next" class:folded class:running>
     <button type="button" class="go" title={folded ? name : undefined} aria-label={name} onclick={press}>
@@ -66,8 +75,8 @@
       </span>
     </button>
     {#if running && !folded}
-      <button type="button" class="side-button" disabled={stuck} aria-label={timer?.status === "running" ? "Pause" : "Resume"} onclick={() => studyTimer.act(timer?.status === "running" ? "pause" : "resume")}>
-        <Icon name={timer?.status === "running" ? "pause" : "play"} size={15} /></button>
+      <button type="button" class="side-button" disabled={stuck} aria-label={turn} onclick={() => studyTimer.act(turn.toLowerCase())}>
+        <Icon name={turn === "Pause" ? "pause" : "play"} size={15} /></button>
     {/if}
     {#if !folded}
       <Popover label="What's next" bind:open class="next-list">
@@ -76,7 +85,9 @@
           <div class="controls">
             {#if timer?.phase === "short_break"}<button class="button" disabled={stuck} onclick={() => studyTimer.act("skip_break")}>Skip break</button>{/if}
             <button class="button" disabled={stuck} onclick={() => studyTimer.act("stop")}>Stop</button>
+            {@render more()}
           </div>
+          {#if settings && studyTimer.result?.settings}<TimerSettings settings={studyTimer.result.settings} />{/if}
         {/if}
         <ul>
           {#each rows as row (row.key)}
@@ -88,7 +99,10 @@
           {:else}<li class="muted">Nothing is waiting.</li>{/each}
         </ul>
         {#if upNext.error}<p class="wrong" role="alert">{upNext.error}</p>{/if}
-        {#if study && !running}<div class="controls"><button class="button" disabled={stuck} onclick={() => { open = false; void studyTimer.act("start"); }}><Icon name="timer" size={15} />Start focus</button></div>{/if}
+        {#if study && !running}
+          <div class="controls"><button class="button" disabled={stuck} onclick={() => { open = false; void studyTimer.act("start"); }}><Icon name="timer" size={15} />Start focus</button>{@render more()}</div>
+          {#if settings && studyTimer.result?.settings}<TimerSettings settings={studyTimer.result.settings} />{/if}
+        {/if}
       </Popover>
     {/if}
   </div>
@@ -242,6 +256,9 @@
     display: flex;
     gap: 6px;
     padding: 6px 8px;
+  }
+  .controls > :global(.icon-button) {
+    margin-left: auto;
   }
   .said {
     display: flex;

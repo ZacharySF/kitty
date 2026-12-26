@@ -2,7 +2,7 @@
   import { onMount, untrack } from "svelte";
   import EmptyState from "./EmptyState.svelte";
   import Loader from "./Loader.svelte";
-  import { api } from "./api";
+  import { loadClasses, type NoteClass } from "./noteClasses";
   import type { KindProps } from "./notes/place";
   import type { OverflowItem } from "./ui/OverflowMenu.svelte";
   import type { SelectOption } from "./ui/Select.svelte";
@@ -12,13 +12,12 @@
   import { addRow, createSheet, getSheet, listSheets, listTemplates, setupQuant, type Sheet, type SheetTemplate } from "./sheets";
 
   /** A sheet among the notes: which one shows, new ones, and what is imported. The sheet itself is SheetGrid. */
-  type Subject = { id: number; name: string; color?: string };
   let { open: wanted, fresh = false, onopened, onchanged }: KindProps = $props();
   let sheet = $state.raw<Sheet | null>(null);
   let grid = $state<{ flush: () => Promise<boolean>; discard: () => void; hasUnsavedChanges: () => boolean }>();
   /** Whether the sheet on screen was just made, so its name is ready to be typed. */
   let made = $state(false);
-  let subjects = $state<Subject[]>([]);
+  let subjects = $state<NoteClass[]>([]);
   let templates = $state<SheetTemplate[]>([]);
   let importing = $state(false);
   let loading = $state(true);
@@ -88,7 +87,7 @@
       sheet = next;
       tell(next);
       // The quant log may have made its class.
-      if (next.subject_id !== null && !subjects.some(subject => subject.id === next.subject_id)) void loadClasses();
+      if (next.subject_id !== null && !subjects.some(subject => subject.id === next.subject_id)) void readClasses(true);
     } catch (cause) {
       if (mine === turn) error = (cause as Error).message;
     } finally {
@@ -103,16 +102,16 @@
       return next;
     }, true);
   }
-  async function loadClasses() {
+  async function readClasses(fresh = false) {
     try {
-      subjects = (await api<{ subjects: Subject[] }>("/study")).subjects;
+      subjects = await loadClasses(fresh);
     } catch {
       // The class picker offers "No class" alone; sheets still open and save.
     }
   }
 
   onMount(() => {
-    void loadClasses();
+    void readClasses();
     listTemplates().then(found => (templates = found), () => {});
   });
 </script>

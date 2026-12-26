@@ -50,8 +50,8 @@ STICKY = {"color": "#e7dfef", "fill": "#fff2a8", "width": 3, "w": 240, "h": 180,
 SEARCH_LIMIT = 10
 #: Matches the search summary names, in order: (result kind, label, title field).
 _NAMED = (("pages", "page", "title"), ("events", "event", "title"), ("tasks", "task", "title"),
-          ("cards", "card", "front"), ("maps", "mind map", "title"), ("subjects", "subject", "name"),
-          ("study_tasks", "study task", "title"), ("jobs", "job", "title"))
+          ("cards", "card", "front"), ("maps", "mind map", "title"), ("subjects", "class", "name"),
+          ("jobs", "job", "title"))
 SUMMARY_NAMES = 4
 
 
@@ -485,79 +485,49 @@ def _undo_calendar(ctx: Context, undo: dict) -> None:
         raise ToolError(str(exc)) from None
 
 
-# Study ------------------------------------------------------------------------
+# Classes ----------------------------------------------------------------------
 
 def _subject_id(conn, name: str | None) -> int | None:
     if not name:
         return None
     row = conn.execute("SELECT id FROM study_subjects WHERE name=? COLLATE NOCASE ORDER BY id LIMIT 1", (name,)).fetchone()
     if row is None:
-        raise ToolError(f"No study subject is called {name!r}")
+        raise ToolError(f"No class is called {name!r}")
     return row["id"]
 
 
 def _create_subject(ctx: Context, args: dict) -> Result:
-    body = {"name": args["name"], **({"color": args["color"]} if "color" in args else {})}
-    item = study.save_entity(ctx.conn, "subjects", body)["item"]
-    return Result(f"Added the subject {item['name']}", {"subject_id": item["id"]},
-                  undo={"kind": "subjects", "id": item["id"], "revision": item["revision"]})
+    item = study.save_subject(ctx.conn, args)["item"]
+    return Result(f"Added the class {item['name']}", {"subject_id": item["id"]},
+                  undo={"id": item["id"], "revision": item["revision"]})
 
 
-def _create_study_task(ctx: Context, args: dict) -> Result:
-    body = {"title": args["title"], "subject_id": _subject_id(ctx.conn, args.get("subject")),
-            "priority": args.get("priority", "normal")}
-    if "due_date" in args:
-        body["due_date"] = args["due_date"]
-    item = study.save_entity(ctx.conn, "tasks", body)["item"]
-    return Result(f"Added the study task {item['title']}", {"task_id": item["id"]},
-                  undo={"kind": "tasks", "id": item["id"], "revision": item["revision"]})
-
-
-def _undo_study(ctx: Context, undo: dict) -> None:
-    if not ctx.conn.execute(f"SELECT 1 FROM {study.TABLES[undo['kind']]} WHERE id=?", (undo["id"],)).fetchone():
+def _undo_create_subject(ctx: Context, undo: dict) -> None:
+    if not ctx.conn.execute("SELECT 1 FROM study_subjects WHERE id=?", (undo["id"],)).fetchone():
         return
     try:
-        study.save_entity(ctx.conn, undo["kind"], {"action": "delete", "id": undo["id"], "revision": undo["revision"]})
+        study.save_subject(ctx.conn, {"action": "delete", "id": undo["id"], "revision": undo["revision"]})
     except study.StudyConflict:
-        raise ToolError("That study item changed since, so it was kept") from None
+        raise ToolError("That class changed since, so it was kept") from None
 
 
 # Task follow-ups ---------------------------------------------------------------
 
-def _study_task(ctx: Context, ident: str):
-    row = ctx.conn.execute("SELECT * FROM study_tasks WHERE id=?", (int(ident),)).fetchone() if ident.isdigit() else None
-    if row is None:
-        raise ToolError("No study task has that id")
-    return row
-
-
-def _calendar_task(ctx: Context, ident: str):
+def _change_task(ctx: Context, args: dict, summary: str, **fields) -> Result:
+    """Save `fields` on a calendar task; its own history puts them back."""
+    ident = args["task_id"]
     row = ctx.conn.execute("SELECT revision,data FROM calendar_tasks WHERE id=? AND deleted=0", (ident,)).fetchone()
     if row is None:
         raise ToolError("No task has that id")
-    return row["revision"], json.loads(row["data"])
-
-
-def _change_task(ctx: Context, args: dict, summary: str, *, task: dict, study_task: dict) -> Result:
-    """Save `task` fields on a calendar task, or `study_task` fields on a study task, keeping how to put them back."""
-    ident, kind = args["task_id"], args.get("kind", "task")
-    data = {"kind": kind, "task_id": ident}
-    if kind == "task":
-        revision, before = _calendar_task(ctx, ident)
-        try:
-            saved = calendar.save_task(ctx.conn, {"id": ident, "revision": revision, **task})
-        except Exception as exc:  # calendar.fail raises the web layer's APIError
-            raise ToolError(str(exc)) from None
-        return Result(summary.format(before["title"]), data, undo={"undo_id": saved["undo_id"]})
-    row = _study_task(ctx, ident)
-    item = study.save_entity(ctx.conn, "tasks", {"id": row["id"], "revision": row["revision"], **study_task})["item"]
-    return Result(summary.format(row["title"]), data,
-                  undo={"id": row["id"], "revision": item["revision"],
-                        "restore": {"done": bool(row["done"]), "due_date": row["due_date"]}})
+    try:
+        saved = calendar.save_task(ctx.conn, {"id": ident, "revision": row["revision"], **fields})
+    except Exception as exc:  # calendar.fail raises the web layer's APIError
+        raise ToolError(str(exc)) from None
+    return Result(summary.format(json.loads(row["data"])["title"]), {"task_id": ident}, undo={"undo_id": saved["undo_id"]})
 
 
 def _complete_task(ctx: Context, args: dict) -> Result:
-    return _change_task(ctx, args, "Marked {} done", task={"status": "done"}, study_task={"done": True})
+    return _change_task(ctx, args, "Marked {} done", status="done")
 
 
 def _due(ctx: Context, value: str) -> str:
@@ -576,33 +546,13 @@ def _reschedule_task(ctx: Context, args: dict) -> Result:
     due = _due(ctx, args["due"])
     stamp = due if len(due) == 10 else _local(due, _calendar_zone(ctx.conn))
     when_text = datetime.fromisoformat(due[:10]).strftime("%a %-d %b")
-    result = _change_task(ctx, args, "Moved {} to " + when_text, task={"due": stamp, "status": "todo"},
-                          study_task={"due_date": due[:10], "done": False})
+    result = _change_task(ctx, args, "Moved {} to " + when_text, due=stamp, status="todo")
     result.data["due"] = due
     return result
 
 
 def _drop_task(ctx: Context, args: dict) -> Result:
-    if args.get("kind", "task") == "task":
-        return _change_task(ctx, args, "Dropped {}", task={"status": "cancelled"}, study_task={})
-    # Study has no cancelled state: the task is deleted, and Undo adds it again.
-    row = _study_task(ctx, args["task_id"])
-    kept = {key: row[key] for key in ("title", "subject_id", "project_id", "priority", "due_date")}
-    kept.update(done=bool(row["done"]), checklist=json.loads(row["checklist_json"]))
-    study.save_entity(ctx.conn, "tasks", {"action": "delete", "id": row["id"], "revision": row["revision"]})
-    return Result(f"Dropped {row['title']}", {"kind": "study_task", "task_id": args["task_id"]}, undo={"recreate": kept})
-
-
-def _undo_task_change(ctx: Context, undo: dict) -> None:
-    if "undo_id" in undo:
-        _undo_calendar(ctx, undo)
-    elif "recreate" in undo:
-        study.save_entity(ctx.conn, "tasks", undo["recreate"])
-    else:
-        row = ctx.conn.execute("SELECT revision FROM study_tasks WHERE id=?", (undo["id"],)).fetchone()
-        if row is None or row["revision"] != undo["revision"]:
-            raise ToolError("That study task changed since, so it was kept")
-        study.save_entity(ctx.conn, "tasks", {"id": undo["id"], "revision": undo["revision"], **undo["restore"]})
+    return _change_task(ctx, args, "Dropped {}", status="cancelled")
 
 
 # Navigation and search --------------------------------------------------------
@@ -651,8 +601,6 @@ def _search(ctx: Context, args: dict) -> Result:
         results["maps"] = maps[:SEARCH_LIMIT]
         results["subjects"] = [dict(row) for row in conn.execute(
             "SELECT id,name FROM study_subjects WHERE name LIKE ? ESCAPE '\\' LIMIT ?", (pattern, SEARCH_LIMIT))]
-        results["study_tasks"] = [dict(row) for row in conn.execute(
-            "SELECT id,title FROM study_tasks WHERE title LIKE ? ESCAPE '\\' LIMIT ?", (pattern, SEARCH_LIMIT))]
     if "applyai" in modules:
         results["jobs"] = [dict(row) for row in conn.execute(
             "SELECT j.id,j.title,c.display_name AS company FROM jobs j JOIN companies c ON c.id=j.company_id"
@@ -676,12 +624,11 @@ _MAP = {"map_id": integer("Mind map id; defaults to the most recent map"),
 _DATE = r"YYYY-MM-DD"
 #: The user's own words for a date, which decide whether Rika asks before adding (kitty.core.rika.slots).
 _SAID = string("The user's exact words for the date or time, e.g. next Friday at 4", maximum=200)
-_TASK = {"task_id": string("Task id, as search returns it", maximum=64),
-         "kind": string("A calendar task (the default) or a study task", enum=("task", "study_task"))}
+_TASK = {"task_id": string("Task id, as search returns it", maximum=64)}
 
 TOOLS = (
     Tool("search", "Search the whole workspace: note pages and blocks, calendar events and tasks, flashcards, "
-         "mind maps, study subjects and tasks, and jobs.", obj(("query",), query=string("Words to look for", maximum=300)),
+         "mind maps, classes and jobs.", obj(("query",), query=string("Words to look for", maximum=300)),
          "read", _search),
     Tool("find_pages", "List note pages whose title or text matches.", obj(query=string("Words to match", minimum=0, maximum=300)),
          "read", _find_pages, module="workspace"),
@@ -739,21 +686,16 @@ TOOLS = (
              priority=string("Priority", enum=("low", "normal", "high", "urgent")),
              description=string("Notes", minimum=0, maximum=5000), said=_SAID),
          "change", _create_task, _undo_calendar, module="workspace"),
-    Tool("complete_task", "Mark a task or study task done.", obj(("task_id",), **_TASK),
-         "change", _complete_task, _undo_task_change, module="workspace"),
-    Tool("reschedule_task", "Move a task or study task to another due date; it is open again.",
+    Tool("complete_task", "Mark a task done.", obj(("task_id",), **_TASK),
+         "change", _complete_task, _undo_calendar, module="workspace"),
+    Tool("reschedule_task", "Move a task to another due date; it is open again.",
          obj(("task_id", "due"), due=string(f"Due {_DATE} or ISO time, or today or tomorrow", maximum=100), **_TASK),
-         "change", _reschedule_task, _undo_task_change, module="workspace"),
-    Tool("drop_task", "Drop a task the user will not do: a calendar task is cancelled, a study task removed.",
-         obj(("task_id",), **_TASK), "change", _drop_task, _undo_task_change, module="workspace"),
-    Tool("create_subject", "Add a study subject.",
-         obj(("name",), name=string("Subject name", maximum=250), color=string("#RRGGBB colour", maximum=7)),
-         "change", _create_subject, _undo_study, module="workspace"),
-    Tool("create_study_task", "Add a study task, optionally for a subject.",
-         obj(("title",), title=string("Title", maximum=500), subject=string("Subject name", maximum=250),
-             due_date=string(f"Due {_DATE}", maximum=10), priority=string("Priority", enum=("low", "normal", "high")),
-             said=_SAID),
-         "change", _create_study_task, _undo_study, module="workspace"),
+         "change", _reschedule_task, _undo_calendar, module="workspace"),
+    Tool("drop_task", "Drop a task the user will not do: it is cancelled.",
+         obj(("task_id",), **_TASK), "change", _drop_task, _undo_calendar, module="workspace"),
+    Tool("create_subject", "Add a class, which notes, sheets and calendars are filed under. Courses to study are Cram's own.",
+         obj(("name",), name=string("Class name", maximum=250), color=string("#RRGGBB colour", maximum=7)),
+         "change", _create_subject, _undo_create_subject, module="workspace"),
     Tool("open_view", "Open a view of the app for the user.",
          obj(("view",), view=string("View id", enum=tuple(VIEWS))), "change", _open_view),
 )

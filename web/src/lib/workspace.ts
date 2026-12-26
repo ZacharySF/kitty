@@ -44,6 +44,8 @@ export type View = (typeof navigation)[number]["id"];
 export type ExternalViewId = `m/${string}/${string}`;
 export type AnyView = View | ExternalViewId;
 export type Externals = readonly ExternalView[];
+/** Pages that bring their own panes: rika! draws no header and no pane around them. */
+export const BARE: readonly AnyView[] = ["today", "study"];
 /** One navigable page, built-in or add-on. */
 export type NavItem = { id: AnyView; label: string; icon: string };
 
@@ -125,7 +127,7 @@ const shortcutGroups: ShortcutGroup[] = [
       ["Ctrl + K", "Search pages, notes, jobs and commands"],
       ["Ctrl + R", "Rika over the page; again closes her"],
       ["/", "Ask Rika"],
-      ["Ctrl + N", "New note; in Study it takes the class"],
+      ["Ctrl + N", "New note"],
       ["Ctrl + Shift + N", "Quick note"],
       ["Ctrl + F", "Full screen; Escape leaves it"],
       ["[", "Fold the sidebar"],
@@ -169,17 +171,6 @@ const shortcutGroups: ShortcutGroup[] = [
       ["]", "Side panel"],
       ["Delete", "Delete the event in focus"],
       ["Ctrl + Z", "Undo the last change"],
-    ],
-  },
-  {
-    title: "Study",
-    module: "workspace",
-    shortcuts: [
-      ["Space", "Start, pause, go on"],
-      ["S", "Stop"],
-      ["B", "Skip the break"],
-      ["T", "Add a task"],
-      ["L", "Log study"],
     ],
   },
   {

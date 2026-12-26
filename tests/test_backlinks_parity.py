@@ -98,9 +98,7 @@ def seed(conn):
         page(conn, f"Example {index}", "mitochondrial biology" + " cell" * (index % 3))
     seeded["subject"] = conn.execute("INSERT INTO study_subjects(name) VALUES('Calculus')").lastrowid
     seeded["algebra"] = conn.execute("INSERT INTO study_subjects(name) VALUES('Linear Algebra')").lastrowid
-    conn.execute("INSERT INTO study_projects(name) VALUES('Linear algebra problem set')")
-    conn.execute("INSERT INTO study_tasks(title,checklist_json) VALUES('Homework',?)",
-                 (json.dumps([{"id": "a", "text": "Eigenvalues for linear algebra", "done": False}]),))
+    conn.execute("INSERT INTO study_subjects(name) VALUES('Linear algebra problem sets')")
     conn.execute("""INSERT INTO calendar_events(id,calendar_id,title,start,end,timezone,data,updated_at)
         VALUES('evt1','personal','Exam','2026-02-01','2026-02-02','UTC',?,'2026-01-01T00:00:00+00:00')""",
                  (json.dumps({"description": "Linear algebra midterm, topology"}),))

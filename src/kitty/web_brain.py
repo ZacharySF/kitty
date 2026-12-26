@@ -77,12 +77,8 @@ RECORDS = (
     ("opportunities", "opportunity",
      "SELECT id, title, created_at, NULL FROM opportunities WHERE status <> 'skipped' ORDER BY id"),
     ("study", "subject", "SELECT id, name, NULL, NULL FROM study_subjects ORDER BY id"),
-    ("study", "project", "SELECT id, name, NULL, 'study.subject:' || subject_id FROM study_projects ORDER BY id"),
-    ("study", "task", """SELECT id, title, NULL, COALESCE('study.project:' || project_id,
-        'study.subject:' || subject_id) FROM study_tasks ORDER BY id"""),
-    ("study", "exam", "SELECT id, title, NULL, 'study.subject:' || subject_id FROM study_exams ORDER BY id"),
-    ("study", "session", """SELECT id, 'Focus session', started_at, COALESCE('study.project:' || project_id,
-        'study.subject:' || subject_id) FROM study_sessions ORDER BY id"""),
+    ("study", "session",
+     "SELECT id, 'Focus session', started_at, 'study.subject:' || subject_id FROM study_sessions ORDER BY id"),
     ("flashcards", "deck", "SELECT id, name, created_at, 'flashcards.deck:' || parent_id FROM flash_decks ORDER BY id"),
     ("flashcards", "note", """SELECT n.id, COALESCE(t.name, 'Card') || ' · Note ' || n.id, n.created_at,
         'flashcards.deck:' || n.deck_id FROM flash_notes n LEFT JOIN flash_types t ON t.id = n.type_id ORDER BY n.id"""),
@@ -107,7 +103,7 @@ BLOCK_ROOTS = {"page": ("notes", "page", "page"), "document": ("documents", "doc
 #: Record types whose labels are generic rather than a title.
 UNTITLED = {("quick-notes", "note"), ("notes", "block"), ("study", "session")}
 ENTITY_WORDS = {("quick-notes", "note"): "quick note", ("flashcards", "note"): "card note",
-                ("schema", "map"): "mind map", ("study", "plan"): "study plan"}
+                ("schema", "map"): "mind map", ("study", "subject"): "class"}
 VERBS = {"create": "Created", "save": "Saved", "edit": "Edited", "delete": "Deleted", "outline": "Edited outline of",
          "organize": "Organized", "reorder": "Reordered", "import": "Imported", "undo": "Undid change to",
          "complete": "Completed", "favorite": "Favorited", "archive": "Archived", "suspend": "Suspended",

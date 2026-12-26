@@ -5,6 +5,7 @@ import dataclasses
 import json
 import time
 import uuid
+from datetime import UTC, datetime
 
 import pytest
 
@@ -42,15 +43,14 @@ def calendar_event(conn, title):
     return event
 
 
-def study_mutation(conn, path, body):
-    """A study record as rika-server writes it (tests/test_study_parity.py): the same core
+def add_class(conn, body):
+    """A class as rika-server writes it (tests/test_study_parity.py): the same core
     function, and the `record_events` row the front appends."""
     from kitty.core import study
 
-    route = path.removeprefix("/api/study/")
-    result = study.save_session(conn, body) if route == "sessions" else study.save_entity(conn, route, body)
-    record_events.capture(conn, path, body, result)
-    return result
+    result = study.save_subject(conn, body)
+    record_events.capture(conn, "/api/study/subjects", body, result)
+    return result["item"]
 
 
 def notes_mutation(conn, path, body):
@@ -96,7 +96,7 @@ def seed(app, conn):
         "revision": page["revision"], "title": "Standing waves", "document": page["document"]})
     note = quick_notes.create(conn, "Private scratch body")
     event = calendar_event(conn, "Lab session")
-    subject = study_mutation(conn, "/api/study/subjects", {"name": "Chemistry"})["item"]
+    subject = add_class(conn, {"name": "Chemistry"})
     job = app.mutate(conn, "/api/jobs/add", {"company": "Acme", "title": "Intern",
                                              "url": "https://example.invalid/acme"})
     return {"notebook": notebook, "page": page, "note": note, "event": event, "subject": subject, "job": job}
@@ -163,10 +163,10 @@ def test_historical_logs_become_edits(app, workspace):
     with front_site(workspace.settings) as site:
         assert site.request(f"/api/jobs/{job['id']}", {"action": "applied", "value": True})[0] == 200
     application = conn.execute("SELECT id FROM applications").fetchone()[0]
-    subject = study_mutation(conn, "/api/study/subjects", {"name": "Chemistry"})["item"]
-    session = study_mutation(conn, "/api/study/sessions", {
-        "subject_id": subject["id"], "started_at": "2026-01-01T09:00:00Z", "duration_seconds": 1500,
-        "timezone": "UTC", "request_id": uuid.uuid4().hex})["item"]
+    subject = add_class(conn, {"name": "Chemistry"})
+    from kitty.core import study
+
+    session = study.log_session(conn, ended=datetime(2026, 1, 1, 9, 25, tzinfo=UTC), minutes=25, subject_id=subject["id"])
     result = brain(app, conn)
     assert_contract(result)
     nodes = by_id(result)
@@ -221,7 +221,7 @@ def test_sheets_are_records_under_their_class_and_their_edits_are_labelled(app, 
     from kitty.core import sheets
 
     conn = workspace.conn
-    subject = study_mutation(conn, "/api/study/subjects", {"name": "Quant"})["item"]
+    subject = add_class(conn, {"name": "Quant"})
     sheet = sheets.create(conn, "Tricks & patterns", subject_id=subject["id"],
                           columns=[{"name": "Trick", "type": "text"}])
     sheets.add_row(conn, sheet["id"], sheet["revision"], {sheet["columns"][0]["id"]: "Private trick text"})

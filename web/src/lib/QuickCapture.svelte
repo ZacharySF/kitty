@@ -14,10 +14,10 @@
   let busy = $state(false);
   let opener: HTMLElement | null = null;
 
-  export async function open(subjectId: number | null) {
+  export async function open() {
     opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     body = "";
-    subject = subjectId;
+    subject = null;
     error = "";
     dialog?.showModal();
     await tick();

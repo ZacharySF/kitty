@@ -192,10 +192,9 @@ fn id_text(row: &Row) -> Result<String> {
 /// The documents of one source kind: every record, or the named ones.
 pub fn source(conn: &Connection, kind: &str, refs: Option<&[String]>, out: &mut Vec<Doc>) -> Result<()> {
     match kind {
-        "study_subject" | "study_project" | "flashcard_deck" => {
+        "study_subject" | "flashcard_deck" => {
             let (kind, sql): (&'static str, _) = match kind {
                 "study_subject" => ("study_subject", "SELECT id,name FROM study_subjects WHERE {where}"),
-                "study_project" => ("study_project", "SELECT id,name FROM study_projects WHERE {where}"),
                 _ => ("flashcard_deck", "SELECT id,name FROM flash_decks WHERE archived=0 AND {where}"),
             };
             select(conn, sql, "id", refs, true, |row| {
@@ -204,16 +203,6 @@ pub fn source(conn: &Connection, kind: &str, refs: Option<&[String]>, out: &mut 
                 Ok(())
             })
         }
-        "study_task" => select(conn, "SELECT id,title,checklist_json FROM study_tasks WHERE {where}", "id", refs, true, |row| {
-            let title = required(row, "title")?;
-            let items = loads(row.get::<_, Option<String>>("checklist_json")?.as_deref());
-            let parts: Vec<String> = match &items {
-                Some(Py::List(items)) => items.iter().filter_map(|item| string(item.as_dict().and_then(|d| d.get_str("text")))).collect(),
-                _ => Vec::new(),
-            };
-            out.push(plain("study_task", id_text(row)?, title.clone(), parts.join("\n"), head(&title, 200).to_owned(), 0));
-            Ok(())
-        }),
         "calendar_event" => select(conn, "SELECT id,title,data,source_key FROM calendar_events WHERE deleted=0 AND {where}", "id", refs, false, |row| {
             let title = required(row, "title")?;
             let data = loads(row.get::<_, Option<String>>("data")?.as_deref());

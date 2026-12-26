@@ -1,4 +1,5 @@
-// The README's pictures: every image in docs/screenshots/readme, as 1400×875 JPEGs of a fresh demo filled by demo.mjs.
+// The README's pictures: every image in docs/screenshots/readme, as 1400×875 JPEGs of a fresh demo filled by demo.mjs,
+// with Cram's own web server behind it for Study's (scripts/screens/README.md).
 // Usage: node scripts/screens/readme.mjs "<demo link>" docs/screenshots/readme
 import { mkdirSync } from "node:fs";
 import { board, go, openDemo, seed } from "./demo.mjs";
@@ -27,7 +28,7 @@ await go(page, "today", 3200);
 await shot(page, "home");
 await go(page, `notes/${hashing}`);
 await shot(page, "notes");
-await go(page, "study");
+await go(page, "study/c/math251?fixture=1", 15_000);
 await shot(page, "study");
 await go(page, "calendar", 3000);
 await page.keyboard.press("w");

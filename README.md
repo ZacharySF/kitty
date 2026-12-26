@@ -30,11 +30,11 @@ In rika!, a paragraph can belong to a project, a question and next Tuesday's stu
 <table>
   <tr>
     <td width="50%" valign="top"><img src="docs/screenshots/readme/notes.jpg" width="100%" alt="Notes: one list of pages, a document, a map, a sheet and quick notes on the left; the open page, 'Hash tables and collisions', on the right."><br><b>Write it down.</b> Pages, drawings, mind maps, sheets, documents and quick notes, in one list, newest first.</td>
-    <td width="50%" valign="top"><img src="docs/screenshots/readme/study.jpg" width="100%" alt="Study: three class cards, each with its hours this week and a play button; beside them the to-do list and a bar for each day of the week."><br><b>Pick a class, press play.</b> The timer runs, and its tasks, exams and hours are on the same page.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/readme/study.jpg" width="100%" alt="Study: a course in Cram as a map of topics joined by lines, beside its chapters; what is learned is filled in, what comes next is marked."><br><b>Learn it unit by unit.</b> Study is <a href="https://github.com/nunera/cram">Cram</a>: a map of the course, a plan up to the exam, reviews and a tutor, in rika!'s colours.</td>
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/screenshots/readme/calendar.jpg" width="100%" alt="The calendar's week view: Day, Week, Month, Agenda, Year and Plan as tabs in one header row with the range and New event; below it a hairline grid of softly tinted events and a line marking the time now."><br><b>Give it a time.</b> A calendar, tasks and goals, with flashcards beside what you're learning.</td>
-    <td width="50%" valign="top"><img src="docs/screenshots/readme/brain.jpg" width="100%" alt="The Brain: a glass brain threaded in red, orange, yellow, green and blue, above a legend that counts notes, applications, jobs, calendar, study, sheets and more."><br><b>See all of it at once.</b> Every record and every edit is a point in the Brain, and a flat map shows how the sections connect.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/readme/brain.jpg" width="100%" alt="The Brain: a glass brain threaded in red, orange, yellow, green and blue, above a legend that counts notes, applications, jobs, calendar, study, sheets and more."><br><b>See all of it at once.</b> Every record and every edit is a point in the Brain, grouped by where it came from.</td>
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/screenshots/readme/rika.jpg" width="100%" alt="Rika's page: Chat, Agents, Memory and Usage as tabs, and a conversation in which three drafted email replies wait for Send."><br><b>Replies, already drafted.</b> Rika writes them and watches your coding agents. No reply is sent until you say so.</td>
@@ -138,11 +138,11 @@ over. Everything stops if your system asks for less motion.
 | Module | What it brings |
 | --- | --- |
 | **Core** · always on | Home, Rika, tabs, search, settings and module selection. |
-| **Workspace** | Notes, drawings, sheets, mind maps, documents and floating quick notes; flashcards, study, calendar, tasks and goals. |
+| **Workspace** | Notes, drawings, sheets, mind maps, documents and floating quick notes; flashcards, calendar, tasks and goals. Study shows [Cram](https://github.com/nunera/cram), an app of its own you install once. |
 | **Terminal** · download | Your own [herdr](https://github.com/herdrdev/herdr) session in a tab. Open omp, Claude or Codex in labelled agent tabs with live activity. |
 | **ApplyAI** · optional | Career: Jobs. It fills forms but **never submits an application** and never invents facts about the applicant. |
 | **Resumes** · download | Write resumes from one set of facts, drawn beside your text in ten looks, in rika! or in a window of its own. Rika suggests wordings only after you allow it, and only what your facts support. |
-| **Math**, **LearnHarness**, **Voice** · download | Checked math practice, the LearnHarness app inside Study, and talking to Rika. Each fetches what it needs when you turn it on. |
+| **Math**, **LearnHarness**, **Voice** · download | Checked math practice, the LearnHarness app, and talking to Rika. Each fetches what it needs when you turn it on. |
 | **Brain** · download | Your workspace as a 3D brain, as its own view. |
 
 The installer carries the window, Rika and the core. Everything heavier is a **pack**: it downloads from the release
@@ -353,7 +353,8 @@ their features belongs to their authors.
 | Project | Licence | What it does here |
 | --- | --- | --- |
 | [herdr](https://github.com/herdrdev/herdr) | Apache-2.0 | The terminal multiplexer behind the Terminal module, downloaded as a pack at a pinned version. |
-| [LearnHarness](https://github.com/amosblomqvist/learnharness) | AGPL-3.0 | The upstream learning app opened from Study, run as a separate local server in a cross-origin frame. Its licence and corresponding source ship in its pack. |
+| [Cram](https://github.com/nunera/cram) | Its authors' | The study app that is Study: a program of its own on your computer, shown in the window. Nothing of it ships with rika!. |
+| [LearnHarness](https://github.com/amosblomqvist/learnharness) | AGPL-3.0 | The upstream learning app, run as a separate local server in a cross-origin frame. Its licence and corresponding source ship in its pack. |
 | [Grinstead and Snell's *Introduction to Probability*](https://math.dartmouth.edu/~doyle/docs/prob/) | GNU FDL | Its exercises, used as a textbook source in Math, ship with their licence and source note in `third_party/grinstead-snell/`. |
 | [Tauri](https://tauri.app), [Svelte](https://svelte.dev), [Textual](https://textual.textualize.io), [three.js](https://threejs.org) | MIT (Tauri: MIT or Apache-2.0) | The desktop shell, the interface, the TUI and the Brain. |
 | [Lucide](https://lucide.dev), [Geist Pixel](https://vercel.com/font) | ISC, SIL OFL 1.1 | The icons, and the big numbers on Home. Their licences: [Lucide](web/public/licences/lucide-ISC.txt), [Geist](web/public/licences/geist-OFL.txt). |

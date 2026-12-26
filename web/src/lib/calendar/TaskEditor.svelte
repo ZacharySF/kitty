@@ -60,9 +60,9 @@
       options={[{ value: "low", label: "Low" }, { value: "normal", label: "Normal" }, { value: "high", label: "High" }, { value: "urgent", label: "Urgent" }]} /></label>
     <label>Calendar<Select label="Calendar" kind="list" bind:value={form.calendar_id}
       options={calendars.map((c) => ({ value: c.id, label: c.name, color: calendarPaint(c, subjects).color }))} /></label>
-    {#if subjects.length}<label>Subject<Select label="Study subject" kind="list" value={String(form.subject_id ?? "")}
+    {#if subjects.length}<label>Class<Select label="Class" kind="list" value={String(form.subject_id ?? "")}
       onchange={(value) => (form.subject_id = value ? Number(value) : null)}
-      options={[{ value: "", label: "No subject" }, ...subjects.map((s) => ({ value: String(s.id), label: s.name, color: s.color }))]} /></label>{/if}
+      options={[{ value: "", label: "No class" }, ...subjects.map((s) => ({ value: String(s.id), label: s.name, color: s.color }))]} /></label>{/if}
     <label>Project<input bind:value={form.project} /></label>
     <label>Tags<input value={form.tags.join(", ")} placeholder="lab, chem"
       onchange={(event) => (form.tags = event.currentTarget.value.split(",").map((tag) => tag.trim()).filter(Boolean))} /></label>

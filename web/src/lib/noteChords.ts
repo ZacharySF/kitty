@@ -3,8 +3,6 @@
  *  Ctrl + Shift + Space edits home, Ctrl + N starts a note page, Ctrl + Shift + N a quick note. */
 type ChordKey = Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">;
 export type NoteChord = "palette" | "math" | "edit-home" | "new-note" | "quick-note";
-/** Study → Notes' class filter: one class, notes without one, or every note. */
-export type ClassFilter = number | "none" | "all";
 
 /** What a chord does on `view`; null leaves it to the page (terminals and open dialogs keep every chord). */
 export function noteChord(event: ChordKey, view: string, guard: { terminal: boolean; modal: boolean; mathEnabled?: boolean }): NoteChord | null {
@@ -19,9 +17,4 @@ export function noteChord(event: ChordKey, view: string, guard: { terminal: bool
   if (key === "k") return "palette";
   if (key === "n") return event.shiftKey ? "quick-note" : "new-note";
   return null;
-}
-
-/** The class a Ctrl + N page is tagged with: Study's selected class, only while Study is the page. */
-export function newNoteClass(view: string, filter: ClassFilter): number | null {
-  return view === "study" && typeof filter === "number" ? filter : null;
 }

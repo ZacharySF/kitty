@@ -159,6 +159,16 @@ def test_undo_reverts_a_reversible_action_once(build, workspace):
         assert refused.value.status == status
 
 
+def test_what_a_tool_that_is_gone_did_cannot_be_undone(build, workspace):
+    app, _ = build()
+    said = store.add_message(workspace.conn, conversation_id="c", role="rika", text="Added", status="done")
+    old = store.add_action(workspace.conn, message_id=said["id"], tool="create_study_task", args={"title": "Set 4"},
+                           summary="Added the study task Set 4", reversible=True, undo={"kind": "tasks", "id": 1, "revision": 1})
+    with pytest.raises(RikaError, match="cannot be undone") as refused:
+        app.rika.undo(workspace.conn, old["id"])
+    assert refused.value.status == 409
+
+
 # OpenRouter -------------------------------------------------------------------
 
 def _sse(*chunks: dict) -> bytes:

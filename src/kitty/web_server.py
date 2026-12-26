@@ -137,7 +137,7 @@ ROUTE_MODULES: tuple[tuple[str, str], ...] = tuple(sorted((
         "/api/calendar", "/api/opportunities", "/api/study", "/api/flashcards", "/api/notes",
         "/api/documents", "/api/schema", "/api/backlinks", "/api/ai/preview", "/api/ai/mind-map",
         "/api/ai/run", "/api/atlas/sections", "/api/quick-notes", "/api/sheets",
-        "/api/blocks", "/api/tags", "/api/mirror", "/api/aspire")),
+        "/api/blocks", "/api/tags", "/api/mirror", "/api/aspire", "/api/cram")),
     ("/api/resume", "resume"),
     ("/api/math", "math"),
     ("/api/extensions/learnharness", "learnharness"),
@@ -158,7 +158,7 @@ EXTENSIONS: tuple[tuple[str | None, str], ...] = (
     ("applyai", "web_jobs"), ("applyai", "web_career"), ("applyai", "web_automation"), ("applyai", "web_learn"),
     ("applyai", "web_resumes"),
     ("applyai", "web_profile"), ("applyai", "web_insights"), ("applyai", "web_apply_accounts"),
-    ("workspace", "web_calendar"), ("workspace", "web_opportunities"), ("workspace", "web_study"),
+    ("workspace", "web_calendar"), ("workspace", "web_opportunities"), ("workspace", "web_study"), ("workspace", "web_cram"),
     ("workspace", "web_notes"), ("workspace", "web_documents"), ("workspace", "web_sheets"), ("workspace", "web_aspire"),
     ("resume", "web_resume"),
     ("math", "web_math"),
@@ -283,9 +283,10 @@ class WebApplication:
         return state
 
     def frame_ports(self) -> tuple[int, ...]:
-        """Loopback ports of this process's framed module servers (beside LearnHarness's 3210)."""
-        external = getattr(self, "external_modules", None)
-        return external.frame_ports() if external is not None else ()
+        """Loopback ports of this process's frames (beside LearnHarness's 3210): rika-server's door
+        to Cram and the add-ons' own servers."""
+        cram, external = getattr(self, "cram", None), getattr(self, "external_modules", None)
+        return (*((cram.door,) if cram is not None and cram.door else ()), *(external.frame_ports() if external is not None else ()))
 
     def reload_config(self) -> None:
         """Refresh validated config after an explicit, serialized settings change.
@@ -720,8 +721,9 @@ def readiness(server: LocalHTTPServer, settings: Settings, modules: tuple[str, .
     database, this process's frozen module snapshot, the version a new build file records,
     with ApplyAI the digest settings its config validated (server/src/bootstrap.rs), the
     packs it has and lacks (kitty.packs; server/src/packs.rs lists a built-in one as such),
-    its framed external-module ports, which the front's Content-Security-Policy allows
-    (kitty.web_external_modules; fixed at start-up), the folder of the math textbook's
+    the ports it frames, which the front's Content-Security-Policy allows (add-ons' servers,
+    kitty.web_external_modules, and Cram's door, kitty.web_cram, which the front serves only
+    when it is named here; fixed at start-up), the folder of the math textbook's
     exercises (GNU FDL data the front reads where this process would, server/src/math/),
     and with Terminal the herdr binary and session its runtime resolved (server/src/terminal.rs),
     and whether Google sign-in has its client ID and secret (server/src/account.rs).

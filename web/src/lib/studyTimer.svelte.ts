@@ -1,6 +1,6 @@
 import { api } from "./api";
-import type { Settings } from "./study/types";
 
+export type TimerSettings = { revision: number; timezone: string; focus_seconds: number; short_break_seconds: number; sound: boolean; notifications: boolean };
 export type Timer = {
   revision: number;
   status: "idle" | "running" | "paused";
@@ -19,7 +19,7 @@ export type Timer = {
 export type TimerResult = {
   timer: Timer;
   server_now: string;
-  settings?: Settings;
+  settings?: TimerSettings;
 };
 
 /** This device's time zone: whose midnight a study day ends at. */
@@ -84,7 +84,8 @@ class StudyTimer {
     }
   }
 
-  async act(action: string) {
+  /** `about` is what a focus that starts is on: its class and a few words. */
+  async act(action: string, about: { subject_id?: number | null; notes?: string } = {}) {
     if (!this.result || this.busy) return;
     if (action === "stop" && !confirm("Discard unfinished focus time? Completed sessions remain saved.")) return;
     // The click is the gesture that lets the top bar's sound play.
@@ -95,12 +96,31 @@ class StudyTimer {
       // Saving the zone moves an idle timer's revision, so a start asks for the one that stands after it.
       if (action === "start") await this.followZone();
       const { timer } = action === "start" ? await api<TimerResult>("/study/timer") : this.result;
-      await api("/study/timer", { action, revision: timer.revision, request_id: crypto.randomUUID(), ...(action === "start" ? { timezone: deviceZone } : {}) });
+      await api("/study/timer", { action, revision: timer.revision, request_id: crypto.randomUUID(), ...(action === "start" ? { timezone: deviceZone, subject_id: null, ...about } : {}) });
       await this.load();
       window.dispatchEvent(new CustomEvent("kitty-study-changed"));
     } catch (cause) {
       await this.load();
       this.error = (cause as Error).message;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** Saves part of the settings; false when they stay as they were, with why in `error`. */
+  async save(part: Partial<TimerSettings>): Promise<boolean> {
+    this.busy = true;
+    this.error = "";
+    try {
+      // Read again first: another window, or the device's zone, may have saved since.
+      const { settings } = await api<TimerResult>("/study/timer");
+      await api("/study/settings", { ...settings, ...part });
+      await this.load();
+      return true;
+    } catch (cause) {
+      await this.load();
+      this.error = (cause as Error).message;
+      return false;
     } finally {
       this.busy = false;
     }

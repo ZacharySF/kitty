@@ -17,6 +17,7 @@ mod blocks;
 mod bootstrap;
 mod builds;
 mod calendar;
+mod cram;
 mod documents;
 mod goals;
 mod quick_notes;
@@ -154,7 +155,13 @@ async fn run(options: Options) -> Result<(), String> {
     // The installed packs' folders go to the worker (`$KITTY_PACKS`); it reports the ones its
     // own program carries, which the listing then shows as built in.
     let packs = packs::Packs::open(&static_dir);
-    let mut worker = Worker::start(&options.launch, &origin, &flags, &packs.worker_env()).await.map_err(|error| failed(&error))?;
+    // The door to Cram (`$KITTY_CRAM_DOOR`), which the worker names among its frames while Study may show it.
+    let door = cram::Door::open(database.demo.is_some()).await;
+    let environment = [("KITTY_PACKS", packs.worker_env()), ("KITTY_CRAM_DOOR", door.as_ref().map(|door| door.port.to_string()).unwrap_or_default())];
+    let mut worker = Worker::start(&options.launch, &origin, &flags, &environment).await.map_err(|error| failed(&error))?;
+    if let Some(door) = door.filter(|door| worker.frame_ports.contains(&door.port)) {
+        door.serve(&origin);
+    }
     let packs = packs.with_worker(std::mem::take(&mut worker.packs.built_in));
     if let Err(message) = database.opened_by_worker(&worker.db_path) {
         worker.stop(WORKER_GRACE).await;

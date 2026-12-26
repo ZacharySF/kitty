@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from kitty.core import calendar, study
+from kitty.core import calendar
 from kitty.core.rika import dumps, followups, slots, tools
 from kitty.core.rika.loop import Hub, Rika, RikaError
 from kitty.core.rika.tools import Context, ToolError, validate
@@ -41,7 +41,6 @@ def labels(ask):
     ("create_task", {"title": "Lab", "due": "2026-11-20"}),  # no words to read, and the date is ahead
     ("create_task", {"title": "Lab", "due": "2026-11-20", "said": "sometime soon"}),
     ("create_task", {"title": "Lab", "due": "not a date", "said": "friday"}),  # the tool refuses it itself
-    ("create_study_task", {"title": "Lab", "due_date": "2026-11-15", "said": "tomorrow at 4"}),  # due on a day
     ("create_event", {"title": "Group", "start": "2026-11-20T16:00", "said": "friday at 4pm"}),
     ("create_event", {"title": "Group", "start": "2026-11-20T21:00:00+00:00", "said": "friday at 4pm"}),  # 16:00 in New York
     ("create_event", {"title": "Group", "start": "2026-11-20T16:00", "said": "friday"}),  # the time was said elsewhere
@@ -108,23 +107,24 @@ def _items(*asks):
 
 def test_another_date_becomes_a_further_validated_choice():
     items = _items(check("create_task", title="Lab", due="2026-11-27", said="next friday"),
-                   check("create_study_task", title="Quiz", due_date="2026-11-27", said="next friday"))
+                   check("create_task", title="Quiz", due="2026-11-27", said="next friday"))
     assert [entry["id"] for entry in items] == ["i1", "i2"] and all(entry["question"] for entry in items)
     today = NOW.date()
     chosen = dumps.choose(items, ["i1", "i2"], {"i1": {"date": "2026-12-01", "time": "10:30"}, "i2": 0},
                           tools=REGISTRY, today=today)
     assert chosen[0]["question"]["choices"][2]["label"] == "Tue 1 Dec, 10:30"
     assert dumps.calls_of(chosen[0]) == [{"tool": "create_task", "args": {"title": "Lab", "due": "2026-12-01T10:30"}}]
-    assert dumps.calls_of(chosen[1]) == [{"tool": "create_study_task", "args": {"title": "Quiz", "due_date": "2026-11-20"}}]
+    assert dumps.calls_of(chosen[1]) == [{"tool": "create_task", "args": {"title": "Quiz", "due": "2026-11-20"}}]
     whole_day = dumps.choose(items, ["i2"], {"i2": {"date": "2026-12-01"}}, tools=REGISTRY, today=today)
-    assert dumps.calls_of(whole_day[1]) == [{"tool": "create_study_task", "args": {"title": "Quiz", "due_date": "2026-12-01"}}]
+    assert dumps.calls_of(whole_day[1]) == [{"tool": "create_task", "args": {"title": "Quiz", "due": "2026-12-01"}}]
     for bad in ({"date": "1 Dec"}, {"date": "2026-02-30"}, {"date": "2026-12-01", "time": "25:00"},
                 {"date": "2026-12-01", "time": "4pm"}, {"time": "10:00"}, {"date": "2026-12-01", "zone": "UTC"}):
         with pytest.raises(dumps.PlanError):
             dumps.choose(items, ["i1"], {"i1": bad}, tools=REGISTRY, today=today)
-    with pytest.raises(dumps.PlanError):  # a study task is due on a day
-        dumps.choose(items, ["i2"], {"i2": {"date": "2026-12-01", "time": "10:30"}}, tools=REGISTRY, today=today)
-    public = dumps.public_items(items)
+    checkin = followups.item("t1", {"title": "Quiz", "due": "2026-11-13", "open": True}, today)
+    with pytest.raises(dumps.PlanError):  # a check-in moves the task to a day
+        dumps.choose([checkin], ["i1"], {"i1": {"date": "2026-12-01", "time": "10:30"}}, tools=REGISTRY, today=today)
+    public = dumps.public_items([items[0], checkin])
     assert [entry["date"] for entry in public] == [{"time": True}, {"time": False}]
     assert "calls" not in public[0] and public[0]["question"]["choices"] == ["Fri 20 Nov", "Fri 27 Nov"]
 
@@ -161,7 +161,7 @@ def test_a_calendar_task_is_completed_moved_and_dropped_with_undo(ctx, workspace
     assert task(conn, ident)["status"] == "todo"
     moved = run(ctx, "reschedule_task", task_id=ident, due="tomorrow")
     tomorrow = (datetime.now(zone_of(conn)).date() + timedelta(days=1)).isoformat()
-    assert task(conn, ident)["due"] == tomorrow and moved.data == {"kind": "task", "task_id": ident, "due": tomorrow}
+    assert task(conn, ident)["due"] == tomorrow and moved.data == {"task_id": ident, "due": tomorrow}
     REGISTRY["reschedule_task"].undo(ctx, moved.undo)
     assert task(conn, ident)["due"] == "2026-11-13"
     dropped = run(ctx, "drop_task", task_id=ident)
@@ -172,28 +172,6 @@ def test_a_calendar_task_is_completed_moved_and_dropped_with_undo(ctx, workspace
         run(ctx, "complete_task", task_id="missing")
     with pytest.raises(ToolError):
         run(ctx, "reschedule_task", task_id=ident, due="someday")
-
-
-def test_a_study_task_is_completed_moved_and_dropped_with_undo(ctx, workspace):
-    conn = workspace.conn
-    made = run(ctx, "create_study_task", title="Problem set 4", due_date="2026-11-13")
-    ident = str(made.data["task_id"])
-    row = lambda: conn.execute("SELECT * FROM study_tasks WHERE id=?", (int(ident),)).fetchone()
-    done = run(ctx, "complete_task", task_id=ident, kind="study_task")
-    assert row()["done"] == 1
-    REGISTRY["complete_task"].undo(ctx, done.undo)
-    assert row()["done"] == 0
-    moved = run(ctx, "reschedule_task", task_id=ident, kind="study_task", due="2026-11-20T09:00")
-    assert row()["due_date"] == "2026-11-20"
-    # A task edited since keeps the edit.
-    study.save_entity(conn, "tasks", {"id": int(ident), "revision": row()["revision"], "title": "Problem set 4b"})
-    with pytest.raises(ToolError):
-        REGISTRY["reschedule_task"].undo(ctx, moved.undo)
-    dropped = run(ctx, "drop_task", task_id=ident, kind="study_task")
-    assert row() is None
-    REGISTRY["drop_task"].undo(ctx, dropped.undo)
-    again = conn.execute("SELECT title,due_date,done FROM study_tasks").fetchall()
-    assert [tuple(item) for item in again] == [("Problem set 4b", "2026-11-20", 0)]
 
 
 # Check-ins -------------------------------------------------------------------------
@@ -222,9 +200,9 @@ def test_a_due_check_in_asks_once_in_the_conversation(ctx, app, workspace):
     zone = zone_of(conn)
     ident = run(ctx, "create_task", title="Send the report", due="2026-11-13").data["task_id"]
     undated = run(ctx, "create_task", title="Someday").data["task_id"]
-    assert followups.schedule(conn, "task", ident) == followups.ask_at("2026-11-13", zone).astimezone(timezone.utc).isoformat(
+    assert followups.schedule(conn, ident) == followups.ask_at("2026-11-13", zone).astimezone(timezone.utc).isoformat(
         timespec="microseconds")
-    assert followups.schedule(conn, "task", undated) is None and followup(conn, undated) is None
+    assert followups.schedule(conn, undated) is None and followup(conn, undated) is None
     due = followups.ask_at("2026-11-13", zone)
     assert followups.sweep(app, conn, due - timedelta(minutes=1)) == []
     [plan] = followups.sweep(app, conn, due + timedelta(minutes=1))
@@ -247,7 +225,7 @@ def test_a_check_in_follows_the_task_as_it_is_now(ctx, app, workspace):
     done, moved, gone = (run(ctx, "create_task", title=title, due="2026-11-13").data["task_id"]
                          for title in ("Done", "Moved", "Gone"))
     for ident in (done, moved, gone):
-        followups.schedule(conn, "task", ident)
+        followups.schedule(conn, ident)
     run(ctx, "complete_task", task_id=done)
     revision = conn.execute("SELECT revision FROM calendar_tasks WHERE id=?", (moved,)).fetchone()["revision"]
     calendar.save_task(conn, {"id": moved, "revision": revision, "due": "2026-11-16"})
@@ -262,11 +240,19 @@ def test_a_check_in_follows_the_task_as_it_is_now(ctx, app, workspace):
     assert plan["items"][0]["title"] == "Moved"
 
 
+def test_a_check_in_for_a_study_task_of_an_older_version_is_let_go(app, workspace):
+    conn = workspace.conn
+    conn.execute("INSERT INTO rika_followups(id,subject_kind,subject_id,ask_at,origin,created_at)"
+                 " VALUES('old','study_task','1','2026-11-13T23:00:00.000000+00:00','rika','2026-11-01T00:00:00+00:00')")
+    conn.commit()
+    assert followups.sweep(app, conn, datetime(2026, 11, 14, tzinfo=timezone.utc)) == []
+    assert followup(conn, "1")["status"] == "expired"
+
+
 def test_a_sweep_asks_a_few_at_a_time(ctx, app, workspace):
     conn = workspace.conn
     for index in range(followups.MAX_ASKED + 2):
-        made = run(ctx, "create_study_task", title=f"Set {index}", due_date="2026-11-13")
-        followups.schedule(conn, "study_task", str(made.data["task_id"]))
+        followups.schedule(conn, run(ctx, "create_task", title=f"Set {index}", due="2026-11-13").data["task_id"])
     at = followups.ask_at("2026-11-13", zone_of(conn)) + timedelta(hours=1)
     assert len(followups.sweep(app, conn, at)) == followups.MAX_ASKED
     assert len(followups.sweep(app, conn, at)) == 2
@@ -379,7 +365,7 @@ def test_answering_a_check_in_changes_the_task_and_books_the_next_one(build, wor
     second = calendar.save_task(conn, {"title": "Book a room", "due": yesterday})["id"]
     third = calendar.save_task(conn, {"title": "Old idea", "due": yesterday})["id"]
     for ident in (first, second, third):
-        followups.schedule(conn, "task", ident)
+        followups.schedule(conn, ident)
     plans = {plan["items"][0]["title"]: plan for plan in followups.sweep(app, conn, datetime.now(timezone.utc) + timedelta(days=1))}
     assert len(plans) == 3
     while not events.empty():  # the questions themselves

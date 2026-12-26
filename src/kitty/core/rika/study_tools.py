@@ -1,5 +1,5 @@
 """Rika's study tools beyond capture: flashcard decks, quizzing in chat and card edits,
-study subjects and logged sessions, math progress, quick notes and documents.
+Cram's courses and logged study time, math progress, quick notes and documents.
 
 Reads return compact rows. Document text reaches the model only when the notes privacy
 setting allows AI (``note_preferences.allow_ai``), as note text does. A quiz shows cards
@@ -11,8 +11,7 @@ from __future__ import annotations
 import html
 import json
 import re
-import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 from kitty.core import documents, flashcards, notes, quick_notes, study
@@ -165,59 +164,38 @@ def _undo_edit_card(ctx: Context, undo: dict) -> None:
 
 # Study ------------------------------------------------------------------------
 
-def _today(conn) -> str:
-    return datetime.now(ZoneInfo(_calendar_zone(conn))).date().isoformat()
-
-
-def _list_subjects(ctx: Context, args: dict) -> Result:
-    conn = ctx.conn
-    if "subject_id" in args:
-        if not conn.execute("SELECT 1 FROM study_subjects WHERE id=?", (args["subject_id"],)).fetchone():
-            raise ToolError("No study subject has that id")
-        only = args["subject_id"]
-    else:
-        only = _subject_id(conn, args.get("subject"))
-    where, params = (" WHERE id=?", (only,)) if only is not None else ("", ())
-    subjects = [dict(row) for row in conn.execute(f"SELECT id,name FROM study_subjects{where} ORDER BY name,id LIMIT ?",
-                                                  (*params, LIST_LIMIT))]
-    scope, scope_params = (" AND t.subject_id=?", (only,)) if only is not None else ("", ())
-    open_counts = dict(conn.execute("SELECT subject_id,COUNT(*) FROM study_tasks WHERE done=0 GROUP BY subject_id").fetchall())
-    tasks = [dict(row) for row in conn.execute(
-        "SELECT t.id,t.title,t.due_date,t.priority,s.name AS subject FROM study_tasks t LEFT JOIN study_subjects s ON s.id=t.subject_id"
-        f" WHERE t.done=0{scope} ORDER BY t.due_date IS NULL,t.due_date,t.id LIMIT ?", (*scope_params, LIST_LIMIT))]
-    exams = [dict(row) for row in conn.execute(
-        "SELECT t.id,t.title,t.exam_date,t.subject_id,s.name AS subject FROM study_exams t LEFT JOIN study_subjects s"
-        f" ON s.id=t.subject_id WHERE t.exam_date>=?{scope} ORDER BY t.exam_date,t.id", (_today(conn), *scope_params))]
-    for subject in subjects:
-        upcoming = next((exam for exam in exams if exam["subject_id"] == subject["id"]), None)
-        subject.update(open_tasks=open_counts.get(subject["id"], 0),
-                       next_exam={"title": upcoming["title"], "date": upcoming["exam_date"]} if upcoming else None)
-    exams = [{key: exam[key] for key in ("id", "title", "exam_date", "subject")} for exam in exams[:10]]
-    return Result(f"{_plural(len(subjects), 'subject')}, {_plural(len(tasks), 'open study task')}, "
-                  f"{_plural(len(exams), 'upcoming exam')}", {"subjects": subjects, "tasks": tasks, "exams": exams})
+def _list_courses(ctx: Context, args: dict) -> Result:
+    data = {"classes": [row["name"] for row in study.subjects(ctx.conn)]}
+    found = ctx.app.cram.courses()
+    if found is None:
+        return Result("Cram is not running", {**data, "cram": "not running; opening Study starts it"})
+    zone = ZoneInfo(_calendar_zone(ctx.conn))
+    data["courses"] = [{
+        "title": course["title"],
+        **({"about": course["subject"]} if course["subject"] else {}),
+        **({"steps_left_today": course["left"]} if course["left"] is not None else {}),
+        **({"next_step": course["next"]} if course["next"] else {}),
+        **({"exam": {"name": course["exam"]["label"],
+                     "date": datetime.fromtimestamp(course["exam"]["at"] / 1000, zone).date().isoformat()}} if course["exam"] else {}),
+    } for course in found]
+    left = sum(course["left"] or 0 for course in found)
+    return Result(f"{_plural(len(found), 'course')} in Cram, {_plural(left, 'step')} left today", data)
 
 
 def _log_study_session(ctx: Context, args: dict) -> Result:
     conn = ctx.conn
-    tz = conn.execute("SELECT timezone FROM study_settings WHERE id=1").fetchone()["timezone"]
     ended = (datetime.fromisoformat(_local(args["ended_at"], _calendar_zone(conn))) if "ended_at" in args
              else datetime.now(UTC))
-    started = ended - timedelta(minutes=args["minutes"])
-    body = {"request_id": "rika-" + uuid.uuid4().hex, "subject_id": _subject_id(conn, args.get("subject")),
-            "started_at": started.isoformat(), "timezone": tz, "duration_seconds": args["minutes"] * 60,
-            "notes": args.get("notes", "")}
-    item = study.save_session(conn, body)["item"]
+    item = study.log_session(conn, ended=ended, minutes=args["minutes"], subject_id=_subject_id(conn, args.get("subject")),
+                             notes=args.get("notes", ""))
     where = f" of {args['subject']}" if args.get("subject") else ""
     return Result(f"Logged {args['minutes']} minutes{where}", {"session_id": item["id"]},
                   undo={"id": item["id"], "revision": item["revision"]})
 
 
 def _undo_study_session(ctx: Context, undo: dict) -> None:
-    if not ctx.conn.execute("SELECT 1 FROM study_sessions WHERE id=?", (undo["id"],)).fetchone():
-        return
     try:
-        study.save_session(ctx.conn, {"action": "delete", "id": undo["id"], "revision": undo["revision"],
-                                      "request_id": "rika-" + uuid.uuid4().hex})
+        study.delete_session(ctx.conn, undo["id"], undo["revision"])
     except study.StudyConflict:
         raise ToolError("That study session changed since, so it was kept") from None
 
@@ -321,14 +299,13 @@ TOOLS = (
          obj(("note_id",), note_id=integer("Flashcard note id"), front=string("New front", maximum=10000),
              back=string("New back", minimum=0, maximum=10000)),
          "change", _edit_card, _undo_edit_card, module="workspace"),
-    Tool("list_subjects", "List study subjects with their open study tasks and next exam, plus open study tasks "
-         "(soonest due first) and upcoming exams.",
-         obj(subject=string("Only this subject (its name)", maximum=250),
-             subject_id=integer("Only this subject, by id (e.g. the open subject's)")),
-         "read", _list_subjects, module="workspace"),
+    Tool("list_courses", "What the user is studying: their courses in Cram, the study app that is the Study page, nearest "
+         "exam first, each with the steps left today, the next one and its exam. For what to study next, study plans and "
+         "exam dates. Also the classes that notes, sheets and calendars are filed under.",
+         obj(), "read", _list_courses, module="workspace"),
     Tool("log_study_session", "Record study time the user already did, e.g. \"I studied chemistry for 45 minutes\". "
          "It ends now unless ended_at says when.",
-         obj(("minutes",), minutes=integer("Minutes studied", maximum=720), subject=string("Subject name", maximum=250),
+         obj(("minutes",), minutes=integer("Minutes studied", maximum=720), subject=string("Class name", maximum=250),
              ended_at=string("ISO time it ended, e.g. 2026-11-03T15:00; defaults to now", maximum=100),
              notes=string("What was covered", minimum=0, maximum=2000)),
          "change", _log_study_session, _undo_study_session, module="workspace"),

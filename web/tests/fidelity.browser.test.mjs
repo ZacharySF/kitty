@@ -126,7 +126,7 @@ const inventory = (page) =>
     return items;
   });
 
-const SCREENS = ["notes", "study", "settings", "today"];
+const SCREENS = ["notes", "calendar", "settings", "today"];
 
 for (const theme of ["kitty", "liquid-glass"]) {
   // Mono stays inside code; the pixel face draws a page's one big number (`.figure`), Fredoka the wordmark.

@@ -86,9 +86,9 @@ uv run kitty-web --demo           # the website, in a disposable workspace
 | --- | --- | --- |
 | ApplyAI (`applyai`) | Jobs and their commands | JobSpy's job aggregators |
 | Resumes (`resume`) | Resumes, in rika! or in a window of its own | Typst, which draws the pages |
-| Workspace (`workspace`) | Calendar, Aspire, Study, Notes, Flashcards | none |
+| Workspace (`workspace`) | Calendar, Aspire, Study, Notes, Flashcards | none; Study is [Cram](#study), an app you install |
 | Math (`math`) | Math | the Math engine (SymPy) |
-| LearnHarness (`learnharness`) | The LearnHarness study app, in Study's ⋯ menu | the app and its Node.js runtime |
+| LearnHarness (`learnharness`) | The LearnHarness app, found with Ctrl + K | the app and its Node.js runtime |
 | Terminal (`terminal`) | herdr, Tern and Skills | herdr |
 | Voice (`voice`) | Talking to Rika | the speech engine; the Whisper model downloads on first use |
 | Brain (`brain`) | The Brain page | its views and three.js |
@@ -457,33 +457,38 @@ and Rika can list them.
 
 ## Study
 
-**Today** shows your classes. Press a class's play button and its focus starts at once, for
-the length chosen in the header. Press the class itself to see only its tasks, exams, notes
-and progress in every tab; the choice is remembered in this browser.
+Study is [Cram](https://github.com/nunera/cram), an app of its own that turns your classes into
+courses: a map of topics, a plan for each day, reviews and a tutor. rika! shows the Cram on this
+computer, in rika!'s colours. It is the same app with the same courses as in a browser or a window
+of its own, so what you change in one is changed in the other. When you update Cram, Study is the
+new version; rika! never updates it for you.
 
-A focus is followed by a break, then the next focus. Only a focus you finish counts as study
-time, and so does what you log yourself (`L`, or ⋯ → **Log study**); stopping early, breaks
-and pauses do not. ⋯ → **Timer settings** has the break's length, the sound and
-notifications; a change applies from the next phase. The timer is the same one everywhere:
-the sidebar, Home and Math show it too.
+- **Starting.** When Cram is not running, opening Study starts it: your `cram.service` if you have
+  one, else the `cram` program, which then stops with rika!. A computer without Cram is told where
+  to get it. `KITTY_CRAM_PORT` names another port than Cram's usual 7357.
+- **Colours.** Study wears rika!'s theme and follows it. A look you pick on Cram's own Look page
+  stays until you press Reset there, and a course with a look of its own keeps it.
+- **From elsewhere.** Home's Study card and Ctrl + K open a course directly. Rika can say what Cram
+  has for today, what comes next and when the exams are; she changes nothing in it. rika!'s own keys
+  work in Study too, except the single letters while you type.
+- **How it is shown.** Cram lets no page frame it. rika-server passes it through a second address on
+  this computer (port 7358, `server/src/cram`) that only this rika! may frame and that keeps Cram's
+  own rules about who may ask it for what. The demo never shows your Cram.
 
-**Progress** is one week at a time, with its sessions; press one to correct it. The streak
-counts days in a row with study time. A class can have a weekly goal of its own.
+**The focus timer** is rika!'s, in the sidebar on every page. A focus is followed by a break, then
+the next focus. Only a focus you finish counts as study time, and so does what you tell Rika you
+did; stopping early, breaks and pauses do not. Press the running timer for **Pause** and **Stop**.
+The gear beside **Start focus** has both lengths, the sound and notifications; a change applies from
+the next phase. Home and Math show the same timer.
 
-**Exams** are cards, nearest first, with the steps before each. ⋯ → **Make a plan** spreads
-the hours you give over the days before the exam, in blocks of a length you choose; making
-one again asks before replacing it. A step moves a day at a time and never past the exam,
-and its ⋯ can add it to the calendar. Past exams are in the page's ⋯.
-
-**Notes** lists the pages, quick notes and sheets of the class. A new note made here, or
-with Ctrl + N while a class is chosen, gets that class.
-
-Deleting a class leaves its notes and sessions without one.
+**Classes** are what notes, quick notes, sheets, events and calendars can be filed under. Pick one
+where a note says **No class**, or type a new name; the list offers Cram's courses too. Their names
+and colours are in Settings → Advanced. Deleting a class leaves its notes and study time without one.
 
 ## LearnHarness
 
-Study's **⋯** opens [LearnHarness](https://github.com/amosblomqvist/learnharness) (AGPL-3.0-only),
-an independent app for guided lessons, in a contained frame at `http://127.0.0.1:3210`. **Start**
+Ctrl + K finds [LearnHarness](https://github.com/amosblomqvist/learnharness) (AGPL-3.0-only), an
+independent app for guided lessons, in a contained frame at `http://127.0.0.1:3210`. **Start**
 runs the copy in its pack, with its own Node.js; it does not start by itself, and rika! stops only
 the server it started. A server already running on that port is used as it is.
 
@@ -687,7 +692,7 @@ Settings and **Mixed review**.
 - **Explain my mistake** sends the problem, your answer and your working to AI after you
   approve it. It points at the first wrong step, never gives the answer and never grades.
 
-With **Start the Study timer too** in Math's settings, practising also starts a focus on a
+With **Start the focus timer too** in Math's settings, practising also starts a focus on a
 class called Math.
 
 API (`math` module): `GET /api/math/topics`, `/next`, `/mixed`, `/lessons/<topic_id>`,
@@ -848,7 +853,7 @@ tools read is treated as data, never as instructions.
 
 **What she may do.**
 
-- At once, with **Undo**: create and edit notes, maps, cards, sheets, events, tasks, study tasks
+- At once, with **Undo**: create and edit notes, maps, cards, sheets, events, tasks, classes
   and goals, link things, save preferences, draft email replies, open pages, search. Undo refuses
   when you changed the thing since.
 - With ApplyAI, also at once: read jobs, applications and reminders; queue, skip or star a job;
@@ -875,7 +880,7 @@ it. She does not ask about a task that is done, dropped or deleted.
 - `add a task X [when]`, `add an event X [when]` (`today`, `next Friday`, `20 Nov`, `in 3 days`,
   `end of the month`, with an optional time)
 - `new page X`, `append text to Page`, `new card front / back`, `new goal X`
-- `new subject X`, `study task X [for Subject]`
+- `new class X`
 - `add a topic X [under Y]`, `rename topic X to Y`, `connect topics X to Y`, `add a node X`,
   `connect nodes X to Y`
 - `find X`, `open <page>`, `open a terminal`, `start omp|claude|codex [to task]`
@@ -1013,8 +1018,8 @@ kept in the build (`ui.brain`), which can also set the turning `speed`, `point_s
 
 `GET /api/brain?limit=<n>` (default 20,000, at most 50,000) returns the whole
 workspace as one point cloud for the Brain view: every **record** (notebooks,
-pages and their blocks, decks and card notes, calendar events and tasks, study
-subjects, projects, tasks, exams and sessions, quick notes, mind maps, documents,
+pages and their blocks, decks and card notes, calendar events and tasks, classes,
+study sessions, quick notes, mind maps, documents,
 opportunities, jobs, applications and reminders) and every **edit** as a node with
 a `parent` link. Edits are the website changes captured in `record_events` plus the
 histories the database already keeps (flashcard reviews, application status
@@ -1111,9 +1116,9 @@ do not hold fully.
 
 ## Search and the search index
 
-**Ctrl + K** searches pages, a few actions and, from the full-text index, everything you have:
-note pages, documents, quick notes, sheets, tags, classes and study tasks, calendar events and
-tasks, decks and cards, and jobs. Each word matches the start of a word ("mito" finds
+**Ctrl + K** searches pages, a few actions, Cram's courses and, from the full-text index, everything
+you have: note pages, documents, quick notes, sheets, tags, classes, calendar events and tasks,
+decks and cards, and jobs. Each word matches the start of a word ("mito" finds
 *Mitochondria*); case and accents do not matter ("cafe" finds *Café*); titles rank above body text.
 From three characters it also matches inside words and in Chinese, Japanese and Korean text. The
 actions are Add job, New card, New mind map, Mental math sprint, Next math lesson, Brain dump,
