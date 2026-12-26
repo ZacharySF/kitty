@@ -578,7 +578,9 @@ describe("editing", () => {
   });
 
   test("a card that is not on the board is pressed onto it, or dragged from the bar to its spot; let go over the bar it goes back", async () => {
-    const { page, problems, context, prefs } = await open({ build: MODES });
+    // A busy page runs its timers late: the press after a drag is a press all the same.
+    const setup = (context) => context.addInitScript(() => { const later = window.setTimeout; window.setTimeout = (run, wait, ...rest) => later(run, wait || 1500, ...rest); });
+    const { page, problems, context, prefs } = await open({ build: MODES, setup });
     await card(page, "study").waitFor();
     await edit(page);
     const spare = page.getByRole("group", { name: "Add to home" });

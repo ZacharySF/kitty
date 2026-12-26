@@ -153,10 +153,11 @@
         landing = id;
         held = null;
         if (!items.some((item) => item.id === id)) {
-          // The browser takes letting go over the button it was dragged from for a press.
-          const press = (event: Event) => event.stopPropagation();
+          // The browser takes letting go over the button it was dragged from for a press of it. That click, if there is
+          // one, comes before the next press begins; one from the keyboard has no detail.
+          const press = (event: MouseEvent) => { if (event.detail) event.stopPropagation(); };
           window.addEventListener("click", press, { capture: true, once: true });
-          setTimeout(() => window.removeEventListener("click", press, true));
+          window.addEventListener("pointerdown", () => window.removeEventListener("click", press, true), { capture: true, once: true });
           // Let go over the bar it goes back.
           if (zone === "bar") return;
         }
