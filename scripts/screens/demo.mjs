@@ -24,20 +24,31 @@ export async function go(page, hash, settle = 2400) {
   await page.waitForTimeout(settle);
 }
 
-/** Runs `work(post, helpers)` inside the page, where the session's secret is. */
-const inside = (page, work) => page.evaluate(`(${work})()`);
+async function call(path, body) {
+  const response = await fetch(`/api${path}`, {
+    method: "POST", body: JSON.stringify(body),
+    headers: { "X-Kitty-Secret": sessionStorage.getItem("kitty.ui-secret"), "X-Kitty-Request": "1", "Content-Type": "application/json" },
+  });
+  const answer = await response.json();
+  if (!response.ok) throw new Error(`${path}: ${answer.error}`);
+  return answer;
+}
+/** Runs `work(post, given)` inside the page, where the session's secret is. */
+const inside = (page, work, given = null) => page.evaluate(`(${work})(${call}, ${JSON.stringify(given)})`);
 
-export const seed = (page) => inside(page, async () => {
+/** Home as somebody's own board: notes, a link and the page numbered `paper` among the cards. */
+export const board = (page, paper) => inside(page, async (post, paper) => {
+  const note = async (body, tint) => `quick-${(await post("/quick-notes/create", { body, tint })).id}`;
+  const places = {
+    ask: [0, 0, 32, 13], [await note("Ask Priya about\nthe lab on Monday", "rose")]: [33, 1, 8, 6], [await note("Groceries\n- rice\n- eggs\n- coffee", "honey")]: [41, 3, 7, 8],
+    [await note("Course page https://example.edu", "sky")]: [33, 7, 8, 4], todo: [0, 13, 18, 14], [`page-${paper}`]: [18, 12, 15, 17], study: [33, 11, 15, 13], goals: [33, 24, 15, 10], today: [0, 27, 18, 10],
+  };
+  const cards = Object.keys(places).filter((id) => id !== "ask");
+  await post("/build/preferences", { ui: { home: { mode: "mine", modes: [{ id: "mine", name: "Mine", cards, places }, { id: "work", name: "Work", cards: ["today", "todo", "note", "jobs", "applications", "agents"] }] } } });
+}, paper);
+
+export const seed = (page) => inside(page, async (post) => {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  async function post(path, body) {
-    const response = await fetch(`/api${path}`, {
-      method: "POST", body: JSON.stringify(body),
-      headers: { "X-Kitty-Secret": sessionStorage.getItem("kitty.ui-secret"), "X-Kitty-Request": "1", "Content-Type": "application/json" },
-    });
-    const answer = await response.json();
-    if (!response.ok) throw new Error(`${path}: ${answer.error}`);
-    return answer;
-  }
   const midnight = new Date();
   midnight.setHours(0, 0, 0, 0);
   const pad = (n) => String(n).padStart(2, "0");

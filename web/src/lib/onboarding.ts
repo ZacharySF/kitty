@@ -27,8 +27,8 @@ export function tutorialSteps(enabled: ModuleId[], phone = false): TutorialStep[
       tip: phone ? "" : "Ctrl + R brings her up on any page.", view: "today", selector: ".home .rika-compose" },
     enabled.includes("workspace") && !phone && { id: "next", title: "What's next", text: "The one thing to do now. Its arrow shows what follows and starts a focus.",
       tip: "It becomes the timer while you focus.", view: "today", selector: ".next" },
-    { id: "cards", title: "Your home", text: "Move, hide and add cards with the button above them. A mode keeps its own set.",
-      tip: phone ? "" : "Ctrl + Shift + M changes mode.", view: "today", selector: ".cards" },
+    { id: "cards", title: "Your home", text: "The button on the right lets you drag things anywhere and add more. + adds another board.",
+      tip: phone ? "" : "Ctrl + Shift + M shows every mode.", view: "today", selector: ".home > header" },
     { id: "modules", title: "Modules", text: "Turn off what you don't use. Its data stays.",
       tip: phone ? "" : "Settings is at the top of the sidebar.", view: "settings", selector: '[data-tutorial="modules"]' },
   ];

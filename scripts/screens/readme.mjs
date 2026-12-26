@@ -1,7 +1,7 @@
 // The README's pictures: every image in docs/screenshots/readme, as 1400×875 JPEGs of a fresh demo filled by demo.mjs.
 // Usage: node scripts/screens/readme.mjs "<demo link>" docs/screenshots/readme
 import { mkdirSync } from "node:fs";
-import { go, openDemo, seed } from "./demo.mjs";
+import { board, go, openDemo, seed } from "./demo.mjs";
 
 const [link, out] = process.argv.slice(2);
 if (!out) throw new Error('usage: readme.mjs "<demo link>" <out dir>');
@@ -43,7 +43,8 @@ await go(page, "brain", 7000);
 await shot(page, "brain");
 await go(page, "settings/modules", 2600);
 await shot(page, "modules");
-// Two themes from the Themes module: one worn, one in the carousel.
+// Two themes from the Themes module: one worn over a board of one's own, one in the carousel.
+await board(page, hashing);
 await go(page, "settings/look", 1800);
 await page.getByRole("button", { name: "Choose themes" }).click();
 for (const id of ["aero", "blossom", "nord", "speed"]) await page.locator(`input[name="look-kept"][value="${id}"]`).check({ force: true });

@@ -8,8 +8,8 @@
   import HomeCard from "../HomeCard.svelte";
   import type { CardProps } from "../cards";
 
-  /** A line to write down before it is gone, and the last two that were. */
-  let { card, revision, onview }: CardProps = $props();
+  /** A line to write down before it is gone, and the last ones that were. */
+  let { card, rows, revision, onview }: CardProps = $props();
   let error = $state("");
   let notes = $state<QuickNote[]>([]);
   async function load() {
@@ -42,7 +42,7 @@
   <textarea bind:value={draft.text} placeholder="Write it down…" aria-label="Quick note"
     onkeydown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); void save(); } }}></textarea>
   <ul>
-    {#each notes.slice(0, 2) as note (note.id)}<li><button type="button" class="name" onclick={() => onview("quick-notes")}>{noteTitle(note.body)}</button></li>{/each}
+    {#each notes.slice(0, Math.max(0, rows - 3)) as note (note.id)}<li><button type="button" class="name" onclick={() => onview("quick-notes")}>{noteTitle(note.body)}</button></li>{/each}
   </ul>
 </HomeCard>
 

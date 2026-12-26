@@ -274,8 +274,8 @@ Links you kept to a page that is now part of another still open the right one: `
 | Ctrl + ← / → · ← / → | Next place · next tab of the page |
 | Ctrl + Tab · Ctrl + T · Ctrl + W · Ctrl + O | Next tab · new · close · every open tab |
 | Ctrl + Y | Slide through your themes; Enter keeps one, Escape goes back |
-| Ctrl + Shift + M | Next mode of Home |
-| Ctrl + Shift + Space | Edit Home's cards |
+| Ctrl + Shift + M | Every mode of Home, and more to add |
+| Ctrl + Shift + Space | Edit Home's board |
 | Ctrl + Space | Math from Home; search from anywhere else |
 
 Single letters do nothing while you type or a dialog is open. Input methods such as fcitx5
@@ -342,11 +342,30 @@ of parts that no longer exist stay in the file and do nothing.
 Ask Rika in the field; her page opens with the answer. **Morning brief** under it opens
 what she found for your goals today ([Rika](#rika)).
 
-Below are cards. A **mode** is a name and a list of cards; Student and Work are there at
-first. You can have eight. The button beside the modes, or Ctrl + Shift + Space, edits the
-one in use: drag cards (or focus one and press the arrow keys), take them off, add others,
-rename the mode, make or remove one. Every change is saved as you make it, in the build's
-`ui.home`. A card whose module is off is not drawn but keeps its place.
+**The board.** Everything on Home stands where you put it. The button at the top right, or
+Ctrl + Shift + Space, starts and ends editing:
+
+- Drag anything, the question with its field too, to any spot. What is in the way moves over,
+  and back when you pass on. It stays exactly where you let go.
+- Pull its lower right corner for its size. A taller card shows more.
+- Type in the bar at the bottom: Enter puts the words on the board as a note, or picks the
+  page, note, sheet, map or document they name. Drag one from there to drop it on its spot.
+  A web address, with a name before it if you like, becomes a link.
+- Press twice on a free spot to write a note right there. A note on the board is a quick
+  note, so it is in Notes too; taking it off the board does not delete it.
+- With a card in focus the arrow keys move it, Shift + arrows size it and Delete takes it
+  off. Ctrl + Z undoes.
+
+In a window too narrow for that, and on a phone, the cards follow each other; dragging
+changes their order.
+
+**Modes.** A mode is a board of its own; Student and Work are there at first, and you can
+have eight. Ctrl + Shift + M slides through them and on to ready-made ones (Exams, Job hunt,
+Focus, Day off) and an empty one; Enter picks, the bin beside a name removes. **+** beside the
+names opens it at the ones to add. While editing, type over a mode's name to change it.
+
+Every change is saved as you make it, in the build's `ui.home`. A card whose module is off is
+not drawn but keeps its place. A shared build leaves out your notes and pages.
 
 The cards are Today, To do, Quick note, Study, Flashcards, Goals, New jobs, Applications
 and Agents. To do mixes tasks with job reminders; its field adds a task due today. In Quick

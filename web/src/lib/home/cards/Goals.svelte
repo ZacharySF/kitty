@@ -5,7 +5,9 @@
   import type { CardProps } from "../cards";
 
   /** The goals in progress, nearest date first, each with how far it is. */
-  let { card, revision, onview }: CardProps = $props();
+  let { card, rows, revision, onview }: CardProps = $props();
+  /** With its meter a goal takes a row and a half. */
+  const fits = $derived(Math.max(1, Math.floor(rows / 1.5)));
   let goals = $state<Goal[] | null>(null);
   let error = $state("");
   $effect(() => {
@@ -17,8 +19,8 @@
   });
 </script>
 
-<HomeCard {card} note={goals && goals.length > 3 ? `${goals.length - 3} more` : ""} {error} onopen={() => onview("goals")}>
-  {#each goals?.slice(0, 3) ?? [] as goal (goal.id)}
+<HomeCard {card} note={goals && goals.length > fits ? `${goals.length - fits} more` : ""} {error} onopen={() => onview("goals")}>
+  {#each goals?.slice(0, fits) ?? [] as goal (goal.id)}
     <a href={goalHash(goal.id)}>
       <span class="name">{goal.title}</span><small>{goal.days_left === null ? `${percent(goal.progress)}%` : daysLeftLabel(goal.days_left)}</small>
       <span class="meter" role="img" aria-label={`${percent(goal.progress)}%`} style:--share={goal.progress}><i></i></span>

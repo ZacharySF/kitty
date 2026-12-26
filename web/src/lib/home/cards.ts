@@ -11,7 +11,8 @@ import Today from "./cards/Today.svelte";
 import Todo from "./cards/Todo.svelte";
 import type { Card } from "./modes";
 
-export type CardProps = { card: Card; revision: number; onview: (view: AnyView) => void; onopenjob: (id: number) => void };
+/** `rows`: how many rows of a list the card has room for. */
+export type CardProps = { card: Card; rows: number; revision: number; onview: (view: AnyView) => void; onopenjob: (id: number) => void };
 /** Each card's own component, by its id (modes.ts lists them). */
 export const CARD_VIEWS: Record<Card["id"], Component<CardProps>> = {
   today: Today, todo: Todo, note: Note, study: Study, flashcards: Flashcards, goals: Goals, jobs: Jobs, applications: Applications, agents: Agents,

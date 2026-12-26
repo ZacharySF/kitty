@@ -650,6 +650,12 @@ def scenario(call, base):
     do("/api/build/fetch", {"url": "https://example.com"}, 400, x="1")
     for link in LINKS:
         do("/api/build/fetch", {"url": link})
+    # Home's cards of things written here stay out of a shared file.
+    do("/api/build/preferences", {"ui": {"home": {"modes": [
+        {"id": "work", "name": "Work", "cards": ["quick-3", "jobs", "page-12", "go-calendar", "map-x"],
+         "places": {"ask": [0, 0, 48, 13], "quick-3": [0, 13, 12, 9], "jobs": [12, 13, 16, 14]}},
+        {"id": "bare", "name": "Bare", "cards": ["document-1"]}]}}})
+    do("/api/build/preferences", {"ui": {"home": {"modes": [{"id": "work", "name": "Work", "cards": [], "places": {"jobs": [0, 0, 1.5]}}]}}}, 400)
     do("/api/build/export", download=True)
     checkpoint()
     return answers

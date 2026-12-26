@@ -28,6 +28,12 @@
   --primary-line: var(--accent);
   --primary-ink: #0b0b06;
 }
+/* Beside home's board there is room for the name (Art.svelte draws it from this width on). */
+@media (min-width: 1511px) {
+  :root[data-theme="aero"] {
+    --home-edge: 36px;
+  }
+}
 :root[data-theme="aero"][data-aero-still="corridor"] {
   --aero-pane: rgb(3 26 22 / 0.82);
 }
