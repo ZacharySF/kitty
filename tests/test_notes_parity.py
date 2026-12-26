@@ -28,6 +28,7 @@ from test_blocks_parity import Clock, base_time, deterministic_uuids, loro_view
 from kitty.core import block_api, concept_maps, note_blocks, notes, record_events
 from kitty.core.blocks import crdt, store, tags
 from kitty.core.builds import project
+from kitty.core.builds import store as build_store
 from kitty.db import connect
 from kitty.modules import MODULE_IDS, ModuleDisabledError
 from kitty.web_server import APIError, WebApplication
@@ -177,7 +178,7 @@ class Reference:
             notes.keys(body, {"confirm"}, {"confirm"})
             if body["confirm"] is not True:
                 raise notes.NotesError("Confirm unused reference cleanup")
-            return notes.cleanup(conn, self.data_dir)
+            return notes.cleanup(conn, self.root, self.data_dir)
         raise APIError(404, "API route not found")
 
     def tags_get(self, path, query):
@@ -278,6 +279,9 @@ def seed(conn, base, data_dir, root, monkeypatch):
         Clock.value = base - timedelta(days=40)
         old = notes.register(conn, data_dir, png(3, 2, (255, 0, 0, 255)), "Old unused")
         kept = notes.register(conn, data_dir, png(4, 4, (0, 0, 255, 128)), "Kept reference")
+        on_home = notes.register(conn, data_dir, png(5, 5, (9, 9, 9, 255)), "Picture on home")
+        with project.editing(conn, root) as build:
+            build_store.section(build, "ui", "home").update(modes=[{"id": "mine", "name": "Mine", "cards": ["today", f"image-{on_home[0]['id']}"]}])
         Clock.value = base
         recent = notes.register(conn, data_dir, png(2, 2, (0, 255, 0, 255)), "Recent unused")
         folder = notes.create_folder(conn, "Science")
@@ -307,7 +311,7 @@ def seed(conn, base, data_dir, root, monkeypatch):
         conn.commit()
     return {"first": first, "second": second, "leaf": leaf, "folder": folder, "child": child, "book": book, "other": other,
             "always": always["id"], "suggest": suggest["id"], "unicode": unicode_tag["id"], "drawing": drawing["id"],
-            "drawing_revision": saved["revision"], "old": old[0]["id"], "kept": kept[0]["id"], "recent": recent[0]["id"],
+            "drawing_revision": saved["revision"], "old": old[0]["id"], "kept": kept[0]["id"], "recent": recent[0]["id"], "on_home": on_home[0]["id"],
             "linked": linked["blocks"][0]["id"], "klass": klass}
 
 
@@ -629,6 +633,7 @@ def scenario(call, seeded, base, modules=MODULE_IDS):
     do("/api/notes/cleanup", {"confirm": True})
     do(f"/api/notes/attachments/{seeded['old']}", expect=404)
     do(f"/api/notes/attachments/{seeded['kept']}")
+    do(f"/api/notes/attachments/{seeded['on_home']}")
     for body, status in (({"revision": 1, "confirm": True}, 409), ({"revision": 99, "confirm": False}, 400), ({"revision": 1}, 400)):
         do(f"/api/notes/pages/{fresh}/delete", body, expect=status)
     do("/api/notes/pages/999999/delete", {"revision": "x", "confirm": True}, expect=404)
@@ -733,7 +738,7 @@ def test_reference_scenario(workspace, tmp_path, monkeypatch, modules):
     if "workspace" not in modules:
         assert {status for _, status, _ in answers} == {400, 403}
         return
-    # With 0 days' retention: the two unused references and the two orphaned files; then nothing.
+    # With 0 days' retention: the two unused references and the two orphaned files, not the picture on home; then nothing.
     assert [answer["removed"] for path, status, answer in answers if path == "/api/notes/cleanup" and status == 200] == [4, 0]
     assert [answer["linked"] for path, status, answer in answers if path == "/api/tags/link-all" and status == 200] == [1, 1]
 

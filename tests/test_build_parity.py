@@ -652,8 +652,8 @@ def scenario(call, base):
         do("/api/build/fetch", {"url": link})
     # Home's cards of things written here stay out of a shared file.
     do("/api/build/preferences", {"ui": {"home": {"modes": [
-        {"id": "work", "name": "Work", "cards": ["quick-3", "jobs", "page-12", "go-calendar", "map-x"],
-         "places": {"ask": [0, 0, 48, 13], "quick-3": [0, 13, 12, 9], "jobs": [12, 13, 16, 14]}},
+        {"id": "work", "name": "Work", "cards": ["quick-3", "jobs", "page-12", "go-calendar", "map-x", "image-12", "image-" + "0a" * 16, "image-" + "0g" * 16],
+         "places": {"ask": [0, 0, 48, 13], "quick-3": [0, 13, 12, 9], "jobs": [12, 13, 16, 14], "image-" + "0a" * 16: [0, 30, 9, 9]}},
         {"id": "bare", "name": "Bare", "cards": ["document-1"]}]}}})
     do("/api/build/preferences", {"ui": {"home": {"modes": [{"id": "work", "name": "Work", "cards": [], "places": {"jobs": [0, 0, 1.5]}}]}}}, 400)
     do("/api/build/export", download=True)

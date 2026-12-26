@@ -222,8 +222,9 @@ def test_where_homes_cards_stand_is_kept():
 def test_a_shared_build_leaves_out_what_only_this_workspace_has():
     """A card of a note or a page carries its number here; on another computer that is another note, or none."""
     build = document.defaults()
-    build["ui"]["home"]["modes"] = [{"id": "work", "name": "Work", "cards": ["quick-3", "jobs", "page-12", "go-calendar"],
-                                     "places": {"ask": [0, 0, 48, 13], "quick-3": [0, 13, 12, 9], "page-12": [12, 13, 16, 14], "jobs": [28, 13, 16, 14]}}]
+    picture = "image-" + "0a" * 16
+    build["ui"]["home"]["modes"] = [{"id": "work", "name": "Work", "cards": ["quick-3", "jobs", "page-12", "go-calendar", picture],
+                                     "places": {"ask": [0, 0, 48, 13], "quick-3": [0, 13, 12, 9], "page-12": [12, 13, 16, 14], "jobs": [28, 13, 16, 14], picture: [0, 30, 9, 9]}}]
     shared = json.loads(share.export_text(build))["ui"]["home"]["modes"]
     assert shared == [{"id": "work", "name": "Work", "cards": ["jobs", "go-calendar"], "places": {"ask": [0, 0, 48, 13], "jobs": [28, 13, 16, 14]}}]
     assert build["ui"]["home"]["modes"][0]["cards"][0] == "quick-3", "sharing changed the build in use"

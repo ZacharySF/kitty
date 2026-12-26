@@ -152,8 +152,10 @@ pub fn resolve(current: &Value, incoming: &[u32], accept_sensitive: bool) -> Res
 
 /// Whether a card on home shows something written here: on another computer its number is another thing, or none.
 fn written_here(card: &[u32]) -> bool {
-    lossy(card).split_once('-').is_some_and(|(kind, number)| {
-        ["page", "quick", "sheet", "map", "document"].contains(&kind) && !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())
+    lossy(card).split_once('-').is_some_and(|(kind, number)| match kind {
+        "page" | "quick" | "sheet" | "map" | "document" => !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()),
+        "image" => crate::notes::is_attachment_id(number),
+        _ => false,
     })
 }
 fn leave_out_written(build: &mut Dict) {

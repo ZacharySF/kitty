@@ -41,6 +41,13 @@ pub fn edit_settings(path: &[&str], values: Vec<(&str, value::Value)>,
     }).map_err(|failed| (failed.status, failed.message))
 }
 
+/// The build file's text (`store.read_text`), empty when there is none. Refusals are (status, message).
+pub fn file_text() -> Result<String, (u16, String)> {
+    let Some(service) = service::get() else { return Err((503, failure::Failure::busy().message)) };
+    let text = service.store.read_text().map_err(|failed| (failed.status, failed.message))?;
+    Ok(text.map_or_else(String::new, |text| value::lossy(&text)))
+}
+
 /// `rika-server check-build`: test-only. Reads a build file's text on stdin (UTF-8; lone
 /// surrogates allowed, as Python's `surrogatepass` writes them) and prints what the reader
 /// makes of it: `{"ok", "build", "problems"}`, or `{"raises"}` where Python's `check` raises.
