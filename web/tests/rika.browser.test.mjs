@@ -1,7 +1,7 @@
 // Rika's page, her dock and her toasts (docs/rika-design.md) in a real browser. The page is the real Rika UI; the
 // backend is a scripted
 // stand-in served through Playwright routes and a routed WebSocket, so nothing reaches
-// OpenRouter, herdr or Tern.
+// OpenRouter or herdr.
 // Run from web/ with Node >=22 and a matching Playwright Chromium:
 // PLAYWRIGHT_BROWSERS_PATH=<Nix playwright-driver.browsers store path> \
 // PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=true node --test tests/rika.browser.test.mjs
@@ -31,7 +31,7 @@ after(async () => {
 const AGENTS = [
   { id: "herdr:w1:p1", kind: "omp", name: "omp", status: "working", task: "Wire the Rika bar", line: "edit web/src/App.svelte", since: Date.now() - 401_000, where: { herdr_pane: "w1:p1" } },
   { id: "herdr:w1:p2", kind: "claude", name: "claude", status: "blocked", task: "Tailor the CV for Lumen", line: "Allow writing resumes/lumen.pdf? [y/n]", since: Date.now() - 123_000, where: { herdr_pane: "w1:p2" } },
-  { id: "tern:4", kind: "codex", name: "codex", status: "done", task: "Import CUDA lecture 7", line: "Imported 38 cards", since: Date.now() - 30_000, where: { tern_pane: "4" } },
+  { id: "herdr:w1:p4", kind: "codex", name: "codex", status: "done", task: "Import CUDA lecture 7", line: "Imported 38 cards", since: Date.now() - 30_000, where: { herdr_pane: "w1:p4" } },
 ];
 const MORE = [
   ...AGENTS,
@@ -245,9 +245,9 @@ async function fakeRika(context, { refuse = null, agents = AGENTS, history = [],
       send({ type: "mail", mail: current });
       return;
     }
-    // Without Tern, opening a herdr agent answers the view that shows it instead.
+    // The harness has no Terminal page to open, so the answer names none (as the demo's does).
     if (/^\/api\/rika\/agents\/[^/]+\/open$/.test(path))
-      return route.fulfill({ json: { ok: true, window: path.includes("w1%3Ap1") ? null : 4, view: path.includes("w1%3Ap1") ? "herdr" : null } });
+      return route.fulfill({ json: { ok: true, view: null } });
     return route.fulfill({ status: 404, json: { error: `No stand-in for ${path}` } });
   });
   return {

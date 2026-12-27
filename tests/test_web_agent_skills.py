@@ -155,5 +155,5 @@ def test_demo_catalogue_and_now_are_scripted(tmp_path, herdr):
         assert all(item["path"].startswith("/home/demo/") for item in omp["skills"])
         agents = {agent["id"]: agent["now"] for agent in running.request("/api/rika/agents")[1]["agents"]}
         assert agents["herdr:demo:w1:p2"]["label"] == "no-mistakes · bash"
-        assert agents["tern:demo:6"] is None  # claude is still off
+        assert agents["herdr:demo:w1:p6"] is None  # claude is still off
     assert not (settings.root / ".private/agents").exists()

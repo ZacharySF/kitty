@@ -1,5 +1,7 @@
 # kitty! platform design: block backend, sync, Tern, builds, keys, web mirror, tags
 
+Tern left rika! on 27 December 2026: what this document says about it is history.
+
 This document records the outcome of a design interview held on 2026-10-31. kitty! keeps its
 current stack (Svelte 5 + TypeScript, Tauri, a Python server, SQLite). It adopts the parts of
 Notion's architecture that make a local-first app better:

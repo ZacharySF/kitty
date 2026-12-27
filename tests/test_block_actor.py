@@ -45,9 +45,9 @@ def test_transactions_record_the_person_by_default_and_the_actor_set_around_them
     with acting(AGENT):
         block_api.update_block(conn, alpha, text="alpha by agent")
     blocks.transact(conn, [{"op": "text", "id": alpha, "text": "alpha by hand"}])
-    blocks.transact(conn, [{"op": "text", "id": alpha, "text": "alpha by a client"}], actor=Actor("client", "Tern", "c1"))
+    blocks.transact(conn, [{"op": "text", "id": alpha, "text": "alpha by a client"}], actor=Actor("client", "Reader", "c1"))
     assert _actors(conn, page_id) == [("user", None, None), ("agent", "claude-code", AGENT.session),
-                                      ("user", None, None), ("client", "Tern", "c1")]
+                                      ("user", None, None), ("client", "Reader", "c1")]
 
 
 def test_op_log_stays_append_only_with_the_actor_columns(workspace):

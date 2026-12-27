@@ -38,7 +38,7 @@ const session = (id, extra) => ({
 });
 const SESSIONS = [
   { ...session("omp-3f2a91c4"), accesses: 230, held: false },
-  { ...session("codex-7be0d215", { kind: "codex", host: "tern", pane: "5", state: "unconfined", guarantee: "attribution", abi: null, token: false,
+  { ...session("codex-7be0d215", { kind: "codex", pane: "w1:p5", state: "unconfined", guarantee: "attribution", abi: null, token: false,
     message: "Attribution only: the launcher could not confine this tab (no Landlock). The agent runs without a token; its kitty notes writes carry this session.",
     confined_at: null }), accesses: 0, held: false },
   { ...session("claude-c41e9a07", { kind: "claude", state: "refused", guarantee: "none", token: false, confined_at: null, ended_at: iso(-90_000_000),

@@ -59,7 +59,7 @@ export type RikaAgent = {
   line: string;
   /** Epoch ms the current state began. */
   since: number;
-  where: { herdr_pane?: string; tern_pane?: string };
+  where: { herdr_pane: string };
   /** What it uses now (agent skills); null while "Show agent skills and activity" is off for its kind. */
   now?: AgentNow | null;
   /** The mediation guarantee of its pane's newest launch (Settings → Agents); absent from older servers. */

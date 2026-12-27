@@ -7,7 +7,7 @@ test('a page is open while the module that owns it is on; the core pages always 
   for(const view of ['today','goals','rika','settings']) assert.equal(viewEnabled(view,[]),true,view);
   assert.equal(viewEnabled('study',['applyai']),false);
   assert.equal(viewEnabled('study',['workspace']),true);
-  for(const view of ['herdr','tern','agent-skills']){
+  for(const view of ['herdr','agent-skills']){
     assert.equal(viewEnabled(view,['terminal']),true);
     assert.equal(viewEnabled(view,['applyai','workspace']),false);
   }
@@ -38,7 +38,7 @@ test('Math and LearnHarness are their own modules, and a view whose pack is miss
   assert.equal(viewEnabled('learnharness',['learnharness']),true);
   assert.equal(missingPack('math',['math','herdr']),'math');
   assert.equal(missingPack('herdr',['herdr']),'herdr');
-  assert.equal(missingPack('tern',['herdr']),null);
+  assert.equal(missingPack('agent-skills',['herdr']),null);
   assert.equal(missingPack('math',[]),null);
   assert.equal(missingPack('notes',['math']),null);
 });

@@ -256,7 +256,7 @@ def test_a_build_has_exactly_the_documented_sections():
     assert set(document.schema()["properties"]) == {
         "$schema", "schema", "kitty_version", "name", "author", "description", "modules", "settings", "theme", "ui"}
     assert set(document.schema()["properties"]["settings"]["properties"]) == {
-        "ai", "notes", "history", "tags", "study", "opportunities", "tern"}
+        "ai", "notes", "history", "tags", "study", "opportunities"}
     assert set(document.schema()["properties"]["ui"]["properties"]) == {
         "notes", "terminal", "appearance", "home", "brain", "notifications", "themes", "animations"}
 
@@ -274,7 +274,7 @@ def test_export_never_carries_keys_credentials_devices_clients_or_applicant_data
     with open_workspace(Settings(root=root, db_path=root / "data" / "apply.db", demo=False)) as workspace:
         connection = workspace.conn
         connection.execute("INSERT INTO clients(id,name,kind,scopes,origin,token_hash,created_at) "
-                           "VALUES ('c1','SYNTHETIC-CLIENT','tern-plugin','[]',NULL,'hash-SYNTHETIC','2026-11-01')")
+                           "VALUES ('c1','SYNTHETIC-CLIENT','browser-extension','[]','chrome-extension://synthetic','hash-SYNTHETIC','2026-11-01')")
         connection.execute("UPDATE opportunity_settings SET profile=? WHERE id=1", (json.dumps(
             {"major": "SYNTHETIC-MAJOR", "track": "x", "interests": [], "locations": ["SYNTHETIC-CITY"],
              "prefer_remote": False}),))
@@ -346,12 +346,13 @@ def test_an_edited_file_is_projected_and_an_invalid_one_keeps_the_last_good_buil
     data = read_build(root)
     data["settings"]["tags"] = {"mode": "always"}
     data["settings"]["history"] = {"retention_days": 7}
-    data["settings"]["tern"] = {"plugin": False}
+    data["settings"]["tern"] = {"plugin": False}  # a group rika! no longer has: a warning, never an error
     write_build(root, data)
     synced = project.sync(conn, root)
     assert not synced.invalid and synced.active_revision == synced.revision
+    assert "tern" not in synced.build["settings"] and read_build(root)["settings"]["tern"] == {"plugin": False}
     assert tags.settings(conn)["mode"] == "always"
-    assert history.retention_days(conn) == 7 and not project.tern_plugin_enabled(conn)
+    assert history.retention_days(conn) == 7
     good = synced.revision
     revision = tags.settings(conn)["revision"]
     broken = (root / "config" / "build.json").read_text().replace('"always"', '"sometimes"')

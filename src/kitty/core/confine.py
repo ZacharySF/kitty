@@ -10,7 +10,7 @@ grants the access. So no rule ever names a directory that holds a denied path. `
 expands such a directory into its children, recursively, and leaves the denied paths
 out; a denied path is the resolved database file with its ``-wal``/``-shm``/
 ``-journal`` files, rika!'s private and data folders, sensitive configuration, resumes
-and the socket folders of rika!'s herdr and Tern sessions (kitty.core.agent_sessions).
+and the socket folder of rika!'s herdr sessions (kitty.core.agent_sessions).
 An expanded directory keeps only ``READ_DIR``: it can be listed, and because that right
 reaches its whole subtree the *names* inside a denied folder can be listed too; no file
 in one can be opened, executed, written or created.
@@ -27,7 +27,7 @@ ABI   rights
 4     TCP ``connect`` by port
 5     ``IOCTL_DEV`` on devices opened after confinement
 6     scopes: abstract UNIX sockets and signals to processes outside the domain
-9     ``RESOLVE_UNIX``: connecting to pathname UNIX sockets (herdr, Tern, D-Bus,
+9     ``RESOLVE_UNIX``: connecting to pathname UNIX sockets (herdr, D-Bus,
       X11, Wayland, ssh-agent) created outside the domain
 10    UDP ``connect``/``sendto`` by port
 ====  =====================================================================
@@ -405,7 +405,7 @@ _OPEN = {
     "tcp": "any TCP port can be reached",
     "abstract-unix-sockets": "abstract UNIX sockets (X11, D-Bus) outside the tab can be reached",
     "signals": "rika! and other processes outside the tab can be signalled",
-    "unix-sockets": "pathname UNIX sockets (herdr's and Tern's, which open unconfined panes; D-Bus, systemd-run, "
+    "unix-sockets": "pathname UNIX sockets (herdr's, which open unconfined panes; D-Bus, systemd-run, "
                     "Wayland, X11) can be reached: Landlock closes them from ABI 9 (Linux 7.1)",
     "tiocsti": "input can be pushed into the terminal (TIOCSTI/TIOCLINUX)",
 }

@@ -2,8 +2,8 @@
 
 While the server runs, ``<workspace>/.private/endpoint.json`` holds its current origin
 and the pairing path, nothing else (never a token). The desktop sidecar binds a random
-port each start, so the kitty Tern plugin and other local programs read this file to
-find it, then pair through ``PAIRING_PATH``.
+port each start, so a local program reads this file to find it, then pairs through
+``PAIRING_PATH``.
 
 The file is owner-only (0600) inside an owner-only ``.private`` (0700). It is written
 under a temporary name and renamed into place, so a reader never sees a partial file;

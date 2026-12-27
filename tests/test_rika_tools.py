@@ -209,6 +209,12 @@ def test_open_view_is_a_client_event_for_active_modules_only(ctx):
         run(ctx, "open_view", view="jobs")  # applyai is off
 
 
+@pytest.mark.parametrize("said", ["open terminal", "Open a new terminal", "open the terminal"])
+def test_open_a_terminal_opens_the_terminals_first_page(ctx, said):
+    [(name, args)] = commands.parse(said, ctx.conn, REGISTRY).calls
+    assert run(ctx, name, **args).client == {"type": "navigate", "view": "herdr"}
+
+
 def test_search_spans_the_workspace_and_keeps_note_text_private_unless_allowed(ctx):
     page = run(ctx, "create_page", title="Cell notes")
     run(ctx, "append_block", text="ribosome function", page_id=page.data["page_id"])

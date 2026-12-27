@@ -128,7 +128,7 @@ def test_proposals_and_approvals_expire(kernel):
     assert effects.pending(kernel.conn, review=None, registry=kernel.registry, at=late) == []
 
 
-@pytest.mark.parametrize("actor", [AGENT, Actor("client", "Tern", "client-1"), Actor("system", "compaction"),
+@pytest.mark.parametrize("actor", [AGENT, Actor("client", "Reader", "client-1"), Actor("system", "compaction"),
                                    Actor("peer", "laptop"), Actor("user")])
 def test_only_a_user_window_session_approves_or_denies(kernel, actor):
     effect = _propose(kernel)

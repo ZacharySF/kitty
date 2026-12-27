@@ -121,8 +121,8 @@ def test_the_base_worker_starts_without_any_pack_and_every_pack_route_says_so(tm
             status, body = site.request(path)
             assert status == 409, (path, body)
             assert body["error"] == f"{pack} isn't installed: download it in Settings > Modules, then restart rika!"
-        # Everything else runs: the base, ApplyAI without its aggregators, Workspace, Tern.
-        for path in ("/api/dashboard", "/api/notes", "/api/calendar", "/api/terminal/tern"):
+        # Everything else runs: the base, ApplyAI without its aggregators, Workspace, agent skills.
+        for path in ("/api/dashboard", "/api/notes", "/api/calendar", "/api/terminal/agent-skills"):
             status, body = site.request(path)
             assert status == 200, (path, body)
 

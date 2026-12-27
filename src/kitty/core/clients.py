@@ -1,6 +1,6 @@
 """Paired outside programs and their scoped tokens (platform design Q7).
 
-The kitty Tern plugin and the browser extension reach rika! through the client
+An outside program, today the browser extension, reaches rika! through the client
 ingress, not through the page API. A client asks to pair (name, kind, scopes); rika!
 shows the request with a short code the client also displays, and the user approves
 or denies it in rika!. An approved client collects one random 256-bit token on its
@@ -33,8 +33,9 @@ from typing import Any
 #: What a client may be granted: `capture` writes quick notes, inbox blocks and page
 #: mirror snapshots; `read` lists recent page and task titles.
 SCOPES = ("capture", "read")
-#: Kinds a program may ask to pair as.
-KINDS = ("tern-plugin", "browser-extension")
+#: Kinds a program may ask to pair as. A client of a kind that has left this list stays
+#: listed until it is revoked, but its token opens nothing (kitty.web_clients).
+KINDS = ("browser-extension",)
 #: An agent tab's token (kitty.core.agent_sessions): never paired, issued once its
 #: launcher has confined itself; its scopes are the mediator's (kitty.core.agent_access).
 AGENT_KIND = "agent-session"
@@ -173,10 +174,8 @@ class Pairing:
         name, scopes, kind = _name(body["name"]), _scopes(body["scopes"]), body["kind"]
         if kind not in KINDS:
             raise ClientError(f"Kind must be one of: {', '.join(KINDS)}")
-        if kind == "browser-extension" and not extension_origin(origin):
+        if not extension_origin(origin):
             raise ClientError("A browser extension pairs from its extension page or background, with its own Origin")
-        if kind != "browser-extension" and origin is not None:
-            raise ClientError("Only a browser extension pairs from a browser origin")
         with self._lock:
             moment = self._clock()
             self._purge(moment)

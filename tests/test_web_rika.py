@@ -163,7 +163,7 @@ def test_starting_an_agent_waits_for_approval_then_joins_the_scripted_roster(dem
     agents = demo.request("/api/rika/agents")[1]["agents"]
     assert len(agents) == 6 and agents[-1]["task"] == "tidy the fixtures" and agents[-1]["guarantee"] == "none"
     status, opened = demo.request(f"/api/rika/agents/{agents[-1]['id']}/open", {})
-    assert status == 200 and opened == {"ok": True, "window": None, "view": None}
+    assert status == 200 and opened == {"ok": True, "view": None}
     assert demo.request("/api/rika/agents/herdr:nope/open", {})[0] == 404
     assert demo.request(f"/api/rika/approvals/{approval['id']}", {"decision": "reject"})[0] == 409
 

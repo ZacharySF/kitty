@@ -143,7 +143,7 @@ class Usage:
 
     def card(self, agent: dict[str, Any]) -> dict[str, Any] | None:
         """The usage of a running agent's session: `agent` has ``id`` and ``kind`` and, as
-        herdr or Tern knows them, ``session`` and ``cwd``. None while its kind is off or
+        herdr knows them, ``session`` and ``cwd``. None while its kind is off or
         its log has not been read."""
         kind = agent.get("kind")
         if kind not in KINDS or not self.enabled(kind):
@@ -165,9 +165,9 @@ class Usage:
 _DEMO = (
     ("herdr:demo:w1:p2", "omp", "pdf-parser", "claude-opus-5-5", 42, 48_200, 3_920_000, 212_000, 61_400, 118, 9, 3.41, 96),
     ("herdr:demo:w1:p3", "claude", "history-essay", "claude-sonnet-5-5", 18, 12_600, 640_000, 58_000, 14_900, 23, 2, 0.39, 34),
-    ("tern:demo:5", "codex", "biology-deck", "gpt-6.1-sol", 27, 96_400, 1_180_000, 0, 22_300, 41, 5, 0.53, 58),
+    ("herdr:demo:w1:p5", "codex", "biology-deck", "gpt-6.1-sol", 27, 96_400, 1_180_000, 0, 22_300, 41, 5, 0.53, 58),
     ("herdr:demo:w1:p4", "omp", "exam-dates", "claude-opus-5-5", 9, 8_100, 410_000, 39_000, 6_200, 17, 3, 0.43, 21),
-    ("tern:demo:6", "claude", "lecture-notes", "claude-haiku-5-5", 6, 22_000, 96_000, 11_000, 4_300, 8, 1, 0.01, 12),
+    ("herdr:demo:w1:p6", "claude", "lecture-notes", "claude-haiku-5-5", 6, 22_000, 96_000, 11_000, 4_300, 8, 1, 0.01, 12),
 )
 
 

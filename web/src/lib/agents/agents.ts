@@ -30,7 +30,8 @@ export type AgentSession = {
   id: string;
   kind: string;
   name: string;
-  host: "herdr" | "tern" | "direct";
+  /** What opened its tab: `herdr`, or `direct`; an old row may name a terminal rika! no longer has. */
+  host: string;
   pane: string | null;
   cwd: string;
   state: SessionState;
@@ -159,7 +160,7 @@ export type Simulation = {
   enforced: boolean;
 };
 
-/** `mediation` on POST /api/terminal/agents and /api/terminal/tern/agent. */
+/** `mediation` on POST /api/terminal/agents. */
 export type Mediation = { session: string; state: SessionState | null; guarantee: Guarantee; message: string };
 
 /** Apply is offered only for the exact source a simulation last replayed, and only when it changes the policy in force. */

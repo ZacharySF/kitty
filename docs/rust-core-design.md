@@ -92,7 +92,7 @@ shared by two modules downloads once. Activation stays at start-up.
 | `mail` | Rika's Gmail drafts | – |
 | `voice` | Rika voice input and speech | speech engine and models |
 | `devices` | Pairing and sync | – |
-| `terminal` | herdr, Tern, agent tabs | herdr (29 MB) |
+| `terminal` | herdr, agent tabs | herdr (29 MB) |
 | `applyai` | Job search and applications | discovery worker (python-jobspy) |
 | `resume` | Resumes written from one set of facts | Typst (56 MB) |
 
@@ -373,8 +373,8 @@ selection: base only.
    `$KITTY_HERDR` to the herdr pack's binary. The readiness line reports `packs.built_in`
    (shown as Included) and `packs.missing`, which `/api/modules` and `/api/bootstrap` carry as
    `modules.missing`. A module on without its pack degrades like the Brain: its routes
-   (`/api/math`, `/api/extensions/learnharness`, `/api/rika/voice`, `/api/terminal` but Tern
-   and agent skills) answer 409 "<pack> isn't installed: download it in Settings > Modules,
+   (`/api/math`, `/api/extensions/learnharness`, `/api/rika/voice`, `/api/terminal` but agent
+   skills) answer 409 "<pack> isn't installed: download it in Settings > Modules,
    then restart rika!", its views show "… isn't installed" with Download
    (`PackMissing.svelte`), voice input answers `voice.error`, and the JobSpy source reports an
    error instead of an empty result. Worker packs are loaded at start, so a download needs a
@@ -1072,10 +1072,7 @@ selection: base only.
      worker's memory for the WebSocket upgrade it serves (a herdr client on a pty it relays);
      `GET /api/terminal/activity` and `POST /api/terminal/focus` run herdr's CLI on each
      request; `POST /api/terminal/agents` registers a mediated launch among those pending
-     launches, writes the per-launch hook and starts the herdr tab. Every
-     `/api/terminal/tern` route goes through `TernRuntime`, the Tern daemon the worker starts
-     and stops (status asks its socket, the plugin routes run `tern plugin`, settings change
-     the override the runtime holds, a capture is a quick note through the block engine).
+     launches, writes the per-launch hook and starts the herdr tab.
    - Agent skills (`/api/terminal/agent-skills`, `/settings`, `/open`): the per-kind opt-in
      and the five-second catalogue cache are the worker's `AgentSkills`, which the Agent-tab
      launch (hooks and the skill checklist) and Rika's roster read in memory,
@@ -1157,9 +1154,8 @@ selection: base only.
    Settings routes still on the worker (`POST /api/ai/settings` in `web_ai.py`,
    `POST /api/opportunities/settings` through `core/opportunities.py`) and for the retained
    cores that write the build (`core/study.py`, `core/notes.py`, `core/blocks/tags.py`, Rika's
-   tools and parity references); `project.tern_plugin_enabled` for `web_tern.py` and
-   `web_clients.py`; `startup_modules` and `BuildStoreError` for `web_server.py`; `document`
-   for `kitty.modules`. `share` has no Python caller left: it is the reference the parity
+   tools and parity references); `startup_modules` and `BuildStoreError` for `web_server.py`;
+   `document` for `kitty.modules`. `share` has no Python caller left: it is the reference the parity
    tests compare with.
 
    `tests/test_build_parity.py` runs one scenario (152 requests, 74 of them refused: unknown
@@ -1177,8 +1173,8 @@ selection: base only.
    with its mode and the projected rows; again without modules and in safe mode. Against
    `main`'s binary both front tests fail at the first checkpoint (`build_state.applied_at`
    and `opportunity_settings.next_run` carry the real clock) and the zone link answers
-   differently. `tests/test_web_build.py` (two live windows, the Tern plugin switch, the link
-   ticket, the worker's internal route) and `tests/test_builds.py` run as before.
+   differently. `tests/test_web_build.py` (two live windows, the link ticket, the worker's
+   internal route) and `tests/test_builds.py` run as before.
 
    Known differences: a sync that fails on a busy database is retried at the next watcher
    tick (Python's watcher had marked the file seen); the front's fetch tasks are not drained
@@ -1235,9 +1231,9 @@ selection: base only.
      /api/rika/speech/<id>`: the voice pack's Whisper engine and speech, and a model download
      running in the worker with its progress in memory.
    - The agent roster, `GET /api/rika/agents`, `POST /api/rika/agents/<id>/{open, skill}`: the
-     roster the worker polls from herdr and Tern, Tern's window opener and agent skills. The
-     brief (`/api/rika/brief*`, `/alerts`, above) and Rika's Gmail (`/api/rika/mail*`, Gmail's
-     API and the held-send dispatcher) stay too.
+     roster the worker polls from herdr, and agent skills. The brief (`/api/rika/brief*`,
+     `/alerts`, above) and Rika's Gmail (`/api/rika/mail*`, Gmail's API and the held-send
+     dispatcher) stay too.
    - Usage, `GET /api/usage`, `/api/usage/session`, `POST /api/usage/settings`
      (`web_usage.py`): the answers are the worker's `Usage` object as much as the tables. Its
      per-kind opt-in is loaded once and held in memory, and the terminal activity cards
@@ -1253,7 +1249,7 @@ selection: base only.
    - Connected apps, `GET /api/clients`, `POST /api/clients/{approve, deny, revoke}`
      (`web_clients.py`): the waiting pairing requests exist only in the worker's
      `clients.Pairing`, beside the client ingress that pairs and authenticates the browser
-     extension and the Tern plugin, and a revoke also drops that client's live mirrors.
+     extension, and a revoke also drops that client's live mirrors.
    - The page mirror, `GET /api/mirror`, `GET /api/mirror/<id>/image` (`web_mirror.py`):
      frames are kept only in the worker's memory, arrive through that ingress and are pushed
      over the live channel as they come.
