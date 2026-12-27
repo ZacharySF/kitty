@@ -193,7 +193,7 @@ const shortcutGroups: ShortcutGroup[] = [
       ["S U", "Insert space, ruler"],
       ["+ / − · 0 · Shift + 1", "Zoom · 100% · fit the drawing"],
       ["Ctrl + Z / Ctrl + Y", "Undo / redo"],
-      ["Ctrl + C / X / V / D", "Copy / cut / paste / duplicate"],
+      ["Ctrl + D", "Duplicate"],
       ["Ctrl + G", "Group; with Shift ungroup"],
     ],
   },
