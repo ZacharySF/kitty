@@ -28,6 +28,7 @@ __pycache__/
 # Built local website and Node dependencies
 web/node_modules/
 web/dist/
+web/dist-editor/
 
 # Native desktop build output and local packaging environments
 desktop/target/

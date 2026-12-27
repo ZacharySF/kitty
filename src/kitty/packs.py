@@ -23,13 +23,11 @@ import functools
 import importlib.util
 import json
 import os
-import re
-import shutil
-import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from kitty.core.resume import typst
 from kitty.modules import MODULE_PACKS, REGISTRY
 
 #: Python packs: the distributions a build ships in the pack (scripts/build-packs.py adds
@@ -43,9 +41,7 @@ PYTHON: dict[str, tuple[tuple[str, ...], str]] = {
 WEB = frozenset({"brain", "themes", "animations"})
 PROGRAMS = frozenset({"learnharness", "herdr", "typst"})
 #: The program packs that are one binary: its path in the pack, and the variable that names the one to run.
-BINARIES: dict[str, tuple[str, str]] = {"herdr": ("bin/herdr", "KITTY_HERDR"), "typst": ("bin/typst", "KITTY_TYPST")}
-#: Typst writes tagged PDFs, which screen readers and forms can follow, since this version.
-TYPST_FROM = (0, 14)
+BINARIES: dict[str, tuple[str, str]] = {"herdr": ("bin/herdr", "KITTY_HERDR"), "typst": ("bin/typst", typst.NAMED)}
 LABELS: dict[str, str] = {pack["id"]: pack["label"] for pack in REGISTRY["packs"]}
 ENVIRONMENT = "KITTY_PACKS"
 
@@ -78,27 +74,9 @@ def _executable(path: str | Path | None) -> bool:
     return bool(path) and Path(path).is_file() and os.access(path, os.X_OK)
 
 
-@functools.cache
-def _draws(program: str) -> bool:
-    """Whether this Typst is new enough for the pages, which are tagged PDFs."""
-    try:
-        said = subprocess.run([program, "--version"], capture_output=True, text=True, timeout=10).stdout
-    except (OSError, subprocess.SubprocessError):
-        return False
-    version = re.match(r"typst (\d+)\.(\d+)", said)
-    return version is not None and (int(version[1]), int(version[2])) >= TYPST_FROM
-
-
-def typst() -> str | None:
-    """The Typst that draws resumes: the one ``$KITTY_TYPST`` names, which an installed pack sets, else this computer's own."""
-    named = os.environ.get(BINARIES["typst"][1], "").strip()
-    found = named if _executable(named) else shutil.which("typst")
-    return found if found and _draws(found) else None
-
-
 def _runnable(pack: str) -> bool:
     """Whether a ``BINARIES`` program can run now. herdr is only the one its variable names."""
-    return typst() is not None if pack == "typst" else _executable(os.environ.get(BINARIES[pack][1], "").strip())
+    return typst.find() is not None if pack == "typst" else _executable(os.environ.get(BINARIES[pack][1], "").strip())
 
 
 def _built_in() -> frozenset[str]:

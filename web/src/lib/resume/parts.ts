@@ -81,10 +81,11 @@ export function difference(old: string, next: string): { word: string; fresh: bo
   return next.split(/\s+/).map((word) => ({ word, fresh: !had.has(word) }));
 }
 
+export const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 /** The point of a finding; the whole of it goes in the tooltip. */
 export function brief({ message }: Pick<Finding, "message">): string {
   const what = /^('[^']+') (?:is not in|has no evidence in) /.exec(message)?.[1];
-  return what ? `${what} is not in your facts` : message.split(/ \(["“]|(?<=[a-z)'”])[;.] /)[0];
+  return what ? `${what} is not in your facts` : capital(message.split(/ \(["“]|(?<=[a-z)'”])[;.] /)[0]);
 }
 /** Findings the person can settle by saying that the line is true. */
 export const UNKNOWN = new Set(["number", "tool", "untraced", "missing-fact", "ownership"]);
@@ -97,7 +98,7 @@ export const trouble = (card: Standing | undefined): string =>
 
 export type Pile = "missing" | "bank" | "listed" | "shown";
 /** What the person can do something about comes first. */
-export const PILES: [Pile, string][] = [["bank", "True, but not on the page"], ["listed", "Listed, not shown in a line"], ["missing", "Missing"], ["shown", "Shown in a line"]];
+export const PILES: [Pile, string][] = [["bank", "True, but not on the page"], ["listed", "Only in a list"], ["missing", "Missing"], ["shown", "Shown in a line"]];
 /** What a line with it adds to the fit, when that is a point or more. */
 export const points = (gain = 0): string => (gain >= 0.005 ? `+${Math.round(gain * 100)}` : "");
 const PILE: Partial<Record<State, Pile>> = { gap: "missing", doubt: "missing", unsaid: "missing", bank: "bank", listed: "listed", shown: "shown", either: "shown" };

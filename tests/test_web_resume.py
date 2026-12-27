@@ -228,7 +228,7 @@ def test_the_facts_that_may_be_printed_are_there_for_the_score(here, workspace):
 def test_the_feedback_on_a_page_is_a_pdf_with_the_page_and_numbers_where_to_look(here, workspace):
     board = lines(get(here, workspace, "/open", id="first.yaml"))["Built a pressure sensor board"]["key"]
     told = {
-        "heading": "Embedded #software", "said": "What 137 postings ask for",
+        "heading": "Embedded #software", "said": "What 137 postings ask for", "brief": ["Fit 37%, likely between 32% and 53%."], "heat": [],
         "scores": [{"name": "Fit", "value": 0.371, "low": 0.32, "high": 0.53, "beside": "Over 95% score lower",
                     "bars": [{"name": "Skills asked for", "share": 0.6, "why": "Of the 12 skills"}, {"name": "Work of this kind", "share": None, "why": ""}]}],
         "todo": [{"title": "True, but not on the page", "rows": [{"name": "Kalman filter", "text": "Tide Gauge: Tuned the loop", "gain": "+4", "key": board},
@@ -241,10 +241,22 @@ def test_the_feedback_on_a_page_is_a_pdf_with_the_page_and_numbers_where_to_look
     with pymupdf.open(stream=base64.b64decode(answer["data"])) as doc:
         text, foot = doc[0].get_text(), doc[0].rect.height - 60
         words = [word[4] for word in doc[0].get_text("words") if word[1] < foot]
-    for said in ("Feedback on first", "Embedded #software", "What 137 postings ask for", "37", "Likely 32 to 53", "Skills asked for", "Kalman filter", "+4", "One more thing there", "Rust 12%"):
+    for said in ("Feedback on first", "Embedded #software", "What 137 postings ask for", "likely between 32% and 53%.", "37", "Likely 32 to 53", "Skills asked for", "Kalman filter", "+4", "One more thing there", "Rust 12%"):
         assert said in text, said
     assert "Work of this kind" not in text  # there was nothing to judge
     assert words.count("1") == 3 and "2" not in words  # two rows about one line share its number, which also stands on the picture
+
+
+def test_the_feedback_ends_with_where_recruiters_look(here, workspace):
+    seen = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 8, 10), True)
+    seen.clear_with(120)
+    told = {"heading": "", "said": "", "brief": [], "scores": [], "todo": [], "rest": [], "heat": [base64.b64encode(seen.tobytes("png")).decode()]}
+    with pymupdf.open(stream=base64.b64decode(post(here, workspace, "/feedback", id="first.yaml", **told)["data"])) as doc:
+        assert "Where recruiters look" in doc[-1].get_text() and doc[-1].get_images()
+    for wrong in ("%%%", base64.b64encode(b"GIF89a").decode(), 3):
+        with pytest.raises(APIError) as refused:
+            post(here, workspace, "/feedback", id="first.yaml", **told | {"heat": [wrong]})
+        assert refused.value.status == 400
 
 
 def test_the_pages_typeface_is_served_and_nothing_else(here, workspace):

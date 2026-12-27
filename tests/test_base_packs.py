@@ -21,6 +21,7 @@ import pytest
 
 from kitty import packs as runtime
 from kitty.core.discovery.jobspy_source import JobSpyAdapter
+from kitty.core.resume import typst
 from kitty.modules import DEFAULT_MODULES, MODULE_PACKS
 from pack_support import VERSION, Key, Release, build_packs
 from terminal_support import front_site, make_root
@@ -327,7 +328,7 @@ def test_this_computers_own_typst_needs_no_download(tmp_path, monkeypatch, no_ty
 def test_only_a_typst_new_enough_to_draw_the_pages_counts(tmp_path, monkeypatch, no_typst, says, good):
     program = _typst(tmp_path / "own", says)
     monkeypatch.setenv("PATH", str(program.parent))
-    assert ("typst" in runtime.built_in()) is good and (runtime.typst() == str(program)) is good
+    assert ("typst" in runtime.built_in()) is good and (typst.find() == str(program)) is good
 
 
 def test_without_typst_the_resume_module_misses_its_pack(tmp_path, monkeypatch, no_typst):

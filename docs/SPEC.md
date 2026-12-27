@@ -670,3 +670,18 @@ Stage 1: done.
   Checks: `uv run pytest tests/test_resume_studio.py tests/test_web_resume.py`;
   `web/tests/resumeScore.test.mjs` (numbers recorded from his code on three PDFs),
   `web/tests/resumeParts.test.mjs`, `web/tests/resumes.browser.test.mjs`.
+- 2026-12-27: Match and Checks are one tab, Review (`resume/ReviewTab.svelte`), with the names and the order of
+  Kaleb's own page. `score.ts`: `fitRole` and `fitPosting` give `bars` (Requirements, Visibility, Relevance,
+  Clarity, Skim score), `brief`, `todo`, `work`, `degree`, `eligibility` and `involves` (O*NET data, CC BY 4.0,
+  credited where it shows); `startingRole` picks what a resume is held against until somebody says.
+  `fitPosting(…, without)` leaves out the skills taken out by hand. `gain` is what the Fit gains, by putting the
+  skill into the line recruiters read most. With facts to go by, a missing skill is advised only when a fact
+  proves it; a certificate is no such proof. `Reading.scans(seconds)` keeps a simulation for each length.
+  `core/resume/requests.py` answers `/api/resume/*` for whoever serves a folder (`get`, `file`, `change`,
+  `begin`; refusals are `Refused`); `web_resume.py` adds jobs, tracks and outcomes. `core/resume` imports nothing
+  of rika! except in `library.py`, `resume/typst.py` finds Typst (`KITTY_TYPST`, else on `PATH`).
+  `editor/` serves the same page without rika! (`edit.py` starts it, `serve.py` answers on 127.0.0.1 with a
+  secret of its own); `npm run build:editor` and `scripts/export_resume_editor.py <checkout>` write it to
+  `packages/resume-editor` of kalebtkim/internships.
+  Checks: `uv run pytest tests/test_resume_alone.py tests/test_resume_editor_alone.py tests/test_web_resume.py`;
+  `web/tests/resumeScore.test.mjs`, `web/tests/resumes.browser.test.mjs`, `web/tests/resumeEditor.browser.test.mjs`.

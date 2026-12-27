@@ -43,6 +43,14 @@
       return place?.page === at ? [{ kind, id, key, top: place.top, bottom: place.bottom }] : [];
     });
   });
+  /** What something under the pointer beside the page is about. */
+  const pointed = $derived(here && desk.pointed ? page.places[desk.pointed] : undefined);
+  /** The parts with how many recruiters look at them, while that is drawn. */
+  const seen = $derived.by(() => {
+    if (!here || !desk.look?.seen) return [];
+    const { lines } = desk.look.seen;
+    return Object.entries(page.places).flatMap(([key, place]) => (place.page === at && key in lines && place.rows <= 6 ? [{ key, place, share: lines[key] }] : []));
+  });
   /** The line being written on the page itself, where it will print. */
   const writing = $derived.by(() => {
     if (!here || desk.look || desk.sel?.kind !== "line" || desk.sel.place !== "page") return null;
@@ -58,6 +66,8 @@
 <div class="sheet" style:aspect-ratio={page.ratio} style:--face={`"${page.font}"`} style:--type={page.type / page.size[0]} style:--pitch={page.pitch / page.size[0]}>
   {#if shown}<img src={shown} alt={`Page ${at + 1} of ${drawn.doc.title}`} draggable="false" />{/if}
   {#if desk.look?.seen}<HeatLayer look={desk.look} {page} {at} />{/if}
+  {#each seen as { key, place, share: many } (key)}<i class="seen" title={`${Math.round(many * 100)}% of recruiters look here`} style:top={share(place.top)} style:height={share(place.bottom - place.top)}></i>{/each}
+  {#if pointed?.page === at}<i class="pointed" style:top={share(pointed.top - 0.003)} style:height={share(pointed.bottom - pointed.top + 0.006)}></i>{/if}
   {#each spots as spot (spot.key)}
     <button type="button" class="spot" class:open={desk.sel?.kind === spot.kind && desk.sel.id === spot.id && !writing} tabindex="-1" aria-hidden="true"
       style:top={share(spot.top - 0.002)} style:height={share(spot.bottom - spot.top + 0.004)} onclick={() => desk.select({ kind: spot.kind, id: spot.id, place: "page" })}></button>
@@ -103,6 +113,16 @@
   }
   .spot.open {
     background: color-mix(in srgb, var(--pen) 17%, transparent);
+  }
+  .seen,
+  .pointed {
+    position: absolute;
+    inset-inline: 4.4%;
+  }
+  .pointed {
+    border-radius: min(4px, var(--r-panel));
+    box-shadow: 0 0 0 1.5px var(--pen);
+    pointer-events: none;
   }
   .write {
     position: absolute;

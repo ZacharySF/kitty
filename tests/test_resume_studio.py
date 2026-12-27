@@ -158,7 +158,11 @@ def test_the_facts_the_score_counts_are_true_now_and_may_be_printed(desk, folder
       solar: {fact: "Will add a solar panel", status: planned, source: plan}
       buyer: {fact: "Sold to Example Harbor", confidential: true, source: invoice}
 """
-    glider = """  glider:
+    glider = """  certificates:
+    what: Certifications
+    facts:
+      cloud: {fact: "Example Cloud certificate, storage and Python", source: "https://example.com/badge"}
+  glider:
     what: Glider
     status: design
     tools: [Rust]
@@ -171,6 +175,7 @@ def test_the_facts_the_score_counts_are_true_now_and_may_be_printed(desk, folder
     assert found["gauge.drift"] == ("Tide Gauge", "Cut drift from 9 mm to 2 mm")
     assert [(fact["about"], fact["text"]) for fact in listed if "." not in fact["id"]] == [("Tide Gauge", "C"), ("Tide Gauge", "STM32"), ("Paper Clock", "Python")]
     assert not {"gauge.solar", "gauge.buyer", "gauge.limits", "glider.wing"} & found.keys()
+    assert "certificates.cloud" not in found, "a certificate is no work that a line could show"
 
 
 def test_what_a_form_reads(desk):

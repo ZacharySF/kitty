@@ -22,8 +22,9 @@
   <div class="under">
     {#if look}
       {#if look.seen}
-        <label><span class="said">Simulated {look.seconds} s look</span><input type="range" min="3" max="40" value={look.seconds} aria-label="Seconds a recruiter looks" oninput={(event) => void desk.lookFor(Number(event.currentTarget.value))} /></label>
+        <label title="How long a simulated recruiter looks"><span class="said">{look.seconds} s</span><input type="range" min="3" max="60" value={look.seconds} aria-label="Seconds a recruiter looks" oninput={(event) => void desk.lookFor(Number(event.currentTarget.value))} /></label>
         <button type="button" class="icon-button" aria-label="Watch one simulated reader" title="Watch one reader" disabled={Boolean(look.eye)} onclick={() => void desk.watch()}><Icon name="play" size={15} /></button>
+        <span class="key"><i class="long"></i>Longest look<i></i>Glance</span>
       {/if}
     {:else if drawn && !drawn.page.fits}<button type="button" class="over" onclick={() => sheets.lastElementChild?.scrollIntoView({ behavior: "smooth" })}>{count(drawn.page.over, "line")} on page 2</button>
     {:else if desk.undrawn && drawn}<span class="over">{desk.undrawn}</span>{/if}
@@ -93,10 +94,36 @@
     gap: 12px;
   }
   label .said {
-    min-width: 13ch;
+    min-width: 4ch;
   }
   input {
     width: 120px;
     padding: 0;
+  }
+  .key {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted);
+    font-size: var(--fs-label);
+    white-space: nowrap;
+  }
+  /* The colours of the picture itself (eyes.ts). */
+  .key i {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: rgb(58 124 196);
+  }
+  .key .long {
+    background: rgb(222 64 38);
+  }
+  .key i:last-of-type {
+    margin-left: 6px;
+  }
+  @container resumes (width < 1240px) {
+    .key {
+      display: none;
+    }
   }
 </style>

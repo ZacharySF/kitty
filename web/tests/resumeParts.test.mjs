@@ -27,7 +27,7 @@ test('only what is printed has a place on the page', () => {
 
 test('a finding says its point first', () => {
   for (const message of ["'Rust' is not in your facts about pack. If you worked it out from them, add the working there", "'Rust' has no evidence in your facts; add it there if it is true, or drop it"]) assert.equal(brief({ message }), "'Rust' is not in your facts");
-  assert.equal(brief({ message: 'starts with a weak verb; say what you did' }), 'starts with a weak verb');
+  assert.equal(brief({ message: 'starts with a weak verb; say what you did' }), 'Starts with a weak verb');
   assert.deepEqual([undefined, { problem: 'x' }, { fits: false, over: 2 }, { fits: true, room: 5 }, { fits: true, room: 2 }].map(trouble), ['', 'broken', '2 over', '5 free', '']);
   assert.equal(count(1, 'line'), '1 line');
   assert.deepEqual(difference('Built a board', 'Built a sensor board'), [{ word: 'Built', fresh: false }, { word: 'a', fresh: false }, { word: 'sensor', fresh: true }, { word: 'board', fresh: false }]);
