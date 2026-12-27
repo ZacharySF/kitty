@@ -1715,9 +1715,23 @@ uv run kitty discover -s greenhouse -s nuft2027   # just these
 uv run kitty discover -s employers -s workable    # direct engineering/employer boards
 uv run kitty discover -s research -s yc_internships -s websearch
 uv run kitty discover -s local_employers -s starbucks # configured nearby part-time employers
+uv run kitty discover --quick -s kaleb_index      # what is new this hour
 ```
 
-`discover` pulls the Simplify, NUFT, vansh (`vanshb03/Summer2027-Internships`
+`kaleb_index` is the list behind [kalebtkim/internships](https://github.com/kalebtkim/internships):
+about 33,000 US internships from employers' own boards, republished every few minutes. Your
+tracks decide which of them become jobs, as with every other source. The list gives facts and a
+link, not the posting's text, so `kitty refresh --missing-text` reads the text from the
+employer's page afterwards. If the list changes its layout or comes back far too short, Sources
+shows an error and no job closes. To switch it on in a workspace that has its own configuration,
+copy `kaleb_index` from `config/sources.yaml.example` and add it to the `sources` of your tracks.
+
+A posting on two lists is one job with two sources: when both name the same address (with or
+without a language, a form or tracking in it), or the same company, title and term and share a
+city. A job known from Indeed so learns the employer's own link once another list has it. Two
+postings on one list are one job only when title and place read the same.
+
+`discover` also pulls the Simplify, NUFT, vansh (`vanshb03/Summer2027-Internships`
 listings.json; postings older than 180 days skipped), speedyapply (the USA
 internship tables in the READMEs of `speedyapply/2027-SWE-College-Jobs` and
 `2027-AI-College-Jobs`; fragile, a changed layout shows as partial/error) and derec4
@@ -1871,13 +1885,16 @@ if necessary. In Inbox, `w` shows older new jobs.
 To keep finding jobs without you, run discovery on a timer:
 
 ```bash
-uv run kitty schedule print                  # home-manager block (NixOS), 07:00 and 17:00
+uv run kitty schedule print                  # home-manager block (NixOS), 07:00, 17:00 and hourly
 uv run kitty schedule print --format systemd # or plain systemd user units / --format cron
 uv run kitty schedule print --with-triage    # opt into capped paid triage with the configured provider
 ```
 
 The generated schedule runs every enabled discovery source, including DereC4 and
-hiring.cafe when enabled in `config/sources.yaml`; it never installs itself.
+hiring.cafe when enabled in `config/sources.yaml`; it never installs itself. Each run then
+reads up to 100 missing posting texts. Every hour a second, small job looks at `kaleb_index` only
+(`--quick`: it only adds and updates; closing what is gone stays with the full run). Running
+discovery does not get in the way of using rika!: it saves for about a second at a time.
 Without `--with-triage`, newly generated schedules omit paid Jev/OpenRouter and
 Anthropic requests. Discovery itself needs no paid inference; an existing schedule
 that explicitly opts into capped triage remains a separate authorized step.
@@ -1909,7 +1926,11 @@ source closure/expiry and published research-program deadlines still close recor
 uv run kitty refresh --limit 10 --dry-run  # inspect favorites-first selection
 uv run kitty refresh --limit 10           # bounded authoritative detail checks
 uv run kitty refresh --job <ID> --limit 1  # use a local stored job ID; repeat --job
+uv run kitty refresh --missing-text --limit 100  # postings a list gave without their text
 ```
+
+`--missing-text` takes the newest postings that have no text and looks at each once. Sites
+that showed postings before go first. A site that shows none in three looks is left alone.
 
 Selection prefers favorites, then missing/stale descriptions within best-first
 ranking; `--track` narrows it. Checks use single-posting ATS details or an exact

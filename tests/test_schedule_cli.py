@@ -19,7 +19,7 @@ from kitty.core.triage import run as triage_core
 def test_schedule_selects_provider_commands(monkeypatch, provider, expected):
     monkeypatch.setattr(schedule.shutil, "which", lambda _: "/usr/bin/uv")
     steps = schedule.commands(with_triage=True, provider=provider)
-    assert steps == ["/usr/bin/uv run kitty discover",
+    assert steps == ["/usr/bin/uv run kitty discover", "/usr/bin/uv run kitty refresh --missing-text --limit 100",
                      *[f"/usr/bin/uv run kitty {step}" for step in expected],
                      "/usr/bin/uv run kitty today --notify"]
 
@@ -31,6 +31,15 @@ def test_crontab_quotes_working_directory(monkeypatch):
     directory = text.split(" cd ", 1)[1].split(" && ", 1)[0]
     assert shlex.split(directory) == [str(root)]
     assert text.startswith("0 7 * * * ")
+
+
+@pytest.mark.parametrize("build", [schedule.home_manager, schedule.systemd_units, schedule.crontab])
+def test_every_format_also_reads_the_quick_list_each_hour(monkeypatch, build):
+    monkeypatch.setattr(schedule.shutil, "which", lambda _: "/usr/bin/uv")
+    text = build(Path("/tmp/public"), times=("07:00",))
+    quick = text.split("kitty discover --quick --source kaleb_index", 1)
+    assert len(quick) == 2 and "kitty discover" in quick[0], "the full run comes first"
+    assert "kitty refresh --missing-text --limit 25" in quick[1] and "triage" not in text
 
 
 def _workspace(monkeypatch, provider="openrouter"):

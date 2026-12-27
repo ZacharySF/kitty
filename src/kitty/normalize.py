@@ -91,6 +91,63 @@ def norm_location(location: str | None) -> str:
     return " ".join(words)
 
 
+_STATES = frozenset(_STATE_ABBREV.values())
+#: Parts of a location that name no city.
+_NO_CITY = {
+    "us", "usa", "u s", "u s a", "united states", "united states of america", "america",
+    "hybrid", "onsite", "on site", "location", "locations", "multiple locations", "various locations",
+}
+
+
+def _cities(location: str | None) -> tuple[set[str], set[str]]:
+    """The cities and the states a location names; 'remote' counts as a city."""
+    text = re.sub(r"\bd\.\s?c\b\.?", "dc", (location or "").lower())
+    text = re.sub(r"\b(?:nyc|new york city)\b", "new york, ny", text)
+    cities, states, either = set(), set(), []
+    for part in re.split(r"[,;|/()\n-]", text):
+        words = [word for word in _words(part) if not word.isdigit()]        # ZIP codes, "2 locations"
+        if "remote" in words:
+            words = ["remote"]
+        if len(words) > 1 and words[-1] in _STATES:
+            states.add(words.pop())
+        name = " ".join(words)
+        if name in _STATES:
+            states.add(name)
+        elif name in ("new york", "washington"):
+            either.append(name)
+        elif name in _STATE_ABBREV:
+            states.add(_STATE_ABBREV[name])
+        elif name and name not in _NO_CITY:
+            cities.add(name)
+    if "washington" in either:               # the city only next to DC
+        if "dc" in states:
+            cities.add("washington")
+        else:
+            states.add("wa")
+    if "new york" in either:                 # the city next to its state or alone, else the state
+        if "ny" in states or either.count("new york") > 1 or not cities:
+            cities.add("new york")
+        states.add("ny")
+    return cities, states
+
+
+def same_place(one: str | None, other: str | None) -> bool:
+    """True when both locations name one city, however they write it.
+
+    'USA, Eden Prairie, Minnesota, 55344' and 'Eden Prairie, MN, US' are the same place;
+    so are a list of cities and one of them. A state alone is not a place.
+    """
+    cities, states = _cities(one)
+    others, their_states = _cities(other)
+    return bool(cities & others) and (not states or not their_states or bool(states & their_states))
+
+
+def same_title(one: str, other: str) -> bool:
+    """Like norm_title, but what stands in brackets counts: '(Backend)' and '(Frontend)' are two openings."""
+    first, second = (set(_words(title)) for title in (one, other))
+    return (first - _TITLE_NOISE or first) == (second - _TITLE_NOISE or second)
+
+
 def dedupe_key(company: str, title: str, location: str | None) -> str:
     """Build the cross-source identity key for a posting.
 
@@ -105,6 +162,51 @@ def canonical_url(url: str) -> str:
     kept = [(k, v) for k, v in parse_qsl(parts.query) if not TRACKING_PARAMS.match(k)]
     path = parts.path.rstrip("/") or "/"
     return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), path, urlencode(kept), ""))
+
+
+def drop_gh_jid(canonical: str) -> tuple[str, str | None]:
+    """(the URL without gh_jid, the gh_jid value): the form stored before 2026-10-03.
+
+    canonical_url used to treat gh_jid as tracking and drop it, so jobs stored
+    before then carry the shorter form.
+    """
+    parts = urlsplit(canonical)
+    query = parse_qsl(parts.query)
+    job_id = next((value for key, value in query if key == "gh_jid"), None)
+    kept = [(key, value) for key, value in query if key != "gh_jid"]
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(kept), "")), job_id
+
+
+#: Job boards whose path names the posting, and the part of it that is only the form's.
+_FORMS = {
+    "jobs.ashbyhq.com": re.compile(r"/application$"),
+    "jobs.lever.co": re.compile(r"/apply$"),
+    "apply.workable.com": re.compile(r"/apply$"),
+    "jobs.smartrecruiters.com": re.compile(r"(?<=\d{9})-[^/]*$"),          # the title after the number
+}
+_LANGUAGE = re.compile(r"^/[a-z]{2}-[a-z]{2}(?=/)")
+
+
+def posting_key(canonical: str) -> str:
+    """One key for every address of a posting, however a source writes it.
+
+    - with or without "www."; boards.greenhouse.io and job-boards.greenhouse.io;
+    - the pre-2026-10-03 form without gh_jid, only when the gh_jid value is in
+      its path (akunacapital.com/careers/job/8018847/?gh_jid=8018847): a bare
+      careers page such as pinterestcareers.com/jobs stood for every posting;
+    - the posting page and its form (Ashby's /application?embed=true, Lever's /apply);
+    - Workday without the /en-US/ segment and in any case: lists lowercase the site name.
+    """
+    stripped, gh_jid = drop_gh_jid(canonical)
+    parts = urlsplit(stripped if gh_jid and gh_jid in urlsplit(stripped).path else canonical)
+    host, path, query = parts.netloc.removeprefix("www."), parts.path, parts.query
+    if host.endswith(".myworkdayjobs.com"):
+        path = _LANGUAGE.sub("", path.lower())
+    elif host in _FORMS:
+        path, query = _FORMS[host].sub("", path).lower(), ""
+    elif host == "job-boards.greenhouse.io":
+        host = "boards.greenhouse.io"
+    return f"{host}{path}?{query}"
 
 
 def company_from_url(url: str) -> str | None:

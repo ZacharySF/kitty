@@ -15,6 +15,7 @@ import hashlib
 import json
 import threading
 import time
+from contextlib import suppress
 from pathlib import Path
 from datetime import datetime, timezone
 from typing import Any
@@ -82,6 +83,18 @@ class PoliteHttp:
     def get_bytes(self, url: str) -> bytes:
         """GET raw bytes (a repo tarball)."""
         return self._fetch("GET", url, None, binary=True)
+
+    def drop_expired(self) -> None:
+        """Delete cached answers that are too old to be used again.
+
+        A repeated request writes over its last answer; one whose address changes with
+        every edition of a list would leave each edition behind.
+        """
+        oldest = time.time() - self.ttl_seconds
+        for path in self.cache_dir.rglob("*"):
+            with suppress(FileNotFoundError):            # another run may delete it first
+                if path.is_file() and path.stat().st_mtime < oldest:
+                    path.unlink()
 
     def close(self) -> None:
         self.client.close()

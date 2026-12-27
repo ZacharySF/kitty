@@ -101,6 +101,12 @@ def test_provider_exact_single_detail_is_parsed_and_persisted(workspace, provide
     assert chosen_facts(workspace.conn, job.id)["jd_text"]["source"] == source
 
 
+def test_a_workday_address_in_lower_case_is_the_same_posting(workspace):
+    # Lists write the site name in lower case, and Workday answers both.
+    job = add(workspace, url=PROVIDER_DETAILS[0][1].replace("/External/", "/external/"))
+    assert check_posting(job, Pages(json.dumps(provider_payload("workday")))).status == "open"
+
+
 @pytest.mark.parametrize("provider,url,endpoint", PROVIDER_DETAILS)
 @pytest.mark.parametrize("status", [400, 401, 403, 429, 500, 503])
 def test_provider_failed_detail_preserves_prior_availability(workspace, provider, url, endpoint, status):
@@ -429,6 +435,50 @@ def test_jsonld_exact_expiry_is_closure_but_page_absence_is_not(workspace):
               "url": job.url, "description": "Qualifications", "validThrough": "2000-01-01"}
     check = check_posting(job, Pages('<script type="application/ld+json">' + json.dumps(record) + '</script>'))
     assert check.status == "closed"
+
+
+def test_postings_listed_without_their_text_are_read_once_newest_first(workspace):
+    conn = workspace.conn
+
+    def listed(name, day, **extra):
+        return add(workspace, company=name, title=f"{name} Intern", source="simplify2027", source_job_id=name, jd_text=None,
+                   posted_at=f"2026-12-{day}T00:00:00Z", **{"url": f"https://job-boards.greenhouse.io/{name}/jobs/42"} | extra)
+
+    older, newer = listed("older", "01"), listed("newer", "20")
+    listed("abroad", "24", eligibility="ineligible")
+    jobs_core.set_queue_state(conn, listed("skipped", "24").id, "skipped")
+    listed("reposted", "25", url="https://www.indeed.com/viewjob?jk=1")               # never the employer's own text
+    add(workspace)                                                                    # has its text
+    assert [job.id for job in select_jobs(conn, limit=10, missing_text=True)] == [newer.id, older.id]
+
+    def read(pages):
+        return refresh_jobs(conn, workspace.config, workspace.settings, limit=1, missing_text=True, pages=pages)
+
+    assert [result.job_id for result in read(Pages(greenhouse_payload()))] == [newer.id]
+    assert "bachelor" in jobs_core.get_job(conn, newer.id).jd_text
+    assert [result.job_id for result in read(Pages(error=HttpError("no answer")))] == [older.id]
+    assert read(Pages(greenhouse_payload())) == [], "what gave no text is not asked again, and nothing else is read instead"
+
+
+def test_a_site_that_never_gives_a_text_stops_taking_turns(workspace):
+    conn = workspace.conn
+
+    def listed(site, count, day=20):
+        # Each employer has a host of its own on the site.
+        return [add(workspace, company=f"{site} {n}", title=f"Intern {n}", source="simplify2027", source_job_id=f"{site}-{n}", jd_text=None,
+                    url=f"https://employer{n}.{site}/jobs/{n}", posted_at=f"2026-12-{day - n:02}T00:00:00Z").id for n in range(count)]
+
+    def waiting():
+        return [job.id for job in select_jobs(conn, limit=100, missing_text=True)]
+
+    walled, open_site = listed("walled.example", 6), listed("open.example", 6, day=10)
+    first = waiting()
+    assert first == walled[:3] + open_site[:3], "three looks at a site that nobody knows"
+    for job_id in first:
+        status = "open" if job_id in open_site[:2] else "blocked"
+        persist_check(conn, job_id, PostingCheck(status, "looked at", "https://example.org"))
+    newer = listed("unknown.example", 1)
+    assert waiting() == open_site[3:] + newer, "first a site that mostly shows them, then new sites, the walled one no more"
 
 
 def test_refresh_selection_favors_favorites_then_missing_stale_then_rank(workspace):

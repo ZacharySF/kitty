@@ -17,10 +17,13 @@ import json
 import logging
 import re
 import sqlite3
-from collections import Counter
+import time
+from collections import Counter, defaultdict
+from contextlib import nullcontext
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Callable
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import urlsplit
 
 from kitty.config import Config, Track, WatchlistFile
 from kitty.core import jobs as jobs_core
@@ -38,6 +41,7 @@ from kitty.core.discovery.hackernews import HackerNewsAdapter
 from kitty.core.discovery.hiringcafe import HiringCafeAdapter
 from kitty.core.discovery.http import PoliteHttp
 from kitty.core.discovery.instagram_stories import InstagramStoriesAdapter
+from kitty.core.discovery.internship_index import InternshipIndexAdapter
 from kitty.core.discovery.jobspy_source import JobSpyAdapter
 from kitty.core.discovery.linkedin import LinkedInAdapter
 from kitty.core.discovery.repos import (
@@ -47,6 +51,7 @@ from kitty.core.discovery.research import ResearchAdapter
 from kitty.core.discovery.routing import location_allowed, route
 from kitty.core.discovery.starbucks import StarbucksAdapter
 from kitty.core.discovery.startups import YCInternshipsAdapter
+from kitty.core.discovery.text import season_from
 from kitty.core.discovery.usajobs import UsaJobsAdapter
 from kitty.core.discovery.websearch import WebSearchAdapter
 from kitty.core.discovery.workday import WorkdayAdapter
@@ -54,7 +59,7 @@ from kitty.core.triage.rules import apply_rules_tiers
 from kitty.db import connect
 from kitty.db.connection import transaction
 from kitty.dates import now_iso, parse, to_iso
-from kitty.normalize import canonical_url, norm_company, norm_title
+from kitty.normalize import canonical_url, drop_gh_jid, norm_company, norm_title, posting_key, same_place, same_title
 from kitty.settings import Settings
 
 log = logging.getLogger(__name__)
@@ -63,6 +68,7 @@ log = logging.getLogger(__name__)
 #: postings name the job before a board's copy is merged in; the aggregators
 #: (Checkpoint B, hiring.cafe) go last, JobSpy (slow, scraped) at the very end.
 ADAPTERS = {
+    "kaleb_index": InternshipIndexAdapter,
     "simplify2027": SimplifyAdapter,
     "nuft2027": NuftAdapter,
     "vansh2027": VanshAdapter,
@@ -195,76 +201,67 @@ def _known_job_id(conn: sqlite3.Connection, source: str, source_job_id: str) -> 
     return int(row["job_id"]) if row else None
 
 
-def _drop_gh_jid(canonical: str) -> tuple[str, str | None]:
-    """(the URL without gh_jid, the gh_jid value): the form stored before 2026-10-03.
+class KnownUrls:
+    """The stored jobs by posting URL, read once for a whole list of postings.
 
-    canonical_url used to treat gh_jid as tracking and drop it, so jobs stored
-    before then carry the shorter form.
+    Neither table has an index on its URLs, so asking the database read both from
+    end to end for every posting: 0.05 s each with 15,000 jobs.
     """
-    parts = urlsplit(canonical)
-    query = parse_qsl(parts.query)
-    job_id = next((value for key, value in query if key == "gh_jid"), None)
-    kept = [(key, value) for key, value in query if key != "gh_jid"]
-    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(kept), "")), job_id
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self.conn = conn
+        self._seen_version: int | None = None
+        self.catch_up()
+
+    def catch_up(self) -> None:
+        """Read them again if another program saved since: what it stored must not be stored twice."""
+        version = self.conn.execute("PRAGMA data_version").fetchone()[0]
+        if version != self._seen_version:
+            self._seen_version = version
+            self.reload()
+
+    def reload(self) -> None:
+        self._jobs: dict[str, set[tuple[str, int]]] = defaultdict(set)
+        for url, job_id in self.conn.execute(
+            "SELECT url, id FROM jobs UNION "
+            "SELECT source_url, job_id FROM job_sources WHERE source_url IS NOT NULL"
+        ):
+            self.add(url, job_id)
+
+    def add(self, url: str, job_id: int) -> None:
+        self._jobs[posting_key(url)].add((url, job_id))
+
+    def find(self, url: str) -> int | None:
+        """The stored job with this posting's address, the one written the same way first."""
+        canonical = canonical_url(url)
+        known = self._jobs.get(posting_key(canonical), ())
+        for _, job_id in sorted(known, key=lambda job: (job[0] != canonical, job[1])):
+            if self.conn.execute(
+                "SELECT 1 FROM jobs WHERE id = ? AND NOT EXISTS (SELECT 1 FROM job_sources s WHERE s.job_id = jobs.id "
+                "AND json_extract(s.raw_json, '$.provenance.url_is_listing') = 1)", (job_id,),
+            ).fetchone():
+                return job_id
+        return None
 
 
-_LOCALE = re.compile(r"^[a-z]{2}-[a-z]{2}$", re.I)
+def _same_opening(conn: sqlite3.Connection, company: str, job: NormalizedJob) -> int | None:
+    """The open job that is this posting on another list: same company, title and term, a city in common.
 
-
-_GREENHOUSE_HOSTS = {
-    "boards.greenhouse.io": ("job-boards.greenhouse.io",),
-    "job-boards.greenhouse.io": ("boards.greenhouse.io",),
-}
-
-
-def _url_spellings(canonical: str) -> list[str]:
-    """Other ways the same posting's URL is written by other sources, best first.
-
-    - the pre-2026-10-03 form without gh_jid, only when the gh_jid value is in
-      its path (akunacapital.com/careers/job/8018847/?gh_jid=8018847): a bare
-      careers page such as pinterestcareers.com/jobs stood for every posting;
-    - with and without "www."; boards.greenhouse.io and job-boards.greenhouse.io;
-    - Workable: the posting page and its /apply form;
-    - Workday: without the /en-US/ locale segment (compared ignoring case,
-      since lists lowercase the site name).
+    Lists write one place in many ways ("USA, Eden Prairie, Minnesota, 55344"), so the
+    dedupe key alone keeps an Indeed copy apart from the employer's own page. Two
+    postings on one list are two openings: that list tells them apart.
     """
-    spellings = [canonical]
-    stripped, gh_jid = _drop_gh_jid(canonical)
-    if gh_jid and gh_jid in urlsplit(stripped).path:
-        spellings.append(stripped)
-    for spelling in list(spellings):
-        parts = urlsplit(spelling)
-        host = parts.netloc
-        other_hosts = [host.removeprefix("www.") if host.startswith("www.") else f"www.{host}",
-                       *_GREENHOUSE_HOSTS.get(host, ())]
-        for other_host in other_hosts:
-            spellings.append(urlunsplit((parts.scheme, other_host, parts.path, parts.query, "")))
-        if host == "apply.workable.com":
-            path = parts.path.removesuffix("/apply") if parts.path.endswith("/apply") else f"{parts.path}/apply"
-            spellings.append(urlunsplit((parts.scheme, host, path, parts.query, "")))
-        if host.endswith(".myworkdayjobs.com"):
-            segments = parts.path.split("/")
-            if len(segments) > 1 and _LOCALE.match(segments[1]):
-                path = "/".join(segments[:1] + segments[2:])
-                spellings.append(urlunsplit((parts.scheme, host, path, parts.query, "")))
-    return list(dict.fromkeys(spellings))
-
-
-def _job_id_by_url(conn: sqlite3.Connection, url: str) -> int | None:
-    """The stored job whose URL is this posting's canonical URL or another spelling of it."""
-    canonical = canonical_url(url)
-    workday = urlsplit(canonical).netloc.endswith(".myworkdayjobs.com")
-    collate = " COLLATE NOCASE" if workday else ""
-    for spelling in _url_spellings(canonical):
-        row = conn.execute(
-            f"SELECT candidate.id FROM (SELECT id FROM jobs WHERE url = ?{collate} UNION "
-            f"SELECT job_id FROM job_sources WHERE source_url = ?{collate}) candidate "
-            "WHERE NOT EXISTS (SELECT 1 FROM job_sources s WHERE s.job_id = candidate.id "
-            "AND json_extract(s.raw_json, '$.provenance.url_is_listing') = 1) LIMIT 1",
-            (spelling, spelling),
-        ).fetchone()
-        if row:
-            return int(row[0])
+    season = season_from(job.season, job.title)
+    for row in conn.execute(
+        "SELECT j.id, j.title, j.location, j.season FROM jobs j JOIN companies c ON c.id = j.company_id "
+        "WHERE c.norm_name = ? AND j.is_active = 1 "
+        "AND NOT EXISTS (SELECT 1 FROM job_sources s WHERE s.job_id = j.id AND s.source = ?) ORDER BY j.id",
+        (norm_company(company), job.source),
+    ):
+        its_season = season_from(row["season"], row["title"])
+        if (same_title(row["title"], job.title) and same_place(row["location"], job.location)
+                and (not season or not its_season or season == its_season)):
+            return row["id"]
     return None
 
 
@@ -278,16 +275,16 @@ def _claim_gh_jid_url(conn: sqlite3.Connection, job_id: int, job: NormalizedJob)
     back; otherwise its source row is removed so the caller stores it fresh.
     """
     canonical = canonical_url(job.url)
-    page, gh_jid = _drop_gh_jid(canonical)
+    page, gh_jid = drop_gh_jid(canonical)
     if not gh_jid:
         return True
     stored = conn.execute("SELECT url, title FROM jobs WHERE id = ?", (job_id,)).fetchone()
-    stored_page, stored_jid = _drop_gh_jid(stored["url"])
+    stored_page, stored_jid = drop_gh_jid(stored["url"])
     if stored_page != page or stored_jid == gh_jid:
         return True
     if stored_jid is None:
         on_page = sum(
-            _drop_gh_jid(row[0] or "")[0] == page
+            drop_gh_jid(row[0] or "")[0] == page
             for row in conn.execute("SELECT source_url FROM job_sources WHERE job_id = ?", (job_id,))
         )
         if on_page <= 1 or norm_title(job.title) == norm_title(stored["title"]):
@@ -369,26 +366,39 @@ def _close_expired_research(conn: sqlite3.Connection) -> int:
     return len(rows)
 
 
-def _reroute_stored(conn: sqlite3.Connection, tracks: list[Track]) -> int:
-    """Add newly matching tracks from stored evidence, never revive or reset a job."""
+def _chosen(job_ids: list[int] | None) -> tuple[str, dict[str, str]]:
+    """A condition (and its values) for only these jobs, or for every job when there is no list."""
+    if job_ids is None:
+        return "1", {}
+    return "j.id IN (SELECT value FROM json_each(:ids))", {"ids": json.dumps(job_ids)}
+
+
+def _reroute_stored(conn: sqlite3.Connection, tracks: list[Track], *, job_ids: list[int] | None = None) -> int:
+    """Add newly matching tracks from stored evidence, never revive or reset a job.
+
+    Every stored text is read before anything is saved, so the database stays free meanwhile.
+    """
     by_name = {track.name: track for track in tracks}
+    linked = {tuple(row) for row in conn.execute("SELECT job_id, track FROM job_tracks")}
+    these, named = _chosen(job_ids)
     rows = conn.execute(
-        "SELECT j.id, j.title, j.jd_text, j.location, j.is_remote, "
-        "c.display_name AS company, s.source FROM jobs j "
-        "JOIN companies c ON c.id = j.company_id "
-        "JOIN job_sources s ON s.job_id = j.id WHERE j.is_active = 1"
+        "SELECT j.id, j.title, j.jd_text, j.location, j.is_remote, c.display_name AS company, "
+        "(SELECT group_concat(DISTINCT s.source) FROM job_sources s WHERE s.job_id = j.id) AS sources "
+        f"FROM jobs j JOIN companies c ON c.id = j.company_id WHERE j.is_active = 1 AND {these}", named,
     )
-    added = 0
+    found: dict[tuple[int, str], str] = {}
     for row in rows:
-        for match in route(row["title"], row["jd_text"], row["source"], tracks):
-            if not location_allowed(by_name[match.track], row["location"], row["is_remote"], row["company"]):
-                continue
-            if conn.execute("SELECT 1 FROM job_tracks WHERE job_id = ? AND track = ?",
-                            (row["id"], match.track)).fetchone():
-                continue
-            jobs_core.link_track(conn, row["id"], match.track, match.reason)
-            added += 1
-    return added
+        for source in (row["sources"] or "").split(","):
+            for match in route(row["title"], row["jd_text"], source, tracks):
+                link = (row["id"], match.track)
+                if link not in linked and location_allowed(
+                    by_name[match.track], row["location"], row["is_remote"], row["company"],
+                ):
+                    found.setdefault(link, match.reason)
+    with transaction(conn, immediate=True):
+        for (job_id, track), reason in found.items():
+            jobs_core.link_track(conn, job_id, track, reason)
+    return len(found)
 
 
 def rejudge(conn: sqlite3.Connection, tracks: list[Track], *, job_ids: list[int] | None = None) -> int:
@@ -396,10 +406,13 @@ def rejudge(conn: sqlite3.Connection, tracks: list[Track], *, job_ids: list[int]
 
     Queued/later favorites receive current eligibility too; only automatic new/
     not_eligible transitions change queue state. Explicit hand rejection survives.
+    Judging every stored text takes a while: the changes are saved after it, and a
+    job that somebody changed meanwhile keeps what they chose.
     """
     by_name = {t.name: t for t in tracks}
+    these, named = _chosen(job_ids)
     rows = conn.execute(
-        """
+        f"""
         SELECT j.id, j.title, j.jd_text, j.location, j.country, j.degrees, j.season,
                j.eligibility, j.eligibility_reason, j.queue_state,
                GROUP_CONCAT(jt.track) AS tracks,
@@ -408,16 +421,14 @@ def rejudge(conn: sqlite3.Connection, tracks: list[Track], *, job_ids: list[int]
                    AND json_extract(s.raw_json, '$.eligibility_note') IS NOT NULL
                  LIMIT 1) AS eligibility_note
           FROM jobs j JOIN job_tracks jt ON jt.job_id = j.id
-         WHERE j.is_active = 1
-           AND COALESCE(j.eligibility_reason, '') != ?
+         WHERE j.is_active = 1 AND {these}
+           AND COALESCE(j.eligibility_reason, '') != :by_hand
          GROUP BY j.id
         """,
-        (jobs_core.HAND_NOT_ELIGIBLE,),
+        {"by_hand": jobs_core.HAND_NOT_ELIGIBLE, **named},
     ).fetchall()
-    changed = 0
+    verdicts = []
     for row in rows:
-        if job_ids is not None and row["id"] not in job_ids:
-            continue
         rules = [by_name[name].eligibility_rules for name in row["tracks"].split(",") if name in by_name]
         if not rules:
             continue
@@ -427,13 +438,20 @@ def rejudge(conn: sqlite3.Connection, tracks: list[Track], *, job_ids: list[int]
             rules=merge_rules(rules), season=row["season"],
         )
         verdict = _with_eligibility_note(verdict, row["eligibility_note"])
-        if (verdict.eligibility, verdict.reason) == (row["eligibility"], row["eligibility_reason"]):
-            continue
-        jobs_core.set_eligibility(conn, row["id"], verdict.eligibility, verdict.reason)
-        dropped = verdict.eligibility == "ineligible"
-        if row["queue_state"] in ("new", "not_eligible") and dropped != (row["queue_state"] == "not_eligible"):
-            jobs_core.set_queue_state(conn, row["id"], "not_eligible" if dropped else "new")
-        changed += verdict.eligibility != row["eligibility"]
+        if (verdict.eligibility, verdict.reason) != (row["eligibility"], row["eligibility_reason"]):
+            verdicts.append((row, verdict))
+    changed = 0
+    with nullcontext() if conn.in_transaction else transaction(conn, immediate=True):
+        for row, verdict in verdicts:
+            current = conn.execute("SELECT eligibility, eligibility_reason, queue_state FROM jobs WHERE id = ?",
+                                   (row["id"],)).fetchone()
+            if current is None or tuple(current) != (row["eligibility"], row["eligibility_reason"], row["queue_state"]):
+                continue
+            jobs_core.set_eligibility(conn, row["id"], verdict.eligibility, verdict.reason)
+            dropped = verdict.eligibility == "ineligible"
+            if row["queue_state"] in ("new", "not_eligible") and dropped != (row["queue_state"] == "not_eligible"):
+                jobs_core.set_queue_state(conn, row["id"], "not_eligible" if dropped else "new")
+            changed += verdict.eligibility != row["eligibility"]
     return changed
 
 
@@ -445,8 +463,10 @@ def store_posting(
     resolver: CompanyResolver,
     selective_companies: set[str],
     tally: SourceTally,
+    urls: KnownUrls | None = None,
 ) -> None:
-    """Route, judge and store one posting, updating `tally`."""
+    """Route, judge and store one posting, updating `tally` (and `urls`, for the postings after it)."""
+    urls = urls or KnownUrls(conn)
     by_track = {t.name: t for t in tracks}
     matches = [] if job.closed else [
         match for match in route(job.title, job.description, job.source, tracks)
@@ -455,6 +475,7 @@ def store_posting(
     known = _known_job_id(conn, job.source, job.source_job_id)
     if known is not None and not _claim_gh_jid_url(conn, known, job):
         known = None                             # it was merged into another posting's job
+        urls.reload()
     if known is not None:
         provenance = (job.raw or {}).get("provenance")
         if isinstance(provenance, dict):
@@ -519,15 +540,18 @@ def store_posting(
     raw = job.raw or {}
     provenance = raw.get("provenance")
     listing_url = isinstance(provenance, dict) and provenance.get("url_is_listing") is True
-    same_url = None if listing_url or raw.get("record_kind") == "research_program" else _job_id_by_url(conn, job.url)
-    if same_url is not None:
-        _merge_posting(conn, same_url, job)
-        jobs_core.add_job_source(conn, same_url, job.source, source_job_id=job.source_job_id,
+    same = None
+    if not listing_url and raw.get("record_kind") != "research_program":
+        same = urls.find(job.url) or _same_opening(conn, company, job)
+    if same is not None:
+        _merge_posting(conn, same, job)
+        jobs_core.add_job_source(conn, same, job.source, source_job_id=job.source_job_id,
                                  source_url=canonical_url(job.url), raw_json=_raw_json(job))
         for match in matches:
-            jobs_core.link_track(conn, same_url, match.track, match.reason)
+            jobs_core.link_track(conn, same, match.track, match.reason)
+        urls.add(canonical_url(job.url), same)
         tally.merged += 1
-        _record_availability(conn, same_url, job)
+        _record_availability(conn, same, job)
         return
     selective = company in selective_companies or bool(job.school_selective_note)
     stored, created = jobs_core.upsert_job(
@@ -548,6 +572,8 @@ def store_posting(
     _record_availability(conn, stored.id, job)
     for match in matches:
         jobs_core.link_track(conn, stored.id, match.track, match.reason)
+    urls.add(stored.url, stored.id)
+    urls.add(canonical_url(job.url), stored.id)
 
     if not created:
         tally.merged += 1
@@ -621,6 +647,30 @@ def close_missing(
 
 # ---------------------------------------------------------------- the run
 
+#: Saving holds the database, and rika!'s window waits at most 5 s for it. So a long
+#: list is saved for about this long at a time, with a pause for whoever is waiting:
+#: SQLite lets them look again at least every 0.1 s.
+SAVE_SECONDS = 1.0
+SAVE_PAUSE = 0.12
+
+
+def _store_in_turns(conn: sqlite3.Connection, jobs: list[NormalizedJob], urls: KnownUrls,
+                    store: Callable[[NormalizedJob], None]) -> None:
+    """`store` every posting, in transactions of about SAVE_SECONDS."""
+    waiting = iter(jobs)
+    job = next(waiting, None)
+    while job is not None:
+        with transaction(conn, immediate=True):
+            urls.catch_up()
+            until = time.monotonic() + SAVE_SECONDS
+            while job is not None:
+                store(job)
+                job = next(waiting, None)
+                if time.monotonic() >= until:
+                    break
+        if job is not None:
+            time.sleep(SAVE_PAUSE)
+
 
 @dataclass
 class DiscoverResult:
@@ -635,7 +685,7 @@ def _previous_board_counts(conn: sqlite3.Connection) -> dict[str, dict[str, int]
     counts: dict[str, dict[str, int]] = {}
     for row in conn.execute(
         "SELECT stats_json FROM runs WHERE kind = 'discover' AND finished_at IS NOT NULL "
-        "AND stats_json IS NOT NULL ORDER BY id DESC LIMIT 20"
+        "AND stats_json LIKE '%\"board_counts\"%' ORDER BY id DESC LIMIT 20"
     ):
         stats = json.loads(row["stats_json"])
         for name, source in (stats.get("sources") or {}).items():
@@ -651,14 +701,18 @@ def run_discover(
     config: Config,
     *,
     only: list[str] | None = None,
+    quick: bool = False,
     progress: Callable[[str], None] | None = None,
     http_factory: Callable[[str], PoliteHttp] | None = None,
     adapters: dict | None = None,
 ) -> DiscoverResult:
     """Run discovery and store everything. Opens its own connection (thread-safe).
 
-    `only` limits the run to named sources. `http_factory` and `adapters` exist
-    so tests can run the whole pipeline without the network.
+    `only` limits the run to named sources. `quick` is for a look every hour: it
+    judges only those sources' jobs again instead of every stored one, and does not
+    count a posting that is gone as missed, which three full runs do in three days.
+    `http_factory` and `adapters` exist so tests can run the whole pipeline without
+    the network.
     """
     say = progress or (lambda message: None)
     registry = adapters or ADAPTERS
@@ -704,12 +758,16 @@ def run_discover(
             tally = SourceTally(status=result.status, error=result.error,
                                 fetched=len(result.jobs), adapter_stats=result.stats)
             say(f"{name}: {result.status}, {len(result.jobs)} postings; storing")
-            with transaction(conn):
-                for job in result.jobs:
-                    store_posting(conn, job, tracks=config.tracks.tracks, resolver=resolver,
-                                  selective_companies=selective, tally=tally)
-                tally.closed += close_missing(conn, name, result,
-                                              config.sources.close_after_missed_runs)
+            if result.jobs:
+                urls = KnownUrls(conn)
+                _store_in_turns(conn, result.jobs, urls, partial(
+                    store_posting, conn, tracks=config.tracks.tracks, resolver=resolver,
+                    selective_companies=selective, tally=tally, urls=urls,
+                ))
+            with transaction(conn, immediate=True):
+                if not quick:
+                    tally.closed += close_missing(conn, name, result,
+                                                  config.sources.close_after_missed_runs)
                 sources_core.record_run(
                     conn, name, status=result.status, error=result.error,
                     count=len(result.jobs) if result.status in ("ok", "partial") else None,
@@ -717,10 +775,13 @@ def run_discover(
             tallies[name] = tally
             say(f"{name}: {tally.new} new, {tally.merged} merged, {tally.unrouted} unrouted")
 
-        with transaction(conn):
+        with transaction(conn, immediate=True):
             expired_research = _close_expired_research(conn)
-            rerouted = _reroute_stored(conn, config.tracks.tracks)
-            rejudged = rejudge(conn, config.tracks.tracks)
+        theirs = [row[0] for row in conn.execute(
+            "SELECT DISTINCT job_id FROM job_sources WHERE source IN (SELECT value FROM json_each(?))", (json.dumps(list(tallies)),),
+        )] if quick else None
+        rerouted = _reroute_stored(conn, config.tracks.tracks, job_ids=theirs)
+        rejudged = rejudge(conn, config.tracks.tracks, job_ids=theirs)
         say(f"re-judged stored jobs with the current rules: {rejudged} changed")
         say(f"new track links from stored active postings: {rerouted}")
         if expired_research:
@@ -739,5 +800,6 @@ def run_discover(
         return DiscoverResult(run_id, started, tallies, rejudged)
     finally:
         for client in clients.values():
+            client.drop_expired()
             client.close()
         conn.close()

@@ -17,17 +17,23 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 
 from kitty.config import Track
 
 #: Words dropped from search terms and titles before matching.
 _FILLER = {"intern", "internship", "interns", "coop", "co", "op", "and", "the", "of", "a"}
 _SUFFIXES = ("ations", "ation", "ings", "ing", "ers", "er", "ed", "es", "s", "ive", "al")
+#: Words that would lose their meaning: marketing is not the market, the trades are not trading.
+_WHOLE = {"marketing", "trades"}
+#: Graphic design is one thing, and not graphics; designing a graphics chip is.
+_GRAPHIC_DESIGN = re.compile(r"\bgraphics?[\s&/,-]+(?:design(?:ers?|s)?|art(?:ists?|s)?)\b(?![\s-]+(?:verification|engineer))")
 
 
+@lru_cache(maxsize=100_000)                      # postings share their words
 def stem(word: str) -> str:
     """Strip common English endings until none apply: 'engineering' -> 'engine'."""
-    changed = True
+    changed = word not in _WHOLE
     while changed:
         changed = False
         for suffix in _SUFFIXES:
@@ -39,7 +45,7 @@ def stem(word: str) -> str:
 
 
 def _tokens(text: str) -> list[str]:
-    return re.findall(r"[a-z0-9+#]+", text.lower())
+    return re.findall(r"[a-z0-9+#]+", _GRAPHIC_DESIGN.sub(" graphicdesign ", text.lower()))
 
 
 def title_stems(title: str) -> set[str]:
@@ -51,20 +57,23 @@ def title_stems(title: str) -> set[str]:
     return stems
 
 
-def term_stems(term: str) -> list[str]:
+@lru_cache(maxsize=10_000)
+def term_stems(term: str) -> tuple[str, ...]:
     """Stems of a search term, without filler words."""
-    return [stem(w) for w in _tokens(term) if w not in _FILLER]
+    return tuple(stem(w) for w in _tokens(term) if w not in _FILLER)
 
 
+_SENTENCE = re.compile(r"[^.\n]+")
 #: Sentences listing degrees or majors ("a degree in CS, Electrical Engineering, or
 #: similar") say nothing about what the job is, so description routing skips them.
-_REQUIREMENT_SENTENCE = re.compile(r"[^.\n]*\b(degree|major|majoring|pursuing|studying|coursework)\b[^.\n]*", re.I)
+_REQUIREMENT = re.compile(r"\b(?:degree|major|majoring|pursuing|studying|coursework)\b", re.I)
 
 
-def _phrase_in(stems: list[str], text_stems: list[str]) -> bool:
-    """True when `stems` occurs as a consecutive run inside `text_stems`."""
-    size = len(stems)
-    return any(text_stems[i:i + size] == stems for i in range(len(text_stems) - size + 1))
+@lru_cache(maxsize=1)                            # one posting is routed once for each source that lists it
+def _description_stems(description: str) -> str:
+    """The stems of a description on one line, a space on both sides of each."""
+    kept = _SENTENCE.sub(lambda part: " " if _REQUIREMENT.search(part[0]) else part[0], description)
+    return f" {' '.join(stem(w) for w in _tokens(kept))} "
 
 
 @dataclass(frozen=True)
@@ -90,14 +99,14 @@ def route(
     if not description:
         return matches
 
-    text_stems = [stem(w) for w in _tokens(_REQUIREMENT_SENTENCE.sub(" ", description))]
+    text = _description_stems(description)
     title_tracks = {match.track for match in matches}
     for track in eligible_tracks:
         if track.name in title_tracks:
             continue
         for term in track.search_terms:
             needed = term_stems(term)
-            if len(needed) >= 2 and _phrase_in(needed, text_stems):
+            if len(needed) >= 2 and f" {' '.join(needed)} " in text:
                 phrase = " ".join(w for w in _tokens(term) if w not in _FILLER)
                 matches.append(TrackMatch(track.name, f"description mentions '{phrase}'"))
                 break
