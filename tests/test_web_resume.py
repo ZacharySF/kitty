@@ -8,11 +8,12 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
+import pymupdf
 import pytest
 
 from kitty import web_resume
 from kitty.core import favorites, resumes
-from kitty.core.resume import build, heat, library, studio
+from kitty.core.resume import build, library, studio
 from kitty.web_server import APIError, route_module, route_pack
 from kitty.web_tasks import TaskRunner
 from test_resume_library import VOCABULARY, job
@@ -219,23 +220,31 @@ def test_another_folder_and_rika_are_the_persons_choice(app, workspace, folder):
     assert post(app, workspace, "/folder", path="")["versions"] == []
 
 
-def test_the_reading_simulation_is_fetched_only_when_asked_for(here, workspace, monkeypatch, tmp_path):
-    monkeypatch.setattr(heat, "script", lambda: tmp_path / "heatmap.js")
-    monkeypatch.setattr(heat, "possible", lambda: False)
-    assert get(here, workspace, "")["heat"] is None
-    monkeypatch.setattr(heat, "possible", lambda: True)
-    assert get(here, workspace, "")["heat"] is False
-    with pytest.raises(APIError) as absent:
-        web_resume.download(here, workspace.conn, "/api/resume/heatmap.js", {})
-    assert absent.value.status == 404
-    monkeypatch.setattr(heat, "install", lambda: (tmp_path / "heatmap.js").write_text("export {}") and {"ready": True})
-    task = post(here, workspace, "/heat")["task"]
-    for _ in range(100):
-        if here.tasks.snapshot(task["id"])["status"] != "running":
-            break
-        time.sleep(0.02)
-    assert here.tasks.snapshot(task["id"])["status"] == "completed"
-    assert web_resume.download(here, workspace.conn, "/api/resume/heatmap.js", {})[:2] == (b"export {}", "text/javascript; charset=utf-8")
+def test_the_facts_that_may_be_printed_are_there_for_the_score(here, workspace):
+    found = get(here, workspace, "/facts", id="first.yaml")["facts"]
+    assert {"id": "gauge.radio", "about": "Tide Gauge", "text": "Sent readings over LoRa every ten minutes"} in found
+
+
+def test_the_feedback_on_a_page_is_a_pdf_with_the_page_and_numbers_where_to_look(here, workspace):
+    board = lines(get(here, workspace, "/open", id="first.yaml"))["Built a pressure sensor board"]["key"]
+    told = {
+        "heading": "Embedded #software", "said": "What 137 postings ask for",
+        "scores": [{"name": "Fit", "value": 0.371, "low": 0.32, "high": 0.53, "beside": "Over 95% score lower",
+                    "bars": [{"name": "Skills asked for", "share": 0.6, "why": "Of the 12 skills"}, {"name": "Work of this kind", "share": None, "why": ""}]}],
+        "todo": [{"title": "True, but not on the page", "rows": [{"name": "Kalman filter", "text": "Tide Gauge: Tuned the loop", "gain": "+4", "key": board},
+                                                                 {"name": "Code review", "text": "Two of them", "gain": "", "key": None}]},
+                 {"title": "Worth a look", "rows": [{"name": "Tide Gauge", "text": "One more thing there", "gain": "", "key": board}]}],
+        "rest": [{"title": "Missing", "text": "Rust 12%"}],
+    }
+    answer = post(here, workspace, "/feedback", id="first.yaml", **told)
+    assert answer["filename"] == "Feedback on first.pdf" and here.live.said == []
+    with pymupdf.open(stream=base64.b64decode(answer["data"])) as doc:
+        text, foot = doc[0].get_text(), doc[0].rect.height - 60
+        words = [word[4] for word in doc[0].get_text("words") if word[1] < foot]
+    for said in ("Feedback on first", "Embedded #software", "What 137 postings ask for", "37", "Likely 32 to 53", "Skills asked for", "Kalman filter", "+4", "One more thing there", "Rust 12%"):
+        assert said in text, said
+    assert "Work of this kind" not in text  # there was nothing to judge
+    assert words.count("1") == 3 and "2" not in words  # two rows about one line share its number, which also stands on the picture
 
 
 def test_the_pages_typeface_is_served_and_nothing_else(here, workspace):

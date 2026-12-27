@@ -111,7 +111,8 @@ these of their decisions still hold.
   proprietary, so rika! only runs the one you installed, on a daemon of its own.
 - **Graphs.** LearnHarness's graph is AGPL and rika! is MIT: its look may be a reference, its code may not be copied.
 - **Resumes.** Templates are one family in black and grey, in one column, because parsers misread two. How well a job fits is
-  said in skills covered, never as a percentage: the ranking is not that precise.
+  said in skills covered, never as a percentage: the ranking is not that precise. (Since 27 Dec 2026 the Resumes page
+  also shows Kaleb Kim's fit, with its range; jobs are still not ranked by it. resume-module-design.md, 11.)
 
 ## One window (23 Dec 2026)
 - Owner: "get rid of any bad things or fluff … make the UI more simple and together … make it look like my project Cram but still in this style with the themes and Apple design … a lot of things are bad UX design or overdoing it". Overrides every earlier decision it disagrees with: the top bar, section rails, home templates, looks, tones and edit bar, page editing, presets, widget look packs, tile systems, title font, and settings pages.

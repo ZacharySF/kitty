@@ -1,4 +1,4 @@
-import type { Asked, At, Doc, Entry, Finding, Group, Line, Section, Standing, State, Step } from "./types";
+import type { Asked, At, Doc, Entry, Finding, Group, Line, Section, Standing, State, Step, Term } from "./types";
 
 /** The same address always gives the same text, so it can name a part. */
 export const addressed = (at: At): string => JSON.stringify(at);
@@ -24,6 +24,16 @@ export function printed(doc: Doc): Part[] {
   }
   return found;
 }
+
+const parts = (doc: Doc): Entry[] => doc.sections.flatMap((section) => section.entries).flatMap((entry) => [entry, ...entry.roles]);
+/** The project or job on the page that a fact is about, by its key. */
+export function homeOf(doc: Doc, fact: string): string | null {
+  const about = (id: string) => id.split(".")[0];
+  const names = (entry: Entry) => [...entry.lines.flatMap((line) => line.from), ...(entry.spare ?? []).map((one) => one.id)];
+  return parts(doc).find((entry) => names(entry).some((id) => about(id) === about(fact)))?.key ?? null;
+}
+/** The project or job a part of the page belongs to, else its section. */
+export const titleAt = (doc: Doc, key: string): string | undefined => [...parts(doc).reverse(), ...doc.sections].find((one) => `${key}.`.startsWith(`${one.key}.`))?.title;
 
 export const isProject = (section: { title: string }): boolean => /project/i.test(section.title);
 export const isSchool = (section: { title: string }): boolean => /education/i.test(section.title);
@@ -86,18 +96,22 @@ export const trouble = (card: Standing | undefined): string =>
 /* ---- a job held against the page ---------------------------------------------------------------------------- */
 
 export type Pile = "missing" | "bank" | "listed" | "shown";
-export const PILES: [Pile, string][] = [["missing", "Missing"], ["bank", "True, but not on the page"], ["listed", "Listed, not shown in a line"], ["shown", "Shown in a line"]];
+/** What the person can do something about comes first. */
+export const PILES: [Pile, string][] = [["bank", "True, but not on the page"], ["listed", "Listed, not shown in a line"], ["missing", "Missing"], ["shown", "Shown in a line"]];
+/** What a line with it adds to the fit, when that is a point or more. */
+export const points = (gain = 0): string => (gain >= 0.005 ? `+${Math.round(gain * 100)}` : "");
 const PILE: Partial<Record<State, Pile>> = { gap: "missing", doubt: "missing", unsaid: "missing", bank: "bank", listed: "listed", shown: "shown", either: "shown" };
-/** What a job asks for, sorted by what there is to do about it; each term once, with where it was asked or shown. */
-export function piles(lines: Asked[]): Record<Pile, Map<string, string>> {
-  const found = { missing: new Map<string, string>(), bank: new Map<string, string>(), listed: new Map<string, string>(), shown: new Map<string, string>() };
+/** What a job asks for, sorted by what there is to do about it, the most useful first; each term once, with the line that asked for it. */
+export function piles(lines: Asked[]): Record<Pile, (Term & { asked: string })[]> {
+  const found: Record<Pile, Map<string, Term & { asked: string }>> = { missing: new Map(), bank: new Map(), listed: new Map(), shown: new Map() };
   for (const line of lines) {
     for (const term of line.terms) {
       const pile = PILE[term.state];
-      if (pile) found[pile].set(term.name, [line.text, term.where].filter(Boolean).join(" — "));
+      if (pile) found[pile].set(term.name, { ...term, asked: line.text });
     }
   }
-  return found;
+  const sorted = ([pile, terms]: [string, Map<string, Term & { asked: string }>]) => [pile, [...terms.values()].sort((a, b) => (b.gain ?? 0) - (a.gain ?? 0))];
+  return Object.fromEntries(Object.entries(found).map(sorted));
 }
 
 const CLOSEST: [RegExp, string][] = [

@@ -1,12 +1,22 @@
 <script lang="ts">
   import { ask } from "./api";
   import type { Desk } from "./desk.svelte";
-  import { brief, count } from "./parts";
+  import { brief, count, titleAt } from "./parts";
+  import { quality } from "./score";
+  import Score from "./Score.svelte";
   import type { Finding, Read } from "./types";
 
-  /** What is wrong with a resume, worst first, and what an application form reads from its PDF. */
+  /** How well a resume is built, what is wrong with it, worst first, and what an application form reads from its PDF. */
   let { desk }: { desk: Desk } = $props();
   let read = $state.raw<Read | null>(null);
+  let built = $state.raw<ReturnType<typeof quality> | null>(null);
+  $effect(() => {
+    if (!desk.own) return;
+    const { doc } = desk.own;
+    let old = false;
+    void desk.reading().then((reading) => { if (!old) built = quality(reading, (key) => titleAt(doc, key)); }, (error) => { if (!old) desk.warn(error); });
+    return () => (old = true);
+  });
   $effect(() => {
     const { id } = desk;
     void desk.drawn?.page.mark; // the finished page is what a form reads
@@ -17,7 +27,8 @@
       clearTimeout(timer);
     };
   });
-  const [errors, warnings, notes] = $derived(["error", "warn", "info"].map((level) => desk.found.filter((one) => one.level === level)));
+  const found = $derived([...desk.found, ...(built?.findings ?? [])]);
+  const [errors, warnings, notes] = $derived(["error", "warn", "info"].map((level) => found.filter((one) => one.level === level)));
   /** What is printed at the top and does not reach a form. */
   const unread = $derived.by(() => {
     const doc = desk.doc;
@@ -36,6 +47,7 @@
 {/snippet}
 
 <div class="checks">
+  {#if built}<Score score={built} name="Quality" />{/if}
   {#if !errors.length && !warnings.length && !unread.length}<p>Nothing to fix.</p>{/if}
   {#if errors.length}<h2>Fix</h2>{@render rows(errors)}{/if}
   {#if warnings.length}<h2>Worth a look</h2>{@render rows(warnings)}{/if}
@@ -58,6 +70,9 @@
   h2:first-child {
     margin-top: 0;
   }
+  .checks > :global(section) {
+    margin-bottom: 10px;
+  }
   ul {
     display: grid;
     gap: 14px;
@@ -70,6 +85,7 @@
     overflow-wrap: anywhere;
   }
   .where {
+    min-height: 24px;
     padding: 0;
     background: none;
     color: var(--ink);

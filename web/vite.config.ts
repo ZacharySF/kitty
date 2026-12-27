@@ -109,7 +109,7 @@ export default defineConfig(({ mode }) => {
     build: { assetsInlineLimit: 0 },
     // Pages load their own code when they open, in markup the dependency scan does not read. Naming every source
     // file finds what they need before the first page, so opening one never reloads the window.
-    optimizeDeps: { entries: ["index.html", "tests/*.html", "src/**/*.{svelte,ts}"] },
+    optimizeDeps: { entries: ["index.html", "tests/*.html", "src/**/*.{svelte,ts}", "!src/vendor/**"] },
     server: {
       host: "127.0.0.1",
       proxy: {

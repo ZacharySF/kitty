@@ -141,7 +141,7 @@ export async function startHarness(origin) {
   const cacheDir = mkdtempSync(join(tmpdir(), "kitty-vite-harness-"));
   const server = await createServer({
     root: web, configFile: false, logLevel: "error", plugins: [svelte()], cacheDir,
-    optimizeDeps: { entries: ["index.html", "src/**/*.{svelte,ts}"] },
+    optimizeDeps: { entries: ["index.html", "src/**/*.{svelte,ts}", "!src/vendor/**"] },
     server: {
       host: "127.0.0.1", port: 0, hmr: false, watch: null,
       proxy: { "/api": { target: origin, changeOrigin: true, ws: true, configure(proxy) { proxy.on("proxyReq", rewrite); proxy.on("proxyReqWs", rewrite); } } },

@@ -3,13 +3,14 @@
 GET  /api/resume                       the folder, its resumes, and what the page offers
 GET  /api/resume/open?id               one resume: its sections, lines, facts and suggestions
 GET  /api/resume/page?id               its drawing (a quarter of a second; never inside a change)
-GET  /api/resume/status|checks|reads?id   how full it is; what is wrong with it; what a form reads
+GET  /api/resume/status|checks|reads|facts?id   how full it is; what is wrong with it; what a form reads; what it may rest on
 GET  /api/resume/asks?id&role          one recruiter's list, when the person has the lists
 GET  /api/resume/match?id&job, /demand?id&track, /jobs?q     against a saved job; a track's postings; jobs to choose from
 GET  /api/resume/history
-GET  /api/resume/pdf?id, /paper/<font>, /heatmap.js          files
+GET  /api/resume/pdf?id, /paper/<font>          files
 POST /api/resume/start                 the first resume, from a file or empty
-POST /api/resume/do|undo|redo|confirm|answer|restore|copy|remove|tailor|save|use|match|folder|rika|heat
+POST /api/resume/feedback              what the page says about a resume, as a PDF
+POST /api/resume/do|undo|redo|confirm|answer|restore|copy|remove|tailor|save|use|match|folder|rika
 
 A change is told to every window over the live channel as ``{"type": "resume", "files", "window"}``, also one that
 another program made to the files; the window that made it ignores its own.
@@ -23,7 +24,7 @@ import time
 from pathlib import Path
 
 from kitty.core import jobs, resumes
-from kitty.core.resume import build, heat, library, start as beginning, studio
+from kitty.core.resume import build, feedback, library, start as beginning, studio
 from kitty.core.resume.model import ResumeError
 from kitty.dates import now_iso
 
@@ -31,6 +32,7 @@ PREFIX = "/api/resume"
 MAX_FILE = 8 * 1024 * 1024
 _LOOK, _QUIET = 0.7, 1800.0  # seconds between looks at the files; and without a request before that stops
 _CHOICES = 30
+_TOLD = ("heading", "said", "scores", "todo", "rest")  # what feedback is made of
 
 
 def _error(status: int, message: str):
@@ -125,7 +127,7 @@ def _applyai(app) -> bool:
 def _start(app, conn) -> dict:
     desk = app.resume.studio(conn)
     began = desk.start() if desk else {"folder": str(library.home(conn, app.settings)), "versions": [], "looks": [], "roles": []}
-    began |= {"rika": library.shown_to_rika(conn), "heat": heat.ready() if heat.possible() else None}
+    began["rika"] = library.shown_to_rika(conn)
     if not _applyai(app):
         return began | {"tracks": None, "pdfs": [], "filed": {}, "outcomes": {}, "copies": {}}
     if desk:
@@ -169,7 +171,7 @@ def get(app, conn, path, query):
             _given(query)
             return _start(app, conn)
         desk = _desk(app, conn)
-        if name in ("open", "page", "status", "checks", "reads"):
+        if name in ("open", "page", "status", "checks", "reads", "facts"):
             return getattr(desk, name)(*_given(query, "id"))
         if name == "history":
             _given(query)
@@ -197,10 +199,6 @@ def download(app, conn, path, query):
     if not path.startswith(PREFIX + "/"):
         return None
     name = path.removeprefix(PREFIX + "/")
-    if name == "heatmap.js":
-        if not heat.ready():
-            raise _error(404, "Not fetched yet")
-        return heat.script().read_bytes(), "text/javascript; charset=utf-8", None
     if name.startswith("paper/"):
         font = name.removeprefix("paper/")
         if font not in studio.PAPERS:
@@ -230,21 +228,11 @@ def post(app, conn, path, body):
         if name == "rika":
             library.show_to_rika(conn, *_given(body, "on", on=bool))
             return {"rika": library.shown_to_rika(conn)}
-        if name == "heat":
-            _given(body)
-            return {"task": app.tasks.start("resume-heat", _fetched)}
         return _change(app, conn, _desk(app, conn), name, body)
     except ResumeError as error:
         raise _error(422, str(error)) from None
     except build.BuildError as error:
         raise _error(409, str(error)) from None
-
-
-def _fetched() -> dict:
-    try:
-        return heat.install()
-    except ResumeError as error:  # a task shows only the message of an API error
-        raise _error(502, str(error)) from None
 
 
 def _begin(app, conn, body) -> dict:
@@ -269,6 +257,11 @@ def _begin(app, conn, body) -> dict:
 def _change(app, conn, desk: studio.Studio, name: str, body: dict) -> dict:
     if name == "match":
         return desk.match(*_given(body, "id", "posting"))
+    if name == "feedback":
+        version, *told = _given(body, "id", *_TOLD, scores=list, todo=list, rest=list)
+        title = f"Feedback on {studio.titled(version)}"
+        made = feedback.pdf(title, desk.page(version), dict(zip(_TOLD, told)))
+        return {"data": base64.b64encode(made).decode(), "mime": "application/pdf", "filename": f"{title}.pdf"}
     if name == "use":
         pdf, track = _given(body, "resume", "track", resume=int)
         library.use_for(conn, app.config, track, pdf)
