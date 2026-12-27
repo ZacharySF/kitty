@@ -54,7 +54,7 @@
   async function refreshPage(id:number) {
     const page=await api<Page>(`/notes/pages/${id}`);
     if(id!==pageId||dirty||saving||gesture)return;
-    title=page.title;doc=page.document;pageRevision=page.revision;
+    title=page.title;doc=kept=page.document;pageRevision=page.revision;
     selected=selected.filter(element=>doc.elements.some(e=>e.id===element));
   }
   // The block editor's own transactions move the page revision this view saves against.
@@ -125,36 +125,39 @@
     CANVAS_INK,
     clone,
     downloadBlob,
-    drawingInput,
     editable,
     emptyDocument,
     expandGroups,
     exportSVG,
-    finishGesture,
     finishStroke,
     fit,
     hit,
     hitTop,
+    inkColor,
+    inkElement,
     lassoSelection,
     noteTabSwipe,
     noteTabEdge,
-    paintLive,
+    pagePainter,
     paperPattern,
     removeElements,
-    renderCanvas,
     resizeElement,
     svgPNG,
     uid,
     world,
     zoomAt,
     type Bounds,
-    type LiveInk,
     type CanvasDocument,
     type CanvasElement,
     type ElementKind,
     type Point,
     type Viewport,
   } from "./notesCanvas";
+  import { PenNear, pressOf, pressureOf, samplesOf } from "./ink/press";
+  import { Scene, onPixels } from "./ink/scene";
+  import { Wet } from "./ink/wet";
+  import NibMenu from "./ink/NibMenu.svelte";
+  import { nibs } from "./ink/nibs.svelte";
   let {
     open, fresh = false, onopened, onchanged,
     revision = 0, demo = false, notebook = 0, pages = [], notebooks = [], allowAi = false,
@@ -219,8 +222,9 @@
   };
   let touchPair: TouchPair | null = null;
   const touchPointers = new Set<number>(), consumedPointers = new Set<number>();
-  const edgeContacts = new Map<number, {side: -1 | 1; start: Point; time: number; moved: boolean}>();
-  let lastEdgeTap: {side: -1 | 1; y: number; time: number} | null = null;
+  /** A pen that came down on the narrow edge that turns the page; two taps there do, anything else is ink like everywhere. */
+  type EdgeTap = {side: -1 | 1; y: number; time: number; before: CanvasDocument};
+  let edgeTap: EdgeTap | null = null, lastEdgeTap: EdgeTap | null = null;
   let tabSwitchPending = false;
   let chromeShown = $state(false);
   let revealTimer: ReturnType<typeof setTimeout> | undefined;
@@ -242,10 +246,8 @@
     for (const id of [...pointers.keys()]) finishPointer(id);
   }
   function resetNavigationContacts() {
-    if (penActive!==null && edgeContacts.has(penActive)) penActive=null;
-    for (const id of [...edgeContacts.keys(), ...consumedPointers])
-      if (canvas?.hasPointerCapture(id)) canvas.releasePointerCapture(id);
-    edgeContacts.clear(); consumedPointers.clear(); lastEdgeTap=null;
+    for (const id of consumedPointers) if (canvas?.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+    consumedPointers.clear(); edgeTap=lastEdgeTap=null;
     chromeShown=false; clearTimeout(revealTimer);
   }
   /** The notebook's pages in library order: what a fullscreen swipe or edge tap steps through. */
@@ -310,8 +312,9 @@
   });
   useFocus(() => pageId ? { kind: "note_page", id: pageId, title: shownTitle(title.trim()) || "Untitled",
     detail: notebooks.find((book) => book.id === notebookId)?.title || undefined } : null);
-  let doc = $state<CanvasDocument>(emptyDocument()),
-    view = $state<Viewport>({ x: 0, y: 0, zoom: 1 });
+  // Never changed in place: what is another object is what changed, and only that is drawn and saved again.
+  let doc = $state.raw<CanvasDocument>(emptyDocument()),
+    view = $state.raw<Viewport>({ x: 0, y: 0, zoom: 1 });
   let tool = $state<Tool>("pen"),
     color = $state(CANVAS_INK),
     fillColor = $state("#fff2a8"),
@@ -320,7 +323,7 @@
     layerId = $state("default");
   let selected = $state<string[]>([]),
     outline = $state(false),
-    overlay = $state<Point[]>([]);
+    overlay = $state.raw<Point[]>([]);
   let loading = $state(false),
     error = $state(""),
     saveStatus = $state("Saved locally"),
@@ -345,17 +348,18 @@
     return fullscreen;
   }
   export const create = (): Promise<void> => createPage();
-  let undoStack = $state<CanvasDocument[]>([]),
-    redoStack = $state<CanvasDocument[]>([]),
+  let undoStack = $state.raw<CanvasDocument[]>([]),
+    redoStack = $state.raw<CanvasDocument[]>([]),
     canvas = $state<HTMLCanvasElement>(),
+    wetCanvas = $state<HTMLCanvasElement>(),
     stage = $state<HTMLDivElement>(),
     width = $state(900),
     height = $state(600),
     imageEpoch = $state(0);
-  /** The stroke under the pen; it joins the document when the pen lifts. */
-  let live: LiveInk | null = null;
-  /** The size preview that follows a hovering pen (screen px). */
-  let hover = $state<{ x: number; y: number; size: number } | null>(null);
+  /** The stroke under the pen, on the canvas over the page; it joins the document when the pen lifts. */
+  let live: { wet: Wet; start: Point; began: number; ahead: [number, number][]; id: string } | null = null;
+  /** The nib or the eraser under a hovering pen, at its size (screen px). */
+  let hover = $state.raw<{ x: number; y: number; size: number; eraser: boolean } | null>(null);
   let summary = $state(""),
     summarySelection = $state("");
   let newLayer = $state(""),
@@ -374,8 +378,8 @@
     pointers = new Map<number, Point>();
   // Pen mode is the build's `ui.notes.pen_only`.
   const penOnly = $derived(buildStore.build.ui.notes.pen_only);
-  let penActive: number | null = null,
-    penGuardUntil = 0;
+  let penActive: number | null = null;
+  const pen = new PenNear();
   const activeNotebook = $derived(notebooks.find((n) => n.id === notebookId));
   const selectedElements = $derived(
     doc.elements.filter((e) => selected.includes(e.id)),
@@ -440,12 +444,16 @@
   function recoveryKey(id = pageId) {
     return `kitty.notes.pending.${id}`;
   }
+  /** The drawing as the server has it. */
+  let kept: CanvasDocument = emptyDocument();
+  /** What is not saved yet: every stroke writes this, so of a full page only what changed goes in. */
   function keepRecovery() {
     if (!pageId) return;
+    const known = new Set(kept.elements), { elements, ...page } = doc;
     try {
       sessionStorage.setItem(
         recoveryKey(),
-        JSON.stringify({ revision: pageRevision, title, document: doc }),
+        JSON.stringify({ revision: pageRevision, title, page, order: elements.map((e) => e.id), changed: elements.filter((e) => !known.has(e)) }),
       );
     } catch {
       error =
@@ -453,7 +461,7 @@
     }
   }
   function remember(before: CanvasDocument) {
-    undoStack = [...undoStack.slice(-29), clone(before)];
+    undoStack = [...undoStack.slice(-199), before];
     redoStack = [];
   }
   function scheduleContent() {
@@ -475,7 +483,7 @@
       viewTimer = setTimeout(() => void saveView(), 700);
     }
   }
-  function commit(next: CanvasDocument, before = clone(doc)) {
+  function commit(next: CanvasDocument, before = doc) {
     doc = next;
     remember(before);
     scheduleContent();
@@ -489,7 +497,7 @@
     if (!dirty || !pageId || gesture || blocked) return;
     const id = pageId,
       generation = contentGeneration,
-      document = clone(doc),
+      document = doc,
       pageTitle = title;
     saveStatus = "Saving locally…";
     saving = (async () => {
@@ -502,6 +510,7 @@
         };
         await (noteOutline ? noteOutline.exclusive(write) : write());
         if (pageId !== id) return;
+        kept = document;
         onchanged();
         pageUpdated = new Date().toISOString();
         if (generation === contentGeneration) {
@@ -606,7 +615,7 @@
       pageUpdated = page.updated_at ?? "";
       pageRevision = page.revision;
       viewRevision = page.viewport_revision;
-      doc = page.document;
+      doc = kept = page.document;
       view = page.viewport;
       layerId =
         doc.layers.find((l) => l.visible && !l.locked)?.id ?? doc.layers[0].id;
@@ -625,7 +634,8 @@
         if (raw) {
           const pending = JSON.parse(raw);
           {
-            doc = pending.document;
+            const byId = new Map<string, CanvasElement>([...doc.elements, ...pending.changed].map((e) => [e.id, e]));
+            doc = { ...pending.page, elements: pending.order.flatMap((id: string) => byId.get(id) ?? []) };
             title = pending.title;
             dirty = true;
             contentGeneration++;
@@ -778,12 +788,12 @@
     const next = source[source.length - 1];
     if (redo) {
       redoStack = source.slice(0, -1);
-      undoStack = [...undoStack, clone(doc)];
+      undoStack = [...undoStack, doc];
     } else {
       undoStack = source.slice(0, -1);
-      redoStack = [...redoStack, clone(doc)];
+      redoStack = [...redoStack, doc];
     }
-    doc = clone(next);
+    doc = next;
     selected = selected.filter((id) => doc.elements.some((e) => e.id === id));
     scheduleContent();
   }
@@ -801,11 +811,7 @@
     if (ids.size) doc = removeElements(doc, ids);
   }
   function localPoint(event: PointerEvent, rect = canvas!.getBoundingClientRect()): Point {
-    return [
-      event.clientX - rect.left,
-      event.clientY - rect.top,
-      event.pressure > 0 ? event.pressure : 0.5,
-    ];
+    return [event.clientX - rect.left, event.clientY - rect.top, pressureOf(event)];
   }
   /** Capture throws for a pointer the browser no longer tracks; the gesture still works uncaptured. */
   function capture(pointerId: number) {
@@ -817,27 +823,9 @@
       event.preventDefault(); consumedPointers.add(event.pointerId); capture(event.pointerId); return;
     }
     hover = null;
-    if (event.pointerType === "pen" && immersive && event.button === 0) {
-      const point = localPoint(event);
-      const side = noteTabEdge(point,width,height);
-      if (side) {
-        event.preventDefault();
-        finishActiveGesture();
-        penGuardUntil = Date.now() + 500;
-        penActive=event.pointerId;
-        edgeContacts.set(event.pointerId, {side, start: point, time: performance.now(), moved: false});
-        capture(event.pointerId);
-        return;
-      }
-    }
-    if (event.pointerType==="pen") lastEdgeTap=null;
-    const input = drawingInput(
-      event,
-      tool,
-      penOnly,
-      penActive !== null,
-      Date.now() < penGuardUntil,
-    );
+    const press = pressOf(event, pen.near, penOnly);
+    pen.note(event);
+    const input = press === "erase" ? "eraser" : press === "tool" ? tool : press;
     event.preventDefault();
     if (
       input === "ignore" ||
@@ -847,12 +835,14 @@
     )
       return;
     if (event.pointerType === "pen") {
+      // A palm that came first moved or drew: that was not meant.
       if (gesture) cancelGesture();
       penActive = event.pointerId;
-      penGuardUntil = Date.now() + 500;
     }
     canvas.focus({ preventScroll: true });
     const screen = localPoint(event);
+    const side = event.pointerType === "pen" && immersive ? noteTabEdge(screen, width, height) : 0;
+    edgeTap = side ? { side, y: screen[1], time: performance.now(), before: doc } : null;
     if (event.pointerType === "touch") touchPointers.add(event.pointerId);
     pointers.set(event.pointerId, screen);
     capture(event.pointerId);
@@ -868,8 +858,8 @@
         pointer: event.pointerId,
         start: world(screen[0], screen[1], view),
         last: screen,
-        before: clone(doc),
-        view: clone(view),
+        before: doc,
+        view,
         selected: [...selected],
         distance: Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1])),
         centroid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 1],
@@ -884,8 +874,8 @@
       pointer: event.pointerId,
       start: p,
       last: p,
-      before: clone(doc),
-      view: clone(view),
+      before: doc,
+      view,
       selected: [...selected],
     };
     if (mode === "pan") {
@@ -972,6 +962,12 @@
       selected = [e.id];
       return;
     }
+    if (mode === "pen" || mode === "highlighter") {
+      if (selected.length) selected = [];
+      gesture = { ...base, mode: "draw" };
+      startInk(event, p);
+      return;
+    }
     const x = doc.snap ? Math.round(p[0] / 25) * 25 : p[0],
       y = doc.snap ? Math.round(p[1] / 25) * 25 : p[1];
     const e: CanvasElement = {
@@ -996,31 +992,53 @@
       outline = true;
       return;
     }
-    e.points = [[0, 0, p[2]]];
+    e.points = [[0, 0, p[2]], [0, 0, p[2]]];
     gesture = { ...base, start: [x, y, p[2]], mode: "draw", id: e.id };
-    if (mode === "pen" || mode === "highlighter") {
-      // Ink stays out of the document until the pen lifts; each frame draws it over the cached scene.
-      live = { element: e, predicted: [] };
-      requestPaint();
-      return;
+    doc = { ...doc, elements: [...doc.elements, e] };
+  }
+  /** Ink stays out of the document until the pen lifts: it is wet, and drawn over the page. */
+  function startInk(event: PointerEvent, start: Point) {
+    const marker = tool === "highlighter";
+    live = { start, began: event.timeStamp, ahead: [], id: uid(),
+      wet: new Wet(wetCanvas!, { nib: marker ? "marker" : nibs.chosen, width: lineWidth, color: inkColor({ kind: tool, color }, paper) }, 1 / view.zoom) };
+    live.wet.recording.push(0, 0, start[2], event.tiltX, event.tiltY, 0);
+    requestPaint(false);
+  }
+  /** The most samples of a stroke; a longer one goes on as another, so no line ends under the hand. */
+  const MOST_SAMPLES = 19000;
+  function moveInk(event: PointerEvent) {
+    const rect = canvas!.getBoundingClientRect(), now = live!, { recording } = now.wet;
+    for (const sample of samplesOf(event)) {
+      const s = localPoint(sample, rect), q = world(s[0], s[1], view);
+      recording.push(q[0] - now.start[0], q[1] - now.start[1], s[2], sample.tiltX, sample.tiltY, sample.timeStamp - now.began);
     }
-    e.points.push([0, 0, p[2]]);
+    now.ahead = (event.getPredictedEvents?.() ?? []).slice(0, 3).map((sample) => {
+      const s = localPoint(sample, rect), q = world(s[0], s[1], view);
+      return [q[0] - now.start[0], q[1] - now.start[1]];
+    });
+    requestPaint(false);
+    if (recording.count < MOST_SAMPLES) return;
+    const at = world(...(localPoint(event, rect).slice(0, 2) as [number, number]), view);
+    dryInk();
+    startInk(event, [at[0], at[1], pressureOf(event)]);
+  }
+  /** The stroke joins the page; the wet one goes in the same picture. */
+  function dryInk() {
+    const { wet, start, id } = live!, { samples } = wet.recording, marker = wet.stroke.nib === "marker";
+    const e = inkElement({ id, kind: marker ? "highlighter" : "pen", layer: layerId, color, fill: "none", width: wet.stroke.width, ...(marker ? {} : { nib: wet.stroke.nib }) }, start, samples, 1 / wet.fine);
+    drying = wet;
+    live = null;
     doc = { ...doc, elements: [...doc.elements, e] };
   }
   function pointerMove(event: PointerEvent) {
     if (consumedPointers.has(event.pointerId)) { event.preventDefault(); return; }
-    const edge = edgeContacts.get(event.pointerId);
-    if (edge && canvas) {
-      const point = localPoint(event);
-      if (Math.hypot(point[0] - edge.start[0], point[1] - edge.start[1]) > 10) edge.moved = true;
-      event.preventDefault(); return;
-    }
-    if (event.pointerType === "pen") penGuardUntil = Date.now() + 500;
+    pen.note(event);
     if (!pointers.has(event.pointerId) || !canvas) { followHover(event); return; }
     const screen = localPoint(event);
     pointers.set(event.pointerId, screen);
     if (!gesture) return;
     event.preventDefault();
+    if (edgeTap && Math.abs(screen[1] - edgeTap.y) + Math.abs(screen[0] - (edgeTap.side < 0 ? 0 : width)) > 34) edgeTap = null;
     if (gesture.mode === "pinch") {
       if (pointers.size < 2) return;
       const [a, b] = [...pointers.values()];
@@ -1060,25 +1078,7 @@
     const dx = p[0] - gesture.start[0],
       dy = p[1] - gesture.start[1];
     if (gesture.mode === "draw" && live) {
-      const e = live.element, points = e.points!;
-      // Every sample since the last frame (WebKitGTK has no coalesced events: then just this one).
-      const rect = canvas.getBoundingClientRect();
-      const coalesced = event.getCoalescedEvents?.() ?? [];
-      for (const sample of coalesced.length ? coalesced : [event]) {
-        if (points.length >= 20000) {
-          error = "Stroke limit reached; lift the pen to continue.";
-          break;
-        }
-        const s = localPoint(sample, rect), q = world(s[0], s[1], view), last = points.at(-1)!;
-        if (Math.hypot(q[0] - e.x - last[0], q[1] - e.y - last[1]) > 0.2 / view.zoom)
-          points.push([q[0] - e.x, q[1] - e.y, s[2]]);
-      }
-      // Predicted samples only shorten the visible lag; they are redrawn each frame and never saved.
-      live.predicted = (event.getPredictedEvents?.() ?? []).slice(0, 3).map((sample) => {
-        const s = localPoint(sample, rect), q = world(s[0], s[1], view);
-        return [q[0] - e.x, q[1] - e.y, s[2]] as Point;
-      });
-      requestPaint(false);
+      moveInk(event);
     } else if (gesture.mode === "draw") {
       const e = doc.elements.find((e) => e.id === gesture!.id);
       if (!e) return;
@@ -1102,13 +1102,14 @@
         elements: doc.elements.map((v) => (v.id === e.id ? next : v)),
       };
     } else if (gesture.mode === "erase") {
+      showNib(screen, true);
       const steps = Math.min(
         100,
         Math.max(
           1,
           Math.ceil(
             Math.hypot(p[0] - gesture.last[0], p[1] - gesture.last[1]) /
-              Math.max(1, eraserRadius() / view.zoom),
+              (Math.max(1, eraserRadius()) / view.zoom),
           ),
         ),
       );
@@ -1121,6 +1122,7 @@
     } else if (gesture.mode === "move") {
       const mx = doc.snap ? Math.round(dx / 25) * 25 : dx,
         my = doc.snap ? Math.round(dy / 25) * 25 : dy;
+      if (!mx && !my && doc === gesture.before) return;
       doc = {
         ...doc,
         elements: gesture.before.elements.map((e) =>
@@ -1149,7 +1151,8 @@
         gesture.start,
       ];
     } else if (gesture.mode === "lasso") {
-      overlay = [...overlay, p];
+      const rect = canvas.getBoundingClientRect();
+      overlay = [...overlay, ...samplesOf(event).map((sample) => world(sample.clientX - rect.left, sample.clientY - rect.top, view))];
     }
     gesture.last = p;
   }
@@ -1160,24 +1163,25 @@
       if (canvas?.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
       return;
     }
-    const edge = edgeContacts.get(event.pointerId);
-    if (edge) {
-      pointerMove(event);
-      event.preventDefault();
-      if (penActive===event.pointerId) penActive=null;
-      edgeContacts.delete(event.pointerId);
-      if (canvas?.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
-      const now = performance.now();
-      if (!edge.moved && now - edge.time <= 260) {
-        if (lastEdgeTap && lastEdgeTap.side === edge.side && now - lastEdgeTap.time <= 420 && Math.abs(lastEdgeTap.y - edge.start[1]) <= 40) {
-          lastEdgeTap = null; void switchNotePage(edge.side);
-        } else lastEdgeTap = {side: edge.side, y: edge.start[1], time: now};
-      } else lastEdgeTap = null;
-      penGuardUntil = Date.now() + 500;
-      return;
-    }
     if (!pointers.has(event.pointerId)) return;
-    pointerMove(event);
+    if (live) {
+      // A lifted pen presses no more, but it may have come a little further.
+      const { samples } = live.wet.recording, at = samples.length - 6, s = localPoint(event), q = world(s[0], s[1], view), x = q[0] - live.start[0], y = q[1] - live.start[1];
+      if (Math.hypot(x - samples[at], y - samples[at + 1]) * view.zoom > 0.5) live.wet.recording.push(x, y, samples[at + 2], samples[at + 3], samples[at + 4], event.timeStamp - live.began);
+    } else pointerMove(event);
+    if (edgeTap && performance.now() - edgeTap.time <= 260) {
+      const tap = edgeTap, first = lastEdgeTap;
+      edgeTap = null;
+      if (first && first.side === tap.side && tap.time - first.time <= 420 && Math.abs(first.y - tap.y) <= 40) {
+        // The dots of both taps go: they turned the page.
+        lastEdgeTap = null;
+        cancelGesture();
+        if (doc !== first.before) { doc = first.before; undoStack = undoStack.slice(0, -1); scheduleContent(); }
+        void switchNotePage(tap.side);
+        return;
+      }
+      lastEdgeTap = tap;
+    } else lastEdgeTap = null;
     if (gesture?.mode === "pinch" && touchPair?.eligible) {
       const [a,b]=touchPair.ids.map(id=>pointers.get(id));
       const direction=a&&b?noteTabSwipe(touchPair.starts,[a,b],width,performance.now()-touchPair.started):0;
@@ -1197,10 +1201,7 @@
   function finishPointer(pointerId: number) {
     pointers.delete(pointerId);
     touchPointers.delete(pointerId);
-    if (pointerId === penActive) {
-      penActive = null;
-      penGuardUntil = Date.now() + 500;
-    }
+    if (pointerId === penActive) penActive = null;
     if (canvas?.hasPointerCapture(pointerId))
       canvas.releasePointerCapture(pointerId);
     if (!gesture) return;
@@ -1208,7 +1209,7 @@
       touchPair = null;
       if (pointers.size>=2) {
         const [a,b]=[...pointers.values()];
-        gesture={...gesture,view:clone(view),distance:Math.max(1,Math.hypot(a[0]-b[0],a[1]-b[1])),centroid:[(a[0]+b[0])/2,(a[1]+b[1])/2,1]};
+        gesture={...gesture,view,distance:Math.max(1,Math.hypot(a[0]-b[0],a[1]-b[1])),centroid:[(a[0]+b[0])/2,(a[1]+b[1])/2,1]};
         return;
       }
       scheduleView();
@@ -1219,8 +1220,8 @@
           pointer: next[0],
           start: next[1],
           last: next[1],
-          before: clone(doc),
-          view: clone(view),
+          before: doc,
+          view,
           selected: [...selected],
         };
       else {
@@ -1246,19 +1247,16 @@
       resumeAutosave();
       return;
     }
-    if (g.mode === "draw" && live) {
-      const stroke = finishStroke(live.element);
-      live = null;
-      doc = { ...doc, elements: [...doc.elements, stroke] };
-    } else if (g.mode === "draw")
+    if (g.mode === "erase") hover = null;
+    if (g.mode === "draw" && live) dryInk();
+    else if (g.mode === "draw")
       doc = {
         ...doc,
         elements: doc.elements.map((e) =>
           e.id === g.id ? finishStroke(e) : e,
         ),
       };
-    if (JSON.stringify(g.before) !== JSON.stringify(doc)) {
-      doc = finishGesture(g.before, doc, false);
+    if (g.before !== doc) {
       remember(g.before);
       scheduleContent();
     }
@@ -1267,16 +1265,16 @@
   }
   function cancelGesture(clear = true) {
     if (gesture) {
-      doc = finishGesture(gesture.before, doc, true);
+      doc = gesture.before;
       view = gesture.view;
       selected = gesture.selected;
       gesture = null;
     }
-    if (live) { live = null; requestPaint(); }
+    if (live) { live.wet.clear(); live = null; }
+    hover = null;
     overlay = [];
     if (clear) {
       penActive = null;
-      penGuardUntil = Date.now() + 500;
       for (const id of pointers.keys())
         if (canvas?.hasPointerCapture(id)) canvas.releasePointerCapture(id);
       pointers.clear();
@@ -1312,14 +1310,16 @@
     view = fit(doc.elements, width, height);
     scheduleView();
   }
-  /** A hovering pen (or a mouse with the eraser) shows the size it will draw or erase. */
+  /** A hovering pen (or a mouse with the eraser) shows the nib or the eraser it will come down with. */
   function followHover(event: PointerEvent) {
-    const eraser = tool === "eraser" || (event.pointerType === "pen" && (event.buttons & 32) !== 0);
+    const press = event.pointerType === "pen" ? pressOf(event, false) : "tool", eraser = press === "erase" || (press === "tool" && tool === "eraser");
     const shows = canvas && !pointers.size && pageId && (event.pointerType === "pen" || (eraser && event.pointerType === "mouse"))
-      && (eraser || tool === "pen" || tool === "highlighter");
+      && (eraser || (press === "tool" && (tool === "pen" || tool === "highlighter")));
     if (!shows) { if (hover) hover = null; return; }
-    const [x, y] = localPoint(event);
-    hover = { x, y, size: eraser ? eraserRadius() * 2 : lineWidth * view.zoom };
+    showNib(localPoint(event), eraser);
+  }
+  function showNib([x, y]: Point, eraser: boolean) {
+    hover = { x, y, size: eraser ? eraserRadius() * 2 : lineWidth * view.zoom, eraser };
   }
   function deleteSelected() {
     if (!selected.length) return;
@@ -1331,7 +1331,8 @@
   }
   function contextDeleteDrawing(event: MouseEvent) {
     event.preventDefault();
-    if (!pageId || !canvas || busy || loading || gesture) return;
+    // A pen held still, or its button, asks for no menu.
+    if (!pageId || !canvas || busy || loading || gesture || pen.near) return;
     const rect = canvas.getBoundingClientRect();
     const found = hitTop(doc, world(event.clientX - rect.left, event.clientY - rect.top, view), 5 / view.zoom);
     if (!found || !editable(found, doc)) return;
@@ -1634,10 +1635,12 @@
     ...(noteMode === "canvas" ? [
       { label: "Export as PNG", disabled: busy, onselect: () => void exportPage("png") },
       { label: "Export as SVG", disabled: busy, onselect: () => void exportPage("svg") },
+      { label: "Pen check…", onselect: () => { penCheck = true; } },
     ] : []),
     { label: "Export page file", disabled: busy, onselect: () => void exportPage("json") },
   ]);
   usePageMenu(() => menu);
+  let penCheck = $state(false);
   /** What can be done with the canvas selection besides deleting it. */
   const selectionMenu = $derived<OverflowItem[]>([
     { label: "Group", disabled: selected.length < 2, onselect: () => groupSelection() },
@@ -1735,6 +1738,7 @@
       window.removeEventListener(PANEL_FULLSCREEN_EVENT, panelChanged);
       density?.removeEventListener("change", densityChanged);
       cancelAnimationFrame(frame);
+      scene?.stop();
       dropFullscreen();
       finishActiveGesture();
       clearTimeout(saveTimer);
@@ -1794,37 +1798,34 @@
     }
     if (fullscreen) finishFullscreenLayout();
   }
-  // Painting runs once per animation frame. While ink is live the rest of the scene is kept in
-  // `scene`, so a frame is one copy plus the stroke under the pen, however full the page is.
-  let frame = 0, sceneStale = true;
-  const scene = document.createElement("canvas");
+  // Once a picture: the page where it changed, and over it the wet ink, which alone is drawn while the pen writes.
+  let frame = 0, pageStale = true, scene: Scene<CanvasElement> | undefined;
+  /** The stroke that just joined the page, on the wet canvas until the page shows it. */
+  let drying: Wet | null = null;
   function requestPaint(stale = true) {
-    sceneStale ||= stale;
+    pageStale ||= stale;
     frame ||= requestAnimationFrame(paint);
   }
   function paint() {
     frame = 0;
-    if (!pane.active || !canvas || !pageId || noteMode !== "canvas") return;
-    if (live && !sceneStale && scene.width === canvas.width && scene.height === canvas.height) {
-      const ctx = canvas.getContext("2d");
-      ctx?.setTransform(1, 0, 0, 1, 0, 0);
-      ctx?.drawImage(scene, 0, 0);
-    } else {
-      renderCanvas(canvas, doc, view, images, selected, overlay, width, height, ink, paper, accent || ink);
-      sceneStale = false;
-      if (live) {
-        scene.width = canvas.width;
-        scene.height = canvas.height;
-        scene.getContext("2d")?.drawImage(canvas, 0, 0);
-      }
+    if (!pane.active || !canvas || !wetCanvas || !pageId || noteMode !== "canvas") return;
+    const ratio = window.devicePixelRatio || 1, shown = onPixels(view, ratio);
+    if (pageStale) {
+      pageStale = false;
+      scene ??= new Scene(canvas, requestPaint);
+      scene.paint(pagePainter(doc, images, ink, paper, imageEpoch), shown, width, height, ratio);
+      if (wetCanvas.width !== canvas.width || wetCanvas.height !== canvas.height) { wetCanvas.width = canvas.width; wetCanvas.height = canvas.height; }
     }
-    if (live) paintLive(canvas, live, view, paper);
+    if (drying) { drying.clear(); drying = null; }
+    if (live) live.wet.paint({ x: shown.x + live.start[0] * view.zoom, y: shown.y + live.start[1] * view.zoom, zoom: view.zoom }, ratio, live.start, live.ahead);
   }
   $effect(() => {
-    // Every change to the page reassigns `doc`; the live stroke asks for frames itself.
-    void [doc, view, selected, overlay, width, height, ink, paper, accent, imageEpoch, canvas, pageId, noteMode, pane.active];
+    // Every change to the page is another `doc`; the wet stroke asks for pictures itself.
+    void [doc, view, width, height, ink, paper, imageEpoch, canvas, wetCanvas, pageId, noteMode, pane.active];
     requestPaint();
   });
+  /** What is picked, and the loop that is being drawn, over the page in screen pixels. */
+  const picked = $derived(bounds(selectedElements));
 </script>
 
 <svelte:window
@@ -1906,6 +1907,7 @@
           <div class="canvas-stage" class:hovering={hover} bind:this={stage} onpointerdowncapture={event=>{if(event.pointerType==="touch")revealChrome();}}>
             <canvas
               bind:this={canvas}
+              data-ink
               aria-label="Infinite drawing canvas. Write with a pressure-sensitive pen. Two-finger horizontal swipe turns to the notebook's next or previous page. In fullscreen, pen double-tap the middle of the far left or right edge to turn the page; that narrow edge is reserved. Use drawing tools or the accessible text outline for notes."
               tabindex="0"
               onblur={() => {
@@ -1915,27 +1917,31 @@
               onpointermove={pointerMove}
               onpointerup={pointerUp}
               onpointercancel={(e) => {
-                if(penActive===e.pointerId)penActive=null;
-                consumedPointers.delete(e.pointerId); edgeContacts.delete(e.pointerId); lastEdgeTap=null;
-                if (pointers.has(e.pointerId)) cancelGesture();
+                pen.note(e);
+                consumedPointers.delete(e.pointerId);
+                // A finger called off was a palm; what a pen wrote until then stays.
+                if (pointers.has(e.pointerId)) { if (live && e.pointerType === "pen") finishPointer(e.pointerId); else cancelGesture(); }
               }}
               onlostpointercapture={(e) => {
-                if(penActive===e.pointerId && edgeContacts.has(e.pointerId))penActive=null;
                 consumedPointers.delete(e.pointerId);
-                if(edgeContacts.delete(e.pointerId))lastEdgeTap=null;
-                if (
-                  gesture &&
-                  gesture.pointer === e.pointerId &&
-                  pointers.has(e.pointerId)
-                )
-                  cancelGesture();
+                if (gesture?.pointer === e.pointerId && pointers.has(e.pointerId)) { if (live && e.pointerType === "pen") finishPointer(e.pointerId); else cancelGesture(); }
               }}
-              onpointerleave={() => (hover = null)}
+              onpointerleave={(e) => { pen.note(e); hover = null; }}
               onwheel={wheel}
               oncontextmenu={contextDeleteDrawing}
             ></canvas>
-            {#if hover}<div class="ink-cursor" aria-hidden="true" style:transform={`translate(${hover.x}px, ${hover.y}px)`}
-              style:width={`${Math.max(3, hover.size)}px`} style:height={`${Math.max(3, hover.size)}px`}></div>{/if}
+            <canvas class="wet" bind:this={wetCanvas} aria-hidden="true"></canvas>
+            {#if picked || overlay.length}
+              <svg class="marks" aria-hidden="true">
+                {#if picked}
+                  <rect x={picked.x * view.zoom + view.x - 4} y={picked.y * view.zoom + view.y - 4} width={picked.w * view.zoom + 8} height={picked.h * view.zoom + 8} />
+                  <circle cx={(picked.x + picked.w) * view.zoom + view.x + 4} cy={(picked.y + picked.h) * view.zoom + view.y + 4} r="5" />
+                {/if}
+                {#if overlay.length}<polyline points={overlay.map((p) => `${(p[0] * view.zoom + view.x).toFixed(1)},${(p[1] * view.zoom + view.y).toFixed(1)}`).join(" ")} />{/if}
+              </svg>
+            {/if}
+            {#if hover}<div class="ink-cursor" class:nib={!hover.eraser} aria-hidden="true" style:transform={`translate(${hover.x}px, ${hover.y}px)`}
+              style:width={`${Math.max(3, hover.size)}px`} style:height={`${Math.max(3, hover.size)}px`} style:--nib={inkColor({ kind: tool, color }, paper)}></div>{/if}
             <div class="zoom-stack" role="group" aria-label="Zoom">
               <button class="icon-button" aria-label="Zoom in" aria-keyshortcuts="+" title="Zoom in · +" onclick={() => zoomBy(1.25)}><Icon name="plus" size={15}/></button>
               <button class="icon-button" aria-label="Zoom out" aria-keyshortcuts="-" title="Zoom out · −" onclick={() => zoomBy(0.8)}><Icon name="minus" size={15}/></button>
@@ -1944,7 +1950,8 @@
             </div>
             <CanvasPill label="Drawing tools" id={`${pane.id}-drawing-tools`} storageKey="kitty.notes.canvas-tools" moreLabel="More canvas tools" menuLabel="Canvas options" stageHeight={height}>
               {#each pillTools as item (item.id)}
-                <button class="pill-btn" aria-label={item.label} aria-keyshortcuts={item.key} aria-pressed={tool === item.id} title={`${item.label} · ${item.key}`} onclick={() => chooseTool(item.id)}><Icon name={`tool-${item.id}`} size={17}/></button>
+                {#if item.id === "pen"}<NibMenu {...item} active={tool === "pen"} width={toolSizes.pen} onchoose={() => chooseTool("pen")} />
+                {:else}<button class="pill-btn" aria-label={item.label} aria-keyshortcuts={item.key} aria-pressed={tool === item.id} title={`${item.label} · ${item.key}`} onclick={() => chooseTool(item.id)}><Icon name={`tool-${item.id}`} size={17}/></button>{/if}
               {/each}
               <span class="pill-rule" aria-hidden="true"></span>
               <CanvasColorMenu label="Ink" bind:value={color}/>
@@ -2014,6 +2021,7 @@
       </div>
   </div>
 
+  {#if penCheck}{#await import("./ink/PenCheck.svelte") then { default: PenCheck }}<PenCheck onclose={() => (penCheck = false)} />{/await}{/if}
   {#if historyOpen && pageId}<BlockHistory page={{type:"page",number:pageId}} title={title} onclose={()=>historyOpen=false}/>{/if}
   {#if connectionsOpen && pageId}
     <EditDrawer title="Connections" autofocus={false} onclose={() => (connectionsOpen = false)}>
@@ -2091,10 +2099,17 @@
   /* Canvas: one infinite surface to every edge; its controls stand on it, hairlined. */
   .canvas-panel { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
   .canvas-stage { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: var(--solid-void); }
-  .canvas-stage canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; outline-offset: -3px; }
-  .canvas-stage.hovering canvas { cursor: none; }
-  /* The pen's size preview: a ring the size of the line it will draw, or of the eraser. */
+  .canvas-stage > :global(canvas) { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; outline-offset: -3px; }
+  .canvas-stage.hovering > :global(canvas) { cursor: none; }
+  .canvas-stage :is(.wet, .marks) { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .marks { fill: none; stroke: var(--accent); }
+  .marks rect { stroke-width: 1.5; }
+  /* The resize handle: an accent dot ringed in the paper's colour. */
+  .marks circle { fill: var(--accent); stroke: var(--solid-void); stroke-width: 1.5; }
+  .marks polyline { stroke-dasharray: 5 4; }
+  /* What the pen comes down with: the nib in its ink, or a ring the size of the eraser. */
   .ink-cursor { position: absolute; top: 0; left: 0; translate: -50% -50%; border: 1px solid color-mix(in srgb, var(--ink) 75%, transparent); border-radius: 50%; pointer-events: none; }
+  .ink-cursor.nib { border: 0; background: var(--nib); }
   .stroke-dot { display: block; border-radius: 50%; background: currentColor; }
   .file-button { position: relative; overflow: hidden; }
   .file-button input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }

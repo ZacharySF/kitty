@@ -1,5 +1,11 @@
 import { apiFetch } from "./api.ts";
-import { outlinePath, strokeOutline, traceOutline, type FreehandOptions, type XY } from "./freehand.ts";
+import { outlinePath, strokeOutline, strokeSamples, traceOutline, type FreehandOptions, type XY } from "./freehand.ts";
+import { dabsOf, hold, lineOf } from "./ink/held.ts";
+import { INKS, LEVELS, type Nib } from "./ink/inks.ts";
+import { svgPath } from "./ink/nibs.ts";
+import { fillShape, fillsOf, middleOf, type Shape } from "./ink/paint.ts";
+import { boundsOf, moved, pack, scaleFor, type Samples } from "./ink/samples.ts";
+import type { Box, Painter } from "./ink/scene.ts";
 
 export type Point = [number, number, number];
 export type Viewport = { x: number; y: number; zoom: number };
@@ -31,7 +37,11 @@ export type CanvasElement = {
   color: string;
   fill: string;
   width: number;
+  /** The two ends of a line, or the samples of a stroke from before strokes were packed. */
   points?: Point[];
+  /** A stroke's samples, packed (ink/samples.ts), from its own top left. */
+  ink?: string;
+  nib?: Nib;
   text?: string;
   fontSize?: number;
   group?: string;
@@ -156,7 +166,7 @@ function saturation(color: string): number {
  * Text on a sticky sits on its light fill, so it keeps the stored colour. On light paper a
  * translucent highlighter keeps a vivid colour (yellow stays yellow); a pale neutral one darkens.
  */
-const inkOf = (e: { kind: string; color: string }, paper?: string) =>
+export const inkColor = (e: { kind: string; color: string }, paper?: string) =>
   e.kind === "sticky" || (e.kind === "highlighter" && lightPaper(paper) && saturation(e.color) >= 0.5) ? e.color : displayColor(e.color, paper);
 /** A page is clean (no grid or dots) unless the user picked a paper pattern. */
 export const paperPattern = (doc: CanvasDocument): NonNullable<CanvasDocument["background"]> => doc.background ?? "blank";
@@ -167,28 +177,6 @@ export const emptyDocument = (): CanvasDocument => ({
   layers: [{ id: "default", name: "Drawing", visible: true, locked: false }],
   elements: [],
 });
-// Palm contacts must never interrupt an active pen stroke.
-export function drawingInput(
-  event: { pointerType: string; button: number; buttons: number },
-  tool: string,
-  penOnly: boolean,
-  penActive: boolean,
-  recentPen: boolean,
-): string {
-  if (event.pointerType !== "pen" && (penActive || recentPen)) return "ignore";
-  if (
-    event.pointerType === "pen" &&
-    (event.button === 5 || (event.buttons & 34) !== 0)
-  )
-    return "eraser";
-  if (
-    event.button === 1 ||
-    tool === "pan" ||
-    (event.pointerType === "touch" && penOnly)
-  )
-    return "pan";
-  return tool;
-}
 export function world(x: number, y: number, v: Viewport): Point {
   return [(x - v.x) / v.zoom, (y - v.y) / v.zoom, 1];
 }
@@ -233,6 +221,17 @@ export function fit(
     y: (height - b.h * zoom) / 2 - b.y * zoom,
     zoom,
   };
+}
+export const isStroke = (e: Pick<CanvasElement, "kind">) => e.kind === "pen" || e.kind === "highlighter";
+const nibOf = (e: Pick<CanvasElement, "kind" | "nib">): Nib => (e.kind === "highlighter" ? "marker" : (e.nib ?? "fountain"));
+/** The points a stroke or a line goes through, from its own top left. */
+export const pointsOf = (e: CanvasElement): Point[] => (e.ink ? lineOf(e.ink) : (e.points ?? []));
+/** The element of a stroke that was just written at `zoom`; its samples are counted from `start`. */
+export function inkElement(e: Omit<CanvasElement, "x" | "y" | "w" | "h" | "ink">, start: Point, samples: Samples, zoom: number): CanvasElement {
+  const { x, y, w, h } = boundsOf(samples), scale = scaleFor(zoom), [left, top] = [Math.round(x * scale) / scale, Math.round(y * scale) / scale];
+  // As fine as the samples: a page is not saved with fifteen digits of a pixel.
+  const short = (value: number) => Number(value.toFixed(zoom > 4 ? 4 : 3));
+  return { ...e, x: short(start[0] + left), y: short(start[1] + top), w: short(w), h: short(h), ink: pack(moved(samples, -left, -top), scale) };
 }
 export function finishStroke(e: CanvasElement): CanvasElement {
   if (!e.points?.length) return e;
@@ -288,8 +287,10 @@ export function hit(
   tolerance: number,
   all: CanvasElement[],
 ): boolean {
-  if (e.kind === "pen" || e.kind === "highlighter") {
-    const pts = e.points ?? [];
+  if (isStroke(e)) {
+    const reach = tolerance + e.width / 2;
+    if (p[0] < e.x - reach || p[1] < e.y - reach || p[0] > e.x + e.w + reach || p[1] > e.y + e.h + reach) return false;
+    const pts = pointsOf(e);
     if (pts.length === 1)
       return (
         Math.hypot(p[0] - e.x - pts[0][0], p[1] - e.y - pts[0][1]) <=
@@ -369,7 +370,7 @@ export function lassoSelection(
     .filter(
       (e) =>
         editable(e, doc) &&
-        (e.points?.some((p) =>
+        (pointsOf(e).some((p) =>
           insidePolygon([e.x + p[0], e.y + p[1], 1], polygon),
         ) ||
           insidePolygon([e.x + e.w / 2, e.y + e.h / 2, 1], polygon)),
@@ -404,18 +405,11 @@ export function resizeElement(
     w: e.w * sx,
     h: e.h * sy,
     points: e.points?.map((p) => [p[0] * sx, p[1] * sy, p[2]]),
+    ink: e.ink && pack(moved(hold(e.ink).samples, 0, 0, sx, sy), Math.max(4, Math.round(hold(e.ink).scale / Math.max(sx, sy, 0.01)))),
     fontSize: e.fontSize
       ? Math.max(8, Math.min(120, e.fontSize * Math.min(sx, sy)))
       : undefined,
   };
-}
-// A cancelled gesture always restores its pre-pointer snapshot; it never commits a half stroke.
-export function finishGesture(
-  before: CanvasDocument,
-  current: CanvasDocument,
-  cancelled: boolean,
-): CanvasDocument {
-  return cancelled ? clone(before) : current;
 }
 export function wrapText(text: string, maxChars: number): string[] {
   return text.split("\n").flatMap((line) => {
@@ -431,60 +425,58 @@ export function wrapText(text: string, maxChars: number): string[] {
     return out;
   });
 }
-/** A highlighter's whole stroke is filled once at this opacity, so it never darkens where it crosses itself. */
-export const HIGHLIGHTER_ALPHA = 0.35;
 /** Pens taper and follow pressure (or speed); highlighters are a flat marker of uniform width. */
 export function inkOptions(e: Pick<CanvasElement, "kind" | "width">): FreehandOptions {
   return e.kind === "highlighter"
     ? { size: e.width, thinning: 0, streamline: 0.5, taper: 0, simulatePressure: false }
     : { size: e.width, thinning: 0.6, streamline: 0.4, taper: e.width * 2.5 };
 }
-// Finished strokes never change their points in place, so their outline is computed once.
-const shapes = new WeakMap<object, { count: number; size: number; kind: string; outline: XY[] }>();
-/**
- * A stroke's filled outline in its own coordinates (add `e.x`, `e.y`). A live stroke keeps a round
- * end under the pen and may carry predicted samples that are drawn but never saved.
- */
-export function strokeShape(e: CanvasElement, finished = true, predicted: Point[] = []): XY[] {
-  const points = e.points ?? [];
-  const options = { ...inkOptions(e), finished };
-  if (!finished || predicted.length) return strokeOutline(predicted.length ? [...points, ...predicted] : points, options);
-  const cached = shapes.get(points);
-  if (cached && cached.count === points.length && cached.size === e.width && cached.kind === e.kind) return cached.outline;
-  const outline = strokeOutline(points, options);
-  shapes.set(points, { count: points.length, size: e.width, kind: e.kind, outline });
-  return outline;
+/** The outline of a stroke from before strokes were packed, in its own coordinates (add `e.x`, `e.y`). */
+export const strokeShape = (e: CanvasElement): XY[] => strokeOutline(e.points ?? [], inkOptions(e));
+/** What is drawn of a stroke, by what it is made of: neither its points nor its text ever change in place. */
+const shapes = new WeakMap<object, { of: string; shape: Shape }>();
+function strokePaths(e: CanvasElement): Shape {
+  const dabs = e.ink ? dabsOf(e.ink, nibOf(e), e.width) : null, key = dabs ?? e.points!, of = dabs ? "" : `${e.kind} ${e.width}`, known = shapes.get(key);
+  if (known?.of === of) return known.shape;
+  let shape: Shape;
+  if (dabs) shape = { fills: fillsOf(dabs), middle: middleOf(dabs) };
+  else {
+    const path = new Path2D(), middle = new Path2D();
+    traceOutline(path, strokeShape(e));
+    strokeSamples(e.points ?? [], inkOptions(e)).forEach((s, i) => (i ? middle.lineTo(s.x, s.y) : middle.moveTo(s.x, s.y)));
+    shape = { fills: [{ level: LEVELS - 1, path }], middle };
+  }
+  shapes.set(key, { of, shape });
+  return shape;
 }
-/** Fills one stroke's outline. */
-export function drawInk(ctx: CanvasRenderingContext2D, e: CanvasElement, paper: string, finished = true, predicted: Point[] = []) {
+/** A stroke where it lies, at the scale it is drawn at. */
+export function drawInk(ctx: CanvasRenderingContext2D, e: CanvasElement, paper: string, zoom = 1) {
   ctx.save();
-  ctx.fillStyle = inkOf(e, paper);
-  if (e.kind === "highlighter") ctx.globalAlpha = HIGHLIGHTER_ALPHA;
-  ctx.beginPath();
-  traceOutline(ctx, strokeShape(e, finished, predicted), e.x, e.y);
-  ctx.fill();
+  ctx.translate(e.x, e.y);
+  fillShape(ctx, strokePaths(e), inkColor(e, paper), nibOf(e), zoom, e);
   ctx.restore();
 }
 function drawElement(
   ctx: CanvasRenderingContext2D,
   e: CanvasElement,
-  all: CanvasElement[],
   images: Map<string, HTMLImageElement>,
   paper: string,
+  zoom: number,
 ) {
-  if (e.kind === "pen" || e.kind === "highlighter") {
-    drawInk(ctx, e, paper);
+  if (isStroke(e)) {
+    drawInk(ctx, e, paper, zoom);
     return;
   }
   ctx.save();
-  const ink = inkOf(e, paper);
+  const ink = inkColor(e, paper);
   ctx.strokeStyle = ink;
   ctx.fillStyle = e.fill === "none" ? "transparent" : e.fill;
   ctx.lineWidth = e.width;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   if (["line", "arrow", "connector"].includes(e.kind)) {
-    const [a, b] = endpoints(e, all);
+    // A connector comes with its ends already looked up (`painted`).
+    const [a, b] = endpoints(e, []);
     ctx.beginPath();
     ctx.moveTo(a[0], a[1]);
     ctx.lineTo(b[0], b[1]);
@@ -546,17 +538,47 @@ function drawElement(
     const size = e.fontSize ?? 20;
     ctx.font = `${size}px sans-serif`;
     ctx.textBaseline = "top";
-    wrapText(
-      e.text ?? "",
-      Math.max(1, Math.floor((e.w - 16) / (size * 0.6))),
-    ).forEach((line, i) =>
+    linesOf(e).forEach((line, i) =>
       ctx.fillText(line, e.x + 8, e.y + 8 + i * size * 1.3),
     );
   }
   ctx.restore();
 }
-/** The stroke under the pen: drawn over the cached scene each frame, saved when the pen lifts. */
-export type LiveInk = { element: CanvasElement; predicted: Point[] };
+const linesOf = (e: CanvasElement) => wrapText(e.text ?? "", Math.max(1, Math.floor((e.w - 16) / ((e.fontSize ?? 20) * 0.6))));
+
+/** The elements as they are drawn, the lowest first. A connector takes its ends along, so moving either is a change of its own. */
+const joined = new WeakMap<CanvasElement, { from?: CanvasElement; to?: CanvasElement; e: CanvasElement }>();
+const lists = new WeakMap<CanvasDocument, CanvasElement[]>();
+export function painted(doc: CanvasDocument): CanvasElement[] {
+  let list = lists.get(doc);
+  if (!list) lists.set(doc, (list = withEnds(doc)));
+  return list;
+}
+function withEnds(doc: CanvasDocument): CanvasElement[] {
+  const all = ordered(doc);
+  if (!all.some((e) => e.kind === "connector")) return all;
+  const byId = new Map(doc.elements.map((e) => [e.id, e]));
+  return all.map((e) => {
+    if (e.kind !== "connector") return e;
+    const from = byId.get(e.from ?? ""), to = byId.get(e.to ?? ""), known = joined.get(e);
+    if (known && known.from === from && known.to === to) return known.e;
+    const [a, b] = endpoints(e, doc.elements), x = Math.min(a[0], b[0]), y = Math.min(a[1], b[1]);
+    const drawn = { ...e, x, y, w: Math.abs(a[0] - b[0]), h: Math.abs(a[1] - b[1]), points: [a, b].map((p): Point => [p[0] - x, p[1] - y, 1]) };
+    joined.set(e, { from, to, e: drawn });
+    return drawn;
+  });
+}
+/** Where an element can leave a mark: ink reaches past its line, an arrow's head past its end, text below its box. */
+const marks = new WeakMap<CanvasElement, Box>();
+export function markBox(e: CanvasElement): Box {
+  let box = marks.get(e);
+  if (!box) {
+    const past = isStroke(e) ? e.width * (INKS[nibOf(e)].most / 2 + 0.5) : e.kind === "arrow" || e.kind === "connector" ? Math.max(10, e.width * 4) : e.width;
+    const h = e.kind === "text" || e.kind === "sticky" ? Math.max(e.h, 16 + linesOf(e).length * (e.fontSize ?? 20) * 1.3) : e.h;
+    marks.set(e, (box = { x: e.x - past, y: e.y - past, w: e.w + 2 * past, h: h + 2 * past }));
+  }
+  return box;
+}
 /**
  * The page's paper pattern on an infinite canvas: it pans and scales with the view, the spacing
  * grows ×5 when zoomed far out (the finer level fades out first) and it fades away below 30%.
@@ -601,70 +623,21 @@ function paintPaper(ctx: CanvasRenderingContext2D, pattern: NonNullable<CanvasDo
   }
   ctx.restore();
 }
-export function renderCanvas(
-  canvas: HTMLCanvasElement,
-  doc: CanvasDocument,
-  v: Viewport,
-  images: Map<string, HTMLImageElement>,
-  selection: string[],
-  overlay: Point[],
-  cssWidth: number,
-  cssHeight: number,
-  ink: string,
-  background: string,
-  /** The theme's accent, for the selection and the lasso. */
-  accent = ink,
-) {
-  const dpr = window.devicePixelRatio || 1;
-  if (
-    canvas.width !== Math.round(cssWidth * dpr) ||
-    canvas.height !== Math.round(cssHeight * dpr)
-  ) {
-    canvas.width = Math.round(cssWidth * dpr);
-    canvas.height = Math.round(cssHeight * dpr);
-  }
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = background;
-  ctx.fillRect(0, 0, cssWidth, cssHeight);
-  paintPaper(ctx, paperPattern(doc), v, cssWidth, cssHeight, ink);
-  ctx.translate(v.x, v.y);
-  ctx.scale(v.zoom, v.zoom);
-  ordered(doc).forEach((e) => drawElement(ctx, e, doc.elements, images, background));
-  const b = bounds(doc.elements.filter((e) => selection.includes(e.id)));
-  if (b) {
-    const pad = 4 / v.zoom;
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = 1.5 / v.zoom;
-    ctx.strokeRect(b.x - pad, b.y - pad, b.w + pad * 2, b.h + pad * 2);
-    // The resize handle (bottom right): an accent dot ringed in the paper colour.
-    ctx.fillStyle = accent;
-    ctx.strokeStyle = background;
-    ctx.beginPath();
-    ctx.arc(b.x + b.w + pad, b.y + b.h + pad, 5 / v.zoom, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  }
-  if (overlay.length) {
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = 1 / v.zoom;
-    ctx.setLineDash([5 / v.zoom, 4 / v.zoom]);
-    ctx.beginPath();
-    overlay.forEach((p, i) =>
-      i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]),
-    );
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
-}
-/** Draws the live stroke over a frame that already holds the rest of the scene. */
-export function paintLive(canvas: HTMLCanvasElement, live: LiveInk, v: Viewport, paper: string) {
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-  const dpr = window.devicePixelRatio || 1;
-  ctx.setTransform(dpr * v.zoom, 0, 0, dpr * v.zoom, dpr * v.x, dpr * v.y);
-  drawInk(ctx, live.element, paper, false, live.predicted);
+/** The page for the scene that draws it. `ink` and `paper`: the theme's text and void colours; `epoch` counts loaded pictures. */
+export function pagePainter(doc: CanvasDocument, images: Map<string, HTMLImageElement>, ink: string, paper: string, epoch = 0): Painter<CanvasElement> {
+  const pattern = paperPattern(doc);
+  return {
+    items: painted(doc),
+    box: markBox,
+    draw: (ctx, e, zoom) => drawElement(ctx, e, images, paper, zoom),
+    ground: (ctx, view, width, height) => {
+      ctx.fillStyle = paper;
+      ctx.fillRect(0, 0, width, height);
+      paintPaper(ctx, pattern, view, width, height, ink);
+    },
+    // The lines of Cornell paper stand still while the page moves: it is drawn whole each time.
+    look: [pattern === "cornell" ? {} : pattern, ink, paper, epoch],
+  };
 }
 const escapeXML = (s: string) =>
   s.replace(
@@ -705,11 +678,11 @@ export async function exportSVG(doc: CanvasDocument, background: string): Promis
       refs.set(e.attachment!, data);
     }
   const parts = ordered(doc).map((e) => {
-    const ink = escapeXML(inkOf(e, background));
+    const ink = escapeXML(inkColor(e, background));
     const style = `stroke="${ink}" stroke-width="${e.width}" fill="${escapeXML(e.fill)}" stroke-linecap="round" stroke-linejoin="round"`;
-    if (e.kind === "pen" || e.kind === "highlighter") {
-      const opacity = e.kind === "highlighter" ? ` fill-opacity="${HIGHLIGHTER_ALPHA}"` : "";
-      return `<path d="${outlinePath(strokeShape(e), e.x, e.y)}" fill="${ink}"${opacity}/>`;
+    if (isStroke(e)) {
+      const opacity = e.kind === "highlighter" ? ` fill-opacity="${INKS.marker.alpha}"` : "";
+      return `<path d="${e.ink ? svgPath(dabsOf(e.ink, nibOf(e), e.width), e.x, e.y) : outlinePath(strokeShape(e), e.x, e.y)}" fill="${ink}"${opacity}/>`;
     }
     if (["line", "arrow", "connector"].includes(e.kind)) {
       const [a, z] = endpoints(e, doc.elements);

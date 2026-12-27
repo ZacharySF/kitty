@@ -15,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{params, Connection};
 use serde_json::{json, Map, Value};
 
+use crate::notes::canvas;
 use crate::ported::{db, disabled, fail, internal, py, time, Call, Ctx, Done, Fault, Group};
 
 pub static GROUP: Group = Group { owns, module: Some("workspace"), answer };
@@ -30,7 +31,7 @@ const COLORS: [&str; 6] = ["c1", "c2", "c3", "c4", "c5", "c6"];
 const MAX_MAPS: usize = 100;
 pub(crate) const MAX_NODES: usize = 300;
 pub(crate) const MAX_EDGES: usize = 600;
-const MAX_STROKES: usize = 400;
+const MAX_STROKES: usize = 2000;
 const MAX_STROKE_POINTS: usize = 1000;
 const MAX_BYTES: usize = 1_000_000;
 /// Source kinds whose live data belongs to the ApplyAI module.
@@ -482,7 +483,7 @@ impl Maps<'_> {
         let mut inked = Vec::with_capacity(strokes.len());
         for stroke in strokes {
             // Ink belongs to one node and is stored relative to it, so it moves and folds with that node.
-            let stroke = fields(stroke, &["id", "node", "points"])?;
+            let stroke = fields(stroke, &["id", "node", "points", "ink", "nib"])?;
             let ident = key(get(stroke, "id"))?;
             if !stroke_ids.insert(ident.clone()) {
                 return Err(bad("Ink stroke IDs must be unique"));
@@ -490,6 +491,14 @@ impl Maps<'_> {
             let Some(node) = member(get(stroke, "node"))?.filter(|node| ids.contains(*node)) else {
                 return Err(bad("Ink must be attached to a node in this map"));
             };
+            if let Some(ink) = stroke.get("ink") {
+                let nib = get(stroke, "nib");
+                if canvas::packed(Some(ink)).is_none() || !nib.as_str().is_some_and(|nib| canvas::NIBS.contains(&nib)) {
+                    return Err(bad("A stroke's ink is not packed samples"));
+                }
+                inked.push(json!({"id": ident, "node": node, "ink": ink, "nib": nib}));
+                continue;
+            }
             let Some(points) = get(stroke, "points").as_array().filter(|points| (1..=MAX_STROKE_POINTS).contains(&points.len())) else {
                 return Err(bad(format!("Ink strokes need 1 to {MAX_STROKE_POINTS} points")));
             };

@@ -11,6 +11,9 @@ import { keysBetween } from "/src/lib/blockKeys.ts";
 import { createBlockServer } from "./fakeBlockServer.js";
 import NotesHarness from "./NotesHarness.svelte";
 import { installPanelFullscreen } from "/src/lib/panelFullscreen.ts";
+import { takePen } from "/src/lib/ink/nativePen.ts";
+import { lineOf } from "/src/lib/ink/held.ts";
+import { inkElement } from "/src/lib/notesCanvas.ts";
 
 const now = "2026-10-28T12:00:00+00:00";
 const layers = [{ id: "default", name: "Drawing", visible: true, locked: false }];
@@ -61,6 +64,12 @@ const harness = {
   /** What kitty would have saved for page `id`: title, canvas and outline text. */
   saved: (id) => ({ title: blocks(id).root.text, revision: blocks(id).revision, document: structuredClone(pages.get(id).document),
     blocks: blocks(id).blocks.map((item) => ({ id: item.id, text: item.text, type: item.type })) }),
+  /** Puts `elements` on page `id`'s canvas before it opens. */
+  fill(id, elements) { pages.get(id).document.elements = elements; },
+  /** How many samples a saved stroke has. */
+  countInk: (e) => (e.ink ? lineOf(e.ink).length : e.points.length),
+  /** The strokes of a page as they are written now: packed. */
+  packInk: (document) => ({ ...document, elements: document.elements.map(({ points, x, y, w, h, ...e }) => inkElement({ ...e, nib: "fountain" }, [x, y, 1], Float32Array.from(points.flatMap(([px, py, p], i) => [px, py, p, 28, -36, i * 7.5])), 1)) }),
   /** Another window edits page `id`: a new title and/or the text of its first outline block. */
   editElsewhere(id, { title, text }) {
     const state = blocks(id);
@@ -113,6 +122,7 @@ window.fetch = async (input, init = {}) => {
   if (path === "/notes" && method === "GET") {
     return json({ folders: [], notebooks, pages: [...pages.keys()].map(summary), preferences });
   }
+  if (path === "/notes/pen") return json({ file: "data/pen-check.json" });
   if (path === "/notes/preferences" && method === "POST") {
     preferences = { allow_ai: body.allow_ai, retention_days: body.retention_days, revision: preferences.revision + 1 };
     return json(preferences);
@@ -172,5 +182,6 @@ const params = new URLSearchParams(location.search);
 if (!location.hash) history.replaceState(null, "", `${location.pathname}${location.search}#notes/${params.get("page") ?? "1"}`);
 await loadBuild();
 // Panel fullscreen is App-level (installPanelFullscreen); tests that need it install it here.
+takePen();
 window.notesHarness = Object.assign(harness, { setTheme, installPanelFullscreen: () => installPanelFullscreen(window, document) });
 mount(NotesHarness, { target: document.getElementById("view") });

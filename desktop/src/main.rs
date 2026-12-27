@@ -5,6 +5,8 @@ mod dropped;
 mod notifications;
 mod owner;
 #[cfg(target_os = "linux")]
+mod pen;
+#[cfg(target_os = "linux")]
 mod pointer;
 mod resumes;
 mod update_lifecycle;
@@ -520,6 +522,7 @@ fn main() {
             {
                 neutral_xft_dpi();
                 app.handle().plugin(pointer::every_move())?;
+                app.handle().plugin(pen::every_sample())?;
             }
             let root = workspace().map_err(std::io::Error::other)?;
             fs::create_dir_all(root.join(".private"))?;

@@ -489,6 +489,10 @@ def test_transfer_conflicts_preserve_both_maps(workspace):
     assert schema.load(conn, moved['id'])['graph'] == moved['graph']
 
 
+#: Three samples as web/src/lib/ink/samples.ts packs them.
+PACKED = "AWQDANIGZACsAscB5gSaA2YoAAACOwABAAAQAQ=="
+
+
 def ink(key, node_id, points=((0, 0, 0.4), (12.5, -3, 0.9))):
     return {'id': key, 'node': node_id, 'points': [list(point) for point in points]}
 
@@ -497,7 +501,8 @@ def test_ink_strokes_attach_to_nodes_and_survive_reload_undo_and_export(workspac
     conn = workspace.conn
     item = connected(conn)
     document = deepcopy(item['graph'])
-    document['strokes'] = [ink('tick', 'calculus'), ink('note', 'physics', ((-4, 50.25, 0), (3, 2, 1), (9, 9, 0.5)))]
+    document['strokes'] = [ink('tick', 'calculus'), ink('note', 'physics', ((-4, 50.25, 0), (3, 2, 1), (9, 9, 0.5))),
+        {'id': 'whole', 'node': 'physics', 'ink': PACKED, 'nib': 'fountain'}]
     saved = save(conn, item, document)
     loaded = schema.load(conn, item['id'])
     assert loaded['graph']['strokes'] == document['strokes'] == saved['graph']['strokes']
@@ -517,6 +522,8 @@ def test_ink_strokes_attach_to_nodes_and_survive_reload_undo_and_export(workspac
     ({'id': 'bad', 'node': 'calculus', 'points': [[0, 'x', 0.5]]}, 'Ink'),
     ({'id': 'bad', 'node': 'calculus', 'points': [[0, 0, 0.5]] * (schema.MAX_STROKE_POINTS + 1)}, 'Ink'),
     ({**ink('bad', 'calculus'), 'colour': 'red'}, 'Unknown'),
+    ({'id': 'bad', 'node': 'calculus', 'ink': 'AWQD', 'nib': 'fountain'}, 'packed'),
+    ({'id': 'bad', 'node': 'calculus', 'ink': PACKED, 'nib': 'quill'}, 'packed'),
 ])
 def test_invalid_ink_is_rejected_atomically(workspace, stroke, message):
     conn = workspace.conn
