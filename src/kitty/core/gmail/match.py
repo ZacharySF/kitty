@@ -31,6 +31,7 @@ class OpenApplication:
     company_name: str
     company_norm: str
     title: str
+    applied_at: str
 
 
 @dataclass(frozen=True)
@@ -47,7 +48,7 @@ def open_applications(conn: sqlite3.Connection) -> list[OpenApplication]:
     marks = ", ".join("?" for _ in MATCHABLE_STATUSES)
     rows = conn.execute(
         f"""
-        SELECT a.id, a.status, c.display_name, c.norm_name, j.title
+        SELECT a.id, a.status, c.display_name, c.norm_name, j.title, a.applied_at
           FROM applications a
           JOIN jobs j      ON j.id = a.job_id
           JOIN companies c ON c.id = j.company_id
@@ -56,7 +57,7 @@ def open_applications(conn: sqlite3.Connection) -> list[OpenApplication]:
         """,
         MATCHABLE_STATUSES,
     )
-    return [OpenApplication(row[0], row[1], row[2], row[3], row[4]) for row in rows]
+    return [OpenApplication(*row) for row in rows]
 
 
 def _words(text: str) -> str:
