@@ -31,6 +31,7 @@ async function open(t, elements) {
   if (elements) await page.evaluate((elements) => { window.notesHarness.fill(3, elements); location.hash = "#notes/3"; }, elements);
   await page.getByRole("group", { name: "Page mode" }).getByRole("button", { name: "Canvas", exact: true }).click();
   await canvas(page).waitFor();
+  await canvas(page).focus();
   await picture(page);
   t.after(() => assert.deepEqual(problems, []));
   return page;
@@ -80,17 +81,18 @@ test("the desktop's pen writes with its pressure, tilt and every sample, and its
   });
 });
 
-test("the eraser end and the upper button erase, the barrel picks up, and no menu opens", async (t) => {
+test("the eraser end erases, the upper button moves the page, the lower one picks up, and no menu opens", async (t) => {
   const page = await open(t), line = (y, buttons) => stroke(Array.from({ length: 20 }, (_, i) => [i * 8, 300 + i * 20, y + (i % 2), 0.5, 0, 0]), buttons);
   for (const y of [300, 400, 500]) await give(page, line(y));
   assert.equal((await elements(page)).length, 3);
   const across = (y, buttons) => stroke(Array.from({ length: 12 }, (_, i) => [i * 8, 450, y - 40 + i * 8, 0.5, 0, 0]), buttons);
   await give(page, across(300, 32));
+  assert.equal((await elements(page)).length, 2, "the eraser end left the line");
   await give(page, across(400, 1 | 4));
-  assert.equal((await elements(page)).length, 1, "the eraser end or the upper button left a line");
-  // Each pass is one step back.
-  await page.keyboard.press("Control+z");
-  assert.equal((await elements(page)).length, 2);
+  await page.waitForFunction(() => window.notesHarness.calls.some((call) => call.path.endsWith("/notes/pages/2/viewport") && call.body.viewport.y === 88));
+  await page.keyboard.press("0");
+  await give(page, across(312, 1 | 4).map(([time, x, y, ...more]) => [time, x, 2 * 312 - y, ...more]));
+  assert.equal((await elements(page)).length, 2, "the upper button drew or erased");
   const loop = Array.from({ length: 40 }, (_, i) => [i * 8, 490 + Math.cos(i / 6) * 230, 500 + Math.sin(i / 6) * 40, 0.5, 0, 0]);
   await give(page, stroke(loop, 1 | 2));
   const actions = page.getByRole("group", { name: "Selected element actions" });
@@ -130,8 +132,10 @@ test("a pen that hovers shows its nib, over a button it shows nothing, and gone 
   await give(page, [[0, 600, 400, 0, 0, 0, 0]]);
   await nib.waitFor();
   assert.equal(await nib.evaluate((node) => node.classList.contains("nib")), true);
-  await give(page, [[8, 610, 400, 0, 0, 0, 4]]);
-  await page.waitForFunction(() => !document.querySelector(".ink-cursor")?.classList.contains("nib"), null, { timeout: 3000 });
+  await page.keyboard.press("e");
+  await give(page, [[8, 610, 400, 0, 0, 0, 0]]);
+  await page.waitForFunction(() => { const ring = document.querySelector(".ink-cursor"); return ring && !ring.classList.contains("nib"); }, null, { timeout: 3000 });
+  await page.keyboard.press("p");
   const box = await canvas(page).boundingBox(), pill = await page.getByRole("toolbar", { name: "Drawing tools" }).boundingBox();
   await give(page, [[16, pill.x - box.x + 20, pill.y - box.y + 10, 0, 0, 0, 0]]);
   await nib.waitFor({ state: "detached" });
@@ -240,4 +244,120 @@ test("a full page is stretched while it is zoomed and sharp again once the hand 
   await picture(page);
   const whole = await pixels(page, area);
   assert.equal(rested.filter((value, i) => Math.abs(value - whole[i]) > 8).length, 0, "it stayed blurred");
+});
+
+const wait = (page, ms) => page.evaluate((ms) => new Promise((done) => setTimeout(done, ms)), ms);
+/** Down and through all of `samples`, still on the paper. */
+const hold = (page, samples) => give(page, samples.map((s) => [...s, 1]));
+const lift = (page, [, x, y, , tx, ty]) => give(page, [[0, x, y, 0, tx, ty, 0]]);
+const path = (points, step = 5) => [points[0], ...points.slice(1).flatMap(([x, y], i) => { const [a, b] = points[i], n = Math.max(1, Math.round(Math.hypot(x - a, y - b) / step)); return Array.from({ length: n }, (_, k) => [a + ((x - a) * (k + 1)) / n, b + ((y - b) * (k + 1)) / n]); })]
+  .map(([x, y], i) => [i * 8, x + Math.sin(i / 3), y + Math.cos(i / 4), 0.45 + (i % 5) / 100, 20, -30]);
+
+test("a pen that rests at the end of a box draws it clean, and pulls it larger before it lifts", async (t) => {
+  const page = await open(t), box = path([[300, 300], [500, 304], [498, 420], [302, 417], [301, 303]]);
+  await hold(page, box);
+  await wait(page, 600);
+  const [first] = [await pixels(page, [290, 290, 230, 145])];
+  await lift(page, box.at(-1));
+  const [ink] = await elements(page), { samples } = unpack(ink.ink), ys = new Set(Array.from({ length: samples.length / STRIDE }, (_, i) => Math.round(samples[i * STRIDE + 1])));
+  assert.ok(first.some((v) => v > 120));
+  assert.ok(Math.abs(ink.w - 197) < 6 && Math.abs(ink.h - 115) < 6, `${ink.w} x ${ink.h}`);
+  assert.ok(ys.size > 10 && [...samples].filter((_, i) => i % STRIDE === 1 && samples[i] < 0.02).length > 25, "its upper side is not level");
+  // Pulled: the corner it rests on goes twice as far from the middle.
+  const line = path([[700, 600], [900, 610]]);
+  await hold(page, line);
+  await wait(page, 600);
+  await hold(page, [[0, 900, 700, 0.4, 0, 0]]);
+  await lift(page, [0, 900, 700, 0, 0, 0]);
+  const pulled = (await elements(page))[1];
+  assert.ok(Math.abs(pulled.w - 200) < 4 && Math.abs(pulled.h - 90) < 8, `the line did not follow the pen: ${pulled.w} x ${pulled.h}`);
+  await page.keyboard.press("Control+z");
+  assert.equal((await elements(page)).length, 1, "a clean shape is not one step");
+});
+
+test("the precise eraser leaves what it does not touch, as one step back", async (t) => {
+  const page = await open(t), tools = page.getByRole("toolbar", { name: "Drawing tools" });
+  await give(page, stroke(path([[300, 400], [700, 400]])));
+  await page.keyboard.press("e");
+  await tools.getByRole("button", { name: "Eraser", exact: true }).click();
+  await page.getByRole("button", { name: "Only what it touches" }).click();
+  await give(page, stroke(path([[500, 340], [500, 460]])));
+  const pieces = await elements(page);
+  assert.equal(pieces.length, 2);
+  assert.ok(pieces.every((e) => e.w > 170 && e.w < 200 && e.kind === "pen" && e.nib === "fountain"), JSON.stringify(pieces.map((e) => e.w)));
+  assert.equal(new Set(pieces.map((e) => e.id)).size, 2);
+  await page.keyboard.press("Control+z");
+  assert.equal((await elements(page)).length, 1);
+  await page.keyboard.press("e");
+  await tools.getByRole("button", { name: "Eraser", exact: true }).click();
+  await page.getByRole("button", { name: "Whole strokes" }).click();
+});
+
+test("what a loop picked up is moved, made larger, coloured, doubled and let go with the pen", async (t) => {
+  const page = await open(t);
+  await give(page, stroke(path([[300, 300], [400, 300]])));
+  const loop = Array.from({ length: 40 }, (_, i) => [i * 8, 350 + Math.cos(i / 6) * 90, 300 + Math.sin(i / 6) * 40, 0.5, 0, 0]);
+  await give(page, stroke(loop, 1 | 2));
+  const actions = page.getByRole("group", { name: "Selected element actions" });
+  await actions.waitFor();
+  const [before] = await elements(page);
+  await give(page, stroke(path([[350, 300], [450, 400]])));
+  const [moved] = await elements(page);
+  assert.ok(Math.abs(moved.x - before.x - 100) < 3 && Math.abs(moved.y - before.y - 100) < 3 && moved.ink === before.ink, "it did not move with the pen");
+  const corner = [moved.x + moved.w + 4, moved.y + moved.h + 4];
+  await give(page, stroke(path([corner, [corner[0] + moved.w, corner[1]]])));
+  const [large] = await elements(page);
+  assert.ok(Math.abs(large.w / moved.w - 2) < 0.06 && Math.abs(large.width / moved.width - 2) < 0.1, `${large.w} from ${moved.w}, its line ${large.width}`);
+  await page.getByRole("button", { name: "Ink: Blue" }).click();
+  assert.equal((await elements(page))[0].color, "#88b8ef");
+  await page.keyboard.press("Control+d");
+  const two = await elements(page);
+  assert.equal(two.length, 2);
+  assert.ok(two[1].id !== two[0].id && two[1].x > two[0].x);
+  await give(page, stroke([[0, 900, 800, 0.4, 0, 0], [8, 900, 800, 0.4, 0, 0]]));
+  await actions.waitFor({ state: "detached" });
+  assert.equal((await elements(page)).length, 2, "letting go left a dot");
+});
+
+test("a scribble strikes a word out, undo brings it back; hatching a box draws", async (t) => {
+  const page = await open(t);
+  await give(page, stroke(word(400, 400, { letters: 4, size: 30 })));
+  await give(page, stroke(path([[700, 300], [860, 300], [860, 420], [700, 420], [701, 302]])));
+  assert.equal((await elements(page)).length, 2);
+  const zigzag = (x, y, w, h, n) => stroke(path(Array.from({ length: n }, (_, i) => [x + (i % 2 ? w : 0), y + (i * h) / n])));
+  await give(page, zigzag(395, 372, 95, 30, 9));
+  assert.equal((await elements(page)).length, 1, "the word was not struck out");
+  await page.keyboard.press("Control+z");
+  assert.equal((await elements(page)).length, 2);
+  await give(page, zigzag(696, 310, 168, 100, 11));
+  assert.equal((await elements(page)).length, 3, "hatching struck the box out");
+});
+
+test("ink that begins at the ruler's edge runs along it", async (t) => {
+  const page = await open(t);
+  await page.keyboard.press("u");
+  const ruler = page.getByRole("slider", { name: "Ruler" });
+  await ruler.focus();
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Alt+Shift+ArrowRight");
+  assert.equal(await ruler.getAttribute("aria-valuetext"), "150 degrees");
+  const at = await canvas(page).evaluate((node) => [node.clientWidth / 2, node.clientHeight / 2]), turn = Math.PI / 6, beside = (way, off) => [at[0] + way * Math.cos(turn) - off * Math.sin(turn), at[1] + way * Math.sin(turn) + off * Math.cos(turn)];
+  await give(page, stroke(path([beside(-200, 38), beside(-60, 47), beside(80, 36), beside(200, 50)])));
+  const [ink] = await elements(page), { samples } = unpack(ink.ink), off = Array.from({ length: samples.length / STRIDE }, (_, i) => -(ink.x + samples[i * STRIDE] - at[0]) * Math.sin(turn) + (ink.y + samples[i * STRIDE + 1] - at[1]) * Math.cos(turn));
+  assert.ok(Math.max(...off) - Math.min(...off) < 0.1, `it left the edge by ${Math.max(...off) - Math.min(...off)}`);
+  assert.ok(off[0] > 30 && off[0] < 33, `it lies ${off[0]} from the middle of the ruler`);
+  await page.keyboard.press("u");
+  await ruler.waitFor({ state: "detached" });
+});
+
+test("insert space moves what is below down, and closes a gap only as far as there is room", async (t) => {
+  const page = await open(t), line = (y) => stroke(path([[300, y], [600, y]]));
+  await give(page, line(300));
+  await give(page, line(500));
+  await page.keyboard.press("s");
+  await give(page, stroke(path([[700, 400], [700, 520]])));
+  let all = await elements(page);
+  assert.ok(Math.abs(all[0].y - 299) < 3 && Math.abs(all[1].y - 619) < 4, JSON.stringify(all.map((e) => e.y)));
+  await give(page, stroke(path([[700, 400], [700, 60]])));
+  all = await elements(page);
+  assert.ok(Math.abs(all[1].y - 400) < 4 && Math.abs(all[0].y - 299) < 3, JSON.stringify(all.map((e) => e.y)));
 });

@@ -18,6 +18,11 @@ export class Recording {
     this.#data.set([x, y, pressure, tiltX, tiltY, time], at);
     this.count++;
   }
+  /** All of a stroke at once, in place of what is there. */
+  take(samples: Samples) {
+    this.#data = samples.slice();
+    this.count = countOf(samples);
+  }
   /** What is there so far; it stays the recording's own memory. */
   get samples(): Samples { return this.#data.subarray(0, this.count * STRIDE); }
 }

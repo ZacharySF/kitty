@@ -573,11 +573,21 @@ snapping, images and PDFs, layers and a **Text outline**: every text on the canv
 for the keyboard and screen readers.
 
 A line's width follows the pen's pressure, or the speed when there is none. Press the pen button
-again to choose a fountain pen, a ballpoint or a pencil, which shades when you tilt it. The pen's
-eraser end erases, and so does its upper button; with the lower one held, draw a loop around what
-you want to pick up. **Pen only** lets fingers pan and zoom but not draw, and a palm that rests
-while the pen is near is ignored. In a full-screen canvas the page's controls wait above the top
-edge, and two taps at the middle of the left or right edge turn the page.
+again to choose a fountain pen, a ballpoint or a pencil, which shades when you tilt it. A palm that
+rests while the pen is near is ignored; **Pen only** keeps fingers from drawing at any time. In a
+full-screen canvas the page's controls wait above the top edge, and two taps at the middle of the
+left or right edge turn the page.
+
+- **Clean shapes.** Rest the pen at the end of a line, an arrow, a circle, a box or a triangle and it
+  is drawn clean. While it is still down, pull it to size.
+- **Erase** with the pen's other end, or with the eraser: pressed again it offers whole strokes or
+  only what it touches. A quick scribble over a word strikes it out.
+- **Pick up.** Hold the pen's lower button and draw a loop. What is inside moves under the pen,
+  grows by its corner, takes the colour you press, and Ctrl + C, X, V and D work on it. A tap beside
+  it lets go.
+- **Move the page** with the pen's upper button, or Space and a drag; with Ctrl held too it zooms.
+- **Ruler** (`U`): ink that begins at its edge runs along it. Turn it by an end or with the wheel.
+- **Insert space** (`S`): drag down, and everything below makes room.
 
 **Pen check…** in the page's ⋯ takes twenty seconds of scribbling and keeps what your pen delivers
 (rate, pressure, tilt, buttons) in `data/pen-check.json`, so the ink can be tuned to it.
@@ -602,8 +612,6 @@ there. Hold Alt to place it freely, or press `D` while dragging to break it off;
 position** puts it back into the layout. **Connect topics** draws a labelled line that is not
 part of the tree. Shift with the arrows or a drag selects several.
 
-With a pen, ink sticks to the nearest topic and moves with it, the eraser end rubs ink out,
-and the barrel button draws a loop that selects.
 
 ⋯ has templates, layouts, an outline, a quiz that hides the labels, mentions of the topics in
 your other notes, and AI feedback after you approve the request. A branch can move to its own
