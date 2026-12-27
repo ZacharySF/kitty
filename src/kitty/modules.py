@@ -9,7 +9,7 @@ provider and budget, Rika's text chat):
 * ``workspace`` - notes, documents, canvas, schema, backlinks, study, calendar, tasks
   and opportunities;
 * ``flashcards`` - decks, cards and their review schedule (FSRS); part of ``workspace``
-  until migration 100, whose workspaces keep it on (kitty.core.builds.project.keep_flashcards);
+  until migration 101, whose workspaces keep it on (kitty.core.builds.project.keep_flashcards);
 * ``math``      - topics, lessons, sprints and answer checking (SymPy);
 * ``learnharness`` - the LearnHarness study app;
 * ``terminal``  - rika!'s own pinned herdr session (kitty.core.terminal). Off means no

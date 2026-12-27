@@ -265,7 +265,7 @@ def _give_card_its_place(build: dict[str, Any]) -> None:
 def keep_flashcards(conn: sqlite3.Connection, root: Path) -> bool:
     """Once: a workspace whose Workspace module held Flashcards has the new module on.
 
-    Migration 100 marks which databases are from before; True when the build file changed.
+    Migration 101 marks which databases are from before; True when the build file changed.
     A build file with an error waits for the next start.
     """
     if not conn.execute("SELECT keep_flashcards FROM build_state WHERE id=1").fetchone()[0]:

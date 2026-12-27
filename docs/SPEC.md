@@ -307,7 +307,7 @@ Stage 1: done.
   storage infrastructure are always available. `applyai` owns career workflows;
   `resume` owns the resumes and their facts (`docs/resume-module-design.md`);
   `workspace` owns notes/documents/study/planning; `flashcards` owns decks, cards and
-  their schedule (in `workspace` before migration 100, whose workspaces keep it on);
+  their schedule (in `workspace` before migration 101, whose workspaces keep it on);
   `terminal` owns kitty!'s bundled,
   pinned herdr session. They do not depend on each
   other. The `modules` list of `config/build.json` (`docs/platform-design.md` Q8;

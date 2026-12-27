@@ -28,13 +28,13 @@ WORDS = re.compile(r"flash|\bcards?\b|\bdecks?\b|\bmaths?\b|\blessons?\b|\bsprin
 
 
 def before_the_update(settings: Settings, build: dict | None) -> None:
-    """A workspace rika! opened before migration 100, with this build file."""
+    """A workspace rika! opened before migration 101, with this build file."""
     path = settings.config_dir / "build.json"
     with open_workspace(settings):
         pass
     with closing(connect(settings.db_path)) as conn:
         conn.execute("ALTER TABLE build_state DROP COLUMN keep_flashcards")
-        conn.execute("DELETE FROM schema_version WHERE version=100")
+        conn.execute("DELETE FROM schema_version WHERE version=101")
         conn.commit()
     if build is None:
         path.unlink()
