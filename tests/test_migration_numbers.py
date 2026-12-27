@@ -24,6 +24,9 @@ from kitty.db.migrations import MIGRATIONS_DIR, available_migrations
 EXPLAINED_GAPS = {
     21: "never used: no 021 file exists in any branch's history (parallel features skipped it)",
 }
+#: Used by changes kept outside this repository. A database that has them applied would skip a file of the same number
+#: without a word, so the next one here is 100.
+TAKEN = range(70, 100)
 #: Main's own migrations after the last one the block backend builds on (released in v0.3.2x-0.3.31).
 MAIN_ONLY = {"record_events", "calendar_palette_subjects", "note_page_maps", "rika", "math", "rika_voice"}
 
@@ -34,7 +37,9 @@ def test_every_file_is_numbered_once_and_the_numbers_have_no_unexplained_gap():
     numbers = [int(name[:3]) for name in names]
     duplicates = sorted({number for number in numbers if numbers.count(number) > 1})
     assert not duplicates, f"migration numbers used twice: {duplicates}"
-    missing = set(range(1, max(numbers) + 1)) - set(numbers)
+    skipped = sorted(set(numbers) & set(TAKEN))
+    assert not skipped, f"migrations {skipped} would be skipped where these numbers are applied already; start at {TAKEN.stop}"
+    missing = set(range(1, max(numbers) + 1)) - set(numbers) - set(TAKEN)
     assert missing == set(EXPLAINED_GAPS), f"unexplained gaps {sorted(missing - set(EXPLAINED_GAPS))}"
     assert not set(EXPLAINED_GAPS) & set(numbers), "an explained gap is now used; drop it from EXPLAINED_GAPS"
     assert [migration.version for migration in available_migrations()] == sorted(numbers)
