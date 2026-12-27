@@ -54,6 +54,9 @@ _GENERIC = set("company companies inc llc ltd corp corporation group team teams 
                " info details note purpose profile overview benefits rewards travel environment commitment working work job jobs role position title program programs life us usa u.s united states america"
                " american north south east west city street remote hybrid onsite fair law act federal state if we our you your i pm am id n/a na yes no"
                " knowledge experience skill skills ability abilities requirement requirements qualification qualifications education degree bachelor bachelors master masters foundational basic additional"
+               " use uses required preferred minimum must plus except the not on than others level strong good nice top proficient proficiency demonstrated familiarity understanding awareness exposure"
+               " fundamentals background interest attention detail responsibilities duties careers opportunities licenses certificates registrations applicable freshman freshmen sophomore sophomores junior"
+               " juniors senior seniors graduate graduates semester veteran veterans reservist reservists frequent constant occasional monthly hour day hands haves industry market bureau directorate"
                " al ak az ar ca co ct de fl ga hi ia il in ks ky la ma md me mi mn mo ms mt nc nd ne nh nj nm nv ny oh ok or pa ri sc sd tn tx ut va vt wa wi wv wy dc uk eu"
                " california texas york jersey washington massachusetts boston chicago seattle austin francisco angeles san los new".split())
 _FILE_TYPE = re.compile(r"\b(?:in|as) (?:an? )?(?:(?:MS|Microsoft) )?(?:Word|PDF|\.?docx?)\b(?:\s*(?:,|or|/|and)\s*(?:(?:MS|Microsoft) )?(?:Word|PDF|\.?docx?)\b)*", re.I)
