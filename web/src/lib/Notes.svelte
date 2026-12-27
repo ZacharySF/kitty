@@ -126,6 +126,7 @@
     clone,
     downloadBlob,
     editable,
+    cutStroke,
     emptyDocument,
     expandGroups,
     exportSVG,
@@ -135,11 +136,13 @@
     hitTop,
     inkColor,
     inkElement,
+    isStroke,
     lassoSelection,
     noteTabSwipe,
     noteTabEdge,
     pagePainter,
     paperPattern,
+    pointsOf,
     removeElements,
     resizeElement,
     svgPNG,
@@ -153,11 +156,15 @@
     type Point,
     type Viewport,
   } from "./notesCanvas";
+  import { strikes } from "./ink/cut";
   import { PenNear, pressOf, pressureOf, samplesOf } from "./ink/press";
+  import { along, edgeAt, type Ruler } from "./ink/ruler";
+  import RulerEdge from "./ink/Ruler.svelte";
+  import ToolMenu from "./ink/ToolMenu.svelte";
   import { Scene, onPixels } from "./ink/scene";
-  import { Wet } from "./ink/wet";
+  import { Writing } from "./ink/writing";
   import NibMenu from "./ink/NibMenu.svelte";
-  import { nibs } from "./ink/nibs.svelte";
+  import { chosen } from "./ink/chosen.svelte";
   let {
     open, fresh = false, onopened, onchanged,
     revision = 0, demo = false, notebook = 0, pages = [], notebooks = [], allowAi = false,
@@ -195,7 +202,7 @@
       onchanged();
     } catch (cause) { error = (cause as Error).message; }
   }
-  type Tool = ElementKind | "select" | "lasso" | "pan" | "eraser";
+  type Tool = ElementKind | "select" | "lasso" | "pan" | "eraser" | "space";
   type Gesture = {
     mode:
       | "draw"
@@ -204,6 +211,7 @@
       | "rect-select"
       | "lasso"
       | "erase"
+      | "space"
       | "pan"
       | "pinch";
     pointer: number;
@@ -357,7 +365,13 @@
     height = $state(600),
     imageEpoch = $state(0);
   /** The stroke under the pen, on the canvas over the page; it joins the document when the pen lifts. */
-  let live: { wet: Wet; start: Point; began: number; ahead: [number, number][]; id: string } | null = null;
+  let live: Writing | null = null;
+  /** Something was picked when it began: a tap only lets go of that. */
+  let letsGo = false;
+  /** What was copied from a canvas of this tab, and how often it was put down again. */
+  let copied = $state.raw<{ elements: CanvasElement[]; times: number } | null>(null);
+  /** The ruler on the screen, while it is out. */
+  let ruler = $state.raw<Ruler | null>(null);
   /** The nib or the eraser under a hovering pen, at its size (screen px). */
   let hover = $state.raw<{ x: number; y: number; size: number; eraser: boolean } | null>(null);
   let summary = $state(""),
@@ -408,6 +422,7 @@
     { id: "line", label: "Line", key: "I" },
     { id: "arrow", label: "Arrow", key: "A" },
     { id: "connector", label: "Connect", key: "C" },
+    { id: "space", label: "Insert space", key: "S" },
   ];
   // One tool bar (CanvasPill) at the bottom of the canvas; the rest sit in its ⋯.
   const PILL_TOOLS: Tool[] = ["select", "pen", "highlighter", "eraser", "text", "sticky"];
@@ -800,11 +815,22 @@
   /** The eraser's radius in screen px: its own size, also for the pen's eraser end. */
   const eraserRadius = () => (tool === "eraser" ? lineWidth : toolSizes.eraser);
   function eraseAt(p: Point) {
+    const reach = eraserRadius() / view.zoom;
+    if (chosen.eraser === "precise") {
+      let changed = false;
+      const elements = doc.elements.flatMap((e) => {
+        const left = isStroke(e) && editable(e, doc) ? cutStroke(e, p, reach) : null;
+        changed ||= !!left;
+        return left ?? [e];
+      });
+      if (changed) doc = { ...doc, elements };
+      return;
+    }
     const ids = new Set(
       doc.elements
         .filter(
           (e) =>
-            editable(e, doc) && hit(e, p, eraserRadius() / view.zoom, doc.elements),
+            editable(e, doc) && hit(e, p, reach, doc.elements),
         )
         .map((e) => e.id),
     );
@@ -869,7 +895,7 @@
     if (pointers.size > 2 || gesture) { if (touchPair) touchPair.eligible = false; return; }
     const p = world(screen[0], screen[1], view);
     p[2] = screen[2];
-    const mode = space ? "pan" : input;
+    const picked = bounds(selectedElements), mode = space ? "pan" : input;
     const base = {
       pointer: event.pointerId,
       start: p,
@@ -888,15 +914,19 @@
       event.button !== 0
     )
       return;
-    if (mode === "select") {
-      const b = bounds(selectedElements);
-      if (
-        b &&
-        Math.hypot(p[0] - b.x - b.w - 4 / view.zoom, p[1] - b.y - b.h - 4 / view.zoom) < 10 / view.zoom
-      ) {
-        gesture = { ...base, mode: "resize", box: b };
+    // What is picked moves and grows under whatever is in the hand but the eraser: a loop with the pen's button, then the pen itself.
+    if (picked && press === "tool" && ["select", "lasso", "pen", "highlighter"].includes(mode)) {
+      const slack = 6 / view.zoom;
+      if (Math.hypot(p[0] - picked.x - picked.w - 4 / view.zoom, p[1] - picked.y - picked.h - 4 / view.zoom) < 12 / view.zoom) {
+        gesture = { ...base, mode: "resize", box: picked };
         return;
       }
+      if (mode !== "select" && p[0] > picked.x - slack && p[0] < picked.x + picked.w + slack && p[1] > picked.y - slack && p[1] < picked.y + picked.h + slack) {
+        gesture = { ...base, mode: "move" };
+        return;
+      }
+    }
+    if (mode === "select") {
       const found = hitTop(doc, p, 5 / view.zoom);
       if (found) {
         selected = expandGroups(
@@ -916,8 +946,14 @@
       return;
     }
     if (mode === "lasso") {
-      gesture = { ...base, mode: "lasso" };
+      if (!event.shiftKey) selected = [];
+      gesture = { ...base, mode: "lasso", selected };
       overlay = [p];
+      return;
+    }
+    if (mode === "space") {
+      gesture = { ...base, mode: "space" };
+      overlay = levelLine(p[1]);
       return;
     }
     if (mode === "eraser") {
@@ -963,9 +999,10 @@
       return;
     }
     if (mode === "pen" || mode === "highlighter") {
-      if (selected.length) selected = [];
       gesture = { ...base, mode: "draw" };
-      startInk(event, p);
+      startInk(event);
+      letsGo = selected.length > 0;
+      if (letsGo) selected = [];
       return;
     }
     const x = doc.snap ? Math.round(p[0] / 25) * 25 : p[0],
@@ -997,38 +1034,24 @@
     doc = { ...doc, elements: [...doc.elements, e] };
   }
   /** Ink stays out of the document until the pen lifts: it is wet, and drawn over the page. */
-  function startInk(event: PointerEvent, start: Point) {
-    const marker = tool === "highlighter";
-    live = { start, began: event.timeStamp, ahead: [], id: uid(),
-      wet: new Wet(wetCanvas!, { nib: marker ? "marker" : nibs.chosen, width: lineWidth, color: inkColor({ kind: tool, color }, paper) }, 1 / view.zoom) };
-    live.wet.recording.push(0, 0, start[2], event.tiltX, event.tiltY, 0);
-    requestPaint(false);
+  function startInk(event: PointerEvent) {
+    const rect = canvas!.getBoundingClientRect(), now = view, half = (lineWidth * now.zoom) / 2, edge = ruler && edgeAt(ruler, event.clientX - rect.left, event.clientY - rect.top);
+    live = new Writing(wetCanvas!, { nib: tool === "highlighter" ? "marker" : chosen.nib, width: lineWidth, color: inkColor({ kind: tool, color }, paper) }, 1 / now.zoom, event, (sample) => {
+      const x = sample.clientX - rect.left, y = sample.clientY - rect.top, at = edge ? along(edge, x, y, half) : [x, y];
+      return [(at[0] - now.x) / now.zoom, (at[1] - now.y) / now.zoom];
+    }, () => requestPaint(false));
   }
-  /** The most samples of a stroke; a longer one goes on as another, so no line ends under the hand. */
-  const MOST_SAMPLES = 19000;
-  function moveInk(event: PointerEvent) {
-    const rect = canvas!.getBoundingClientRect(), now = live!, { recording } = now.wet;
-    for (const sample of samplesOf(event)) {
-      const s = localPoint(sample, rect), q = world(s[0], s[1], view);
-      recording.push(q[0] - now.start[0], q[1] - now.start[1], s[2], sample.tiltX, sample.tiltY, sample.timeStamp - now.began);
-    }
-    now.ahead = (event.getPredictedEvents?.() ?? []).slice(0, 3).map((sample) => {
-      const s = localPoint(sample, rect), q = world(s[0], s[1], view);
-      return [q[0] - now.start[0], q[1] - now.start[1]];
-    });
-    requestPaint(false);
-    if (recording.count < MOST_SAMPLES) return;
-    const at = world(...(localPoint(event, rect).slice(0, 2) as [number, number]), view);
-    dryInk();
-    startInk(event, [at[0], at[1], pressureOf(event)]);
-  }
-  /** The stroke joins the page; the wet one goes in the same picture. */
-  function dryInk() {
-    const { wet, start, id } = live!, { samples } = wet.recording, marker = wet.stroke.nib === "marker";
-    const e = inkElement({ id, kind: marker ? "highlighter" : "pen", layer: layerId, color, fill: "none", width: wet.stroke.width, ...(marker ? {} : { nib: wet.stroke.nib }) }, start, samples, 1 / wet.fine);
+  /** The stroke joins the page; the wet one goes in the same picture. One that let go of what was picked, or struck something out, does not. */
+  function dryInk(event?: PointerEvent) {
+    const wet = live!, { start: [x, y], stroke: { nib, width }, fine } = wet, { samples, scribbled, tap } = wet.end(event);
     drying = wet;
     live = null;
-    doc = { ...doc, elements: [...doc.elements, e] };
+    requestPaint(false);
+    if (tap && letsGo) return;
+    const struck = scribbled ? doc.elements.filter((e) => isStroke(e) && editable(e, doc) && strikes(samples, pointsOf(e), e.x - x, e.y - y)) : [];
+    if (struck.length) { doc = removeElements(doc, new Set(struck.map((e) => e.id))); return; }
+    const kind = nib === "marker" ? { kind: "highlighter" as const } : { kind: "pen" as const, nib };
+    doc = { ...doc, elements: [...doc.elements, inkElement({ id: uid(), ...kind, layer: layerId, color, fill: "none", width }, [x, y, 1], samples, 1 / fine)] };
   }
   function pointerMove(event: PointerEvent) {
     if (consumedPointers.has(event.pointerId)) { event.preventDefault(); return; }
@@ -1065,6 +1088,10 @@
       return;
     }
     if (event.pointerId !== gesture.pointer) return;
+    if (gesture.mode === "pan" && event.ctrlKey) {
+      view = zoomAt(gesture.view, gesture.start[0], gesture.start[1], Math.exp((gesture.start[1] - screen[1]) * 0.008));
+      return;
+    }
     if (gesture.mode === "pan") {
       view = {
         ...gesture.view,
@@ -1078,7 +1105,8 @@
     const dx = p[0] - gesture.start[0],
       dy = p[1] - gesture.start[1];
     if (gesture.mode === "draw" && live) {
-      moveInk(event);
+      live.move(event);
+      if (live.full) { dryInk(); startInk(event); }
     } else if (gesture.mode === "draw") {
       const e = doc.elements.find((e) => e.id === gesture!.id);
       if (!e) return;
@@ -1131,9 +1159,17 @@
             : e,
         ),
       };
+    } else if (gesture.mode === "space") {
+      // Everything below the line makes room, or closes up to what is above it.
+      const { before, start } = gesture, from = start[1], moves = new Set(before.elements.filter((e) => editable(e, before) && e.y + e.h / 2 > from));
+      const step = paperPattern(before) === "blank" ? 1 : 25, room = Math.min(Infinity, ...[...moves].map((e) => e.y)) - from, by = Math.max(-Math.max(0, room), Math.round(dy / step) * step);
+      overlay = levelLine(from + by);
+      if (by || doc !== before) doc = by ? { ...before, elements: before.elements.map((e) => (moves.has(e) ? { ...e, y: e.y + by } : e)) } : before;
     } else if (gesture.mode === "resize") {
-      const b = gesture.box!,
-        next = { ...b, w: Math.max(10, b.w + dx), h: Math.max(10, b.h + dy) };
+      const b = gesture.box!, inkOnly = selectedElements.every(isStroke);
+      // Writing keeps its proportions; Shift lets go of them.
+      const k = Math.max(10 / Math.max(b.w, b.h, 1), Math.max((b.w + dx) / Math.max(b.w, 1), (b.h + dy) / Math.max(b.h, 1)));
+      const next = inkOnly && !event.shiftKey ? { ...b, w: b.w * k, h: b.h * k } : { ...b, w: Math.max(10, b.w + dx), h: Math.max(10, b.h + dy) };
       doc = {
         ...doc,
         elements: gesture.before.elements.map((e) =>
@@ -1164,11 +1200,7 @@
       return;
     }
     if (!pointers.has(event.pointerId)) return;
-    if (live) {
-      // A lifted pen presses no more, but it may have come a little further.
-      const { samples } = live.wet.recording, at = samples.length - 6, s = localPoint(event), q = world(s[0], s[1], view), x = q[0] - live.start[0], y = q[1] - live.start[1];
-      if (Math.hypot(x - samples[at], y - samples[at + 1]) * view.zoom > 0.5) live.wet.recording.push(x, y, samples[at + 2], samples[at + 3], samples[at + 4], event.timeStamp - live.began);
-    } else pointerMove(event);
+    if (!live) pointerMove(event);
     if (edgeTap && performance.now() - edgeTap.time <= 260) {
       const tap = edgeTap, first = lastEdgeTap;
       edgeTap = null;
@@ -1196,9 +1228,9 @@
         return;
       }
     }
-    finishPointer(event.pointerId);
+    finishPointer(event.pointerId, event);
   }
-  function finishPointer(pointerId: number) {
+  function finishPointer(pointerId: number, event?: PointerEvent) {
     pointers.delete(pointerId);
     touchPointers.delete(pointerId);
     if (pointerId === penActive) penActive = null;
@@ -1248,7 +1280,7 @@
       return;
     }
     if (g.mode === "erase") hover = null;
-    if (g.mode === "draw" && live) dryInk();
+    if (g.mode === "draw" && live) dryInk(event);
     else if (g.mode === "draw")
       doc = {
         ...doc,
@@ -1270,7 +1302,7 @@
       selected = gesture.selected;
       gesture = null;
     }
-    if (live) { live.wet.clear(); live = null; }
+    if (live) { live.clear(); live = null; }
     hover = null;
     overlay = [];
     if (clear) {
@@ -1320,6 +1352,33 @@
   }
   function showNib([x, y]: Point, eraser: boolean) {
     hover = { x, y, size: eraser ? eraserRadius() * 2 : lineWidth * view.zoom, eraser };
+  }
+  /** A line across the page at `y`, for what moves down from there. */
+  const levelLine = (y: number): Point[] => [[-view.x / view.zoom, y, 1], [(width - view.x) / view.zoom, y, 1]];
+  /** The colour of the next ink, and of what is picked. */
+  function pickColor(next: string) {
+    color = next;
+    if (selectedElements.some((e) => editable(e, doc))) commit({ ...doc, elements: doc.elements.map((e) => (selected.includes(e.id) && editable(e, doc) ? { ...e, color: next } : e)) });
+  }
+  function copySelected() {
+    const ids = new Set(selected);
+    // A connector goes along only with both of its ends.
+    if (ids.size) copied = { elements: selectedElements.filter((e) => e.kind !== "connector" || (ids.has(e.from!) && ids.has(e.to!))), times: 0 };
+  }
+  /** Beside what was copied where that is in sight, or else in the middle. */
+  function paste() {
+    const b = copied && bounds(copied.elements), layer = doc.layers.find((l) => l.id === layerId);
+    if (!copied || !b || !layer?.visible || layer.locked) return;
+    const ids = new Map(copied.elements.map((e) => [e.id, uid()])), groups = new Map<string, string>(), centre = world(width / 2, height / 2, view), step = 24 / view.zoom;
+    const seen = b.x * view.zoom + view.x < width - 40 && (b.x + b.w) * view.zoom + view.x > 40 && b.y * view.zoom + view.y < height - 40 && (b.y + b.h) * view.zoom + view.y > 40;
+    copied = { ...copied, times: copied.times + 1 };
+    const [dx, dy] = seen ? [step * copied.times, step * copied.times] : [centre[0] - b.x - b.w / 2, centre[1] - b.y - b.h / 2];
+    const added = copied.elements.map((e): CanvasElement => {
+      if (e.group && !groups.has(e.group)) groups.set(e.group, uid());
+      return { ...e, id: ids.get(e.id)!, layer: layerId, x: e.x + dx, y: e.y + dy, ...(e.group ? { group: groups.get(e.group) } : {}), ...(e.kind === "connector" ? { from: ids.get(e.from!), to: ids.get(e.to!) } : {}) };
+    });
+    commit({ ...doc, elements: [...doc.elements, ...added] });
+    selected = added.map((e) => e.id);
   }
   function deleteSelected() {
     if (!selected.length) return;
@@ -1429,6 +1488,13 @@
         event.preventDefault();
         event.stopPropagation();
         groupSelection(event.shiftKey);
+      } else {
+        const act = { c: copySelected, x: () => { copySelected(); deleteSelected(); }, d: () => { copySelected(); paste(); }, v: paste }[event.key.toLowerCase()];
+        if (act && (selected.length || (event.key.toLowerCase() === "v" && copied))) {
+          event.preventDefault();
+          event.stopPropagation();
+          act();
+        }
       }
       return;
     }
@@ -1436,6 +1502,12 @@
       event.preventDefault();
       event.stopPropagation();
       deleteSelected();
+      return;
+    }
+    if (event.key.toLowerCase() === "u") {
+      toggleRuler();
+      event.preventDefault();
+      event.stopPropagation();
       return;
     }
     const next = tools.find(
@@ -1641,8 +1713,11 @@
   ]);
   usePageMenu(() => menu);
   let penCheck = $state(false);
+  const toggleRuler = () => { ruler = ruler ? null : { x: width / 2, y: height / 2, turn: 0 }; };
   /** What can be done with the canvas selection besides deleting it. */
   const selectionMenu = $derived<OverflowItem[]>([
+    { label: "Duplicate", kbd: "Ctrl D", onselect: () => { copySelected(); paste(); } },
+    { label: "Copy", kbd: "Ctrl C", onselect: copySelected },
     { label: "Group", disabled: selected.length < 2, onselect: () => groupSelection() },
     { label: "Ungroup", disabled: !selectedElements.some((e) => e.group), onselect: () => groupSelection(true) },
     { label: "Bring to front", onselect: () => reorderSelection(true) },
@@ -1801,7 +1876,7 @@
   // Once a picture: the page where it changed, and over it the wet ink, which alone is drawn while the pen writes.
   let frame = 0, pageStale = true, scene: Scene<CanvasElement> | undefined;
   /** The stroke that just joined the page, on the wet canvas until the page shows it. */
-  let drying: Wet | null = null;
+  let drying: Writing | null = null;
   function requestPaint(stale = true) {
     pageStale ||= stale;
     frame ||= requestAnimationFrame(paint);
@@ -1817,7 +1892,7 @@
       if (wetCanvas.width !== canvas.width || wetCanvas.height !== canvas.height) { wetCanvas.width = canvas.width; wetCanvas.height = canvas.height; }
     }
     if (drying) { drying.clear(); drying = null; }
-    if (live) live.wet.paint({ x: shown.x + live.start[0] * view.zoom, y: shown.y + live.start[1] * view.zoom, zoom: view.zoom }, ratio, live.start, live.ahead);
+    live?.paint(shown, ratio);
   }
   $effect(() => {
     // Every change to the page is another `doc`; the wet stroke asks for pictures itself.
@@ -1940,6 +2015,7 @@
                 {#if overlay.length}<polyline points={overlay.map((p) => `${(p[0] * view.zoom + view.x).toFixed(1)},${(p[1] * view.zoom + view.y).toFixed(1)}`).join(" ")} />{/if}
               </svg>
             {/if}
+            {#if ruler}<RulerEdge bind:ruler />{/if}
             {#if hover}<div class="ink-cursor" class:nib={!hover.eraser} aria-hidden="true" style:transform={`translate(${hover.x}px, ${hover.y}px)`}
               style:width={`${Math.max(3, hover.size)}px`} style:height={`${Math.max(3, hover.size)}px`} style:--nib={inkColor({ kind: tool, color }, paper)}></div>{/if}
             <div class="zoom-stack" role="group" aria-label="Zoom">
@@ -1950,11 +2026,18 @@
             </div>
             <CanvasPill label="Drawing tools" id={`${pane.id}-drawing-tools`} storageKey="kitty.notes.canvas-tools" moreLabel="More canvas tools" menuLabel="Canvas options" stageHeight={height}>
               {#each pillTools as item (item.id)}
-                {#if item.id === "pen"}<NibMenu {...item} active={tool === "pen"} width={toolSizes.pen} onchoose={() => chooseTool("pen")} />
+                {#if item.id === "pen"}<NibMenu label={item.label} key={item.key} active={tool === "pen"} width={lineWidth} onchoose={() => chooseTool("pen")} />
+                {:else if item.id === "eraser"}<ToolMenu label={item.label} key={item.key} icon="tool-eraser" active={tool === "eraser"} choices="Eraser" onchoose={() => chooseTool("eraser")}>
+                    {#snippet children(close)}
+                      {#each [["stroke", "Whole strokes"], ["precise", "Only what it touches"]] as const as [value, name] (value)}
+                        <button type="button" class="pill-menu-item" aria-pressed={chosen.eraser === value} onclick={() => { chosen.eraser = value; close(); }}>{name}</button>
+                      {/each}
+                    {/snippet}
+                  </ToolMenu>
                 {:else}<button class="pill-btn" aria-label={item.label} aria-keyshortcuts={item.key} aria-pressed={tool === item.id} title={`${item.label} · ${item.key}`} onclick={() => chooseTool(item.id)}><Icon name={`tool-${item.id}`} size={17}/></button>{/if}
               {/each}
               <span class="pill-rule" aria-hidden="true"></span>
-              <CanvasColorMenu label="Ink" bind:value={color}/>
+              <CanvasColorMenu label="Ink" bind:value={() => color, pickColor}/>
               <span class="pill-rule" aria-hidden="true"></span>
               <button class="pill-btn" aria-label={`Stroke size ${lineWidth}`} title="Stroke size" onclick={() => { const sizes = STROKE_SIZES[sizeKind(tool)]; lineWidth = sizes.find(size => size > lineWidth) ?? sizes[0]; }}><span class="stroke-dot" style:width={`${Math.min(lineWidth, 14) + 2}px`} style:height={`${Math.min(lineWidth, 14) + 2}px`}></span></button>
               <button class="pill-btn" aria-label="Pen only" aria-pressed={penOnly} title="Pen only: fingers pan and zoom" onclick={() => void setPreferences({ ui: { notes: { pen_only: !penOnly } } })}><Icon name="pen-only" size={17}/></button>
@@ -1966,6 +2049,7 @@
                   {#each moreTools as item (item.id)}
                     <button aria-label={item.label} aria-keyshortcuts={item.key} aria-pressed={tool === item.id} title={`${item.label} · ${item.key}`} onclick={() => { chooseTool(item.id); close(); }}><Icon name={`tool-${item.id}`} size={16}/>{item.label}</button>
                   {/each}
+                  <button aria-label="Ruler" aria-keyshortcuts="U" aria-pressed={!!ruler} title="Ruler · U" onclick={() => { toggleRuler(); close(); }}><Icon name="tool-ruler" size={16}/>Ruler</button>
                 </div>
                 {#if ["sticky","rect","ellipse"].includes(tool)}
                   <span class="eyebrow">Fill</span>
@@ -1979,6 +2063,7 @@
                 <label class="pill-range">Snap to grid<input type="checkbox" checked={doc.snap} onchange={(e) => commit({ ...doc, snap: e.currentTarget.checked })}/></label>
                 <hr />
                 <label class="pill-menu-item file-button">Add image or PDF…<input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" disabled={busy} onchange={(event) => { close(); void importReference(event); }} /></label>
+                {#if copied}<button class="pill-menu-item" onclick={() => { close(); paste(); }}>Paste</button>{/if}
                 <button class="pill-menu-item" onclick={() => { close(); layersOpen = true; }}>Layers…</button>
                 <button class="pill-menu-item" aria-pressed={outline} onclick={() => { close(); outline = !outline; }}>Text outline</button>
               {/snippet}

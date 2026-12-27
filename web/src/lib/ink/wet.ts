@@ -47,9 +47,9 @@ export class Wet {
 
   /**
    * Draws what came since the last picture. `view`: where the stroke's own origin is; `at`: where that is on the page.
-   * `ahead`: where the engine says the pen will be; it is guessed where it does not.
+   * `ahead`: where the engine says the pen will be; it is guessed where it does not, and `null` where it rests.
    */
-  paint(view: View, ratio: number, at: readonly number[], ahead: [number, number][]) {
+  paint(view: View, ratio: number, at: readonly number[], ahead: [number, number][] | null) {
     const { samples } = this.recording, ctx = this.#canvas.getContext("2d");
     if (!ctx || !countOf(samples)) return;
     const trace = this.#trace;
@@ -60,7 +60,7 @@ export class Wet {
       this.#blocks.push({ box: boxOf(dabs, from, to), fills: fillsOf(dabs, from, to) });
       this.#blocked = to;
     }
-    const tail = dabs.slice(this.#blocked * 4), last = tail.slice(-4), guess = ahead.length ? ahead : [predicted(samples, this.fine, AHEAD)];
+    const tail = dabs.slice(this.#blocked * 4), last = tail.slice(-4), guess = !ahead || ahead.length ? (ahead ?? []) : [predicted(samples, this.fine, AHEAD)];
     for (const point of guess) if (point) tail.push(point[0], point[1], last[2] * 0.85, last[3]);
     const box = boxOf(tail, 0, rows(tail) - 1), old = this.#tail;
     this.#tail = box;

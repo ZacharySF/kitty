@@ -3,7 +3,7 @@
   import { api } from "../api";
   import Icon from "../Icon.svelte";
   import { Trace } from "./nibs";
-  import { nibs } from "./nibs.svelte";
+  import { chosen } from "./chosen.svelte";
   import { fillShape, fillsOf } from "./paint";
   import { report, type Heard, type Report } from "./penCheck";
   import { pressureOf, samplesOf } from "./press";
@@ -43,7 +43,7 @@
   function press(event: PointerEvent) {
     if (event.pointerType === "touch") return;
     event.preventDefault();
-    writing = { wet: new Wet(wetCanvas!, { nib: nibs.chosen, width: 3, color: ink() }, 1), x: event.clientX, y: event.clientY, began: event.timeStamp };
+    writing = { wet: new Wet(wetCanvas!, { nib: chosen.nib, width: 3, color: ink() }, 1), x: event.clientX, y: event.clientY, began: event.timeStamp };
     note(event);
     if (started) return;
     started = performance.now();
