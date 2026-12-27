@@ -240,6 +240,53 @@ def test_check_skips_a_proposal_that_matches_the_current_status(workspace):
     assert _status(workspace, optiver) == "interview"
 
 
+def _written(message_id: str, subject: str, body: str, *, millis: int) -> dict:
+    """A message from Example Logic in the test's own words."""
+    return {"id": message_id, "internalDate": str(millis), "snippet": "", "payload": {
+        "mimeType": "text/plain", "body": {"data": _b64(body)},
+        "headers": [{"name": "From", "value": "Example Logic <jobs@logic.example.invalid>"}, {"name": "Subject", "value": subject}]}}
+
+
+def test_an_answer_that_fits_several_applications_waits_on_the_newest(workspace):
+    """Most employers get more than one application; their invitations were dropped without a word."""
+    first = _apply(workspace, "Example Logic", "Software Engineer Intern")
+    second = _apply(workspace, "Example Logic", "Compiler Intern")
+    session = FakeSession({
+        "v1": _written("v1", "Next steps", "We would like to invite you to interview.", millis=1_790_000_000_000),
+        "v2": _written("v2", "Next steps", "We would like to invite you to interview.", millis=1_790_000_100_000),
+        "r1": _written("r1", "Your application", "We regret to inform you that we chose others.", millis=1_790_000_200_000),
+    })
+
+    result = check_gmail(workspace.conn, workspace.settings, session=session, delay=0)
+
+    waiting = {one.application_id: one for one in pending_proposals(workspace.conn)}
+    assert set(waiting) == {first, second}                                    # the second invitation is about another one
+    assert all(one.to_status == "interview" and "2 applications" in one.evidence for one in waiting.values())
+    assert [one.application_id for one in result.proposals] == [second, first]
+    assert result.skipped_by_reason == {"several_applications": 1}            # a rejection would close one it may not mean
+
+
+def test_gmail_that_stopped_answering_is_recorded_as_a_failed_check(workspace, monkeypatch):
+    """The app shows the last check's error; an ended access left the last good check standing there."""
+    from kitty.core.gmail import auth
+
+    def ended(settings):
+        raise auth.GmailSetupError("The Gmail token expired or was revoked")
+
+    monkeypatch.setattr(auth, "authorized_session", ended)
+    with pytest.raises(auth.GmailSetupError):
+        check_gmail(workspace.conn, workspace.settings)
+    assert workspace.conn.execute("SELECT COUNT(*) FROM runs WHERE kind = 'mail'").fetchone()[0] == 0    # never connected
+
+    for path in (auth.client_path(workspace.settings), auth.token_path(workspace.settings)):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{}")
+    with pytest.raises(auth.GmailSetupError):
+        check_gmail(workspace.conn, workspace.settings)
+    run = workspace.conn.execute("SELECT error, finished_at FROM runs WHERE kind = 'mail'").fetchone()
+    assert "expired or was revoked" in run["error"] and run["finished_at"]
+
+
 @pytest.mark.parametrize(("http_status", "kind"), [(401, "auth"), (429, "rate_limited")])
 def test_check_reports_auth_and_rate_limit_errors(workspace, http_status, kind):
     _apply(workspace, "Example Trading", "Software Engineer Intern")

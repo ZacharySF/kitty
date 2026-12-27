@@ -39,6 +39,7 @@ class MatchResult:
 
     application: OpenApplication | None
     reason: str | None = None
+    candidates: tuple[OpenApplication, ...] = ()    # with `several_applications`: the employer's, oldest first
 
 
 def open_applications(conn: sqlite3.Connection) -> list[OpenApplication]:
@@ -102,4 +103,4 @@ def match_application(message: GmailMessage, applications: list[OpenApplication]
     if len(candidates) == 1:
         return MatchResult(candidates[0])
     chosen = _pick_by_title(candidates, f"{message.subject}\n{message.body}")
-    return MatchResult(chosen) if chosen else MatchResult(None, "several_applications")
+    return MatchResult(chosen) if chosen else MatchResult(None, "several_applications", tuple(candidates))

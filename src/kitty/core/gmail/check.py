@@ -1,8 +1,9 @@
 """One Gmail check: fetch new status mail and record proposals.
 
 Each new message is classified, matched to one open application, and turned
-into a status_events row with state='proposed'. A proposal changes nothing
-until I confirm it (applications.confirm_proposal). Every message looked at is
+into a status_events row with state='proposed'. An invitation that fits several
+applications at one employer waits on the newest, and says so. A proposal changes
+nothing until I confirm it (applications.confirm_proposal). Every message looked at is
 remembered in gmail_messages, whatever the outcome, so it is never fetched or
 proposed again. The run is recorded in `runs` with kind 'mail'.
 """
@@ -28,6 +29,8 @@ from kitty.settings import Settings
 
 #: Most messages one check lists (new ones are then fetched one by one).
 DEFAULT_LIMIT = 200
+#: What an employer waits for me to do: worth showing even when the application is a guess.
+_WANTS_ME = ("oa", "interview", "offer")
 
 
 @dataclass(frozen=True)
@@ -70,9 +73,10 @@ class GmailCheckResult:
         return counts
 
 
-def evidence_line(message: GmailMessage, phrase: str) -> str:
-    """What a proposal shows as its reason: message id, subject, matched phrase."""
-    return f'gmail {message.id}: {message.subject} | "{phrase}"'
+def evidence_line(message: GmailMessage, phrase: str, among: int = 0) -> str:
+    """What a proposal shows as its reason: message id, subject, matched phrase, and `among` how many applications it is a guess."""
+    guess = f" | one of your {among} applications there; read the email to see which" if among else ""
+    return f'gmail {message.id}: {message.subject} | "{phrase}"{guess}'
 
 
 def _seen(conn: sqlite3.Connection, message_id: str) -> bool:
@@ -119,13 +123,17 @@ def _process(
     to_status, phrase = verdict
 
     match = match_application(message, applications)
-    if match.application is None:
+    about = match.application
+    if about is None and match.candidates and to_status in _WANTS_ME:
+        about = next((one for one in reversed(match.candidates)
+                      if one.status != to_status and not _pending_exists(conn, one.id, to_status)), match.candidates[-1])
+    if about is None:
         _remember(conn, message, match.reason or "no_company")
         result.skip(match.reason or "no_company")
         return
-    result.matched += 1
+    result.matched += match.application is not None
 
-    application = applications_core.get_application(conn, match.application.id)
+    application = applications_core.get_application(conn, about.id)
     if application is None or application.status == to_status:
         _remember(conn, message, "same_status")
         result.skip("same_status")
@@ -138,12 +146,12 @@ def _process(
     with transaction(conn):
         event = applications_core.set_status(
             conn, application.id, to_status, occurred_at=message.received_at or None,
-            source="gmail", evidence=evidence_line(message, phrase), state="proposed",
+            source="gmail", evidence=evidence_line(message, phrase, len(match.candidates)), state="proposed",
         )
         _remember(conn, message, "proposed", event.id)
     result.proposed += 1
     result.proposals.append(Proposal(
-        event.id, application.id, match.application.company_name, match.application.title,
+        event.id, application.id, about.company_name, about.title,
         application.status, to_status, phrase, message.subject,
     ))
 
@@ -160,14 +168,21 @@ def check_gmail(
     """Look at the last `days` of recruiting mail and propose status changes.
 
     Without `session`, the saved token is used; GmailSetupError (with the setup
-    steps) is raised before anything is recorded when Gmail is not set up.
+    steps) is raised before anything is recorded when Gmail is not set up. A token
+    that no longer works is recorded as a failed check before it is raised.
     A 401, a 429 or any other API failure stops the check and is reported in
     the result; messages handled before it stay handled.
     """
-    if session is None:
-        session = auth.authorized_session(settings)
-    run_id = sources_core.start_run(conn, "mail")
     result = GmailCheckResult()
+    if session is None:
+        try:
+            session = auth.authorized_session(settings)
+        except auth.GmailSetupError as exc:
+            if auth.setup_state(settings).ready:
+                result.status = "auth"
+                sources_core.finish_run(conn, sources_core.start_run(conn, "mail"), stats=result.stats(), error=str(exc))
+            raise
+    run_id = sources_core.start_run(conn, "mail")
     try:
         ids = list_message_ids(session, build_query(days), limit=limit, delay=delay)
         result.listed = len(ids)

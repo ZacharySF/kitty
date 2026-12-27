@@ -56,8 +56,9 @@
     <p class="muted">Rika may only read your mail.</p>
     <button type="button" class="button" disabled={demo || running} onclick={() => start("Waiting for Google", "/mail/auth")}>{mail.token_present ? "Connect Gmail again" : "Connect Gmail"}</button>
   {:else}
-    {#if !mail.proposals.length && !running}<p class="muted">Nothing new{mail.last_check ? `. Checked ${dayWords(mail.last_check.started_at)}` : ""}</p>{/if}
+    {#if !mail.proposals.length && !running && !mail.last_check?.error}<p class="muted">Nothing new{mail.last_check ? `. Checked ${dayWords(mail.last_check.started_at)}` : ""}</p>{/if}
     <button type="button" class="button" disabled={demo || running} onclick={read}>Check email</button>
+    {#if mail.last_check?.error}<button type="button" class="button" disabled={demo || running} onclick={() => start("Waiting for Google", "/mail/auth")}>Connect Gmail again</button>{/if}
   {/if}
 </Panel>
 
