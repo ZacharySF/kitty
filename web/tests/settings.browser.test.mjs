@@ -108,6 +108,27 @@ describe("what they do", () => {
     await context.close();
   });
 
+  test("Devices and apps: an app of a kind rika! no longer works with says so, and Revoke removes it", async () => {
+    const app = (id, name, kind, origin) => ({ id: id.repeat(32), name, kind, origin, scopes: ["capture"], created_at: "2026-11-02T10:00:00+00:00", last_used_at: null });
+    let clients = [app("a", "Old plugin", "tern-plugin", null), app("b", "Firefox", "browser-extension", "moz-extension://synthetic")];
+    const { page, problems, context } = await open("settings/devices", {
+      setup: (context) => context.route(/\/api\/clients(\/revoke)?$/, (route) => {
+        if (route.request().method() === "POST") clients = clients.filter((client) => client.id !== route.request().postDataJSON().id);
+        return route.fulfill({ json: { clients, requests: [], address: null } });
+      }),
+    });
+    const rows = group(page, "Apps").getByRole("listitem");
+    await rows.nth(1).waitFor();
+    assert.match(await rows.nth(0).innerText(), /^Old plugin\s+No longer supported\s+Revoke$/);
+    assert.match(await rows.nth(1).innerText(), /^Firefox\s+Can capture notes and page snapshots\s+Revoke$/);
+    page.once("dialog", (dialog) => void dialog.accept());
+    await page.getByRole("button", { name: "Revoke Old plugin" }).click();
+    await page.getByText("Old plugin").waitFor({ state: "detached" });
+    assert.equal(await rows.count(), 1);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
   test("Modules: one switch each; Save and Discard show only with a change", async () => {
     const { page, problems, context } = await open("settings/modules");
     const modules = group(page, "Modules");

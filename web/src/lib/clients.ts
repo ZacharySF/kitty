@@ -41,8 +41,11 @@ const SCOPES: Record<ClientScope, string> = {
   read: "read recent page and task titles",
 };
 
+/** False for an app whose kind rika! no longer works with: its token opens nothing, and only Revoke is left. */
+export const works = (client: Pick<PairedClient, "kind">) => client.kind === "browser-extension";
+
 export function kindLabel(kind: string): string {
-  return kind === "browser-extension" ? "Browser extension" : "No longer supported";
+  return works({ kind }) ? "Browser extension" : "No longer supported";
 }
 
 export function scopeLabel(scopes: string[]): string {

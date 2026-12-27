@@ -76,6 +76,7 @@ if rest == ["server"]:
         os.chmod(path, mode)
         server.listen(8)
         servers.append(server)
+        time.sleep(0.1)  # herdr's client socket opens after its API socket
     while True:
         ready, _, _ = select.select(servers, [], [])
         for server in ready:

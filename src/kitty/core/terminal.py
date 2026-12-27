@@ -505,7 +505,8 @@ class HerdrRuntime:
                 self._used = True
                 self._server = process
                 deadline = time.monotonic() + READY_TIMEOUT
-                while not _listening(folder / "herdr.sock"):
+                # herdr opens this socket last; before it, neither the permissions nor a tab can be had.
+                while not _listening(folder / "herdr-client.sock"):
                     if process.poll() is not None or time.monotonic() > deadline:
                         self._stop_session()
                         raise TerminalUnavailable("rika!'s herdr session did not start")
