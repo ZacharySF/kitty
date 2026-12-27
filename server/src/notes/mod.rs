@@ -16,6 +16,7 @@
 //! GET  /api/notes/topics?kind=page|tag&topic=&offset=
 //! GET  /api/notes/attachments/<32 hex>          the registered PNG (crate::notes::route)
 //! POST /api/notes/{daily, resolve, reorder, folders, notebooks, pages, preferences, cleanup}
+//! POST /api/notes/trash[/restore]               several things of any kind, at once (crate::notes::trash)
 //! POST /api/notes/folders/<n>[/delete], /api/notes/notebooks/<n>
 //! POST /api/notes/pages/<n>[/viewport|/delete|/organize]
 //! ```
@@ -28,6 +29,7 @@ pub(crate) mod canvas;
 mod files;
 mod library;
 mod outline;
+mod trash;
 
 use std::sync::LazyLock;
 
@@ -279,6 +281,8 @@ fn post(ctx: &Ctx, path: &str, body: &Map<String, Value>) -> Done<Option<Value>>
             crate::packs::write_atomic(&ctx.root.join("data"), "pen-check.json", &bytes).map_err(|_| internal())?;
             json!({"file": "data/pen-check.json"})
         }
+        "/api/notes/trash" => trash::delete(conn, body)?,
+        "/api/notes/trash/restore" => trash::restore(conn, body)?,
         "/api/notes/cleanup" => {
             body_keys(body, &["confirm"], &["confirm"])?;
             if body.get("confirm") != Some(&Value::Bool(true)) {

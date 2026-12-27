@@ -70,6 +70,9 @@ static ROUTES: LazyLock<Vec<Route>> = LazyLock::new(|| {
         route(&format!(r"/api/notes/pages/{ID}/delete"), "page", Name::Fixed("delete"), false),
         route(&format!(r"/api/notes/pages/{ID}"), "page", Name::Fixed("save"), false),
         route(r"/api/notes/pages", "page", Name::Fixed("create"), false),
+        // Only maps leave their mark here: the other kinds are block transactions.
+        route(r"/api/notes/trash", "map", Name::Fixed("delete"), false),
+        route(r"/api/notes/trash/restore", "map", Name::Fixed("restore"), false),
         route(r"/api/notes/import", "page", Name::Fixed("import"), false),
         route(r"/api/notes/attachments", "attachment", Name::Fixed("upload"), false),
         Route { entity_from_kind: true, ..route(r"/api/notes/reorder", "page", Name::Fixed("reorder"), false) },

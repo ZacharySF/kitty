@@ -4,7 +4,7 @@
   import Resumes from "../src/lib/resume/Resumes.svelte";
   import { provideWorkspaceContext, type PageHeadParts, type WorkspaceTrail } from "../src/lib/workspaceContext.svelte";
 
-  const head = $state<PageHeadParts>({ tabs: null, menu: [], actions: null });
+  const head = $state<PageHeadParts>({ tabs: null, list: null, menu: [], actions: null });
   const trail: WorkspaceTrail = { section: null, root: null, nodes: [] };
   const place = { id: "resumes", label: "Resumes", icon: "resumes", tabs: [{ view: "workshop" as const, label: "Resumes" }], more: [], inside: [] };
   provideWorkspaceContext({

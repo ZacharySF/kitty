@@ -4,7 +4,7 @@
   import { provideWorkspaceContext } from "/src/lib/workspaceContext.svelte";
   import HeadPage from "./HeadPage.svelte";
 
-  const head = $state({ tabs: null, menu: [], actions: null });
+  const head = $state({ tabs: null, list: null, menu: [], actions: null });
   const trail = { section: null, root: null, nodes: [] };
   provideWorkspaceContext({ id: "harness", active: true, head, trail, setTrail() {}, clearTrail() {}, status: null, setStatus() {} });
   let page = $state("Decks");

@@ -17,7 +17,7 @@
   import Select from "./ui/Select.svelte";
   import OverflowMenu, { type OverflowItem } from "./ui/OverflowMenu.svelte";
   import ClassPicker from "./ClassPicker.svelte";
-  import { FULLSCREEN_ATTRIBUTE, PANEL_ATTRIBUTE, PANEL_FULLSCREEN_EVENT, togglePanelFullscreen } from "./panelFullscreen";
+  import FullscreenButton from "./ui/FullscreenButton.svelte";
   import EditDrawer from "./ui/EditDrawer.svelte";
   import { usePageMenu, useWorkspaceContext, type SaveStatus } from "./workspaceContext.svelte";
   import { onBlockChange } from "./live";
@@ -160,7 +160,7 @@
   import { nibs } from "./ink/nibs.svelte";
   let {
     open, fresh = false, onopened, onchanged,
-    revision = 0, demo = false, notebook = 0, pages = [], notebooks = [], allowAi = false,
+    revision = 0, demo = false, notebook = 0, pages = [], notebooks = [], allowAi = false, full = false, onedge,
   }: KindProps & {
     revision?: number;
     demo?: boolean;
@@ -170,6 +170,10 @@
     notebooks?: Notebook[];
     /** Whether AI may read what is selected on a canvas. */
     allowAi?: boolean;
+    /** It has the whole screen. */
+    full?: boolean;
+    /** What waits above the top edge in full screen is wanted: a finger is on the canvas, or the page was turned. */
+    onedge?: () => void;
   } = $props();
   type Page = {
     id: number;
@@ -226,29 +230,12 @@
   type EdgeTap = {side: -1 | 1; y: number; time: number; before: CanvasDocument};
   let edgeTap: EdgeTap | null = null, lastEdgeTap: EdgeTap | null = null;
   let tabSwitchPending = false;
-  let chromeShown = $state(false);
-  let revealTimer: ReturnType<typeof setTimeout> | undefined;
-  let heading = $state<HTMLElement>();
-  /** Immersive canvas: the page's controls are a strip that slides in from the top edge and hides again. */
-  function revealChrome() {
-    if (!immersive) return;
-    chromeShown = true;
-    clearTimeout(revealTimer);
-    revealTimer = setTimeout(hideChrome, 2800);
-  }
-  function hideChrome() {
-    clearTimeout(revealTimer);
-    // Kept while the pointer or the keyboard is on it, or one of its menus is open.
-    if (heading?.matches(":hover, :focus-within")) { revealTimer = setTimeout(hideChrome, 1200); return; }
-    chromeShown = false;
-  }
   function finishActiveGesture() {
     for (const id of [...pointers.keys()]) finishPointer(id);
   }
   function resetNavigationContacts() {
     for (const id of consumedPointers) if (canvas?.hasPointerCapture(id)) canvas.releasePointerCapture(id);
     consumedPointers.clear(); edgeTap=lastEdgeTap=null;
-    chromeShown=false; clearTimeout(revealTimer);
   }
   /** The notebook's pages in library order: what a fullscreen swipe or edge tap steps through. */
   const notebookPages = () => pages.filter(page => page.notebook_id === notebookId);
@@ -259,7 +246,7 @@
     tabSwitchPending = true;
     try {
       if (await beforeSwitch()) await openPage(next,false,true);
-      revealChrome();
+      onedge?.();
     } finally { tabSwitchPending = false; }
   }
   const PAGE_MODES = [{ value: "text", label: "Write" }, { value: "canvas", label: "Canvas" }, { value: "map", label: "Map" }];
@@ -275,17 +262,6 @@
     if (mode !== "map") mapStatus = null;
     return true;
   }
-  let fullscreenPending = false;
-  let fullscreenLayout: {
-    x: number; y: number; focus: HTMLElement | null;
-    scroll: { element: HTMLElement; top: number; left: number }[];
-  } | null = null;
-  /**
-   * Canvas fullscreen: the workspace in native fullscreen, or (where the host refuses it, as
-   * WebKitGTK may) the CSS panel fullscreen. `panelFull` is the panel fullscreen (Ctrl+F, ⤡).
-   * Either one makes the canvas immersive: it fills the window and the header becomes a strip.
-   */
-  let fullscreen = $state(false), fallbackFullscreen = false, panelFull = $state(false);
   let workspace = $state<HTMLElement>();
   /** The page's headings beside it: shown where there is room until the ⋯ menu says otherwise. */
   let mainWidth = $state(0), outlineOff = $state(false);
@@ -305,10 +281,20 @@
     viewRevision = $state(1),
     title = $state(""),
     pageUpdated = $state("");
-  const immersive = $derived(!!pageId && noteMode === "canvas" && (fullscreen || panelFull));
-  // Entering immersive hands the keyboard to the canvas, so the header strip can slide away.
+  // Coming to full screen and leaving it, a stroke under way ends, and what was drawn is stored.
   $effect(() => {
-    if (immersive) untrack(() => { if (!workspace?.querySelector(".canvas-side")?.contains(document.activeElement)) canvas?.focus({ preventScroll: true }); });
+    void full;
+    untrack(() => {
+      if (!pageId) return;
+      finishActiveGesture();
+      resetNavigationContacts();
+      void saveContent();
+      void saveView();
+    });
+  });
+  // There the keyboard is the canvas's.
+  $effect(() => {
+    if (full && pageId && noteMode === "canvas") untrack(() => { if (!workspace?.querySelector(".canvas-side")?.contains(document.activeElement)) canvas?.focus({ preventScroll: true }); });
   });
   useFocus(() => pageId ? { kind: "note_page", id: pageId, title: shownTitle(title.trim()) || "Untitled",
     detail: notebooks.find((book) => book.id === notebookId)?.title || undefined } : null);
@@ -344,9 +330,8 @@
     return dirty || viewDirty || Boolean(saving) || Boolean(viewSaving) || blocked || Boolean(viewError) ||
       gesture !== null || Boolean(mapEditor?.hasUnsavedChanges()) || Boolean(noteOutline?.pending());
   }
-  export function isCanvasFullscreen(): boolean {
-    return fullscreen;
-  }
+  /** A canvas is shown: it has the full screen button in its corner. */
+  export const isCanvas = () => !!pageId && noteMode === "canvas";
   export const create = (): Promise<void> => createPage();
   let undoStack = $state.raw<CanvasDocument[]>([]),
     redoStack = $state.raw<CanvasDocument[]>([]),
@@ -692,76 +677,6 @@
     else if (noteOutline?.pending()) error ||= "Block edits are still being saved. Try again in a moment.";
     return pane.active && !dirty && !noteOutline?.pending();
   }
-  function finishFullscreenLayout() {
-    resetNavigationContacts();
-    if (gesture) {
-      for (const id of [...pointers.keys()]) finishPointer(id);
-    }
-    fullscreen = false;
-    const layout = fullscreenLayout;
-    fullscreenLayout = null;
-    if (!layout) return;
-    requestAnimationFrame(() => {
-      if (!pane.active) return;
-      if (layout.focus?.isConnected) layout.focus.focus({ preventScroll: true });
-      for (const { element, top, left } of layout.scroll) {
-        element.scrollTop = top;
-        element.scrollLeft = left;
-      }
-      window.scrollTo(layout.x, layout.y);
-    });
-  }
-  /** Native fullscreen of the workspace; false where the host refuses it (WebKitGTK may) or never answers. */
-  async function requestNativeFullscreen(element: HTMLElement): Promise<boolean> {
-    if (!element.requestFullscreen || document.fullscreenEnabled === false) return false;
-    try {
-      await Promise.race([element.requestFullscreen(), new Promise((_, reject) => setTimeout(() => reject(new Error("no answer")), 1000))]);
-    } catch {
-      return false;
-    }
-    return document.fullscreenElement === element;
-  }
-  async function toggleFullscreen() {
-    if (!pane.active || fullscreenPending) return;
-    if (!fullscreen && noteMode !== "canvas") { if (!(await setMode("canvas"))) return; await tick(); }
-    if (!pane.active) return;
-    fullscreenPending = true;
-    try {
-      if (fullscreen) {
-        if (gesture) for (const id of [...pointers.keys()]) finishPointer(id);
-        if (document.fullscreenElement === workspace) await document.exitFullscreen();
-        if (fallbackFullscreen) {
-          fallbackFullscreen = false;
-          if (panelFull && workspace) togglePanelFullscreen(workspace);
-        }
-        finishFullscreenLayout();
-        void saveContent();
-        void saveView();
-      } else if (workspace && pageId) {
-        const scroll: NonNullable<typeof fullscreenLayout>["scroll"] = [];
-        for (const element of document.querySelectorAll<HTMLElement>("body *")) {
-          if (element.scrollTop || element.scrollLeft)
-            scroll.push({ element, top: element.scrollTop, left: element.scrollLeft });
-        }
-        fullscreenLayout = {
-          x: window.scrollX, y: window.scrollY,
-          focus: document.activeElement instanceof HTMLElement ? document.activeElement : null,
-          scroll,
-        };
-        // The same workspace fills the screen (no remount); where the host refuses native
-        // fullscreen it fills the window as the panel fullscreen instead.
-        if (!(await requestNativeFullscreen(workspace)) && !panelFull) {
-          fallbackFullscreen = true;
-          togglePanelFullscreen(workspace);
-        }
-        if (!pane.active) { if (document.fullscreenElement === workspace) await document.exitFullscreen(); return; }
-        fullscreen = true;
-        canvas?.focus({ preventScroll: true });
-      }
-    } finally {
-      fullscreenPending = false;
-    }
-  }
   async function createPage() {
     await opening;
     if (!(await beforeSwitch())) return;
@@ -841,7 +756,7 @@
     }
     canvas.focus({ preventScroll: true });
     const screen = localPoint(event);
-    const side = event.pointerType === "pen" && immersive ? noteTabEdge(screen, width, height) : 0;
+    const side = event.pointerType === "pen" && full ? noteTabEdge(screen, width, height) : 0;
     edgeTap = side ? { side, y: screen[1], time: performance.now(), before: doc } : null;
     if (event.pointerType === "touch") touchPointers.add(event.pointerId);
     pointers.set(event.pointerId, screen);
@@ -1616,11 +1531,6 @@
     }
     void openPage(pageId, true);
   }
-  /** Full screen: a canvas takes the whole screen, a page the whole window (as Ctrl + F does). */
-  function goFullscreen() {
-    if (noteMode === "canvas") void toggleFullscreen();
-    else if (workspace) togglePanelFullscreen(workspace);
-  }
   const menu = $derived<OverflowItem[]>(!pageId ? [] : [
     { label: "Mind map", checked: noteMode === "map", onselect: () => void setMode(noteMode === "map" ? "text" : "map") },
     ...(noteMode === "text" ? [
@@ -1629,7 +1539,6 @@
     ] : []),
     { separator: true },
     ...(noteMode === "map" ? [] : [{ label: "Find in page…", onselect: () => { findOpen = true; } }]),
-    { label: "Full screen", kbd: "Ctrl F", onselect: goFullscreen },
     { label: "Connections…", onselect: () => { connectionsOpen = true; } },
     { label: "History…", onselect: () => { historyOpen = true; } },
     ...(noteMode === "canvas" ? [
@@ -1667,34 +1576,6 @@
       if(color===previous||color===CANVAS_INK)color=ink;
     };
     syncColors();window.addEventListener("kitty:theme",syncColors);
-    const fullscreenChanged = () => {
-      if (workspace && document.fullscreenElement === workspace) fullscreen = true;
-      else if (!fallbackFullscreen && (fullscreen || fullscreenLayout)) {
-        finishFullscreenLayout();
-        void saveContent();
-        void saveView();
-      }
-    };
-    const fullscreenEscape = (event: KeyboardEvent) => {
-      if (!pane.active || event.key !== "Escape" || !fullscreen) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      void toggleFullscreen();
-    };
-    // Ctrl+F / ⤡ (panel fullscreen) also makes the canvas immersive; leaving it ends a fallback fullscreen.
-    const panelChanged = () => {
-      panelFull = Boolean(workspace?.closest(`[${PANEL_ATTRIBUTE}]`)?.hasAttribute(FULLSCREEN_ATTRIBUTE));
-      if (!panelFull && fallbackFullscreen) {
-        fallbackFullscreen = false;
-        finishFullscreenLayout();
-        void saveContent();
-        void saveView();
-      }
-    };
-    panelChanged();
-    window.addEventListener(PANEL_FULLSCREEN_EVENT, panelChanged);
-    document.addEventListener("fullscreenchange", fullscreenChanged);
-    window.addEventListener("keydown", fullscreenEscape, true);
     // The canvas backing store follows the stage's size and the screen's pixel density.
     const observer = new ResizeObserver((entries) => {
       const rect = entries[0]?.contentRect;
@@ -1733,17 +1614,12 @@
       stopLive();
       window.removeEventListener("focus",refreshReferences);
       window.removeEventListener("kitty:theme",syncColors);
-      document.removeEventListener("fullscreenchange", fullscreenChanged);
-      window.removeEventListener("keydown", fullscreenEscape, true);
-      window.removeEventListener(PANEL_FULLSCREEN_EVENT, panelChanged);
       density?.removeEventListener("change", densityChanged);
       cancelAnimationFrame(frame);
       scene?.stop();
-      dropFullscreen();
       finishActiveGesture();
       clearTimeout(saveTimer);
       clearTimeout(viewTimer);
-      clearTimeout(revealTimer);
       if (dirty) keepRecovery();
       void saveContent();
       void saveView();
@@ -1756,7 +1632,6 @@
       space = false;
       finishActiveGesture();
       resetNavigationContacts();
-      untrack(dropFullscreen);
     }
   });
   // What the address asks for: a page, a new one, or the newest; asked again once a load that was under way ends.
@@ -1789,15 +1664,6 @@
       }
     }
   });
-  /** Leaves canvas fullscreen at once (the pane closed or went to the background). */
-  function dropFullscreen() {
-    if (workspace && document.fullscreenElement === workspace) void document.exitFullscreen();
-    if (fallbackFullscreen) {
-      fallbackFullscreen = false;
-      if (panelFull && workspace) togglePanelFullscreen(workspace);
-    }
-    if (fullscreen) finishFullscreenLayout();
-  }
   // Once a picture: the page where it changed, and over it the wet ink, which alone is drawn while the pen writes.
   let frame = 0, pageStale = true, scene: Scene<CanvasElement> | undefined;
   /** The stroke that just joined the page, on the wet canvas until the page shows it. */
@@ -1852,27 +1718,7 @@
 
 {#if pageId}<PageActions>{@render modes()}</PageActions>{/if}
 
-<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<section class="notes-workspace" class:immersive class:chrome-shown={chromeShown}
-  aria-label="Notes workspace" bind:this={workspace}
-  onpointermove={(event) => { if (immersive && event.pointerType !== "touch" && event.clientY < 16) revealChrome(); }}>
-  {#if immersive}
-    <!-- A full-screen canvas covers the page header, so its controls wait above the top edge. Hover and focus only keep them there. -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <header class="canvas-strip" bind:this={heading} onpointerenter={revealChrome} onpointerleave={hideChrome} onfocusin={revealChrome} onfocusout={() => setTimeout(hideChrome, 0)}>
-      <nav class="strip-pages" aria-label="Pages in this notebook">
-        {#each notebookPages() as summary (summary.id)}
-          <button class="choice" aria-current={summary.id === pageId ? "page" : undefined} onclick={() => void openPage(summary.id, false, true)}>{shownTitle(summary.id === pageId ? title : summary.title) || "Untitled"}</button>
-        {/each}
-      </nav>
-      <button class="icon-button" aria-label="New page" title="New page · Ctrl T" disabled={busy || loading} onclick={() => void createPage()}><Icon name="plus" size={15} /></button>
-      {@render modes()}
-      <button class="icon-button" aria-label="Exit full screen" title="Exit full screen · Esc"
-        onclick={() => { if (fullscreen) void toggleFullscreen(); else if (workspace) togglePanelFullscreen(workspace); }}><Icon name="collapse" size={15} /></button>
-      <OverflowMenu items={menu} label="More" />
-    </header>
-    <button class="chrome-handle" aria-label="Show page controls" aria-expanded={chromeShown} title="Page controls" onclick={revealChrome}><span aria-hidden="true"></span></button>
-  {/if}
+<section class="notes-workspace" class:full aria-label="Notes workspace" bind:this={workspace}>
   <div class="note-main" bind:clientWidth={mainWidth}>
       {#if findOpen}<div class="find"><Icon name="search" size={14} /><!-- svelte-ignore a11y_autofocus -->
           <input type="search" autofocus aria-label="Find text" placeholder="Find in page" bind:value={pageFind}
@@ -1904,7 +1750,7 @@
           </div>
         {/if}
         <div class="canvas-panel" hidden={noteMode !== "canvas"}>
-          <div class="canvas-stage" class:hovering={hover} bind:this={stage} onpointerdowncapture={event=>{if(event.pointerType==="touch")revealChrome();}}>
+          <div class="canvas-stage" class:hovering={hover} bind:this={stage} onpointerdowncapture={event=>{if(event.pointerType==="touch")onedge?.();}}>
             <canvas
               bind:this={canvas}
               data-ink
@@ -1947,6 +1793,7 @@
               <button class="icon-button" aria-label="Zoom out" aria-keyshortcuts="-" title="Zoom out · −" onclick={() => zoomBy(0.8)}><Icon name="minus" size={15}/></button>
               <button class="icon-button zoom-level" aria-label={`Reset zoom, now ${Math.round(view.zoom * 100)}%`} aria-keyshortcuts="0" title="Reset zoom · 0" onclick={resetZoom}>{Math.round(view.zoom * 100)}%</button>
               <button class="icon-button" aria-label="Fit to content" aria-keyshortcuts="Shift+1" title="Fit to content · Shift 1" onclick={fitContent}><Icon name="zoom-fit" size={15}/></button>
+              <FullscreenButton />
             </div>
             <CanvasPill label="Drawing tools" id={`${pane.id}-drawing-tools`} storageKey="kitty.notes.canvas-tools" moreLabel="More canvas tools" menuLabel="Canvas options" stageHeight={height}>
               {#each pillTools as item (item.id)}
@@ -2117,7 +1964,7 @@
   .pill-range :global(.select-trigger) { min-width: 110px; }
   .zoom-stack, .selection-actions, .canvas-side { position: absolute; z-index: 3; border: 1px solid var(--hairline); border-radius: min(10px, var(--r-panel)); background: var(--solid-panel); }
   .zoom-stack { top: 12px; right: 12px; display: grid; gap: 1px; padding: 4px; }
-  .zoom-stack .icon-button { width: 38px; }
+  .zoom-stack :global(.icon-button) { width: 38px; }
   .zoom-level { font: 500 var(--fs-chrome) / 1 var(--font-ui); font-variant-numeric: tabular-nums; }
   .selection-actions { top: 12px; left: 50%; display: flex; gap: 2px; padding: 4px; translate: -50% 0; }
   .canvas-side { top: 12px; bottom: 76px; left: 12px; z-index: 4; width: min(320px, calc(100% - 24px)); overflow: auto; }
@@ -2133,28 +1980,9 @@
   .wiki-links:empty { display: none; }
   .summary { margin: 0; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 
-  /* Full-screen canvas: it covers the window, and the strip slides in when the pointer or the keyboard reaches the top edge. */
-  .immersive { position: fixed; inset: 0; z-index: 60; background: var(--solid-void); }
-  .canvas-strip {
-    position: absolute; inset: 0 0 auto; z-index: 8;
-    display: flex; align-items: center; gap: 6px; height: 48px; padding: 0 12px;
-    border-bottom: 1px solid var(--hairline);
-    background: var(--solid-panel);
-    transform: translateY(-100%); opacity: 0;
-    transition: transform var(--motion-ms, 160ms) var(--motion-ease, ease-out), opacity var(--motion-ms, 160ms) var(--motion-ease, ease-out);
-  }
-  .chrome-shown > .canvas-strip, .canvas-strip:focus-within { transform: none; opacity: 1; }
-  .strip-pages { display: flex; flex: 1; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-  .strip-pages button { flex: none; max-width: 200px; height: var(--control-h); padding: 0 11px; overflow: hidden; border-radius: var(--r-control); background: none; color: var(--muted); font: 500 var(--fs-control) / 1.4 var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
-  .strip-pages button:is(:hover, [aria-current="page"]) { color: var(--ink); }
-  .chrome-handle { position: absolute; top: 0; left: 50%; z-index: 7; display: grid; place-items: center; width: 64px; height: 14px; padding: 0; translate: -50% 0; background: none; }
-  .chrome-handle span { width: 32px; height: 2px; background: var(--subtle); }
-  .chrome-handle:is(:hover, :focus-visible) span { background: var(--accent); }
-  .chrome-shown > .chrome-handle { opacity: 0; }
-  .immersive .notices { position: absolute; top: 56px; left: 50%; z-index: 9; width: min(560px, calc(100% - 24px)); translate: -50% 0; background: var(--solid-panel); }
-  .immersive :is(.zoom-stack, .selection-actions) { top: 20px; transition: transform var(--motion-ms, 160ms) var(--motion-ease, ease-out); }
-  /* The strip slides over the top: what stands there steps down out of its way. */
-  .immersive:is(.chrome-shown, :has(> .canvas-strip:focus-within)) :is(.zoom-stack, .selection-actions) { transform: translateY(44px); }
+  /* Full screen: the page's strip (notes/EdgeStrip.svelte) slides over the top, and what stands there steps out of its way. */
+  .full .notices { position: absolute; top: 56px; left: 50%; z-index: 9; width: min(560px, calc(100% - 24px)); translate: -50% 0; background: var(--solid-panel); }
+  .full :is(.zoom-stack, .selection-actions) { top: 20px; transform: translateY(var(--strip, 0)); transition: transform var(--motion-ms, 160ms) var(--motion-ease, ease-out); }
 
   .check { display: flex; align-items: center; gap: 8px; }
   .drawer-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
@@ -2164,7 +1992,5 @@
 
   @media (max-width: 760px) {
     :global(:root body) .page-title .title-input { font-size: 28px; }
-    .strip-pages { display: none; }
-    .canvas-strip { justify-content: flex-end; }
   }
 </style>

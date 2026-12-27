@@ -131,6 +131,7 @@ const shortcutGroups: ShortcutGroup[] = [
       ["Ctrl + Shift + N", "Quick note"],
       ["Ctrl + F", "Full screen; Escape leaves it"],
       ["[", "Fold the sidebar"],
+      ["]", "Fold the list beside a page"],
       ["Ctrl + ← / →", "Previous / next place in the sidebar"],
       ["← / →", "Previous / next tab of the page"],
       ["Ctrl + Tab", "Next tab; with Shift the previous"],
@@ -178,6 +179,8 @@ const shortcutGroups: ShortcutGroup[] = [
     module: "workspace",
     shortcuts: [
       ["↑ / ↓ in the list", "Previous / next note"],
+      ["Ctrl or Shift + click", "Choose several; Ctrl + A all"],
+      ["Delete · Ctrl + Z", "To Trash what is chosen · undo"],
       ["/ in a page", "Add a block"],
       ["Ctrl + Enter", "Open the link at the caret"],
     ],

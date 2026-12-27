@@ -49,7 +49,7 @@
     hasUnsavedChanges: () => boolean;
     editHome: () => void;
     showModes: () => void;
-    createCanvasPage: () => Promise<boolean>;
+    makeInFull: () => Promise<boolean>;
     handleKey: (event: KeyboardEvent) => Promise<boolean>;
   };
   type WorkspaceTab = {
@@ -362,8 +362,8 @@
     if (event.shiftKey) return;
     if (key === "o") claim(event, () => (overview = true));
     else if (key === "y" && context !== "text") claim(event, () => (carousel = true));
-    // In a full-screen canvas Ctrl + T starts a new page there instead of a tab.
-    else if (key === "t") claim(event, async () => { if (!await activeTab.pane?.createCanvasPage()) newTab(); });
+    // In full screen in Notes Ctrl + T makes another one there instead of a tab.
+    else if (key === "t") claim(event, async () => { if (!await activeTab.pane?.makeInFull()) newTab(); });
   }
   function claim(event: KeyboardEvent, run: () => unknown, repeats = false) {
     event.preventDefault();
@@ -390,7 +390,7 @@
     if (context === "terminal") return;
     const arrow = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
     if (context === "text") {
-      if (event.key === "Escape") { target?.blur(); event.preventDefault(); }
+      if (event.key === "Escape") { if (panelFullscreen?.active()) panelFullscreen.exit(); else target?.blur(); event.preventDefault(); }
       return;
     }
     // Ctrl + ← / →: the sidebar's places, in its order.

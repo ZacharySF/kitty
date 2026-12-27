@@ -118,12 +118,12 @@ test("the one list opens pages and quick notes, narrows by kind, notebook and wo
   await page.getByRole("searchbox", { name: "Search notes" }).fill("");
   await openPage(page, "Consistent hashing");
   await titleIs(page, "Consistent hashing");
-  await choose(page, "Hide the list");
+  await page.getByRole("button", { name: "Hide the list of notes" }).click();
   assert.equal(await list(page).isVisible(), false, "the list did not fold");
   await page.reload();
   await title(page).waitFor();
   assert.equal(await list(page).isVisible(), false, "the list came back after a reload");
-  await page.getByRole("button", { name: "Show the list" }).click();
+  await page.getByRole("button", { name: "Show the list of notes" }).click();
   await list(page).waitFor();
   assert.deepEqual(problems, []);
   await context.close();

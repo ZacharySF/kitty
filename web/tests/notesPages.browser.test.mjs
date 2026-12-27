@@ -117,7 +117,7 @@ describe("notes pages", () => {
     const { page, problems, context } = await onPage();
     const current = await title(page).inputValue();
     await makePage(page, "Second page");
-    await row(page, current).first().click({ modifiers: ["Control"] });
+    await row(page, current).first().click({ button: "middle" });
     await page.getByRole("button", { name: "Tabs, 2 open" }).waitFor();
     await shows(page, current);
     await page.keyboard.press("Control+Tab");
@@ -168,20 +168,18 @@ describe("notes pages", () => {
     await context.close();
   });
 
-  test("Ctrl+F while typing fills the window with the page and keeps the caret; Escape leaves", async () => {
+  test("Ctrl+F while typing fills the screen with the page and keeps the caret; Escape leaves", async () => {
     const { page, problems, context } = await onPage({ viewport: { width: 1280, height: 850 } });
-    const view = page.locator('[data-kitty-panel="view"]:not([hidden])');
+    const view = page.locator('[data-kitty-panel="page"]');
     const before = await rect(view), size = page.viewportSize();
     await title(page).click();
     await page.keyboard.press("Control+F");
     await until(async () => (await rect(view)).width === size.width, "the page filled the window");
     assert.equal(await title(page).evaluate((node) => node === document.activeElement), true, "the shortcut took the caret");
-    // While typing, Escape first leaves the field (the app's rule), then full screen.
-    await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     await until(async () => (await rect(view)).width === before.width, "Escape left full screen");
-    await choose(page, /^Full screen/);
-    await until(async () => (await rect(view)).width === size.width, "⋯ filled the window");
+    await page.getByRole("button", { name: "Full screen", exact: true }).click();
+    await until(async () => (await rect(view)).width === size.width, "the button filled the screen");
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -245,7 +243,7 @@ describe("notes canvas tools", () => {
   test("canvas fullscreen keeps the same bottom pill instead of a second toolbar", async () => {
     const { page, problems, context } = await onPage({ viewport: { width: 1280, height: 850 } });
     await openCanvas(page);
-    await choose(page, /^Full screen/);
+    await page.getByRole("button", { name: "Full screen", exact: true }).click();
     await page.getByRole("button", { name: "Exit full screen", exact: true }).waitFor({ state: "attached" });
     const tools = page.getByRole("toolbar", { name: "Drawing tools" });
     await tools.waitFor();

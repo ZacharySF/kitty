@@ -34,7 +34,7 @@
   } = $props();
   const trail = $state<WorkspaceTrail>({ section: null, root: null, nodes: [] });
   let status = $state<SaveStatus | null>(null);
-  const head = $state<PageHeadParts>({ tabs: null, menu: [], actions: null });
+  const head = $state<PageHeadParts>({ tabs: null, list: null, menu: [], actions: null });
   /** A place of several pages goes by its own name; one of a single page, by that page's ("Rika", whose place is "Chat"). */
   const title = $derived((place && (place.tabs.length > 1 || place.inside.length) ? place.label : navItem(view, activeModules.views)?.label) ?? "");
   provideWorkspaceContext({
@@ -70,8 +70,7 @@
   let settings: { hasUnsavedChanges: () => boolean } | undefined = $state();
   let notes: {
     hasUnsavedChanges: () => boolean;
-    isCanvasFullscreen: () => boolean;
-    newCanvasPage: () => Promise<void>;
+    makeInFull: () => Promise<boolean>;
   } | undefined = $state();
 
   export function breadcrumbs() { return trail; }
@@ -87,17 +86,19 @@
   /** Ctrl + Shift + Space: home's board is edited. Ctrl + Shift + M: its modes are shown. */
   export function editHome() { home?.edit(); }
   export function showModes() { home?.showModes(); }
-  export async function createCanvasPage(): Promise<boolean> {
-    if (!active || !notes?.isCanvasFullscreen()) return false;
-    await notes.newCanvasPage();
-    return true;
-  }
+  /** Ctrl + T in full screen in Notes makes another one there; false anywhere else. */
+  export async function makeInFull(): Promise<boolean> { return active && (await notes?.makeInFull() ?? false); }
   export async function handleKey(event: KeyboardEvent): Promise<boolean> {
     if (!active) return false;
     // "/" asks Rika, whose field is home's own.
     if (event.key === "/" && view === "today") {
       event.preventDefault();
       home?.focusSearch();
+      return true;
+    }
+    if (event.key === "]" && head.list) {
+      event.preventDefault();
+      head.list.toggle();
       return true;
     }
     if (view === "pipeline") return await pipeline?.handleKey(event) ?? false;

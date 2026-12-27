@@ -11,7 +11,8 @@ records.
 Operations (each targets one block of this page):
 
 - ``insert``  {id, type, parent, key, props?, text?, created?, updated?}
-- ``set``     {id, props?, type?}: a ``None`` property value removes the key
+- ``set``     {id, props?, type?, updated?}: a ``None`` property value removes the key;
+  ``updated`` keeps a time where the change is nothing anyone wrote (to Trash and back)
 - ``text``    {id, text} replaces; {id, at, del, ins} splices (code points)
 - ``move``    {id, parent, key}: refused when it would create a cycle
 - ``delete``  {id}: moves the block and its live subtree to Trash (``deleted_at``)
@@ -297,7 +298,7 @@ class OrderedPageDoc:
             else:
                 item.properties[key] = value
         if "type" in op or any(is_edit_key(key) for key in props):
-            item.updated_at = at
+            item.updated_at = _stamp(op.get("updated"), at)
         self._touch(item.id)
 
     def _op_text(self, op: dict, at: str) -> None:

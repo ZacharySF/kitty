@@ -270,7 +270,7 @@ Links you kept to a page that is now part of another still open the right one: `
 | / | Ask Rika (in Find it searches the jobs) |
 | Ctrl + N · Ctrl + Shift + N | New note page · quick note |
 | Ctrl + F | Full screen for the page or panel in use; Escape leaves it |
-| [ | Fold the sidebar |
+| [ · ] | Fold the sidebar · the list beside a page |
 | Ctrl + ← / → · ← / → | Next place · next tab of the page |
 | Ctrl + Tab · Ctrl + T · Ctrl + W · Ctrl + O | Next tab · new · close · every open tab |
 | Ctrl + Y | Slide through your themes; Enter keeps one, Escape goes back |
@@ -284,7 +284,8 @@ key goes to the shell except Ctrl + Shift + F (full screen) and Escape, which le
 a plain browser the browser itself may take Ctrl + N, Ctrl + T and Ctrl + W; the desktop app
 always passes them on.
 
-Full screen fills the rika! window; it does not change the window itself.
+Full screen takes the whole screen and shows nothing but the page or panel. A browser that
+refuses it fills its own window instead.
 
 ## Settings
 
@@ -531,9 +532,22 @@ One list holds everything you write: pages, quick notes, sheets, maps and docume
 they last changed. The list's title filters it by kind or notebook, and has the notebooks,
 folders, **Trash…** and **Storage and privacy…**. Its search looks through the text of
 everything, not only titles. Right-click a row, or use its ⋯, to open it in a new tab, add it
-to favourites (they stay on top), move it to a notebook or delete it. Deleted things go to
-Trash for 30 days, with Undo; a map is deleted for good. The calendar button opens today's
-page, the same one all day.
+to favourites (they stay on top), move it to a notebook or delete it. A middle click opens it
+in a new tab too. Deleted things go to Trash for 30 days, with Undo. The calendar button opens
+today's page, the same one all day.
+
+To delete many: Ctrl + click adds a row, Shift + click takes all up to it, Ctrl + A all that
+the search and filter show. With a finger or the pen, hold a row, then tap others; a drag down
+the left edge takes what it passes. Delete, or the bar under the list, puts them in Trash
+together, and Undo (Ctrl + Z) brings them all back. Escape lets go of them.
+
+The button before the page's name folds the list away, as `]` does, and brings it back; so does
+the name of the open note up there. Goals has the same button.
+
+The full screen button gives what is open the whole screen, with nothing beside it: it is in
+the header, and for a drawing in the canvas corner under the zoom. The same button in the
+corner, Ctrl + F or Escape leaves. The page's controls wait above the top edge: move there, or
+press the small grip.
 
 Every one has a link: `#notes/12`, `#quick-notes/3`, `#sheets/3`, `#schema/3`,
 `#documents/3`; `#schema/new` makes a map.
@@ -576,8 +590,9 @@ A line's width follows the pen's pressure, or the speed when there is none. Pres
 again to choose a fountain pen, a ballpoint or a pencil, which shades when you tilt it. The pen's
 eraser end erases, and so does its upper button; with the lower one held, draw a loop around what
 you want to pick up. **Pen only** lets fingers pan and zoom but not draw, and a palm that rests
-while the pen is near is ignored. In a full-screen canvas the page's controls wait above the top
-edge, and two taps at the middle of the left or right edge turn the page.
+while the pen is near is ignored. In full screen two taps at the
+middle of the left or right edge turn the page. The round target under the zoom brings the whole
+drawing into sight, never larger than it was drawn.
 
 **Pen check…** in the page's ⋯ takes twenty seconds of scribbling and keeps what your pen delivers
 (rate, pressure, tilt, buttons) in `data/pen-check.json`, so the ink can be tuned to it.

@@ -5,20 +5,26 @@
   import { BLOCK_DRAG_TYPE } from "../BlockEditor.svelte";
   import OverflowMenu, { type OverflowItem } from "../ui/OverflowMenu.svelte";
   import { toneOf } from "../ui/tile";
+  import { useWorkspaceContext } from "../workspaceContext.svelte";
+  import { Picked } from "./picked.svelte";
   import { groupsOf, itemKey, shortTime, type Folder, type NoteFilter, type NoteItem, type Notebook } from "./place";
 
-  /** The one list of everything written: what is shown on top, a search, then the rows by day. */
-  let { items, current, filter = $bindable("all"), query = $bindable(""), notebooks, folders, now, ready, onopen, ontoday, onname, ontrash, onstorage, actions, onblocks }: {
+  /** The one list of everything written: what is shown on top, a search, then the rows by day. Several rows can be chosen
+      together; while they are, one bar at the foot says how many and deletes them. */
+  let { items, current, visible, filter = $bindable("all"), query = $bindable(""), notebooks, folders, now, ready, onopen, ondelete, ontoday, onname, ontrash, onstorage, actions, onblocks }: {
     /** What passes the filter and the search, newest first. */
     items: NoteItem[];
     /** The `itemKey` of what is open. */
     current: string;
+    /** Whether the list is on screen: not folded away, not behind what a phone shows. */
+    visible: boolean;
     filter?: NoteFilter;
     query?: string;
     notebooks: Notebook[]; folders: Folder[];
     now: Date;
     ready: boolean;
     onopen: (item: NoteItem, newTab: boolean) => void;
+    ondelete: (items: NoteItem[]) => Promise<void>;
     ontoday: () => void;
     /** Name a new folder or notebook (id 0), or change one. */
     onname: (kind: "folder" | "notebook", id: number) => void;
@@ -83,19 +89,90 @@
   // What opens from a link, a search or New comes into sight in the list.
   let rows = $state<HTMLElement>();
   $effect(() => {
-    if (!current || !ready) return;
+    if (!current || !ready || !visible) return;
     void tick().then(() => rows?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" }));
   });
-  function step(event: KeyboardEvent) {
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    const rows = [...(event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>("button.row")];
-    const at = rows.indexOf(document.activeElement as HTMLElement);
-    if (at < 0) return;
+
+  // ── Several at once ───────────────────────────────────────────────────────
+  const pane = useWorkspaceContext();
+  const picked = new Picked();
+  const order = $derived(groups.flatMap((group) => group.items.map(itemKey)));
+  /** What is chosen and shown: a row the search or the filter hides is neither counted nor deleted. */
+  const chosen = $derived(picked.some ? items.filter((item) => picked.has(itemKey(item))) : []);
+  let bar = $state<HTMLElement>();
+  const rowOf = (key: string) => rows?.querySelector<HTMLElement>(`[data-key="${key}"]`);
+  /** The pointer that is down: how it began, and what it has done, so its click does nothing more. */
+  let kind = "", used = false, sweep = "", hold: ReturnType<typeof setTimeout> | undefined, at = { x: 0, y: 0 };
+  function down(event: PointerEvent, key: string) {
+    kind = event.pointerType;
+    used = false;
+    sweep = "";
+    if (event.button !== 0) return;
+    at = { x: event.clientX, y: event.clientY };
+    // A finger or the pen resting on a row chooses it; from the rows' left edge a drag chooses all it passes.
+    if (kind !== "mouse") hold = setTimeout(() => { used = true; sweep = ""; picked.toggle(key); }, 450);
+    if (kind !== "touch" && event.clientX - (event.currentTarget as HTMLElement).getBoundingClientRect().left < 24) sweep = key;
+  }
+  function move(event: PointerEvent) {
+    if (Math.hypot(event.clientX - at.x, event.clientY - at.y) > 8) clearTimeout(hold);
+    if (!sweep) return;
+    const over = (event.target as Element).closest<HTMLElement>("[data-key]")?.dataset.key;
+    if (!over || (over === sweep && !used)) return;
+    if (!used) picked.from(sweep);
+    used = true;
+    picked.range(over, order);
+  }
+  function up() {
+    clearTimeout(hold);
+    sweep = "";
+  }
+  function press(event: MouseEvent, item: NoteItem) {
+    const key = itemKey(item), pointer = event.detail > 0;
+    if (pointer && used) return;
+    if (event.shiftKey) picked.range(key, order, current);
+    else if (event.ctrlKey || event.metaKey) picked.toggle(key, order.includes(current) ? current : "");
+    else if (pointer && kind !== "mouse" && chosen.length) picked.toggle(key);
+    else {
+      picked.clear();
+      picked.from(key);
+      return onopen(item, false);
+    }
+    rowOf(key)?.focus({ preventScroll: true });
+  }
+  async function remove() {
+    const gone = chosen;
+    picked.clear();
+    await ondelete(gone);
+    await tick();
+    if (document.activeElement === document.body) rows?.querySelector<HTMLElement>('[aria-current="page"]')?.focus({ preventScroll: true });
+  }
+  /** The list's keys, with the focus in it or, while rows are chosen, nowhere in particular. */
+  function keydown(event: KeyboardEvent) {
+    const target = event.target as HTMLElement;
+    if (!pane.active || !visible || event.altKey) return;
+    if (!rows?.contains(target) && !(chosen.length && (bar?.contains(target) || target === document.body || target.matches('main, [data-kitty-panel="view"]')))) return;
+    const ctrl = event.ctrlKey || event.metaKey;
+    if (ctrl && !event.shiftKey && event.key.toLowerCase() === "a") picked.all(order);
+    else if (chosen.length && !ctrl && (event.key === "Delete" || event.key === "Backspace")) void remove();
+    else if (chosen.length && event.key === "Escape") picked.clear();
+    else return;
     event.preventDefault();
-    rows[at + (event.key === "ArrowDown" ? 1 : -1)]?.focus();
+  }
+  /** ↑ and ↓ step from row to row; with Shift they choose on the way, and Ctrl Enter adds the one they are on. */
+  function step(event: KeyboardEvent) {
+    const key = (document.activeElement as HTMLElement).dataset.key, adds = event.key === "Enter" && (event.ctrlKey || event.metaKey);
+    if (!key || (!adds && event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
+    event.preventDefault();
+    if (adds) return picked.toggle(key);
+    const next = order[order.indexOf(key) + (event.key === "ArrowDown" ? 1 : -1)];
+    if (!next) return;
+    if (event.shiftKey) picked.range(next, order, key);
+    else picked.from(next);
+    rowOf(next)?.focus();
   }
 </script>
 
+<svelte:window onkeydowncapture={keydown} onpointerup={up} onpointercancel={up} />
 <div class="head">
   <div class="top">
     <OverflowMenu items={choices} label="Show" placement="bottom-start">
@@ -106,16 +183,16 @@
   <label class="search-field"><Icon name="search" size={15} /><input type="search" aria-label="Search notes" placeholder="Search" bind:value={query} /></label>
 </div>
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions (↑ and ↓ step from row to row) -->
-<nav bind:this={rows} aria-label="Everything written" onkeydown={step}>
+<nav bind:this={rows} aria-label="Everything written" class:choosing={chosen.length > 0} onkeydown={step} onpointermove={move}>
   {#each groups as group (group.label)}
     <h2>{group.label}</h2>
     {#each group.items as item (itemKey(item))}
       {@const key = itemKey(item)}
       {@const colour = tone(item)}
       <div class="slot" class:target={target === key} role="presentation" onpointerenter={() => (pointed = key)} onfocusin={() => (focused = key)}
-        oncontextmenu={(event) => { event.preventDefault(); menu = key; }}>
-        <button type="button" class="row choice" aria-current={key === current ? "page" : undefined}
-          onclick={(event) => onopen(item, event.ctrlKey || event.metaKey)} onauxclick={(event) => { if (event.button === 1) { event.preventDefault(); onopen(item, true); } }}
+        oncontextmenu={(event) => { event.preventDefault(); if (!used && !chosen.length && kind !== "touch") menu = key; }}>
+        <button type="button" class="row choice" data-key={key} aria-current={key === current ? "page" : undefined} aria-pressed={chosen.length ? picked.has(key) : undefined}
+          onpointerdown={(event) => down(event, key)} onmousedown={(event) => { if (event.shiftKey) event.preventDefault(); }} onclick={(event) => press(event, item)} onauxclick={(event) => { if (event.button === 1) { event.preventDefault(); onopen(item, true); } }}
           ondragover={(event) => { if (item.kind === "notes" && event.dataTransfer?.types.includes(BLOCK_DRAG_TYPE)) { event.preventDefault(); target = key; } }}
           ondragleave={() => (target = "")} ondrop={(event) => { target = ""; if (item.kind === "notes") onblocks(item.id, event); }}>
           <strong>{item.title || "Untitled"}</strong>
@@ -123,11 +200,19 @@
           {#if colour}<i class="tone" style:background={colour}></i>{/if}
           {#if ICONS[item.kind]}<span class="kind"><Icon name={ICONS[item.kind]!} size={13} /></span>{/if}
         </button>
-        {#if [pointed, focused, menu].includes(key)}<div class="more"><OverflowMenu items={actions(item)} label={`${item.title || "Untitled"} actions`} bind:open={() => menu === key, (on) => (menu = on ? key : menu === key ? "" : menu)} /></div>{/if}
+        {#if !chosen.length && [pointed, focused, menu].includes(key)}<div class="more"><OverflowMenu items={actions(item)} label={`${item.title || "Untitled"} actions`} bind:open={() => menu === key, (on) => (menu = on ? key : menu === key ? "" : menu)} /></div>{/if}
       </div>
     {/each}
   {:else}{#if ready}<p>{query ? "Nothing found" : "Nothing here yet"}</p>{/if}{/each}
 </nav>
+<p class="sr-only" role="status">{chosen.length ? `${chosen.length} selected` : ""}</p>
+{#if chosen.length}
+  <div class="bar" role="group" aria-label="Selected notes" bind:this={bar}>
+    <span>{chosen.length} selected</span>
+    <button type="button" class="button" aria-keyshortcuts="Delete" title="Delete · Del" onclick={() => void remove()}>Delete</button>
+    <button type="button" class="icon-button" aria-label="Clear selection" aria-keyshortcuts="Escape" title="Clear selection · Esc" onclick={() => { picked.clear(); rowOf(current)?.focus({ preventScroll: true }); }}><Icon name="close" size={14} /></button>
+  </div>
+{/if}
 
 <style>
   .head { display: grid; flex: none; gap: 8px; padding: 12px 12px 6px; }
@@ -141,7 +226,9 @@
   h2:first-child { margin-top: 10px; }
   /* Hundreds of rows: those out of sight are neither laid out nor painted. */
   .slot { position: relative; content-visibility: auto; contain-intrinsic-size: auto 64px; }
-  .row { display: grid; gap: 3px; width: 100%; padding: 10px 34px 11px 14px; border-radius: min(10px, var(--r-panel)); background: none; text-align: left; }
+  .row { display: grid; gap: 3px; width: 100%; padding: 10px 34px 11px 14px; border-radius: min(10px, var(--r-panel)); background: none; text-align: left; user-select: none; }
+  /* While rows are chosen the fill says which; the open one has it only if it is among them. */
+  .choosing .row[aria-pressed="false"]:not(:hover) { background: none; }
   .target > .row { box-shadow: inset 0 0 0 2px var(--accent); }
   strong { overflow: hidden; font: 600 15px / 1.35 var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
   .line { overflow: hidden; color: var(--muted); font: 400 13.5px / 1.4 var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
@@ -151,5 +238,7 @@
   .more { position: absolute; top: 50%; right: 4px; translate: 0 -50%; }
   /* The menu takes the corner its row's marks stand in. */
   .slot:has(.more) :is(.tone, .kind) { visibility: hidden; }
-  p { margin: 24px 14px; color: var(--muted); }
+  nav > p { margin: 24px 14px; color: var(--muted); }
+  .bar { display: flex; align-items: center; flex: none; gap: 6px; padding: 8px 8px 8px 22px; border-top: 1px solid var(--hairline); }
+  .bar span { flex: 1; font-variant-numeric: tabular-nums; }
 </style>

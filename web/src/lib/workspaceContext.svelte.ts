@@ -21,8 +21,17 @@ export type PageTabs = {
   current: string;
   select: (id: string) => void;
 };
+/** A list the page has beside what is open in it: the header's first button folds it away and brings it back, as `]` does. */
+export type PageList = {
+  /** What it lists ("notes"). */
+  label: string;
+  folded: boolean;
+  /** The name of what is open, which the header says while the list does not. */
+  open: string;
+  toggle: () => void;
+};
 /** What the page on screen puts in the header the app draws for it (PageHead.svelte). */
-export type PageHeadParts = { tabs: PageTabs | null; menu: OverflowItem[]; actions: Snippet | null };
+export type PageHeadParts = { tabs: PageTabs | null; list: PageList | null; menu: OverflowItem[]; actions: Snippet | null };
 
 export type WorkspaceContext = {
   readonly id: string;
@@ -67,6 +76,10 @@ function hold<K extends keyof PageHeadParts>(part: K, value: () => PageHeadParts
 /** In a page's script: its tabs in the header, while it is on screen. ← / → step through them. */
 export function usePageTabs(tabs: () => PageTabs | null): void {
   hold("tabs", tabs, null);
+}
+/** In a page's script: the list it has beside what is open, unless a phone shows one of the two at a time. */
+export function usePageList(list: () => PageList | null): void {
+  hold("list", list, null);
 }
 /** In a page's script: its rarer actions, in the header's ⋯ menu. */
 export function usePageMenu(items: () => OverflowItem[]): void {

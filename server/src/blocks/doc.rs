@@ -431,6 +431,7 @@ impl PageDoc {
         self.get(&bid)?;
         let props = props(op.get("props"))?;
         let kind = if op.contains_key("type") { Some(kind(op.get("type"))?) } else { None };
+        let updated = stamp(op.get("updated"), at)?;
         let item = self.blocks.get_mut(&bid).expect("checked above");
         let edited = kind.is_some() || props.keys().any(|key| is_edit_key(key));
         if let Some(kind) = kind {
@@ -444,7 +445,7 @@ impl PageDoc {
             }
         }
         if edited {
-            item.updated_at = at.to_owned();
+            item.updated_at = updated;
         }
         self.touch(&bid);
         Ok(())

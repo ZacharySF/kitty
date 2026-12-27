@@ -201,6 +201,7 @@ export function bounds(elements: CanvasElement[]): Bounds | null {
     h: Math.max(...elements.map((e) => e.y + e.h)) - y,
   };
 }
+/** Everything in sight, in the middle; never larger than it was drawn. */
 export function fit(
   elements: CanvasElement[],
   width: number,
@@ -211,7 +212,7 @@ export function fit(
   const zoom = Math.max(
     0.05,
     Math.min(
-      3,
+      1,
       (width - 100) / Math.max(b.w, 50),
       (height - 100) / Math.max(b.h, 50),
     ),

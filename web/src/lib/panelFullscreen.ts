@@ -1,11 +1,16 @@
-/** Panel fullscreen is CSS-only: never request or exit native fullscreen. */
+import { api } from "./api.ts";
+
+/**
+ * Full screen: one panel, alone, on the whole screen. The panel fills the window (styles.css) and the window the screen,
+ * so its menus, drawers and dialogs still open above it.
+ */
 export const PANEL_ATTRIBUTE = "data-kitty-panel";
 /**
  * Terminal views must put data-kitty-terminal on their root, including around
  * their hidden input/textarea. Bare letter shortcuts then belong to the shell.
- * Ctrl+F toggles panel fullscreen everywhere, typing included, except in a
+ * Ctrl+F toggles full screen everywhere, typing included, except in a
  * terminal (the shell's forward-char); Ctrl+Shift+F works there too. Escape
- * exits it while active. Views offer the same toggle as a visible button.
+ * leaves it. Views offer the same toggle as a visible button.
  */
 export const TERMINAL_ATTRIBUTE = "data-kitty-terminal";
 export const FULLSCREEN_ATTRIBUTE = "data-panel-fullscreen";
@@ -34,11 +39,17 @@ export function focusContext(target: unknown): FocusContext {
   return "other";
 }
 
+/** Whether the focus is in an open popover (ui/Popover.svelte). */
+function inMenu(target: unknown): boolean {
+  for (let node = isElement(target) ? target : null; node; node = node.parentElement) if (node.hasAttribute("popover")) return true;
+  return false;
+}
+
 type PanelEnvironment = {
   root: Pick<HTMLElement, "setAttribute" | "removeAttribute">;
   /** The page on screen, header included. */
   view(): HTMLElement | null;
-  /** The panel a page is as a whole (a terminal, the Brain): what fills the screen instead of the page around it. */
+  /** The panel a page is as a whole (a terminal, what is open in Notes): what fills the screen instead of the page around it. */
   pagePanel(view: HTMLElement): HTMLElement | null;
   blocked(): boolean;
   activeElement(): unknown;
@@ -53,12 +64,17 @@ export interface PanelFullscreen {
 }
 export function createPanelFullscreen(env: PanelEnvironment): PanelFullscreen {
   let current: HTMLElement | null = null;
+  /** What had the focus outside the panel that took it: it gets it back. */
+  let opener: { focus?: (options?: FocusOptions) => void } | null = null;
   function exit() {
     if (!current) return;
     current.removeAttribute(FULLSCREEN_ATTRIBUTE);
     env.root.removeAttribute(FULLSCREEN_ATTRIBUTE);
-    current = null;
+    const focused = env.activeElement();
+    const back = current.contains(focused as Node | null) && focusContext(focused) === "other" ? opener : null;
+    current = opener = null;
     env.changed?.(null);
+    back?.focus?.({ preventScroll: true });
   }
   function panelFor(target: unknown): HTMLElement | null {
     const view = env.view();
@@ -73,7 +89,11 @@ export function createPanelFullscreen(env: PanelEnvironment): PanelFullscreen {
     current = panel;
     panel.setAttribute(FULLSCREEN_ATTRIBUTE, "");
     env.root.setAttribute(FULLSCREEN_ATTRIBUTE, "");
-    if (!panel.contains(env.activeElement() as Node | null)) panel.focus({ preventScroll: true });
+    const focused = env.activeElement();
+    if (!panel.contains(focused as Node | null)) {
+      opener = focused as HTMLElement | null;
+      panel.focus({ preventScroll: true });
+    }
     env.changed?.(panel);
   }
   function keydownCapture(event: KeyboardEvent) {
@@ -84,8 +104,8 @@ export function createPanelFullscreen(env: PanelEnvironment): PanelFullscreen {
     // Bare F never steals typing; Ctrl+F works everywhere but a terminal, the chord everywhere.
     const ctrlF = event.ctrlKey && !event.shiftKey && context !== "terminal";
     const switching = f && (chord || ctrlF || (context === "other" && !event.ctrlKey && !event.shiftKey));
-    // While typing, the app's Escape leaves the field first; the next Escape exits.
-    const escape = event.key === "Escape" && !event.ctrlKey && !event.shiftKey && current !== null && context !== "text";
+    // An open menu closes first. While typing, the field sees Escape first too: what it leaves, the app hands to `exit`.
+    const escape = event.key === "Escape" && !event.ctrlKey && !event.shiftKey && current !== null && context !== "text" && !inMenu(event.target);
     if (!switching && !escape) return;
     if (!(current ?? panelFor(event.target))?.isConnected) return;
     // Own these keys before any view can reinterpret F as a page action.
@@ -99,6 +119,16 @@ export function createPanelFullscreen(env: PanelEnvironment): PanelFullscreen {
 /** Fired on the window whenever a panel enters or leaves fullscreen. */
 export const PANEL_FULLSCREEN_EVENT = "kitty-panel-fullscreen";
 let installed: PanelFullscreen | null = null;
+
+/**
+ * The window on the whole screen and back. The desktop app is asked to do it: WebKitGTK's own full screen ends at every
+ * typed "f". A browser does it itself; one that refuses still fills its window.
+ */
+function wholeScreen(doc: Document, on: boolean) {
+  if (doc.documentElement.dataset.window === "transparent") void api("/desktop/command", { command: on ? "fullscreen-on" : "fullscreen-off" }).catch(() => {});
+  else if (on) void doc.documentElement.requestFullscreen?.().catch(() => {});
+  else if (doc.fullscreenElement === doc.documentElement) void doc.exitFullscreen().catch(() => {});
+}
 /** The visible Full screen buttons call this with themselves; a no-op before the app installs. */
 export function togglePanelFullscreen(from: Element) {
   installed?.toggle(from);
@@ -109,12 +139,21 @@ export function installPanelFullscreen(win: Window, doc: Document) {
   const panels = createPanelFullscreen({
     root: doc.documentElement,
     view: () => doc.querySelector<HTMLElement>(`[${PANEL_ATTRIBUTE}="view"]:not([hidden])`),
-    pagePanel: (view) => view.querySelector<HTMLElement>(`:scope > .page-body > [${PANEL_ATTRIBUTE}]`),
+    pagePanel: (view) => view.querySelector<HTMLElement>(`:scope > .page-body > [${PANEL_ATTRIBUTE}], :scope [${PANEL_ATTRIBUTE}="page"]`),
     blocked: () => Boolean(doc.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')),
     activeElement: () => doc.activeElement,
-    changed: () => win.dispatchEvent(new Event(PANEL_FULLSCREEN_EVENT)),
+    changed: (panel) => {
+      wholeScreen(doc, panel !== null);
+      win.dispatchEvent(new Event(PANEL_FULLSCREEN_EVENT));
+    },
   });
   installed = panels;
+  // A browser leaves by keys of its own (Escape, F11), and may only grant what was given up meanwhile.
+  const screenChanged = () => {
+    if (!doc.fullscreenElement) panels.exit();
+    else if (!panels.active()) wholeScreen(doc, false);
+  };
+  doc.addEventListener("fullscreenchange", screenChanged);
   // Canvas surfaces are not tab stops. Clicking them focuses their panel so F
   // targets the graph rather than the enclosing workspace view.
   const focusPanel = (event: PointerEvent) => {
@@ -132,6 +171,7 @@ export function installPanelFullscreen(win: Window, doc: Document) {
     dispose() {
       win.removeEventListener("keydown", panels.keydownCapture, true);
       win.removeEventListener("pointerdown", focusPanel);
+      doc.removeEventListener("fullscreenchange", screenChanged);
       panels.exit();
       if (installed === panels) installed = null;
     },

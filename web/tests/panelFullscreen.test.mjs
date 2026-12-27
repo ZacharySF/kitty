@@ -1,4 +1,4 @@
-// Panel fullscreen never changes native fullscreen or steals typing.
+// Full screen for one panel never steals typing.
 // node --experimental-strip-types --test tests/panelFullscreen.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
