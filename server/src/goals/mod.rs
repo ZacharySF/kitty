@@ -29,7 +29,7 @@ const KINDS: [(&str, Option<&str>, Option<&str>, &str); 9] = [
     ("task", Some("workspace"), Some("calendar"), "task"),
     ("job", Some("applyai"), Some("jobs"), "job"),
     ("study_session", Some("workspace"), None, "study session"),
-    ("math_topic", Some("workspace"), Some("math"), "math topic"),
+    ("math_topic", Some("math"), Some("math"), "math topic"),
     ("opportunity", Some("workspace"), None, "opportunity"),
     ("event", Some("workspace"), Some("calendar"), "event"),
     ("mail", None, None, "email"),

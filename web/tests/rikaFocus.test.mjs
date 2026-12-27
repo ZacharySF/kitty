@@ -37,11 +37,17 @@ test('a bad kind, an empty title or a strange id never reaches the backend', () 
 test('each kind of item offers two or three things to ask', () => {
   for (const kind of ['note_page', 'calendar_range', 'calendar_event', 'deck', 'course', 'math_topic', 'job', 'application',
     'resume', 'profile_section', 'reminder', 'document', 'map', 'goal', 'brain_node', 'quick_note']) {
-    const asks = focusSuggestions(kind);
+    const asks = focusSuggestions(kind, ['flashcards']);
     assert.ok(asks.length >= 2 && asks.length <= 3, kind);
   }
-  assert.ok(focusSuggestions('deck').includes('Quiz me on this deck'));
-  assert.ok(focusSuggestions('job').includes('How well do I match this job?'));
-  assert.deepEqual(focusSuggestions('unknown'), []);
-  assert.deepEqual(focusSuggestions(null), []);
+  assert.ok(focusSuggestions('deck', ['flashcards']).includes('Quiz me on this deck'));
+  assert.ok(focusSuggestions('job', []).includes('How well do I match this job?'));
+  assert.deepEqual(focusSuggestions('unknown', []), []);
+  assert.deepEqual(focusSuggestions(null, []), []);
+});
+
+test('nothing asks for flashcards while they are off', () => {
+  assert.ok(focusSuggestions('note_page', ['flashcards']).includes('Make flashcards from this page'));
+  assert.deepEqual(focusSuggestions('note_page', ['workspace']), ['Summarize this page', 'What should I add here?']);
+  assert.deepEqual(focusSuggestions('document', ['workspace']), ['Summarize this document']);
 });

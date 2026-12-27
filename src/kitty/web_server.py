@@ -134,10 +134,11 @@ ROUTE_MODULES: tuple[tuple[str, str], ...] = tuple(sorted((
         "/api/sources", "/api/finder", "/api/reports", "/api/mail", "/api/triage",
         "/api/postings", "/api/schema/jobs", "/api/schema/import-jobs", "/api/atlas/sections/jobs")),
     *((prefix, "workspace") for prefix in (
-        "/api/calendar", "/api/opportunities", "/api/study", "/api/flashcards", "/api/notes",
+        "/api/calendar", "/api/opportunities", "/api/study", "/api/notes",
         "/api/documents", "/api/schema", "/api/backlinks", "/api/ai/preview", "/api/ai/mind-map",
         "/api/ai/run", "/api/atlas/sections", "/api/quick-notes", "/api/sheets",
         "/api/blocks", "/api/tags", "/api/mirror", "/api/aspire", "/api/cram")),
+    *((prefix, "flashcards") for prefix in ("/api/flashcards", "/api/atlas/sections/flashcards")),
     ("/api/resume", "resume"),
     ("/api/math", "math"),
     ("/api/extensions/learnharness", "learnharness"),

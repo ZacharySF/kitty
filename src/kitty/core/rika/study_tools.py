@@ -286,19 +286,19 @@ def _read_document(ctx: Context, args: dict) -> Result:
 TOOLS = (
     Tool("list_decks", "List flashcard decks with how many cards each holds and how many are due now or new "
          "(subdecks included). Use it before quizzing or when the user asks what to review.",
-         obj(), "read", _list_decks, module="workspace"),
+         obj(), "read", _list_decks, module="flashcards"),
     Tool("quiz_cards", "Get due flashcards, most overdue first, with front and answer, to quiz the user in chat: "
          "ask the front, wait for their answer, then reveal. It does not record reviews; the Flashcards view does.",
          obj(deck=string("Deck name; its subdecks are included", maximum=200),
              deck_id=integer("Deck id, e.g. the open deck's, instead of its name"),
              limit=integer("How many cards (default 5)", maximum=20),
              include_new=boolean("Also add new, never-reviewed cards after the due ones")),
-         "read", _quiz_cards, module="workspace"),
+         "read", _quiz_cards, module="flashcards"),
     Tool("edit_card", "Change a flashcard's front (a cloze card's text) or back; note_id comes from search, "
          "quiz_cards or the open card.",
          obj(("note_id",), note_id=integer("Flashcard note id"), front=string("New front", maximum=10000),
              back=string("New back", minimum=0, maximum=10000)),
-         "change", _edit_card, _undo_edit_card, module="workspace"),
+         "change", _edit_card, _undo_edit_card, module="flashcards"),
     Tool("list_courses", "What the user is studying: their courses in Cram, the study app that is the Study page, nearest "
          "exam first, each with the steps left today, the next one and its exam. For what to study next, study plans and "
          "exam dates. Also the classes that notes, sheets and calendars are filed under.",

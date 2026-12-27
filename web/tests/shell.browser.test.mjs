@@ -128,13 +128,61 @@ describe("sidebar", () => {
     await context.close();
   });
 
-  test("a place whose module is off is not listed, and its link says which module it needs", async () => {
+  test("a place whose module is off is not listed, and its old link opens Home without a word", async () => {
     const { page, problems, context } = await open("brain", { modules: ["workspace"] });
     await place(page, "Home").waitFor();
     const listed = (await places(page).getByRole("link").allInnerTexts()).map((text) => text.trim());
     assert.ok(!listed.includes("Brain") && !listed.includes("Jobs"), `${listed}`);
     await at(page, "#today");
-    await page.getByRole("status").filter({ hasText: "Brain needs" }).waitFor();
+    assert.equal(await page.locator(".demo-notice").count(), 0);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("with Flashcards and Math off nothing on the page offers either: sidebar, old links, search, next step, keys and Home", async () => {
+    const modules = ["applyai", "resume", "workspace", "learnharness", "terminal", "voice", "brain"];
+    const home = { mode: "a", modes: [{ id: "a", name: "A", cards: ["today", "flashcards", "goals", "go-math"], places: { flashcards: [16, 13, 16, 14], "go-math": [0, 27, 10, 4] } }] };
+    const asked = [];
+    const setup = (context) => context.on("request", (request) => { if (/\/api\/(flashcards|math)/.test(request.url())) asked.push(request.url()); });
+    const { page, problems, context } = await open("flashcards", { modules, build: { ui: { home } }, setup });
+    await at(page, "#today");
+    await place(page, "Home").waitFor();
+    const words = /flash|\bcards?\b|\bdecks?\b|\bmath|\blesson|\bsprint/i;
+    assert.deepEqual((await places(page).getByRole("group", { name: "Study" }).getByRole("link").allInnerTexts()).map((text) => text.trim()), ["Study", "Notes"]);
+    // Home: their places are empty and Goals stands where it stood beside the card.
+    await page.locator('[data-card="goals"]').waitFor();
+    assert.deepEqual(await page.locator("[data-card]").evaluateAll((nodes) => nodes.map((node) => node.dataset.card)), ["ask", "today", "goals"]);
+    const column = (await rect(page.locator(".board"))).width / 48;
+    assert.equal(Math.round(((await rect(page.locator('[data-card="goals"]'))).x - (await rect(page.locator(".board"))).x) / column), 32);
+    await page.evaluate(() => (location.hash = "math"));
+    await at(page, "#today");
+    assert.equal(await page.locator(".demo-notice").count(), 0);
+    // What comes next: the demo has cards due and a lesson waiting.
+    await page.getByRole("button", { name: "What's next" }).click();
+    await page.locator(".next-list").waitFor();
+    // One of the demo's events is about a slide deck.
+    assert.doesNotMatch((await page.locator(".next-list").innerText()).replace("Frontend interview deck review", ""), words);
+    await page.keyboard.press("Escape");
+    // Search: the server leaves their records out (tests/test_flashcards_module.py), the page its own rows.
+    await page.route("**/api/search?*", (route) => patchReply(route, (body) => ({ ...body, hits: [] })));
+    await page.keyboard.press("Control+K");
+    for (const word of ["flash", "card", "math", "lesson", "sprint", "review", "drill"]) {
+      await page.getByRole("dialog", { name: "Search rika!" }).getByRole("combobox").fill(word);
+      await page.waitForTimeout(250);
+      assert.deepEqual((await page.getByRole("option").allInnerTexts()).filter((text) => words.test(text)), [], word);
+    }
+    await page.keyboard.press("Escape");
+    await onPage(page);
+    await page.keyboard.press("?");
+    const help = page.getByRole("dialog", { name: "Shortcuts" });
+    await help.waitFor();
+    assert.doesNotMatch((await help.innerText()).replaceAll("card in focus", ""), words);
+    await page.keyboard.press("Escape");
+    // Ctrl + Space on Home is search, as anywhere.
+    await onPage(page);
+    await page.keyboard.press("Control+Space");
+    await page.getByRole("dialog", { name: "Search rika!" }).waitFor();
+    assert.deepEqual(asked, []);
     assert.deepEqual(problems, []);
     await context.close();
   });

@@ -313,10 +313,10 @@ def test_the_first_open_moves_modules_yaml_and_the_settings_rows_into_the_build(
         connection.execute("UPDATE opportunity_settings SET interval_hours=48 WHERE id=1")
         connection.execute("UPDATE tag_settings SET mode='always' WHERE id=1")
     with open_workspace(Settings(root=root, db_path=db, demo=False)) as workspace:
-        assert workspace.config.modules == ("workspace", "terminal")
+        assert workspace.config.modules == ("workspace", "flashcards", "terminal")
     assert not (root / "config" / "modules.yaml").exists()
     build = read_build(root)
-    assert build["modules"] == ["workspace", "terminal"]
+    assert build["modules"] == ["workspace", "flashcards", "terminal"]
     assert build["settings"]["ai"] == {"model": "synthetic/model", "routing": "latency", "max_output_tokens": 2048,
                                        "daily_budget_usd": 2.5, "rika_fast_model": "", "rika_standard_model": "",
                                        "rika_deep_model": ""}

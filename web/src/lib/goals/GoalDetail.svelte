@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from "../Icon.svelte";
+  import { activeModules } from "../modules.svelte";
   import OverflowMenu, { type OverflowItem } from "../ui/OverflowMenu.svelte";
   import { decideMatch, deleteGoal, linkItem, loadGoal, setMeasure, unlinkItem, updateGoal } from "./api";
   import {
@@ -26,7 +27,8 @@
   let busy = $state(false);
   let error = $state("");
   let allFinds = $state(false);
-  const links = $derived(goal.links ?? []);
+  /** A math topic shows while Math is on; the link stays either way. */
+  const links = $derived((goal.links ?? []).filter((item) => item.kind !== "math_topic" || activeModules.enabled.includes("math")));
   const finds = $derived((goal.suggestions ?? []).filter((match) => match.status === "new"));
   const linked = $derived(new Set(links.map(linkKey)));
   const standing = $derived(goalState(goal));

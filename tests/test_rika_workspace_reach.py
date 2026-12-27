@@ -21,7 +21,7 @@ from kitty.core.rika.tools import Context, ToolError, validate
 from kitty.core.rika.workspace_tools import VIEWS, view_for
 
 REGISTRY = tools.registry()
-NEW = {"list_decks": ("read", "workspace"), "quiz_cards": ("read", "workspace"), "edit_card": ("change", "workspace"),
+NEW = {"list_decks": ("read", "flashcards"), "quiz_cards": ("read", "flashcards"), "edit_card": ("change", "flashcards"),
        "list_events": ("read", "workspace"), "list_courses": ("read", "workspace"),
        "log_study_session": ("change", "workspace"), "math_progress": ("read", "math"),
        "find_math_topics": ("read", "math"), "create_quick_note": ("change", "workspace"),
@@ -58,7 +58,7 @@ def test_new_tools_declare_their_effect_module_and_undo():
         assert tool.reversible == (effect == "change"), name
     workspace_only = SimpleNamespace(settings=SimpleNamespace(demo=True), modules=("workspace",))
     available = tools.available(workspace_only)
-    assert "list_decks" in available and "math_progress" not in available and "find_brain_nodes" not in available
+    assert "list_courses" in available and "list_decks" not in available and "math_progress" not in available and "find_brain_nodes" not in available
 
 
 # Views --------------------------------------------------------------------------

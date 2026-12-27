@@ -17,6 +17,7 @@ from kitty.core import calendar, concept_maps
 from kitty.core import companies as companies_core
 from kitty.core import sources as sources_core
 from kitty.core import tracks as tracks_core
+from kitty.core.builds.project import keep_flashcards
 from kitty.db import connect, migrate, pending_migrations
 from kitty.db.connection import transaction
 from kitty.settings import Settings
@@ -88,6 +89,8 @@ def open_workspace(
         raise ValueError(f"{resolved.db_path} has migrations rika-server has not applied")
     concept_maps.migrate(conn, resolved.data_dir / "exports")
     calendar.adopt_device_zone(conn, calendar.device_zone())
+    if modules is None and keep_flashcards(conn, resolved.root):
+        config = load_config(resolved.config_dir)
     if sync:
         sync_config_to_db(conn, config)
         sync_build_to_db(conn, resolved)

@@ -101,7 +101,7 @@ def rust(*args: str, stdin: str | None = None):
     return json.loads(done.stdout) if stdin is None else [json.loads(line) for line in done.stdout.splitlines()]
 
 
-def python_answer(conn, text, limit=20, kinds=None, modules=("applyai", "workspace")):
+def python_answer(conn, text, limit=20, kinds=None, modules=("applyai", "workspace", "flashcards")):
     try:
         return search.search(conn, text, limit=limit, kinds=kinds, modules=modules)
     except ValueError as exc:
@@ -148,11 +148,11 @@ def test_every_query_is_answered_as_python_answers_it(workspace):
     populate(conn, random.Random(7), size=40)
     search.sync(conn)
     db = str(workspace.settings.db_path)
-    cases = [(text, 20, None, ("applyai", "workspace")) for text in QUERIES]
-    cases += [(text, limit, None, ("applyai", "workspace")) for text in ("alpha", "a", "beta", "caf") for limit in (1, 2, 3, 7, 200, 0, 201)]
+    cases = [(text, 20, None, ("applyai", "workspace", "flashcards")) for text in QUERIES]
+    cases += [(text, limit, None, ("applyai", "workspace", "flashcards")) for text in ("alpha", "a", "beta", "caf") for limit in (1, 2, 3, 7, 200, 0, 201)]
     cases += [(text, 20, kinds, modules) for text in ("alpha", "spin", "studies", "naive")
               for kinds in (None, ["study_subject"], ["job", "calendar_event"], ["note_page", "tag", "quick_note"], ["nope"], [""])
-              for modules in (("applyai", "workspace"), ("workspace",), ("applyai",), ())]
+              for modules in (("applyai", "workspace", "flashcards"), ("applyai", "workspace"), ("workspace",), ("applyai",), ())]
     requests = "".join(json.dumps({"q": text, "limit": limit, "kinds": kinds, "modules": list(modules)}) + "\n"
                        for text, limit, kinds, modules in cases)
     answers = rust("search", db, stdin=requests)

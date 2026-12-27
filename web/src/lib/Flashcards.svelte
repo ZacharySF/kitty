@@ -14,6 +14,7 @@
   import MemoryStats from "./flashcards/stats/MemoryStats.svelte";
   import TransferDialog from "./flashcards/TransferDialog.svelte";
   import TypesDialog from "./flashcards/TypesDialog.svelte";
+  import { activeModules } from "./modules.svelte";
   import type { Deck, Overview, Reference, Round } from "./flashcards/types";
   import Icon from "./Icon.svelte";
   import PageActions from "./PageActions.svelte";
@@ -89,7 +90,8 @@
       ] as OverflowItem[] : []),
       { label: "New deck…", onselect: () => (dialog = { is: "deck", deck: null }) },
       { label: "Cloze or custom card", disabled: !canAdd, onselect: compose },
-      { label: "Draft cards with AI", disabled: !canAdd, onselect: () => (drafting = { text: "", pageId: "" }) },
+      // The routes that ask a model belong to Workspace.
+      ...(activeModules.enabled.includes("workspace") ? [{ label: "Draft cards with AI", disabled: !canAdd, onselect: () => (drafting = { text: "", pageId: "" }) }] : []),
       { separator: true },
       { label: "Practice…", disabled: !overview.stats.total, onselect: () => (dialog = { is: "practice" }) },
       ...(resumable ? [{ label: "Resume practice", onselect: () => start(resumable!) }] : []),

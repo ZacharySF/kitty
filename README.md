@@ -138,7 +138,8 @@ over. Everything stops if your system asks for less motion.
 | Module | What it brings |
 | --- | --- |
 | **Core** · always on | Home, Rika, tabs, search, settings and module selection. |
-| **Workspace** | Notes, drawings, sheets, mind maps, documents and floating quick notes; flashcards, calendar, tasks and goals. Study shows [Cram](https://github.com/nunera/cram), an app of its own you install once. |
+| **Workspace** | Notes, drawings, sheets, mind maps, documents and floating quick notes; calendar, tasks and goals. Study shows [Cram](https://github.com/nunera/cram), an app of its own you install once. |
+| **Flashcards** · optional | Decks and cards, reviewed on a schedule. |
 | **Terminal** · download | Your own [herdr](https://github.com/herdrdev/herdr) session in a tab. Open omp, Claude or Codex in labelled agent tabs with live activity. |
 | **ApplyAI** · optional | Career: Jobs. It fills forms but **never submits an application** and never invents facts about the applicant. |
 | **Resumes** · download | Write resumes from one set of facts, drawn beside your text in ten looks, in rika! or in a window of its own. Rika suggests wordings only after you allow it, and only what your facts support. |

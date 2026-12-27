@@ -35,7 +35,7 @@ def no_network(monkeypatch):
 def build(workspace, no_network):
     made = []
 
-    def make(*, demo=False, modules=("workspace",)):
+    def make(*, demo=False, modules=("workspace", "flashcards")):
         settings = dataclasses.replace(workspace.settings, demo=demo)
         app = SimpleNamespace(settings=settings, modules=modules, mutation_lock=threading.Lock(),
                               streams_closed=threading.Event())

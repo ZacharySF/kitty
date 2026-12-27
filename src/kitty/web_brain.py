@@ -48,7 +48,7 @@ SECTIONS = {
     "reminders": ("Reminders", "Plan", "applyai"),
     "opportunities": ("Opportunities", "Plan", "workspace"),
     "study": ("Study", "Study", "workspace"),
-    "flashcards": ("Flashcards", "Study", "workspace"),
+    "flashcards": ("Flashcards", "Study", "flashcards"),
     "notes": ("Notes", "Study", "workspace"),
     "quick-notes": ("Quick notes", "Study", "workspace"),
     "sheets": ("Sheets", "Study", "workspace"),

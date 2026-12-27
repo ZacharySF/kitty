@@ -26,9 +26,9 @@ test('every module says what it is for in five words at most', () => {
   for (const item of available) assert.ok(moduleLine(item).split(' ').length <= 5, `${item.id}: ${moduleLine(item)}`);
 });
 
-test('before anything is touched every module without a download is on and downloads stay off', () => {
+test('before anything is touched every module without a download is on, but Flashcards and Math, and downloads stay off', () => {
   assert.deepEqual(withoutDownload(available, listing()), ['workspace']);
-  assert.deepEqual(withoutDownload(available, listing({ math: 'built-in', brain: 'installed' })), ['workspace', 'math', 'brain']);
+  assert.deepEqual(withoutDownload(available, listing({ math: 'built-in', brain: 'installed' })), ['workspace', 'brain']);
   // Until the list answers nothing is known to be here.
   assert.deepEqual(withoutDownload(available, null), ['workspace']);
   assert.deepEqual(preselect(available, listing(), ['workspace'], []), ['workspace']);
@@ -283,5 +283,5 @@ test('the store', async (t) => {
 test('first run asks what you will use rika! for; each answer turns on its modules once', () => {
   assert.deepEqual(USES.map((use) => use.label), ['Studying', 'Finding a job', 'Building with agents', 'Notes and a calendar']);
   assert.deepEqual(wantedModules([]), []);
-  assert.deepEqual(wantedModules(['study', 'agents']), ['workspace', 'math', 'terminal', 'brain']);
+  assert.deepEqual(wantedModules(['study', 'agents']), ['workspace', 'terminal', 'brain']);
 });

@@ -59,6 +59,10 @@ test('a place shows only the pages whose module is on, and goes when none is', (
   assert.deepEqual(views(plain[0].places[1].tabs), ['goals'], 'Aspire is the workspace module\'s');
   assert.deepEqual(names(placeSections(['workspace'])).map(([label]) => label), ['', 'Study', 'Rika']);
   assert.equal(placeOf('math', ['workspace']), null);
+  const off = ALL.filter((id) => id !== 'flashcards' && id !== 'math');
+  assert.deepEqual(placeSections(off)[1].places.map((item) => item.label), ['Study', 'Notes']);
+  assert.ok(!searchPages(off).some((page) => page.id === 'flashcards' || page.id === 'math'));
+  assert.equal(stepPlace('notes', 1, off), 'jobs');
 });
 
 test('a place opens on its first page that is on', () => {
