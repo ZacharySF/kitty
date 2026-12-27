@@ -2,6 +2,7 @@ import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { DESKTOP, PHONE, rect, startApp } from "./app.mjs";
+import { STRIDE, unpack } from "../src/lib/ink/samples.ts";
 
 let app;
 let open;
@@ -711,7 +712,7 @@ describe("mind-map pen", () => {
     const moved = await centre(pill("Examples")), inkAfter = await strokes.boundingBox();
     assert.ok(Math.abs(moved.x - from.x - 170) < 3 && Math.abs(moved.y - from.y - 110) < 3, "the pen did not drag Examples");
     assert.ok(Math.abs(inkAfter.x - inkBefore.x - 170) < 3 && Math.abs(inkAfter.y - inkBefore.y - 110) < 3, "the ink did not move with its topic");
-    // Saved with the map: simplified, relative to Examples, with its pressure.
+    // Saved with the map: every sample, relative to Examples, with its pressure.
     await savedMap(page);
     await page.reload();
     await openMindMaps(page);
@@ -723,9 +724,10 @@ describe("mind-map pen", () => {
     });
     assert.equal(saved.length, 1);
     assert.equal(saved[0].node, examplesId);
-    assert.ok(saved[0].points.length >= 2 && saved[0].points.length < 10, `the stroke was not simplified (${saved[0].points.length} points)`);
-    assert.ok(saved[0].points[0][0] > 0 && saved[0].points[0][0] < 20, "points are not stored relative to the topic");
-    assert.ok(saved[0].points.at(-1)[2] - saved[0].points[0][2] > 0.5, "pressure was not kept");
+    const { samples } = unpack(saved[0].ink);
+    assert.equal(samples.length / STRIDE, wave.length, "samples were dropped");
+    assert.ok(samples[0] > 0 && samples[0] < 20, "the stroke is not stored relative to the topic");
+    assert.ok(samples.at(2 - STRIDE) - samples[2] > 0.5, "pressure was not kept");
     await capturable(page);
     // Barrel-button lasso around Key ideas and Questions selects both (Examples now sits outside the loop).
     const k = await pill("Key ideas").boundingBox(), q = await pill("Questions").boundingBox();

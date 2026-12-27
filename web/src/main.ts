@@ -7,6 +7,7 @@ import { isSafeShortcut } from "./lib/buildCore";
 import { installDither } from "./lib/dither";
 import { keepLive } from "./lib/live";
 import { mendPress } from "./lib/pointerDrag";
+import { takePen } from "./lib/ink/nativePen";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/fredoka";
 import "@fontsource-variable/jetbrains-mono";
@@ -26,6 +27,7 @@ window.addEventListener("keydown", (event) => {
 async function start() {
   installDither();
   mendPress();
+  takePen();
   // The build carries the theme, appearance and interface preferences: load it before the first paint.
   await loadBuild();
   // The theme's motif module (a small lazy chunk) is in before the first paint too.

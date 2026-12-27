@@ -6,6 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use base64::{engine::general_purpose::STANDARD, Engine};
 use indexmap::IndexMap;
 use rusqlite::Connection;
 use serde_json::{json, Map, Value};
@@ -17,15 +18,19 @@ use crate::blocks::json::{self, PLAIN};
 use crate::blocks::order;
 use crate::ported::{db, internal, py, Done};
 
-const MAX_DOCUMENT_BYTES: usize = 2 * 1024 * 1024;
-const MAX_ELEMENTS: usize = 2000;
+const MAX_DOCUMENT_BYTES: usize = 8 * 1024 * 1024;
+const MAX_ELEMENTS: usize = 10_000;
 const MAX_POINTS: usize = 100_000;
+/// The samples of one stroke.
+const MAX_SAMPLES: usize = 20_000;
+/// What a pen can be; a highlighter has no nib.
+pub const NIBS: [&str; 3] = ["fountain", "ball", "pencil"];
 const KINDS: [&str; 10] = ["pen", "highlighter", "text", "sticky", "rect", "ellipse", "line", "arrow", "connector", "image"];
 const NOTE_TAGS: [&str; 4] = ["todo", "important", "question", "definition"];
 const BACKGROUNDS: [&str; 5] = ["blank", "lined", "grid", "dotted", "cornell"];
 const SETTINGS: [&str; 5] = ["version", "grid", "snap", "background", "layers"];
-const ELEMENT_FIELDS: [&str; 19] = ["id", "kind", "layer", "x", "y", "w", "h", "color", "fill", "width", "points", "text", "fontSize", "group",
-                                    "attachment", "from", "to", "tags", "checked"];
+const ELEMENT_FIELDS: [&str; 21] = ["id", "kind", "layer", "x", "y", "w", "h", "color", "fill", "width", "points", "ink", "nib", "text", "fontSize",
+                                    "group", "attachment", "from", "to", "tags", "checked"];
 const INK_STROKES: usize = 64;
 const INK_POINTS: usize = 20_000;
 /// `convert.NAMESPACE`.
@@ -102,6 +107,35 @@ fn point(value: &Value, message: &str) -> Done<Value> {
     }
 }
 
+/// `packed`: how many samples a packed stroke has (web/src/lib/ink/samples.ts): a version, the steps a unit, the count and
+/// six rows of numbers, each number a byte for every 7 bits. Nothing for a text that is not one.
+pub fn packed(value: Option<&Value>) -> Option<usize> {
+    let bytes = STANDARD.decode(value?.as_str()?).ok()?;
+    let mut place = 1;
+    let mut read = || {
+        let (mut value, mut shift) = (0u64, 0);
+        loop {
+            let byte = *bytes.get(place)?;
+            place += 1;
+            value |= u64::from(byte & 127) << shift;
+            shift += 7;
+            if byte < 128 { return Some(value); }
+            if shift > 42 { return None; }
+        }
+    };
+    let (scale, count) = (read()?, usize::try_from(read()?).ok()?);
+    if bytes[0] != 1 || !(4..=5000).contains(&scale) || !(1..=MAX_SAMPLES).contains(&count) { return None; }
+    for runs in [false, false, true, true, true, true] {
+        let mut row = 0;
+        while row < count {
+            let zero = read()? == 0;
+            row += if runs && zero { usize::try_from(read()?).ok()? + 1 } else { 1 };
+        }
+        if row != count { return None; }
+    }
+    (place == bytes.len()).then_some(count)
+}
+
 /// `normalize`: a canvas document as it is stored, or the first refusal; with `conn`, image
 /// elements must name a registered attachment.
 pub fn normalize(value: &Value, conn: Option<&Connection>) -> Done<Map<String, Value>> {
@@ -111,7 +145,7 @@ pub fn normalize(value: &Value, conn: Option<&Connection>) -> Done<Map<String, V
     }
     let (Some(layers), Some(elements)) = (value["layers"].as_array().filter(|items| (1..=32).contains(&items.len())),
                                           value["elements"].as_array().filter(|items| items.len() <= MAX_ELEMENTS)) else {
-        return Err(bad("Canvas is limited to 32 layers and 2000 elements"));
+        return Err(bad("Canvas is limited to 32 layers and 10000 elements"));
     };
     let mut clean_layers = Vec::with_capacity(layers.len());
     let mut layer_ids = HashSet::new();
@@ -162,8 +196,19 @@ pub fn normalize(value: &Value, conn: Option<&Connection>) -> Done<Map<String, V
         if element.get("group").is_some_and(py::truthy) {
             item.insert("group".into(), identifier(element.get("group"))?.into());
         }
-        if matches!(kind, "pen" | "highlighter") {
-            let Some(points) = element.get("points").and_then(Value::as_array).filter(|items| (1..=20_000).contains(&items.len())) else {
+        if matches!(kind, "pen" | "highlighter") && element.contains_key("ink") {
+            if packed(element.get("ink")).is_none() {
+                return Err(bad("A stroke's ink is not packed samples"));
+            }
+            item.insert("ink".into(), element["ink"].clone());
+            if let Some(nib) = element.get("nib") {
+                if kind != "pen" || !nib.as_str().is_some_and(|nib| NIBS.contains(&nib)) {
+                    return Err(bad("Unknown pen nib"));
+                }
+                item.insert("nib".into(), nib.clone());
+            }
+        } else if matches!(kind, "pen" | "highlighter") {
+            let Some(points) = element.get("points").and_then(Value::as_array).filter(|items| (1..=MAX_SAMPLES).contains(&items.len())) else {
                 return Err(bad("A stroke needs 1\u{2013}20000 pressure points"));
             };
             points_total += points.len();
@@ -248,7 +293,7 @@ pub fn normalize(value: &Value, conn: Option<&Connection>) -> Done<Map<String, V
         result.insert("background".into(), background.clone());
     }
     if json::dumps_map(&result, PLAIN).len() > MAX_DOCUMENT_BYTES {
-        return Err(bad("Canvas document exceeds 2 MiB"));
+        return Err(bad("Canvas document exceeds 8 MiB"));
     }
     Ok(result)
 }

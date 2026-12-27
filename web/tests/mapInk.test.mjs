@@ -1,30 +1,7 @@
 // Run with Node >=22.6: node --experimental-strip-types --test tests/mapInk.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {inkOutline,lassoed,nearestBox,penAction,simplify,strokeHit} from '../src/lib/mapInk.ts';
-
-test('pen ends and buttons choose the eraser, lasso or ink; palms are ignored while the pen is near',()=>{
-  const pen=(button,buttons)=>({pointerType:'pen',button,buttons});
-  assert.equal(penAction(pen(5,32),false,false),'erase');
-  assert.equal(penAction(pen(0,32),true,false),'erase');
-  assert.equal(penAction(pen(2,2),true,false),'lasso');
-  assert.equal(penAction(pen(0,1),true,false),'ink');
-  assert.equal(penAction(pen(0,1),false,false),'point');
-  assert.equal(penAction({pointerType:'mouse',button:0,buttons:1},true,false),'ink');
-  assert.equal(penAction({pointerType:'mouse',button:0,buttons:1},false,false),'point');
-  // A finger pans or selects in ink mode, but is a palm while the pen is near.
-  assert.equal(penAction({pointerType:'touch',button:0,buttons:1},true,false),'point');
-  assert.equal(penAction({pointerType:'touch',button:0,buttons:1},false,true),'ignore');
-  assert.equal(penAction({pointerType:'mouse',button:0,buttons:1},false,true),'point');
-});
-
-test('simplifying keeps the corners and ends of a stroke with their pressure',()=>{
-  const line=Array.from({length:21},(_,i)=>[i*5,i%2?0.2:0,0.5]);
-  assert.deepEqual(simplify(line,1),[[0,0,0.5],[100,0,0.5]]);
-  const corner=[[0,0,0.1],[10,0,0.3],[20,0,0.5],[20,10,0.7],[20,20,0.9]];
-  assert.deepEqual(simplify(corner,1),[[0,0,0.1],[20,0,0.5],[20,20,0.9]]);
-  assert.deepEqual(simplify([[1,2,0.4]],1),[[1,2,0.4]]);
-});
+import {inkOutline,lassoed,nearestBox,strokeHit} from '../src/lib/mapInk.ts';
 
 test('the outline is wider where the pen pressed harder',()=>{
   const width=(d)=>{

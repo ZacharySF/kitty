@@ -572,10 +572,15 @@ pans. Tools have single keys (`?` lists them). The pill's ⋯ has the shapes, si
 snapping, images and PDFs, layers and a **Text outline**: every text on the canvas as a list,
 for the keyboard and screen readers.
 
-A line's width follows the pen's pressure, or the speed when there is none. The pen's eraser
-end erases. **Pen only** lets fingers pan and zoom but not draw, and a palm that rests while
-the pen is near is ignored. In a full-screen canvas the page's controls wait above the top
-edge.
+A line's width follows the pen's pressure, or the speed when there is none. Press the pen button
+again to choose a fountain pen, a ballpoint or a pencil, which shades when you tilt it. The pen's
+eraser end erases, and so does its upper button; with the lower one held, draw a loop around what
+you want to pick up. **Pen only** lets fingers pan and zoom but not draw, and a palm that rests
+while the pen is near is ignored. In a full-screen canvas the page's controls wait above the top
+edge, and two taps at the middle of the left or right edge turn the page.
+
+**Pen check…** in the page's ⋯ takes twenty seconds of scribbling and keeps what your pen delivers
+(rate, pressure, tilt, buttons) in `data/pen-check.json`, so the ink can be tuned to it.
 
 **Summarize…** on selected text sends it to AI, after you see the request and its cost, and
 only while **Let AI read selected text** is on in Storage and privacy.

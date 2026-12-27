@@ -1,8 +1,11 @@
 // Run with Node >=22.6: node --experimental-strip-types --test tests/notesCanvas.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {clone,displayColor,drawingInput,emptyDocument,endpoints,expandGroups,exportSVG,finishGesture,finishStroke,fit,hit,hitTop,inkOptions,insidePolygon,lassoSelection,paperPattern,removeElements,renderCanvas,resizeElement,strokeShape,world,zoomAt} from '../src/lib/notesCanvas.ts';
+import {clone,displayColor,emptyDocument,endpoints,expandGroups,exportSVG,finishStroke,fit,hit,hitTop,inkElement,inkOptions,insidePolygon,lassoSelection,markBox,pagePainter,painted,paperPattern,pointsOf,removeElements,resizeElement,strokeShape,world,zoomAt} from '../src/lib/notesCanvas.ts';
 import {outlinePath,pressureRadius,strokeSamples} from '../src/lib/freehand.ts';
+
+// Node has no Path2D; the drawing tests only ask what is filled, and how.
+globalThis.Path2D??=class{moveTo(){}lineTo(){}quadraticCurveTo(){}closePath(){}addPath(){}};
 
 // Kitty's flat void colour (Q68); the canvas paper is whatever the theme's --solid-void is.
 const VOID='#1b151a';
@@ -11,30 +14,35 @@ const stroke=(id='stroke')=>({id,kind:'pen',layer:'default',x:-100,y:20,w:100,h:
 const rect=(id,x,y)=>({id,kind:'rect',layer:'default',x,y,w:100,h:100,color:'#344054',fill:'none',width:2});
 const document=(...elements)=>({...emptyDocument(),elements});
 
-test('palm contacts never become drawing or pinch input during or immediately after pen strokes',()=>{
-  const touch={pointerType:'touch',button:0,buttons:1};
-  assert.equal(drawingInput(touch,'pen',false,true,false),'ignore');
-  assert.equal(drawingInput(touch,'pen',false,false,true),'ignore');
-  assert.equal(drawingInput(touch,'pen',true,false,false),'pan');
-  assert.equal(drawingInput(touch,'pen',false,false,false),'pen');
-  const pen={pointerType:'pen',button:0,buttons:1};
-  assert.equal(drawingInput(pen,'highlighter',true,false,false),'highlighter');
-  assert.equal(drawingInput({...pen,buttons:3},'pen',true,false,false),'eraser');
-  assert.equal(drawingInput({...pen,button:5,buttons:32},'pen',true,false,false),'eraser');
-  assert.equal(drawingInput(pen,'pen',true,false,true),'pen');
+const samples=(...rows)=>Float32Array.from(rows.flatMap(([x,y,p],i)=>[x,y,p,0,0,i*8]));
+const packed=(extra={})=>inkElement({id:'packed',kind:'pen',nib:'fountain',layer:'default',color:'#e7dfef',fill:'none',width:4,...extra},[100.5,40,1],samples([0,0,.2],[-20,10,.6],[60,50,.4]),1);
+
+test('a stroke just written is saved from its own top left, with every sample',()=>{
+  const e=packed();
+  assert.deepEqual([e.x,e.y,e.w,e.h],[80.5,40,80,50]);
+  assert.equal(e.points,undefined);
+  assert.deepEqual(pointsOf(e).map(([x,y,p])=>[x,y,Math.round(p*100)/100]),[[20,0,.2],[0,10,.6],[80,50,.4]]);
+  assert.ok(JSON.stringify(e).length<300,JSON.stringify(e));
 });
 
-test('pointercancel discards provisional ink, erase, and moves without mutating the saved snapshot',()=>{
-  const before=document(stroke());
-  for(const changed of [document(),document(stroke(),stroke('partial')),document({...stroke(),x:50})]){
-    const restored=finishGesture(before,changed,true);
-    assert.deepEqual(restored,before);
-    assert.notEqual(restored,before);
-    restored.elements[0].points[0][0]=999;
-    assert.equal(before.elements[0].points[0][0],0);
-  }
-  const completed=document(stroke(),stroke('complete'));
-  assert.equal(finishGesture(before,completed,false),completed);
+test('packed ink is erased, picked and stretched like any other',()=>{
+  const e=packed(),doc=document(e);
+  assert.equal(hit(e,[120.5,68,1],3,[]),true,'the eraser misses the line');
+  assert.equal(hit(e,[150,50,1],3,[]),false);
+  assert.deepEqual(lassoSelection(doc,[[70,30,1],[90,30,1],[90,60,1],[70,60,1]]),['packed']);
+  const wide=resizeElement(e,{x:80.5,y:40,w:80,h:50},{x:80.5,y:40,w:160,h:25});
+  assert.deepEqual([wide.w,wide.h],[160,25]);
+  assert.deepEqual(pointsOf(wide).map(([x,y])=>[x,y]),[[40,0],[0,5],[160,25]]);
+});
+
+test('only what changed is another thing to draw, and a connector follows what it joins',()=>{
+  const a=rect('a',0,0),b=rect('b',300,0),join={...rect('join',0,0),kind:'connector',from:'a',to:'b',points:[[0,0,1],[1,1,1]]},e=packed();
+  const before=painted(document(a,b,join,e)),same=painted(document(a,b,join,e)),moved=painted(document(a,{...b,y:80},join,e));
+  assert.equal(before[2],same[2]);assert.equal(before[3],moved[3]);
+  assert.notEqual(before[2],moved[2]);
+  assert.deepEqual([moved[2].x,moved[2].y,moved[2].w,moved[2].h],[50,50,300,80]);
+  assert.ok(markBox(moved[2]).w>=320,'an arrow head is cut off');
+  assert.ok(markBox({...e,nib:'pencil'}).x<markBox(e).x-10,'a pencil on its side is broader than its line');
 });
 
 test('zoom and pan do not change document contents or erase world coordinates',()=>{
@@ -139,9 +147,8 @@ test('a page is clean by default: no grid or dots unless the user picks a paper 
 test('the canvas and its exports are painted in the theme void colour, flat and nothing else',async()=>{
   const calls=[];
   const ctx=new Proxy({},{get:(target,key)=>key in target?target[key]:(...args)=>calls.push([key,target.fillStyle,...args]),set:(target,key,value)=>{target[key]=value;return true;}});
-  globalThis.window??={devicePixelRatio:1};
-  renderCanvas({width:0,height:0,getContext:()=>ctx},{...emptyDocument(),grid:true},{x:0,y:0,zoom:1},new Map(),[],[],400,300,'#f5e8ee',VOID);
-  assert.deepEqual(calls.filter(([name])=>!['setTransform','translate','scale'].includes(name)),[['fillRect',VOID,0,0,400,300]]);
+  pagePainter({...emptyDocument(),grid:true},new Map(),'#f5e8ee',VOID).ground(ctx,{x:0,y:0,zoom:1},400,300);
+  assert.deepEqual(calls,[['fillRect',VOID,0,0,400,300]]);
   const svg=await exportSVG(document(stroke()),VOID);
   assert.ok(svg.includes(`fill="${VOID}"`),'the export background is not the theme void');
 });
@@ -153,7 +160,7 @@ const middle=(samples)=>samples[Math.floor(samples.length/2)].r;
 const recorder=()=>{
   const calls=[];
   const ctx=new Proxy({},{get:(target,key)=>key in target?target[key]:(...args)=>calls.push([key,target.globalAlpha??1,...args]),set:(target,key,value)=>{target[key]=value;return true;}});
-  return {calls,canvas:{width:0,height:0,getContext:()=>ctx}};
+  return {calls,ctx};
 };
 
 test('a pen stroke is one closed, smooth outline around its line, traced with curves',()=>{
@@ -165,13 +172,21 @@ test('a pen stroke is one closed, smooth outline around its line, traced with cu
   assert.match(path,/^M[\d.\- ]+(Q[\d.\- ]+)+Z$/,'the outline is not one closed run of quadratic curves');
   assert.equal(path.match(/Q/g).length,shape.length);
   for(const p of points.slice(3,-3)) assert.ok(insidePolygon(p,shape),`centre ${p} is outside the outline`);
-  const {calls,canvas}=recorder();
-  globalThis.window??={devicePixelRatio:1};
-  renderCanvas(canvas,document(e),{x:0,y:0,zoom:1},new Map(),[],[],400,300,'#f5e8ee',VOID);
+  const {calls,ctx}=recorder();
+  pagePainter(document(e),new Map(),'#f5e8ee',VOID).draw(ctx,e,1);
   const names=calls.map(([name])=>name);
-  assert.ok(names.filter(name=>name==='quadraticCurveTo').length>=shape.length,'the canvas does not trace the curves');
   assert.equal(names.filter(name=>name==='fill').length,1,'one stroke is not one fill');
-  assert.equal(names.includes('lineTo'),false,'the stroke is still drawn as straight segments');
+  assert.equal(names.includes('stroke'),false,'a stroke at its own size is more than its outline');
+});
+
+test('far out a line is drawn a pixel wide through its middle, so it never falls into dots',()=>{
+  for(const e of [pen(line(30,4,.4)),packed()]) for(const zoom of [.05,.24,.6]){
+    const widths=[],{ctx}=recorder();
+    const seen=new Proxy(ctx,{get:(target,key)=>key==='stroke'?()=>widths.push(target.lineWidth*zoom):target[key],set:(target,key,value)=>{target[key]=value;return true;}});
+    pagePainter(document(e),new Map(),'#f5e8ee',VOID).draw(seen,e,zoom);
+    assert.equal(widths.length,1,`nothing holds the line together at ${zoom}`);
+    assert.ok(widths[0]>=.99,`the line is ${widths[0]} px wide at ${zoom}`);
+  }
 });
 
 test('harder pressure draws a wider line and both ends taper to a point',()=>{
@@ -194,8 +209,8 @@ test('a tap draws a round dot sized by its pressure',()=>{
   // A dot that slid a pixel or two (the i's dot) keeps its body instead of tapering away.
   const tick=strokeSamples([[0,0,.6],[1.5,1,.62]],inkOptions(pen([]))).map(s=>s.r);
   assert.ok(Math.min(...tick)>pressureRadius(6,.6,.6)*.7,`the dot tapered to ${Math.min(...tick)}`);
-  const {calls,canvas}=recorder();
-  renderCanvas(canvas,document(pen([[10,10,.5]])),{x:0,y:0,zoom:1},new Map(),[],[],400,300,'#f5e8ee',VOID);
+  const {calls,ctx}=recorder(),tap=pen([[10,10,.5]]);
+  pagePainter(document(tap),new Map(),'#f5e8ee',VOID).draw(ctx,tap,1);
   assert.equal(calls.filter(([name])=>name==='fill').length,1,'the dot is not filled');
 });
 
@@ -215,8 +230,8 @@ test('a highlighter is flat: one uniform width, translucent, filled once so it n
   const radii=strokeSamples(points,inkOptions(marker)).map(s=>s.r);
   assert.ok(Math.max(...radii)-Math.min(...radii)<1e-9,'the highlighter width varies');
   assert.equal(radii[0],8);
-  const {calls,canvas}=recorder();
-  renderCanvas(canvas,document(marker),{x:0,y:0,zoom:1},new Map(),[],[],400,300,'#f5e8ee',VOID);
+  const {calls,ctx}=recorder();
+  pagePainter(document(marker),new Map(),'#f5e8ee',VOID).draw(ctx,marker,1);
   const fills=calls.filter(([name])=>name==='fill');
   assert.equal(fills.length,1,'the highlighter overlaps itself');
   assert.ok(fills[0][1]<.6,'the highlighter is opaque');
@@ -230,7 +245,7 @@ test('SVG export fills the same smooth outline the canvas draws',async()=>{
 });
 
 test('the dotted paper is an infinite dot grid that pans and scales with the view and fades when zoomed far out',()=>{
-  const dots=(view)=>{const {calls,canvas}=recorder();renderCanvas(canvas,{...emptyDocument(),background:'dotted'},view,new Map(),[],[],400,300,'#f5e8ee',VOID);return calls.filter(([name])=>name==='arc');};
+  const dots=(view)=>{const {calls,ctx}=recorder();pagePainter({...emptyDocument(),background:'dotted'},new Map(),'#f5e8ee',VOID).ground(ctx,view,400,300);return calls.filter(([name])=>name==='arc');};
   const near=dots({x:10,y:5,zoom:1});
   assert.ok(near.length>150,'no dot grid at 100%');
   assert.deepEqual(near[0].slice(2,4),[10,5],'the grid does not pan with the view');

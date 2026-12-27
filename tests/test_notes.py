@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import copy
 import io
+import json
 import threading
 import uuid
 from datetime import datetime
@@ -117,9 +118,41 @@ def test_invalid_canvas_values_are_rejected_atomically(workspace, page, changes)
     assert loaded["document"]["elements"] == []
 
 
+#: Three samples as web/src/lib/ink/samples.ts packs them.
+PACKED = "AWQDANIGZACsAscB5gSaA2YoAAACOwABAAAQAQ=="
+
+
+def test_a_packed_stroke_is_kept_as_it_is_and_nothing_else_is_taken_for_one(workspace, page):
+    conn = workspace.conn
+    stroke = element(ink=PACKED, nib="pencil")
+    del stroke["points"]
+    assert notes.packed(PACKED) == 3
+    notes.save_page(conn, page["id"], 1, document(stroke), "Written")
+    assert notes.page(conn, page["id"])["document"]["elements"] == [stroke]
+    marker = {**stroke, "kind": "highlighter"}
+    del marker["nib"]
+    assert notes.normalize(document(marker))["elements"] == [marker]
+    for changes in ({"ink": ""}, {"ink": PACKED[:-4]}, {"ink": PACKED + "AAAA"}, {"ink": "not base64"}, {"ink": 3}, {"ink": None}, {"ink": "Ag" + PACKED[2:]},
+                    {"nib": "quill"}, {"nib": []}, {"kind": "highlighter"}):
+        with pytest.raises(notes.NotesError):
+            notes.normalize(document({**stroke, **changes}))
+
+
+def test_a_pen_check_is_kept_as_one_file_of_the_workspace(workspace, front):
+    kept = workspace.settings.root / "data" / "pen-check.json"
+    for rate in (133, 240):
+        assert front("/api/notes/pen", {"check": {"report": {"rate": rate}}}) == {"file": "data/pen-check.json"}
+        assert json.loads(kept.read_text()) == {"report": {"rate": rate}}
+    for body in ({"check": [1]}, {}, {"check": {}, "more": 1}, {"check": {"samples": "x" * (4 * 1024 * 1024)}}):
+        with pytest.raises(APIError) as refused:
+            front("/api/notes/pen", body)
+        assert refused.value.status == 400
+    assert json.loads(kept.read_text())["report"]["rate"] == 240
+
+
 def test_page_limits_and_missing_reference_are_rejected(workspace, page, monkeypatch):
-    with pytest.raises(notes.NotesError, match="2000"):
-        notes.normalize(document(*(element(eid=f"e{i}") for i in range(2001))))
+    with pytest.raises(notes.NotesError, match="10000"):
+        notes.normalize(document(*(element(eid=f"e{i}") for i in range(10001))))
     with pytest.raises(notes.NotesError, match="100000"):
         notes.normalize(document(*(element(eid=f"e{i}", points=[[0, 0, .5]] * 20000) for i in range(6))))
     with pytest.raises(notes.NotesError, match="unregistered"):
@@ -127,7 +160,7 @@ def test_page_limits_and_missing_reference_are_rejected(workspace, page, monkeyp
     with pytest.raises(notes.NotesError, match="endpoints"):
         notes.normalize(document(element("connector", **{"from": "gone", "to": "missing"})))
     monkeypatch.setattr(notes, "MAX_DOCUMENT_BYTES", 50)
-    with pytest.raises(notes.NotesError, match="2 MiB"):
+    with pytest.raises(notes.NotesError, match="8 MiB"):
         notes.normalize(notes.empty_document())
 
 

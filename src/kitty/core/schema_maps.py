@@ -14,6 +14,7 @@ from contextvars import ContextVar
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
+from kitty.core.notes import NIBS, packed
 from kitty.db.connection import transaction
 
 MODES = {'study', 'general', 'jobs'}
@@ -23,8 +24,8 @@ COLORS = {'c1', 'c2', 'c3', 'c4', 'c5', 'c6'}
 MAX_MAPS = 100
 MAX_NODES = 300
 MAX_EDGES = 600
-#: Pen ink on a map: each stroke is a list of [x, y, pressure] points relative to the node it is attached to.
-MAX_STROKES = 400
+#: Pen ink on a map: each stroke is packed samples (`notes.packed`), or [x, y, pressure] points from before, relative to the node it is attached to.
+MAX_STROKES = 2000
 MAX_STROKE_POINTS = 1000
 MAX_BYTES = 1_000_000
 
@@ -197,13 +198,18 @@ def graph(conn, value, *, portable=False):
     stroke_ids, inked = set(), []
     for stroke in strokes:
         # Ink belongs to one node and is stored relative to it, so it moves and folds with that node.
-        _fields(stroke, {'id', 'node', 'points'})
+        _fields(stroke, {'id', 'node', 'points', 'ink', 'nib'})
         key = _key(stroke.get('id'))
         if key in stroke_ids:
             raise ValueError('Ink stroke IDs must be unique')
         stroke_ids.add(key)
         if stroke.get('node') not in ids:
             raise ValueError('Ink must be attached to a node in this map')
+        if 'ink' in stroke:
+            if packed(stroke['ink']) is None or not isinstance(stroke.get('nib'), str) or stroke['nib'] not in NIBS:
+                raise ValueError("A stroke's ink is not packed samples")
+            inked.append({'id': key, 'node': stroke['node'], 'ink': stroke['ink'], 'nib': stroke['nib']})
+            continue
         points = stroke.get('points')
         if not isinstance(points, list) or not 1 <= len(points) <= MAX_STROKE_POINTS:
             raise ValueError(f'Ink strokes need 1 to {MAX_STROKE_POINTS} points')

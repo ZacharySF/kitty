@@ -24,7 +24,7 @@
 //! forwarded: `POST /api/notes/attachments` and `POST /api/notes/import`, which decode
 //! images and PDFs with Pillow and PyMuPDF and run as the worker's background tasks.
 
-mod canvas;
+pub(crate) mod canvas;
 mod files;
 mod library;
 mod outline;
@@ -33,9 +33,9 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 use rusqlite::Connection;
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
-use crate::ported::{fail, Call, Ctx, Done, Fault, Group};
+use crate::ported::{fail, internal, Call, Ctx, Done, Fault, Group};
 
 pub use files::{is_id as is_attachment_id, route};
 pub(crate) use library::SNIPPET;
@@ -47,6 +47,7 @@ const PREFIX: &str = "/api/notes";
 const FORWARDED: [&str; 2] = ["/api/notes/attachments", "/api/notes/import"];
 const MAX_PAGES: i64 = 500;
 const MAX_BLOCKS: i64 = 2000;
+const MAX_PEN_CHECK: usize = 4 * 1024 * 1024;
 
 static PAGE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/api/notes/pages/([1-9][0-9]{0,15})(/blocks|/mentions|/map|/export|/viewport|/delete|/organize)?$").expect("valid"));
 static FOLDER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/api/notes/folders/([1-9][0-9]{0,15})(/delete)?$").expect("valid"));
@@ -267,6 +268,16 @@ fn post(ctx: &Ctx, path: &str, body: &Map<String, Value>) -> Done<Option<Value>>
         "/api/notes/preferences" => {
             body_keys(body, &["revision", "allow_ai", "retention_days"], &["revision", "allow_ai", "retention_days"])?;
             library::preferences(conn, field("revision"), field("allow_ai"), field("retention_days"))?
+        }
+        // What the pen on this computer delivers (web/src/lib/ink/PenCheck.svelte): a file beside the database, replaced by the next check.
+        "/api/notes/pen" => {
+            body_keys(body, &["check"], &["check"])?;
+            let bytes = serde_json::to_vec(field("check")).map_err(|_| internal())?;
+            if !field("check").is_object() || bytes.len() > MAX_PEN_CHECK {
+                return Err(bad("A pen check is an object of at most 4 MiB"));
+            }
+            crate::packs::write_atomic(&ctx.root.join("data"), "pen-check.json", &bytes).map_err(|_| internal())?;
+            json!({"file": "data/pen-check.json"})
         }
         "/api/notes/cleanup" => {
             body_keys(body, &["confirm"], &["confirm"])?;
