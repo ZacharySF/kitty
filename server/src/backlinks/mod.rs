@@ -10,7 +10,8 @@
 //!
 //! Matching, ranking, snippets (with their redaction), the stored map documents and every
 //! refusal are Python's; tests/test_backlinks_parity.py compares them. Without ApplyAI jobs and
-//! ApplyAI calendar copies are not searched and job sources show no live data.
+//! ApplyAI calendar copies are not searched and job sources show no live data; without
+//! Flashcards no deck or card is searched.
 //! `rika-server backlinks-text` (test-only) runs the text rules (tokens, phrases, wikilinks,
 //! redaction, snippets) on stdin for the same test.
 
@@ -79,12 +80,12 @@ fn answer(ctx: &Ctx, call: &Call) -> Done<Option<Value>> {
     let maps = Maps { conn: ctx.conn, applyai: ctx.has("applyai") };
     if let Some(body) = call.body {
         return Ok(Some(match call.path {
-            APPLY => scan::apply(&maps, body)?,
+            APPLY => scan::apply(&maps, ctx, body)?,
             RELATED => {
                 if body.keys().any(|key| key != "text" && key != "exclude") || !body.contains_key("text") {
                     return Err(fail(400, "Expected text and optional exclude"));
                 }
-                related::related(ctx.conn, &body["text"], body.get("exclude").unwrap_or(&Value::Null))?
+                related::related(ctx, &body["text"], body.get("exclude").unwrap_or(&Value::Null))?
             }
             _ => return Ok(None),
         }));
@@ -94,10 +95,10 @@ fn answer(ctx: &Ctx, call: &Call) -> Done<Option<Value>> {
     }
     if call.query.len() == 1 && call.get("map_id").is_some() {
         let map_id = schema::parse_int(call.get("map_id").unwrap_or("")).map(schema::query_int).ok_or_else(|| fail(400, "Map ID must be an integer"))?;
-        return Ok(Some(scan::suggestions(&maps, &map_id)?));
+        return Ok(Some(scan::suggestions(&maps, ctx, &map_id)?));
     }
     if let Some(term) = call.get("term").filter(|_| call.only(&["term", "exclude"])) {
-        return Ok(Some(scan::mentions(ctx.conn, term, call.get("exclude"), maps.applyai)?));
+        return Ok(Some(scan::mentions(ctx, term, call.get("exclude"))?));
     }
     Err(fail(400, "Provide map_id, or term with an optional exclude=<kind>:<id>"))
 }

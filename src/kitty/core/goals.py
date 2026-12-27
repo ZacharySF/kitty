@@ -36,7 +36,7 @@ AUTO = ("applications", "study_minutes", "tasks_done", "math_mastered")
 #: Link kinds and the feature module each needs (None: the core).
 LINK_KINDS: dict[str, str | None] = {
     "note": "workspace", "block": "workspace", "task": "workspace", "job": "applyai",
-    "study_session": "workspace", "math_topic": "workspace", "opportunity": "workspace",
+    "study_session": "workspace", "math_topic": "math", "opportunity": "workspace",
     "event": "workspace", "mail": None,
 }
 MATCH_KINDS = ("job", "opportunity", "mail", "event")

@@ -4,7 +4,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {CARDS, MAX_MODES, addMode, isModeChord, moveCard, readyModes, removeMode, resolveModes, shownCards} from '../src/lib/home/modes.ts';
 import {move} from '../src/lib/home/board.ts';
-import {ASK, addressId, boardOf, linkOf, pageId, pictureId, pictureSize, pieceOf, piecesOf, writtenId} from '../src/lib/home/pieces.ts';
+import {ASK, addressId, boardOf, linkOf, pageId, pictureId, pictureSize, pieceOf, piecesOf, standing, writtenId} from '../src/lib/home/pieces.ts';
 import {DEFAULT_BUILD} from '../src/lib/buildCore.ts';
 import {navigation} from '../src/lib/workspace.ts';
 
@@ -50,6 +50,31 @@ test('the ready-made modes offered are the ones you do not have, with the cards 
   let full = list;
   while (full.length < MAX_MODES) full = addMode(full, {name: 'One more', cards: []});
   assert.deepEqual(readyModes(full, ALL), [], 'more than there is room for');
+});
+
+test('a ready-made mode is offered without the cards of a module that is off', () => {
+  const exams = (enabled) => readyModes([], enabled).find((mode) => mode.id === 'exams').cards;
+  assert.deepEqual(exams(ALL), ['study', 'flashcards', 'todo', 'today', 'goals']);
+  assert.deepEqual(exams(ALL.filter((id) => id !== 'flashcards')), ['study', 'todo', 'today', 'goals']);
+});
+
+test('the place of a card whose module is off stays empty: nothing moves into it, and the card is there again after', () => {
+  const without = ALL.filter((id) => id !== 'flashcards' && id !== 'math');
+  // As the update leaves a board nobody arranged (kitty.core.builds.project): only Flashcards has a place.
+  const mode = {cards: ['today', 'todo', 'note', 'study', 'flashcards', 'goals', 'go-math'], places: {flashcards: [16, 27, 16, 14], 'go-math': [0, 41, 10, 4]}};
+  const all = standing(mode, ALL, []);
+  assert.deepEqual(all.items, boardOf(piecesOf({cards: mode.cards}, ALL, []), {'go-math': mode.places['go-math']}), 'the place given is not the one it had');
+  assert.deepEqual(all.off, []);
+  const less = standing(mode, without, []);
+  assert.deepEqual(less.pieces.map((piece) => piece.id), less.items.map((item) => item.id));
+  assert.deepEqual(less.items, all.items.filter((item) => !['flashcards', 'go-math'].includes(item.id)), 'something moved');
+  assert.deepEqual(less.off, all.items.filter((item) => ['flashcards', 'go-math'].includes(item.id)));
+  // Never given a place, it leaves no gap.
+  const plain = standing({cards: mode.cards.slice(0, 6)}, without, []);
+  assert.deepEqual(plain.items.at(-1), {id: 'goals', x: 16, y: 27, w: 16, h: 14});
+  // Another card put in the empty place by hand keeps it.
+  const taken = standing({cards: ['flashcards', 'todo'], places: {flashcards: [0, 13, 16, 14], todo: [0, 13, 16, 14]}}, without, []);
+  assert.deepEqual(taken.items.at(-1), {id: 'todo', x: 0, y: 13, w: 16, h: 14});
 });
 
 test('a card shows only while its module is on, and one this rika! does not know never does', () => {

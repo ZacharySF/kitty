@@ -6,6 +6,7 @@ are titles and names only (kitty.web_brain), so they are safe to give the model.
 """
 from __future__ import annotations
 
+from collections.abc import Collection
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -13,6 +14,7 @@ from kitty import web_brain
 from kitty.core import calendar, opportunities
 from kitty.core.rika.tools import Context, Result, Tool, ToolError, boolean, obj, string
 from kitty.core.rika.workspace_tools import _calendar_zone
+from kitty.modules import MODULE_IDS
 
 LIST_LIMIT = 40
 OPPORTUNITY_LIMIT = 30
@@ -121,6 +123,16 @@ def _find_brain_nodes(ctx: Context, args: dict) -> Result:
                   {"nodes": matches[:BRAIN_LIMIT], "more": max(0, len(matches) - BRAIN_LIMIT)})
 
 
+def _brain_words(modules: Collection[str]) -> dict:
+    """find_brain_nodes over the sections whose module is on."""
+    sections = tuple(name for name, (_, _, module) in web_brain.SECTIONS.items() if module in modules)
+    return {"description": f"Find records in the Brain (every page, notebook,{' deck,' if 'flashcards' in modules else ''} subject, "
+                           "exam, event, document, job and more, by title) or read one node with its parent and children by "
+                           "node_id. Each node's view can be opened with open_view.",
+            "parameters": obj(query=string("Title words", maximum=200), section=string("Only this section", enum=sections),
+                              node_id=string("Brain node id, e.g. notes.page:12", maximum=200))}
+
+
 # Declarations -----------------------------------------------------------------
 
 TOOLS = (
@@ -138,10 +150,5 @@ TOOLS = (
                                  enum=("active", "future", "closed", "unknown")),
              favorites=boolean("Only favourites")),
          "read", _list_opportunities, module="workspace"),
-    Tool("find_brain_nodes", "Find records in the Brain (every page, notebook, deck, subject, exam, event, document, "
-         "job and more, by title) or read one node with its parent and children by node_id. Each node's view "
-         "can be opened with open_view.",
-         obj(query=string("Title words", maximum=200), section=string("Only this section", enum=tuple(web_brain.SECTIONS)),
-             node_id=string("Brain node id, e.g. notes.page:12", maximum=200)),
-         "read", _find_brain_nodes, module="brain"),
+    Tool("find_brain_nodes", **_brain_words(MODULE_IDS), effect="read", run=_find_brain_nodes, module="brain", fit=_brain_words),
 )

@@ -5,7 +5,7 @@
   import { COLUMNS } from "./board";
   import { isModeChord, MAX_MODES, readyModes, type HomeMode } from "./modes";
   import { homeModes } from "./modes.svelte";
-  import { boardOf, piecesOf } from "./pieces";
+  import { standing } from "./pieces";
 
   /**
    * Ctrl + Shift + M, and + beside the modes: every mode as a small picture of its board, then ready-made ones to add
@@ -23,8 +23,8 @@
     if (list.length < MAX_MODES) more.push({ id: "", name: "New mode", cards: [] });
     return [...list.map((one) => ({ id: one.id, label: one.name, one, more: false })),
       ...more.map((one) => ({ id: `+${one.id}`, label: one.id ? `Add ${one.name}` : one.name, one, more: true }))].map((item) => {
-      const pieces = piecesOf(item.one, enabled, views);
-      return { ...item, pieces, places: boardOf(pieces, item.one.places) };
+      const { pieces, items: places } = standing(item.one, enabled, views);
+      return { ...item, pieces, places };
     });
   });
   function opening() {

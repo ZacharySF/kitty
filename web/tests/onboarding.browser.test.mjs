@@ -333,6 +333,10 @@ test("the question preselects modules, the list shows the chosen ones with sizes
   await shot(page, "picker-question");
 
   await card.getByRole("button", { name: "Studying", exact: true }).click();
+  assert.deepEqual(await moduleRows(card), ["workspace"], "Flashcards or Math came without being asked for");
+  await card.getByRole("button", { name: "Show all 9 modules" }).click();
+  await card.getByRole("switch", { name: "Math" }).click();
+  await card.getByRole("button", { name: "Show only chosen" }).click();
   assert.deepEqual(await moduleRows(card), ["workspace", "math"]);
   const math = card.locator('[data-module="math"]');
   assert.equal(await math.getByRole("switch", { name: "Math" }).getAttribute("aria-checked"), "true");
@@ -344,8 +348,8 @@ test("the question preselects modules, the list shows the chosen ones with sizes
   assert.equal((await total.innerText()).trim(), "60.2 MB to download");
   await shot(page, "picker-list-sizes-total");
 
-  await card.getByRole("button", { name: "Show all 8 modules" }).click();
-  assert.equal((await moduleRows(card)).length, 8);
+  await card.getByRole("button", { name: "Show all 9 modules" }).click();
+  assert.equal((await moduleRows(card)).length, 9);
   // Every line says what you do, in one line, with no full stop.
   for (const line of await card.locator(".set-desc").allInnerTexts()) assert.match(line, /^[A-Z][^.]*$/, line);
   await shot(page, "picker-show-all");
@@ -407,12 +411,13 @@ test("offline the bundled list still shows; a module that needs a download canno
   const { page, card, problems, context, picker } = await open({ modules: { offline: true, ready: ["math"] } });
   await card.getByRole("button", { name: "Get started" }).click();
   await card.getByRole("button", { name: "Studying", exact: true }).waitFor();
-  // Math's pack is here already, so it is a module without a download.
-  assert.deepEqual(await moduleRows(card), ["workspace", "math"]);
+  assert.deepEqual(await moduleRows(card), ["workspace"]);
   await card.getByRole("button", { name: "Building with agents", exact: true }).click();
-  assert.deepEqual(await moduleRows(card), ["workspace", "math"], "an answer chose a module that cannot be downloaded");
-  await card.getByRole("button", { name: "Show all 8 modules" }).click();
-  assert.equal((await moduleRows(card)).length, 8);
+  assert.deepEqual(await moduleRows(card), ["workspace"], "an answer chose a module that cannot be downloaded");
+  await card.getByRole("button", { name: "Show all 9 modules" }).click();
+  assert.equal((await moduleRows(card)).length, 9);
+  // Math's pack is here already, so it can be turned on.
+  await card.getByRole("switch", { name: "Math" }).click();
   const brain = card.getByRole("switch", { name: "Brain" });
   assert.ok(await brain.isDisabled());
   assert.equal(await brain.getAttribute("title"), "rika! could not reach GitHub to check for downloads");
@@ -434,7 +439,7 @@ test("a failed download saves nothing and says why", async () => {
     await route.fulfill({ status: 503, json: { error: "rika! could not reach GitHub to check for downloads" } });
   });
   await card.getByRole("button", { name: "Get started" }).click();
-  await card.getByRole("button", { name: "Studying", exact: true }).click();
+  await card.getByRole("button", { name: "Building with agents", exact: true }).click();
   const trigger = card.getByRole("button", { name: "Continue", exact: true });
   await trigger.click();
   const cover = await assertDownloadCover(page);

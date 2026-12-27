@@ -33,7 +33,7 @@ from terminal_support import front_site
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CAREERS = ("profile", "tracks", "sources", "watchlist", "answers", "views")
-COMBINATIONS = [(), ("applyai",), ("workspace",), ("applyai", "workspace")]
+COMBINATIONS = [(), ("applyai",), ("workspace",), ("applyai", "workspace"), ("flashcards",), ("workspace", "flashcards", "math")]
 APPLYAI_GETS = ("/api/dashboard", "/api/profile", "/api/sources",
                 "/api/finder", "/api/triage", "/api/automation/status")
 APPLYAI_POSTS = ("/api/jobs/add", "/api/automation/start", "/api/resumes/register",
@@ -42,8 +42,9 @@ APPLYAI_POSTS = ("/api/jobs/add", "/api/automation/start", "/api/resumes/registe
 APPLYAI_FRONT_GETS = ("/api/jobs", "/api/resumes", "/api/reminders", "/api/pipeline")
 APPLYAI_FRONT_POSTS = ("/api/reminders",)
 # The calendar's local routes are rika-server's (tests/test_calendar.py); these two are Python's.
-WORKSPACE_GETS = ("/api/calendar/google/status", "/api/notes", "/api/schema", "/api/study/subjects", "/api/flashcards",
+WORKSPACE_GETS = ("/api/calendar/google/status", "/api/notes", "/api/schema", "/api/study/subjects",
                   "/api/opportunities", "/api/atlas/sections/notes")
+FLASHCARDS_GETS = ("/api/flashcards", "/api/atlas/sections/flashcards")
 WORKSPACE_POSTS = ("/api/notes/pages", "/api/calendar/import/preview", "/api/schema/create",
                    "/api/ai/preview", "/api/ai/mind-map/preview", "/api/ai/run",
                    "/api/opportunities", "/api/documents/prepare")
@@ -163,7 +164,9 @@ def test_disabled_routes_cannot_run_and_enabled_routes_are_reachable(tmp_path, m
     settings = make_root(tmp_path, modules)
     with site(settings) as (app, request):
         for module, gets, posts in (("applyai", APPLYAI_GETS, APPLYAI_POSTS),
-                                    ("workspace", WORKSPACE_GETS, WORKSPACE_POSTS)):
+                                    ("workspace", WORKSPACE_GETS, WORKSPACE_POSTS),
+                                    ("flashcards", FLASHCARDS_GETS, ("/api/flashcards/note",)),
+                                    ("math", ("/api/math/next",), ("/api/math/explain",))):
             for path in gets:
                 status, body = request(path)
                 assert refused(status, body) == (module not in modules), path
@@ -174,6 +177,11 @@ def test_disabled_routes_cannot_run_and_enabled_routes_are_reachable(tmp_path, m
         for path in APPLYAI_FRONT_GETS:
             status, body = request(path)
             assert refused(status, body) == ("applyai" not in modules), path
+        for module, gets, posts in (("flashcards", FLASHCARDS_GETS, ("/api/flashcards/note", "/api/flashcards/review")),
+                                    ("math", ("/api/math/next", "/api/math/topics"), ("/api/math/sprints", "/api/math/explain"))):
+            for path in (*gets, *posts):
+                status, body = request(path, {} if path in posts else None)
+                assert refused(status, body) == (module not in modules), path
         for path in APPLYAI_FRONT_POSTS:
             status, body = request(path, {})
             assert refused(status, body) == ("applyai" not in modules), path
@@ -395,7 +403,8 @@ def test_a_legacy_selection_written_while_running_waits_for_the_next_start(tmp_p
         status, answer = request("/api/modules", {"enabled": ["terminal"]})
         assert status == 400 and "restart rika!" in answer["error"]
         assert not (config_dir / "build.json").exists()
-    assert load_modules(config_dir) == ("workspace",)
+    # Workspace held Flashcards when modules.yaml was the selection.
+    assert load_modules(config_dir) == ("workspace", "flashcards")
 
 
 def test_restart_activates_the_saved_selection_and_preserves_data(tmp_path):
@@ -508,10 +517,10 @@ def test_backlinks_omit_jobs_and_applyai_calendar_copies_without_applyai(workspa
     event(conn, title="Quokka sync", source_key="job:1:deadline")
     event(conn, title="Quokka offsite")
     terms = {"quokka": backlinks.phrase("quokka")}
-    kinds = lambda applyai: {ref["kind"] for ref in backlinks.scan(conn, terms, applyai=applyai)[0]["quokka"]}
-    assert kinds(True) == {"job", "calendar_event"}
-    assert kinds(False) == {"calendar_event"}
-    titles = [ref["title"] for ref in backlinks.scan(conn, terms, applyai=False)[0]["quokka"]]
+    kinds = lambda *modules: {ref["kind"] for ref in backlinks.scan(conn, terms, modules=modules)[0]["quokka"]}
+    assert kinds("workspace", "applyai") == {"job", "calendar_event"}
+    assert kinds("workspace") == {"calendar_event"}
+    titles = [ref["title"] for ref in backlinks.scan(conn, terms, modules=("workspace",))[0]["quokka"]]
     assert titles == ["Quokka offsite"]
 
 

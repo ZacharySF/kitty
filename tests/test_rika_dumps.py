@@ -13,7 +13,7 @@ from kitty.core.rika import dumps, tools as toolset
 
 @pytest.fixture
 def tools():
-    app = SimpleNamespace(settings=SimpleNamespace(demo=True), modules=("workspace", "terminal"))
+    app = SimpleNamespace(settings=SimpleNamespace(demo=True), modules=("workspace", "flashcards", "terminal"))
     return toolset.available(app)
 
 

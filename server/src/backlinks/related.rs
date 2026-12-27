@@ -13,21 +13,23 @@ use serde_json::{json, Map, Value};
 use super::text::{contains, phrase, phrase_query, runs, singular, snippet, stem, stopword, token_words, tokens, wikilinks, Phrase};
 use super::{searched, str_of};
 use crate::flashcards::pyjson;
-use crate::ported::{fail, internal, Done};
+use crate::ported::{fail, internal, Ctx, Done};
 use crate::search::text::{casefold, decimal_value, length};
 
 const RELATED_TERMS: usize = 24;
 const RELATED_LIMIT: usize = 12;
-const KINDS_SQL: &str = "(d.kind='flashcard_note' OR (d.kind='block' AND r.type='page'))";
+/// The records compared: every note page, and every card while Flashcards is on.
+const PAGES: &str = "d.kind='block' AND r.type='page'";
+const PAGES_AND_CARDS: &str = "(d.kind='flashcard_note' OR (d.kind='block' AND r.type='page'))";
 const EXCLUDABLE: [&str; 5] = ["note_page", "flashcard_note", "flashcard_deck", "study_subject", "schema_node"];
 
 /// A record: `('note_page', root block id)` or `('flashcard_note', note id)`.
 type Key = (&'static str, String);
 
-fn sql(rank: &str) -> String {
+fn sql(kinds: &str, rank: &str) -> String {
     format!("SELECT d.kind,d.ref,d.page_id,d.title,d.body,{rank} AS score FROM search_fts
     JOIN search_docs d ON d.id=search_fts.rowid LEFT JOIN blocks r ON d.kind='block' AND r.id=d.page_id
-    WHERE search_fts MATCH ? AND {KINDS_SQL}")
+    WHERE search_fts MATCH ? AND {kinds}")
 }
 
 struct Hit {
@@ -46,8 +48,8 @@ impl Hit {
     }
 }
 
-fn hits(conn: &Connection, rank: &str, expression: &str) -> Done<Vec<Hit>> {
-    let mut statement = conn.prepare(&sql(rank))?;
+fn hits(conn: &Connection, kinds: &str, rank: &str, expression: &str) -> Done<Vec<Hit>> {
+    let mut statement = conn.prepare(&sql(kinds, rank))?;
     let mut rows = statement.query([expression])?;
     let mut out = Vec::new();
     while let Some(row) = rows.next()? {
@@ -167,7 +169,9 @@ fn ranked(items: &mut [Item]) {
         .then_with(|| a.folded.cmp(&b.folded)).then_with(|| a.ident.cmp(&b.ident)));
 }
 
-pub fn related(conn: &Connection, text: &Value, exclude: &Value) -> Done<Value> {
+pub fn related(ctx: &Ctx, text: &Value, exclude: &Value) -> Done<Value> {
+    let conn = ctx.conn;
+    let kinds = if ctx.has("flashcards") { PAGES_AND_CARDS } else { PAGES };
     let Some(text) = text.as_str().filter(|text| length(text) <= 20000 && !text.contains('\0')) else {
         return Err(fail(400, "Text must be a string of at most 20000 characters"));
     };
@@ -188,7 +192,7 @@ pub fn related(conn: &Connection, text: &Value, exclude: &Value) -> Done<Value> 
     let query_tokens = token_words(text);
     let explicit: HashSet<Phrase> = wikilinks(text).iter().filter_map(|link| phrase(link)).collect();
     let records_count: i64 = conn.query_row(&format!("SELECT COUNT(*) FROM search_docs d LEFT JOIN blocks r ON d.kind='block' AND r.id=d.page_id \
-        WHERE {KINDS_SQL}"), [], |row| row.get(0))?;
+        WHERE {kinds}"), [], |row| row.get(0))?;
     let folded = casefold(text);
     let mut spellings: HashMap<String, HashSet<String>> = HashMap::new();
     for raw in runs(&folded) {
@@ -217,7 +221,7 @@ pub fn related(conn: &Connection, text: &Value, exclude: &Value) -> Done<Value> 
     let (mut order, mut scores): (Vec<Key>, HashMap<Key, f64>) = (Vec::new(), HashMap::new());
     if !top.is_empty() {
         let expression = top.iter().map(|token| format!("\"{}\"*", stem(token))).collect::<Vec<_>>().join(" OR ");
-        for hit in hits(conn, "bm25(search_fts,8.0,1.0)", &expression)? {
+        for hit in hits(conn, kinds, "bm25(search_fts,8.0,1.0)", &expression)? {
             let key = hit.key()?;
             let score = scores.entry(key.clone()).or_insert_with(|| {
                 order.push(key);
@@ -240,7 +244,7 @@ pub fn related(conn: &Connection, text: &Value, exclude: &Value) -> Done<Value> 
         title_queries.push((format!("{{title}} : ({alternatives})"), None));
     }
     for (expression, target) in &title_queries {
-        for hit in hits(conn, "0", expression)? {
+        for hit in hits(conn, kinds, "0", expression)? {
             if hit.kind == "block" && Some(&hit.reference) != hit.page_id.as_ref() {
                 continue;
             }
@@ -260,7 +264,7 @@ pub fn related(conn: &Connection, text: &Value, exclude: &Value) -> Done<Value> 
         }
     }
     if let Some(source_phrase) = &source_phrase {
-        for hit in hits(conn, "0", &phrase_query(source_phrase, None))? {
+        for hit in hits(conn, kinds, "0", &phrase_query(source_phrase, None))? {
             let content = if hit.title.is_empty() { &hit.body } else { &hit.title };
             if wikilinks(content).iter().any(|link| phrase(link).as_ref() == Some(source_phrase)) {
                 linked.insert(hit.key()?);
