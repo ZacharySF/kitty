@@ -1,4 +1,4 @@
-// What the Match tab says about one résumé, to keep or to send. data.json is written by kitty.core.resume.feedback.
+// What the review says about one résumé, to keep or to send. data.json is written by kitty.core.resume.feedback.
 #let data = json("data.json")
 #let quiet = luma(35%)
 #let accent = rgb("#9a4d00")
@@ -43,7 +43,8 @@
 #grid(columns: (1fr, auto), align: (left, right + bottom), [= #data.title], text(fill: quiet, data.date))
 #if data.heading != "" [Held against *#data.heading*]#if data.said != "" [#text(fill: quiet)[. #data.said]]
 #v(6pt)
-#grid(columns: (1fr,) * data.scores.len(), column-gutter: 0.5in, ..data.scores.map(score))
+#if data.scores.len() > 0 { grid(columns: (1fr,) * data.scores.len(), column-gutter: 0.5in, ..data.scores.map(score)) }
+#if data.brief.len() > 0 { v(6pt); for line in data.brief { par(line) } }
 #v(4pt)
 #grid(columns: (1fr, wide), column-gutter: 0.3in,
   for part in data.todo [
@@ -55,3 +56,16 @@
   == #part.title
   #part.text
 ]
+#if data.heat.len() > 0 {
+  pagebreak()
+  heading(level: 2)[Where recruiters look]
+  text(fill: quiet)[400 simulated recruiters, 20 seconds each, the usual time. Red is the longest look, blue a glance; where there is no color, most skip it.]
+  let whole = 6in
+  for (at, seen) in data.heat.enumerate() {
+    let page = data.pages.at(at)
+    block(stroke: 0.5pt + luma(75%), width: whole, height: whole / data.ratio, above: 12pt, {
+      place(image(page.file, width: whole, alt: "Page " + str(at + 1) + " of the resume"))
+      place(image(seen, width: whole, height: whole / data.ratio, alt: "Colors where recruiters look on page " + str(at + 1)))
+    })
+  }
+}

@@ -10,14 +10,13 @@
   import { pdfPath } from "./api";
   import Begin from "./Begin.svelte";
   import BoardTab from "./BoardTab.svelte";
-  import ChecksTab from "./ChecksTab.svelte";
   import { Desk, type Tab } from "./desk.svelte";
   import FilesTab from "./FilesTab.svelte";
   import { wanted } from "./handoff.svelte";
   import HistoryTab from "./HistoryTab.svelte";
   import LinesTab from "./LinesTab.svelte";
-  import MatchTab from "./MatchTab.svelte";
   import { trouble } from "./parts";
+  import ReviewTab from "./ReviewTab.svelte";
   import Stage from "./Stage.svelte";
 
   /**
@@ -40,7 +39,7 @@
   const errors = $derived(desk.found.filter((one) => one.level === "error").length);
   const shared = $derived(versions.length > 1 && Boolean(desk.doc?.base));
   const TABS = $derived<{ id: Tab; label: string }[]>([
-    { id: "lines", label: "Lines" }, { id: "match", label: "Match" }, { id: "checks", label: errors ? `Checks ${errors}` : "Checks" },
+    { id: "lines", label: "Lines" }, { id: "review", label: errors ? `Review ${errors}` : "Review" },
     ...(shared ? [{ id: "board" as const, label: "All lines" }] : []), { id: "files", label: "Files" },
   ]);
   function turn(tab: Tab) {
@@ -116,7 +115,7 @@
     {#if desk.broken}<p class="broken" role="alert">{desk.broken}</p>{:else}<Loader kind="view" label="Opening your resumes" />{/if}
   {:else if !versions.length}<Begin {desk} />
   {:else}
-    <div class="desk" class:wide={desk.tab === "board"}>
+    <div class="desk" class:wide={desk.tab === "board"} class:last={desk.tab === "review"}>
       <nav class="list" aria-label="Resumes">
         {#each versions as one (one.id)}
           <button type="button" class="choice" aria-current={one.id === desk.id} title={one.about || undefined} onclick={() => void desk.open(one.id)}><span>{one.title}</span><small>{trouble(desk.standing[one.id])}</small></button>
@@ -138,8 +137,7 @@
             {:else if desk.tab === "files"}<FilesTab {desk} {alone} />
             {:else if desk.tab === "history"}<HistoryTab {desk} />
             {:else if !desk.doc}{#if desk.broken}<p class="broken" role="alert">{desk.broken}</p>{/if}
-            {:else if desk.tab === "match"}<MatchTab {desk} doc={desk.doc} />
-            {:else if desk.tab === "checks"}<ChecksTab {desk} />
+            {:else if desk.tab === "review"}<ReviewTab {desk} doc={desk.doc} {alone} />
             {:else}<LinesTab {desk} doc={desk.doc} />{/if}
           </div>
         {/key}
@@ -394,6 +392,12 @@
       height: calc(100cqw * 1.3 + 40px);
       border-left: 0;
       border-bottom: 1px solid var(--hairline);
+    }
+    /* The numbers come first where one column holds everything. */
+    .desk.last > :global(.stage) {
+      order: 1;
+      border-bottom: 0;
+      border-top: 1px solid var(--hairline);
     }
   }
 </style>

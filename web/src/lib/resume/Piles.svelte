@@ -4,7 +4,10 @@
   import { piles, PILES, points } from "./parts";
   import type { Asked } from "./types";
 
-  /** What is asked for, sorted by what there is to do about it. What a fact proves or a list names opens where it can be shown. */
+  /**
+   * What is asked for, sorted by what there is to do about it. What a fact proves or a list names opens where it can be
+   * shown. What is missing says how many postings name it; what is shown, how many recruiters notice it.
+   */
   let { desk, lines }: { desk: Desk; lines: Asked[] } = $props();
   const found = $derived(piles(lines));
 </script>
@@ -14,15 +17,18 @@
     {#if found[pile].length}
       <dt>{said}</dt>
       <dd class={pile}>
-        {#each found[pile] as { name, asked, where, share, gain, key } (name)}
+        {#each found[pile] as { name, asked, where, share, gain, seen, key } (name)}
+          {@const number = pile === "shown" ? seen !== undefined && Math.round(seen * 100) : share}
+          {@const about = pile === "shown" && seen !== undefined ? `${Math.round(seen * 100)}% of recruiters notice it` : asked}
           {#if pile === "bank"}
             {#snippet proof()}<span><b>{name}</b><small>{where}</small></span>{#if gain}<i title="What it adds to the fit">{points(gain)}</i>{/if}{/snippet}
             {#if key}<button type="button" class="proof choice" title={where} onclick={() => desk.selectKey(key)}>{@render proof()}</button>
             {:else}<div class="proof" title={where}>{@render proof()}</div>{/if}
           {:else if key}
-            <button type="button" class="chip" title={asked} onclick={() => desk.selectKey(key)}>{name}{#if gain}<small title="What a line with it adds to the fit">{points(gain)}</small>{/if}</button>
+            <button type="button" class="chip" title={about} onclick={() => desk.selectKey(key)} onpointerenter={() => (desk.pointed = key)} onpointerleave={() => (desk.pointed = null)} onfocus={() => (desk.pointed = key)} onblur={() => (desk.pointed = null)}
+              >{#if pile === "shown"}<Icon name="check" size={13} />{/if}{name}{#if gain && points(gain)}<small>{points(gain)}</small>{:else if number !== undefined && number !== false}<small>{number}%</small>{/if}</button>
           {:else}
-            <span class="chip" title={[asked, where].filter(Boolean).join(" — ")}>{#if pile === "shown"}<Icon name="check" size={13} />{/if}{name}{#if share !== undefined}<small>{share}%</small>{/if}</span>
+            <span class="chip" title={[about, where].filter(Boolean).join(" — ")}>{#if pile === "shown"}<Icon name="check" size={13} />{/if}{name}{#if gain && points(gain)}<small>{points(gain)}</small>{:else if number !== undefined && number !== false}<small>{number}%</small>{/if}</span>
           {/if}
         {/each}
       </dd>

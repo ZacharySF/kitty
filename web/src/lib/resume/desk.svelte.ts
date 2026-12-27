@@ -8,14 +8,20 @@ import { Pen } from "./pen";
 import type { Fact, Known } from "./score";
 import type { At, Card, Doc, Entry, Finding, Idea, JobRef, Line, Opened, Page, Place, Section, Standing, Start, Step } from "./types";
 
-export type Tab = "lines" | "match" | "checks" | "board" | "files" | "history";
+export type Tab = "lines" | "review" | "board" | "files" | "history";
 /** The one part that is open for writing. */
 export type Selection = { kind: "head" | "line" | "group" | "top" | "about"; id: string; place?: "list" | "page"; caret?: number };
 /** One sentence about what just happened. */
 export type Note = { text: string; kind: "info" | "warn"; act?: { said: string; then: () => void } };
-/** What a resume is held against. */
-/** `counted`: what the postings of one kind of job ask for, counted by kalebtkim/internships. */
-export type Against = { kind: "job"; job: JobRef } | { kind: "posting"; text: string } | { kind: "track" | "role"; name: string } | { kind: "counted"; id: string; name: string };
+/**
+ * What a resume is held against. `counted`: what the postings of one kind of job ask for, counted by kalebtkim/internships.
+ * A posting pasted here keeps what stood there before it, and the skills it was found not to ask for.
+ */
+export type Against =
+  | { kind: "job"; job: JobRef }
+  | { kind: "posting"; text: string; without?: string[]; before?: Against }
+  | { kind: "track" | "role"; name: string }
+  | { kind: "counted"; id: string; name: string };
 export type Look = { seconds: number; seen?: eyes.Look; eye?: eyes.Eye | null; picture?: eyes.Picture; stop?: () => void };
 
 const kept = <T>(name: string, start: T): T => {
@@ -55,6 +61,10 @@ export class Desk {
   undoable = $state(false);
   redoable = $state(false);
   against = $state.raw<Record<string, Against>>(kept("against", {}));
+  /** Which parts of the review the person opened or closed. */
+  folds = $state.raw<Record<string, boolean>>(kept("folds", {}));
+  /** The part of the page something under the pointer is about. */
+  pointed = $state<string | null>(null);
 
   /** The drawing of the open resume; null while the one from before still stands there. */
   readonly own = $derived(this.drawn?.doc.id === this.id ? this.drawn : null);
@@ -298,7 +308,7 @@ export class Desk {
       } catch (error) {
         const away = !(error instanceof ApiError) || [502, 503, 504].includes(error.status);
         if (!away || !given.step || Array.isArray(given.step) || given.step.do !== "set") throw error;
-        this.warn("rika! is not answering. Your text is kept here until it does.");
+        this.warn("No answer yet. Your text is kept here until there is one.");
         await new Promise((done) => setTimeout(done, pause));
       }
     }
@@ -431,7 +441,7 @@ export class Desk {
     const made = await this.#made(() => this.change<{ id: string }>("tailor", from ? { job: job.id, id: from } : { job: job.id }));
     if (!made) return;
     this.holdAgainst({ kind: "job", job });
-    this.tab = "match";
+    this.tab = "review";
   }
   async #made(make: () => Promise<{ id: string }>): Promise<string | null> {
     await this.#pen.settled();
@@ -464,6 +474,10 @@ export class Desk {
     const { [this.id]: _, ...rest } = this.against;
     this.against = one ? { ...rest, [this.id]: one } : rest;
     keep("against", this.against);
+  }
+  fold(name: string, open: boolean): void {
+    this.folds = { ...this.folds, [name]: open };
+    keep("folds", this.folds);
   }
 
   /* ---- every line against every resume ---- */
@@ -569,6 +583,7 @@ export class Desk {
   }
   /** Open the part of the resume a finding is about. */
   selectKey(key: string): void {
+    this.pointed = null;
     const part = this.doc && printed(this.doc).find((one) => one.key === key);
     if (part) this.select({ kind: part.kind, id: part.id, place: "list" });
     else this.tab = "lines";

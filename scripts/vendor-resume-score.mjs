@@ -14,7 +14,7 @@ const [commit, clone] = process.argv.slice(2);
 if (!/^[0-9a-f]{40}$/.test(commit ?? "")) throw new Error("Name the whole commit: node scripts/vendor-resume-score.mjs <40 characters> [clone]");
 
 const HEATMAP = ["heat.ts", "layout.ts", "simulate.ts", "model/reading.json", "model/sections.json", "model/stopwords.json"];
-const REVIEWER = ["advice", "asked", "blend", "calibration", "check", "fields", "majors", "quality", "relevance", "rolegroups", "score", "skills", "suggest", "target", "words"];
+const REVIEWER = ["advice", "asked", "blend", "calibration", "check", "fields", "majors", "onet", "quality", "relevance", "rolegroups", "score", "skills", "suggest", "target", "words"];
 const FILES = ["LICENSE", "posting.js", ...HEATMAP.map((name) => `packages/resume-heatmap/src/${name}`), ...REVIEWER.map((name) => `site/reviewer/${name}.js`)];
 const NEEDS = "site/reviewer/needs.js";
 

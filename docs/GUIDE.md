@@ -809,18 +809,21 @@ you as the source. A fact marked `confidential` is never offered for a page.
 
 **Certificates need proof.** An employer can look one up. A resume that names a certificate is
 exported only when a fact names the same one and its `source` holds a link: the badge, or the page
-that verifies it. **Checks** says which are missing. One you still work on may say "in progress".
+that verifies it. **Review** says which are missing. One you still work on may say "in progress".
 
-- **Match** holds the resume against a kind of job, a job from your list, a posting you paste, what
-  a track's newest saved postings ask for, or a recruiter's list. What you can do something about
-  comes first: what is true but not on the page, with the fact, and what is only listed. Press one
-  to go where it belongs; **+4** is what a line with it adds to the fit. Then what is missing and
-  what a line shows, with the percent of postings that name it. **Fits best** names the
-  internships the open resume fits best. **Copy for this job** makes that job's own copy. The arrow
-  beside **Change** saves all of it as a PDF, with numbers on a picture of the page where to look.
-- **Checks** says how well the page is built, whatever the job, and lists claims without a fact,
-  weak wording, and what an application form reads from the finished PDF. It is a readability
-  report and does not predict any employer's system.
+- **Review** is [Kaleb Kim's resume review](https://intern.kalebkim.dev/resume) beside your lines. It
+  holds the resume against one of 590 roles, a job from your list, or a job description you paste;
+  it starts with the role the resume is called after, and keeps the one you choose. At the top are
+  **Fit** and **Quality**, then what Fit is made of: requirements, visibility, relevance and clarity,
+  with the skim score of a first look of 7.4 seconds. Then the whole of it in short, and what to do
+  first. Rest on a piece of advice to see its place on the page, press it to go there; **+4** is what
+  a line with that skill adds to the fit. Below: your skills (true but not on the page, with the
+  fact; only in a list; missing; shown in a line), which of your work is about the role, layout and
+  wording with the claims no fact supports, your degree and what limits who may apply, the text an
+  application form reads, and what the work involves. Press a skill that a pasted posting does not
+  really ask for to take it out. **Copy for this job** makes that job's own copy, **Find jobs like
+  this** opens Jobs with the role, and the arrow saves the review as a PDF, with numbers on a picture
+  of the page and the heat map.
 - **All lines** shows every shared line against every resume; press to print one in more of them.
 - **Files** says which resume each track sends, how often each was sent and answered, where the
   resumes are kept, and whether Rika may read them. Add a finished PDF you made elsewhere here.
@@ -843,6 +846,9 @@ look, so a change made in one is in the other within a second. ApplyAI files wha
 next time the page opens in rika!. Without Typst it downloads the same pack rika! would. Its few
 files are in `~/.local/share/kitty/resumes/`.
 
+**Without rika!** the same page runs on Python alone, for example out of Kaleb's repository:
+`python3 packages/resume-editor/edit.py`. It has no jobs, tracks or Rika, and opens the same files.
+
 **Fit and Quality** are the score of [Kaleb Kim's internships project](https://github.com/kalebtkim/internships),
 worked out here on the page as it is drawn; the same PDF gets the same numbers on
 [his site](https://intern.kalebkim.dev/resume), within a point. It is a judgement with a range:
@@ -853,7 +859,7 @@ untidy layout and another degree hold it back. A skill in a line counts more tha
 What 590 kinds of job ask for was counted from real postings. Point at a bar to read what is
 behind it. Never add what is not true: only what your facts support is offered.
 
-**Recruiter view** shows where those simulated recruiters look, for 3 to 40 seconds. Lists of what
+**Recruiter view** shows where those simulated recruiters look, for 3 to 60 seconds. Lists of what
 one recruiter asks for appear when your own `recruiter-roles.json` lies in the resume folder or in
 `data/`.
 

@@ -52,16 +52,27 @@ can add any good features from the current rika resume workshop into this".
     what real resumes score. It never picks which resume is sent: measured on eight real ones, it put the wrong one first
     for three kinds of job. rika!'s facts decide what is offered: a skill that no fact supports is only named as missing.
 
+12. **One review, and it is his** (2026-12-27: "this should be a complete merge of both of our things"). Match and Checks were
+    two tabs with our own words for his findings, and what he shows first (visibility, relevance, the skim score) stood in
+    tooltips. They are one tab, **Review**, in his order and with his names, and it never opens empty. What is ours stays in
+    it: the facts decide what is advised, a press leads to the line, a job gets its copy. His portfolio and GitHub reviews
+    stay on his site; they judge other things than a résumé.
+
+13. **The editor runs without rika! too** (2026-12-27, for kalebtkim/internships, where he wanted it as a package).
+    `editor/` is a small server on Python's own library, `web/src/editor` the same page with the default look, and
+    `core/resume/requests.py` answers for both, so neither can drift. `scripts/export_resume_editor.py` writes them into his
+    repository. There the score is not a copy: the page reads his `site/reviewer` as it is.
+
 ## What came along from the Workshop, and what did not
 
 | Kept | How it works now |
 |---|---|
 | Import a PDF or Word résumé | becomes sections, jobs and lines to edit, not a text blob |
 | Tailor from a job | opens the best-fitting résumé against that posting; one press makes a copy for it |
-| The ATS check | Checks → what a form reads, from the finished PDF |
+| The ATS check | Review → the text an application form sees, from the finished PDF |
 | Revisions | History: the start of each session and every export, restored as one undoable step |
 | Rika's proposals | suggestions beside the line, checked against the facts |
-| Posting evidence (the coach) | Match → what a track's saved postings ask for |
+| Posting evidence (the coach) | Review → what the postings of 590 roles ask for |
 | Observed outcomes | Files → "sent 4, answered 1" beside each résumé |
 
 Left out: LaTeX, HTML and Typst source editing, batches of up to 50 paid tailorings, company research

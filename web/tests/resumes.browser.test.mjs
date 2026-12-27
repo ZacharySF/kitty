@@ -149,7 +149,8 @@ async function open({ at = 'tests/resumes-harness.html', width = 1568, height = 
 const line = (page, text) => page.locator('.line', { hasText: text });
 const entry = (page, name) => page.locator('article.entry', { has: page.locator('h3', { hasText: name }) });
 const box = (page) => page.getByRole('textbox', { name: 'The line', exact: true });
-const tab = (page, name) => page.locator('[data-page-tabs]').getByRole('button', { name });
+/** "Review" stands beside how many findings there are, "Lines" beside "All lines". */
+const tab = (page, name) => page.locator('[data-page-tabs]').getByRole('button', { name: typeof name === 'string' ? new RegExp(`^${name}`) : name });
 
 const TEXT = ' and it keeps every letter';
 for (const [where, opened, name, file, wanted] of [
@@ -184,12 +185,12 @@ test('what is typed while the server is away stays in the box and is written whe
   await line(page, 'Built a pressure').locator('.say').click();
   await box(page).press('End');
   await page.keyboard.type(' offline');
-  await page.getByText('rika! is not answering').waitFor();
+  await page.getByText('No answer yet. Your text is kept').waitFor();
   assert.equal(await box(page).inputValue(), 'Built a pressure sensor board offline');
   assert.equal(read('sources/common.yaml'), COMMON);
   away = false;
   await inFile('sources/common.yaml', 'sensor board offline"');
-  await until('the warning to go', async () => !(await page.getByText('rika! is not answering').count()));
+  await until('the warning to go', async () => !(await page.getByText('No answer yet. Your text is kept').count()));
   await close();
 });
 
@@ -323,7 +324,7 @@ test('a number nobody vouched for is flagged until it is confirmed', async () =>
 for (const [how, leave] of Object.entries({
   'a click elsewhere': (page) => page.locator('.work h2', { hasText: 'Skills' }).click(),
   'another line': (page) => line(page, 'Slept 59').locator('.say').click(),
-  'another tab': (page) => tab(page, 'Checks').click(),
+  'another tab': (page) => tab(page, 'Review').click(),
   'another resume': (page) => page.getByRole('navigation', { name: 'Resumes' }).getByRole('button', { name: 'second' }).click(),
 })) {
   test(`an empty line left by ${how} does not stay in the file`, async () => {
@@ -440,14 +441,43 @@ test('a file that cannot be read says where, and comes back when it is mended', 
   await close();
 });
 
+const fold = (page, name) => page.locator('.review details', { has: page.getByRole('heading', { name, exact: true }) });
+/** Opens the review and picks what to hold the resume against. */
+async function against(page, words, name) {
+  await tab(page, 'Review').click();
+  await page.getByRole('region', { name: 'Fit' }).waitFor({ timeout: 60_000 });
+  await page.locator('.review h2 button').click();
+  await page.getByRole('searchbox', { name: 'Find a role or a job' }).fill(words);
+  await page.locator('.picker').getByRole('button', { name }).first().click();
+}
+const POSTING = 'Sensor Intern\n\nRequirements\n- C and an RTOS\n- Git\n- Pursuing a degree in Computer Engineering\n\nPreferred\n- Rust\n\nU.S. citizenship is required.';
+
+test('the review starts with the role a resume fits best, and stays with the one chosen for it', async () => {
+  const { page, close } = await open();
+  await tab(page, 'Review').click();
+  const fit = page.getByRole('region', { name: 'Fit' });
+  await fit.waitFor({ timeout: 60_000 });
+  assert.match(await fit.innerText(), /^\d+\s+Fit\s+Likely \d+ to \d+/);
+  assert.deepEqual(await page.locator('.review .meter').locator('xpath=preceding-sibling::span').allTextContents().then((names) => names.slice(0, 5)), ['Requirements', 'Visibility', 'Relevance', 'Clarity', 'Skim score']);
+  await page.getByRole('region', { name: 'In short' }).getByText(/^Fit \d+%, likely between/).waitFor();
+  await page.locator('.review h2 button').click();
+  await page.getByRole('button', { name: 'Full-time', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Find a role or a job' }).fill('embedded');
+  await page.keyboard.press('Enter');
+  await page.getByRole('link', { name: /^[\d,]+ full-time postings, / }).waitFor();
+  const chosen = await page.locator('.review h2').innerText();
+  await tab(page, 'Lines').click();
+  await tab(page, 'Review').click();
+  assert.equal(await page.locator('.review h2').innerText(), chosen);
+  await close();
+});
+
 test('a job is held against the resume, and gets a copy of its own', async () => {
   await kitty.request('/jobs/add', { company: 'Harbor Labs', title: 'Buoy Intern', url: 'https://example.invalid/buoy', description: 'Requirements\n- C\n- Rust' });
   const { page, close } = await open();
-  await tab(page, 'Match').click();
-  await page.getByRole('textbox', { name: 'Find a role or a job, or paste a posting' }).fill('buoy');
-  await page.getByRole('button', { name: /Buoy Intern/ }).click();
-  await page.getByRole('region', { name: 'Fit' }).waitFor();
-  const piles = page.locator('.match dl').last();
+  await against(page, 'buoy', /Buoy Intern/);
+  await page.locator('.review header', { hasText: 'Harbor Labs' }).waitFor();
+  const piles = page.locator('.review dl').first();
   await piles.getByText('Rust', { exact: true }).waitFor();
   assert.deepEqual(await piles.locator('dt').allTextContents(), ['Missing', 'Shown in a line']);
   await page.getByRole('button', { name: 'Copy for this job' }).click();
@@ -457,17 +487,37 @@ test('a job is held against the resume, and gets a copy of its own', async () =>
   await close();
 });
 
+test('a pasted job description is read, a skill it does not ask for comes out, and the way back leads to the role from before', async () => {
+  const { page, close } = await open();
+  await against(page, 'embedded soft', 'Embedded software');
+  const heading = page.locator('.review h2');
+  await until('the role', async () => (await heading.innerText()) === 'Embedded software');
+  await page.getByRole('button', { name: 'Paste a job description' }).click();
+  const box = page.getByRole('textbox', { name: 'Job description' });
+  await box.fill('just a few words');
+  assert.equal(await heading.innerText(), 'Embedded software');
+  await box.fill(POSTING);
+  const taken = page.getByRole('button', { name: 'Take out Git' });
+  await taken.waitFor();
+  await page.getByRole('button', { name: 'Take out Rust' }).waitFor();
+  assert.equal(await heading.innerText(), 'Sensor Intern');
+  await taken.click();
+  await taken.waitFor({ state: 'detached' });
+  await until('Git to leave the review', async () => !(await page.locator('.review dl').first().getByText('Git', { exact: true }).count()));
+  await fold(page, 'Degree and eligibility').getByText('U.S. citizenship is required.').waitFor();
+  await page.getByRole('button', { name: 'Back to a listed role' }).click();
+  await until('the role from before', async () => (await heading.innerText()) === 'Embedded software');
+  await close();
+});
+
 test('a role is held against the resume, and the fit follows what is written', async () => {
   const { page, close } = await open();
-  await tab(page, 'Match').click();
-  await page.getByRole('heading', { name: 'Fits best' }).waitFor();
-  await page.getByRole('textbox', { name: 'Find a role or a job, or paste a posting' }).fill('embedded soft');
-  await page.getByRole('button', { name: 'Embedded software' }).click();
+  await against(page, 'embedded soft', 'Embedded software');
+  await page.getByRole('link', { name: /^\d+ internship postings, \w+ 20\d\d$/ }).waitFor();
   const fit = page.getByRole('region', { name: 'Fit' }).locator('.figure');
   const shown = async () => Number(await fit.innerText());
   const before = await shown();
-  await page.getByRole('link', { name: /^What \d+ postings ask for$/ }).waitFor();
-  // C is on the page in a list only: a press opens the list, and a line that uses it moves it.
+  // C is on the page in a list only: a line that uses it moves it.
   await write('sources/common.yaml', COMMON.replace('Built a pressure sensor board', 'Wrote the firmware of a pressure sensor board in embedded C under an RTOS'));
   await until('a better fit', async () => (await shown()) > before);
   await page.locator('dd.shown', { hasText: 'RTOS' }).waitFor();
@@ -480,14 +530,31 @@ test('a role is held against the resume, and the fit follows what is written', a
   await close();
 });
 
-test('the checks say how well the page is built, and a finding opens the project it is about', async () => {
+test('resting on a piece of advice shows its place on the page, and a press opens it', async () => {
   const { page, close } = await open();
-  await tab(page, 'Checks').click();
+  await against(page, 'embedded soft', 'Embedded software');
+  const row = page.getByRole('region', { name: 'Do these first' }).getByRole('button').first();
+  await row.hover();
+  await page.locator('.sheet .pointed').waitFor();
+  await page.mouse.move(2, 2);
+  await page.locator('.sheet .pointed').waitFor({ state: 'detached' });
+  await row.click();
+  await page.locator('.spot.open').first().waitFor();
+  assert.equal(await tab(page, 'Lines').getAttribute('aria-current'), 'page');
+  await close();
+});
+
+test('the review says how well the page is built, and what an application form reads', async () => {
+  const { page, close } = await open();
+  await tab(page, 'Review').click();
   const quality = page.getByRole('region', { name: 'Quality' });
   assert.match(await quality.innerText(), /^\d+\s+Quality\s+Likely \d+ to \d+/);
-  assert.equal(await quality.locator('.meter').count(), 5);
-  await quality.getByText('Tools named').click();
-  await quality.getByText(/^Name the tool or method in more lines/).waitFor();
+  const layout = fold(page, 'Layout and wording');
+  if (!(await layout.evaluate((one) => one.open))) await layout.locator('summary').first().click();
+  await layout.getByText('Tools named').click();
+  await layout.getByText(/^Name the tool or method in more lines/).first().waitFor();
+  await layout.getByText('Text an application form sees').click();
+  await layout.locator('pre', { hasText: 'Jordan Avery Lee' }).waitFor();
   await close();
 });
 
@@ -495,7 +562,7 @@ test('the score waits for the page of the resume just opened', async () => {
   let draw;
   const drawn = new Promise((done) => (draw = done));
   const { page, close } = await open({ setup: (context) => context.route('**/api/resume/page?id=second.yaml', async (route) => (await drawn, route.continue())) });
-  await tab(page, 'Checks').click();
+  await tab(page, 'Review').click();
   const quality = page.getByRole('region', { name: 'Quality' });
   await quality.waitFor();
   const second = page.getByRole('navigation', { name: 'Resumes' }).getByRole('button', { name: /^second/i });
@@ -527,20 +594,32 @@ test('Tailor on a job to apply to opens the resume that fits it best, held again
   const card = page.getByRole('article', { name: /^Sensor Intern/ });
   await card.getByRole('button', { name: /^Sensor Intern/ }).click();
   await card.getByRole('button', { name: 'Tailor' }).click();
-  await page.locator('.match h2', { hasText: 'Sensor Intern' }).waitFor({ timeout: 60_000 });
+  await page.locator('.review h2', { hasText: 'Sensor Intern' }).waitFor({ timeout: 60_000 });
   assert.match(await page.getByRole('navigation', { name: 'Resumes' }).locator('[aria-current="true"]').innerText(), /^(first|second)/);
   assert.equal(await page.getByRole('heading', { level: 1 }).innerText(), 'Resumes');
   await close();
 });
 
+test('the review leads to the jobs of its kind', async () => {
+  const { page, close } = await open({ at: '#resumes' });
+  await against(page, 'embedded soft', 'Embedded software');
+  await page.getByRole('button', { name: 'Find jobs like this' }).click();
+  await until('the job list with those words', async () => (await page.getByRole('searchbox').first().inputValue().catch(() => '')) === 'Embedded software');
+  await close();
+});
+
 test('nothing runs off the screen at any width', async () => {
   const { page, close } = await open();
-  for (const [width, height] of [[1920, 1080], [1280, 720], [1024, 768], [768, 1024], [390, 844]]) {
-    await page.setViewportSize({ width, height });
-    await page.waitForTimeout(250);
-    const off = await page.evaluate(() => [...document.querySelectorAll('.resumes :is(.list, .work, .stage, .sheet, .line, .top, .under)')].filter((one) => one.checkVisibility() && one.getBoundingClientRect().right > innerWidth + 1).map((one) => one.className));
-    assert.deepEqual(off, [], `at ${width} px`);
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll at ${width} px`);
+  for (const name of ['Lines', 'Review']) {
+    await tab(page, name).click();
+    if (name === 'Review') await page.getByRole('region', { name: 'Fit' }).waitFor({ timeout: 60_000 });
+    for (const [width, height] of [[1920, 1080], [1280, 720], [1024, 768], [768, 1024], [390, 844]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(250);
+      const off = await page.evaluate(() => [...document.querySelectorAll('.resumes :is(.list, .work, .stage, .sheet, .line, .top, .under, .review *)')].filter((one) => one.checkVisibility() && one.getBoundingClientRect().right > innerWidth + 1).map((one) => one.className));
+      assert.deepEqual(off, [], `${name} at ${width} px`);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name}: no sideways scroll at ${width} px`);
+    }
   }
   await close();
 });
@@ -563,10 +642,12 @@ test('long names stay inside their columns', async () => {
   await kitty.request('/jobs/bulk', { ids: [id], action: 'state', value: 'queued' });
   write('sources/Telecommunications_Infrastructure.yaml', SECOND);
   const { page, close } = await open({ width: 1200 });
-  await tab(page, 'Match').click();
-  await page.getByRole('button', { name: /Patient Services/ }).waitFor();
-  const over = await page.locator('.match :is(.pick, textarea)').evaluateAll((all) => all.map((one) => one.getBoundingClientRect().right - one.closest('.work').getBoundingClientRect().right).filter((by) => by > 0));
-  assert.deepEqual(over, [], 'the list ends where its column ends');
+  await tab(page, 'Review').click();
+  await page.locator('.review h2 button').click();
+  await page.locator('.picker').getByRole('button', { name: /Patient Services/ }).waitFor();
+  const over = await page.locator('.picker .pick').evaluateAll((all) => all.map((one) => one.getBoundingClientRect().right - one.closest('.kitty-popover').getBoundingClientRect().right).filter((by) => by > 0));
+  assert.deepEqual(over, [], 'the list ends where its box ends');
+  await page.keyboard.press('Escape');
   await tab(page, 'All lines').click();
   await page.locator('.board .column', { hasText: 'Telecommunications Infrastructure' }).waitFor();
   const wide = await page.locator('.board .column').evaluateAll((all) => all.map((one) => {

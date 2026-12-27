@@ -7,10 +7,9 @@ A link proves that certificate and no other. One still worked on ("in progress")
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Iterable
 from itertools import takewhile
-
-from kitty.normalize import norm_question
 
 from .bank import Bank
 from .check import heading_kind
@@ -73,12 +72,18 @@ def claimed(text: str) -> list[str]:
 
 
 def _words(name: str) -> set[str]:
-    return {word.removesuffix("s") for word in norm_question(name).split() if word not in _SMALL} - {""}   # "Acme's" is "acme s"
+    plain = "".join(letter for letter in unicodedata.normalize("NFKD", name) if not unicodedata.combining(letter))
+    return {word.removesuffix("s") for word in re.findall(r"[a-z0-9]+(?:\+\+|#)?", plain.casefold()) if word not in _SMALL} - {""}   # "Acme's" is "acme s"
+
+
+def named(text: str) -> bool:
+    """Whether a fact is about a certificate."""
+    return bool(_HELD.search(text))
 
 
 def among(facts: Iterable[tuple[str, str]]) -> list[Known]:
     """The certificates among facts, each given as its text and its source."""
-    return [(_words(re.sub(r"\([^)]*\)", " ", text)), _words(text), bool(_LINK.search(source))) for text, source in facts if _HELD.search(text)]
+    return [(_words(re.sub(r"\([^)]*\)", " ", text)), _words(text), bool(_LINK.search(source))) for text, source in facts if named(text)]
 
 
 def _proven(name: str, known: list[Known]) -> bool:

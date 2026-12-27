@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { api, type Bootstrap, type Job } from "../api";
   import EmptyState from "../EmptyState.svelte";
@@ -12,6 +12,7 @@
   import UndoBar from "../UndoBar.svelte";
   import type { View } from "../workspace";
   import { usePageMenu, useWorkspaceContext } from "../workspaceContext.svelte";
+  import { sought } from "./handoff.svelte";
   import OpenJob from "./OpenJob.svelte";
   import RankDialog from "./RankDialog.svelte";
   import { CHECK_LIMIT, checkPostings, runSources } from "./run";
@@ -205,6 +206,14 @@
     event.preventDefault();
     return true;
   }
+  $effect(() => {
+    if (!pane.active || !sought.text) return;
+    search = sought.text;
+    sought.text = "";
+    track = "";
+    show = "all";
+    untrack(() => void reload());
+  });
   onMount(() => {
     void load();
     return () => {

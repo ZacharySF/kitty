@@ -244,14 +244,15 @@ class Studio:
                 "eligibility": list(dict.fromkeys(text for _, text in sheet.eligibility))}
 
     def facts(self, version: str) -> dict:
-        """What is true about the person already and may be printed, each with the project, job or school it is about; a tool as its name."""
+        """What the person did that a line may say, each with the project, job or school it is about; a tool as its name."""
         with self.lock:
             known = self.bank(self.desk.load(version))
         found = []
         for key, record in known.entries.items() if known else ():
             true = [(f"{key}.{name}", fact.text, fact.status) for name, fact in record.facts.items() if name != "limits" and not fact.confidential]
             true += [(key, tool, "") for tool in record.tools]
-            found += [{"id": name, "about": record.what, "text": text} for name, text, status in true if (status or record.status) not in ("planned", "design")]
+            found += [{"id": name, "about": record.what, "text": text} for name, text, status in true
+                      if (status or record.status) not in ("planned", "design") and not certificates.named(f"{record.what} {text}")]
         return {"facts": found}
 
     def asks(self, version: str, name: str) -> dict:

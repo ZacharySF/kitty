@@ -17,27 +17,32 @@ another program made to the files; the window that made it ignores its own.
 """
 from __future__ import annotations
 
-import base64
-import binascii
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from kitty.core import jobs, resumes
-from kitty.core.resume import build, feedback, library, start as beginning, studio
+from kitty.core.resume import library, requests, studio
 from kitty.core.resume.model import ResumeError
+from kitty.core.resume.requests import Refused, given
 from kitty.dates import now_iso
 
 PREFIX = "/api/resume"
-MAX_FILE = 8 * 1024 * 1024
 _LOOK, _QUIET = 0.7, 1800.0  # seconds between looks at the files; and without a request before that stops
 _CHOICES = 30
-_TOLD = ("heading", "said", "scores", "todo", "rest")  # what feedback is made of
 
 
-def _error(status: int, message: str):
+@contextmanager
+def _answering() -> Iterator[None]:
+    """A refusal as the server sends it."""
     from kitty.web_server import APIError
-    return APIError(status, message)
+    try:
+        with requests.refusing():
+            yield
+    except Refused as refused:
+        raise APIError(refused.status, str(refused)) from None
 
 
 class Room:
@@ -94,29 +99,16 @@ def stop(app) -> None:
 
 # ---- requests -------------------------------------------------------------------------------------------
 
-def _given(given: dict, *wanted: str, **kinds: type | tuple) -> list:
-    """The named values, each of its type (text unless said otherwise); anything missing, wrong or unknown is refused."""
-    if unknown := set(given) - set(wanted):
-        raise _error(400, f"Unknown field: {sorted(unknown)[0]}")
-    for name in wanted:
-        kind = kinds.get(name, str)
-        if name not in given:
-            raise _error(400, f"Missing field: {name}")
-        if not isinstance(given[name], kind) or isinstance(given[name], bool) and kind is not bool:
-            raise _error(400, f"Invalid field: {name}")
-    return [given[name] for name in wanted]
-
-
 def _number(text: str) -> int:
     if not text.isascii() or not text.isdigit() or len(text) > 15:
-        raise _error(400, "Invalid job")
+        raise Refused(400, "Invalid job")
     return int(text)
 
 
 def _desk(app, conn) -> studio.Studio:
     desk = app.resume.studio(conn)
     if desk is None:
-        raise _error(409, "There is no resume yet")
+        raise Refused(409, "There is no resume yet")
     return desk
 
 
@@ -162,153 +154,82 @@ def _demand(app, conn, track: str) -> dict:
     return found
 
 
+@_answering()
 def get(app, conn, path, query):
     if path != PREFIX and not path.startswith(PREFIX + "/"):
         return None
     name = path.removeprefix(PREFIX).lstrip("/")
-    try:
-        if not name:
-            _given(query)
-            return _start(app, conn)
-        desk = _desk(app, conn)
-        if name in ("open", "page", "status", "checks", "reads", "facts"):
-            return getattr(desk, name)(*_given(query, "id"))
-        if name == "history":
-            _given(query)
-            return desk.history()
-        if name == "asks":
-            return desk.asks(*_given(query, "id", "role"))
-        if name == "match":
-            version, job = _given(query, "id", "job")
-            wanted = library.posting(conn, _number(job))
-            return desk.match(version, wanted.pop("text"), wanted["company"]) | {"job": wanted}
-        if name == "demand":
-            version, track = _given(query, "id", "track")
-            asked = _demand(app, conn, track)
-            return {"track": track, "postings": asked["postings"], "terms": library.stands(desk, version, app.config.resume_terms, asked)}
-        if name == "jobs":
-            return {"jobs": _choices(conn, *_given(query, "q"))}
-    except ResumeError as error:
-        raise _error(422, str(error)) from None
-    except build.BuildError as error:
-        raise _error(409, str(error)) from None
-    raise _error(404, "API route not found")
+    if not name:
+        given(query)
+        return _start(app, conn)
+    desk = _desk(app, conn)
+    if (answer := requests.get(desk, name, query)) is not None:
+        return answer
+    if name == "match":
+        version, job = given(query, "id", "job")
+        wanted = library.posting(conn, _number(job))
+        return desk.match(version, wanted.pop("text"), wanted["company"]) | {"job": wanted}
+    if name == "demand":
+        version, track = given(query, "id", "track")
+        asked = _demand(app, conn, track)
+        return {"track": track, "postings": asked["postings"], "terms": library.stands(desk, version, app.config.resume_terms, asked)}
+    if name == "jobs":
+        return {"jobs": _choices(conn, *given(query, "q"))}
+    raise Refused(404, "API route not found")
 
 
+@_answering()
 def download(app, conn, path, query):
     if not path.startswith(PREFIX + "/"):
         return None
-    name = path.removeprefix(PREFIX + "/")
-    if name.startswith("paper/"):
-        font = name.removeprefix("paper/")
-        if font not in studio.PAPERS:
-            raise _error(404, "Not found")
-        return (build.FONTS / font).read_bytes(), "font/ttf" if font.endswith(".ttf") else "font/otf", None
-    if name == "pdf":
-        try:
-            finished = _desk(app, conn).finished(*_given(query, "id"))
-        except ResumeError as error:
-            raise _error(422, str(error)) from None
-        if not finished.is_file():
-            raise _error(404, "Export it first")
-        return finished.read_bytes(), "application/pdf", None
-    return None
+    found = requests.file(_desk(app, conn), path.removeprefix(PREFIX + "/"), query)
+    return (*found, None) if found else None
 
 
+@_answering()
 def post(app, conn, path, body):
     if not path.startswith(PREFIX + "/"):
         return None
     name = path.removeprefix(PREFIX + "/")
-    try:
-        if name == "start":
-            return _begin(app, conn, body)
-        if name == "folder":
-            library.move(conn, *_given(body, "path"))
-            return _start(app, conn)
-        if name == "rika":
-            library.show_to_rika(conn, *_given(body, "on", on=bool))
-            return {"rika": library.shown_to_rika(conn)}
-        return _change(app, conn, _desk(app, conn), name, body)
-    except ResumeError as error:
-        raise _error(422, str(error)) from None
-    except build.BuildError as error:
-        raise _error(409, str(error)) from None
-
-
-def _begin(app, conn, body) -> dict:
-    """The first resume: from an uploaded file, or an empty page with the person's name on it."""
-    folder = library.home(conn, app.settings)
-    if "data" in body:
-        title, name, data = _given(body, "title", "name", "data")
-        try:
-            content = base64.b64decode(data, validate=True)
-        except (ValueError, binascii.Error):
-            raise _error(400, "Invalid file") from None
-        if len(content) > MAX_FILE:
-            raise _error(400, "Choose a file of at most 8 MB")
-        made = beginning.imported(folder, Path(name).name, content, title)
-    else:
-        title, person = _given(body, "title", "person")
-        made = beginning.blank(folder, person, title)
-    app.resume.tell([made])
-    return {"id": made}
-
-
-def _change(app, conn, desk: studio.Studio, name: str, body: dict) -> dict:
-    if name == "match":
-        return desk.match(*_given(body, "id", "posting"))
-    if name == "feedback":
-        version, *told = _given(body, "id", *_TOLD, scores=list, todo=list, rest=list)
-        title = f"Feedback on {studio.titled(version)}"
-        made = feedback.pdf(title, desk.page(version), dict(zip(_TOLD, told)))
-        return {"data": base64.b64encode(made).decode(), "mime": "application/pdf", "filename": f"{title}.pdf"}
+    if name == "start":
+        made = requests.begin(library.home(conn, app.settings), body)
+        app.resume.tell([made])
+        return {"id": made}
+    if name == "folder":
+        library.move(conn, *given(body, "path"))
+        return _start(app, conn)
+    if name == "rika":
+        library.show_to_rika(conn, *given(body, "on", on=bool))
+        return {"rika": library.shown_to_rika(conn)}
+    desk = _desk(app, conn)
     if name == "use":
-        pdf, track = _given(body, "resume", "track", resume=int)
+        pdf, track = given(body, "resume", "track", resume=int)
         library.use_for(conn, app.config, track, pdf)
         return {"tracks": library.tracks(conn, app.config)}
-    before, window = desk.desk.texts, body.pop("window", "")
-    if not isinstance(window, str) or len(window) > 40:
-        raise _error(400, "Invalid field: window")
-    if name == "do":
-        answer = desk.do(*_given(body, "id", "step", step=(dict, list)))
-    elif name in ("undo", "redo"):
-        answer = getattr(desk, name)(*_given(body, "id"))
-    elif name == "confirm":
-        answer = desk.confirm(*_given(body, "id", "key", "role"))
-    elif name == "restore":
-        answer = desk.restore(*_given(body, "id", "moment"))
-    elif name == "answer":
-        said, answer = desk.answer(*_given(body, "id", "idea", "yes", yes=bool))
-        if said["why"].strip():
-            conn.execute("INSERT INTO resume_answers(why, used, created_at) VALUES(?,?,?)", (said["why"], int(body["yes"]), now_iso()))
-    elif name == "copy":
-        answer = {"id": desk.copy(*_given(body, "id", "title"))}
-    elif name == "remove":
-        desk.remove(*_given(body, "id"))
-        answer = desk.start()
-    elif name == "tailor":
+    if name == "tailor":
+        window, before = body.pop("window", ""), desk.desk.texts
         answer = _tailor(app, conn, desk, body)
-    elif name == "save":
-        ids, = _given(body, "ids", ids=list)
-        answer = {"saved": desk.save(ids)}
-        for one in answer["saved"] if _applyai(app) else ():
-            written = Path(one["path"])
-            library.file(conn, app.settings, one["id"], written.name, written.read_bytes())
-    else:
-        raise _error(404, "API route not found")
-    after = desk.desk.texts
-    changed = sorted(file for file in before.keys() | after.keys() if before.get(file) != after.get(file))
-    if changed or name in ("answer", "confirm", "save"):  # suggestions, facts and finished files stand beside the sources
-        app.resume.tell(changed, window)
-    return answer
+        if files := requests.changed(before, desk):
+            app.resume.tell(files, window)
+        return answer
+    if (done := requests.change(desk, name, body)) is None:
+        raise Refused(404, "API route not found")
+    if done.noted:
+        conn.execute("INSERT INTO resume_answers(why, used, created_at) VALUES(?,?,?)", (done.noted[0], int(done.noted[1]), now_iso()))
+    for one in done.answer["saved"] if name == "save" and _applyai(app) else ():
+        written = Path(one["path"])
+        library.file(conn, app.settings, one["id"], written.name, written.read_bytes())
+    if done.files or done.told:
+        app.resume.tell(done.files, done.window)
+    return done.answer
 
 
 def _tailor(app, conn, desk: studio.Studio, body: dict) -> dict:
     """The resume to work on for a job: its own copy when there is one or `id` says what to copy, else the one that fits best."""
     if "id" in body:
-        job, version = _given(body, "job", "id", job=int)
+        job, version = given(body, "job", "id", job=int)
         return {"id": library.copy_for(conn, desk, job, version), "copy": True}
-    job, = _given(body, "job", job=int)
+    job, = given(body, "job", job=int)
     if made := library.copies(conn, desk).get(job):
         return {"id": made, "copy": True}
     library.posting(conn, job)

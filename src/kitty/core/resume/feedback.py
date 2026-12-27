@@ -1,4 +1,4 @@
-"""What the Match tab says about one résumé, as a PDF to keep or to send. The page works it out (web/src/lib/resume/feedback.ts)."""
+"""What the review says about one résumé, as a PDF to keep or to send. The page works it out (web/src/lib/resume/feedback.ts)."""
 from __future__ import annotations
 
 import json
@@ -28,16 +28,19 @@ def _number(todo: list[dict], view: dict) -> list[dict]:
     return pages
 
 
-def pdf(title: str, view: dict, told: dict) -> bytes:
-    """`view` is the drawing it is about (`Studio.page`)."""
+def pdf(title: str, view: dict, told: dict, heat: list[bytes]) -> bytes:
+    """`view` is the drawing it is about (`Studio.page`); `heat` where recruiters look on each of its pages, a PNG to lay over it."""
     today = date.today()
     todo = [part for part in told["todo"] if part["rows"]]
-    data = told | {"title": title, "date": f"{today:%B} {today.day}, {today.year}", "todo": todo, "pages": _number(todo, view), "ratio": view["ratio"]}
-    with tempfile.TemporaryDirectory() as name:
-        folder = Path(name)
+    data = told | {"title": title, "date": f"{today:%B} {today.day}, {today.year}", "todo": todo, "pages": _number(todo, view), "ratio": view["ratio"],
+                   "heat": [f"heat{at}.png" for at in range(min(len(heat), len(view["pages"])))]}
+    with tempfile.TemporaryDirectory() as made:
+        folder = Path(made)
         shutil.copy(build.ASSETS / "feedback.typ", folder)
         for page, svg in zip(data["pages"], view["pages"]):
             (folder / page["file"]).write_text(svg, encoding="utf-8")
+        for name, picture in zip(data["heat"], heat):
+            (folder / name).write_bytes(picture)
         (folder / "data.json").write_text(json.dumps(data), encoding="utf-8")
         done = build.typst(folder / "feedback.typ", borrow=True)
     if done.returncode:

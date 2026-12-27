@@ -76,7 +76,7 @@
   </section>
   <section class="slab">
     <h2>Kept in</h2>
-    {#if folder === null}<div class="row"><code>{start.folder}</code><button type="button" class="button" onclick={() => (folder = start.folder)}>Change</button></div>
+    {#if folder === null}<div class="row"><code>{start.folder}</code>{#if start.rika !== null}<button type="button" class="button" onclick={() => (folder = start.folder)}>Change</button>{/if}</div>
     {:else}
       <form class="row" onsubmit={move}>
         <!-- svelte-ignore a11y_autofocus (opened by the person to type in it) -->
@@ -86,7 +86,7 @@
     {/if}
     {#if !alone}
       <label class="row rika"><span>Rika can read them<small>Your lines and facts go to the model you chose for her. Never your name or how to reach you.</small></span>
-        <input type="checkbox" checked={start.rika} onchange={(event) => { const on = event.currentTarget.checked; void again(() => tell<Partial<Start>>("rika", { on })); }} /></label>
+        <input type="checkbox" checked={start.rika === true} onchange={(event) => { const on = event.currentTarget.checked; void again(() => tell<Partial<Start>>("rika", { on })); }} /></label>
     {/if}
   </section>
 </div>

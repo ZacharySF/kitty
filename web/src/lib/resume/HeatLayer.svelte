@@ -1,31 +1,14 @@
 <script lang="ts">
   import type { Look } from "./desk.svelte";
+  import { paint } from "./eyes";
   import type { Page } from "./types";
 
-  /** How long simulated recruiters look: blue for a glance, then orange, red for the longest; nothing where fewer than one in five looked. */
+  /** How long simulated recruiters look at one page. */
   let { look, page, at }: { look: Look; page: Page; at: number } = $props();
-  const COLD = [58, 124, 196], WARM = [232, 146, 40], HOT = [222, 64, 38];
   let canvas: HTMLCanvasElement;
   const picture = $derived(look.picture ?? look.seen?.picture);
-
   $effect(() => {
-    const pen = canvas.getContext("2d");
-    if (!picture || !pen) return;
-    const { heat, mask, cell, tops } = picture;
-    // One pixel to a cell of the simulation, which the browser smooths out over the page.
-    const width = (canvas.width = heat.width);
-    const height = (canvas.height = Math.round(page.size[1] / cell));
-    const image = pen.createImageData(width, height);
-    const first = Math.round(tops[at] / cell) * width;
-    for (let i = 0; i < width * height; i++) {
-      const level = Math.min(1, heat.dwell[first + i] / heat.peak);
-      const shown = Math.min(1, Math.max(0, (heat.seen[first + i] - 0.2) / 0.12)) * mask[first + i];
-      if (!(shown > 0)) continue;
-      const [from, to, t] = level < 0.5 ? [COLD, WARM, level * 2] : [WARM, HOT, level * 2 - 1];
-      for (let k = 0; k < 3; k++) image.data[i * 4 + k] = from[k] + (to[k] - from[k]) * t;
-      image.data[i * 4 + 3] = 255 * shown * (0.2 + 0.5 * level);
-    }
-    pen.putImageData(image, 0, 0);
+    if (picture) paint(canvas, picture, page.size[1], at);
   });
 </script>
 

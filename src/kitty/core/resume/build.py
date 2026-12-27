@@ -13,9 +13,8 @@ from statistics import median
 
 import pymupdf
 
-from kitty import packs
-
 from .model import Entry, Resume, Section, plain, runs
+from .typst import find as find_typst
 
 ASSETS = Path(__file__).with_name("assets")
 TYPST, FONTS = ASSETS / "resume.typ", ASSETS / "fonts"
@@ -100,8 +99,8 @@ _UNDRAWN = re.compile(r'the text `"(.+?)"` could not be displayed')
 
 def program() -> str:
     """The Typst that draws the pages."""
-    if not (found := packs.typst()):
-        raise BuildError(str(packs.PackMissing("typst")))
+    if not (found := find_typst()):
+        raise BuildError("Typst isn't installed: download it in Settings > Modules, then restart rika!")
     return found
 
 
