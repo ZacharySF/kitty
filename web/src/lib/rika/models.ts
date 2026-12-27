@@ -4,7 +4,7 @@ import type { Thinking } from "./brain.svelte";
  * The models Rika's brain can use (`GET /api/rika/models`, kitty.core.rika.brain.catalog)
  * and the choices the Model and Thinking chips beside her field offer from them.
  */
-export type CatalogModel = { id: string; label: string; thinking: Thinking[] };
+export type CatalogModel = { id: string; label: string; thinking: Thinking[]; /** Whether it reads pictures. */ pictures?: boolean };
 export type Catalog = { provider: "openrouter" | "omp"; models: CatalogModel[]; auto: Thinking[] };
 export type ModelOption = { value: string; label: string; short: string; hint: string };
 
@@ -24,6 +24,12 @@ export function modelOptions(catalog: Catalog | null, pinned: string): ModelOpti
     options.push({ value: pinned, label: pinned, short: pinned.slice(pinned.lastIndexOf("/") + 1), hint: "not listed now" });
   }
   return options;
+}
+
+/** Why pictures cannot go to the pinned model, or "". The server says the same (kitty.core.rika.brain.picture_model). */
+export function blindModel(catalog: Catalog | null, pinned: string): string {
+  const model = pinned ? catalog?.models.find((entry) => entry.id === pinned) : undefined;
+  return model?.pictures === false ? `${shortModelLabel(model.label)} can't read pictures. Choose Auto or another model.` : "";
 }
 
 /** The levels the chosen model accepts; Auto's are what its tier models share; an unknown model may take any. */

@@ -320,9 +320,12 @@
     height: calc(var(--h) * var(--row));
     padding: calc(var(--gap) / 2);
   }
-  /* A menu opened in one piece lies over the pieces after it. */
-  .slot:focus-within {
+  /* A menu opened in one piece, and Rika's field grown by a long text, lie over the pieces around them. */
+  .slot[data-card="ask"] {
     z-index: 1;
+  }
+  .slot:focus-within {
+    z-index: 2;
   }
   .hold {
     height: 100%;

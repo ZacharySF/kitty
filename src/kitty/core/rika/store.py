@@ -3,8 +3,9 @@
 Public shapes, shared by ``GET /api/rika/history`` and the stream's events:
 
 * message ``{kind:'message', id, conversation_id, role:'user'|'rika', text, reply_to,
-  tier, model, status:'pending'|'done'|'failed', source:'typed'|'voice'|'dump',
-  cost_usd, usage, created_at}``, where ``usage`` is ``{tokens_in, tokens_cached,
+  images: [{name, width, height}], tier, model, status:'pending'|'done'|'failed',
+  source:'typed'|'voice'|'dump', cost_usd, usage, created_at}``, where ``images`` are the
+  pictures sent along (:mod:`~kitty.core.rika.pictures`) and ``usage`` is ``{tokens_in, tokens_cached,
   tokens_out, path, signature, remembered, shortcut}`` for a finished Rika reply
   (migration 049) and null otherwise;
 * action ``{kind:'action', id, message_id, tool, summary, reversible,
@@ -32,6 +33,8 @@ from kitty.db.connection import transaction
 CONVERSATION_GAP = timedelta(hours=6)
 #: Earlier turns sent with each model request.
 TRANSCRIPT_TURNS = 20
+#: And how much of their text, newest first: one long pasted text must not end the conversation.
+TRANSCRIPT_CHARS = 60_000
 HISTORY_PAGE = 50
 
 
@@ -49,7 +52,7 @@ def _money(value: str | None) -> float | None:
 
 def _message(row: sqlite3.Row) -> dict[str, Any]:
     return {"kind": "message", "id": row["id"], "conversation_id": row["conversation_id"], "role": row["role"],
-            "text": row["text"], "reply_to": row["reply_to"], "tier": row["tier"], "model": row["model"],
+            "text": row["text"], "images": json.loads(row["images_json"]), "reply_to": row["reply_to"], "tier": row["tier"], "model": row["model"],
             "status": row["status"], "source": row["source"], "cost_usd": _money(row["cost_usd"]),
             "usage": _usage(row), "created_at": row["created_at"]}
 
@@ -93,12 +96,12 @@ def conversation_for(conn: sqlite3.Connection, requested: str | None = None) -> 
 
 def add_message(conn: sqlite3.Connection, *, conversation_id: str, role: str, text: str,
                 reply_to: str | None = None, tier: str | None = None, model: str | None = None,
-                status: str = "done", source: str = "typed") -> dict[str, Any]:
+                status: str = "done", source: str = "typed", images: list[dict] | None = None) -> dict[str, Any]:
     ident = new_id()
     with transaction(conn):
-        conn.execute("INSERT INTO rika_messages(id,conversation_id,role,text,reply_to,tier,model,status,source,created_at)"
-                     " VALUES(?,?,?,?,?,?,?,?,?,?)",
-                     (ident, conversation_id, role, text, reply_to, tier, model, status, source, now()))
+        conn.execute("INSERT INTO rika_messages(id,conversation_id,role,text,reply_to,tier,model,status,source,images_json,"
+                     "created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                     (ident, conversation_id, role, text, reply_to, tier, model, status, source, json.dumps(images or []), now()))
     return message(conn, ident)
 
 
@@ -123,12 +126,20 @@ def message(conn: sqlite3.Connection, ident: str) -> dict[str, Any]:
     return _message(row)
 
 
-def transcript(conn: sqlite3.Connection, conversation_id: str, before: str) -> list[dict[str, str]]:
-    """Earlier finished turns of a conversation, oldest first, as model chat messages."""
+def transcript(conn: sqlite3.Connection, conversation_id: str, before: str) -> list[dict[str, Any]]:
+    """Earlier finished turns of a conversation, oldest first: ``{role, text, images}`` with the chat roles."""
     rows = conn.execute(
-        "SELECT role,text FROM rika_messages WHERE conversation_id=? AND created_at<? AND status='done' AND text<>''"
-        " ORDER BY created_at DESC LIMIT ?", (conversation_id, before, TRANSCRIPT_TURNS * 2)).fetchall()
-    return [{"role": "user" if row["role"] == "user" else "assistant", "content": row["text"]} for row in reversed(rows)]
+        "SELECT role,text,images_json FROM rika_messages WHERE conversation_id=? AND created_at<? AND status='done'"
+        " AND (text<>'' OR images_json<>'[]') ORDER BY created_at DESC LIMIT ?",
+        (conversation_id, before, TRANSCRIPT_TURNS * 2)).fetchall()
+    turns, room = [], TRANSCRIPT_CHARS
+    for row in rows:
+        if room <= 0:
+            break
+        text = row["text"] if len(row["text"]) <= room else row["text"][:room] + "\n[The rest is left out]"
+        room -= len(row["text"])
+        turns.append({"role": "user" if row["role"] == "user" else "assistant", "text": text, "images": json.loads(row["images_json"])})
+    return turns[::-1]
 
 
 def failed_before(conn: sqlite3.Connection, conversation_id: str, before: str) -> bool:

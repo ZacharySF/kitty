@@ -434,6 +434,18 @@ def test_refresh_remembers_which_models_accept_reasoning(ai, workspace, monkeypa
     assert [row[0] for row in workspace.conn.execute('SELECT id FROM ai_model_reasoning')] == ['synthetic/thinker']
 
 
+def test_refresh_remembers_which_models_read_pictures_and_their_price(ai, workspace, monkeypatch):
+    def reads(identifier, *kinds, **pricing):
+        model = catalog_model(identifier, **pricing)
+        return {**model, 'architecture': {**model.get('architecture', {}), 'input_modalities': list(kinds)}}
+    workspace.conn.execute("INSERT INTO ai_model_pictures(id,price) VALUES('synthetic/gone','0')")
+    workspace.conn.commit()
+    refreshed(ai, workspace, monkeypatch, reads('synthetic/sees', 'text', 'image'), reads('synthetic/priced', 'image', 'text', image='0.0048'),
+              reads('synthetic/words', 'text'), reads('synthetic/unpriced', 'text', 'image', image='-1'), catalog_model('synthetic/unknown'))
+    assert {tuple(row) for row in workspace.conn.execute('SELECT id,price FROM ai_model_pictures')} == {
+        ('synthetic/sees', '0'), ('synthetic/priced', '0.0048')}
+
+
 def test_requests_do_not_cap_image_price_for_text_only_messages(ai, workspace, provider):
     """max_price filters providers; an image cap of 0 would refuse image-capable providers
     even though these requests carry only text. The per-request cap stays at 0."""

@@ -1,11 +1,15 @@
 """Rika, rika!'s own agent (kitty.core.rika), always on beside the core.
 
-POST /api/rika/messages {text, tier?, conversation_id?, spoken?, context?}  ->  {conversation_id, message_id}
+POST /api/rika/messages {text, images?, tier?, conversation_id?, spoken?, context?}
+    ->  {conversation_id, message_id, images}
     Queues one request; the reply streams on the socket. ``tier`` (fast|standard|deep)
     overrides the router for this request; ``spoken`` marks what the user said aloud
     (it routes to the fast tier and its reply may be spoken back). ``context``
     ``{view, item?: {kind, id?, title, detail?}}`` is what the user has open as they ask
     (kitty.core.rika.focus): a built-in view and one item, checked strictly (400 otherwise).
+    ``images`` ``[{data, width, height}]`` are pictures the page has shrunk, base64 PNG or JPEG
+    (kitty.core.rika.pictures); ``text`` may then be empty. 409 when her model reads none.
+    The answer names them, and rika-server shows them: GET /api/rika/pictures/<name>.
 POST /api/rika/dumps {transcript, segments: [{start, end, text}], duration, conversation_id?}
     ->  {conversation_id, message_id}
     A brain dump: its dump note is saved and its plan arrives as a ``plan`` event.
@@ -41,9 +45,10 @@ POST /api/rika/brain {provider, models?, model?, thinking?}  ->  the same
     ``model`` pins Rika's chat to one model of GET /api/rika/models on every tier ('' is
     Auto, the tier models; kept while the provider is, when left out). ``thinking``
     (off|low|medium|high|max, kept when left out) is how hard Rika thinks.
-GET  /api/rika/models  ->  {provider, models: [{id, label, thinking: [off, ...]}], auto: [levels]}
-    The models this computer's brain can use (brain.catalog) with the thinking levels
-    each accepts, and the levels Auto's tier models share.
+GET  /api/rika/models  ->  {provider, models: [{id, label, pictures, thinking: [off, ...]}],
+                            auto: [levels]}
+    The models this computer's brain can use (brain.catalog) with whether each
+    reads pictures and the thinking levels it accepts, and the levels Auto's tier models share.
 GET  /api/rika/stream  (WebSocket upgrade)
     Server-to-page JSON text messages: token, message, action, approval, plan, tier,
     navigate, agents and voice.model events. Like every upgrade it is guarded by the
@@ -144,10 +149,10 @@ def post(app, conn, path, body):
     if not path.startswith(PREFIX + "/"):
         return None
     if path == PREFIX + "/messages":
-        _keys(body, {"text", "tier", "conversation_id", "spoken", "context"}, {"text"})
+        _keys(body, {"text", "images", "tier", "conversation_id", "spoken", "context"}, {"text"})
         return _call(app.rika.submit, conn, body["text"], tier=body.get("tier"),
                      conversation_id=body.get("conversation_id"), spoken=body.get("spoken", False),
-                     context=body.get("context"))
+                     context=body.get("context"), images=body.get("images", []))
     if path == PREFIX + "/dumps":
         _keys(body, {"transcript", "segments", "duration", "conversation_id"}, {"transcript", "segments", "duration"})
         return _call(app.rika.dump, conn, body["transcript"], body["segments"], body["duration"],
