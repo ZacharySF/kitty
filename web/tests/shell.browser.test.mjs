@@ -160,20 +160,21 @@ describe("sidebar", () => {
     // What comes next: the demo has cards due and a lesson waiting.
     await page.getByRole("button", { name: "What's next" }).click();
     await page.locator(".next-list").waitFor();
-    assert.doesNotMatch(await page.locator(".next-list").innerText(), words);
+    // One of the demo's events is about a slide deck.
+    assert.doesNotMatch((await page.locator(".next-list").innerText()).replace("Frontend interview deck review", ""), words);
     await page.keyboard.press("Escape");
     // Search: the server leaves their records out (tests/test_flashcards_module.py), the page its own rows.
     await page.route("**/api/search?*", (route) => patchReply(route, (body) => ({ ...body, hits: [] })));
     await page.keyboard.press("Control+K");
     for (const word of ["flash", "card", "math", "lesson", "sprint", "review", "drill"]) {
-      await page.getByRole("combobox").fill(word);
+      await page.getByRole("dialog", { name: "Search rika!" }).getByRole("combobox").fill(word);
       await page.waitForTimeout(250);
       assert.deepEqual((await page.getByRole("option").allInnerTexts()).filter((text) => words.test(text)), [], word);
     }
     await page.keyboard.press("Escape");
     await onPage(page);
     await page.keyboard.press("?");
-    const help = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+    const help = page.getByRole("dialog", { name: "Shortcuts" });
     await help.waitFor();
     assert.doesNotMatch((await help.innerText()).replaceAll("card in focus", ""), words);
     await page.keyboard.press("Escape");
