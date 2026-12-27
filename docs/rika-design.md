@@ -168,6 +168,14 @@ B lost because it makes a consumer agent depend on a terminal tool. C lost becau
 
 **Later addition: omp as a model, not as the engine.** Each computer can choose omp instead of OpenRouter as the service the loop's model requests go to (Settings → Rika → Model, `kitty.core.rika.brain`). The loop stays A: Rika's tools, approvals, readout and ledger record are unchanged. Only the Chat Completions request goes through `omp auth-gateway stdio` on omp's own sign-in (`kitty.core.rika.omp`), so a Claude subscription can stand in for an OpenRouter key. B stays rejected: no omp session runs Rika, and omp's own tools are never offered to the model.
 
+**Later addition: files and omp (27 Dec 2026).** The owner: "give rika full access to all my omp that way it can read everything also access to my files". One switch (Settings → Rika → Files and omp), off for a new user, gives her tools for the computer's files and the coding agents' chats (`file_tools.py`, `chat_tools.py`). Decided with it:
+- **One gate.** `guard.py` alone says what may be read, what is locked and what is blanked; every tool, search hit and link asks it. The searching itself runs in `rika-server reach`, because Python cannot go through hundreds of thousands of files in two seconds.
+- **No index.** Chats and files are read where they are when she is asked; nothing of them is copied into the database.
+- **Reading is a read** under Q9, but unlike other reads it is listed with what she did. Writing is outward: the card is the difference.
+- **After reading, nothing travels by rule.** In a turn that read files or chats, the in-app changes that reach outside or outlive the turn (checking mail, which can auto-send, drafting to Gmail, a backup, a remembered preference) wait for approval too.
+- **Links must be found, not made up.** A link in a reply that no tool returned loses its target.
+- **Not from the phone.** A phone's request crosses the network, so it never reaches them.
+
 ## Routine choices
 
 - **Q2, where conversations show:** D. Replies appear as toasts above the bar, and the history drawer holds the full conversation. The bar never grows into a sheet.
@@ -214,8 +222,8 @@ B lost because it makes a consumer agent depend on a terminal tool. C lost becau
 - **Wrong actions from mishearing:** *Mitigation:* reversible changes come with Undo, outward ones need approval (Q9), and brain dumps go through plan review (Q7).
 - **Auto-send email (Q16 B):** a mistaken reply can't be unsent. *Mitigation:* auto-send is off per kind by default, every send is logged, and Undo-send is offered within Gmail's delay.
 - **Cost and runaway workers (Q11, Q12):** *Mitigation:* the existing budgets and daily caps, approval before starting a worker, per-request cost readouts, and escalation limits.
-- **Prompt injection from emails, web pages and notes:** content Rika reads is treated as untrusted data, as kitty!'s AI prompts already do. Tool calls that leave the app always need approval, whatever the content says.
-- **Privacy:** the memory index and transcripts stay local, and nothing is synced unless the user opts in.
+- **Prompt injection from emails, web pages and notes:** content Rika reads is treated as untrusted data, as kitty!'s AI prompts already do. Tool calls that leave the app always need approval, whatever the content says; after files or agent chats were read, so do the changes that send something on by a rule.
+- **Privacy:** the memory index and transcripts stay local, and nothing is synced unless the user opts in. Files and agent chats are read only with the switch on, and go to the model she talks on without locked files, keys and passwords.
 
 ## Deferred
 

@@ -56,7 +56,7 @@ def test_new_tools_declare_their_effect_module_and_undo():
         tool = REGISTRY[name]
         assert (tool.effect, tool.module) == (effect, module), name
         assert tool.reversible == (effect == "change"), name
-    workspace_only = SimpleNamespace(modules=("workspace",))
+    workspace_only = SimpleNamespace(settings=SimpleNamespace(demo=True), modules=("workspace",))
     available = tools.available(workspace_only)
     assert "list_decks" in available and "math_progress" not in available and "find_brain_nodes" not in available
 

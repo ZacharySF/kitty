@@ -2,13 +2,15 @@
   import { onMount, untrack } from "svelte";
   import "./rika.css";
   import { morningBrief } from "../goals/brief.svelte";
+  import AgentChat from "./AgentChat.svelte";
   import RikaDock from "./RikaDock.svelte";
   import RikaToasts from "./RikaToasts.svelte";
+  import { places } from "./places.svelte";
   import { rika } from "./session.svelte";
 
   /**
    * Rika in the window (docs/rika-design.md): her dock over or beside any page but her own (`onpage`: she is
-   * already the page), and her reply toasts where the conversation is not on screen. Ctrl + R (Ctrl + J too) brings
+   * already the page), her reply toasts where the conversation is not on screen, and the agent chat a link of hers opened. Ctrl + R (Ctrl + J too) brings
    * her up or closes her, from anywhere but a terminal or a modal dialog; Ctrl + R is never a reload. `onnavigate`
    * runs her "open view" actions.
    */
@@ -41,3 +43,4 @@
 
 {#if !rika.panelVisible}<RikaToasts />{/if}
 {#if rika.dock.open && !onpage}<RikaDock onpage={() => onnavigate("rika")} />{/if}
+{#if places.chat}<AgentChat place={places.chat} />{/if}

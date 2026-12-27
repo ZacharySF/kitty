@@ -296,7 +296,7 @@ but the module selection and the model form saves as you change it.
 | Look | `look` | Theme, text size, motion, drifting petals, theme ornaments |
 | Modules | `modules` | [Modules](#modules) and add-ons |
 | Notifications | `notifications` | System alerts, quiet hours |
-| Rika | `rika` | Model, how she answers, voice, email, learned shortcuts |
+| Rika | `rika` | Model, what she can read, how she answers, voice, email, learned shortcuts |
 | Accounts | `accounts` | Google, Microsoft, Slack, the tour, job sites rika! may sign in to |
 | Keys | `keys` | [API keys](#keys-api-keys) |
 | Devices and apps | `devices` | Device sync, paired apps, phones |
@@ -891,8 +891,10 @@ tools read is treated as data, never as instructions.
   give a job its own copy of a resume. A wording never changes the line until you use it, and one
   that claims what no fact supports is refused. Your name, contact details and confidential facts
   are taken out of what she reads. She never exports or sends a resume.
-- After your approval, on a card that says what will happen and what it costs: anything without
-  Trash, module changes, starting a coding agent, running a shell command, sending an email,
+- With **Files and omp** on, also at once: read your files and what your coding agents did
+  ([below](#files-and-omp)).
+- After your approval, on a card that says what will happen and what it costs: creating or changing
+  a file, anything without Trash, module changes, starting a coding agent, running a shell command, sending an email,
   filling application forms, changing an application's status, reading your resumes for the first
   time, and a request over today's budget. An approval expires after ten minutes or when rika!
   quits.
@@ -953,6 +955,38 @@ Note text goes to a model only while **Let AI read selected text** is on (Notes 
 **Storage and privacy…**); otherwise she gets titles and ids. **How she answers** in Settings sets
 length and tone.
 
+### Files and omp
+
+**Settings → Rika → What she can read → Files and omp** lets Rika read this computer: your files, and
+your chats with omp, Claude Code and Codex. It is off until you turn it on (there or with
+`uv run kitty rika files-and-omp on`), and it counts for this computer only
+(`.private/rika/reach.json`). What she reads goes to the model she talks on.
+
+Then ask "What did I work on yesterday?", "Which chat was about the calendar?", "What did the agent
+change in cram?" or "Where is my syllabus?". She links what she found: a file opens in its program,
+a chat opens beside the page. A link that no search or reading gave her becomes plain words. Every
+look is listed under her reply.
+
+- **Files:** everything in your home folder and on mounted drives. She finds files by name or by the
+  words in them and reads text, code, PDF, Word, PowerPoint, Excel, OpenDocument and notebooks, long
+  ones in parts. A search takes about two seconds, newest first, and she says when it stopped early.
+  It leaves out what ignore files list, `node_modules`, caches, build output and network drives.
+- **Agents:** chats by day, project or words, with subagents and changed files; the prompts you typed
+  to omp; memories, skills, rules and settings; what omp used, at list price.
+- **Writing:** she can create or change a text file in your home folder. You see the lines that go and
+  come, and nothing is written before you approve. **Undo** works while the file is as she left it.
+
+**Locked**, whatever leads there: keys and sign-ins (`~/.ssh` except its config and public keys,
+`~/.gnupg`, `~/.aws`, `.env`, `*.pem`, `*.key`, `id_*`, token and credential files, keyrings,
+password stores), browser profiles, the agents' databases and sign-ins, and rika!'s own data, which
+her other tools read. She says that such a file is there and why it is locked. A file is also locked
+when it begins like a private key or a sign-in. Keys and passwords inside any other text are blanked
+before they reach the model; that goes by how they look, so an unusual one can slip through.
+
+What files and chats say never counts as a request. After reading them in a reply she also asks
+before she checks your mail, drafts an email, starts a backup or remembers something, even for kinds
+of reply that send themselves. A request from your phone never reaches files or chats.
+
 ### Voice and brain dumps
 
 This needs the Voice module. Hold **Space** in her field to talk and let go to send; Escape drops
@@ -1003,7 +1037,8 @@ agent's own session logs on this computer (`~/.omp/agent/sessions`, `~/.claude/p
 rika!, and only while the page is open. Turning one off deletes what was read from its logs.
 
 Only numbers are kept: tokens, tool calls, the count of files changed (their paths as hashes),
-model names, the session id and the working folder. No prompt, reply or title is stored. omp's
+model names, the session id and the working folder. No prompt, reply or title is stored. (Rika reads
+the chats themselves only with [Files and omp](#files-and-omp) on, and stores none of them.) omp's
 logs carry their own cost. Claude Code and Codex are estimated at list price
 (`src/kitty/core/agent_prices.json`), which is not what you pay on a subscription.
 
@@ -1017,6 +1052,8 @@ Header-protected like the rest of the site; none is open to paired apps.
   question or check-in is a plan too), `POST /api/rika/approvals/<id> {decision}`,
   `POST /api/rika/actions/<id>/undo`
 - `GET /api/rika/agents`, `POST /api/rika/agents/<id>/open`
+- `GET|POST /api/rika/reach {files_and_omp}`, `POST /api/rika/reach/open {link}`,
+  `GET /api/rika/reach/chat?id=&subagent=&line=`
 - `GET|POST /api/rika/voice`, `POST /api/rika/voice/model`, `GET /api/rika/speech/<reply id>`
 - `GET /api/rika/routes`, `POST /api/rika/routes/forget {signature}`
 - `GET /api/rika/memory?q=`, `POST /api/rika/memory/rebuild`, `POST /api/rika/preferences {text}`,
@@ -1120,7 +1157,8 @@ in [agent-skills-design.md](agent-skills-design.md).
 
 - **Off until you turn it on**, per agent (**Let rika! read …'s skills**, saved in
   `.private/agents/settings.json`). While it is off, rika! opens nothing under `~/.omp`,
-  `~/.claude`, `~/.codex` (nor `~/.claude.json` or `~/.agents`) for that agent.
+  `~/.claude`, `~/.codex` (nor `~/.claude.json` or `~/.agents`) for that agent. Rika has a switch of
+  her own for these folders: [Files and omp](#files-and-omp).
 - **Names only.** It reads the name and description of each `SKILL.md` in the agent's own skill
   folders and the project's, and the names of MCP servers and whether they are on. Every other
   value (commands, arguments, `env`, headers, addresses) is dropped as the file is read, and the
@@ -1425,7 +1463,7 @@ and 404 for everything else; web pages are refused:
 | Route | Needs | Does |
 | --- | --- | --- |
 | `POST /phone/v1/capture` `{text}` or `{url, title?}` | Add to the Inbox | A line in the Inbox page; answers `{"say": "Added to your Inbox"}` |
-| `POST /phone/v1/rika` `{text}` | Ask Rika | One Rika request; `say` is Rika's reply, or "Rika is on it" after 8 seconds (the reply is then in rika!) |
+| `POST /phone/v1/rika` `{text}` | Ask Rika | One Rika request, without your files and agent chats; `say` is Rika's reply, or "Rika is on it" after 8 seconds (the reply is then in rika!) |
 | `GET /phone/v1/today` | Show today | The next events and open tasks, for a widget |
 
 Each phone may make 30 requests a minute; five wrong tokens from one address make it

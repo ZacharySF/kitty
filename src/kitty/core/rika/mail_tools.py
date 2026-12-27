@@ -55,6 +55,17 @@ def _check_mail(ctx: Context, args: dict) -> Result:
         "drafted": [_brief(item) for item in drafted], "notes": found["notes"]})
 
 
+def _check_card(ctx: Context, args: dict) -> tuple[str, str]:
+    return "Check the inbox", "Kinds of reply you set to auto-send are sent after your hold time. Rika read files or chats in this answer."
+
+
+def _draft_card(ctx: Context, args: dict) -> tuple[str, str]:
+    row = ctx.conn.execute("SELECT sender_email, subject FROM rika_mail_messages WHERE id=?", (args["mail_id"],)).fetchone()
+    if row is None:
+        raise ToolError("No email with that id; check mail first")
+    return f"Save a reply draft to {row['sender_email']}: {row['subject']}", args.get("body") or "Rika writes it from the email alone."
+
+
 def _draft_reply(ctx: Context, args: dict) -> Result:
     draft = _refused(mail.create_reply, ctx.app, ctx.conn, args["mail_id"], body=args.get("body"))
     return Result(f"Drafted a reply to {draft['to']}: {draft['subject']}", {"draft": _brief(draft)},
@@ -91,11 +102,11 @@ TOOLS = (
          obj(limit=integer("How many emails, at most 50", maximum=50),
              needs_reply=boolean("Only email that needs a reply")), "read", _list_mail),
     Tool("check_mail", "Check the inbox now: read new email, draft replies and hold auto-sends for enabled kinds.",
-         obj(), "change", _check_mail),
+         obj(), "change", _check_mail, describe=_check_card),
     Tool("draft_reply", "Draft a reply to one email (saved as a Gmail draft, not sent).",
          obj(("mail_id",), mail_id=string("The email's id from list_mail", maximum=200),
              body=string("The reply in the user's voice; omit to let Rika draft it", maximum=mail.MAX_DRAFT)),
-         "change", _draft_reply, undo=_discard_reply),
+         "change", _draft_reply, undo=_discard_reply, describe=_draft_card),
     Tool("send_reply", "Send a reply draft. It is held for the user's hold time first (Gmail can't unsend).",
          obj(("draft_id",), draft_id=string("The draft's id", minimum=32, maximum=32)),
          "outward", _send_reply, describe=_send_card),

@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon from "../Icon.svelte";
   import ToastStack from "../ui/ToastStack.svelte";
+  import ReplyText from "./ReplyText.svelte";
   import { rika, RIKA_TOAST_MS } from "./session.svelte";
 
   /**
@@ -29,7 +30,7 @@
       <span class="when">{reply ? time(reply.created_at) : ""}</span>
       <button type="button" class="icon-button x" aria-label="Dismiss Rika reply" onclick={() => rika.dismiss(toast.id)}><Icon name="close" size={14} /></button>
     </div>
-    <p class="reply" class:thinking={!reply?.text}>{reply?.text || "Thinking…"}</p>
+    <p class="reply" class:thinking={!reply?.text}>{#if reply?.text}<ReplyText text={reply.text} />{:else}Thinking…{/if}</p>
     {#each actions.slice(0, SHOWN) as action (action.id)}
       <span class="body did" data-status={action.status}>
         {action.summary}{#if action.status === "undone"}<em>Undone</em>{:else if action.status === "failed"}<em>Failed</em>{/if}

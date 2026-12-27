@@ -4,12 +4,13 @@
   import { morningBrief } from "../goals/brief.svelte";
   import { activeModules } from "../modules.svelte";
   import { rikaFocus } from "./focus.svelte";
+  import ReplyText from "./ReplyText.svelte";
   import RikaActions from "./RikaActions.svelte";
   import RikaConfirm from "./RikaConfirm.svelte";
   import RikaMail from "./RikaMail.svelte";
   import RikaPictures from "./RikaPictures.svelte";
   import RikaPlan from "./RikaPlan.svelte";
-  import { conversationBlocks, costLabel, saysOnlyWhatItDid, talkClock, usageReadout, voiceEnabled, type RikaMessage } from "./rika";
+  import { conversationBlocks, costLabel, difference, saysOnlyWhatItDid, talkClock, usageReadout, voiceEnabled, type RikaMessage } from "./rika";
   import { rika } from "./session.svelte";
 
   /**
@@ -109,7 +110,7 @@
               {#each today.notes as note, index (index)}<p class="note">{note}</p>{/each}
             </div>
           {:else if !message.text && message.status !== "failed"}<p class="said note">Thinking…</p>
-          {:else if !saysOnlyWhatItDid(message, block.actions)}<p class="said" title={about(message)}>{message.text}</p>{/if}
+          {:else if !saysOnlyWhatItDid(message, block.actions)}<p class="said" title={about(message)}><ReplyText text={message.text} /></p>{/if}
           {#if message.status === "failed"}<p class="failed">This reply did not finish.</p>{/if}
           {#if block.actions.length}<RikaActions actions={block.actions} title={saysOnlyWhatItDid(message, block.actions) ? about(message) : undefined} />{/if}
         {:else if block.kind === "actions"}<RikaActions actions={block.actions} />
@@ -118,11 +119,13 @@
           {#if block.plan.plan_kind === "confirm" || block.plan.plan_kind === "checkin"}<RikaConfirm plan={block.plan} />{:else}<RikaPlan plan={block.plan} />{/if}
         {:else}
           {@const approval = block.approval}
+          {@const lines = difference(approval)}
           {#if (approval.status ?? "pending") === "pending"}
             <article class="rika-ask" aria-label={approval.summary}>
               <header><h3>{approval.summary}</h3></header>
               {#if approval.detail || costLabel(approval.cost_usd)}<div class="detail">
-                  {#if approval.detail}<p>{approval.detail}</p>{/if}
+                  {#if lines}<pre>{#each lines as line, index (index)}<span class={line.kind}>{line.text}{"\n"}</span>{/each}</pre>
+                  {:else if approval.detail}<p>{approval.detail}</p>{/if}
                   {#if costLabel(approval.cost_usd)}<p>Estimated cost {costLabel(approval.cost_usd)}</p>{/if}
                 </div>{/if}
               <footer>
@@ -261,6 +264,23 @@
     color: var(--muted);
     font-size: var(--fs-control);
     line-height: 1.5;
+    white-space: pre-wrap;
+  }
+  /* What a file loses and gains, whole: it is what Approve says yes to. */
+  .detail pre {
+    max-height: 46vh;
+    margin: 0;
+    overflow: auto;
+    color: var(--muted);
+    font: var(--fs-label) / 1.6 var(--font-code);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .detail .added {
+    color: var(--success);
+  }
+  .detail .removed {
+    color: var(--error);
   }
   .transcript ol {
     gap: 6px;

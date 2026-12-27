@@ -1134,3 +1134,76 @@ test("several replies are rows of one card: each opens to its words, and Send al
   assert.deepEqual(problems, []);
   await context.close();
 });
+
+const CHAT = {
+  id: "omp/0199aaaa", agent: "omp", title: "Fix the month view", subagent: "", folder: "~/projects/planner", day: "24 Dec 2026", changed: ["~/projects/planner/web/month one.ts"], changed_files: 1,
+  subagents: [{ name: "Tester", task: "Write a test for the month", changed_files: 1 }], next_line: 9,
+  turns: [{ line: 3, at: "2026-12-24 10:05", who: "you", text: "The calendar shows the wrong week, fix it" }, { line: 4, at: "2026-12-24 10:06", who: "agent", text: "The week began on Sunday." },
+    { line: 4, at: "2026-12-24 10:06", who: "tool", text: "edit web/month.ts: Starting weeks on Monday" }, { line: 5, at: "2026-12-24 10:07", who: "tool", text: "bash npm test: Running the tests" },
+    { line: 7, at: "2026-12-24 10:08", who: "agent", text: "Fixed: weeks start on Monday now." }],
+};
+/** The stand-in for kitty.web_rika_reach: `asked` keeps what the page wanted. */
+const reach = (asked) => (context) => context.route("**/api/rika/reach/**", (route) => {
+  const url = new URL(route.request().url());
+  asked.push(url.pathname.endsWith("/open") ? JSON.parse(route.request().postData()).link : url.search);
+  if (url.pathname.endsWith("/open")) return route.fulfill(asked.length > 1 ? { status: 409, json: { error: "~/plan.md is locked: it holds keys" } } : { json: { opened: "Opened ~/plan.md" } });
+  if (url.searchParams.get("line") === "9") return route.fulfill({ json: { ...CHAT, turns: [{ line: 9, at: "", who: "you", text: "Thanks" }], next_line: null } });
+  return route.fulfill({ json: url.searchParams.get("subagent") ? { ...CHAT, subagent: "Tester", changed: [], subagents: [], next_line: null, turns: [{ line: 3, at: "", who: "task", text: "Write a test for the month" }] } : CHAT });
+});
+
+test("a file she names opens on the screen, and an agent's chat opens beside the page, its steps folded, from where the link points", async () => {
+  const asked = [];
+  const history = [
+    { kind: "message", id: 1, role: "user", text: "Which chat was about the calendar?", created_at: now() },
+    { kind: "message", id: 2, role: "rika", reply_to: 1, status: "done", tier: "fast", model: "demo/fast", created_at: now(), text: "[Fix the month view, 24 Dec 2026](chat:omp/0199aaaa#3). The plan is in [plan.md, line 3](file:~/plan.md#3)." },
+    { kind: "action", id: 3, message_id: 2, tool: "search_agent_chats", summary: "Searched agent chats for calendar: 1 chat", reversible: false, status: "done", created_at: now() },
+  ];
+  const { page, problems, context } = await harness({ onpage: true, history, setup: reach(asked) });
+  const said = page.locator(".said");
+  assert.equal((await said.innerText()).trim(), "Fix the month view, 24 Dec 2026. The plan is in plan.md, line 3.");
+  await page.getByText("Searched agent chats for calendar: 1 chat").waitFor();
+  await said.getByRole("button", { name: "plan.md, line 3" }).click();
+  await until(() => asked.length === 1, "the file");
+  assert.equal(asked[0], "file:~/plan.md#3");
+  await said.getByRole("button", { name: "plan.md, line 3" }).click();
+  await page.getByRole("alert").getByText("~/plan.md is locked: it holds keys").waitFor();
+
+  await said.getByRole("button", { name: /^Fix the month view/ }).click();
+  const drawer = page.getByRole("dialog", { name: "Fix the month view" });
+  await drawer.getByText("The calendar shows the wrong week, fix it").waitFor();
+  assert.equal(asked.at(-1), "?id=omp%2F0199aaaa&line=3");
+  assert.equal(await drawer.getByText("edit web/month.ts: Starting weeks on Monday").isVisible(), false);
+  await drawer.getByText("2 steps").click();
+  await drawer.getByText("edit web/month.ts: Starting weeks on Monday").waitFor();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/chat.png` });
+  await drawer.getByRole("button", { name: "More" }).click();
+  await drawer.getByText("Thanks").waitFor();
+  assert.equal(await drawer.getByRole("button", { name: "More" }).count(), 0);
+  await drawer.getByText("1 file changed").click();
+  await drawer.getByRole("button", { name: "~/projects/planner/web/month one.ts" }).click();
+  await until(() => asked.at(-1) === "file:~/projects/planner/web/month%20one.ts", "the changed file");
+  await drawer.getByText("1 subagent").click();
+  await drawer.getByRole("button", { name: "Tester" }).click();
+  await drawer.getByRole("button", { name: "The whole chat" }).click();
+  await drawer.getByText("Fixed: weeks start on Monday now.").waitFor();
+  assert.equal(asked.at(-1), "?id=omp%2F0199aaaa&line=0");
+  await page.keyboard.press("Escape");
+  await drawer.waitFor({ state: "detached" });
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("a change to a file shows what goes and what comes before she may write it", async () => {
+  const { page, rika, problems, context } = await harness({ onpage: true });
+  rika.send({ type: "message", message: { id: 50, role: "rika", text: "", status: "pending", tier: "fast", created_at: now() } });
+  rika.send({ type: "approval", approval: { id: 51, message_id: 50, tool: "edit_file", summary: "Change ~/notes/plan.md", detail: "@@ -1,3 +1,3 @@\n # Week\n-Monday: rest\n+Monday: run 5 km\n Tuesday: swim", status: "pending", created_at: now() } });
+  const card = page.getByRole("article", { name: "Change ~/notes/plan.md" });
+  await card.waitFor();
+  assert.equal(await card.locator(".removed").innerText(), "-Monday: rest\n");
+  assert.equal(await card.locator(".added").innerText(), "+Monday: run 5 km\n");
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/difference.png` });
+  await card.getByRole("button", { name: "Approve" }).click();
+  await until(() => rika.posts.some((post) => post.path === "/api/rika/approvals/51" && post.body.decision === "approve"), "the yes");
+  assert.deepEqual(problems, []);
+  await context.close();
+});

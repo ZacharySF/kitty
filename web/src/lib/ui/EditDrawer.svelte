@@ -16,6 +16,7 @@
     closeLabel = "Close",
     autofocus = true,
     docked = false,
+    wide = false,
     onclose,
     children,
     footer,
@@ -29,6 +30,8 @@
     /** Off when the opener keeps focus: a clicked calendar event stays the target of its keys. */
     autofocus?: boolean;
     docked?: boolean;
+    /** Room for text to read rather than fields to fill in. */
+    wide?: boolean;
     onclose: () => void;
     children: Snippet;
     /** Actions, right-aligned (Cancel, Save); a destructive one may lead. */
@@ -50,7 +53,7 @@
   }
 </script>
 
-<div class="edit-drawer" class:docked role="dialog" aria-modal="false" tabindex="-1" aria-labelledby={`${id}-title`} style:--tone={accent || undefined}
+<div class="edit-drawer" class:docked class:wide role="dialog" aria-modal="false" tabindex="-1" aria-labelledby={`${id}-title`} style:--tone={accent || undefined}
   bind:this={drawer} use:focusTrail={autofocus ? FIRST_FIELD : null} onkeydown={keydown} transition:fly={{ x: 40, duration: reduced ? 0 : 200 }}>
   <header>
     <div class="heading">
@@ -82,6 +85,9 @@
     -webkit-backdrop-filter: blur(24px) saturate(140%);
     box-shadow: var(--overlay-shadow);
     color: var(--ink);
+  }
+  :global(:root body) .edit-drawer.wide {
+    width: min(620px, calc(100vw - 1.5rem));
   }
   :global(:root body) .edit-drawer.docked {
     position: static;

@@ -21,6 +21,9 @@ hyper = { version = "1.12", features = ["client", "http1", "server"] }
 hyper-util = { version = "0.1.21", features = ["tokio"] }
 # Python's dicts and insertion-ordered sets in the block engine (crate::blocks).
 indexmap = "2.14"
+# The walk behind Rika's file search (crate::reach): parallel, with the ignore files ripgrep honours.
+ignore = "0.4.28"
+memchr = "2.8"
 # IANA time zones for the ported calendar and goals (crate::ported::time), the database
 # compiled in as Python's `tzdata` ships it, so every platform resolves the same zones.
 # `tz-system`: this computer's own zone; without it `TimeZone::system()` is always UTC.

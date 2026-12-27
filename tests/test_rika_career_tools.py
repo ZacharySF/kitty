@@ -71,9 +71,9 @@ def test_career_tools_declare_honest_effects_and_the_applyai_module():
 def test_the_registry_offers_them_only_with_applyai(workspace):
     registry = tools.registry()
     assert set(NAMES) <= set(registry)
-    off = SimpleNamespace(modules=("workspace",))
+    off = SimpleNamespace(settings=SimpleNamespace(demo=True), modules=("workspace",))
     assert not set(NAMES) & set(tools.available(off))
-    assert set(NAMES) <= set(tools.available(SimpleNamespace(modules=("workspace", "applyai"))))
+    assert set(NAMES) <= set(tools.available(SimpleNamespace(settings=SimpleNamespace(demo=True), modules=("workspace", "applyai"))))
 
 
 def test_list_jobs_filters_by_queue_state_track_text_and_favorites(ctx):
