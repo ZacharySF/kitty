@@ -306,6 +306,21 @@ describe("full screen", () => {
     await context.close();
   });
 
+  test("in, out and in again at once ends in full screen", async () => {
+    const { page, problems, context } = await onList(["Quick beside"], { open: "Quick open" });
+    await page.locator(".page-head").getByRole("button", { name: "Full screen", exact: true }).waitFor();
+    for (let round = 0; round < 5; round += 1) {
+      for (let press = 0; press < 3; press += 1) await page.keyboard.press("Control+f");
+      await on(page);
+      await page.waitForTimeout(150);
+      await on(page);
+      await page.keyboard.press("Control+f");
+      await off(page);
+    }
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
   test("an open menu takes Escape first", async () => {
     const { page, problems, context } = await onList(["Menu beside"], { open: "Menu open" });
     await page.keyboard.press("Control+f");

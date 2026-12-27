@@ -120,15 +120,24 @@ export function createPanelFullscreen(env: PanelEnvironment): PanelFullscreen {
 export const PANEL_FULLSCREEN_EVENT = "kitty-panel-fullscreen";
 let installed: PanelFullscreen | null = null;
 
+/** One after the other, so the last wish stands. `held`: the browser gave the screen and we have not given it back. */
+let turn: Promise<unknown> = Promise.resolve(), held = false;
 /**
  * The window on the whole screen and back. The desktop app is asked to do it: WebKitGTK's own full screen ends at every
  * typed "f". A browser does it itself; one that refuses still fills its window.
  */
 function wholeScreen(doc: Document, on: boolean) {
-  if (doc.documentElement.dataset.window === "transparent") void api("/desktop/command", { command: on ? "fullscreen-on" : "fullscreen-off" }).catch(() => {});
-  else if (on) void doc.documentElement.requestFullscreen?.().catch(() => {});
-  else if (doc.fullscreenElement === doc.documentElement) void doc.exitFullscreen().catch(() => {});
+  const root = doc.documentElement;
+  turn = turn.then(async () => {
+    if (root.dataset.window === "transparent") return api("/desktop/command", { command: on ? "fullscreen-on" : "fullscreen-off" });
+    held = false;
+    if (on) {
+      await root.requestFullscreen?.();
+      held = doc.fullscreenElement === root;
+    } else if (doc.fullscreenElement === root) await doc.exitFullscreen();
+  }).catch(() => {});
 }
+
 /** The visible Full screen buttons call this with themselves; a no-op before the app installs. */
 export function togglePanelFullscreen(from: Element) {
   installed?.toggle(from);
@@ -148,11 +157,8 @@ export function installPanelFullscreen(win: Window, doc: Document) {
     },
   });
   installed = panels;
-  // A browser leaves by keys of its own (Escape, F11), and may only grant what was given up meanwhile.
-  const screenChanged = () => {
-    if (!doc.fullscreenElement) panels.exit();
-    else if (!panels.active()) wholeScreen(doc, false);
-  };
+  // A browser leaves by keys of its own too (Escape, F11).
+  const screenChanged = () => { if (held && !doc.fullscreenElement) panels.exit(); };
   doc.addEventListener("fullscreenchange", screenChanged);
   // Canvas surfaces are not tab stops. Clicking them focuses their panel so F
   // targets the graph rather than the enclosing workspace view.
