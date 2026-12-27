@@ -1,6 +1,7 @@
 // Study is Cram: the page that frames it (src/lib/Cram.svelte) and the script Cram's pages start with there
 // (server/src/cram/bridge.js), in the real app. Cram itself is a page of a few lines that does what rika! relies on: it reads
-// its look once, writes its accent on its root, saves its whole look with any part of it, and routes its own links.
+// its look once, writes its accent on its root, saves its whole look with any part of it, routes its own links and measures
+// itself.
 // The door in between is tests/test_cram.py's.
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -35,6 +36,10 @@ const CRAM = `<!doctype html><html><head><script src="/_rika/bridge.js"></script
     // As Cram does, a page names itself a moment after it opened.
     setTimeout(() => (document.title = link.getAttribute("href") === "/" ? "CRAM" : link.textContent + " \u00b7 CRAM"), 30);
   });
+  // As its course page measures its sky: in two boxes, one of which WebKit does not know.
+  window.measured = new Set();
+  for (const box of ["content-box", "device-pixel-content-box"]) new ResizeObserver(([entry]) => window.measured.add(Math.round(entry.contentRect.width))).observe(root, { box });
+  window.whole = true;
 </script></body></html>`;
 
 let app;
@@ -43,11 +48,12 @@ after(() => app?.stop());
 
 /** Study with Cram behind it; `states` are the answers of `GET /api/cram`, the last one from then on. `stored` is what the door
  *  keeps of the page's storage, oldest first: the last is what a page is given. */
-async function study({ hash = "study", states = ["running"], courses = [], stored = [], ...options } = {}) {
+async function study({ hash = "study", states = ["running"], courses = [], stored = [], setup, ...options } = {}) {
   const asked = [];
   const { page, ...rest } = await app.open(hash, {
     viewport: DESKTOP, ...options,
     async setup(context) {
+      await setup?.(context);
       await context.route("**/api/cram", (route) => {
         const state = states.length > 1 ? states.shift() : states[0];
         return route.fulfill({ json: { url: DOOR, problem: null, ...(typeof state === "string" ? { state } : state) } });
@@ -299,6 +305,23 @@ describe("Study is Cram", () => {
     await told.getByRole("button", { name: "Dismiss" }).click();
     await told.waitFor({ state: "detached" });
     assert.equal(await frame().evaluate(() => window.got.length), 3, "nothing is dropped without a file");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("its pages come up in the desktop app's engine, which throws over a box it cannot measure", async () => {
+    const { cram, frame, problems, context } = await study({ setup: (context) => context.addInitScript(() => {
+      const { observe } = ResizeObserver.prototype;
+      ResizeObserver.prototype.observe = function (target, options) {
+        if (options && !["content-box", "border-box"].includes(options.box)) throw new TypeError("Type error");
+        observe.call(this, target, options);
+      };
+    }) });
+    await cram.getByRole("button", { name: "Begin" }).waitFor();
+    assert.equal(await frame().evaluate(() => window.whole), true, "the page stopped half-way");
+    await until(() => frame().evaluate(() => [...window.measured]), [await frame().evaluate(() => innerWidth)]);
+    // What no engine can observe is still an error of the page's own.
+    assert.equal(await frame().evaluate(() => { try { new ResizeObserver(() => {}).observe(null); } catch (error) { return error.name; } }), "TypeError");
     assert.deepEqual(problems, []);
     await context.close();
   });

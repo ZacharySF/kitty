@@ -13,6 +13,14 @@
   /** The look this page started in: Cram reads its own once. */
   const started = look?.cram;
 
+  // ── The engine ──────────────────────────────────────────────────────────────
+  // The desktop app's window is WebKit, which throws over a ResizeObserver box it does not know. Cram's course pages ask for
+  // one (device-pixel-content-box, beside the content box) and would stop there: they get the box every engine has.
+  const { observe } = ResizeObserver.prototype;
+  ResizeObserver.prototype.observe = function (target, options) {
+    try { observe.call(this, target, options); } catch { observe.call(this, target); }
+  };
+
   // ── What Cram stores here ───────────────────────────────────────────────────
   // "Continue", open chats, read marks. A desktop web view holds what a page in a frame stores in memory only, so the door
   // keeps it in a file and gives it to each page. The newest counts, whole: that, or what is here.
