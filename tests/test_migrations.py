@@ -485,3 +485,26 @@ def test_a_deleted_class_never_gives_its_number_to_a_new_one(before_cram, rememb
     study.save_subject(conn, {"action": "delete", "id": kept["id"], "revision": kept["revision"]})
     assert conn.execute("SELECT json_extract(data,'$.subject_id') FROM calendar_tasks").fetchone()[0] is None
     assert conn.execute("SELECT subject_id FROM study_sessions").fetchone()[0] is None
+
+
+def test_the_openrouter_models_known_to_read_pictures_do_so_before_the_next_refresh(tmp_path):
+    """100: a list loaded before it said which models read pictures."""
+    import shutil
+
+    early = tmp_path / "before-pictures"
+    early.mkdir()
+    for migration in available_migrations():
+        if migration.version < 100:
+            shutil.copy(migration.path, early / migration.path.name)
+    conn = connect(tmp_path / "models.sqlite")
+    try:
+        migrate(conn, early)
+        for model in ("anthropic/claude-sonnet-4.5", "openai/gpt-5", "openai/gpt-oss-120b", "vendor/words"):
+            conn.execute("INSERT INTO ai_models VALUES(?,?,'0','0',200000,'t')", (model, model))
+        conn.execute("INSERT INTO rika_messages(id,conversation_id,role,text,created_at) VALUES('m','c','user','hi','t')")
+        migrate(conn)
+        assert [row[0] for row in conn.execute("SELECT id FROM ai_model_pictures ORDER BY id")] == [
+            "anthropic/claude-sonnet-4.5", "openai/gpt-5"]
+        assert conn.execute("SELECT images_json FROM rika_messages").fetchone()[0] == "[]"
+    finally:
+        conn.close()

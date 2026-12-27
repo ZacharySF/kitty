@@ -7,7 +7,8 @@ Reused from Settings → Rika (:mod:`kitty.web_ai`): the private key, the model 
 and its prices, the routing preference, the output limit and the daily budget. Like
 :mod:`kitty.core.triage.openrouter`, each request reserves a conservative maximum
 first (one token per UTF-8 byte of the whole request plus framing, and the full
-output limit, at the catalog prices), committed in the shared ``ai_reviews`` ledger
+output limit, at the catalog prices; a picture counts by the most tokens one takes,
+:mod:`~kitty.core.rika.pictures`, not by its bytes), committed in the shared ``ai_reviews`` ledger
 before the network call, and is sent with those prices as the provider ceiling and
 no fallbacks or retries. A request that would exceed today's remaining budget only
 runs after the user approves it (the loop asks). Demo mode never gets here.
@@ -46,7 +47,7 @@ from decimal import Decimal, InvalidOperation
 
 import httpx
 
-from kitty.core.rika import brain, omp
+from kitty.core.rika import brain, omp, pictures
 from kitty.db.connection import transaction
 
 BASE_URL = "https://openrouter.ai/api/v1/chat/completions"
@@ -146,7 +147,7 @@ def prepare(app, conn: sqlite3.Connection, model_id: str, messages: list[dict], 
         "stream": True,
         "provider": {"sort": settings["routing"], "data_collection": "deny", "require_parameters": True,
                      "allow_fallbacks": False,
-                     # Text only, so no image cap (it would refuse image-capable providers); see web_ai._ceilings.
+                     # No image cap: one of 0 would refuse the providers that read pictures. Their price is in the cost below.
                      "max_price": {"prompt": float(prompt * 1_000_000), "completion": float(completion * 1_000_000),
                                    "request": 0}},
         "usage": {"include": True},
@@ -156,11 +157,16 @@ def prepare(app, conn: sqlite3.Connection, model_id: str, messages: list[dict], 
         body["reasoning"] = {"effort": level}
     if tools:
         body.update(tools=tools, tool_choice="auto")
-    input_bound = len(json.dumps(body, ensure_ascii=False).encode("utf-8")) + FRAMING
+    shown = pictures.in_messages(messages)
+    input_bound = (len(json.dumps(body, ensure_ascii=False).encode("utf-8")) - sum(map(len, shown)) + FRAMING
+                   + len(shown) * pictures.tokens(model_id))
     if input_bound + output > model["context_length"]:
         raise ModelUnavailable("This conversation is too long for the tier's model; start a new one or choose a larger model")
     # Reasoning tokens are output tokens, priced at the completion ceiling (web_ai._ceilings).
     cost = Decimal(input_bound) * prompt + Decimal(output) * completion
+    if shown:
+        price = conn.execute("SELECT price FROM ai_model_pictures WHERE id=?", (model_id,)).fetchone()
+        cost += len(shown) * Decimal(price["price"] if price else 0)
     return Call(model_id, body, key, cost, web_ai._fingerprint(app, settings))
 
 

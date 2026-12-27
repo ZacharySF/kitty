@@ -72,6 +72,36 @@ describe("asking", () => {
     await context.close();
   });
 
+  test("a long text and pictures given to her field move nothing on home, and are there again after a reload", async () => {
+    const { page, problems, context } = await open({ build: MODES });
+    await card(page, "study").waitFor();
+    const field = page.getByRole("textbox", { name: "Ask Rika" }), stood = await places(page), one = await rect(page.locator(".rika-field"));
+    const lines = Array.from({ length: 30 }, (_, index) => `Line ${index + 1}`).join("\n");
+    await field.fill(lines);
+    const photo = await carried(page, 2000, 1500, { type: "image/jpeg", name: "photo.jpg", noise: true });
+    await photo.evaluate((data) => document.querySelector('textarea[aria-label="Ask Rika"]').dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true })));
+    await field.dispatchEvent("drop", { dataTransfer: await carried(page, 300, 200) });
+    await page.locator(".rika-field .picture").nth(1).waitFor();
+    const grown = await rect(page.locator(".rika-field"));
+    assert.ok(grown.y === one.y && grown.height > one.height + 200, "the field does not grow down from where it stood");
+    assert.deepEqual(await places(page), stood);
+    assert.ok(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y).closest(".rika-field"), [grown.x + 30, grown.bottom - 12]), "a card covers the field");
+    const sent = page.waitForRequest((request) => request.url().endsWith("/api/rika/messages"));
+    await field.press("Enter");
+    const { text, images } = (await sent).postDataJSON();
+    assert.equal(text, lines);
+    assert.deepEqual(images.map(({ data, width, height }) => [data.startsWith("/9j/") ? "jpeg" : "png", width, height]), [["jpeg", 1568, 1176], ["png", 300, 200]]);
+    await at(page, "#rika");
+    const shown = () => page.waitForFunction(() => { const all = [...document.querySelectorAll(".conversation .picture img")]; return all.length === 2 && all.every((image) => image.naturalWidth); });
+    await shown();
+    await page.reload();
+    await shown();
+    await page.locator(".you").filter({ hasText: "Line 30" }).waitFor();
+    assert.equal(await pictures(page).count(), 0);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
   test("what goes wrong with her there is said there", async () => {
     const { page, problems, context } = await open({ setup: (context) => context.route("**/api/rika/brain", (route) => route.request().method() === "POST" ? route.fulfill({ status: 409, json: { error: "That model is gone" } }) : route.continue()) });
     await page.getByRole("combobox", { name: "Thinking" }).click();

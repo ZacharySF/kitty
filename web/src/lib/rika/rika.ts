@@ -9,11 +9,14 @@ export type Id = number | string;
 export type Tier = "fast" | "standard" | "deep";
 export type AgentStatus = "working" | "blocked" | "idle" | "done";
 
+export type SentPicture = { name: string; width: number; height: number };
 export type RikaMessage = {
   id: Id;
   conversation_id?: Id;
   role: "user" | "rika";
   text: string;
+  /** The pictures sent with it, by the name they are kept under. */
+  images?: SentPicture[];
   tier?: Tier;
   model?: string;
   cost_usd?: number | null;

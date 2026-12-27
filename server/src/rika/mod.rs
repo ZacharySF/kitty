@@ -3,6 +3,7 @@
 //! (`/api/rika/memory`, `/memory/rebuild`, `/preferences[/<id>[/delete]]`), as the deleted
 //! `kitty.web_rika_memory` and `web_rika`'s history branch answered them over
 //! `kitty.core.rika.store`, `routes` and `memory`: the same answers, order, refusals and rows.
+//! `GET /api/rika/pictures/<name>` shows a picture sent to her (`kitty.core.rika.pictures` keeps it).
 //! Chat, plans, approvals, undo, voice, speech and the agent roster stay on the worker (the AI
 //! client, the tools over every module's Python core, the speech engine, the roster's memory);
 //! `kitty.core.rika` stays whole for them.
@@ -10,6 +11,7 @@
 pub(crate) mod decimal;
 mod history;
 mod memory;
+pub mod pictures;
 mod routes;
 
 use serde_json::{json, Map, Value};

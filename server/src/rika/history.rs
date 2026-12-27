@@ -68,7 +68,7 @@ fn usage(row: &Row) -> Done<Value> {
 
 fn message(row: &Row) -> Done<Value> {
     Ok(json!({"kind": "message", "id": field(row, "id")?, "conversation_id": field(row, "conversation_id")?,
-              "role": field(row, "role")?, "text": field(row, "text")?, "reply_to": field(row, "reply_to")?,
+              "role": field(row, "role")?, "text": field(row, "text")?, "images": loads(at(row, "images_json")?)?, "reply_to": field(row, "reply_to")?,
               "tier": field(row, "tier")?, "model": field(row, "model")?, "status": field(row, "status")?,
               "source": field(row, "source")?, "cost_usd": money(at(row, "cost_usd")?)?, "usage": usage(row)?,
               "created_at": field(row, "created_at")?}))
