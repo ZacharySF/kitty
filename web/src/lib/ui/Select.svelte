@@ -324,6 +324,7 @@
   /* The popover is the glass; its listbox must not draw the shared overlay box again. */
   :global(:root body .kitty-popover) .options[role="listbox"] {
     display: grid;
+    grid-template-columns: minmax(0, 1fr); /* a name too long for the list is cut in its row, not past the edge */
     gap: 1px;
     max-height: min(320px, 60dvh);
     padding: 0;
