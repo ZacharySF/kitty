@@ -137,6 +137,22 @@ describe("Select", () => {
     await context.close();
   });
 
+  test("a name longer than the list ends with an ellipsis, and what stands beside it stays in view", async () => {
+    const { page, problems, context } = await harness();
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.getByRole("combobox", { name: "Chapter" }).click();
+      const [long, short] = await page.getByRole("option").evaluateAll((options) => options.map((node) => {
+        const [name, hint] = [".label", ".hint"].map((part) => node.querySelector(part)), list = node.parentElement;
+        return { whole: name.scrollWidth <= name.clientWidth, hint: hint.getBoundingClientRect().right <= list.getBoundingClientRect().right, sideways: list.scrollWidth > list.clientWidth };
+      }));
+      assert.deepEqual([long, short], [{ whole: false, hint: true, sideways: false }, { whole: true, hint: true, sideways: false }], `${width} pixels wide`);
+      await page.keyboard.press("Escape");
+    }
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
   test("time zones are a searchable picker with offsets", async () => {
     const { page, problems, context } = await harness();
     const trigger = page.getByRole("combobox", { name: "Time zone" });

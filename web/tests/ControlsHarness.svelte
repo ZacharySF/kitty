@@ -76,6 +76,10 @@
     </QuickAdd>
     <button class="button" onclick={() => (drawer = true)}>Open exam</button>
   </div>
+
+  <div class="row">
+    <Select label="Chapter" kind="search" options={[{ value: "1", label: "Organic chemistry: how alkenes add hydrogen halides, and which carbon gets it", hint: "3 cards" }, { value: "2", label: "Short", hint: "1 card" }]} value="" />
+  </div>
 </div>
 
 {#if drawer}
