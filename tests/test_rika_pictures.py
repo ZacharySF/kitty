@@ -3,11 +3,16 @@ which model takes them, and what is refused before anything is sent."""
 from __future__ import annotations
 
 import base64
+import dataclasses
 import json
+import os
 import stat
 import struct
+import threading
+import time
 import zlib
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 from test_rika_loop import (  # noqa: F401 - fixtures and helpers
@@ -23,7 +28,8 @@ from test_rika_model_effort import OMP_MODELS, omp_with_catalog  # noqa: F401 - 
 from test_rika_omp import _text as omp_text
 
 from kitty.core.rika import brain, llm, pictures, store
-from kitty.core.rika.loop import RikaError
+from kitty.core.rika.loop import Rika, RikaError
+from kitty.db import connect, migrate
 
 
 def png(width=2, height=2, extra=b"") -> bytes:
@@ -192,3 +198,70 @@ def test_the_demo_takes_a_picture_and_answers_with_its_script(build, workspace, 
     app.rika.submit(workspace.conn, "", images=[given()])
     seen = until(events, finished)
     assert len(of(seen, "message")[0]["message"]["images"]) == 1 and "demo" in of(seen, "message")[-1]["message"]["text"]
+
+
+def _aged(workspace, images, *, days=2):
+    """The images' files, as if they were stored that long ago."""
+    files = [workspace.settings.data_dir / "rika-pictures" / image["name"] for image in images]
+    for path in files:
+        os.utime(path, (time.time() - days * 86_400,) * 2)
+    return files
+
+
+@pytest.fixture
+def own(workspace, no_network):  # noqa: F811 - the fixture
+    """The workspace's own database, data/apply.db, and a start of Rika on it."""
+    settings = dataclasses.replace(workspace.settings, db_path=workspace.settings.data_dir / "apply.db")
+    conn = connect(settings.db_path)
+    migrate(conn)
+
+    def start(**changed):
+        Rika(SimpleNamespace(settings=dataclasses.replace(settings, **changed), modules=("workspace",),
+                             mutation_lock=threading.Lock(), streams_closed=threading.Event())).close()
+
+    yield conn, start
+    conn.close()
+
+
+def test_a_picture_no_message_carries_goes_after_a_day_at_the_next_start(workspace, own):
+    conn, start = own
+    shared, never_sent, just_now = (pictures.keep(workspace.settings.data_dir, pictures.check([given()])) for _ in range(3))
+    messages = [store.add_message(conn, conversation_id=name, role="user", text="", images=shared)["id"] for name in "ab"]
+    [kept], [gone], [fresh] = _aged(workspace, shared), _aged(workspace, never_sent), _aged(workspace, just_now, days=0.5)
+    other = kept.parent / "notes.txt"
+    other.write_text("not hers")
+    _aged(workspace, [{"name": other.name}])
+    start()
+    assert (kept.exists(), gone.exists(), fresh.exists(), other.exists()) == (True, False, True, True)
+    # One that two messages carry stays until neither is there.
+    for message, left in zip(messages, (True, False), strict=True):
+        conn.execute("DELETE FROM rika_messages WHERE id=?", (message,))
+        conn.commit()
+        start()
+        assert kept.exists() is left
+
+
+def test_a_demo_beside_the_workspace_leaves_its_pictures(workspace, own):
+    """`--demo` and $KITTY_DB are databases of their own over the same data folder: they name none of them."""
+    conn, start = own
+    kept = pictures.keep(workspace.settings.data_dir, pictures.check([given()]))
+    store.add_message(conn, conversation_id="a", role="user", text="", images=kept)
+    [file] = _aged(workspace, kept)
+    for name, demo in (("demo.db", True), ("other.db", False)):
+        path = workspace.settings.data_dir / name
+        another = connect(path)
+        migrate(another)
+        another.close()
+        start(db_path=path, demo=demo)
+        assert file.exists()
+
+
+def test_a_folder_that_cannot_be_swept_does_not_keep_her_from_starting(workspace, own):
+    _conn, start = own
+    outside = workspace.settings.root / "outside"
+    outside.mkdir()
+    (outside / ("0" * 32 + ".png")).write_bytes(png())
+    os.utime(outside / ("0" * 32 + ".png"), (0, 0))
+    (workspace.settings.data_dir / "rika-pictures").symlink_to(outside)
+    start()
+    assert len(list(outside.iterdir())) == 1

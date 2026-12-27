@@ -68,7 +68,7 @@ def settings_from_rows(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
     study = conn.execute("SELECT focus_seconds, short_break_seconds, sound, notifications FROM study_settings WHERE id=1").fetchone()
     monitoring = conn.execute("SELECT enabled, interval_hours FROM opportunity_settings WHERE id=1").fetchone()
     tags = conn.execute("SELECT mode FROM tag_settings WHERE id=1").fetchone()
-    state = conn.execute("SELECT history_retention_days, tern_plugin FROM build_state WHERE id=1").fetchone()
+    state = conn.execute("SELECT history_retention_days FROM build_state WHERE id=1").fetchone()
     return {
         "ai": {"model": ai["model"], "routing": ai["routing"], "max_output_tokens": ai["max_output_tokens"],
                "daily_budget_usd": float(Decimal(ai["daily_budget_usd"])), "rika_fast_model": ai["rika_fast_model"],
@@ -79,7 +79,6 @@ def settings_from_rows(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
         "study": {"focus_seconds": study["focus_seconds"], "short_break_seconds": study["short_break_seconds"],
                   "sound": bool(study["sound"]), "notifications": bool(study["notifications"])},
         "opportunities": {"monitoring": bool(monitoring["enabled"]), "interval_hours": monitoring["interval_hours"]},
-        "tern": {"plugin": bool(state["tern_plugin"])},
     }
 
 
@@ -117,8 +116,7 @@ def apply(conn: sqlite3.Connection, build: dict[str, Any]) -> None:
                       _now() if monitoring["monitoring"] else None))
     conn.execute("UPDATE tag_settings SET mode=?, revision=revision+1 WHERE id=1 AND mode IS NOT ?",
                  (settings["tags"]["mode"],) * 2)
-    conn.execute("UPDATE build_state SET history_retention_days=?, tern_plugin=? WHERE id=1",
-                 (settings["history"]["retention_days"], int(settings["tern"]["plugin"])))
+    conn.execute("UPDATE build_state SET history_retention_days=? WHERE id=1", (settings["history"]["retention_days"],))
 
 
 def _record(conn: sqlite3.Connection, text: str) -> None:
@@ -134,8 +132,8 @@ def _move_rows_into(text: str, rows: dict[str, dict[str, Any]]) -> str:
     """The one-time move: settings the file does not mention are taken from the rows."""
     def fill(build: dict[str, Any]) -> None:
         for name, values in rows.items():
-            if name in ("history", "tern"):
-                continue  # no older table held these; their defaults apply
+            if name == "history":
+                continue  # no older table held it; its default applies
             target = store.section(build, "settings", name)
             for key, value in values.items():
                 target.setdefault(key, value)
@@ -242,10 +240,6 @@ def local_preferences_moved(conn: sqlite3.Connection) -> bool:
 
 def history_retention_days(conn: sqlite3.Connection) -> int:
     return conn.execute("SELECT history_retention_days FROM build_state WHERE id=1").fetchone()[0]
-
-
-def tern_plugin_enabled(conn: sqlite3.Connection) -> bool:
-    return bool(conn.execute("SELECT tern_plugin FROM build_state WHERE id=1").fetchone()[0])
 
 
 def startup_modules(settings) -> tuple[str, ...]:

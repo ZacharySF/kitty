@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 import { chromium } from "playwright-core";
+import { STRIDE, unpack } from "../src/lib/ink/samples.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 // The owner's desktop window.
@@ -228,10 +229,10 @@ test("a pen stroke is saved with its pressure and drawn as smooth variable-width
   const document = await page.evaluate(() => window.notesHarness.saved(2).document);
   const [ink] = document.elements;
   assert.equal(ink.kind, "pen");
-  assert.equal(ink.points.length, points.length, "samples were dropped");
-  const kept = ink.points.map((point) => point[2]);
-  for (const [i, pressure] of kept.entries()) assert.ok(Math.abs(pressure - pressures[i]) < 1e-6, `sample ${i} lost its pressure`);
-  assert.ok(ink.points.every((point) => point.length === 3), "points are not [x, y, pressure]");
+  const { samples } = unpack(ink.ink), kept = points.map((_, i) => samples[i * STRIDE + 2]);
+  assert.equal(samples.length / STRIDE, points.length, "samples were dropped");
+  for (const [i, pressure] of kept.entries()) assert.ok(Math.abs(pressure - pressures[i]) < 6e-4, `sample ${i} lost its pressure`);
+  for (const [i, [x, y]] of points.entries()) assert.ok(Math.hypot(ink.x + samples[i * STRIDE] - x, ink.y + samples[i * STRIDE + 1] - y) < 0.02, `sample ${i} moved`);
   assert.ok(await page.evaluate((before) => window.notesHarness.calls.slice(before).some((call) => call.method === "POST" && /\/notes\/pages\/2$/.test(call.path)), before));
   // Drawn: the ink is wider where the pen pressed harder (pixel coverage across the line).
   const widths = await canvas(page).evaluate((node, columns) => {
@@ -249,7 +250,7 @@ test("a pen stroke is saved with its pressure and drawn as smooth variable-width
     return diffs.map((column) => column.reduce((sum, diff) => sum + diff / full, 0) / ratio);
   }, [320, 495, 680]);
   assert.ok(widths[1] > widths[0] * 1.4 && widths[1] > widths[2] * 1.4, `the ink is not wider under harder pressure: ${widths}`);
-  // A hovering pen (no buttons) shows a ring the size of the line it will draw, and none once it leaves.
+  // A hovering pen (no buttons) shows its nib at the size of the line it will draw, and nothing once it leaves.
   await canvas(page).evaluate((node) => {
     const box = node.getBoundingClientRect();
     node.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 7, pointerType: "pen", clientX: box.left + 900, clientY: box.top + 500, pressure: 0, buttons: 0 }));

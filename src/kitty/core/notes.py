@@ -20,9 +20,12 @@ from kitty.core import search as search_index
 from kitty.core.blocks import convert
 from kitty.db.connection import transaction
 
-MAX_DOCUMENT_BYTES = 2 * 1024 * 1024
-MAX_ELEMENTS = 2000
+MAX_DOCUMENT_BYTES = 8 * 1024 * 1024
+MAX_ELEMENTS = 10_000
 MAX_POINTS = 100_000
+#: The samples of one stroke, and what a pen can be (a highlighter has no nib).
+MAX_SAMPLES = 20_000
+NIBS = frozenset({"fountain", "ball", "pencil"})
 MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024
 MAX_STORAGE_BYTES = 128 * 1024 * 1024
 MAX_IMPORT_BYTES = 12 * 1024 * 1024
@@ -87,13 +90,50 @@ def empty_document() -> dict:
     return {"version": 1, "grid": True, "snap": False, "layers": [{"id": "default", "name": "Drawing", "visible": True, "locked": False}], "elements": []}
 
 
+def packed(value: Any) -> int | None:
+    """How many samples a packed stroke has (web/src/lib/ink/samples.ts): a version, the steps a unit, the count and six rows
+    of numbers, each number a byte for every 7 bits. None for a text that is not one."""
+    try:
+        data = base64.b64decode(value, validate=True) if isinstance(value, str) else b""
+    except ValueError:
+        return None
+    place = 1
+
+    def read() -> int:
+        nonlocal place
+        value = shift = 0
+        while True:
+            byte = data[place]
+            place += 1
+            value |= (byte & 127) << shift
+            shift += 7
+            if byte < 128:
+                return value
+            if shift > 42:
+                raise IndexError
+
+    try:
+        scale, count = read(), read()
+        if data[0] != 1 or not 4 <= scale <= 5000 or not 1 <= count <= MAX_SAMPLES:
+            return None
+        for runs in (False, False, True, True, True, True):
+            row = 0
+            while row < count:
+                row += read() + 1 if read() == 0 and runs else 1
+            if row != count:
+                return None
+    except IndexError:
+        return None
+    return count if place == len(data) else None
+
+
 def normalize(value: Any, conn: sqlite3.Connection | None = None) -> dict:
     keys(value, {"version", "grid", "snap", "background", "layers", "elements"}, {"version", "layers", "elements"})
     if value["version"] != 1 or type(value["version"]) is not int:
         raise NotesError("Unsupported notebook document version")
     layers, elements = value["layers"], value["elements"]
     if not isinstance(layers, list) or not 1 <= len(layers) <= 32 or not isinstance(elements, list) or len(elements) > MAX_ELEMENTS:
-        raise NotesError("Canvas is limited to 32 layers and 2000 elements")
+        raise NotesError("Canvas is limited to 32 layers and 10000 elements")
     normalized_layers = []
     for layer in layers:
         keys(layer, {"id", "name", "visible", "locked"}, {"id", "name", "visible", "locked"})
@@ -104,7 +144,7 @@ def normalize(value: Any, conn: sqlite3.Connection | None = None) -> dict:
     if len(layer_ids) != len(layers):
         raise NotesError("Duplicate layer identifier")
     output, ids, points_total = [], set(), 0
-    allowed = {"id", "kind", "layer", "x", "y", "w", "h", "color", "fill", "width", "points", "text", "fontSize", "group", "attachment", "from", "to", "tags", "checked"}
+    allowed = {"id", "kind", "layer", "x", "y", "w", "h", "color", "fill", "width", "points", "ink", "nib", "text", "fontSize", "group", "attachment", "from", "to", "tags", "checked"}
     for element in elements:
         keys(element, allowed, {"id", "kind", "layer", "x", "y", "w", "h", "color", "width"})
         eid = identifier(element["id"])
@@ -121,9 +161,17 @@ def normalize(value: Any, conn: sqlite3.Connection | None = None) -> dict:
         item = {"id": eid, "kind": kind, "layer": element["layer"], "x": number(element["x"]), "y": number(element["y"]), "w": number(element["w"], 0), "h": number(element["h"], 0), "color": color, "fill": fill, "width": number(element["width"], .1, 100)}
         if element.get("group"):
             item["group"] = identifier(element["group"])
-        if kind in {"pen", "highlighter"}:
+        if kind in {"pen", "highlighter"} and "ink" in element:
+            if packed(element["ink"]) is None:
+                raise NotesError("A stroke's ink is not packed samples")
+            item["ink"] = element["ink"]
+            if "nib" in element:
+                if kind != "pen" or not isinstance(element["nib"], str) or element["nib"] not in NIBS:
+                    raise NotesError("Unknown pen nib")
+                item["nib"] = element["nib"]
+        elif kind in {"pen", "highlighter"}:
             pts = element.get("points")
-            if not isinstance(pts, list) or not 1 <= len(pts) <= 20_000:
+            if not isinstance(pts, list) or not 1 <= len(pts) <= MAX_SAMPLES:
                 raise NotesError("A stroke needs 1–20000 pressure points")
             points_total += len(pts)
             if points_total > MAX_POINTS:
@@ -171,7 +219,7 @@ def normalize(value: Any, conn: sqlite3.Connection | None = None) -> dict:
             raise NotesError("Unknown page background")
         result["background"] = value["background"]
     if len(json.dumps(result, ensure_ascii=False).encode()) > MAX_DOCUMENT_BYTES:
-        raise NotesError("Canvas document exceeds 2 MiB")
+        raise NotesError("Canvas document exceeds 8 MiB")
     return result
 
 

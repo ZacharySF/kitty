@@ -10,7 +10,7 @@
 * :mod:`~kitty.core.rika.brain`: which of the two this computer thinks with;
 * :mod:`~kitty.core.rika.omp`: one chat completion through ``omp auth-gateway stdio``;
 * :mod:`~kitty.core.rika.pictures`: the pictures sent with a message;
-* :mod:`~kitty.core.rika.agents`: worker agents in herdr panes and Tern windows;
+* :mod:`~kitty.core.rika.agents`: worker agents in herdr panes;
 * :mod:`~kitty.core.rika.store`: messages, actions and approvals (migration 037);
 * :mod:`~kitty.core.rika.loop`: the agent loop, approvals and undo; it publishes events
   to the page's WebSocket through :class:`~kitty.core.rika.loop.Hub`.

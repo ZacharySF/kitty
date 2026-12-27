@@ -76,9 +76,6 @@ layouts are those of the last two sections, **One window** and **Softer**.
 - The page is a node map drawn by the shared 2D renderer. Two renderer options came with it: `accent` nodes (a size larger, in the theme's accent: the thoughts) and `allLinks` (every link drawn at rest, since a thought's links all cross groups). The list beside the map holds the same nodes and names what each links, for the keyboard and screen readers.
 - The capture field never loses text: it is kept in local storage until saved, a failed save leaves it, and text typed while a save is in flight stays for the next thought.
 
-## Tern view (1 Dec 2026)
-- No fluff: the title and Open in Tern, then one state line (version · tern path · session · windows) with Start session inline; the lede, the four stat boxes, the session card and its paragraph, the WebGPU paragraph and the sessions table that repeated the Panes list are gone. The plugin is one row (rika! plugin · state · Install/Update/Remove), the pairing hint only the Install button's tooltip; the executable override stays a collapsed disclosure.
-
 ## Opportunities & projects removed (1 Dec 2026)
 - Owner request ("get rid of opportunities"): the Plan page Opportunities & projects (`Opportunities.svelte`, its category → source → opportunity map) is gone with its rail entry, view id, icon, atlas edges and the `/api/atlas/sections/opportunities` graph and home count only it drew. No alias: an old `#opportunities` link names no view and opens Home. Rika's `open_view` and her view labels no longer offer it; a goal's opportunity link opens nothing (`view: null`, as email links).
 - Its "projects" were an opportunity's own project and task list (`opportunity_projects`, `opportunity_project_items`), shown only on that page, so they went with it; their rows stay in the database. Study's projects were a separate store (gone with its page, 26 Dec 2026).
@@ -108,8 +105,7 @@ these of their decisions still hold.
 - **Terminal.** Real herdr, not a copy of it, pinned by rika! and run as a session of our own, so your herdr is never touched.
   Agents use herdr's own CLI, each in its own tab. The page reaches it over a WebSocket on our origin rather than Tauri IPC, so
   a compromised page gets no native access. Closing the window follows Keep running when closed; Quit stops it.
-- **Tern** opens in its own window: its web client needs WebGPU, which the desktop web view lacks. It is closed beta and
-  proprietary, so rika! only runs the one you installed, on a daemon of its own.
+- **Tern** is gone (owner, 27 Dec 2026: "also get rid of tern oon rika"): Terminal is herdr and Skills.
 - **Graphs.** LearnHarness's graph is AGPL and rika! is MIT: its look may be a reference, its code may not be copied.
 - **Resumes.** Templates are one family in black and grey, in one column, because parsers misread two. How well a job fits is
   said in skills covered, never as a percentage: the ranking is not that precise. (Since 27 Dec 2026 the Resumes page

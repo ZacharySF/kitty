@@ -385,8 +385,9 @@ class HerdrRuntime:
             raise ValueError("That agent is no longer running")
         self._agent_command("agent", "focus", pane)
 
-    def _agent_command(self, *arguments: str, skill: bool = False):
-        """A bounded native herdr command; never replay a potentially applied mutation."""
+    def _agent_command(self, *arguments: str, skill: bool = False, silent: bool = False):
+        """A bounded native herdr command; never replay a potentially applied mutation.
+        ``silent`` commands print nothing when they succeed."""
         try:
             result = subprocess.run(
                 self._command(*arguments), env=child_environment(self.environ, self.config_path),
@@ -399,6 +400,8 @@ class HerdrRuntime:
                 if not isinstance(code, str) or not re.fullmatch(r"[a-z_]+", code):
                     code = "herdr_command_failed"
                 raise TerminalUnavailable(code)
+            if silent:
+                return None
             if skill:
                 if not result.stdout.strip():
                     raise ValueError
@@ -502,7 +505,8 @@ class HerdrRuntime:
                 self._used = True
                 self._server = process
                 deadline = time.monotonic() + READY_TIMEOUT
-                while not _listening(folder / "herdr.sock"):
+                # herdr opens this socket last; before it, neither the permissions nor a tab can be had.
+                while not _listening(folder / "herdr-client.sock"):
                     if process.poll() is not None or time.monotonic() > deadline:
                         self._stop_session()
                         raise TerminalUnavailable("rika!'s herdr session did not start")
@@ -516,10 +520,22 @@ class HerdrRuntime:
         """Submit a task brief to an agent that herdr reports ready for input."""
         self._agent_command("agent", "prompt", pane, text)
 
-    def client_command(self) -> list[str]:
-        """A herdr client on rika!'s session, for a Tern tab that shows its panes."""
-        self._prepare()
-        return ["env", f"HERDR_CONFIG_PATH={self.config_path}", str(self.binary), "--session", self.session]
+    def run_tab(self, line: str, cwd: Path) -> str:
+        """Type `line` (which the user approved) into a new tab of the focused workspace; returns its pane."""
+        with self._lock:
+            spaces = self._read("workspace", "list").get("workspaces", [])
+            space = next((item for item in spaces if item.get("focused") is True), None)
+            if not space:
+                raise TerminalNotRunning("Select a herdr workspace before running a command")
+            created = self._agent_command("tab", "create", "--workspace", str(space["workspace_id"]), "--label", "Command",
+                                          "--cwd", str(cwd), "--focus")
+            try:
+                pane = str(created["root_pane"]["pane_id"])
+            except (KeyError, TypeError):
+                raise TerminalUnavailable("herdr did not identify the new tab; the command was not run") from None
+            self._agent_command("pane", "run", pane, line, silent=True)
+            self._used = True
+            return pane
 
     def stop(self) -> None:
         """Quit: stop the session if this process used it; its clients then exit."""

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { CLIENTS_EVENT, decide, kindLabel, loadClients, revoke, scopeLabel, type ClientsState, type PairedClient } from "./clients";
+  import { CLIENTS_EVENT, decide, kindLabel, loadClients, revoke, scopeLabel, works, type ClientsState, type PairedClient } from "./clients";
 
   /** Settings → Devices and apps, the apps: those asking for access, those that have it, and the browser extension's address. */
   let connected = $state<ClientsState | null>(null);
@@ -63,7 +63,7 @@
       {#each connected.clients as client (client.id)}
         <li class="set-row" title={`${about(client)}\nConnected ${when(client.created_at)}, last used ${when(client.last_used_at)}`}>
           <span class="set-label">{client.name}</span>
-          <span class="set-desc">Can {can(client.scopes)}</span>
+          <span class="set-desc">{works(client) ? `Can ${can(client.scopes)}` : kindLabel(client.kind)}</span>
           <span class="set-end"><button type="button" class="button" disabled={busy} aria-label={`Revoke ${client.name}`} onclick={() => remove(client)}>Revoke</button></span>
         </li>
       {:else}

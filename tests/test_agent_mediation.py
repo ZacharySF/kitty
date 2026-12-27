@@ -295,8 +295,7 @@ def test_the_launch_plan_never_reaches_the_deny_set(tmp_path):
     for path in (".ssh/id_ed25519", ".mozilla/profile/sessionstore", ".claude/settings.json", "code/notes.txt"):
         (home / path).parent.mkdir(parents=True, exist_ok=True)
         (home / path).write_text("synthetic")
-    deny = agent_sessions.deny_set(settings, herdr_dir=home / ".config/herdr/sessions", runtime_dir=tmp_path / "run",
-                                   home=home)
+    deny = agent_sessions.deny_set(settings, herdr_dir=home / ".config/herdr/sessions", home=home)
     spec = {"deny": [list(item) for item in deny], "tcp": [443], "udp": [53],
             **agent_sessions.grants(settings, "claude", root, agent_policy.DEFAULT["launch"], home=home)}
     plan = agent_sessions.compile_plan(spec)

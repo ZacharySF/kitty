@@ -201,7 +201,7 @@ def _worksheet_rows(handle, shared: list[str], dates: set[int], base: date, warn
             yield [cells.get(index) for index in range(width)]
 
 
-def _xlsx_rows(data: Any, chosen: Any) -> tuple[list[str], str, list[list[Any]], dict]:
+def xlsx_rows(data: Any, chosen: Any) -> tuple[list[str], str, list[list[Any]], dict]:
     if not isinstance(data, str):
         raise SheetError("The XLSX file must be base64")
     try:
@@ -391,7 +391,7 @@ def _table(body: dict) -> dict:
             raise SheetError("Only workbooks have worksheets")
         names, chosen, raw, warnings = [], None, _csv_rows(body["data"]), {}
     else:
-        names, chosen, raw, warnings = _xlsx_rows(body["data"], body.get("sheet"))
+        names, chosen, raw, warnings = xlsx_rows(body["data"], body.get("sheet"))
     rows = [row for row in raw if any(not _blank(value) for value in row)]
     skipped = len(raw) - len(rows)
     if not rows:

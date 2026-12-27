@@ -152,10 +152,6 @@
     {#await import("./TerminalView.svelte")}{@render pending()}{:then { default: TerminalView }}
       <TerminalView label="herdr session" />
     {/await}
-  {:else if view === "tern"}
-    {#await import("./TernView.svelte")}{@render pending()}{:then { default: TernView }}
-      <TernView />
-    {/await}
   {:else if view === "agent-skills"}
     {#await import("./AgentSkillsView.svelte")}{@render pending()}{:then { default: AgentSkillsView }}
       <AgentSkillsView />

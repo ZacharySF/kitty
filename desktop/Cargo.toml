@@ -26,6 +26,8 @@ libc = "0.2"
 [target.'cfg(target_os = "linux")'.dependencies]
 # The same GTK 3 bindings Tauri already links; used to give WebKitGTK a neutral DPI on Wayland.
 gtk = "0.18"
+# The web view Tauri already links, at its version: the pen's samples are handed to the page in it.
+webkit2gtk = "=2.0.2"
 # Files dropped on the window are handed to the page in it.
 base64 = "0.22"
 # System notifications over D-Bus (already linked through tauri-plugin-single-instance).

@@ -39,6 +39,10 @@ test('applying to a job is three steps of one place, and everything written is o
   assert.equal(placeOf('settings', ALL), null);
 });
 
+test('Terminal has two pages: herdr and Skills', () => {
+  assert.deepEqual(place('terminal').tabs, [{view: 'herdr', label: 'herdr'}, {view: 'agent-skills', label: 'Skills'}]);
+});
+
 test('search lists every page once, with the place it is in', () => {
   const pages = searchPages(ALL);
   assert.deepEqual(pages.map((page) => page.id).sort(), navigation.map((item) => item.id).sort());
@@ -92,6 +96,7 @@ test('links to pages that merged away open the page that has their content', () 
   assert.equal(viewFromHash('finder'), 'sources');
   assert.equal(viewFromHash('ai'), 'settings');
   assert.equal(viewFromHash('apply'), 'queue');
+  assert.equal(viewFromHash('tern'), landing(place('terminal')), 'a page that is gone opens its place\'s first');
   assert.equal(viewFromHash('opportunities'), null);
 });
 

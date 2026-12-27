@@ -312,10 +312,10 @@ def test_a_running_agent_card_carries_its_sessions_usage(tmp_path, home):
     settings = make_root(tmp_path, ())
     with site(settings) as running:
         cards: Usage = running.app.usage
-        agent = {"id": "tern:4", "kind": "claude", "cwd": "/work/essay"}
+        agent = {"id": "herdr:w1:p4", "kind": "claude", "cwd": "/work/essay"}
         assert cards.card(agent) is None
         running.request("/api/usage/settings", {"kind": "claude", "enabled": True})
         found = cards.card(agent)
         assert (found["context_pct"], found["new_tokens"], found["cache_read"], found["tool_calls"], found["files_changed"]) == (1, 3940, 36100, 5, 3)
-        assert cards.card({"id": "tern:5", "kind": "claude", "cwd": "/work/other"}) is None
-        assert cards.card({"id": "tern:6", "kind": "sh", "cwd": "/work/essay"}) is None
+        assert cards.card({"id": "herdr:w1:p5", "kind": "claude", "cwd": "/work/other"}) is None
+        assert cards.card({"id": "herdr:w1:p6", "kind": "sh", "cwd": "/work/essay"}) is None

@@ -38,7 +38,7 @@ from kitty.web_server import LocalHTTPServer, WebApplication
 
 #: Strings that stand for credentials; none may reach an archive or a restored folder.
 SECRETS = ("sk-or-SYNTHETIC-file-key", "sk-env-SYNTHETIC-dotenv", "SYNTHETIC-gmail-refresh",
-           "SYNTHETIC-client-secret", "SYNTHETIC-owner-token", "SYNTHETIC-tern-token-hash",
+           "SYNTHETIC-client-secret", "SYNTHETIC-owner-token", "SYNTHETIC-client-token-hash",
            "SYNTHETIC-phone-token-hash", "SYNTHETIC-microsoft-token")
 #: Tables a backup deliberately changes in its copy (pairings, sign-ins, live handoffs).
 SCRUBBED = {"peers", "clients", "phones", "application_email_verification_requests", "repo_sync_config"}
@@ -116,8 +116,8 @@ def seeded(workspace, tmp_path_factory):
     conn.execute("INSERT INTO application_email_verification_requests(job_id,owner_token,origin,sender_email,recipient_binding,"
                  "requested_at,expires_at,updated_at) VALUES(?,?,'https://example.invalid','hr@example.invalid','me',"
                  "'2026-11-01','2030-01-01','2026-11-01')", (job.id, SECRETS[4]))
-    conn.execute("INSERT INTO clients(id,name,kind,scopes,token_hash,created_at) VALUES('c1','Tern','tern-plugin','[]',?,"
-                 "'2026-11-01')", (SECRETS[5],))
+    conn.execute("INSERT INTO clients(id,name,kind,scopes,origin,token_hash,created_at) VALUES('c1','Reader','browser-extension','[]',"
+                 "'chrome-extension://synthetic',?,'2026-11-01')", (SECRETS[5],))
     conn.execute("INSERT INTO phones(id,name,scopes,token_hash,created_at) VALUES('p1','Phone','[]',?,'2026-11-01')",
                  (SECRETS[6],))
     conn.execute("INSERT INTO peers(device_id,name,public_key,paired_at) VALUES(?, 'Laptop', ?, '2026-11-01')",

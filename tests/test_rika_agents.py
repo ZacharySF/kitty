@@ -1,15 +1,14 @@
-"""Rika's worker agents against synthetic herdr and Tern: approval before start, the task
-brief, the merged roster and Open in a Tern window. Never a real herdr, Tern or agent."""
+"""Rika's worker agents and shell commands against a synthetic herdr: approval before start,
+the task brief, the roster and Open. Never a real herdr or agent."""
 from __future__ import annotations
 
-import os
+import shlex
 import shutil
 import time
 from contextlib import closing
 
 import pytest
 
-from tern_support import FakeTern
 from terminal_support import FakeHerdr, make_root, site
 
 from kitty.core.rika import store
@@ -19,26 +18,18 @@ SESSION = "kitty-rika-test"
 
 
 @pytest.fixture
-def fakes(tmp_path, monkeypatch):
+def herdr(tmp_path, monkeypatch):
     (tmp_path / "herdr").mkdir()
     herdr = FakeHerdr(tmp_path / "herdr")
-    (tmp_path / "tern").mkdir()
-    tern = FakeTern(tmp_path / "tern")
     monkeypatch.setenv("HOME", str(herdr.home))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(herdr.home / ".config"))
     monkeypatch.setenv("KITTY_HERDR", str(herdr.binary))
     monkeypatch.setenv("KITTY_HERDR_SESSION", SESSION)
-    monkeypatch.setenv("PATH", f"{tern.bin}{os.pathsep}/usr/bin{os.pathsep}/bin")
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tern.runtime))
-    monkeypatch.delenv("TERN_DAEMON_SOCKET", raising=False)
-    monkeypatch.setattr("kitty.core.tern.FHS_HOST_ETC", tmp_path / "no-host-etc")
     try:
-        yield herdr, tern
+        yield herdr
     finally:
         herdr.cleanup(SESSION)
-        tern.cleanup()
         shutil.rmtree(herdr.home, ignore_errors=True)
-        shutil.rmtree(tern.runtime, ignore_errors=True)
 
 
 def wait_for(check, timeout=10.0):
@@ -56,8 +47,7 @@ def latest(running, kind):
     return [item for item in items if item["kind"] == kind]
 
 
-def test_a_worker_starts_only_after_approval_gets_its_brief_and_opens_in_tern(tmp_path, fakes):
-    herdr, tern = fakes
+def test_a_worker_starts_only_after_approval_gets_its_brief_and_opens_in_herdr(tmp_path, herdr):
     settings = make_root(tmp_path, ("workspace", "terminal"))
     with site(settings) as running:
         assert running.request("/api/rika/agents") == (200, {"agents": []})
@@ -77,32 +67,39 @@ def test_a_worker_starts_only_after_approval_gets_its_brief_and_opens_in_tern(tm
         prompt = next(call for call in calls if call[:2] == ["agent", "prompt"])
         assert prompt[2] == start[6] and prompt[3].startswith("Task from Rika, the rika! agent: fix the parser")
 
-        # A coding agent the user runs in a Tern pane joins the roster beside herdr's.
-        running.app.tern.run_tab(["codex"], settings.root)
-        agents = running.request("/api/rika/agents")[1]["agents"]
-        herdr_agent, tern_agent = agents
-        assert herdr_agent["where"] == {"herdr_pane": prompt[2]} and herdr_agent["kind"] == "claude"
-        assert herdr_agent["status"] == "idle" and herdr_agent["task"] == "fix the parser"
-        assert tern_agent["kind"] == "codex" and set(tern_agent["where"]) == {"tern_pane"}
-        # The fake herdr never runs the launcher shim: no exchange, so neither card is mediated.
-        assert herdr_agent["guarantee"] == "none" and tern_agent["guarantee"] == "none"
+        [agent] = running.request("/api/rika/agents")[1]["agents"]
+        assert agent["where"] == {"herdr_pane": prompt[2]} and agent["kind"] == "claude"
+        assert agent["status"] == "idle" and agent["task"] == "fix the parser"
+        # The fake herdr never runs the launcher shim: no exchange, so the card is not mediated.
+        assert agent["guarantee"] == "none"
 
-        # Open shows the herdr pane through a Tern tab attached to rika!'s session, once.
-        for _ in range(2):
-            status, opened = running.request(f"/api/rika/agents/{herdr_agent['id']}/open", {})
-            assert (status, opened) == (200, {"ok": True, "window": "tern", "view": None})
-        attached = [call for call in tern.calls() if call[:2] == ["new", "tab"] and str(herdr.binary) in call]
-        assert len(attached) == 1 and attached[0][-2:] == ["--session", SESSION]
+        # Open focuses its pane and names the page that shows it.
+        assert running.request(f"/api/rika/agents/{agent['id']}/open", {}) == (200, {"ok": True, "view": "herdr"})
         assert ["agent", "focus", prompt[2]] in [item["argv"][2:] for item in herdr.invocations()]
-        assert running.request(f"/api/rika/agents/{tern_agent['id']}/open", {})[1]["window"] == "tern"
-        assert ["focus", str(tern_agent["where"]["tern_pane"])] in tern.calls()
-        assert running.request("/api/rika/agents/tern:999/open", {})[0] == 404
+        assert running.request("/api/rika/agents/herdr:w9:p9/open", {})[0] == 404
     # Quit stops the headless session Rika started.
     assert not herdr.listening(SESSION)
 
 
-def test_a_rejected_worker_never_touches_herdr(tmp_path, fakes):
-    herdr, _tern = fakes
+def test_an_approved_command_runs_in_a_herdr_tab_of_its_own(tmp_path, herdr):
+    settings = make_root(tmp_path, ("workspace", "terminal"))
+    with site(settings) as running:
+        running.request("/api/rika/messages", {"text": "run `echo it's done; ls`"})
+        approval = wait_for(lambda: latest(running, "approval"))[0]
+        assert approval["tool"] == "run_command" and "$ echo it's done; ls" in approval["detail"]
+        assert herdr.invocations() == []  # nothing runs before the tap
+        running.request(f"/api/rika/approvals/{approval['id']}", {"decision": "approve"})
+        action = wait_for(lambda: latest(running, "action"))[0]
+        assert action["status"] == "done" and action["summary"] == "Started the command in a herdr tab", action
+        calls = [item["argv"][2:] for item in herdr.invocations()]
+        [tab] = [call for call in calls if call[:2] == ["tab", "create"]]
+        assert tab[tab.index("--cwd") + 1] == str(settings.root)
+        # Typed as one quoted sh command, so its own quotes and line breaks reach sh, not the tab's shell.
+        [typed] = [call for call in calls if call[:2] == ["pane", "run"]]
+        assert shlex.split(typed[3]) == ["sh", "-c", "echo it's done; ls"]
+
+
+def test_a_rejected_worker_never_touches_herdr(tmp_path, herdr):
     settings = make_root(tmp_path, ("workspace", "terminal"))
     with site(settings) as running:
         running.request("/api/rika/messages", {"text": "start omp"})
@@ -114,8 +111,7 @@ def test_a_rejected_worker_never_touches_herdr(tmp_path, fakes):
     assert herdr.invocations() == []
 
 
-def test_worker_tools_are_absent_without_the_terminal_module(tmp_path, fakes):
-    herdr, _tern = fakes
+def test_worker_tools_are_absent_without_the_terminal_module(tmp_path, herdr):
     settings = make_root(tmp_path, ("workspace",))
     with site(settings) as running:
         assert running.request("/api/rika/agents") == (200, {"agents": []})

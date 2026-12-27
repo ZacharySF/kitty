@@ -41,7 +41,7 @@ def _services(app) -> phone.Services:
         if rika is None:
             raise phone.PhoneError("Rika is not running", 503)
         with app.mutation_lock:
-            sent = rika.submit(conn, text)
+            sent = rika.submit(conn, text, here=False)
         deadline = time.monotonic() + phone.RIKA_WAIT
         while time.monotonic() < deadline:
             row = conn.execute(

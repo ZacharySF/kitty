@@ -59,7 +59,7 @@ export type RikaAgent = {
   line: string;
   /** Epoch ms the current state began. */
   since: number;
-  where: { herdr_pane?: string; tern_pane?: string };
+  where: { herdr_pane: string };
   /** What it uses now (agent skills); null while "Show agent skills and activity" is off for its kind. */
   now?: AgentNow | null;
   /** The mediation guarantee of its pane's newest launch (Settings → Agents); absent from older servers. */
@@ -230,6 +230,27 @@ export function mergeEntries(current: Entry[], incoming: Entry[]): Entry[] {
     .map((entry, index) => ({ entry, index }))
     .sort((a, b) => stamp(a.entry) - stamp(b.entry) || a.index - b.index)
     .map(({ entry }) => entry);
+}
+
+/** A reply as plain words and links to files and agent chats, `[plan.md, line 3](file:~/plan.md#3)`; a link still being written stays hidden. */
+export function replyParts(text: string): { text: string; link?: string }[] {
+  const parts: { text: string; link?: string }[] = [];
+  let at = 0;
+  for (const found of text.matchAll(/\[([^\]\n]{1,300})\]\(((?:file|chat):[^)\s]+)\)/g)) {
+    if (found.index > at) parts.push({ text: text.slice(at, found.index) });
+    parts.push({ text: found[1], link: found[2] });
+    at = found.index + found[0].length;
+  }
+  const rest = text.slice(at).replace(/\[([^\]\n]{1,300})\]\((?:file|chat):[^)\s]*$/, "$1");
+  if (rest) parts.push({ text: rest });
+  return parts;
+}
+
+/** The lines of an approval that shows what a file loses and gains (kitty.core.rika.file_tools), "⋯" between two places in it; null for any other. */
+export function difference(approval: Pick<RikaApproval, "tool" | "detail">): { kind: "added" | "removed" | "place" | "same"; text: string }[] | null {
+  if (approval.tool !== "edit_file" && approval.tool !== "create_file") return null;
+  const kinds = { "+": "added", "-": "removed", "@": "place" } as const;
+  return approval.detail.replace(/^@@.*\n/, "").split("\n").map((line) => ({ kind: kinds[line[0] as keyof typeof kinds] ?? "same", text: line[0] === "@" ? "⋯" : line }));
 }
 
 /** What the conversation draws, oldest first: a day, a message with what its turn did, or something that waits for you. */

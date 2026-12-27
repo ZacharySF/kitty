@@ -29,7 +29,7 @@
     onreload: () => void;
     /** Opens the quick-add flashcard popover; absent when Flashcards is off. */
     onnewcard?: () => void;
-    /** Opens a terminal in a Tern window; absent when the Terminal module is off. */
+    /** Opens Terminal; absent when its module is off. */
     onterminal?: () => void;
     /** Opens the theme carousel. */
     ontheme: () => void;

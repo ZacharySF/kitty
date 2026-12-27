@@ -27,9 +27,9 @@ Windows build needs, what is done, and how to see the rest on a real Windows mac
 1. **Python backend.** These refuse to import or run on Windows today:
    - `kitty.core.endpoint`, `kitty.core.keys`: `os.getuid`, `O_DIRECTORY`, `O_NOFOLLOW`,
      `fchmod` (owner checks on `.private/`). Windows needs an ACL check or none.
-   - `kitty.core.terminal`, `kitty.core.tern`, `kitty.core.tern_plugin`: pseudo-terminals,
-     Unix sockets, process groups. The Terminal module is Linux-only until herdr and Tern
-     exist for Windows; it has to be hidden from the module list there.
+   - `kitty.core.terminal`: pseudo-terminals, Unix sockets, process groups. The Terminal
+     module is Linux-only until herdr exists for Windows; it has to be hidden from the
+     module list there.
    - `kitty.core.resume_render`, `kitty.core.apply.browser`: process groups.
    - `kitty.web_server`: stops on `SIGTERM`; the front must end the worker another way.
 2. **Desktop shell** (`desktop/src`): on Windows a notice the page hands to the shell is

@@ -119,19 +119,15 @@ describe("Rika against the demo's scripted responder", () => {
     assert.match(await rows.first().innerText(), /Working|Needs you|Idle|Done/);
     const opened = page.waitForResponse((response) => response.request().method() === "POST" && /\/api\/rika\/agents\/[^/]+\/open$/.test(new URL(response.url()).pathname));
     await rows.first().getByRole("button").first().click();
-    assert.ok((await opened).ok(), "the demo refused to open the agent's window");
+    assert.ok((await opened).ok(), "the demo refused to open the agent's session");
     assert.deepEqual(problems, []);
     await context.close();
   });
 
-  test("Rika opening a view navigates there; Ctrl K Open terminal asks for a Tern window", async () => {
-    // A Tern install on this machine must never open a real window: the open is answered here.
-    const opens = [];
+  test("Rika opening a view navigates there; Ctrl K Open terminal and an old #tern link open Terminal's first page", async () => {
+    // The page would start this machine's herdr: its session is refused here.
     const { page, problems, context } = await open("settings", {
-      setup: (context) => context.route("**/api/terminal/tern/open", (route) => {
-        opens.push(route.request().postDataJSON());
-        return route.fulfill({ status: 409, json: { error: "Tern is not installed" } });
-      }),
+      setup: (context) => context.route("**/api/terminal/session", (route) => route.fulfill({ status: 503, json: { error: "No herdr in this test" } })),
     });
     await ask(page, "open calendar");
     await page.waitForFunction(() => location.hash === "#calendar");
@@ -139,9 +135,21 @@ describe("Rika against the demo's scripted responder", () => {
     const search = page.getByRole("dialog", { name: "Search rika!" }).getByRole("combobox");
     await search.fill("Open terminal");
     await search.press("Enter");
-    // Without a usable Tern the request fails and the Tern view says why.
-    await page.waitForFunction(() => location.hash === "#tern");
-    assert.deepEqual(opens, [{}]);
+    await page.waitForFunction(() => location.hash === "#herdr");
+    // Until it has asked for its session: xterm throws when its page goes in the moment it opens.
+    const first = async () => {
+      await page.locator('[data-page-tabs] [aria-current="page"]', { hasText: "herdr" }).waitFor();
+      await page.getByText("No herdr in this test").first().waitFor();
+    };
+    await first();
+    assert.deepEqual(await page.locator("[data-page-tabs] button").allInnerTexts(), ["herdr", "Skills"]);
+    await page.evaluate(() => (location.hash = "#agent-skills"));
+    await page.locator('[data-page-tabs] [aria-current="page"]', { hasText: "Skills" }).waitFor();
+    await page.evaluate(() => (location.hash = "#tern"));
+    await first();
+    // A tab restored on the old address after a reload lands there too.
+    await page.reload();
+    await first();
     assert.deepEqual(problems, []);
     await context.close();
   });

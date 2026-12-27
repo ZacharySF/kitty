@@ -31,7 +31,6 @@ export const navigation = [
   { id: "rika", label: "Rika", icon: "actor-rika", module: null },
   { id: "brain", label: "Brain", icon: "brain", module: "brain" },
   { id: "herdr", label: "herdr", icon: "terminal", module: "terminal" },
-  { id: "tern", label: "Tern", icon: "terminal", module: "terminal" },
   { id: "agent-skills", label: "Agent skills", icon: "terminal", module: "terminal" },
   { id: "settings", label: "Settings", icon: "settings", module: null },
 ] as const satisfies readonly { id: string; label: string; icon: string; module: ModuleId | null }[];
@@ -91,10 +90,11 @@ export function missingPack(view: View, missing: readonly string[]): string | nu
 export function isView(value: string): value is View {
   return navigation.some(item => item.id === value);
 }
-/** What old links called a page that has since merged into another. */
+/** What old links called a page that has since merged into another, or is gone from a place that is still here. */
 const HASH_ALIASES: Record<string, View> = {
   apply: "queue", find: "jobs", career: "jobs", inbox: "jobs", favorites: "jobs", triage: "jobs", finder: "sources",
   applications: "pipeline", reminders: "pipeline", mail: "pipeline", learning: "questions", ai: "settings", resumes: "workshop",
+  tern: "herdr",
 };
 /**
  * The view a route hash (without `#`) opens: `<view>/<detail>` for built-ins,
@@ -190,8 +190,10 @@ const shortcutGroups: ShortcutGroup[] = [
       ["P B E", "Pen, highlighter, eraser"],
       ["T N", "Text, sticky note"],
       ["R O I A C", "Rectangle, ellipse, line, arrow, connector"],
+      ["S U", "Insert space, ruler"],
       ["+ / − · 0 · Shift + 1", "Zoom · 100% · fit the drawing"],
       ["Ctrl + Z / Ctrl + Y", "Undo / redo"],
+      ["Ctrl + D", "Duplicate"],
       ["Ctrl + G", "Group; with Shift ungroup"],
     ],
   },

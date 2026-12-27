@@ -451,7 +451,7 @@ SAVED = json.dumps({
                  "study": {"focus_seconds": 1800, "sound": False},
                  "opportunities": {"monitoring": True, "interval_hours": 12},
                  "tags": {"mode": "always"}, "history": {"retention_days": 7},
-                 "tern": {"plugin": False}, "notes": {"allow_ai": True, "attachment_retention_days": 14}},
+                 "notes": {"allow_ai": True, "attachment_retention_days": 14}},
     "theme": {"base": "dracula", "tokens": {"ink": "#ff00ff"}, "css": ".tabs { gap: 3px }"},
     "ui": {"brain": {"layout": "wheel"}}}, indent=1, ensure_ascii=False)
 INCOMING = json.dumps({

@@ -456,6 +456,8 @@ def scenario(call, seeded, base, modules=MODULE_IDS):
         element("c1", "connector", points=[[0, 0, 0], [1, 1, 0]], **{"from": "t1", "to": "st"}),
         element("im", "image", attachment=seeded["kept"]),
         element("s4", "pen", points=[[7, 7, 0.7]]),
+        element("s5", "pen", ink="AWQDANIGZACsAscB5gSaA2YoAAACOwABAAAQAQ==", nib="fountain"),
+        element("s6", "highlighter", ink="AWQDANIGZACsAscB5gSaA2YoAAACOwABAAAQAQ=="),
     ])
     saved = do(f"/api/notes/pages/{fresh}", {"revision": 1, "title": "Fresh canvas", "document": document})
     do(f"/api/notes/pages/{fresh}")
@@ -482,7 +484,7 @@ def scenario(call, seeded, base, modules=MODULE_IDS):
     good = canvas([element("ok", "rect")])
     bad_documents = [
         [], {"version": 1}, {**good, "version": 2}, {**good, "version": True}, {**good, "version": 1.0}, {**good, "extra": 1},
-        {**good, "layers": []}, {**good, "layers": "x"}, {**good, "elements": [element(f"e{i}", "rect") for i in range(2001)]},
+        {**good, "layers": []}, {**good, "layers": "x"}, {**good, "elements": [element(f"e{i}", "rect") for i in range(10001)]},
         {**good, "layers": [{"id": "a", "name": "A", "visible": 1, "locked": False}]},
         {**good, "layers": [{"id": "a b", "name": "A", "visible": True, "locked": False}]},
         {**good, "layers": [{"id": "a", "name": "A" * 101, "visible": True, "locked": False}]},
@@ -497,6 +499,7 @@ def scenario(call, seeded, base, modules=MODULE_IDS):
         canvas([element("x", "pen")]), canvas([element("x", "pen", points=[])]), canvas([element("x", "pen", points=[[1, 2]])]),
         canvas([element("x", "pen", points=[[1, 2, 2]])]), canvas([element("x", "pen", points=[[0, 0, 0]] * 20001)]),
         canvas([element(f"p{i}", "pen", points=[[0, 0, 0]] * 20000) for i in range(6)]),
+        canvas([element("x", "pen", ink="AWQD")]), canvas([element("x", "pen", ink="AWQDANIGZACsAscB5gSaA2YoAAACOwABAAAQAQ==", nib="quill")]),
         canvas([element("x", "text", text=5)]), canvas([element("x", "text", text="é" * 10001)]),
         canvas([element("x", "text", fontSize=7)]), canvas([element("x", "text", tags=["nope"])]),
         canvas([element("x", "text", tags=["todo"] * 5)]), canvas([element("x", "text", checked=1)]),
@@ -507,7 +510,7 @@ def scenario(call, seeded, base, modules=MODULE_IDS):
         canvas([element("x", "connector", points=[[0, 0, 0], [1, 1, 1]], **{"from": "x", "to": "y"})]),
         canvas([element("a", "rect"), element("x", "connector", points=[[0, 0, 0], [1, 1, 1]], **{"from": "a", "to": "a"})]),
         {**good, "grid": 1}, {**good, "snap": None}, {**good, "background": "stars"}, {**good, "background": None},
-        canvas([element(f"t{i}", "text", text="é" * 9000) for i in range(130)]),
+        canvas([element(f"t{i}", "text", text="x" * 19000) for i in range(450)]),
     ]
     for bad in bad_documents:
         do(f"/api/notes/pages/{fresh}", {"revision": revision, "title": "Bad", "document": bad}, expect=400)

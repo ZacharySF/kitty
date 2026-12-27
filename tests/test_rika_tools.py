@@ -42,20 +42,22 @@ def test_every_tool_declares_a_closed_documented_schema_and_an_honest_effect():
         assert all(item.get("description") or item["type"] == "array" for item in schema["properties"].values()), tool.name
         assert tool.spec()["function"]["name"] == tool.name and tool.description
         assert tool.effect in tools.EFFECTS
+        # A file Rika wrote after a yes can be taken back while nobody changed it since.
+        writes = tool.name in ("create_file", "edit_file")
         if tool.reversible:
-            assert tool.effect == "change", tool.name
+            assert tool.effect == ("outward" if writes else "change"), tool.name
         if tool.effect == "outward":
-            assert tool.describe is not None and not tool.reversible, tool.name
+            assert tool.describe is not None and tool.reversible == writes, tool.name
         if schema["required"]:
             with pytest.raises(ToolError):
                 validate(schema, {})
     # The spec's approval list (Q9): sending email, deleting without Trash, settings and
     # modules, starting a worker agent and shell commands all wait for a tap. So do letting
-    # Rika read the resumes, changing an application's status (applicant data) and preparing
-    # applications in Firefox.
+    # Rika read the resumes, changing an application's status (applicant data), preparing
+    # applications in Firefox, and writing a file.
     assert {name for name, tool in REGISTRY.items() if tool.effect == "outward"} == {
         "delete_page", "set_modules", "start_worker", "run_command", "send_reply",
-        "enable_resume_help", "update_application_status", "prepare_applications"}
+        "enable_resume_help", "update_application_status", "prepare_applications", "create_file", "edit_file"}
 
 
 @pytest.mark.parametrize("args", [
@@ -205,6 +207,12 @@ def test_open_view_is_a_client_event_for_active_modules_only(ctx):
     assert result.client == {"type": "navigate", "view": "calendar"} and not REGISTRY["open_view"].reversible
     with pytest.raises(ToolError):
         run(ctx, "open_view", view="jobs")  # applyai is off
+
+
+@pytest.mark.parametrize("said", ["open terminal", "Open a new terminal", "open the terminal"])
+def test_open_a_terminal_opens_the_terminals_first_page(ctx, said):
+    [(name, args)] = commands.parse(said, ctx.conn, REGISTRY).calls
+    assert run(ctx, name, **args).client == {"type": "navigate", "view": "herdr"}
 
 
 def test_search_spans_the_workspace_and_keeps_note_text_private_unless_allowed(ctx):

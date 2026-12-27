@@ -89,7 +89,7 @@ uv run kitty-web --demo           # the website, in a disposable workspace
 | Workspace (`workspace`) | Calendar, Aspire, Study, Notes, Flashcards | none; Study is [Cram](#study), an app you install |
 | Math (`math`) | Math | the Math engine (SymPy) |
 | LearnHarness (`learnharness`) | The LearnHarness app, found with Ctrl + K | the app and its Node.js runtime |
-| Terminal (`terminal`) | herdr, Tern and Skills | herdr |
+| Terminal (`terminal`) | herdr and Skills | herdr |
 | Voice (`voice`) | Talking to Rika | the speech engine; the Whisper model downloads on first use |
 | Brain (`brain`) | The Brain page | its views and three.js |
 
@@ -232,7 +232,7 @@ The sidebar is the only navigation. Its places, by section:
 | | **Home** · **Calendar** · **Goals** (List, Aspire) |
 | Study | **Study** · **Notes** · **Flashcards** · **Math** |
 | Career | **Jobs** (Find, Apply, Track) · **Resumes** |
-| Rika | **Chat** · **Brain** · **Terminal** (herdr, Tern, Skills) |
+| Rika | **Chat** · **Brain** · **Terminal** (herdr, Skills) |
 
 Above them are the logo, which goes home, search, notifications, Settings and the next step. Only places
 whose module is on show; an add-on's page is a place of its own. A dot on a place means
@@ -257,7 +257,7 @@ phone there is a bar with Home, Calendar, Study, Chat and **More**.
 
 Links you kept to a page that is now part of another still open the right one: `#inbox`,
 `#favorites` and `#triage` open Find, `#applications`, `#reminders` and `#mail` open Track,
-`#finder` opens Job sources and `#learning` opens Form answers.
+`#finder` opens Job sources, `#learning` opens Form answers and `#tern` opens Terminal.
 
 ### Keyboard
 
@@ -296,7 +296,7 @@ but the module selection and the model form saves as you change it.
 | Look | `look` | Theme, text size, motion, drifting petals, theme ornaments |
 | Modules | `modules` | [Modules](#modules) and add-ons |
 | Notifications | `notifications` | System alerts, quiet hours |
-| Rika | `rika` | Model, how she answers, voice, email, learned shortcuts |
+| Rika | `rika` | Model, what she can read, how she answers, voice, email, learned shortcuts |
 | Accounts | `accounts` | Google, Microsoft, Slack, the tour, job sites rika! may sign in to |
 | Keys | `keys` | [API keys](#keys-api-keys) |
 | Devices and apps | `devices` | Device sync, paired apps, phones |
@@ -572,10 +572,25 @@ pans. Tools have single keys (`?` lists them). The pill's ⋯ has the shapes, si
 snapping, images and PDFs, layers and a **Text outline**: every text on the canvas as a list,
 for the keyboard and screen readers.
 
-A line's width follows the pen's pressure, or the speed when there is none. The pen's eraser
-end erases. **Pen only** lets fingers pan and zoom but not draw, and a palm that rests while
-the pen is near is ignored. In a full-screen canvas the page's controls wait above the top
-edge.
+A line's width follows the pen's pressure, or the speed when there is none. Press the pen button
+again to choose a fountain pen, a ballpoint or a pencil, which shades when you tilt it. A palm that
+rests while the pen is near is ignored; **Pen only** keeps fingers from drawing at any time. In a
+full-screen canvas the page's controls wait above the top edge, and two taps at the middle of the
+left or right edge turn the page.
+
+- **Clean shapes.** Rest the pen at the end of a line, an arrow, a circle, a box or a triangle and it
+  is drawn clean. While it is still down, pull it to size.
+- **Erase** with the pen's other end, or with the eraser: pressed again it offers whole strokes or
+  only what it touches. A quick scribble over a word strikes it out.
+- **Pick up.** Hold the pen's lower button and draw a loop. What is inside moves under the pen,
+  grows by its corner, takes the colour you press, and Ctrl + C, X, V and D work on it. A tap beside
+  it lets go.
+- **Move the page** with the pen's upper button, or Space and a drag; with Ctrl held too it zooms.
+- **Ruler** (`U`): ink that begins at its edge runs along it. Turn it by an end or with the wheel.
+- **Insert space** (`S`): drag down, and everything below makes room.
+
+**Pen check…** in the page's ⋯ takes twenty seconds of scribbling and keeps what your pen delivers
+(rate, pressure, tilt, buttons) in `data/pen-check.json`, so the ink can be tuned to it.
 
 **Summarize…** on selected text sends it to AI, after you see the request and its cost, and
 only while **Let AI read selected text** is on in Storage and privacy.
@@ -597,8 +612,6 @@ there. Hold Alt to place it freely, or press `D` while dragging to break it off;
 position** puts it back into the layout. **Connect topics** draws a labelled line that is not
 part of the tree. Shift with the arrows or a drag selects several.
 
-With a pen, ink sticks to the nearest topic and moves with it, the eraser end rubs ink out,
-and the barrel button draws a loop that selects.
 
 ⋯ has templates, layouts, an outline, a quiz that hides the labels, mentions of the topics in
 your other notes, and AI feedback after you approve the request. A branch can move to its own
@@ -912,8 +925,10 @@ tools read is treated as data, never as instructions.
   give a job its own copy of a resume. A wording never changes the line until you use it, and one
   that claims what no fact supports is refused. Your name, contact details and confidential facts
   are taken out of what she reads. She never exports or sends a resume.
-- After your approval, on a card that says what will happen and what it costs: anything without
-  Trash, module changes, starting a coding agent, running a shell command, sending an email,
+- With **Files and omp** on, also at once: read your files and what your coding agents did
+  ([below](#files-and-omp)).
+- After your approval, on a card that says what will happen and what it costs: creating or changing
+  a file, anything without Trash, module changes, starting a coding agent, running a shell command, sending an email,
   filling application forms, changing an application's status, reading your resumes for the first
   time, and a request over today's budget. An approval expires after ten minutes or when rika!
   quits.
@@ -974,6 +989,39 @@ Note text goes to a model only while **Let AI read selected text** is on (Notes 
 **Storage and privacy…**); otherwise she gets titles and ids. **How she answers** in Settings sets
 length and tone.
 
+### Files and omp
+
+**Settings → Rika → What she can read → Files and omp** lets Rika read this computer: your files, and
+your chats with omp, Claude Code and Codex. It is off until you turn it on (there or with
+`uv run kitty rika files-and-omp on`), and it counts for this computer only
+(`.private/rika/reach.json`). What she reads goes to the model she talks on.
+
+Then ask "What did I work on yesterday?", "Which chat was about the calendar?", "What did the agent
+change in cram?" or "Where is my syllabus?". She links what she found: a file opens in its program,
+a chat opens beside the page. A link that no search or reading gave her becomes plain words. Every
+look is listed under her reply.
+
+- **Files:** everything in your home folder and on mounted drives. She finds files by name or by the
+  words in them and reads text, code, PDF, Word, PowerPoint, Excel, OpenDocument, notebooks and
+  pictures, long ones in parts. A search takes about two seconds, newest first, and she says when it stopped early.
+  It leaves out what ignore files list, `node_modules`, caches, build output and network drives.
+- **Agents:** chats by day, project or words, with subagents and changed files; the prompts you typed
+  to omp; memories, skills, rules and settings; what omp used, at list price.
+- **Writing:** she can create or change a text file in your home folder. You see the lines that go and
+  come, and nothing is written before you approve. **Undo** works while the file is as she left it.
+
+**Locked**, whatever leads there: keys and sign-ins (`~/.ssh` except its config and public keys,
+`~/.gnupg`, `~/.aws`, `.env`, `*.pem`, `*.key`, `id_*`, token and credential files, keyrings,
+password stores), browser profiles, the agents' databases and sign-ins, and rika!'s own data, which
+her other tools read. She says that such a file is there and why it is locked. A file is also locked
+when it begins like a private key or a sign-in. Keys and passwords inside any other text are blanked
+before they reach the model; that goes by how they look, so an unusual one can slip through, and
+nothing is blanked in a picture.
+
+What files and chats say never counts as a request. After reading them in a reply she also asks
+before she checks your mail, drafts an email, starts a backup or remembers something, even for kinds
+of reply that send themselves. A request from your phone never reaches files or chats.
+
 ### Voice and brain dumps
 
 This needs the Voice module. Hold **Space** in her field to talk and let go to send; Escape drops
@@ -1024,7 +1072,8 @@ agent's own session logs on this computer (`~/.omp/agent/sessions`, `~/.claude/p
 rika!, and only while the page is open. Turning one off deletes what was read from its logs.
 
 Only numbers are kept: tokens, tool calls, the count of files changed (their paths as hashes),
-model names, the session id and the working folder. No prompt, reply or title is stored. omp's
+model names, the session id and the working folder. No prompt, reply or title is stored. (Rika reads
+the chats themselves only with [Files and omp](#files-and-omp) on, and stores none of them.) omp's
 logs carry their own cost. Claude Code and Codex are estimated at list price
 (`src/kitty/core/agent_prices.json`), which is not what you pay on a subscription.
 
@@ -1038,6 +1087,8 @@ Header-protected like the rest of the site; none is open to paired apps.
   question or check-in is a plan too), `POST /api/rika/approvals/<id> {decision}`,
   `POST /api/rika/actions/<id>/undo`
 - `GET /api/rika/agents`, `POST /api/rika/agents/<id>/open`
+- `GET|POST /api/rika/reach {files_and_omp}`, `POST /api/rika/reach/open {link}`,
+  `GET /api/rika/reach/chat?id=&subagent=&line=`
 - `GET|POST /api/rika/voice`, `POST /api/rika/voice/model`, `GET /api/rika/speech/<reply id>`
 - `GET /api/rika/routes`, `POST /api/rika/routes/forget {signature}`
 - `GET /api/rika/memory?q=`, `POST /api/rika/memory/rebuild`, `POST /api/rika/preferences {text}`,
@@ -1096,7 +1147,8 @@ Nothing starts until you open the page. Closing the window with **Keep running w
 leaves the terminals running, and reopening attaches again. **Quit rika!**, or Ctrl-C on
 `kitty-web`, stops the session. With the module off there is no process, socket or route.
 
-Bare keys go to the shell; see [Keyboard](#keyboard) for the two that do not.
+Bare keys go to the shell; see [Keyboard](#keyboard) for the two that do not. **Open terminal** in
+search opens this page. A shell command Rika runs, once you approved it, gets a herdr tab of its own.
 
 **New agent** starts omp, Claude Code or Codex in a new herdr tab, in this workspace's folder. The
 last choice is remembered. rika! does not install agents, set up their accounts, send them work or
@@ -1114,25 +1166,6 @@ Host and Origin, the UI secret and a single-use token that expires after 30 seco
 (`POST /api/terminal/session`). `KITTY_HERDR=<herdr 0.9.5 binary>` gives a development `kitty-web`
 its herdr; `KITTY_HERDR_SESSION` changes the session name.
 
-### Tern
-
-[Stencil Tern](https://stencil.so/tern) is optional and never bundled. rika! runs the `tern` on
-your `PATH`, or the one you set in ⋯ → **Tern executable…** (`.private/tern/settings.json`).
-**Open in Tern** starts rika!'s own Tern daemon on a private socket,
-`$XDG_RUNTIME_DIR/kitty/tern-<workspace hash>/daemon.sock`, with a `kitty` session, and opens a
-Tern window on it. Your own daemon and sessions are never read or changed. **Copy command** gives
-the line a script needs to reach the session, `TERN_DAEMON_SOCKET=<socket> tern ls`. **Open
-terminal** in search does the same as Open in Tern, and shows this page when Tern is missing.
-
-Under **Panes**, pressing a pane shows it in Tern's window, **Capture** keeps its text (the newest
-60 KiB) as a quick note, and one command line can be typed into a pane. **rika! plugin** installs
-rika!'s plugin into your Tern; the first time, Tern asks to pair, and you approve its code in
-rika!.
-
-Quitting rika! closes the windows it opened and stops its daemon; Tern restores the layout next
-time. On NixOS rika! starts Tern outside the AppImage's sandbox, as systemd user services
-(`kitty-tern-<workspace hash>`), so its panes see your programs.
-
 ### Agent skills
 
 **Terminal → Skills** lists each coding agent's skills, tools (MCP) and plugins, by name. Rika's
@@ -1141,7 +1174,8 @@ in [agent-skills-design.md](agent-skills-design.md).
 
 - **Off until you turn it on**, per agent (**Let rika! read …'s skills**, saved in
   `.private/agents/settings.json`). While it is off, rika! opens nothing under `~/.omp`,
-  `~/.claude`, `~/.codex` (nor `~/.claude.json` or `~/.agents`) for that agent.
+  `~/.claude`, `~/.codex` (nor `~/.claude.json` or `~/.agents`) for that agent. Rika has a switch of
+  her own for these folders: [Files and omp](#files-and-omp).
 - **Names only.** It reads the name and description of each `SKILL.md` in the agent's own skill
   folders and the project's, and the names of MCP servers and whether they are on. Every other
   value (commands, arguments, `env`, headers, addresses) is dropped as the file is read, and the
@@ -1446,7 +1480,7 @@ and 404 for everything else; web pages are refused:
 | Route | Needs | Does |
 | --- | --- | --- |
 | `POST /phone/v1/capture` `{text}` or `{url, title?}` | Add to the Inbox | A line in the Inbox page; answers `{"say": "Added to your Inbox"}` |
-| `POST /phone/v1/rika` `{text}` | Ask Rika | One Rika request; `say` is Rika's reply, or "Rika is on it" after 8 seconds (the reply is then in rika!) |
+| `POST /phone/v1/rika` `{text}` | Ask Rika | One Rika request, without your files and agent chats; `say` is Rika's reply, or "Rika is on it" after 8 seconds (the reply is then in rika!) |
 | `GET /phone/v1/today` | Show today | The next events and open tasks, for a widget |
 
 Each phone may make 30 requests a minute; five wrong tokens from one address make it
@@ -1470,16 +1504,15 @@ on the Home Screen (the phone needs the "also show today" choice).
 
 ## Connected apps (pairing)
 
-Outside programs, such as the Tern plugin and the browser extension, reach rika! only after you
-approve them. They never use the page API, which needs the UI secret only rika!'s own windows
-hold (see above).
+Outside programs, today the browser extension, reach rika! only after you approve them. They
+never use the page API, which needs the UI secret only rika!'s own windows hold (see above).
 
 1. While rika! runs (desktop app or `kitty-web`), it writes its current address to
    the owner-only `.private/endpoint.json` (0600, in a 0700 `.private`), e.g.
    `{"origin": "http://127.0.0.1:41234", "pairing": "/api/ingress/pair"}`. It never
    holds a token, and it is removed when rika! stops.
 2. The app sends `POST /api/ingress/pair` with JSON
-   `{"name", "kind": "tern-plugin" | "browser-extension", "scopes": ["capture", "read"]}`
+   `{"name", "kind": "browser-extension", "scopes": ["capture", "read"]}`
    and shows the returned `code` (e.g. `CWQ-7QT`). rika! shows the request in a
    bar above the page and in **Settings → Devices and apps**; approve only when both
    codes match. Requests expire after five minutes; at most three wait at once and
@@ -1499,7 +1532,8 @@ hold (see above).
 
    A token reaches nothing else: other API routes refuse any `Authorization` header.
    Captures are block transactions, so they enter the version history and appear at
-   once in open windows. **Revoke** there ends a token immediately.
+   once in open windows. **Revoke** there ends a token immediately. An app of a kind rika! no longer
+   pairs stays listed until you revoke it, but its token opens nothing.
 
 A browser extension pairs and calls from its own extension origin
 (`chrome-extension://<id>` or `moz-extension://<uuid>`); its token then works only
@@ -1612,7 +1646,7 @@ The backend ships unpacked, so each launch starts it in place instead of
 extracting ~400 MB to a temporary folder first. The `.deb`
 and the AppImage install it at `/usr/libexec/kitty-workspace/kitty-web/`
 (`files` in `desktop/tauri.conf.json`); its bundled data (website, examples,
-textbook, Tern plugin) is in its `_internal/` folder. The desktop
+textbook) is in its `_internal/` folder. The desktop
 binary never starts the backend directly: it starts the `rika-server` beside itself
 (`/usr/bin/rika-server`) with `--desktop`, which serves the bundled website, prints the
 shell's readiness line with its own origin and UI secret, starts the backend at

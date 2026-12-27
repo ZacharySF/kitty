@@ -87,13 +87,6 @@
             "monitoring": {"type": "boolean", "description": "Scheduled opportunity monitoring.", "default": false},
             "interval_hours": {"type": "integer", "minimum": 6, "maximum": 168, "default": 24}
           }
-        },
-        "tern": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "plugin": {"type": "boolean", "description": "Whether the kitty Tern plugin may pair and send captures.", "default": true}
-          }
         }
       }
     },

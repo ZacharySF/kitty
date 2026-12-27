@@ -5,7 +5,16 @@
   import { usePageMenu, useWorkspaceContext, type SaveStatus } from "./workspaceContext.svelte";
   import MindMapFeedback from "./MindMapFeedback.svelte";
   import { activeModules } from "./modules.svelte";
-  import { inkOutline, lassoed, nearestBox, penAction, simplify, strokeHit, type InkPoint } from "./mapInk";
+  import { inkOutline, lassoed, nearestBox, strokeHit, type InkPoint } from "./mapInk";
+  import { dabsOf, lineOf } from "./ink/held";
+  import type { Nib } from "./ink/inks";
+  import { svgPath } from "./ink/nibs";
+  import { chosen } from "./ink/chosen.svelte";
+  import { strikes } from "./ink/cut";
+  import { PenNear, pressOf, samplesOf } from "./ink/press";
+  import { boundsOf, moved, pack, scaleFor } from "./ink/samples";
+  import { Writing } from "./ink/writing";
+  import { perFrame } from "./pace";
   import Icon from "./Icon.svelte";
   import CanvasPill from "./CanvasPill.svelte";
   import EmptyState from "./EmptyState.svelte";
@@ -92,8 +101,8 @@
   };
   /** `cross` marks a labelled connection outside the tree; other edges may shape the tree. */
   type Edge = { id: string; from: string; to: string; label: string; kind?: "cross" };
-  /** Pen ink attached to a node; points are [x, y, pressure] relative to the node's top-left corner. */
-  type Stroke = { id: string; node: string; points: InkPoint[] };
+  /** Pen ink attached to a node, from the node's top-left corner: packed (ink/samples.ts), or points from before that. */
+  type Stroke = { id: string; node: string; ink?: string; nib?: Nib; points?: InkPoint[] };
   type Graph = { nodes: Node[]; edges: Edge[]; strokes?: Stroke[] };
   type View = { x: number; y: number; zoom: number };
   type Live = {
@@ -252,13 +261,14 @@
   let paintBranch = $state(false), copiedStyle = $state<{color?: string} | null>(null), stageWidth = $state(0), stageHeight = $state(0);
   // The topic a "Connect to…" starts from, and the cross connection whose label is being typed.
   let linking = $state(""), labelling = $state(""), edgeDraft = $state("");
-  // Ink mode (pen or mouse draws), the stroke or barrel-button lasso being drawn (map units), the eraser
-  // pass (with whether it has erased yet), and pen proximity: touches are palms while a pen hovers or was just used.
-  const INK_WIDTH = 3.2, PALM_MS = 600, MAX_INK_POINTS = 1000;
-  let inkMode = $state(false),
-    inking = $state<{pointer: number; points: InkPoint[]} | null>(null),
+  // Ink mode (pen or mouse draws), the stroke under the pen, the barrel button's loop (map units), the eraser
+  // pass (with whether it has erased yet), and whether the pen is near: touches are resting palms then.
+  const INK_WIDTH = 3.2, MOST_STROKES = 2000;
+  let inkMode = $state(false), inkCanvas = $state<HTMLCanvasElement>(),
+    inking = $state.raw<{pointer: number; wet: Writing} | null>(null),
     lassoLoop = $state<{pointer: number; points: [number, number][]} | null>(null);
-  let erasing: {pointer: number; erased: boolean} | null = null, penHover = false, penSeen = -Infinity;
+  let erasing: {pointer: number; erased: boolean} | null = null;
+  const pen = new PenNear();
   /** The last tap (node id, `edge:` id or `stage`), so a second tap on the same spot is a double tap. */
   let lastTap = {key: "", time: 0, x: 0, y: 0};
   let autoLinks = $state<AutoLinks | null>(null),
@@ -840,7 +850,7 @@
     if ((event.target as Element).closest("input")) return;
     event.preventDefault();
     // A pen's barrel button, which lassoes, and a resting palm raise this too.
-    if (penNear()) return;
+    if (pen.near) return;
     multi = [];
     choose(target);
     await tick();
@@ -991,15 +1001,6 @@
       } else if (target) { choose(target); focusOn(target.id); }
     } else if (e.key.length === 1) { e.preventDefault(); e.stopPropagation(); void editInline(n, e.key); }
   }
-  /** Whether a pen hovers over the map or was used within PALM_MS; touches are then resting palms. */
-  function penNear() {
-    return penHover || performance.now() - penSeen < PALM_MS;
-  }
-  function notePen(e: PointerEvent) {
-    if (e.pointerType !== "pen") return;
-    penHover = e.type !== "pointerleave";
-    penSeen = performance.now();
-  }
   /** A second tap on the same spot within 450 ms is a double tap, for pen, touch and mouse alike. */
   function doubleTap(key: string, e: PointerEvent) {
     const now = performance.now(), again = key === lastTap.key && now - lastTap.time < 450 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 16;
@@ -1008,28 +1009,42 @@
   }
   /** Every press on the map (pen, mouse or touch) starts here: palms are dropped, pen ends and ink mode draw, the rest selects, drags and pans. */
   function down(e: PointerEvent, id = "") {
-    notePen(e);
-    const action = penAction(e, inkMode, penNear());
-    if (action === "point") { if (id) start(e, id); else pick(e); return; }
+    pen.note(e);
+    const action = pressOf(e, pen.near), draws = inkMode && e.pointerType !== "touch" && e.button === 0;
+    if (action === "pan" && e.pointerType === "pen") { start(e, "", true); return; }
+    // A finger still selects and moves the map in ink mode, and so does the pen out of it.
+    if (action === "pan" || (action === "tool" && !draws)) { if (id) start(e, id); else pick(e); return; }
     e.preventDefault();
     e.stopPropagation();
     if (action === "ignore" || !current || !editable || gesture || inking || lassoLoop || erasing) return;
-    stage?.setPointerCapture(e.pointerId);
+    capture(e.pointerId);
     const p = worldPoint(e);
-    if (action === "ink") inking = {pointer: e.pointerId, points: [[p.x, p.y, pressure(e)]]};
+    if (action === "tool") startInk(e);
     else if (action === "lasso") lassoLoop = {pointer: e.pointerId, points: [[p.x, p.y]]};
     else { erasing = {pointer: e.pointerId, erased: false}; erase(e); }
   }
-  /** Pen pressure; a mouse (or a pen reporting none) draws at half pressure. */
-  function pressure(e: PointerEvent) {
-    return Math.round(Math.min(1, e.pressure || 0.5) * 100) / 100;
+  /** Capture throws for a pointer the browser no longer tracks; the press still works without it. */
+  function capture(pointer: number) {
+    try { stage?.setPointerCapture(pointer); } catch { /* Uncaptured: moves outside the map are missed. */ }
   }
-  /** One pen sample: extends the stroke or lasso, or erases ink under the eraser. */
+  /** The stroke is wet, on a canvas over the map, until the pen lifts. */
+  function startInk(e: PointerEvent) {
+    const ratio = window.devicePixelRatio || 1, canvas = inkCanvas!;
+    canvas.width = Math.round(stageWidth * ratio);
+    canvas.height = Math.round(stageHeight * ratio);
+    inking = {pointer: e.pointerId, wet: new Writing(canvas, {nib: chosen.nib, width: INK_WIDTH, color: getComputedStyle(canvas).color}, 1 / current!.viewport.zoom, e,
+      (sample) => { const p = worldPoint(sample); return [p.x, p.y]; }, () => showInk())};
+  }
+  const showInk = perFrame(() => { if (inking && current) inking.wet.paint(current.viewport, window.devicePixelRatio || 1); });
+  /** One move of the pen: extends the stroke or lasso, or erases ink under the eraser. */
   function penMove(e: PointerEvent) {
-    const p = worldPoint(e);
-    if (inking) inking.points.push([p.x, p.y, pressure(e)]);
-    else if (lassoLoop) lassoLoop.points.push([p.x, p.y]);
-    else erase(e);
+    if (inking) {
+      inking.wet.move(e);
+    } else for (const sample of samplesOf(e)) {
+      const p = worldPoint(sample);
+      if (lassoLoop) lassoLoop.points.push([p.x, p.y]);
+      else erase(sample);
+    }
   }
   /** Removes every shown stroke under the eraser; topics are never touched. */
   function erase(e: PointerEvent) {
@@ -1037,24 +1052,24 @@
     const p = worldPoint(e), reach = 10 / current.viewport.zoom + INK_WIDTH / 2;
     const hit = new Set(current.graph.strokes.filter(s => {
       const owner = shownById.get(s.node);
-      return owner && strokeHit(s.points, [p.x - owner.x, p.y - owner.y], reach);
+      return owner && strokeHit(s.ink ? lineOf(s.ink) : s.points!, [p.x - owner.x, p.y - owner.y], reach);
     }).map(s => s.id));
     if (!hit.size) return;
     if (!erasing.erased) { remember(); erasing.erased = true; }
     current.graph.strokes = current.graph.strokes.filter(s => !hit.has(s.id));
   }
-  /** Simplifies the lifted stroke and attaches it to the nearest shown topic, relative to that topic. */
-  function finishInk(drawn: InkPoint[]) {
+  /** Attaches the lifted stroke to the nearest shown topic, relative to that topic; a scribble strikes out the ink under it. */
+  function finishInk({start: [x, y], stroke, fine}: Writing, {samples, scribbled}: ReturnType<Writing["end"]>) {
     if (!current) return;
-    const owner = shownById.get(nearestBox(visibleNodes.map(n => ({id: n.id, x: n.x, y: n.y, ...box(n)})), drawn) ?? "");
+    const strokes = current.graph.strokes ?? [];
+    const struck = scribbled ? new Set(strokes.filter(s => { const on = shownById.get(s.node); return on && strikes(samples, s.ink ? lineOf(s.ink) : s.points!, on.x - x, on.y - y); })) : null;
+    if (struck?.size) { remember(); current.graph.strokes = strokes.filter(s => !struck.has(s)); return; }
+    const area = boundsOf(samples), left = x + area.x, top = y + area.y;
+    const owner = shownById.get(nearestBox(visibleNodes.map(n => ({id: n.id, x: n.x, y: n.y, ...box(n)})), [[left, top, 1], [left + area.w, top + area.h, 1]]) ?? "");
     if (!owner) { error = "Add a topic first: ink sticks to the nearest topic."; return; }
-    if ((current.graph.strokes?.length ?? 0) >= 400) { error = "A map holds at most 400 ink strokes; erase some first."; return; }
-    // Ramer–Douglas–Peucker within about a screen pixel, coarser only if the stroke is still too long.
-    let tolerance = 0.6 / current.viewport.zoom, points = simplify(drawn, tolerance);
-    while (points.length > MAX_INK_POINTS) points = simplify(drawn, tolerance *= 2);
-    const local = (value: number) => Math.max(-LIMIT, Math.min(LIMIT, Math.round(value * 10) / 10));
+    if (strokes.length >= MOST_STROKES) { error = `A map holds at most ${MOST_STROKES} ink strokes; erase some first.`; return; }
     remember();
-    current.graph.strokes = [...current.graph.strokes ?? [], {id: crypto.randomUUID(), node: owner.id, points: points.map(([x, y, p]): InkPoint => [local(x - owner.x), local(y - owner.y), p])}];
+    current.graph.strokes = [...strokes, {id: crypto.randomUUID(), node: owner.id, nib: stroke.nib, ink: pack(moved(samples, x - owner.x, y - owner.y), scaleFor(1 / fine))}];
   }
   /** Selects every shown topic whose centre lies inside the barrel-button loop. */
   function finishLasso(loop: [number, number][]) {
@@ -1062,8 +1077,9 @@
     const hits = visibleNodes.filter(n => ids.has(n.id));
     if (hits.length) { multi = hits.map(n => n.id); choose(hits[0]); focusOn(hits[0].id); }
   }
-  function start(e: PointerEvent, id = "") {
-    if (!current || gesture || e.button !== 0) return;
+  /** `moves`: the pen's upper button, which moves the map wherever it comes down. */
+  function start(e: PointerEvent, id = "", moves = false) {
+    if (!current || gesture || (e.button !== 0 && !moves)) return;
     if (!editable) {
       // While saving, a tap still selects so the inspector can show the topic.
       const n = id && current.graph.nodes.find(n => n.id === id);
@@ -1103,7 +1119,7 @@
       moved: false,
       box: !id && e.shiftKey,
     };
-    stage?.setPointerCapture(e.pointerId);
+    capture(e.pointerId);
   }
   /** Map coordinates of a pointer position. */
   function worldPoint(e: PointerEvent) {
@@ -1117,11 +1133,9 @@
     return visibleNodes.find(n => !branch.includes(n.id) && x >= n.x && x <= n.x + box(n).w && y >= n.y && y <= n.y + box(n).h);
   }
   function move(e: PointerEvent) {
-    notePen(e);
+    pen.note(e);
     if ((inking ?? lassoLoop ?? erasing)?.pointer === e.pointerId) {
-      // Coalesced samples keep fast pen strokes smooth.
-      const samples = e.getCoalescedEvents?.() ?? [];
-      for (const sample of samples.length ? samples : [e]) penMove(sample);
+      penMove(e);
       return;
     }
     if (!gesture || !current || gesture.pointer !== e.pointerId) return;
@@ -1187,13 +1201,14 @@
     relayout(false);
   }
   function end(e: PointerEvent, cancel = false) {
-    notePen(e);
+    pen.note(e);
     if ((inking ?? lassoLoop ?? erasing)?.pointer === e.pointerId) {
-      const drawn = inking?.points, loop = lassoLoop?.points;
+      const drawn = inking, loop = lassoLoop?.points;
       inking = null; lassoLoop = null; erasing = null;
       if (stage?.hasPointerCapture(e.pointerId)) stage.releasePointerCapture(e.pointerId);
-      if (cancel) return; // A cancelled stroke or lasso leaves nothing; erased ink stays erased (Undo restores it).
-      if (drawn) finishInk(drawn); else if (loop) finishLasso(loop);
+      // The wet stroke goes in the picture that shows it on the map.
+      if (drawn) { finishInk(drawn.wet, drawn.wet.end(e)); void tick().then(() => { if (!inking) drawn.wet.clear(); }); }
+      else if (loop && !cancel) finishLasso(loop);
       return;
     }
     if (!gesture || !current || gesture.pointer !== e.pointerId) return;
@@ -2014,11 +2029,13 @@
           bind:this={stage}
           class="stage"
           class:ink-mode={inkMode}
+          class:far={current.viewport.zoom < 0.7}
+          data-ink
           aria-label="Mind map. Tab adds a topic under this one, Enter one beside it, arrows move, Control with arrows reorders, Shift with arrows selects several, Space folds, F2 edits."
           role="group"
           onpointerdown={(e) => down(e)}
-          onpointerover={notePen}
-          onpointerleave={notePen}
+          onpointerover={(e) => pen.note(e)}
+          onpointerleave={(e) => pen.note(e)}
           onpointermove={move}
           onpointerup={(e) => end(e)}
           onpointercancel={(e) => end(e, true)}
@@ -2112,14 +2129,13 @@
                 </foreignObject>
               {/if}
             {/if}
-            {#if current.graph.strokes?.length || inking}
+            {#if current.graph.strokes?.length}
               <!-- Ink sits over the pills, each stroke placed at its topic so it moves and folds with it. -->
               <g class="ink" aria-hidden="true">
                 {#each current.graph.strokes ?? [] as s (s.id)}
                   {@const owner = shownById.get(s.node)}
-                  {#if owner}<path transform={`translate(${owner.x},${owner.y})`} d={inkOutline(s.points, INK_WIDTH)} data-stroke={s.id} data-ink-node={s.node} />{/if}
+                  {#if owner}<path transform={`translate(${owner.x},${owner.y})`} d={s.ink ? svgPath(dabsOf(s.ink, s.nib ?? "fountain", INK_WIDTH)) : inkOutline(s.points!, INK_WIDTH)} data-stroke={s.id} data-ink-node={s.node} />{/if}
                 {/each}
-                {#if inking}<path class="live" d={inkOutline(inking.points, INK_WIDTH)} />{/if}
               </g>
             {/if}
             {#if lassoLoop}<path class="lasso" d={`M${lassoLoop.points.map(p => p.join(",")).join(" L")} Z`} />{/if}
@@ -2128,6 +2144,7 @@
             {#if dragging}<use href={`#${pane.id}-node-${dragging}`} class="drag-ghost" />{/if}
           </g>
         </svg>
+        <canvas class="wet" bind:this={inkCanvas} aria-hidden="true"></canvas>
 
         <CanvasPill label="Map tools" id={`${pane.id}-map-tools`} storageKey="kitty.schema.map-tools">
           <button type="button" class="pill-btn" aria-label="Ink" title="Ink" aria-pressed={inkMode} disabled={!editable} onclick={() => { inkMode = !inkMode; linking = ""; }}><Icon name="tool-pen" size={18} /></button>
@@ -2362,6 +2379,23 @@
   /* Ink is a filled outline, as wide as the pen pressed; it never takes the pointer from a topic. */
   .ink {
     fill: var(--ink);
+    opacity: 0.88;
+    pointer-events: none;
+  }
+  /* Far out a line keeps a width that can be seen. */
+  .far .ink {
+    stroke: var(--ink);
+    stroke-width: 0.7;
+  }
+  .far .ink path {
+    vector-effect: non-scaling-stroke;
+  }
+  .wet {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    color: var(--ink);
     opacity: 0.88;
     pointer-events: none;
   }

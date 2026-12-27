@@ -8,7 +8,7 @@
 //! Module and pack guard as `WebApplication.guard`: Terminal on, then the herdr pack loaded.
 //! Everything that runs herdr stays in the worker: the terminal WebSocket and its single-use
 //! tokens (`POST /api/terminal/session`), `GET /api/terminal/activity`, `POST
-//! /api/terminal/agents` (the mediated launch) and `/focus`; so do Tern and agent skills.
+//! /api/terminal/agents` (the mediated launch) and `/focus`; so do agent skills.
 //! tests/test_agents_parity.py compares the answers with Python's.
 
 use std::sync::OnceLock;

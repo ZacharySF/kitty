@@ -148,7 +148,7 @@ ROUTE_MODULES: tuple[tuple[str, str], ...] = tuple(sorted((
 #: Such a route needs the module that needs the pack (Rika's voice routes sit in the core's
 #: /api/rika), and with that module on but the pack missing it answers 409 (download it first).
 ROUTE_PACKS: tuple[tuple[str, str], ...] = (
-    ("/api/terminal/agent-skills", ""), ("/api/terminal/tern", ""), ("/api/terminal", "herdr"),
+    ("/api/terminal/agent-skills", ""), ("/api/terminal", "herdr"),
     ("/api/math", "math"), ("/api/extensions/learnharness", "learnharness"), ("/api/rika/voice", "voice"), ("/api/resume", "typst"),
 )
 #: Extension modules per feature module, in dispatch order; None is the always-on core.
@@ -167,8 +167,8 @@ EXTENSIONS: tuple[tuple[str | None, str], ...] = (
     ("learnharness", "web_learnharness"), ("workspace", "web_blocks"),
     ("workspace", "web_mirror"), (None, "web_desktop"), (None, "web_clients"), (None, "web_agents"),
     (None, "web_devices"), (None, "web_reposync"), (None, "web_backup"), (None, "web_phone"), (None, "web_connect"), (None, "web_search"), (None, "web_effects_worker"),
-    (None, "web_account"), (None, "web_rika"), (None, "web_goals"), (None, "web_rika_mail"), ("applyai", "web_rika_learnings"),
-    ("terminal", "web_agent_skills"), ("terminal", "web_terminal"), ("terminal", "web_tern"),
+    (None, "web_account"), (None, "web_rika"), (None, "web_goals"), (None, "web_rika_mail"), (None, "web_rika_reach"), ("applyai", "web_rika_learnings"),
+    ("terminal", "web_agent_skills"), ("terminal", "web_terminal"),
     (None, "web_external_modules"),
 )
 

@@ -15,7 +15,7 @@ const REQUIRED: [(&str, &str); 7] = [
     ("tcp", "any TCP port can be reached"),
     ("abstract-unix-sockets", "abstract UNIX sockets (X11, D-Bus) outside the tab can be reached"),
     ("signals", "rika! and other processes outside the tab can be signalled"),
-    ("unix-sockets", "pathname UNIX sockets (herdr's and Tern's, which open unconfined panes; D-Bus, systemd-run, \
+    ("unix-sockets", "pathname UNIX sockets (herdr's, which open unconfined panes; D-Bus, systemd-run, \
                       Wayland, X11) can be reached: Landlock closes them from ABI 9 (Linux 7.1)"),
     ("tiocsti", "input can be pushed into the terminal (TIOCSTI/TIOCLINUX)"),
 ];

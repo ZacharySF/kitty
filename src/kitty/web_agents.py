@@ -64,7 +64,6 @@ def _exceptions(app):
 
 
 def start(app) -> None:
-    runtime = os.environ.get("XDG_RUNTIME_DIR")
     home = os.environ.get("HOME")
 
     def port() -> int | None:
@@ -72,8 +71,8 @@ def start(app) -> None:
         return int(origin.rsplit(":", 1)[1]) if origin else None
 
     app.agent_launches = agent_sessions.Launches(
-        app.settings, port=port, herdr_dir=lambda: _herdr_dir(app), runtime_dir=Path(runtime) if runtime else None,
-        home=Path(home) if home else None, exceptions=_exceptions(app))
+        app.settings, port=port, herdr_dir=lambda: _herdr_dir(app), home=Path(home) if home else None,
+        exceptions=_exceptions(app))
 
 
 # ------------------------------------------------------------------------- ingress

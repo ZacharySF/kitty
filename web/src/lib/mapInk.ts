@@ -1,44 +1,11 @@
-/** Pen input, ink, lasso and eraser geometry for the mind-map editor. Ink points are [x, y, pressure]. */
+/** Lasso and eraser geometry for the mind-map editor, and the outline of its ink from before strokes were packed. Points are [x, y, pressure]. */
 export type InkPoint = [number, number, number];
 export type Box = { id: string; x: number; y: number; w: number; h: number };
-export type PenAction = "ink" | "lasso" | "erase" | "point" | "ignore";
-
-/**
- * What a pointer press does. The pen's eraser end (button 5 / buttons 32) erases ink, its barrel
- * button (button 2) draws a lasso, and in ink mode the pen or a mouse draws; a finger keeps
- * selecting and panning, except while the pen is near, when it is a resting palm.
- */
-export function penAction(event: { pointerType: string; button: number; buttons: number }, inkMode: boolean, penNear: boolean): PenAction {
-  if (event.pointerType === "touch") return penNear ? "ignore" : "point";
-  if (event.pointerType === "pen") {
-    if (event.button === 5 || (event.buttons & 32) !== 0) return "erase";
-    if (event.button === 2 || (event.buttons & 2) !== 0) return "lasso";
-  }
-  return inkMode && event.button === 0 ? "ink" : "point";
-}
 
 function segmentDistance(x: number, y: number, a: readonly number[], b: readonly number[]) {
   const dx = b[0] - a[0], dy = b[1] - a[1], length = dx * dx + dy * dy;
   const t = length ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / length)) : 0;
   return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy);
-}
-
-/** Ramer–Douglas–Peucker: drops points within `epsilon` of the simplified line; kept points keep their pressure. */
-export function simplify(points: InkPoint[], epsilon: number): InkPoint[] {
-  if (points.length < 3) return points.map((p) => [...p] as InkPoint);
-  const keep = new Uint8Array(points.length);
-  keep[0] = keep[points.length - 1] = 1;
-  const spans: [number, number][] = [[0, points.length - 1]];
-  while (spans.length) {
-    const [a, b] = spans.pop()!;
-    let far = -1, distance = epsilon;
-    for (let i = a + 1; i < b; i++) {
-      const d = segmentDistance(points[i][0], points[i][1], points[a], points[b]);
-      if (d > distance) { distance = d; far = i; }
-    }
-    if (far >= 0) { keep[far] = 1; spans.push([a, far], [far, b]); }
-  }
-  return points.filter((_, i) => keep[i]).map((p) => [...p] as InkPoint);
 }
 
 const n = (value: number) => Math.round(value * 100) / 100;

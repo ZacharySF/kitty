@@ -10,9 +10,8 @@ provider and budget, Rika's text chat):
   calendar, tasks and opportunities;
 * ``math``      - topics, lessons, sprints and answer checking (SymPy);
 * ``learnharness`` - the LearnHarness study app;
-* ``terminal``  - rika!'s own pinned herdr session (kitty.core.terminal), plus the
-  user's installed Stencil Tern when present (kitty.core.tern). Off means no herdr
-  or Tern process, socket or terminal route exists;
+* ``terminal``  - rika!'s own pinned herdr session (kitty.core.terminal). Off means no
+  herdr process, socket or terminal route exists;
 * ``voice``     - Rika's on-device speech to text (faster-whisper);
 * ``brain``     - every record and edit as a point in a 3D brain.
 

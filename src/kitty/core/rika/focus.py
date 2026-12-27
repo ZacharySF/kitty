@@ -20,7 +20,7 @@ VIEW_LABELS: dict[str, str] = {
     "jobs": "Find jobs", "queue": "Apply to jobs", "pipeline": "Track applications", "profile": "Your details",
     "questions": "Form answers", "sources": "Job sources", "reports": "Application reports",
     "workshop": "Resumes", "rika": "Rika", "brain": "Brain", "herdr": "herdr",
-    "tern": "Tern", "agent-skills": "Agent skills", "settings": "Settings",
+    "agent-skills": "Agent skills", "settings": "Settings",
 }
 TITLE_MAX = 200
 DETAIL_MAX = 300

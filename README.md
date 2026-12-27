@@ -162,10 +162,6 @@ The [module guide](docs/MODULES.md) explains the format and how to publish one.
 The Terminal module streams herdr into the window over a same-origin WebSocket.
 Open the full herdr view in a tab, with coding agents in their own tabs.
 
-If you separately install [Stencil Tern](https://stencil.so/tern), rika! can
-also drive its own Tern session: list live and exited panes, run a command,
-focus a pane, or capture one to a quick note.
-
 </details>
 
 <details>

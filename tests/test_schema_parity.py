@@ -247,7 +247,7 @@ def scenario(call, seeded):
                       node("review", "task", {"kind": "calendar_task", "id": "synthetic-task"})],
             "edges": [edge("part", "vectors", "algebra", " Part  Of "), edge("needs", "proofs", "vectors", "needs", kind="cross"),
                       edge("tree", "algebra", "essay", kind="tree"), edge("self", "review", "review")],
-            "strokes": [{"id": "tick", "node": "algebra", "points": [[0, 0, 0.4], [12.5, -3, 0.9], [1e-5, 1.0, 1]]},
+            "strokes": [{"id": "whole", "node": "algebra", "ink": "AWQDANIGZACsAscB5gSaA2YoAAACOwABAAAQAQ==", "nib": "pencil"}, {"id": "tick", "node": "algebra", "points": [[0, 0, 0.4], [12.5, -3, 0.9], [1e-5, 1.0, 1]]},
                         {"id": "note", "node": "essay", "points": [[-4, 50.25, 0]]}]}
     saved = save(study, full, title="Study map II", viewport={"x": -30.25, "y": 65, "zoom": 0.7})
     save(study, full, expect=409)
@@ -284,9 +284,10 @@ def scenario(call, seeded):
         broken(strokes=[{"id": "s", "node": "missing", "points": [[0, 0, 0.5]]}]), broken(strokes=[{"id": "s", "node": 5, "points": [[0, 0, 0.5]]}]),
         broken(strokes=[{"id": "s", "node": "a", "points": []}]), broken(strokes=[{"id": "s", "node": "a", "points": [[0, 0]]}]),
         broken(strokes=[{"id": "s", "node": "a", "points": [[0, 0, 1.5]]}]), broken(strokes=[{"id": "s", "node": "a", "points": [[0, "x", 0.5]]}]),
+        broken(strokes=[{"id": "s", "node": "a", "ink": "AWQD", "nib": "ball"}]), broken(strokes=[{"id": "s", "node": "a", "ink": "AWQDANIGZACsAscB5gSaA2YoAAACOwABAAAQAQ==", "nib": "quill"}]),
         broken(strokes=[{"id": "s", "node": "a", "points": [[0, 0, 0.5]] * 1001}]), broken(strokes=[{"id": "s", "node": "a", "points": [[0, 0, 0.5]], "colour": "red"}]),
         broken(strokes=[{"id": "s", "node": "a", "points": [[0, 0, 0.5]]}, {"id": "s", "node": "b", "points": [[0, 0, 0.5]]}]),
-        broken(strokes=[{"id": f"s{index}", "node": "a", "points": [[0, 0, 0.5]]} for index in range(401)]), broken(strokes="ink"),
+        broken(strokes=[{"id": f"s{index}", "node": "a", "points": [[0, 0, 0.5]]} for index in range(2001)]), broken(strokes="ink"),
         broken([node(str(index), notes="x" * 10000) for index in range(110)]),
     ):
         save(saved, graph, expect=400)

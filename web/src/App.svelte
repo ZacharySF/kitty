@@ -185,10 +185,6 @@
     if (navigate("settings") && page) window.history.replaceState(window.history.state, "", `#settings/${page}`);
   }
   function openJob(id: number) { if (applyai && navigate("jobs")) activeTab.initialJobId = id; }
-  /** Q1 C: terminals open as Tern windows; without a usable Tern, the Tern view says why. */
-  async function openTerminal() {
-    try { await api("/terminal/tern/open", {}); } catch { navigate("tern"); }
-  }
   /** config.toml, edited by hand, without a restart. */
   async function reloadConfig() {
     try {
@@ -499,7 +495,7 @@
     onhelp={() => (help = true)}
     onreload={() => void reloadConfig()}
     onnewcard={studyTools ? () => (quickCard = { deck: null }) : undefined}
-    onterminal={terminal ? () => void openTerminal() : undefined}
+    onterminal={terminal ? () => navigate("herdr") : undefined}
     ontheme={() => (carousel = true)}
   />{/if}
 {#if help}<KeyboardHelp {enabled} onclose={() => (help = false)} />{/if}
