@@ -9,7 +9,7 @@
   import AddApplication from "./track/AddApplication.svelte";
   import { STAGES, allReminders, cardLine, isOpen, stageLabel, type Card, type Reminder } from "./track/board";
   import JobPanel from "./track/JobPanel.svelte";
-  import type { Mail } from "./track/mail";
+  import { mailNews, type Mail } from "./track/mail";
   import MailPanel from "./track/MailPanel.svelte";
   import Panel from "./track/Panel.svelte";
   import RemindersPanel from "./track/RemindersPanel.svelte";
@@ -37,7 +37,7 @@
   const closed = $derived((cards ?? []).filter((card) => !isOpen(card.status)));
   const opened = $derived(open?.kind === "job" ? cards?.find((card) => card.job_id === (open as { job: number }).job) : undefined);
   const dragged = $derived(drag && cards?.find((card) => card.job_id === drag!.job));
-  const found = $derived(mail?.proposals.length ?? 0);
+  const news = $derived(mailNews(mail));
 
   async function load() {
     const read = async () => {
@@ -185,8 +185,8 @@
 <div class="track" class:beside={open} data-fills-window bind:this={page}>
   {#if error}<p class="error-banner" role="alert">{error}</p>{/if}
   <div class="main" class:dragging={!!drag}>
-    {#if found}<button type="button" class="slab found" onclick={() => (open = { kind: "mail", check: false })}
-        ><Icon name="mail" size={16} />{found} {found === 1 ? "update" : "updates"} from email<Icon name="chevron-right" size={15} /></button
+    {#if news}<button type="button" class="slab found" onclick={() => (open = { kind: "mail", check: false })}
+        ><Icon name="mail" size={16} />{news}<Icon name="chevron-right" size={15} /></button
       >{/if}
     {#if !cards}{#if !error}<Loader label="Loading applications…" />{/if}
     {:else if !cards.length}<EmptyState title="Nothing sent yet" level={2} />

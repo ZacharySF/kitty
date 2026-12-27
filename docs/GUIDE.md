@@ -2412,10 +2412,20 @@ uv run kitty proposals confirm 12    # or: proposals reject 12
 Rules only, no model: a message is classified as rejection, offer, interview or OA from explicit
 phrases ("unfortunately", "online assessment", "pleased to offer"...; phrases inside "if ..."
 sentences don't count, so "we received your application" is ignored), and matched to one open
-application by company name. Anything ambiguous is skipped and counted. Each message is looked
-at once (`gmail_messages` table). A proposal changes nothing until you confirm it. On the
-website that is Jobs → Track; in the terminal UI, on the **Pipeline** tab `v` lists proposals
-(`y` confirm, `n` decline) and `G` checks Gmail in the background.
+application by company name. An assessment, interview or offer that fits several of your
+applications at one employer waits on the newest and says so. Anything else ambiguous is skipped
+and counted. Each message is looked at once (`gmail_messages` table). A proposal changes nothing
+until you confirm it. On the website that is Jobs → Track; in the terminal UI, on the
+**Pipeline** tab `v` lists proposals (`y` confirm, `n` decline) and `G` checks Gmail in the
+background.
+
+When Google ends the access, Track says "Rika couldn't read your email"; **Connect Gmail again**
+is behind it. To check every morning, add this as the first line of the discovery service; the
+`-` lets the rest of the run go on when the check fails:
+
+```ini
+ExecStart=-/path/to/uv run kitty gmail check --days 14
+```
 
 ## Reports and export
 

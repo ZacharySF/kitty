@@ -166,6 +166,18 @@ describe("Track", () => {
     await context.close();
   });
 
+  test("an email check that failed is one line above the columns, and Gmail can be connected again", async () => {
+    const failed = { started_at: "2026-12-01T07:00:00Z", error: "Last check needs attention" };
+    const { page, problems, context } = await open("pipeline", { setup: (context) => answer(context, "/mail", () => mailbox({ last_check: failed })) });
+    await page.getByRole("button", { name: "Rika couldn’t read your email" }).click();
+    const panel = page.getByRole("complementary", { name: "Email" });
+    await panel.getByText("Last check needs attention").waitFor();
+    assert.equal(await panel.getByText("Nothing new").count(), 0);
+    await panel.getByRole("button", { name: "Connect Gmail again" }).waitFor();
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
   test("on a phone the stages stand under each other, and a tap opens the application over them", async () => {
     const { page, problems, context } = await open("pipeline", { viewport: PHONE, touch: true });
     await board(page).waitFor();

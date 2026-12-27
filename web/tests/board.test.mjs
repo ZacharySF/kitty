@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { allReminders, cardLine, timeline } from "../src/lib/track/board.ts";
+import { mailNews } from "../src/lib/track/mail.ts";
 
 const now = new Date(2026, 11, 23, 9, 0);
 const at = (...parts) => new Date(...parts).toISOString();
@@ -21,6 +22,16 @@ test("a card says what is next, or how long it has been quiet", () => {
   assert.equal(line({}, reminder({ job_id: 2 })).soon, false);
   assert.equal(line({ has_proposals: true }, reminder()).text, "New email");
   assert.equal(line({ status: "ghosted", has_proposals: true }).text, "No answer");
+});
+
+test("the page says what came by email, else that it could not be read", () => {
+  const mail = { client_present: true, token_present: true, ready: true, last_check: { started_at: at(2026, 11, 23, 7), error: null }, proposals: [] };
+  const failed = { started_at: at(2026, 11, 23, 7), error: "Last check needs attention" };
+  assert.equal(mailNews(null), "");
+  assert.equal(mailNews(mail), "");
+  assert.equal(mailNews({ ...mail, proposals: [{}] }), "1 update from email");
+  assert.equal(mailNews({ ...mail, last_check: failed }), "Rika couldn’t read your email");
+  assert.equal(mailNews({ ...mail, last_check: failed, proposals: [{}, {}] }), "2 updates from email");
 });
 
 test("a follow-up shows from its day on, and only while nothing has come back", () => {
