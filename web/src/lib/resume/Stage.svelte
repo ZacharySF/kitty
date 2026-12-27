@@ -21,15 +21,14 @@
   </div>
   <div class="under">
     {#if look}
-      {#if look.waiting}<span class="said">{look.waiting}</span>
-      {:else if look.seen}
-        <label><span class="said">Simulated {look.seconds} s look</span><input type="range" min="3" max="40" value={look.seconds} aria-label="Seconds a recruiter looks" oninput={(event) => desk.lookFor(Number(event.currentTarget.value))} /></label>
-        <button type="button" class="icon-button" aria-label="Watch one simulated reader" title="Watch one reader" disabled={Boolean(look.eye)} onclick={() => desk.watch()}><Icon name="play" size={15} /></button>
+      {#if look.seen}
+        <label><span class="said">Simulated {look.seconds} s look</span><input type="range" min="3" max="40" value={look.seconds} aria-label="Seconds a recruiter looks" oninput={(event) => void desk.lookFor(Number(event.currentTarget.value))} /></label>
+        <button type="button" class="icon-button" aria-label="Watch one simulated reader" title="Watch one reader" disabled={Boolean(look.eye)} onclick={() => void desk.watch()}><Icon name="play" size={15} /></button>
       {/if}
     {:else if drawn && !drawn.page.fits}<button type="button" class="over" onclick={() => sheets.lastElementChild?.scrollIntoView({ behavior: "smooth" })}>{count(drawn.page.over, "line")} on page 2</button>
     {:else if desk.undrawn && drawn}<span class="over">{desk.undrawn}</span>{/if}
     <span class="gap"></span>
-    {#if desk.start?.heat !== null}<button type="button" class="quiet choice" aria-pressed={look !== null} title="Where recruiters look" onclick={() => void desk.toggleLook()}>Recruiter view</button>{/if}
+    <button type="button" class="quiet choice" aria-pressed={look !== null} title="Where recruiters look" onclick={() => void desk.toggleLook()}>Recruiter view</button>
     <button type="button" class="icon-button" aria-label="Larger page" title="Larger" aria-pressed={large} onclick={() => (large = !large)}><Icon name="expand" size={15} /></button>
     <Format {desk} {doc} />
   </div>

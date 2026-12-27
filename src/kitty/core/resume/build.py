@@ -105,12 +105,15 @@ def program() -> str:
     return found
 
 
+def typst(source: Path, inputs: dict[str, str] | None = None, borrow: bool = False) -> subprocess.CompletedProcess:
+    """Set a source as a PDF that screen readers can follow, in the letters that come with rika!, or also this computer's (`borrow`)."""
+    return subprocess.run(
+        [program(), "compile", "--root", str(source.parent), "--font-path", str(FONTS), *([] if borrow else ["--ignore-system-fonts"]), "--pdf-standard", "ua-1",
+         *(arg for key, value in (inputs or {}).items() for arg in ("--input", f"{key}={value}")), str(source), "-", "--format", "pdf"], capture_output=True)
+
+
 def _compile(folder: Path, resume: Resume, template: str, density: float, borrow: bool = False) -> bytes:
-    inputs = _inputs(resume, template, density)
-    done = subprocess.run(
-        [program(), "compile", "--root", str(folder), "--font-path", str(FONTS), *([] if borrow else ["--ignore-system-fonts"]), "--pdf-standard", "ua-1",
-         *(arg for key, value in inputs.items() for arg in ("--input", f"{key}={value}")),
-         str(folder / "resume.typ"), "-", "--format", "pdf"], capture_output=True)
+    done = typst(folder / "resume.typ", _inputs(resume, template, density), borrow)
     if done.returncode or b"warning" in done.stderr:
         message = done.stderr.decode(errors="replace").strip()
         if letters := dict.fromkeys(_UNDRAWN.findall(message)):

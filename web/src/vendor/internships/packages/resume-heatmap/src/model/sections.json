@@ -1,0 +1,140 @@
+{
+ "t0": 15,
+ "types": {
+  "name": {
+   "pull": 0,
+   "pullTime": 0,
+   "dwell": -1.2247,
+   "dwellTime": 0.0957,
+   "dwellSd": 0.5835,
+   "words": 2
+  },
+  "contact": {
+   "pull": 0.4469,
+   "pullTime": -0.0221,
+   "dwell": -1.1096,
+   "dwellTime": 0.1179,
+   "dwellSd": 0.6216,
+   "words": 9
+  },
+  "education": {
+   "pull": 1.5323,
+   "pullTime": -0.0605,
+   "dwell": -0.4823,
+   "dwellTime": 0.2455,
+   "dwellSd": 0.8836,
+   "words": 24
+  },
+  "experience": {
+   "pull": 1.7504,
+   "pullTime": 0.0123,
+   "dwell": 0.5077,
+   "dwellTime": 0.6054,
+   "dwellSd": 0.9519,
+   "words": 67
+  },
+  "projects": {
+   "pull": 1.4782,
+   "pullTime": -0.007,
+   "dwell": -0.12,
+   "dwellTime": 0.6727,
+   "dwellSd": 1.0239,
+   "words": 53
+  },
+  "activities": {
+   "pull": 1.7049,
+   "pullTime": -0.1247,
+   "dwell": -0.7525,
+   "dwellTime": 0.2776,
+   "dwellSd": 0.7552,
+   "words": 8
+  },
+  "skills": {
+   "pull": 1.9643,
+   "pullTime": 0.0374,
+   "dwell": -0.6242,
+   "dwellTime": 0.3835,
+   "dwellSd": 0.9265,
+   "words": 13
+  }
+ },
+ "step": {
+  "next": 1.1368,
+  "previous": 0.9374,
+  "skipAhead": -1.17,
+  "skipBack": -0.273
+ },
+ "dwellPerLogWord": 0.4484,
+ "startDensity": [
+  {
+   "top": 0.063,
+   "bottom": 0.111,
+   "p": 0.0819
+  },
+  {
+   "top": 0.111,
+   "bottom": 0.159,
+   "p": 0.2029
+  },
+  {
+   "top": 0.159,
+   "bottom": 0.256,
+   "p": 0.3974
+  },
+  {
+   "top": 0.256,
+   "bottom": 0.591,
+   "p": 0.2466
+  },
+  {
+   "top": 0.591,
+   "bottom": 0.775,
+   "p": 0.0391
+  },
+  {
+   "top": 0.775,
+   "bottom": 0.849,
+   "p": 0.023
+  },
+  {
+   "top": 0.849,
+   "bottom": 0.927,
+   "p": 0.0092
+  }
+ ],
+ "fixationRate": [
+  3.1676,
+  0.0345
+ ],
+ "fixationsPerDwellSecond": 3.9245,
+ "calibration": {
+  "name": [
+   0.4318,
+   0.3127
+  ],
+  "contact": [
+   0.081,
+   0.1367
+  ],
+  "education": [
+   0.0533,
+   -0.0586
+  ],
+  "experience": [
+   0.028,
+   0.0306
+  ],
+  "projects": [
+   -0.1731,
+   0.1547
+  ],
+  "activities": [
+   -0.3356,
+   0.197
+  ],
+  "skills": [
+   -0.0993,
+   0.115
+  ]
+ }
+}

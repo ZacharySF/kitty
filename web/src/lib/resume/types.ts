@@ -106,8 +106,6 @@ export type Start = {
   /** Roles there is a recruiter's list for. */
   roles: string[];
   rika: boolean;
-  /** Whether the reading simulation is on this computer already; null when it cannot be prepared here. */
-  heat: boolean | null;
   /** Null without ApplyAI. */
   tracks: Track[] | null;
   /** The PDFs ApplyAI can send, and which of them each resume made. */
@@ -122,8 +120,10 @@ export type Finding = { rule: string; level: "error" | "warn" | "info"; where: s
 export type Read = { fields: { name: string; email: string; phone: string; links: string[]; sections: string[] }; text: string };
 /** shown in a line, only listed, provable from a fact, or not there at all. */
 export type State = "shown" | "listed" | "either" | "bank" | "gap" | "doubt" | "unsaid" | "read";
-export type Term = { name: string; state: State; where: string };
-export type Asked = { text: string; terms: Term[] };
+/** `share`: the percent of postings that name it. `gain`: what the fit gains when a line shows it. `key`: the part of the resume to do that in. */
+export type Term = { name: string; state: State; where: string; share?: number; gain?: number; key?: string | null };
+/** `want`: where a line of a posting stands: among its requirements, its wishes, or the rest. */
+export type Asked = { text: string; terms: Term[]; want?: "must" | "preferred" | "other" };
 export type Matched = { lines: Asked[]; eligibility: string[]; job?: JobRef };
 export type Demand = { track: string; postings: number; terms: (Term & { postings: number })[] };
 export type RoleList = { role: string; url: string; date: string; lines: Asked[] };

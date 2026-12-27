@@ -148,6 +148,31 @@ def test_a_posting_is_a_checklist(desk):
     assert states["Python"] == "shown" and states["Rust"] == "gap" and found["eligibility"] == ["Must be a U.S. citizen"]
 
 
+def test_each_line_of_a_posting_says_how_much_it_is_wanted(desk):
+    found = desk.match("first.yaml", "Requirements\n- Python\nNice to have\n- Rust\nWhat you'll do\n- Write firmware in C")
+    assert {line["text"]: line["want"] for line in found["lines"]} == {"Python": "must", "Rust": "preferred", "Write firmware in C": "other"}
+
+
+def test_the_facts_the_score_counts_are_true_now_and_may_be_printed(desk, folder):
+    more = """      drift: {fact: "Cut drift from 9 mm to 2 mm", role: implemented, source: log}
+      solar: {fact: "Will add a solar panel", status: planned, source: plan}
+      buyer: {fact: "Sold to Example Harbor", confidential: true, source: invoice}
+"""
+    glider = """  glider:
+    what: Glider
+    status: design
+    tools: [Rust]
+    facts:
+      wing: {fact: "Has a carbon wing", source: plan}
+"""
+    (folder.parent / "bank.yaml").write_text(BANK.replace('      drift: {fact: "Cut drift from 9 mm to 2 mm", role: implemented, source: log}\n', more) + glider, encoding="utf-8")
+    listed = desk.facts("first.yaml")["facts"]
+    found = {fact["id"]: (fact["about"], fact["text"]) for fact in listed}
+    assert found["gauge.drift"] == ("Tide Gauge", "Cut drift from 9 mm to 2 mm")
+    assert [(fact["about"], fact["text"]) for fact in listed if "." not in fact["id"]] == [("Tide Gauge", "C"), ("Tide Gauge", "STM32"), ("Paper Clock", "Python")]
+    assert not {"gauge.solar", "gauge.buyer", "gauge.limits", "glider.wing"} & found.keys()
+
+
 def test_what_a_form_reads(desk):
     read = desk.reads("first.yaml")
     assert read["fields"]["name"] == "Jordan Avery Lee" and read["fields"]["email"] == "jordan.lee@example.com" and "PROJECTS" in read["fields"]["sections"]

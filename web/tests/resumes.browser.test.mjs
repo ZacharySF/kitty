@@ -444,15 +444,79 @@ test('a job is held against the resume, and gets a copy of its own', async () =>
   await kitty.request('/jobs/add', { company: 'Harbor Labs', title: 'Buoy Intern', url: 'https://example.invalid/buoy', description: 'Requirements\n- C\n- Rust' });
   const { page, close } = await open();
   await tab(page, 'Match').click();
-  await page.getByRole('textbox', { name: 'Find a job or paste a posting' }).fill('buoy');
+  await page.getByRole('textbox', { name: 'Find a role or a job, or paste a posting' }).fill('buoy');
   await page.getByRole('button', { name: /Buoy Intern/ }).click();
-  const piles = page.locator('.match dl');
+  await page.getByRole('region', { name: 'Fit' }).waitFor();
+  const piles = page.locator('.match dl').last();
   await piles.getByText('Rust', { exact: true }).waitFor();
   assert.deepEqual(await piles.locator('dt').allTextContents(), ['Missing', 'Shown in a line']);
   await page.getByRole('button', { name: 'Copy for this job' }).click();
   await until('its own copy', () => existsSync(path('sources/Harbor_Labs_Buoy_Intern.yaml')));
   await until('no second copy to make', async () => !(await page.getByRole('button', { name: 'Copy for this job' }).count()));
   unlinkSync(path('sources/Harbor_Labs_Buoy_Intern.yaml'));
+  await close();
+});
+
+test('a role is held against the resume, and the fit follows what is written', async () => {
+  const { page, close } = await open();
+  await tab(page, 'Match').click();
+  await page.getByRole('heading', { name: 'Fits best' }).waitFor();
+  await page.getByRole('textbox', { name: 'Find a role or a job, or paste a posting' }).fill('embedded soft');
+  await page.getByRole('button', { name: 'Embedded software' }).click();
+  const fit = page.getByRole('region', { name: 'Fit' }).locator('.figure');
+  const shown = async () => Number(await fit.innerText());
+  const before = await shown();
+  await page.getByRole('link', { name: /^What \d+ postings ask for$/ }).waitFor();
+  // C is on the page in a list only: a press opens the list, and a line that uses it moves it.
+  await write('sources/common.yaml', COMMON.replace('Built a pressure sensor board', 'Wrote the firmware of a pressure sensor board in embedded C under an RTOS'));
+  await until('a better fit', async () => (await shown()) > before);
+  await page.locator('dd.shown', { hasText: 'RTOS' }).waitFor();
+  await page.locator('.missing', { hasText: '%' }).first().waitFor();
+  const saved = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save this as a PDF' }).click();
+  const file = await saved;
+  assert.match(file.suggestedFilename(), /^Feedback on .+\.pdf$/);
+  assert.equal(readFileSync(await file.path()).subarray(0, 5).toString(), '%PDF-');
+  await close();
+});
+
+test('the checks say how well the page is built, and a finding opens the project it is about', async () => {
+  const { page, close } = await open();
+  await tab(page, 'Checks').click();
+  const quality = page.getByRole('region', { name: 'Quality' });
+  assert.match(await quality.innerText(), /^\d+\s+Quality\s+Likely \d+ to \d+/);
+  assert.equal(await quality.locator('.meter').count(), 5);
+  await quality.getByText('Tools named').click();
+  await quality.getByText(/^Name the tool or method in more lines/).waitFor();
+  await close();
+});
+
+test('the score waits for the page of the resume just opened', async () => {
+  let draw;
+  const drawn = new Promise((done) => (draw = done));
+  const { page, close } = await open({ setup: (context) => context.route('**/api/resume/page?id=second.yaml', async (route) => (await drawn, route.continue())) });
+  await tab(page, 'Checks').click();
+  const quality = page.getByRole('region', { name: 'Quality' });
+  await quality.waitFor();
+  const second = page.getByRole('navigation', { name: 'Resumes' }).getByRole('button', { name: /^second/i });
+  await second.click();
+  await until('the other resume is open', async () => (await second.getAttribute('aria-current')) === 'true');
+  await page.waitForTimeout(300);
+  assert.equal(await quality.count(), 0);
+  draw();
+  await quality.waitFor();
+  await close();
+});
+
+test('where recruiters look shows at once, from this computer', async () => {
+  const outside = [];
+  const { page, close } = await open({ setup: (context) => context.on('request', (request) => { if (!/^(http:\/\/(127\.0\.0\.1|localhost):|data:|blob:)/.test(request.url())) outside.push(request.url()); }) });
+  await page.getByRole('button', { name: 'Recruiter view' }).click();
+  await page.locator('.sheet canvas').waitFor();
+  await until('how many read each line', async () => /^\d+%$/.test(await line(page, 'Built a pressure sensor').locator('.seen').innerText()));
+  await page.getByRole('slider', { name: 'Seconds a recruiter looks' }).fill('40');
+  await until('more of them in more time', async () => Number.parseInt(await line(page, 'Cut drift').locator('.seen').innerText()) > 50);
+  assert.deepEqual(outside, []);
   await close();
 });
 

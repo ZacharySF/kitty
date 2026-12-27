@@ -655,3 +655,18 @@ Stage 1: done.
   Checks: `uv run pytest tests/test_discovery_internship_index.py tests/test_discovery_pipeline.py
   tests/test_discovery_rules.py tests/test_evidence_refresh.py tests/test_normalize.py
   tests/test_schedule_cli.py tests/test_triage.py`.
+- 2026-12-27: the Resumes page has kalebtkim/internships' score and reading simulation (MIT) in
+  `web/src/vendor/internships`, copied at the commit in its SOURCE.txt by
+  `scripts/vendor-resume-score.mjs`, which also applies two fixes proposed there and leaves one
+  recruiter's lists out. `resume/kit.ts` loads them when first wanted (`Reading`: the lines of the
+  page's drawing, from `spans`); `resume/score.ts` gives `fitRole`, `fitPosting`, `quality`,
+  `bestRoles`. A posting is read by `match.compare`, whose lines now say what they are
+  (`want`: must, preferred, other); no model reads it. `GET /api/resume/facts?id` lists what is
+  true and may be printed (not planned, confidential or limits). `POST /api/resume/feedback` sets
+  what the tab says (`resume/feedback.ts`) as a PDF (`core/resume/feedback.py`,
+  `assets/feedback.typ`); nothing is stored. `heat.py`, its routes and the fetch-and-build step are
+  gone. `Asked`/`Term` carry `share`, `gain` and `key`; piles stand in
+  the order bank, listed, missing, shown.
+  Checks: `uv run pytest tests/test_resume_studio.py tests/test_web_resume.py`;
+  `web/tests/resumeScore.test.mjs` (numbers recorded from his code on three PDFs),
+  `web/tests/resumeParts.test.mjs`, `web/tests/resumes.browser.test.mjs`.

@@ -1,7 +1,7 @@
 // Resumes: what the page reads out of a resume's own answer (resume/parts.ts).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { brief, closestRole, count, difference, flipped, freshName, layBoard, piles, printed, rich, sameOrder, sourceCaret, split, trouble, unprinted } from '../src/lib/resume/parts.ts';
+import { brief, closestRole, count, difference, flipped, freshName, homeOf, layBoard, piles, printed, rich, sameOrder, sourceCaret, split, titleAt, trouble, unprinted } from '../src/lib/resume/parts.ts';
 
 const line = (id, name, on = true, key = null) => ({ at: [id, name, 'text'], whole: [id, name], name, on, also: [], text: name, from: [], key, facts: [], ideas: [] });
 const entry = (id, block, lines, key = 's0.e0') => ({ at: [id, 'sections', 0, 'entries', 0], block, title: block, chosen: [id, 'chosen', block], bullets: [], lines, roles: [], key });
@@ -35,12 +35,22 @@ test('a finding says its point first', () => {
 
 test('what a job asks for is sorted by what there is to do about it', () => {
   const found = piles([{ text: 'C and Rust', terms: [{ name: 'C', state: 'shown', where: 'Built it in C' }, { name: 'Rust', state: 'gap', where: '' }] }, { text: 'A degree', terms: [{ name: 'Degree', state: 'read', where: '' }] }]);
-  assert.deepEqual([...found.shown], [['C', 'C and Rust — Built it in C']]);
-  assert.deepEqual([...found.missing.keys()], ['Rust']);
+  assert.deepEqual(found.shown, [{ name: 'C', state: 'shown', where: 'Built it in C', asked: 'C and Rust' }]);
+  assert.deepEqual(found.missing.map((term) => term.name), ['Rust']);
+  const listed = piles([{ text: '', terms: ['Git', 'Linux'].map((name, i) => ({ name, state: 'listed', where: '', gain: i / 100 })) }]).listed;
+  assert.deepEqual(listed.map((term) => term.name), ['Linux', 'Git'], 'what adds most comes first');
   const roles = ['AI Engineer Intern', 'Software Engineer (general) Intern', 'Embedded Software Engineer Intern'];
   assert.equal(closestRole('Embedded Systems', roles), 'Embedded Software Engineer Intern');
   assert.equal(closestRole('Something Else', roles), 'Software Engineer (general) Intern');
   assert.equal(closestRole('Something Else', []), undefined);
+});
+
+test('a fact belongs to the project whose lines rest on its neighbours', () => {
+  const probe = entry('a', 'probe', [{ ...line('a', 'one'), from: ['gauge.sensor'] }], 's0.e0');
+  const clock = { ...entry('a', 'clock', [line('a', 'tick')], 's0.e1'), spare: [{ id: 'clock.sleep', text: '' }] };
+  const page = doc('a', [section('a', 'Projects', [probe, clock])]);
+  assert.deepEqual(['gauge.radio', 'clock', 'kernel.driver'].map((fact) => homeOf(page, fact)), ['s0.e0', 's0.e1', null]);
+  assert.deepEqual(['s0.e1', 's0.e1.b0', 's0.g0', 'contact'].map((key) => titleAt(page, key)), ['clock', 'clock', 'Projects', undefined]);
 });
 
 test('a line is printed in one more resume, or in one fewer', () => {

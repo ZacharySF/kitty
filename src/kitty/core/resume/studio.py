@@ -239,9 +239,20 @@ class Studio:
         with self.lock:
             resume = self.desk.load(version)
         sheet = match.compare(posting, match.Page.of(resume), self.bank(resume), company)
-        return {"lines": [{"text": line.text, "terms": [{"name": term.name, "state": term.state, "where": term.where} for term in line.terms]}
-                          for part in (sheet.must, sheet.preferred, sheet.other) for line in part.lines],
+        return {"lines": [{"text": line.text, "want": want, "terms": [{"name": term.name, "state": term.state, "where": term.where} for term in line.terms]}
+                          for want, part in (("must", sheet.must), ("preferred", sheet.preferred), ("other", sheet.other)) for line in part.lines],
                 "eligibility": list(dict.fromkeys(text for _, text in sheet.eligibility))}
+
+    def facts(self, version: str) -> dict:
+        """What is true about the person already and may be printed, each with the project, job or school it is about; a tool as its name."""
+        with self.lock:
+            known = self.bank(self.desk.load(version))
+        found = []
+        for key, record in known.entries.items() if known else ():
+            true = [(f"{key}.{name}", fact.text, fact.status) for name, fact in record.facts.items() if name != "limits" and not fact.confidential]
+            true += [(key, tool, "") for tool in record.tools]
+            found += [{"id": name, "about": record.what, "text": text} for name, text, status in true if (status or record.status) not in ("planned", "design")]
+        return {"facts": found}
 
     def asks(self, version: str, name: str) -> dict:
         """One recruiter's list for a role, held against the page."""

@@ -145,6 +145,15 @@ def test_a_soft_word_moves_only_its_own_clause(line, kind):
         assert name in {t.name for t in getattr(sheet, part).terms}
 
 
+@pytest.mark.parametrize("line, word", [
+    ("Artificial Intelligence (AI) Use: we welcome tools, but want to see your own experience", "Use"), ("Food handler card (Required)", "Required"),
+    ("Experience cooking: 1 year (Preferred)", "Preferred"), ("Ability to lift 50 pounds (Frequent)", "Frequent"), ("Knowledge of the trade, Junior or Senior standing", "Senior"),
+])
+def test_a_word_every_posting_capitalises_names_no_skill(line, word):
+    """"Use" was a skill to one, and a line on "single-use" keys was printed to show it."""
+    assert word not in states(worksheet(f"Requirements\n- {line}"))
+
+
 def test_names_the_vocabulary_lacks_are_looked_up_as_written():
     record = bank.parse({"entries": {"etl": {"what": "Data Intern, Acme", "tools": ["Dagster"], "facts": {"a": {"fact": "Moved 4 jobs to Dagster", "source": "said"}}}}})
     sheet = worksheet("Requirements\n- Experience with SQL, Snowpark and Dagster\n- Fluent in English and Spanish", record)

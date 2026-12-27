@@ -45,6 +45,13 @@ can add any good features from the current rika resume workshop into this".
     files, so both doors lead to the same ones: it reads which folder and look rika! uses, and changes neither.
     A PDF exported there, or by an agent, is filed in ApplyAI the next time the page opens in rika!.
 
+11. **One score, with its limits** (2026-12-27: the owner and Kaleb Kim put their two resume tools together). Fit and
+    Quality are the score of kalebtkim/internships, copied at a pinned commit (`web/src/vendor/internships`,
+    `scripts/vendor-resume-score.mjs`) and run in the page on the words of its own drawing, so no PDF is read twice and
+    nothing is sent anywhere. Until then the page gave no percentage. The number always stands with its range and with
+    what real resumes score. It never picks which resume is sent: measured on eight real ones, it put the wrong one first
+    for three kinds of job. rika!'s facts decide what is offered: a skill that no fact supports is only named as missing.
+
 ## What came along from the Workshop, and what did not
 
 | Kept | How it works now |
@@ -63,6 +70,6 @@ edited in the old Workshop are written to `resumes/old-workshop/` once, so nothi
 
 ## Not in the public repository
 
-The owner's résumés, facts and exported PDFs; the recruiter's lists (`recruiter-roles.json`, read when
-it lies in the résumé folder or `data/`); and the reading simulation, which carries no licence and is fetched, checked and
-bundled on this computer the first time it is used.
+The owner's résumés, facts and exported PDFs; and one recruiter's lists, both the owner's file (`recruiter-roles.json`,
+read when it lies in the résumé folder or `data/`) and the ones in kalebtkim/internships, of which only the names of the
+roles are copied.
