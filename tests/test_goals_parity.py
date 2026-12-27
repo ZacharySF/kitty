@@ -16,7 +16,7 @@ from kitty.core import applications as applications_core
 from kitty.core import calendar, goals, notes
 from kitty.db import connect
 
-MODULES = ("applyai", "workspace")
+MODULES = ("applyai", "workspace", "math")
 
 
 @pytest.fixture

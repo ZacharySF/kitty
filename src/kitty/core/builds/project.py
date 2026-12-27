@@ -31,6 +31,8 @@ from typing import Any
 from kitty.core.builds import document, store
 from kitty.db import connect
 from kitty.db.connection import transaction
+from kitty.db.migrations import pending_migrations
+from kitty.modules import with_flashcards
 
 
 @dataclass
@@ -242,6 +244,52 @@ def history_retention_days(conn: sqlite3.Connection) -> int:
     return conn.execute("SELECT history_retention_days FROM build_state WHERE id=1").fetchone()[0]
 
 
+#: Home's cards every workspace of then had, and how a board nobody arranged lays them out
+#: (web/src/lib/home/board.ts): three across, each 16 columns by 14 rows, under a question of 13.
+_HOME_CARDS = ("today", "todo", "note", "study", "flashcards", "goals")
+
+
+def _give_card_its_place(build: dict[str, Any]) -> None:
+    """The Flashcards card of a board nobody arranged gets the place it has, which then stays
+    empty while the module is off: the cards after it do not move up."""
+    modes = document.normalize(build)["ui"]["home"]["modes"]
+    fresh = [mode for mode in modes if "flashcards" in mode["cards"] and not mode.get("places")
+             and set(mode["cards"]) <= set(_HOME_CARDS)]
+    for mode in fresh:
+        row, column = divmod(mode["cards"].index("flashcards"), 3)
+        mode["places"] = {"flashcards": [column * 16, 13 + row * 14, 16, 14]}
+    if fresh:
+        store.section(build, "ui", "home")["modes"] = modes
+
+
+def keep_flashcards(conn: sqlite3.Connection, root: Path) -> bool:
+    """Once: a workspace whose Workspace module held Flashcards has the new module on.
+
+    Migration 101 marks which databases are from before; True when the build file changed.
+    A build file with an error waits for the next start.
+    """
+    if not conn.execute("SELECT keep_flashcards FROM build_state WHERE id=1").fetchone()[0]:
+        return False
+
+    def add(build: dict[str, Any]) -> None:
+        if "modules" in build:
+            build["modules"] = list(with_flashcards(build["modules"]))
+        _give_card_its_place(build)
+
+    with store.locked(root):
+        text = store.read_text(root)
+        new = text
+        if text is not None:
+            if not document.check(text).ok:
+                return False
+            new = store.changed(text, add)
+            if new != text:
+                store.write_text(root, new)
+        with transaction(conn):
+            conn.execute("UPDATE build_state SET keep_flashcards=0 WHERE id=1")
+    return new != text
+
+
 def startup_modules(settings) -> tuple[str, ...]:
     """The modules a server starting now runs: the build file's, or, when the file has an
     error, those of the last good build projected into the database (Q9: an invalid save
@@ -250,6 +298,11 @@ def startup_modules(settings) -> tuple[str, ...]:
     from kitty.config import ConfigError
     from kitty.modules import load_modules
 
+    if settings.db_path.exists():
+        with closing(connect(settings.db_path, create_parents=False)) as conn:
+            # A database rika-server has not migrated is refused by open_workspace.
+            if not pending_migrations(conn):
+                keep_flashcards(conn, settings.root)
     try:
         return load_modules(settings.config_dir)
     except ConfigError:
@@ -257,10 +310,11 @@ def startup_modules(settings) -> tuple[str, ...]:
             raise
         with closing(connect(settings.db_path, create_parents=False)) as conn:
             try:
-                row = conn.execute("SELECT applied_text FROM build_state WHERE id=1").fetchone()
+                row = conn.execute("SELECT applied_text, keep_flashcards FROM build_state WHERE id=1").fetchone()
             except sqlite3.OperationalError:
                 row = None
         checked = document.check(row[0]) if row and row[0] else None
         if checked is None or not checked.ok:
             raise
-        return tuple(checked.build["modules"])  # type: ignore[index]
+        modules = tuple(checked.build["modules"])  # type: ignore[index]
+        return with_flashcards(modules) if row[1] else modules

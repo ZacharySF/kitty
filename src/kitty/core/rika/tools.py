@@ -21,7 +21,7 @@ validation failure is reported back to the model and escalates the tier.
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -71,15 +71,18 @@ class Tool:
     describe: Callable[[Context, dict], tuple[str, str]] | None = None
     #: It works on this computer's files or agent chats: offered only while the person allows it, and every use is listed.
     reach: bool = False
+    #: What the model is told instead with these modules on, so it hears of nothing that is off:
+    #: ``{"description"?, "parameters"?}``.
+    fit: Callable[[Collection[str]], dict[str, Any]] | None = None
 
     @property
     def reversible(self) -> bool:
         return self.undo is not None
 
-    def spec(self) -> dict:
+    def spec(self, modules: Collection[str]) -> dict:
         """The OpenAI-style function declaration OpenRouter forwards to the model."""
         return {"type": "function", "function": {"name": self.name, "description": self.description,
-                                                 "parameters": self.parameters}}
+                                                 "parameters": self.parameters, **(self.fit(modules) if self.fit else {})}}
 
 
 def resumes(app, conn: sqlite3.Connection):

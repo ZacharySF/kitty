@@ -152,25 +152,25 @@ class Reference:
     def __init__(self, db_path, modules=MODULE_IDS):
         self.conn, self.modules, self.events = connect(db_path), modules, []
 
-    def get(self, query, applyai):
+    def get(self, query):
         if set(query) == {"map_id"}:
             try:
                 map_id = int(query["map_id"])
             except (ValueError, TypeError):
                 raise Refused(400, "Map ID must be an integer") from None
-            return backlinks.suggestions(self.conn, map_id, applyai=applyai)
+            return backlinks.suggestions(self.conn, map_id, modules=self.modules)
         if "term" in query and not set(query) - {"term", "exclude"}:
-            return backlinks.mentions(self.conn, query["term"], query.get("exclude"), applyai=applyai)
+            return backlinks.mentions(self.conn, query["term"], query.get("exclude"), modules=self.modules)
         raise Refused(400, "Provide map_id, or term with an optional exclude=<kind>:<id>")
 
-    def post(self, path, body, applyai):
+    def post(self, path, body):
         if path == APPLY:
-            with schema_maps.applyai_scope(applyai):
-                answer = backlinks.apply(self.conn, body, applyai=applyai)
+            with schema_maps.applyai_scope("applyai" in self.modules):
+                answer = backlinks.apply(self.conn, body, modules=self.modules)
         else:
             if set(body) - {"text", "exclude"} or "text" not in body:
                 raise Refused(400, "Expected text and optional exclude")
-            answer = backlinks.related(self.conn, body["text"], body.get("exclude"))
+            answer = backlinks.related(self.conn, body["text"], body.get("exclude"), modules=self.modules)
         event = record_events.classify(path, body, answer, self.conn)
         if event is not None:
             self.events.append([*event, path])
@@ -187,8 +187,7 @@ class Reference:
                 raise Refused(400, "This route does not accept query parameters")
             if "workspace" not in self.modules:
                 raise Refused(403, str(ModuleDisabledError("workspace")))
-            applyai = "applyai" in self.modules
-            answer = self.get(query, applyai) if body is None else self.post(path, body, applyai)
+            answer = self.get(query) if body is None else self.post(path, body)
         except Refused as refused:
             return refused.status, {"error": refused.message}
         except schema_maps.SchemaConflict as refused:
@@ -350,6 +349,14 @@ def test_without_applyai_jobs_and_their_calendar_copies_are_not_searched(workspa
     assert not any(ref["kind"] == "job" for item in career["suggestions"] for ref in item["references"])
     linked = next(answer for path, status, answer in reversed(expected) if path == APPLY and status == 200 and answer["id"] == seeded["career"]["id"])
     assert {json.dumps(view) for view in linked["live"].values()} == {'{"unavailable": true}'}
+
+
+def test_without_flashcards_no_deck_or_card_is_searched(workspace, tmp_path, monkeypatch):
+    seeded = seed(workspace.conn)
+    expected, _, _ = compare(workspace, tmp_path, monkeypatch, seeded, ("applyai", "workspace"))
+    answers = [answer for path, status, answer in expected if path in (SCHEMA, RELATED) and status == 200]
+    assert any("job" in answer["scanned"] for answer in answers if "scanned" in answer)
+    assert not any("flashcard" in json.dumps(answer) for answer in answers)
 
 
 def test_without_the_workspace_module_every_route_is_refused(workspace, tmp_path, monkeypatch):

@@ -392,8 +392,8 @@ KINDS = {
     "study_subject": ("d.kind='study_subject'", "settings", "workspace"),
     "calendar_event": ("d.kind='calendar_event'", "calendar", "workspace"),
     "calendar_task": ("d.kind='calendar_task'", "calendar", "workspace"),
-    "flashcard_deck": ("d.kind='flashcard_deck'", "flashcards", "workspace"),
-    "flashcard_note": ("d.kind='flashcard_note'", "flashcards", "workspace"),
+    "flashcard_deck": ("d.kind='flashcard_deck'", "flashcards", "flashcards"),
+    "flashcard_note": ("d.kind='flashcard_note'", "flashcards", "flashcards"),
     "job": ("d.kind='job'", "jobs", "applyai"),
 }
 _HITS = """SELECT d.id,d.kind,d.ref,d.page_id,d.title AS doc_title,d.label,r.type AS root_type,r.text AS root_title,

@@ -52,7 +52,7 @@ HOME_COUNTS = {
     'application': 'SELECT COUNT(*) FROM applications',
 }
 #: Owning module of each home kind; a kind is neither listed nor counted without it.
-KIND_MODULES = {'subject': 'workspace', 'deck': 'workspace', 'notebook': 'workspace',
+KIND_MODULES = {'subject': 'workspace', 'deck': 'flashcards', 'notebook': 'workspace',
                 'schema': 'workspace', 'event': 'workspace',
                 'job': 'applyai', 'application': 'applyai'}
 

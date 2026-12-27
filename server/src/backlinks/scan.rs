@@ -6,13 +6,13 @@
 use std::collections::{HashMap, HashSet};
 use std::f64::consts::PI;
 
-use rusqlite::{Connection, Row, Statement};
+use rusqlite::{Row, Statement};
 use serde_json::{json, Map, Value};
 use sha1::{Digest, Sha1};
 
 use super::text::{phrase, phrase_query, redact, snippet, tokens, wikilinks, Phrase};
 use super::{searched, str_of};
-use crate::ported::{db, fail, internal, py, Done};
+use crate::ported::{db, fail, internal, py, Ctx, Done};
 use crate::schema::{self, Maps, Obj};
 
 pub const PER_NODE: usize = 12;
@@ -38,9 +38,14 @@ fn name(kind: &str) -> &'static str {
     KINDS.iter().find(|entry| entry.0 == kind).map_or("", |entry| entry.2)
 }
 
-/// `_kinds`.
-fn kinds(applyai: bool) -> impl Iterator<Item = &'static str> {
-    KINDS.iter().map(|entry| entry.0).filter(move |kind| applyai || *kind != "job")
+/// `_kinds`: jobs and decks belong to modules other than Workspace, which owns these routes.
+fn kinds(ctx: &Ctx) -> impl Iterator<Item = &'static str> {
+    let (applyai, flashcards) = (ctx.has("applyai"), ctx.has("flashcards"));
+    KINDS.iter().map(|entry| entry.0).filter(move |kind| match *kind {
+        "job" => applyai,
+        "flashcard_deck" => flashcards,
+        _ => true,
+    })
 }
 
 /// One candidate query of `_KIND_SQL`: (FTS column, extra columns, join, where, recency order).
@@ -132,15 +137,16 @@ struct Statements<'c> {
 }
 
 impl<'c> Statements<'c> {
-    fn prepare(conn: &'c Connection, applyai: bool) -> Done<Self> {
+    fn prepare(ctx: &Ctx<'c>) -> Done<Self> {
+        let applyai = ctx.has("applyai");
         let mut out = Vec::new();
-        for kind in kinds(applyai) {
+        for kind in kinds(ctx) {
             let mut prepared = Vec::new();
             for spec in specs(kind) {
                 let sql = format!("SELECT d.kind,d.ref,d.page_id,d.title,d.body,d.label{extra} FROM search_fts
     JOIN search_docs d ON d.id=search_fts.rowid {join} WHERE search_fts MATCH ? AND {filter} ORDER BY {order}",
                     extra = spec.extra, join = spec.join, filter = filter(kind, spec.filter, applyai), order = spec.order);
-                prepared.push((conn.prepare(&sql)?, spec.column));
+                prepared.push((ctx.conn.prepare(&sql)?, spec.column));
             }
             out.push((kind, prepared));
         }
@@ -175,11 +181,12 @@ fn candidates(kind: &str, statements: &mut [(Statement, Option<&'static str>)], 
 }
 
 /// `indexed`: how many records of each kind the index holds (every one is searched).
-pub fn indexed(conn: &Connection, applyai: bool) -> Done<Map<String, Value>> {
+pub fn indexed(ctx: &Ctx) -> Done<Map<String, Value>> {
+    let applyai = ctx.has("applyai");
     let mut out = Map::new();
-    for kind in kinds(applyai) {
+    for kind in kinds(ctx) {
         let (join, base) = count_sql(kind);
-        let count: i64 = conn.query_row(&format!("SELECT COUNT(*) FROM search_docs d {join} WHERE {}", filter(kind, base, applyai)), [], |row| row.get(0))?;
+        let count: i64 = ctx.conn.query_row(&format!("SELECT COUNT(*) FROM search_docs d {join} WHERE {}", filter(kind, base, applyai)), [], |row| row.get(0))?;
         if count != 0 {
             out.insert(kind.into(), json!(count));
         }
@@ -280,12 +287,12 @@ pub struct Scanned {
 }
 
 /// `_scan`: each `key -> phrase` against every indexed local record.
-fn scan(conn: &Connection, terms: &[(String, Phrase)], per_term: usize, applyai: bool, exclude: Option<(&str, &str)>) -> Done<Scanned> {
+fn scan(ctx: &Ctx, terms: &[(String, Phrase)], per_term: usize, exclude: Option<(&str, &str)>) -> Done<Scanned> {
     if terms.is_empty() {
         return Ok(Scanned { found: Vec::new(), indexed: Map::new() });
     }
-    searched(crate::search::query::synced(conn))?;
-    let mut statements = Statements::prepare(conn, applyai)?;
+    searched(crate::search::query::synced(ctx.conn))?;
+    let mut statements = Statements::prepare(ctx)?;
     let mut found = Vec::new();
     for (key, wanted) in terms {
         let (references, more) = find(&mut statements, wanted, per_term, exclude)?;
@@ -293,7 +300,7 @@ fn scan(conn: &Connection, terms: &[(String, Phrase)], per_term: usize, applyai:
         let truncated = more || ranked.len() < references.len();
         found.push((key.clone(), ranked, truncated));
     }
-    Ok(Scanned { found, indexed: indexed(conn, applyai)? })
+    Ok(Scanned { found, indexed: indexed(ctx)? })
 }
 
 /// `target_id`: the stable graph id of a linked reference node.
@@ -380,8 +387,8 @@ struct Suggested {
 }
 
 /// `_suggest`.
-fn suggest(conn: &Connection, document: &Obj, applyai: bool) -> Done<Suggested> {
-    let scanned = scan(conn, &terms(document)?, PER_NODE, applyai, None)?;
+fn suggest(ctx: &Ctx, document: &Obj) -> Done<Suggested> {
+    let scanned = scan(ctx, &terms(document)?, PER_NODE, None)?;
     let sourced = targets(document)?;
     let ids: HashSet<&str> = nodes(document)?.iter().map(node_id).collect::<Done<_>>()?;
     let connected = connected(document)?;
@@ -409,10 +416,10 @@ fn document_of(row: &Obj) -> Done<Obj> {
 }
 
 /// `suggestions`: every node's suggested references.
-pub fn suggestions(maps: &Maps, map_id: &Value) -> Done<Value> {
+pub fn suggestions(maps: &Maps, ctx: &Ctx, map_id: &Value) -> Done<Value> {
     let row = maps.row(map_id)?;
     let document = document_of(&row)?;
-    let suggested = suggest(maps.conn, &document, maps.applyai)?;
+    let suggested = suggest(ctx, &document)?;
     let mut listed = Vec::new();
     for node in nodes(&document)? {
         let ident = node_id(node)?;
@@ -430,7 +437,7 @@ pub fn suggestions(maps: &Maps, map_id: &Value) -> Done<Value> {
 }
 
 /// `mentions`: linked mentions of a free term, e.g. a note page title or a study subject.
-pub fn mentions(conn: &Connection, term: &str, exclude: Option<&str>, applyai: bool) -> Done<Value> {
+pub fn mentions(ctx: &Ctx, term: &str, exclude: Option<&str>) -> Done<Value> {
     let term = schema::text(&json!(term), "Term", 200, false)?;
     let wanted = phrase(&term);
     let exclude = match exclude {
@@ -444,7 +451,7 @@ pub fn mentions(conn: &Connection, term: &str, exclude: Option<&str>, applyai: b
         None => None,
     };
     let terms: Vec<(String, Phrase)> = wanted.map(|tokens| vec![("term".to_owned(), tokens)]).unwrap_or_default();
-    let scanned = scan(conn, &terms, PER_TERM, applyai, exclude)?;
+    let scanned = scan(ctx, &terms, PER_TERM, exclude)?;
     let (references, truncated) = match scanned.found.into_iter().next() {
         Some((_, references, truncated)) => (references, truncated),
         None => (Vec::new(), false),
@@ -478,7 +485,7 @@ fn float(value: f64) -> Done<Value> {
 
 /// `apply`: link every reference currently suggested for the accepted nodes; revision-checked
 /// and idempotent.
-pub fn apply(maps: &Maps, body: &Obj) -> Done<Value> {
+pub fn apply(maps: &Maps, ctx: &Ctx, body: &Obj) -> Done<Value> {
     if !schema::known(body, &["map_id", "revision", "node_ids"]) {
         return Err(schema::unknown_field());
     }
@@ -504,7 +511,7 @@ pub fn apply(maps: &Maps, body: &Obj) -> Done<Value> {
         if node_ids.iter().any(|key| !index.contains_key(key)) {
             return Err(fail(400, "A selected node is no longer in this map"));
         }
-        let suggested = suggest(conn, &document, maps.applyai)?;
+        let suggested = suggest(ctx, &document)?;
         let sourced = targets(&document)?;
         let mut connected = connected(&document)?;
         let mut edge_ids: HashSet<String> = HashSet::new();

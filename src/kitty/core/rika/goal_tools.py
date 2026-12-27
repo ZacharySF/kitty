@@ -2,6 +2,8 @@
 and the read-only morning_brief (Q15)."""
 from __future__ import annotations
 
+from collections.abc import Collection
+
 from kitty.core import goals
 from kitty.core.goals import GoalError
 from kitty.core.rika import brief
@@ -15,6 +17,7 @@ from kitty.core.rika.tools import (
     obj,
     string,
 )
+from kitty.modules import MODULE_IDS
 
 _DATE = "YYYY-MM-DD"
 
@@ -132,18 +135,29 @@ _MEASURE = obj(("label", "target"), label=string("What is measured, e.g. Applica
                current=number("Current value", minimum=0, maximum=1e9),
                auto=string("Compute current from linked data instead", enum=goals.AUTO))
 
+
+def _link_words(modules: Collection[str]) -> dict:
+    """link_to_goal over the kinds whose module is on."""
+    kinds = tuple(kind for kind, module in goals.LINK_KINDS.items() if module is None or module in modules)
+    return {"description": f"Link something to a goal, so it counts toward it: {', '.join(goals.LABELS[kind] for kind in kinds)}.",
+            "parameters": obj(("kind", "ref"), kind=string("What is linked", enum=kinds),
+                              ref=string("The item's id", maximum=200), **_GOAL)}
+
+
+def _goal_words(modules: Collection[str]) -> dict:
+    """create_goal, whose measures count from the modules that are on."""
+    auto = tuple(source for source in goals.AUTO if source != "math_mastered" or "math" in modules)
+    measure = {**_MEASURE, "properties": {**_MEASURE["properties"], "auto": string("Compute current from linked data instead", enum=auto)}}
+    return {"parameters": obj(("title",), title=string("Goal title", maximum=200), why=string("Why it matters", minimum=0, maximum=2000),
+                              target_date=string(f"Target date {_DATE}", maximum=10),
+                              measures={"type": "array", "items": measure, "maxItems": goals.MAX_MEASURES})}
+
+
 TOOLS = (
     Tool("list_goals", "List the user's goals with their measures, progress and days left.", obj(), "read", _list_goals),
     Tool("create_goal", "Create a goal: a title, why it matters, an optional target date and measures.",
-         obj(("title",), title=string("Goal title", maximum=200), why=string("Why it matters", minimum=0, maximum=2000),
-             target_date=string(f"Target date {_DATE}", maximum=10),
-             measures={"type": "array", "items": _MEASURE, "maxItems": goals.MAX_MEASURES}),
-         "change", _create_goal, _undo_create_goal),
-    Tool("link_to_goal", "Link a note page, block, calendar task or event, job, study session, math topic, "
-         "opportunity or email to a goal, so it counts toward it.",
-         obj(("kind", "ref"), kind=string("What is linked", enum=tuple(goals.LINK_KINDS)),
-             ref=string("The item's id", maximum=200), **_GOAL),
-         "change", _link_to_goal, _undo_link_to_goal),
+         **_goal_words(MODULE_IDS), effect="change", run=_create_goal, undo=_undo_create_goal, fit=_goal_words),
+    Tool("link_to_goal", **_link_words(MODULE_IDS), effect="change", run=_link_to_goal, undo=_undo_link_to_goal, fit=_link_words),
     Tool("update_measure", "Set the current value of one of a goal's manual measures.",
          obj(("measure", "current"), measure=string("Measure id or label", maximum=120),
              current=number("New current value", minimum=0, maximum=1e9), **_GOAL),

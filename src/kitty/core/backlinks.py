@@ -28,6 +28,7 @@ import uuid
 
 from kitty.core import notes, schema_maps, search
 from kitty.db.connection import transaction
+from kitty.modules import MODULE_IDS
 
 PER_NODE = 12
 PER_TERM = 24
@@ -43,6 +44,8 @@ VIEWS = {'note_page': 'notes', 'sheet': 'sheets', 'study_subject': 'settings', '
 NAMES = {'note_page': 'note page', 'sheet': 'sheet', 'study_subject': 'class', 'calendar_event': 'calendar event',
          'calendar_task': 'calendar task', 'job': 'job', 'flashcard_deck': 'flashcard deck'}
 ORDER = list(VIEWS)
+#: Kinds of a module other than Workspace, which owns these routes: searched only while it is on.
+OWNERS = {'job': 'applyai', 'flashcard_deck': 'flashcards'}
 EDGE_LABEL = 'mentioned in'
 STOPWORDS = frozenset('''a about above after again against all am an and any are as at be because been before
 being below between both but by can could did do does doing down during each few for from further had has
@@ -161,11 +164,11 @@ def _record(kind, row):
     return ident, row['label'] if kind == 'job' else row['title'], f"{row['title']}\n{row['body']}" if row['body'] else row['title']
 
 
-def _candidates(conn, kind, tokens, applyai):
+def _candidates(conn, kind, tokens, modules):
     """Records of one kind that may contain `tokens`, newest first: ``(id, title, [text, ...])``."""
     current, texts = None, []
     for column, extra, join, where, order in _KIND_SQL[kind]:
-        if kind == 'calendar_event' and not applyai:
+        if kind == 'calendar_event' and 'applyai' not in modules:
             where += f' AND d.flags & {search.APPLYAI} = 0'
         sql = _CANDIDATES.format(extra=extra, join=join, where=where, order=order)
         for row in conn.execute(sql, (phrase_query(tokens, column),)):
@@ -179,8 +182,8 @@ def _candidates(conn, kind, tokens, applyai):
         yield (*current, texts)
 
 
-def _kinds(applyai):
-    return [kind for kind in ORDER if applyai or kind != 'job']
+def _kinds(modules):
+    return [kind for kind in ORDER if kind not in OWNERS or OWNERS[kind] in modules]
 
 
 #: Per backlink kind: the documents it counts (a note page counts once, by its title document).
@@ -190,12 +193,12 @@ _COUNT_SQL['sheet'] = ('JOIN blocks r ON r.id=d.page_id', "d.kind='block' AND r.
 _COUNT_SQL['flashcard_deck'] = ('', "d.kind IN ('flashcard_deck','flashcard_note')")
 
 
-def indexed(conn, applyai=True):
+def indexed(conn, modules=MODULE_IDS):
     """How many records of each kind the index holds: every one of them is searched."""
     counts = {}
-    for kind in _kinds(applyai):
+    for kind in _kinds(modules):
         join, where = _COUNT_SQL[kind]
-        if kind == 'calendar_event' and not applyai:
+        if kind == 'calendar_event' and 'applyai' not in modules:
             where += f' AND d.flags & {search.APPLYAI} = 0'
         counts[kind] = conn.execute(f'SELECT COUNT(*) FROM search_docs d {join} WHERE {where}').fetchone()[0]
     return {kind: count for kind, count in counts.items() if count}
@@ -210,12 +213,12 @@ def _match(text, wanted):
     return None
 
 
-def _find(conn, wanted, per_term, applyai, exclude=None):
+def _find(conn, wanted, per_term, modules, exclude=None):
     """At most `per_term` confirmed references per kind, newest first, and whether more exist."""
     references, more = [], False
-    for kind in _kinds(applyai):
+    for kind in _kinds(modules):
         count, seen = 0, set()
-        for record_id, title, texts in _candidates(conn, kind, wanted, applyai):
+        for record_id, title, texts in _candidates(conn, kind, wanted, modules):
             if (kind, str(record_id)) == exclude or record_id in seen:
                 continue
             hit = next(((text, span) for text in texts if (span := _match(text, wanted))), None)
@@ -234,19 +237,19 @@ def _find(conn, wanted, per_term, applyai, exclude=None):
     return references, more
 
 
-def _scan(conn, terms, per_term=PER_NODE, *, applyai=True, exclude=None):
+def _scan(conn, terms, per_term=PER_NODE, *, modules=MODULE_IDS, exclude=None):
     if not terms:
         return {}, {}, {}
     search.sync(conn)
     found, truncated = {}, {}
     for key, tokens in terms.items():
-        references, more = _find(conn, tokens, per_term, applyai, exclude)
+        references, more = _find(conn, tokens, per_term, modules, exclude)
         ranked = _rank(references, per_term)
         found[key], truncated[key] = ranked, more or len(ranked) < len(references)
-    return found, indexed(conn, applyai), truncated
+    return found, indexed(conn, modules), truncated
 
 
-def scan(conn, terms, per_term=PER_NODE, *, applyai=True):
+def scan(conn, terms, per_term=PER_NODE, *, modules=MODULE_IDS):
     """Match each ``key -> phrase`` against every indexed local record.
 
     Returns ``({key: [reference, ...]}, indexed)``: at most `per_term` references per
@@ -254,7 +257,7 @@ def scan(conn, terms, per_term=PER_NODE, *, applyai=True):
     study, calendar, flashcards, jobs) and recency within a kind; ``indexed`` counts the
     records of each kind that were searched (all of them).
     """
-    found, counts, _ = _scan(conn, terms, per_term, applyai=applyai)
+    found, counts, _ = _scan(conn, terms, per_term, modules=modules)
     return found, counts
 
 
@@ -298,8 +301,8 @@ def _connected(document):
     return {(edge['from'], edge['to']) for edge in document['edges']} | {(edge['to'], edge['from']) for edge in document['edges']}
 
 
-def _suggest(conn, document, applyai=True):
-    found, scanned, truncated = _scan(conn, _terms(document), applyai=applyai)
+def _suggest(conn, document, modules):
+    found, scanned, truncated = _scan(conn, _terms(document), modules=modules)
     sourced, ids, connected = _targets(document), {node['id'] for node in document['nodes']}, _connected(document)
     result = {}
     for node_id, references in found.items():
@@ -313,10 +316,10 @@ def _suggest(conn, document, applyai=True):
     return result, scanned, truncated
 
 
-def suggestions(conn, map_id, *, applyai=True):
+def suggestions(conn, map_id, *, modules=MODULE_IDS):
     row = schema_maps._row(conn, map_id)
     document = json.loads(row['graph_json'])
-    found, scanned, truncated = _suggest(conn, document, applyai)
+    found, scanned, truncated = _suggest(conn, document, modules)
     return {'map_id': row['id'], 'revision': row['revision'],
             'suggestions': [{'node_id': node['id'], 'label': node['label'], 'references': found[node['id']],
                              'truncated': truncated[node['id']]}
@@ -324,7 +327,7 @@ def suggestions(conn, map_id, *, applyai=True):
             'scanned': scanned}
 
 
-def mentions(conn, term, exclude=None, *, applyai=True):
+def mentions(conn, term, exclude=None, *, modules=MODULE_IDS):
     """Linked mentions of an arbitrary term, e.g. a note page title or study subject."""
     term = schema_maps._text(term, 'Term', 200)
     tokens = phrase(term)
@@ -333,14 +336,15 @@ def mentions(conn, term, exclude=None, *, applyai=True):
         if kind not in VIEWS or not record_id:
             raise ValueError('Exclude must look like <kind>:<id>')
         exclude = (kind, record_id)
-    found, scanned, truncated = _scan(conn, {'term': tokens} if tokens else {}, PER_TERM, applyai=applyai, exclude=exclude)
+    found, scanned, truncated = _scan(conn, {'term': tokens} if tokens else {}, PER_TERM, modules=modules, exclude=exclude)
     return {'term': term, 'references': found.get('term', []), 'truncated': truncated.get('term', False), 'scanned': scanned}
 
 
-_RELATED_KINDS = "(d.kind='flashcard_note' OR (d.kind='block' AND r.type='page'))"
+_PAGES = "d.kind='block' AND r.type='page'"
+_PAGES_AND_CARDS = f"(d.kind='flashcard_note' OR ({_PAGES}))"
 _RELATED_SQL = '''SELECT d.kind,d.ref,d.page_id,d.title,d.body,{rank} AS score FROM search_fts
     JOIN search_docs d ON d.id=search_fts.rowid LEFT JOIN blocks r ON d.kind='block' AND r.id=d.page_id
-    WHERE search_fts MATCH ? AND ''' + _RELATED_KINDS
+    WHERE search_fts MATCH ? AND {kinds}'''
 
 
 def _related_key(row):
@@ -397,15 +401,15 @@ def _terms_of(value):
     return result
 
 
-def related(conn, text, exclude=None):
+def related(conn, text, exclude=None, *, modules=MODULE_IDS):
     """Linked, mentioning and related note pages and cards, ranked with bm25 over the full index.
 
     *Linked*: a ``[[link]]`` either way between the text and the record; *mentions*: the
     record's title appears in the text, or the excluded source's title in the record;
     *related*: records sharing the text's most distinctive terms (tf·idf against the
     index's document frequencies), ranked by bm25 summed over each record's matching
-    documents and normalised to the best one. Every note page and card is searched; each
-    group shows at most ``RELATED_LIMIT``.
+    documents and normalised to the best one. Every note page is searched, and every card
+    while Flashcards is on; each group shows at most ``RELATED_LIMIT``.
     """
     if not isinstance(text, str) or len(text) > 20000 or "\x00" in text:
         raise ValueError("Text must be a string of at most 20000 characters")
@@ -415,13 +419,14 @@ def related(conn, text, exclude=None):
             raise ValueError("Exclude must look like <kind>:<id>")
         identity = tuple(exclude.split(":", 1))
     search.sync(conn)
+    kinds = _PAGES_AND_CARDS if 'flashcards' in modules else _PAGES
     source_key, source_title = _related_source(conn, identity)
     source_phrase = phrase(source_title)
     query = _terms_of(text)
     query_tokens = tuple(token for token, _, _ in _tokens(text))
     explicit = {target for match in WIKILINK.finditer(text) if (target := phrase(match.group(1)))}
     records = conn.execute(f"SELECT COUNT(*) FROM search_docs d LEFT JOIN blocks r ON d.kind='block' AND r.id=d.page_id "
-                           f"WHERE {_RELATED_KINDS}").fetchone()[0]
+                           f"WHERE {kinds}").fetchone()[0]
     spellings = {}
     for raw in TOKEN.findall(text.casefold()):
         spellings.setdefault(_singular(raw), set()).add(raw)
@@ -437,7 +442,7 @@ def related(conn, text, exclude=None):
     scores: dict = {}
     if top:
         expression = ' OR '.join(f'"{_stem(token)}"*' for token in top)
-        for row in conn.execute(_RELATED_SQL.format(rank=f'bm25(search_fts,{search.TITLE_WEIGHT},1.0)'), (expression,)):
+        for row in conn.execute(_RELATED_SQL.format(rank=f'bm25(search_fts,{search.TITLE_WEIGHT},1.0)', kinds=kinds), (expression,)):
             key = _related_key(row)
             scores[key] = scores.get(key, 0.0) - row['score']
     best = max(scores.values(), default=0.0) or 1.0
@@ -448,7 +453,7 @@ def related(conn, text, exclude=None):
     title_queries += [('{title} : (' + ' OR '.join(f'"{stem}"*' for stem in stems[start:start + 200]) + ')', None, 'mention')
                       for start in range(0, len(stems), 200)]
     for expression, target, why in title_queries:
-        for row in conn.execute(_RELATED_SQL.format(rank='0'), (expression,)):
+        for row in conn.execute(_RELATED_SQL.format(rank='0', kinds=kinds), (expression,)):
             if row['kind'] == 'block' and row['ref'] != row['page_id']:
                 continue
             title = phrase(row['title'])
@@ -457,7 +462,7 @@ def related(conn, text, exclude=None):
             elif why == 'mention' and title and _contains(query_tokens, title):
                 mentioned.add(_related_key(row))
     if source_phrase:
-        for row in conn.execute(_RELATED_SQL.format(rank='0'), (phrase_query(source_phrase),)):
+        for row in conn.execute(_RELATED_SQL.format(rank='0', kinds=kinds), (phrase_query(source_phrase),)):
             content = row['title'] or row['body']
             if any(phrase(match.group(1)) == source_phrase for match in WIKILINK.finditer(content)):
                 linked.add(_related_key(row))
@@ -498,7 +503,7 @@ def _clamp(value):
     return max(-100000.0, min(100000.0, float(value)))
 
 
-def apply(conn, body, *, applyai=True):
+def apply(conn, body, *, modules=MODULE_IDS):
     """Link every reference currently suggested for the accepted nodes; revision-checked and idempotent."""
     schema_maps._fields(body, {'map_id', 'revision', 'node_ids'})
     node_ids = body.get('node_ids')
@@ -512,7 +517,7 @@ def apply(conn, body, *, applyai=True):
         nodes = {node['id']: node for node in document['nodes']}
         if any(key not in nodes for key in node_ids):
             raise ValueError('A selected node is no longer in this map')
-        found, _, _ = _suggest(conn, document, applyai)
+        found, _, _ = _suggest(conn, document, modules)
         sourced, connected, changed = _targets(document), _connected(document), False
         edge_ids = {edge['id'] for edge in document['edges']}
         for node_id in node_ids:

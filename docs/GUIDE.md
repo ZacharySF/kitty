@@ -86,7 +86,8 @@ uv run kitty-web --demo           # the website, in a disposable workspace
 | --- | --- | --- |
 | ApplyAI (`applyai`) | Jobs and their commands | JobSpy's job aggregators |
 | Resumes (`resume`) | Resumes, in rika! or in a window of its own | Typst, which draws the pages |
-| Workspace (`workspace`) | Calendar, Aspire, Study, Notes, Flashcards | none; Study is [Cram](#study), an app you install |
+| Workspace (`workspace`) | Calendar, Aspire, Study, Notes | none; Study is [Cram](#study), an app you install |
+| Flashcards (`flashcards`) | Flashcards | none |
 | Math (`math`) | Math | the Math engine (SymPy) |
 | LearnHarness (`learnharness`) | The LearnHarness app, found with Ctrl + K | the app and its Node.js runtime |
 | Terminal (`terminal`) | herdr and Skills | herdr |
@@ -108,8 +109,9 @@ What crosses modules, such as job deadlines in the calendar, shows only while bo
 The selection is the `modules` list of [the build file](#builds). A workspace from before
 modules keeps all of them but the Brain; `config/modules.yaml` moves into
 `config/build.json` on the first open. A selection saved when resumes were still part of
-ApplyAI has them off until you turn them on. The database has one set of migrations for
-every module; turning one off never drops tables.
+ApplyAI has them off until you turn them on. Flashcards were part of Workspace: a workspace
+that had them keeps them on. A new one starts without Flashcards and Math. The database has one
+set of migrations for every module; turning one off never drops tables.
 
 ### External modules
 
@@ -235,7 +237,7 @@ The sidebar is the only navigation. Its places, by section:
 | Rika | **Chat** · **Brain** · **Terminal** (herdr, Skills) |
 
 Above them are the logo, which goes home, search, notifications, Settings and the next step. Only places
-whose module is on show; an add-on's page is a place of its own. A dot on a place means
+whose module is on show, and an old link to one that is off opens Home; an add-on's page is a place of its own. A dot on a place means
 something there waits for you: an approval in Chat, a due reminder in Jobs.
 
 A page's tabs and controls are in its header. The rarer things are in the header's **⋯**
@@ -371,7 +373,7 @@ Focus, Day off) and an empty one; Enter picks, the bin beside a name removes. **
 names opens it at the ones to add. While editing, type over a mode's name to change it.
 
 Every change is saved as you make it, in the build's `ui.home`. A card whose module is off is
-not drawn but keeps its place. A shared build leaves out your notes, pages and pictures.
+not drawn; its place stays empty until the module is on again. A shared build leaves out your notes, pages and pictures.
 
 The cards are Today, To do, Quick note, Study, Flashcards, Goals, New jobs, Applications
 and Agents. To do mixes tasks with job reminders; its field adds a task due today. In Quick

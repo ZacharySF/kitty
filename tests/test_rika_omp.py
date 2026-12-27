@@ -96,7 +96,7 @@ def _text(text: str) -> dict:
 def build(workspace, no_network):  # noqa: F811 - the fixture imported above
     made = []
 
-    def make(*, modules=("workspace",)):
+    def make(*, modules=("workspace", "flashcards")):
         app = SimpleNamespace(settings=workspace.settings, modules=modules, mutation_lock=threading.Lock(),
                               streams_closed=threading.Event())
         app.rika = Rika(app)

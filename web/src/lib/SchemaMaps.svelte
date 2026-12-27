@@ -1924,7 +1924,7 @@
     {label: "Copy colour", kbd: "Alt C", onselect: copyStyle},
     {label: "Paste colour", kbd: "Alt V", onselect: pasteStyle, disabled: !editable || !copiedStyle},
     {separator: true},
-    {label: "Make flashcards", onselect: () => void studyBranch("flashcards")},
+    ...(activeModules.enabled.includes("flashcards") ? [{label: "Make flashcards", onselect: () => void studyBranch("flashcards")}] : []),
     {label: "Quiz this branch", onselect: () => void studyBranch("quiz")},
     {label: "Start a session", onselect: () => void startBranchSession(), disabled: !editable},
     ...(node.source?.kind === "note_page" || node.map_id ? [{label: node.map_id ? "Open its map" : "Open its note", onselect: () => node && openCard(node)}] : []),
