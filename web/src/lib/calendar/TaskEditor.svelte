@@ -11,10 +11,11 @@
   import type { Cal, CalendarTask } from "./types";
 
   /** Every field of one task. */
-  let { task, calendars, subjects, pending, error, resolveTime, save, ondelete, onclose }: {
+  let { task, calendars, subjects, autofocus, pending, error, resolveTime, save, ondelete, onclose }: {
     task: CalendarTask;
     calendars: Cal[];
     subjects: Subject[];
+    autofocus: boolean;
     pending: boolean;
     error: string;
     resolveTime: (wall: string, zone: string) => Promise<string>;
@@ -24,17 +25,21 @@
   } = $props();
   const original = untrack(() => $state.snapshot(task)) as CalendarTask;
   let form = $state({ ...original });
+  let editor = $state<EditorForm>();
+  export const focusField = () => editor?.focusField();
+  /** Follows the task: its box can be ticked beside the open editor. */
+  let status = $derived(task.status);
   let due = $state(original.due.length > 10 ? localInput(original.due, false, original.timezone) : original.due);
   /** A completed task is history: its repeat belongs to the next one. */
-  const finished = original.status === "done";
+  const finished = $derived(task.status === "done");
   const PERIODS: Record<string, string> = { DAILY: "days", WEEKLY: "weeks", MONTHLY: "months", YEARLY: "years" };
 
-  function submit(status = form.status) {
+  function submit(next = status) {
     save(async () => {
-      const { id, revision, title, description, timezone, priority, tags, project, subject_id, calendar_id, repeat_frequency, repeat_interval, repeat_until } = $state.snapshot(form);
+      const { id, title, description, timezone, priority, tags, project, subject_id, calendar_id, repeat_frequency, repeat_interval, repeat_until } = $state.snapshot(form);
       const unmoved = original.due.length > 10 && timezone === original.timezone && due === localInput(original.due, false, timezone);
       return api<CalendarTask>("/calendar/tasks", {
-        id, revision, title, description, timezone, priority, tags, project, calendar_id, repeat_frequency, status,
+        id, revision: task.revision, title, description, timezone, priority, tags, project, calendar_id, repeat_frequency, status: next,
         due: due.length <= 10 ? due : unmoved ? original.due : await resolveTime(due, timezone),
         subject_id: subject_id ?? null,
         repeat_interval: repeat_frequency ? repeat_interval : 1,
@@ -44,7 +49,7 @@
   }
 </script>
 
-<EditorForm title="Task" closeLabel="Close task" {pending} {error} onsave={() => submit()} {ondelete} {onclose}>
+<EditorForm bind:this={editor} title="Task" {autofocus} closeLabel="Close task" {pending} {error} onsave={() => submit()} {ondelete} {onclose}>
   <label>Title<input required bind:value={form.title} /></label>
   <CalendarDateTime label="Due" timed="optional" bind:value={due} />
   <label>Repeat<Select label="Repeat" kind="list" bind:value={form.repeat_frequency} disabled={finished} options={REPEATS} /></label>
@@ -54,7 +59,7 @@
   {/if}
   <label>Notes<textarea rows="3" bind:value={form.description}></textarea></label>
   {#snippet more()}
-    <label>Status<Select label="Status" kind="list" bind:value={form.status}
+    <label>Status<Select label="Status" kind="list" bind:value={status}
       options={[{ value: "todo", label: "To do" }, { value: "doing", label: "In progress" }, { value: "done", label: "Done" }, { value: "cancelled", label: "Cancelled" }]} /></label>
     <label>Priority<Select label="Priority" kind="list" bind:value={form.priority}
       options={[{ value: "low", label: "Low" }, { value: "normal", label: "Normal" }, { value: "high", label: "High" }, { value: "urgent", label: "Urgent" }]} /></label>

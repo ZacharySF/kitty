@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { DeleteScope } from "./eventDelete";
 
-  /** Deleting a repeating event asks which of its days go. */
+  /** Deleting a repeating event or task asks which of its days go. */
   let { title, onchoose, onclose }: { title: string; onchoose: (scope: DeleteScope) => void; onclose: () => void } = $props();
   const id = $props.id();
   function modal(node: HTMLDialogElement) {

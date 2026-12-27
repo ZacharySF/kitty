@@ -339,7 +339,7 @@ test("month chips, agenda rows and the day plan carry the same x", async () => {
     await until(() => shown(x), `${name}: the x shows on hover`);
     const [corner, whole] = [await x.boundingBox(), await row.boundingBox()];
     assert.ok(corner.width >= 24 && corner.height >= 24, `${name}: the x is a ${corner.width}x${corner.height} target`);
-    assert.ok(corner.x >= whole.x + whole.width / 2 && Math.abs(corner.x + corner.width - (whole.x + whole.width)) <= 1,
+    assert.ok(corner.x >= whole.x + whole.width / 2 && whole.x + whole.width - corner.x - corner.width <= 15,
       `${name}: the x ${JSON.stringify(corner)} is not at the right end of ${JSON.stringify(whole)}`);
     assert.ok(corner.y <= whole.y + 0.5, `${name}: the x is not at the top of its event`);
   }

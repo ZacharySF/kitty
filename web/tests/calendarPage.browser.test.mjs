@@ -394,8 +394,6 @@ describe("beside the grid", () => {
       await task.waitFor();
       const [a, b] = [await rect(task), await rect(block(page, "Side by side"))];
       assert.ok(a.right <= b.left + 1 || b.right <= a.left + 1, "the task is drawn over the event");
-      // A press right after a drop is taken for the end of the drag.
-      await page.waitForTimeout(400);
       await task.getByRole("checkbox", { name: "Complete Write summary" }).click();
       await task.getByRole("checkbox", { name: "Reopen Write summary" }).click();
       await task.getByRole("checkbox", { name: "Complete Write summary" }).waitFor();
@@ -494,7 +492,7 @@ describe("beside the grid", () => {
         await page.getByRole("alert").filter({ hasText: "The disk is full." }).waitFor();
         assert.equal(await box.isChecked(), ticked, `${where}: the box shows what was not saved`);
       };
-      const box = () => page.getByRole("checkbox", { name: "Complete Stubborn" });
+      const box = () => page.getByRole("checkbox", { name: "Complete Stubborn" }).first();
       await refused(box(), false, "Week");
       await page.getByRole("button", { name: "Dismiss", exact: true }).click();
       await show(page, "Plan");
@@ -537,7 +535,7 @@ describe("beside the grid", () => {
       await menu(page, "Search");
       await page.keyboard.type("zzz");
       await menu(page, "All tasks");
-      await page.getByRole("region", { name: "All tasks" }).getByRole("button", { name: "Unrelated chore" }).waitFor();
+      await page.getByRole("region", { name: "All tasks" }).getByRole("button", { name: "Unrelated chore", exact: true }).waitFor();
       await page.keyboard.press("n");
       await page.getByRole("textbox", { name: "New task" }).waitFor();
     });
@@ -549,18 +547,18 @@ describe("beside the grid", () => {
       await menu(page, "All tasks");
       assert.equal(await page.evaluate(() => location.hash), "#calendar/tasks");
       const list = page.getByRole("region", { name: "All tasks" });
-      await list.getByRole("button", { name: "Undated errand" }).click();
+      await list.getByRole("button", { name: "Undated errand", exact: true }).click();
       const editor = page.getByRole("dialog", { name: "Task" });
       await editor.getByLabel("Title").fill("Errand in town");
       await editor.getByRole("button", { name: "Save" }).click();
-      await list.getByRole("button", { name: "Errand in town" }).waitFor();
+      await list.getByRole("button", { name: "Errand in town", exact: true }).waitFor();
       await list.getByRole("checkbox", { name: "Complete Errand in town" }).click();
       await list.getByText("Finished", { exact: true }).click();
       await list.getByRole("checkbox", { name: "Reopen Errand in town" }).waitFor();
       await page.getByRole("button", { name: "New task" }).click();
       await page.getByRole("textbox", { name: "New task" }).fill("water plants");
       await page.keyboard.press("Enter");
-      await list.getByRole("button", { name: "Water plants" }).waitFor();
+      await list.getByRole("button", { name: "Water plants", exact: true }).waitFor();
       await page.getByRole("button", { name: "Calendar", exact: true }).and(page.locator(".crumb")).click();
       await week(page).waitFor();
       await page.goBack();

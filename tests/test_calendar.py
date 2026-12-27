@@ -506,12 +506,62 @@ def test_recurring_task_history_edits_do_not_rewrite_recurrence_or_generate(api)
     edited = api.task({"id": completed["id"], "revision": completed["revision"], "title": "History note"})
     assert edited["completed_at"] == completed["completed_at"] and edited["next_task"] is None
     following = completed["next_task"]
-    for changes in ({"status": "todo"}, {"repeat_frequency": "WEEKLY"}, {"repeat_interval": 2}, {"repeat_until": "2026-12-31"}):
+    for changes in ({"repeat_frequency": "WEEKLY"}, {"repeat_interval": 2}, {"repeat_until": "2026-12-31"}):
         api.refused("/api/calendar/tasks", {"id": edited["id"], "revision": edited["revision"], **changes}, status=409)
     assert next(v for v in api.tasks() if v["id"] == following["id"])["repeat_frequency"] == "DAILY"
     changed_next = api.task({"id": following["id"], "revision": following["revision"], "repeat_frequency": "WEEKLY", "repeat_interval": 2})
     assert complete_task(api, changed_next)["next_task"]["due"] == "2026-10-29"
     assert next(v for v in api.tasks() if v["id"] == completed["id"])["repeat_frequency"] == "DAILY"
+
+
+def test_reopening_a_recurring_task_takes_back_its_untouched_next_one(api):
+    api.start("2026-10-14T17:00:00+00:00")
+    completed = complete_task(api, repeating_task(api))
+    reopened = api.task({"id": completed["id"], "revision": completed["revision"], "status": "todo"})
+    assert [(v["id"], v["status"]) for v in api.tasks()] == [(completed["id"], "todo")]
+    api.undo(reopened["undo_id"])
+    assert sorted((v["due"], v["status"]) for v in api.tasks()) == [("2026-10-01", "done"), ("2026-10-15", "todo")]
+    done = next(v for v in api.tasks() if v["status"] == "done")
+    following = next(v for v in api.tasks() if v["status"] == "todo")
+    api.task({"id": following["id"], "revision": following["revision"], "due": "2026-10-16"})
+    api.refused("/api/calendar/tasks", {"id": done["id"], "revision": done["revision"], "status": "todo"}, status=409)
+    assert len(api.tasks()) == 2
+
+
+def series_of_three(api):
+    """Two completed days of a daily task and the open third."""
+    api.start("2026-10-14T17:00:00+00:00")
+    first = complete_task(api, repeating_task(api, due="2026-10-14"))
+    api.start("2026-10-15T17:00:00+00:00")
+    second = complete_task(api, first["next_task"])
+    api.start("2026-10-16T17:00:00+00:00")
+    return first, second, second["next_task"]
+
+
+@pytest.mark.parametrize(("which", "scope", "left"), [
+    (0, "this", ["2026-10-15", "2026-10-16"]), (0, "future", []), (0, "all", []),
+    (1, "this", ["2026-10-14", "2026-10-16"]), (1, "future", ["2026-10-14"]), (1, "all", []),
+    # Without its open day a series goes on with the next one.
+    (2, "this", ["2026-10-14", "2026-10-15", "2026-10-17"]), (2, "future", ["2026-10-14", "2026-10-15"]), (2, "all", []),
+])
+def test_deleting_a_recurring_task_takes_what_was_asked_and_undo_brings_it_back(api, which, scope, left):
+    due = lambda: sorted(v["due"] for v in api.tasks())
+    item = series_of_three(api)[which]
+    deleted = api.task({"id": item["id"], "revision": item["revision"], "delete": True, "scope": scope})
+    assert due() == left and deleted["next_task"] is None
+    api.undo(deleted["undo_id"])
+    assert due() == ["2026-10-14", "2026-10-15", "2026-10-16"]
+    assert [v["due"] for v in api.tasks() if v["status"] == "todo"] == ["2026-10-16"]
+
+
+def test_a_day_skipped_from_a_recurring_task_leaves_the_one_before_reopenable(api):
+    _, second, third = series_of_three(api)
+    api.task({"id": third["id"], "revision": third["revision"], "delete": True, "scope": "this"})
+    api.task({"id": second["id"], "revision": second["revision"], "status": "todo"})
+    assert sorted((v["due"], v["status"]) for v in api.tasks()) == [("2026-10-14", "done"), ("2026-10-15", "todo")]
+    last = repeating_task(api, title="Ends", due="2026-10-16", repeat_until="2026-10-16")
+    api.task({"id": last["id"], "revision": last["revision"], "delete": True, "scope": "this"})
+    assert not [v for v in api.tasks() if v["title"] == "Ends"]
 
 
 def test_recurring_task_deletion_cancellation_and_creation_undo_keep_crud_behavior(api):
@@ -882,7 +932,29 @@ def test_task_and_calendar_saves_match_the_python_reference(api, workspace, tmp_
     python.execute("UPDATE calendar_history SET entity_id=?, after_json=replace(after_json, ?, ?)", (made["id"], twin, made["id"]))
     done = task({"id": made["id"], "revision": made["revision"], "status": "done"})
     assert done["next_task"]["due"] == "2026-10-31"
+    following = done["next_task"]["id"]
+    # The next one has its own random id on each side too; the scopes below name it.
+    other = python.execute("SELECT id FROM calendar_tasks WHERE previous_task_id=?", (made["id"],)).fetchone()[0]
+    python.execute("UPDATE calendar_tasks SET id=? WHERE id=?", (following, other))
+    python.execute("UPDATE calendar_history SET after_json=replace(after_json, ?, ?)", (other, following))
+    reopened = task({"id": made["id"], "revision": done["revision"], "status": "todo"})
+    assert stored(workspace.conn) == stored(python)
+    both(api, python, "/api/calendar/undo", {"id": reopened["undo_id"]}, lambda conn: calendar.undo(conn, reopened["undo_id"]))
+    assert stored(workspace.conn) == stored(python)
+    for scope in ("future", "all", "this"):
+        revision = lambda ident: workspace.conn.execute("SELECT revision FROM calendar_tasks WHERE id=?", (ident,)).fetchone()[0]
+        target = following if scope == "this" else made["id"]
+        gone = task({"id": target, "revision": revision(target), "delete": True, "scope": scope})
+        # The one made after a skipped day has a random id on each side.
+        masked.ids |= {row[0] for conn in (workspace.conn, python) for row in conn.execute("SELECT id FROM calendar_tasks WHERE id<>?", (following,))}
+        assert stored(workspace.conn) == stored(python), scope
+        both(api, python, "/api/calendar/undo", {"id": gone["undo_id"]}, lambda conn: calendar.undo(conn, gone["undo_id"]))
+        assert stored(workspace.conn) == stored(python), scope
+    done = next(item for item in api.tasks() if item["id"] == made["id"])
+    task({"id": following, "revision": revision(following), "description": "Touched"})
     for body in ({"id": made["id"], "revision": done["revision"], "status": "todo"},
+                 {"id": made["id"], "revision": done["revision"], "scope": "all"},
+                 {"id": made["id"], "revision": done["revision"], "delete": True, "scope": "some"},
                  {"id": made["id"], "revision": done["revision"], "repeat_interval": 3},
                  {"id": made["id"], "revision": 1, "title": "Stale"},
                  {"id": "missing", "revision": 1}, {"title": "x", "extra": 1}, {"title": "x", "delete": 1},
