@@ -1,13 +1,15 @@
 """Built-in feature modules: which of them a workspace has switched on.
 
-Eight independent modules sit on top of an always-on core (shell, settings, AI
+Nine independent modules sit on top of an always-on core (shell, settings, AI
 provider and budget, Rika's text chat):
 
 * ``applyai``   - jobs, discovery, sources, companies, profile, resumes, questions,
   preparation, recovery, applications, follow-ups, mail and career reports;
 * ``resume``    - writing resumes from one set of facts, drawn by Typst;
-* ``workspace`` - notes, documents, canvas, schema, backlinks, flashcards, study,
-  calendar, tasks and opportunities;
+* ``workspace`` - notes, documents, canvas, schema, backlinks, study, calendar, tasks
+  and opportunities;
+* ``flashcards`` - decks, cards and their review schedule (FSRS); part of ``workspace``
+  until migration 100, whose workspaces keep it on (kitty.core.builds.project.keep_flashcards);
 * ``math``      - topics, lessons, sprints and answer checking (SymPy);
 * ``learnharness`` - the LearnHarness study app;
 * ``terminal``  - rika!'s own pinned herdr session (kitty.core.terminal). Off means no
@@ -15,7 +17,7 @@ provider and budget, Rika's text chat):
 * ``voice``     - Rika's on-device speech to text (faster-whisper);
 * ``brain``     - every record and edit as a point in a 3D brain.
 
-Every module but ``workspace`` needs a pack, a download (docs/rust-core-design.md,
+Every module but ``workspace`` and ``flashcards`` needs a pack, a download (docs/rust-core-design.md,
 milestone 3): the Brain's web code, or the Python libraries and programs kitty.packs
 loads. A module can be on while its pack is missing (a workspace from before packs):
 its routes then answer 409 and its views say how to download it.
@@ -124,6 +126,12 @@ def _duplicate_key_problems(path: Path, node: Any) -> list[Any]:
     return problems
 
 
+def with_flashcards(selection: Iterable[str]) -> tuple[str, ...]:
+    """A selection from when Workspace held Flashcards, with the module it is now."""
+    chosen = set(selection)
+    return normalize_modules(chosen | {"flashcards"} if "workspace" in chosen else chosen)
+
+
 def parse_legacy_modules(path: Path) -> tuple[str, ...]:
     """The selection in a pre-build config/modules.yaml (kept only to migrate it)."""
     from kitty.config import ConfigError, ConfigProblem, _hint_for, _yaml_line, load_yaml
@@ -144,7 +152,7 @@ def parse_legacy_modules(path: Path) -> tuple[str, ...]:
             )
             for error in exc.errors()
         ]) from exc
-    return normalize_modules(parsed.enabled)
+    return with_flashcards(parsed.enabled)
 
 
 def load_modules(config_dir: Path) -> tuple[str, ...]:

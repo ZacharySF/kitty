@@ -14,7 +14,7 @@
   import { homeModes, saveModes, useMode } from "./home/modes.svelte";
   import ModeStrip from "./home/ModeStrip.svelte";
   import { pastedPictures, readPicture } from "./home/picture";
-  import { addressId, ASK, boardOf, linkOf, NEW_NOTE, pictureId, pictureSize, pieceOf, piecesOf, SHORTCUT, writtenId, type Piece } from "./home/pieces";
+  import { addressId, ASK, linkOf, NEW_NOTE, pictureId, pictureSize, pieceOf, SHORTCUT, standing, writtenId, type Piece } from "./home/pieces";
   import Icon from "./Icon.svelte";
   import { activeModules } from "./modules.svelte";
   import { createQuickNote, TINTS } from "./quickNotes";
@@ -44,11 +44,12 @@
 
   const modes = $derived(homeModes());
   const mode = $derived(modes.mode);
-  const pieces = $derived(piecesOf(mode, activeModules.enabled, activeModules.views));
+  const stands = $derived(standing(mode, activeModules.enabled, activeModules.views));
+  const pieces = $derived(stands.pieces);
   /** On the board but not saved with it yet: a note without words, a picture on its way to being stored. */
   let loose = $state.raw<readonly Item[]>([]);
   const isLoose = (id: string) => loose.some((one) => one.id === id);
-  const items = $derived([...boardOf(pieces, mode.places), ...loose]);
+  const items = $derived([...stands.items, ...loose]);
   const on = $derived(new Set(pieces.map((piece) => piece.id)));
   const known = $derived(new Map(pieces.map((piece) => [piece.id, piece])));
   const pieceFor = (id: string): Piece | null => known.get(id) ?? pieceOf(id, activeModules.enabled, activeModules.views);
@@ -91,9 +92,9 @@
   }
   const reorder = (ids: string[]) => change({ cards: [...ids.filter((id) => id !== ASK && !isLoose(id)), ...hidden()] });
   type Spot = { x: number; y: number };
-  /** Something new stands with its middle at `at`, or as near as there is room; else in the first free place. Nothing moves for it. */
+  /** Something new stands with its middle at `at`, or as near as there is room; else in the first free place that nothing off was given. Nothing moves for it. */
   const stand = (id: string, size: Size, at?: Spot): Item =>
-    at ? { id, ...free(items, size, { x: Math.round(at.x - size.w / 2), y: Math.round(at.y - size.h / 2) }) } : arrange([...items.map((item) => item.id), id], saved(items), () => size).at(-1)!;
+    at ? { id, ...free(items, size, { x: Math.round(at.x - size.w / 2), y: Math.round(at.y - size.h / 2) }) } : arrange([...items, ...stands.off, { id }].map((item) => item.id), saved([...items, ...stands.off]), () => size).at(-1)!;
   function add(id: string, size = pieceFor(id)!.size, at?: Spot) {
     change({ cards: [...mode.cards, id], places: { ...mode.places, ...saved([stand(id, size, at)]) } });
   }

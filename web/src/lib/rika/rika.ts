@@ -477,6 +477,7 @@ const SUGGESTIONS: Record<string, readonly string[]> = {
   quick_note: ["Turn this into a task", "File this note in the right place"],
   sheet: ["Summarize this sheet", "What patterns show up here?", "Add a row for today"],
 };
-export function focusSuggestions(kind: string | null | undefined): readonly string[] {
-  return (kind && SUGGESTIONS[kind]) || [];
+export function focusSuggestions(kind: string | null | undefined, enabled: readonly string[]): readonly string[] {
+  const asks = (kind && SUGGESTIONS[kind]) || [];
+  return enabled.includes("flashcards") ? asks : asks.filter((ask) => !ask.startsWith("Make flashcards"));
 }

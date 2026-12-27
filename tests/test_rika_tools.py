@@ -10,13 +10,14 @@ import pytest
 from kitty.core import note_blocks, notes, schema_maps
 from kitty.core.rika import commands, tools
 from kitty.core.rika.tools import Context, ToolError, validate
+from kitty.modules import MODULE_IDS
 
 REGISTRY = tools.registry()
 
 
 @pytest.fixture
 def ctx(workspace):
-    app = SimpleNamespace(settings=workspace.settings, modules=("workspace", "terminal"), mutation_lock=threading.Lock())
+    app = SimpleNamespace(settings=workspace.settings, modules=("workspace", "flashcards", "terminal"), mutation_lock=threading.Lock())
     return Context(app, workspace.conn)
 
 
@@ -40,7 +41,8 @@ def test_every_tool_declares_a_closed_documented_schema_and_an_honest_effect():
         assert schema["type"] == "object" and schema["additionalProperties"] is False, tool.name
         assert set(schema["required"]) <= set(schema["properties"]), tool.name
         assert all(item.get("description") or item["type"] == "array" for item in schema["properties"].values()), tool.name
-        assert tool.spec()["function"]["name"] == tool.name and tool.description
+        assert tool.spec(MODULE_IDS)["function"] == {"name": tool.name, "description": tool.description, "parameters": schema}
+        assert tool.description
         assert tool.effect in tools.EFFECTS
         # A file Rika wrote after a yes can be taken back while nobody changed it since.
         writes = tool.name in ("create_file", "edit_file")

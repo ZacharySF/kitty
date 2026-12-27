@@ -211,9 +211,8 @@ def test_disabled_modules_are_neither_listed_nor_returned(workspace, tmp_path):
         app.close()
     assert_contract(result)
     sections = {section["id"] for section in result["sections"]}
-    assert sections == {"calendar", "opportunities", "study", "flashcards", "notes", "quick-notes", "sheets", "schema",
-                        "documents"}
-    assert not [node for node in result["nodes"] if node["section"] in {"jobs", "applications", "reminders"}]
+    assert sections == {"calendar", "opportunities", "study", "notes", "quick-notes", "sheets", "schema", "documents"}
+    assert not [node for node in result["nodes"] if node["section"] in {"jobs", "applications", "reminders", "flashcards"}]
     assert web_brain.brain(conn, modules=())["nodes"] == []
 
 

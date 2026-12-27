@@ -16,7 +16,7 @@ export function megabytes(bytes: number | null): string {
 
 /** What a module is for in five words at most, where the registry's own line says more. */
 const SHORT: Record<string, string> = {
-  workspace: "Notes, calendar, goals and flashcards",
+  workspace: "Notes, calendar and goals",
   voice: "Talk with Rika out loud",
   brain: "Your workspace in 3D",
 };
@@ -76,9 +76,11 @@ export function preselect(
     .map((item) => item.id);
 }
 
-/** First run's base: every module that needs no download. */
+/** Off in a new workspace until someone asks for them, download or not. */
+const ASKED_FOR: readonly ModuleId[] = ["flashcards", "math"];
+/** First run's base: every module that needs no download, but those to ask for. */
 export function withoutDownload(available: ModuleInfo[], packs: PacksState | null): ModuleId[] {
-  return available.filter((item) => moduleReady(item, packs)).map((item) => item.id);
+  return available.filter((item) => moduleReady(item, packs) && !ASKED_FOR.includes(item.id)).map((item) => item.id);
 }
 
 export interface Totals {
@@ -113,7 +115,7 @@ export const sameSelection = (a: readonly string[], b: readonly string[]) => a.l
 
 /** First run's question: what someone will use rika! for, and the modules each answer turns on. */
 export const USES: { id: string; label: string; modules: ModuleId[] }[] = [
-  { id: "study", label: "Studying", modules: ["workspace", "math"] },
+  { id: "study", label: "Studying", modules: ["workspace"] },
   { id: "jobs", label: "Finding a job", modules: ["applyai", "workspace"] },
   { id: "agents", label: "Building with agents", modules: ["terminal", "workspace", "brain"] },
   { id: "notes", label: "Notes and a calendar", modules: ["workspace"] },

@@ -3,6 +3,7 @@
   import { api } from "../api";
   import EmptyState from "../EmptyState.svelte";
   import Icon from "../Icon.svelte";
+  import { activeModules } from "../modules.svelte";
   import PageActions from "../PageActions.svelte";
   import Popover from "../ui/Popover.svelte";
   import { useWorkspaceContext } from "../workspaceContext.svelte";
@@ -152,7 +153,7 @@
 <PageActions>
   <button type="button" class="icon-button" aria-label="Undo last review" title="Undo last review" disabled={busy} onclick={undo}><Icon name="undo" size={16} /></button>
   {#if card && !editing}
-    {#if revealed}
+    {#if revealed && activeModules.enabled.includes("workspace")}
       <Popover label="Related" placement="bottom-end">
         {#snippet trigger(props)}<button type="button" class="icon-button asks" aria-label="Related" title="Related" {...props}><Icon name="link" size={16} /></button>{/snippet}
         <div class="related"><Related text={`${card?.front}\n${back}`} noteId={card?.note_id} onopen={onreference} /></div>

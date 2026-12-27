@@ -1,7 +1,7 @@
 import { safeHref } from "../blockText.ts";
 import type { NoteKind } from "../notes/place.ts";
 import { searchPages } from "../places.ts";
-import { noteLink, viewEnabled, viewFromHash, type AnyView, type Externals, type NavItem } from "../workspace.ts";
+import { navigation, noteLink, viewEnabled, viewFromHash, type AnyView, type Externals, type NavItem } from "../workspace.ts";
 import { arrange, COLUMNS, ROW, WIDE, type Item, type Size } from "./board.ts";
 import { shownCards, type Card, type HomeMode } from "./modes.ts";
 
@@ -83,6 +83,15 @@ export function pieceOf(id: string, enabled: readonly string[], external: Extern
 }
 export function piecesOf(mode: Pick<HomeMode, "cards">, enabled: readonly string[], external: Externals): Piece[] {
   return [ASK, ...mode.cards.filter((id) => id !== ASK)].flatMap((id) => pieceOf(id, enabled, external) ?? []);
+}
+const EVERY_MODULE = [...new Set(navigation.flatMap((item) => item.module ?? []))];
+/** A mode's pieces and where each stands. The place given to one whose module is off stays empty (`off`), so nothing moves into it. */
+export function standing(mode: Pick<HomeMode, "cards" | "places">, enabled: readonly string[], external: Externals): { pieces: Piece[]; items: Item[]; off: Item[] } {
+  const pieces = piecesOf(mode, enabled, external);
+  const on = new Set(pieces.map((piece) => piece.id));
+  const off = piecesOf({ cards: mode.cards.filter((id) => mode.places?.[id] && !on.has(id)) }, EVERY_MODULE, external).filter((piece) => !on.has(piece.id));
+  const items = boardOf([...pieces, ...off], mode.places);
+  return { pieces, items: items.slice(0, pieces.length), off: items.slice(pieces.length) };
 }
 /** Where every piece stands: its saved place, or the first that is free. */
 export function boardOf(pieces: readonly Piece[], places: HomeMode["places"] = {}): Item[] {

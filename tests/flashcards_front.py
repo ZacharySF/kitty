@@ -107,7 +107,7 @@ class FlashcardFront:
 
 @contextmanager
 def flashcard_front(tmp_path: Path, name: str = "root"):
-    settings = make_root(tmp_path / name, ("workspace",), careers=False)
+    settings = make_root(tmp_path / name, ("workspace", "flashcards"), careers=False)
     clock = tmp_path / f"{name}-clock.txt"
     clock.write_text(datetime(2026, 10, 14, 12, tzinfo=timezone.utc).isoformat(), encoding="utf-8")
     with front_site(settings, env={"KITTY_TEST_CLOCK": str(clock)}) as running:

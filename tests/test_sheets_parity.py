@@ -391,12 +391,11 @@ def test_search_and_the_block_api_see_sheets_as_the_python_core_does(workspace):
         linked = site.request(url("/api/blocks/backlinks", {"id": seeded["root"]}))[1]
         assert linked["links"]["count"] == 1 and linked["mentions"]["count"] == 1 and linked["target"]["kind"] == "sheet"
 
-        applyai = "applyai" in DEFAULT_MODULES
         status, answer = site.request(url("/api/schema/backlinks", {"map_id": str(seeded["map"]["id"])}))
-        assert status == 200 and answer == json.loads(json.dumps(backlinks.suggestions(conn, seeded["map"]["id"], applyai=applyai)))
+        assert status == 200 and answer == json.loads(json.dumps(backlinks.suggestions(conn, seeded["map"]["id"], modules=DEFAULT_MODULES)))
         assert any(ref["kind"] == "sheet" and ref["view"] == "sheets"
                    for item in answer["suggestions"] for ref in item["references"]), answer
         for query in ({"term": "photosynthesis"}, {"term": "zygomorphic", "exclude": f"sheet:{seeded['other']['id']}"}):
             status, answer = site.request(url("/api/schema/backlinks", query))
-            expected = backlinks.mentions(conn, query["term"], query.get("exclude"), applyai=applyai)
+            expected = backlinks.mentions(conn, query["term"], query.get("exclude"), modules=DEFAULT_MODULES)
             assert status == 200 and answer == json.loads(json.dumps(expected)), query

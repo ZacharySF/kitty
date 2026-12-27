@@ -15,7 +15,13 @@
     {
       "id": "workspace",
       "label": "Workspace",
-      "description": "Write notes, plan your days and review cards on a schedule",
+      "description": "Write notes and plan your days",
+      "packs": []
+    },
+    {
+      "id": "flashcards",
+      "label": "Flashcards",
+      "description": "Review cards on a schedule",
       "packs": []
     },
     {
@@ -49,7 +55,7 @@
       "packs": ["brain"]
     }
   ],
-  "default": ["applyai", "resume", "workspace", "math", "learnharness", "terminal", "voice"],
+  "default": ["applyai", "resume", "workspace", "flashcards", "math", "learnharness", "terminal", "voice"],
   "packs": [
     {
       "id": "discovery",

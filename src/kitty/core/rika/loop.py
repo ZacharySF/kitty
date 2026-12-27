@@ -44,6 +44,7 @@ import queue
 import re
 import threading
 import time
+from collections.abc import Collection
 from contextlib import closing, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -118,6 +119,13 @@ changes nothing; mention it to the user if it matters."""
 #: Said instead while she may not.
 NO_REACH = "You cannot read the user's files or their chats with coding agents; they can allow it in Settings → Rika → Files and omp."
 AWAY = "This request came from the user's phone. Their files and chats with coding agents stay on the computer: they can ask you there."
+
+
+def instructions(modules: Collection[str]) -> str:
+    """SYSTEM without the parts of the app that are off."""
+    return SYSTEM if "flashcards" in modules else SYSTEM.replace(" flashcards,", "", 1)
+
+
 #: The volatile part of the system prompt, sent after the cacheable part.
 CONTEXT = "Today is {today} ({timezone}). Active modules: {modules}."
 #: Reply models that ran no model, so they spent no tokens.
@@ -737,7 +745,7 @@ class Rika:
     def _system(self, conn, looking: dict | None = None, *, here: bool = True) -> dict:
         """The system message: instructions and every preference (cacheable), then the context lines."""
         may = REACH if reach.allowed(self.app.settings) else NO_REACH
-        parts = (SYSTEM, may if here else AWAY, memory.preferences_prompt(conn))
+        parts = (instructions(self.app.modules), may if here else AWAY, memory.preferences_prompt(conn))
         return llm.system("\n\n".join(filter(None, parts)), self._context(conn, looking))
 
     def _recall(self, conn, text: str) -> list[dict]:
@@ -837,7 +845,7 @@ class Rika:
                     *earlier,
                     *self._recall(conn, turn.job.text),
                     {"role": "user", "content": pictures.content(self.app.settings.data_dir, turn.job.text, turn.job.images)}]
-        specs = [tool.spec() for tool in available.values()]
+        specs = [tool.spec(self.app.modules) for tool in available.values()]
         escalations = 0
         for _step in range(MAX_STEPS):
             reply = self._complete(turn, tier, messages, specs, on_token=lambda text: self._token(turn, text))

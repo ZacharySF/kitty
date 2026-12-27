@@ -18,7 +18,7 @@ export const navigation = [
   { id: "sheets", label: "Sheets", icon: "sheets", module: "workspace" },
   { id: "schema", label: "Mind maps", icon: "schema", module: "workspace" },
   { id: "documents", label: "Documents", icon: "documents", module: "workspace" },
-  { id: "flashcards", label: "Flashcards", icon: "flashcards", module: "workspace" },
+  { id: "flashcards", label: "Flashcards", icon: "flashcards", module: "flashcards" },
   { id: "math", label: "Math", icon: "math", module: "math" },
   { id: "jobs", label: "Find jobs", icon: "jobs", module: "applyai" },
   { id: "queue", label: "Apply to jobs", icon: "queue", module: "applyai" },
@@ -220,7 +220,7 @@ const shortcutGroups: ShortcutGroup[] = [
   },
   {
     title: "Flashcards",
-    module: "workspace",
+    module: "flashcards",
     shortcuts: [
       ["N", "New card"],
       ["Space", "Turn the card"],

@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from "../Icon.svelte";
+  import { activeModules } from "../modules.svelte";
   import { rikaFocus } from "./focus.svelte";
   import { cleanFocus, focusSuggestions } from "./rika";
   import { rika } from "./session.svelte";
@@ -9,7 +10,7 @@
    * of that one message, and a few things worth asking about it. Nothing shows while nothing is open.
    */
   const item = $derived(cleanFocus(rikaFocus.item));
-  const suggestions = $derived(rikaFocus.skip ? [] : focusSuggestions(item?.kind).slice(0, 2));
+  const suggestions = $derived(rikaFocus.skip ? [] : focusSuggestions(item?.kind, activeModules.enabled).slice(0, 2));
 </script>
 
 {#if item}

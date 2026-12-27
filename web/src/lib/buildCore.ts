@@ -87,7 +87,7 @@ export const DEFAULT_BUILD: Build = {
   name: "",
   author: "",
   description: "",
-  modules: ["applyai", "resume", "workspace", "math", "learnharness", "terminal", "voice"],
+  modules: ["applyai", "resume", "workspace", "flashcards", "math", "learnharness", "terminal", "voice"],
   settings: {},
   theme: { base: "kitty", tokens: {}, css: "" },
   ui: {

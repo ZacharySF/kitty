@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from "../Icon.svelte";
+  import { activeModules } from "../modules.svelte";
   import Popover from "../ui/Popover.svelte";
   import Select from "../ui/Select.svelte";
   import { findLinkable } from "./api";
@@ -7,7 +8,8 @@
 
   /** Links something rika! holds (a note, a task, a job, a study session…) to a goal: search, then choose one. */
   let { linked, onpick, compact = false }: { linked: Set<string>; onpick: (item: Linkable) => Promise<boolean>; /** Only a plus, beside a list's heading. */ compact?: boolean } = $props();
-  const KINDS = [{ value: "", label: "Everything" }, ...(Object.entries(KIND_LABEL) as [LinkKind, string][]).map(([value, label]) => ({ value, label }))];
+  const kinds = $derived([{ value: "", label: "Everything" }, ...(Object.entries(KIND_LABEL) as [LinkKind, string][])
+    .filter(([value]) => value !== "math_topic" || activeModules.enabled.includes("math")).map(([value, label]) => ({ value, label }))]);
 
   let open = $state(false);
   let query = $state("");
@@ -55,7 +57,7 @@
   {/snippet}
   <div class="picker">
     <input type="search" bind:value={query} placeholder="Search notes, tasks, jobs…" aria-label="Search items to link" data-autofocus />
-    <Select label="Kind of item" kind="list" bind:value={kind} options={KINDS} />
+    <Select label="Kind of item" kind="list" bind:value={kind} options={kinds} />
     {#if error}
       <p class="note" role="alert">{error}</p>
     {:else if !items}

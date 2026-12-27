@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
   import { api, type Bootstrap } from "./lib/api";
-  import { BARE, isView, navItem, navigation, noteLink, viewEnabled, viewFromHash, type AnyView, type NoteLink, type View } from "./lib/workspace";
+  import { BARE, isView, moduleOf, navItem, navigation, noteLink, viewEnabled, viewFromHash, type AnyView, type NoteLink, type View } from "./lib/workspace";
   import { isNoteKind, type NoteKind } from "./lib/notes/place";
   import { placeOf, placeSections, stepPlace } from "./lib/places";
   import { activeModules, setActiveModules } from "./lib/modules.svelte";
@@ -81,6 +81,7 @@
   const external = $derived(activeModules.views);
   const applyai = $derived(enabled.includes("applyai"));
   const studyTools = $derived(enabled.includes("workspace"));
+  const cards = $derived(enabled.includes("flashcards"));
   const terminal = $derived(enabled.includes("terminal"));
   // The Brain is a place only with its pack's files here.
   const sections = $derived(placeSections(enabled.filter(id => id !== "brain" || !activeModules.missing.includes("brain")), external));
@@ -157,13 +158,15 @@
     route(activeTab, true);
     focusPage();
   }
+  const pending = (target: View) => workspace?.modules.configured.some(id => id === moduleOf(target));
   function disabledNotice(target: AnyView) {
     if (!isView(target)) return "That add-on page is not available. Add-on changes apply after you restart rika!.";
     const owner = navigation.find(item => item.id === target);
     const info = workspace?.modules.available.find(item => item.id === owner?.module);
-    const pending = owner?.module && workspace?.modules.configured.includes(owner.module);
-    return `${owner?.label ?? "That page"} needs the ${info?.label ?? owner?.module} module. ${pending ? "It starts after you restart rika!." : "Turn it on in Settings, then restart rika!."}`;
+    return `${owner?.label ?? "That page"} needs the ${info?.label ?? owner?.module} module. ${pending(target) ? "It starts after you restart rika!." : "Turn it on in Settings, then restart rika!."}`;
   }
+  /** An old link or tab of a page that is off opens Home without a word, unless the page is on its way. */
+  const lateNotice = (target: AnyView) => (isView(target) && !pending(target) ? "" : disabledNotice(target));
   function navigate(next: AnyView) {
     if (workspace && !viewEnabled(next, enabled, external)) { moduleNotice = disabledNotice(next); return false; }
     sidebar?.close();
@@ -215,11 +218,11 @@
   /** Text another page would make a card of: opens Flashcards, then hands it on. */
   function handToCards(event: Event) {
     const { type, detail } = event as CustomEvent;
-    if (!studyTools || view === "flashcards" || detail?.routed || !navigate("flashcards")) return;
+    if (!cards || view === "flashcards" || detail?.routed || !navigate("flashcards")) return;
     void tick().then(() => window.dispatchEvent(new CustomEvent(type, { detail: { ...detail, routed: true } })));
   }
   function quickAddCard(event: Event) {
-    if (studyTools) quickCard = { deck: (event as CustomEvent<{ deck_id?: number }>).detail?.deck_id || null };
+    if (cards) quickCard = { deck: (event as CustomEvent<{ deck_id?: number }>).detail?.deck_id || null };
   }
 
   let bootstrapRequest = 0;
@@ -250,7 +253,7 @@
     let next: AnyView = link?.view ?? viewFromHash(hash) ?? "today";
     let redirected = false;
     if (workspace && !viewEnabled(next, enabled, external)) {
-      moduleNotice = disabledNotice(next);
+      moduleNotice = lateNotice(next);
       next = "today";
       redirected = true;
     }
@@ -280,7 +283,7 @@
     if (!blocked.length) return;
     untrack(() => {
       for (const tab of blocked) {
-        moduleNotice = disabledNotice(tab.view);
+        moduleNotice = lateNotice(tab.view);
         show(tab, "today");
         if (tab.id === activeId) route(tab, true);
       }
@@ -488,12 +491,12 @@
     onadd={applyai ? () => (addJob = true) : undefined}
     onhelp={() => (help = true)}
     onreload={() => void reloadConfig()}
-    onnewcard={studyTools ? () => (quickCard = { deck: null }) : undefined}
+    onnewcard={cards ? () => (quickCard = { deck: null }) : undefined}
     onterminal={terminal ? () => navigate("herdr") : undefined}
     ontheme={() => (carousel = true)}
   />{/if}
 {#if help}<KeyboardHelp {enabled} onclose={() => (help = false)} />{/if}
-{#if quickCard && studyTools}<QuickCard deck={quickCard.deck} onclose={() => (quickCard = null)} />{/if}
+{#if quickCard && cards}<QuickCard deck={quickCard.deck} onclose={() => (quickCard = null)} />{/if}
 {#if addJob && applyai}<AddJob
     {workspace}
     onclose={() => (addJob = false)}

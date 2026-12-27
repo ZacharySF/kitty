@@ -7,6 +7,7 @@
   import { editedAt, shownTitle, type KindProps, type Notebook, type PageSummary } from "./notes/place";
   import { api, apiFetch, apiObjectUrl, followApiLink, type TaskRecord } from "./api";
   import AIReview from "./AIReview.svelte";
+  import { activeModules } from "./modules.svelte";
   import NoteReferences from "./NoteReferences.svelte";
   import NoteOutline, { type BlocksResult } from "./NoteOutline.svelte";
   import { BLOCK_DRAG_TYPE, pageQuery } from "./BlockEditor.svelte";
@@ -1724,7 +1725,7 @@
     { label: "Send to back", onselect: () => reorderSelection(false) },
     ...(doc.layers.length > 1 ? [{ separator: true as const }, ...doc.layers.map((layer) => ({ label: `On ${layer.name}`,
       checked: selectedElements.every((e) => e.layer === layer.id), disabled: layer.locked, onselect: () => moveSelectionToLayer(layer.id) }))] : []),
-    ...(selectedText ? [{ separator: true as const }, { label: "Make flashcards", onselect: makeFlashcards }, { label: "Summarize…", onselect: previewSummary }] : []),
+    ...(selectedText ? [{ separator: true as const }, ...(activeModules.enabled.includes("flashcards") ? [{ label: "Make flashcards", onselect: makeFlashcards }] : []), { label: "Summarize…", onselect: previewSummary }] : []),
   ]);
   onMount(() => {
     followMirrors();
