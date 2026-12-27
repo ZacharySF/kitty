@@ -513,6 +513,57 @@ describe("one mind-map editor", () => {
     await context.close();
   });
 
+  test("a session on a topic starts the timer in the sidebar, and the map stays", async () => {
+    const { page, problems, context } = await open("schema", { viewport: DESKTOP });
+    page.on("dialog", (dialog) => void dialog.accept());
+    const { nodes } = await newMindMap(page, "Tides");
+    await nodes.first().click();
+    const asked = page.waitForRequest((request) => request.url().endsWith("/api/study/timer") && request.method() === "POST");
+    await topicAction(page, "Start a session");
+    assert.deepEqual((({ action, notes }) => ({ action, notes }))((await asked).postDataJSON()), { action: "start", notes: "Tides" });
+    await page.locator(".next").getByText(/^\d\d:\d\d$/).waitFor();
+    assert.match(await page.evaluate(() => location.hash), /^#schema/);
+    // While one runs there is no second: why stays on the map until it is read.
+    await topicAction(page, "Start a session");
+    const why = page.getByRole("region", { name: "Mental schema maps" }).getByRole("alert").filter({ hasText: "before starting another" });
+    await why.waitFor();
+    await page.waitForTimeout(2600);
+    assert.equal(await why.count(), 1, "the reason went away by itself");
+    await page.getByRole("button", { name: "What's next" }).click();
+    await page.locator(".next-list").getByRole("button", { name: "Stop", exact: true }).click();
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("a map of a class that was deleted still starts a session, and a mention of a class opens where classes are", async () => {
+    const { item } = await app.kitty.request("/study/subjects", { action: "save", name: "Oceanography", color: "#4c9be8" });
+    const { page, problems, context } = await open("schema", { viewport: DESKTOP });
+    page.on("dialog", (dialog) => void dialog.accept());
+    const { nodes } = await newMindMap(page, "Oceanography");
+    await savedMap(page);
+    await pageAction(page, "Mentions…");
+    const mentions = page.getByRole("complementary", { name: "Mentions" });
+    assert.equal(await mentions.getByRole("link", { name: /Class/ }).first().getAttribute("href"), "#settings/advanced");
+    await mentions.getByRole("button", { name: "Close" }).click();
+    await pageAction(page, "Add a class or note…");
+    await page.getByRole("combobox", { name: "Add a class" }).click();
+    await page.getByRole("option", { name: "Oceanography" }).click();
+    await page.waitForFunction(() => document.querySelectorAll("svg.stage [data-node]").length === 5);
+    await savedMap(page);
+    await app.kitty.request("/study/subjects", { action: "delete", id: item.id, revision: item.revision });
+    await page.reload();
+    await editable(page);
+    await nodes.first().click();
+    const asked = page.waitForRequest((request) => request.url().endsWith("/api/study/timer") && request.method() === "POST");
+    await topicAction(page, "Start a session");
+    assert.equal((await asked).postDataJSON().subject_id, null);
+    await page.locator(".next").getByText(/^\d\d:\d\d$/).waitFor();
+    await page.getByRole("button", { name: "What's next" }).click();
+    await page.locator(".next-list").getByRole("button", { name: "Stop", exact: true }).click();
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
   test("the outline finds a topic, unfolds its branch and brings it into view", async () => {
     const { page, problems, context } = await open("schema");
     await newMindMap(page, "Outline map");

@@ -441,7 +441,7 @@ const SUGGESTIONS: Record<string, readonly string[]> = {
   calendar_range: ["What's on this week?", "Find me a free hour", "What's overdue?"],
   calendar_event: ["What should I prepare for this?", "Move this to tomorrow"],
   deck: ["Quiz me on this deck", "Which cards do I keep missing?", "Add a few cards to this deck"],
-  study_subject: ["What should I study next?", "Quiz me on this subject", "Plan my study week"],
+  course: ["What should I study next?", "When is my exam?", "Plan my study week"],
   math_topic: ["Explain this topic simply", "Give me a practice problem"],
   job: ["How well do I match this job?", "What should my cover letter stress?", "Save this job"],
   application: ["What's the next step here?", "Draft a follow-up note"],

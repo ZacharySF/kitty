@@ -22,6 +22,7 @@
   import AgentSettings from "./agents/AgentSettings.svelte";
   import ApplyAccounts from "./ApplyAccounts.svelte";
   import BackupSettings from "./BackupSettings.svelte";
+  import ClassSettings from "./ClassSettings.svelte";
   import BuildSettings from "./BuildSettings.svelte";
   import ConnectedApps from "./ConnectedApps.svelte";
   import DesktopSettings from "./DesktopSettings.svelte";
@@ -133,7 +134,7 @@
       {:else if shown === "devices"}<Devices /><ConnectedApps /><PhoneSettings />
       {:else if shown === "agents"}<AgentSettings />
       {:else if shown === "backup"}<BackupSettings />
-      {:else}<DesktopSettings />{#if workspace}<TagSettings />{/if}<BuildSettings />{/if}
+      {:else}<DesktopSettings />{#if workspace}<ClassSettings /><TagSettings />{/if}<BuildSettings />{/if}
     </div>
   {/key}
 </div>

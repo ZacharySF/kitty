@@ -59,12 +59,9 @@ def test_phrases_ignore_short_labels_stopwords_and_match_plurals_on_word_boundar
     assert 'neural-networks' in reference['snippet']
 
 
-def test_sources_cover_study_calendar_jobs_and_flashcards(workspace):
+def test_sources_cover_classes_calendar_jobs_and_flashcards(workspace):
     conn = workspace.conn
     subject = conn.execute("INSERT INTO study_subjects(name) VALUES('Linear Algebra')").lastrowid
-    project = conn.execute("INSERT INTO study_projects(name) VALUES('Linear algebra problem set')").lastrowid
-    task = conn.execute("INSERT INTO study_tasks(title,checklist_json) VALUES('Homework',?)",
-                        (json.dumps([{'id': 'a', 'text': 'Eigenvalues for linear algebra', 'done': False}]),)).lastrowid
     conn.execute("""INSERT INTO calendar_events(id,calendar_id,title,start,end,timezone,data,updated_at)
         VALUES('evt1','personal','Exam','2026-02-01','2026-02-02','UTC',?,?)""", (json.dumps({'description': 'Linear algebra midterm'}), STAMP))
     conn.execute("INSERT INTO calendar_tasks(id,data,updated_at) VALUES('tsk1',?,?)",
@@ -78,7 +75,7 @@ def test_sources_cover_study_calendar_jobs_and_flashcards(workspace):
     conn.commit()
     result = backlinks.mentions(conn, 'linear algebra')
     found = {(ref['kind'], ref['id']): ref['view'] for ref in result['references']}
-    assert found == {('study_subject', subject): 'study', ('study_project', project): 'study', ('study_task', task): 'study',
+    assert found == {('study_subject', subject): 'settings',
                      ('calendar_event', 'evt1'): 'calendar', ('calendar_task', 'tsk1'): 'calendar',
                      ('flashcard_deck', deck): 'flashcards', ('job', job): 'jobs'}
     assert result['scanned']['job'] == 1 and result['scanned']['flashcard_deck'] == 2

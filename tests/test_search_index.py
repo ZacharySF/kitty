@@ -127,8 +127,6 @@ def test_prefixes_diacritics_substrings_cjk_ranking_and_highlights(workspace):
 def test_other_sources_follow_their_tables_and_modules(workspace):
     conn = workspace.conn
     subject = conn.execute("INSERT INTO study_subjects(name) VALUES('Quantum optics')").lastrowid
-    task = conn.execute("INSERT INTO study_tasks(title,checklist_json) VALUES('Homework',?)",
-                        (json.dumps([{"id": "a", "text": "Quantum tunnelling", "done": False}]),)).lastrowid
     conn.execute("""INSERT INTO calendar_events(id,calendar_id,title,start,end,timezone,data,updated_at,source_key)
         VALUES('evt1','personal','Interview','2026-02-01','2026-02-02','UTC',?,?,'application:1')""",
                  (json.dumps({"description": "quantum computing team"}), STAMP))
@@ -142,14 +140,14 @@ def test_other_sources_follow_their_tables_and_modules(workspace):
     job = jobs.upsert_job(conn, company="Example Labs", title="Quantum Engineer", url="https://example.invalid/q",
                           location="Remote")[0].id
     found = set(hits(search.search(conn, "quantum")))
-    assert found == {("study_subject", subject), ("study_task", task), ("calendar_event", "evt1"),
-                     ("calendar_task", "tsk1"), ("flashcard_note", card), ("job", job)}
+    assert found == {("study_subject", subject), ("calendar_event", "evt1"), ("calendar_task", "tsk1"),
+                     ("flashcard_note", card), ("job", job)}
     card_hit = next(hit for hit in search.search(conn, "spin")["hits"] if hit["kind"] == "flashcard_note")
     assert card_hit["title"] == "Quantum spin"  # HTML is cleaned before it is indexed
     assert search.search(conn, "frac")["hits"] == [] and hits(search.search(conn, "½"))
     # Without ApplyAI, jobs and ApplyAI-sourced calendar copies are not searched; without the workspace, only jobs.
     assert {kind for kind, _ in hits(search.search(conn, "quantum", modules=("workspace",)))} == {
-        "study_subject", "study_task", "calendar_task", "flashcard_note"}
+        "study_subject", "calendar_task", "flashcard_note"}
     assert hits(search.search(conn, "quantum", modules=("applyai",))) == [("job", job)]
     assert hits(search.search(conn, "quantum", kinds=["study_subject"])) == [("study_subject", subject)]
     conn.execute("UPDATE companies SET display_name='Renamed Optics' WHERE id=(SELECT company_id FROM jobs WHERE id=?)", (job,))
@@ -158,7 +156,7 @@ def test_other_sources_follow_their_tables_and_modules(workspace):
     conn.execute("UPDATE flash_decks SET archived=1 WHERE id=?", (deck,))
     conn.execute("UPDATE calendar_events SET deleted=1")
     conn.execute("DELETE FROM study_subjects")
-    assert {kind for kind, _ in hits(search.search(conn, "quantum"))} == {"study_task", "calendar_task", "job"}
+    assert {kind for kind, _ in hits(search.search(conn, "quantum"))} == {"calendar_task", "job"}
     assert_exact(conn)
 
 

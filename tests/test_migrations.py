@@ -351,3 +351,137 @@ def test_rika_learnings_table_keeps_kinds_json_and_one_row_per_key(tmp_path):
                 conn.execute(statement)
     finally:
         conn.close()
+
+
+@pytest.fixture
+def before_cram(tmp_path):
+    """A database of before 069, when Study had projects and tasks of its own."""
+    import shutil
+
+    early = tmp_path / "before-cram"
+    early.mkdir()
+    for migration in available_migrations():
+        if migration.version < 69:
+            shutil.copy(migration.path, early / migration.path.name)
+    conn = connect(tmp_path / "study.sqlite")
+    migrate(conn, early)
+    yield conn
+    conn.close()
+
+
+def test_projects_and_tasks_study_kept_leave_the_search_index(before_cram):
+    """069: Study is Cram. The rows stay in their tables, and nothing finds them."""
+    from kitty.core import search
+
+    conn = before_cram
+    conn.execute("INSERT INTO study_projects(name) VALUES('Quantum report')")
+    conn.execute("INSERT INTO study_tasks(title) VALUES('Quantum homework')")
+    conn.execute("INSERT INTO study_subjects(name) VALUES('Quantum optics')")
+    conn.execute("INSERT INTO search_docs(kind,ref,title) VALUES('study_task','7','Quantum reading')")
+    migrate(conn)
+    assert [(hit["kind"], hit["title"], hit["view"]) for hit in search.search(conn, "quantum")["hits"]] == [
+        ("study_subject", "Quantum optics", "settings")]
+    conn.execute("UPDATE study_tasks SET title='Quantum again'")
+    assert conn.execute("SELECT count(*) FROM search_pending").fetchone()[0] == 0
+    assert search.check(conn)["ok"] and search.check(conn)["missing_triggers"] == []
+    assert conn.execute("SELECT count(*) FROM study_projects").fetchone()[0] == conn.execute(
+        "SELECT count(*) FROM study_tasks").fetchone()[0] == 1
+
+
+def test_what_rika_asked_before_can_still_be_answered(before_cram):
+    """069: her task tools know one kind of task. What she offered for Study is an ordinary task now, and a
+    check-in on one of Study's is over."""
+    import json
+
+    from kitty.core.rika import tools
+
+    conn = before_cram
+    conn.execute("INSERT INTO rika_messages(id,conversation_id,role,text,created_at) VALUES('m','c','rika','…','t')")
+
+    def study(**args):
+        return {"tool": "create_study_task", "args": {"title": "Problem \"set\" 4", **args}}
+
+    def answers(kind):
+        ref = {"task_id": "7", "kind": kind}
+        return {"id": "i1", "calls": [], "choice": 0, "slot": {"tool": "reschedule_task", "base": 1, "time": False},
+                "question": {"text": "Did you finish it?", "choices": [
+                    {"label": "Done", "calls": [{"tool": "complete_task", "args": ref}]},
+                    {"label": "Tomorrow", "calls": [{"tool": "reschedule_task", "args": {**ref, "due": "tomorrow"}}]},
+                    {"label": "Drop", "calls": [{"tool": "drop_task", "args": ref}]}]}}
+
+    page = {"tool": "create_page", "args": {"title": "Ideas about \"kind\": \"task\""}}
+    dump = [{"id": "i1", "calls": [page, study(subject="Optics", priority="high", due_date="2026-12-30")], "question": None},
+            {"id": "i2", "calls": [study()], "question": None}]
+    date = [{"id": "i1", "calls": [], "choice": 0, "slot": {"tool": "create_study_task", "base": 0, "time": False},
+             "question": {"text": "Which day?", "choices": [
+                 {"label": "Mon", "calls": [study(due_date="2026-12-28")]},
+                 {"label": "Tue", "calls": [study(due_date="2026-12-29", subject="Optics")]}]}}]
+    for ident, kind, items, status in (("dump", "dump", dump, "pending"), ("date", "confirm", date, "pending"),
+                                       ("task", "checkin", [answers("task")], "pending"),
+                                       ("over", "checkin", [answers("study_task")], "pending"),
+                                       ("done", "dump", dump, "applied")):
+        conn.execute("INSERT INTO rika_plans(id,message_id,request_id,items_json,segments_json,duration_s,status,created_at,kind)"
+                     " VALUES(?,'m','m',?,'[]',0,?,'t',?)", (ident, json.dumps(items), status, kind))
+    for ident, kind, status, plan in (("f1", "study_task", "asked", "over"), ("f2", "study_task", "scheduled", None),
+                                      ("f3", "task", "asked", "task")):
+        conn.execute("INSERT INTO rika_followups(id,subject_kind,subject_id,ask_at,origin,status,plan_id,created_at)"
+                     " VALUES(?,?,?,'t','rika',?,?,'t')", (ident, kind, ident, status, plan))
+    for ident, tool, undo in (("a1", "create_study_task", {"kind": "tasks", "id": 1, "revision": 1}),
+                              ("a2", "complete_task", {"id": 1, "revision": 2, "restore": {"done": False}}),
+                              ("a3", "complete_task", {"undo_id": 5}), ("a4", "create_subject", {"id": 1, "revision": 1})):
+        conn.execute("INSERT INTO rika_actions(id,message_id,tool,args_json,summary,reversible,undo_json,status,created_at)"
+                     " VALUES(?,'m',?,'{}','…',1,?,'done','t')", (ident, tool, json.dumps(undo)))
+    migrate(conn)
+
+    plans = {row["id"]: (row["status"], json.loads(row["items_json"])) for row in conn.execute("SELECT * FROM rika_plans")}
+    registry = tools.registry()
+    for ident in ("dump", "date", "task"):
+        status, items = plans[ident]
+        assert status == "pending"
+        for item in items:
+            for call in item["calls"] + [call for choice in (item["question"] or {"choices": []})["choices"] for call in choice["calls"]]:
+                tools.validate(registry[call["tool"]].parameters, call["args"])
+    title = "Problem \"set\" 4"
+    assert plans["dump"][1] == [
+        {"id": "i1", "calls": [page, {"tool": "create_task", "args": {"title": title, "priority": "high", "due": "2026-12-30"}}], "question": None},
+        {"id": "i2", "calls": [{"tool": "create_task", "args": {"title": title}}], "question": None}]
+    [asked] = plans["date"][1]
+    assert asked["slot"] == {"tool": "create_task", "base": 0, "time": False}
+    assert [choice["calls"][0]["args"]["due"] for choice in asked["question"]["choices"]] == ["2026-12-28", "2026-12-29"]
+    assert plans["task"][1][0]["question"]["choices"][1]["calls"] == [
+        {"tool": "reschedule_task", "args": {"task_id": "7", "due": "tomorrow"}}]
+    assert plans["over"][0] == "dismissed" and plans["done"] == ("applied", dump)
+    assert dict(conn.execute("SELECT id,status FROM rika_followups").fetchall()) == {"f1": "expired", "f2": "expired", "f3": "asked"}
+    # What cannot be put back offers no Undo.
+    assert dict(conn.execute("SELECT id,reversible FROM rika_actions").fetchall()) == {"a1": 0, "a2": 0, "a3": 1, "a4": 1}
+
+
+@pytest.mark.parametrize("remembered", ["nowhere", "by a note", "in the log"])
+def test_a_deleted_class_never_gives_its_number_to_a_new_one(before_cram, remembered):
+    """069: notes, sheets and Undo remember a class by its number, and SQLite would give the highest out again."""
+    from kitty.core import notes, search, study
+
+    conn = before_cram
+    kept = study.save_subject(conn, {"name": "Optics", "color": "#102030"})["item"]
+    gone = study.save_subject(conn, {"name": "Chemistry"})["item"]
+    page = notes.create_page(conn, notes.create_notebook(conn, "Notes")["id"], "Titration", subject_id=gone["id"])
+    conn.execute("DELETE FROM study_subjects WHERE id=?", (gone["id"],))
+    if remembered != "by a note":
+        conn.execute("UPDATE blocks SET properties=json_remove(properties,'$.subject_id')")
+    if remembered == "in the log":
+        conn.execute("INSERT INTO record_events(at,section,entity,entity_id,action,route) VALUES('t','study','subject',?,'delete','/')", (str(gone["id"]),))
+    migrate(conn)
+    assert [dict(row) for row in conn.execute("SELECT * FROM study_subjects")] == [kept]
+    made = study.save_subject(conn, {"name": "History"})["item"]
+    assert made["id"] == gone["id"] + (remembered != "nowhere")
+    assert notes.page(conn, page["id"])["subject_id"] is None or remembered == "nowhere"
+    study.save_subject(conn, {"action": "delete", "id": made["id"], "revision": made["revision"]})
+    assert study.save_subject(conn, {"name": "Biology"})["item"]["id"] == made["id"] + 1
+    # The table was made again: what hangs on it still does.
+    assert search.check(conn)["missing_triggers"] == []
+    conn.execute("INSERT INTO calendar_tasks(id,data,updated_at) VALUES('t1',json_object('title','Read','subject_id',?),'t')", (kept["id"],))
+    conn.execute("INSERT INTO study_sessions(source,source_key,subject_id,started_at,ended_at,timezone,duration_seconds,segments_json,created_at)"
+                 " VALUES('manual','s',?,'t','t','UTC',60,'[]','t')", (kept["id"],))
+    study.save_subject(conn, {"action": "delete", "id": kept["id"], "revision": kept["revision"]})
+    assert conn.execute("SELECT json_extract(data,'$.subject_id') FROM calendar_tasks").fetchone()[0] is None
+    assert conn.execute("SELECT subject_id FROM study_sessions").fetchone()[0] is None

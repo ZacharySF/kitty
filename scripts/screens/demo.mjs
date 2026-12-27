@@ -1,5 +1,5 @@
 // Opens a running demo (synthetic data only) for the screenshot scripts, and fills it with a student's week through the
-// app's own API: classes, a calendar, study time, notes of every kind and cards. Run it against a throwaway demo.
+// app's own API: classes, a calendar, notes of every kind and cards. Run it against a throwaway demo.
 import { chromium } from "../../web/node_modules/playwright-core/index.mjs";
 
 /** A page signed in with the demo's one-use link, past the first run. `welcome(page)` sees the first screen before that. */
@@ -9,6 +9,12 @@ export async function openDemo(link, { viewport, welcome }) {
   page.setDefaultTimeout(8000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  // Home names the courses Cram has; a demo reads no Cram of this computer, so these are made up like the rest.
+  const exam = (label, days) => ({ label, at: Date.now() + days * 86_400_000 });
+  await page.route("**/api/cram/courses", (route) => route.fulfill({ json: { state: "running", courses: [
+    { id: "algebra", title: "Linear algebra", subject: "", left: 4, next: "Eigenvectors", exam: exam("Midterm 2", 6) },
+    { id: "optics", title: "Optics", subject: "", left: 2, next: "Diffraction", exam: exam("Final exam", 13) },
+    { id: "algorithms", title: "Algorithms", subject: "", left: 0, next: null, exam: null }] } }));
   await page.goto(link, { waitUntil: "load" });
   await page.getByRole("dialog").first().waitFor();
   await page.waitForTimeout(2500);
@@ -60,15 +66,6 @@ export const seed = (page) => inside(page, async (post) => {
   const classes = {};
   for (const [key, name, color] of [["algebra", "Linear algebra", "#5b8def"], ["optics", "Optics", "#e0a040"], ["algorithms", "Algorithms", "#40a080"]])
     classes[key] = (await post("/study/subjects", { action: "save", name, color })).item.id;
-  await post("/study/targets", { action: "save", title: "Study", subject_id: null, period: "weekly", minutes: 720 });
-  for (const [title, key, days] of [["Midterm 2", "algebra", 6], ["Final exam", "optics", 13]])
-    await post("/study/exams", { action: "save", title, subject_id: classes[key], exam_date: date(plus(days)), timezone: zone, notes: "" });
-  for (const [title, key, days, priority] of [["Problem set 7", "algebra", 1, "high"], ["Write up the diffraction lab", "optics", 2, "normal"], ["Prove Dijkstra's invariant", "algorithms", 4, "normal"]])
-    await post("/study/tasks", { action: "save", title, subject_id: classes[key], priority, due_date: date(plus(days)), done: false, checklist: [] });
-  let session = 0;
-  for (const [days, clock, minutes, key] of [[-9, "10:00", 50, "algebra"], [-8, "15:00", 75, "optics"], [-7, "14:00", 50, "algorithms"], [-6, "09:00", 100, "algebra"],
-    [-4, "16:00", 50, "optics"], [-3, "10:00", 75, "algorithms"], [-2, "14:00", 100, "algebra"], [-1, "11:00", 50, "optics"], [-1, "16:00", 75, "algebra"]])
-    await post("/study/sessions", { request_id: `seed-${session += 1}`, started_at: at(days, clock), duration_seconds: minutes * 60, timezone: zone, subject_id: classes[key] });
 
   const event = { calendar_id: "personal", timezone: zone, description: "", url: "", rrule: "", exdates: [], privacy: "default", busy: true, reminders: [10],
     attendees: [], attachments: [], event_type: "default", google_options: {}, color: null };

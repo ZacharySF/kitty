@@ -549,7 +549,7 @@ def test_recurring_task_validation_is_atomic(api, workspace, changes):
 
 def study_subject(conn, name="Physics", color="#31a2bc"):
     from kitty.core import study
-    return study.save_entity(conn, "subjects", {"name": name, "color": color})["item"]["id"]
+    return study.save_subject(conn, {"name": name, "color": color})["item"]["id"]
 
 
 def test_new_calendars_take_theme_palette_slots_and_keep_existing_hex(api, workspace):
@@ -595,7 +595,7 @@ def test_events_tasks_and_calendars_link_study_subjects_or_pick_a_palette_slot(a
     assert snapshot["subjects"] == [{"id": physics, "name": "Physics", "color": "#31a2bc"}], "Study’s own subject colours"
     revision = conn.execute("SELECT revision FROM study_subjects WHERE id=?", (physics,)).fetchone()[0]
     linked_again = api.event(title="Revision", subject_id=physics)
-    study.save_entity(conn, "subjects", {"id": physics, "revision": revision, "action": "delete"})
+    study.save_subject(conn, {"id": physics, "revision": revision, "action": "delete"})
     assert api.get(f"/api/calendar/events/{linked_again['id']}")["subject_id"] is None
     assert next(c for c in api.get("/api/calendar")["calendars"] if c["id"] == lab["id"])["subject_id"] is None
     assert [t["subject_id"] for t in api.tasks()] == [None]

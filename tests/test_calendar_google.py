@@ -859,7 +859,7 @@ def test_calendar_clear_lists_every_event_and_requires_explicit_confirmation(wor
 def test_palette_slots_and_subject_links_stay_local_through_google_sync(workspace, provider):
     conn = workspace.conn
     from kitty.core import study
-    physics = study.save_entity(conn, 'subjects', {'name': 'Physics', 'color': '#31a2bc'})['item']['id']
+    physics = study.save_subject(conn, {'name': 'Physics', 'color': '#31a2bc'})['item']['id']
     provider.add_event()
     cal = linked(workspace)
     sync(workspace, cal)

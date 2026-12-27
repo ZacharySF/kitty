@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from kitty.core import note_blocks, notes, schema_maps
-from kitty.core.rika import tools
+from kitty.core.rika import commands, tools
 from kitty.core.rika.tools import Context, ToolError, validate
 
 REGISTRY = tools.registry()
@@ -33,7 +33,7 @@ def undo(ctx, name, result):
 def test_every_tool_declares_a_closed_documented_schema_and_an_honest_effect():
     assert {"search", "create_page", "append_block", "edit_block", "find_blocks", "add_canvas_node", "move_canvas_node",
             "connect_canvas_nodes", "add_map_topic", "connect_map_topics", "rename_map_topic", "add_card", "create_event",
-            "create_task", "create_subject", "create_study_task", "open_view", "delete_page", "set_modules",
+            "create_task", "create_subject", "open_view", "delete_page", "set_modules",
             "start_worker", "run_command"} <= set(REGISTRY)
     for tool in REGISTRY.values():
         schema = tool.parameters
@@ -178,16 +178,26 @@ def test_calendar_events_and_tasks_undo_through_calendars_own_history(ctx):
     assert whole_day.data["start"] == "2026-12-01"
 
 
-def test_study_subjects_and_tasks_and_their_undo(ctx):
-    subject = run(ctx, "create_subject", name="Physics")
-    task = run(ctx, "create_study_task", title="Problem set 4", subject="physics", due_date="2026-11-05")
-    assert ctx.conn.execute("SELECT subject_id FROM study_tasks").fetchone()[0] == subject.data["subject_id"]
+def test_a_class_is_added_and_taken_back(ctx):
+    first, second = run(ctx, "create_subject", name="Physics"), run(ctx, "create_subject", name="Latin", color="#112233")
+    names = lambda: [row["name"] for row in ctx.conn.execute("SELECT name FROM study_subjects ORDER BY name")]
+    assert names() == ["Latin", "Physics"]
+    undo(ctx, "create_subject", first)
+    undo(ctx, "create_subject", first)  # already gone
+    assert names() == ["Latin"]
+    ctx.conn.execute("UPDATE study_subjects SET name='Greek',revision=revision+1")
     with pytest.raises(ToolError):
-        run(ctx, "create_study_task", title="x", subject="Latin")
-    undo(ctx, "create_study_task", task)
-    undo(ctx, "create_subject", subject)
-    assert ctx.conn.execute("SELECT count(*) FROM study_tasks").fetchone()[0] == 0
-    assert ctx.conn.execute("SELECT count(*) FROM study_subjects").fetchone()[0] == 0
+        undo(ctx, "create_subject", second)
+    assert names() == ["Greek"]
+
+
+@pytest.mark.parametrize("said", ["study task Problem set 4 for CHEM 117", "new study task Problem set 4 for CHEM 117",
+                                  "add a study task Problem set 4 for CHEM 117", "add a task Problem set 4 for CHEM 117"])
+def test_a_study_task_is_a_task_like_any_other(ctx, said):
+    [(name, args)] = commands.parse(said, ctx.conn, REGISTRY).calls
+    assert (name, args) == ("create_task", {"title": "Problem set 4 for CHEM 117"})
+    [(_, dated)] = commands.parse(f"{said} tomorrow", ctx.conn, REGISTRY).calls
+    assert dated["title"] == "Problem set 4 for CHEM 117" and len(dated["due"]) == 10 and dated["said"] == "tomorrow"
 
 
 def test_open_view_is_a_client_event_for_active_modules_only(ctx):

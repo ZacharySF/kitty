@@ -2,7 +2,7 @@
 // node --experimental-strip-types --test tests/noteChords.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { noteChord, newNoteClass } from '../src/lib/noteChords.ts';
+import { noteChord } from '../src/lib/noteChords.ts';
 
 const key = (overrides = {}) => ({ key: ' ', code: 'Space', ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, ...overrides });
 const free = { terminal: false, modal: false };
@@ -48,11 +48,4 @@ test('terminals, open dialogs and other chords are left alone', () => {
   assert.equal(noteChord(key({ metaKey: true, ctrlKey: false }), 'today', free), null);
   assert.equal(noteChord(key({ key: 'n', code: 'KeyN', altKey: true }), 'today', free), null);
   assert.equal(noteChord(key({ key: 'm', code: 'KeyM' }), 'today', free), null);
-});
-
-test('Ctrl+N tags the class picked in Study only while Study is open', () => {
-  assert.equal(newNoteClass('study', 4), 4);
-  assert.equal(newNoteClass('study', 'none'), null);
-  assert.equal(newNoteClass('study', 'all'), null);
-  assert.equal(newNoteClass('notes', 4), null);
 });

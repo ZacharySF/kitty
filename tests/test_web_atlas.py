@@ -262,12 +262,10 @@ def test_notes_section_bounds_retain_parents_and_report_unshown_pages(workspace)
     assert nodes[f"notebook:{book}"]["detail"] == f"{count} pages · {shown_pages} shown"
 
 
-def test_study_section_uses_only_real_project_and_explicit_concept_links(workspace):
+def test_study_section_uses_only_explicit_concept_links(workspace):
     conn = workspace.conn
     subject = conn.execute("INSERT INTO study_subjects(name) VALUES('Synthetic algebra')").lastrowid
     other = conn.execute("INSERT INTO study_subjects(name) VALUES('Unrelated subject')").lastrowid
-    project = conn.execute("INSERT INTO study_projects(name,subject_id) VALUES('Problem sets',?)", (subject,)).lastrowid
-    independent = conn.execute("INSERT INTO study_projects(name) VALUES('Independent reading')").lastrowid
     document = {
         "nodes": [
             {"id": "class", "kind": "class", "label": "Stale subject label", "source": {"kind": "subject", "id": subject}},
@@ -290,28 +288,25 @@ def test_study_section_uses_only_real_project_and_explicit_concept_links(workspa
                  ("General map", "general", json.dumps(document), "{}", STAMP))
     result = web_atlas.SECTIONS["study"](conn)
     edges = assert_section_graph(result)
-    assert result["shown"] == result["total"] == 6
-    assert edges == {(f"subject:{subject}", f"project:{project}"),
-                     (f"subject:{subject}", f"concept:{map_id}:topic"),
+    assert result["shown"] == result["total"] == 4
+    assert edges == {(f"subject:{subject}", f"concept:{map_id}:topic"),
                      (f"subject:{subject}", f"concept:{map_id}:idea")}
-    assert not any(source == f"subject:{other}" or target == f"project:{independent}" for source, target in edges)
+    assert not any(source == f"subject:{other}" for source, _ in edges)
     labels = {node["label"] for node in result["nodes"]}
     assert {"Synthetic algebra", "Vector spaces", "Basis"} <= labels
     assert {"Stale subject label", "Not connected", "Deleted subject concept"}.isdisjoint(labels)
     assert "PRIVATE_" not in json.dumps(result)
 
 
-def test_study_section_bounds_use_actual_counts_and_never_dangling_parents(workspace):
+def test_study_section_bounds_use_actual_counts(workspace):
     conn = workspace.conn
     count = web_atlas.SECTION_GROUP_LIMIT + 9
     for index in range(count):
-        ident = conn.execute("INSERT INTO study_subjects(name) VALUES(?)", (f"Subject {index:03d}",)).lastrowid
-        conn.execute("INSERT INTO study_projects(name,subject_id) VALUES(?,?)", (f"Project {index:03d}", ident))
+        conn.execute("INSERT INTO study_subjects(name) VALUES(?)", (f"Subject {index:03d}",))
     result = web_atlas.SECTIONS["study"](conn)
-    edges = assert_section_graph(result)
-    assert result["total"] == count * 2
-    assert result["shown"] == web_atlas.SECTION_GROUP_LIMIT * 2
-    assert len(edges) == web_atlas.SECTION_GROUP_LIMIT
+    assert assert_section_graph(result) == set()
+    assert result["total"] == count
+    assert result["shown"] == web_atlas.SECTION_GROUP_LIMIT
 
 
 @pytest.mark.parametrize("section", ["jobs", "notes", "study"])

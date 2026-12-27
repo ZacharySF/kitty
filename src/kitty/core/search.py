@@ -67,9 +67,8 @@ TAG = re.compile(r"<[^>]{0,2000}>")
 CHECKS_KEPT = 50
 #: Every trigger that queues a source-table change (migration 047).
 TRIGGERS = tuple(f"search_{table}_{event}" for table, events in (
-    ("study_subjects", "iud"), ("study_projects", "iud"), ("study_tasks", "iud"), ("calendar_events", "iud"),
-    ("calendar_tasks", "iud"), ("flash_decks", "iud"), ("flash_notes", "iud"), ("flash_types", "u"),
-    ("jobs", "iud"), ("companies", "u"),
+    ("study_subjects", "iud"), ("calendar_events", "iud"), ("calendar_tasks", "iud"), ("flash_decks", "iud"),
+    ("flash_notes", "iud"), ("flash_types", "u"), ("jobs", "iud"), ("companies", "u"),
 ) for event in ({"i": "insert", "u": "update", "d": "delete"}[letter] for letter in events)) + (
     "search_docs_insert", "search_docs_delete", "search_docs_update")
 
@@ -120,19 +119,6 @@ def _subjects(conn, refs):
         yield Doc("study_subject", str(row["id"]), None, "", row["name"], "", row["name"][:200])
 
 
-def _projects(conn, refs):
-    for row in _select(conn, "SELECT id,name FROM study_projects WHERE {where}", "id", refs):
-        yield Doc("study_project", str(row["id"]), None, "", row["name"], "", row["name"][:200])
-
-
-def _study_tasks(conn, refs):
-    for row in _select(conn, "SELECT id,title,checklist_json FROM study_tasks WHERE {where}", "id", refs):
-        items = _json(row["checklist_json"], [])
-        parts = [item["text"] for item in items if isinstance(item, dict) and isinstance(item.get("text"), str)] \
-            if isinstance(items, list) else []
-        yield Doc("study_task", str(row["id"]), None, "", row["title"], "\n".join(parts), row["title"][:200])
-
-
 def _events(conn, refs):
     for row in _select(conn, "SELECT id,title,data,source_key FROM calendar_events WHERE deleted=0 AND {where}",
                        "id", refs, numeric=False):
@@ -180,9 +166,8 @@ def _jobs(conn, refs):
 
 
 #: Every non-block kind and how its documents are made from its source table.
-SOURCES = {"study_subject": _subjects, "study_project": _projects, "study_task": _study_tasks,
-           "calendar_event": _events, "calendar_task": _calendar_tasks, "flashcard_deck": _decks,
-           "flashcard_note": _flash_notes, "job": _jobs}
+SOURCES = {"study_subject": _subjects, "calendar_event": _events, "calendar_task": _calendar_tasks,
+           "flashcard_deck": _decks, "flashcard_note": _flash_notes, "job": _jobs}
 _BLOCK_ROWS = (f"SELECT * FROM blocks WHERE deleted_at IS NULL AND (parent_id IS NULL OR type IN "
                f"({','.join(repr(kind) for kind in sorted(TEXT_TYPES))}))")
 
@@ -404,9 +389,7 @@ KINDS = {
     "quick_note": ("d.kind='block' AND r.type='quick_note'", "quick-notes", "workspace"),
     "sheet": ("d.kind='block' AND r.type='sheet'", "sheets", "workspace"),
     "tag": ("d.kind='block' AND r.type='tag'", "settings", "workspace"),
-    "study_subject": ("d.kind='study_subject'", "study", "workspace"),
-    "study_project": ("d.kind='study_project'", "study", "workspace"),
-    "study_task": ("d.kind='study_task'", "study", "workspace"),
+    "study_subject": ("d.kind='study_subject'", "settings", "workspace"),
     "calendar_event": ("d.kind='calendar_event'", "calendar", "workspace"),
     "calendar_task": ("d.kind='calendar_task'", "calendar", "workspace"),
     "flashcard_deck": ("d.kind='flashcard_deck'", "flashcards", "workspace"),

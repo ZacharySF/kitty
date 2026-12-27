@@ -23,9 +23,7 @@ const KINDS: Record<string, { label: string; icon: string }> = {
   quick_note: { label: "Quick note", icon: "quick-notes" },
   sheet: { label: "Sheet", icon: "sheets" },
   tag: { label: "Tag", icon: "favorites" },
-  study_subject: { label: "Subject", icon: "study" },
-  study_project: { label: "Project", icon: "study" },
-  study_task: { label: "Study task", icon: "study" },
+  study_subject: { label: "Class", icon: "study" },
   calendar_event: { label: "Event", icon: "calendar" },
   calendar_task: { label: "Task", icon: "calendar" },
   flashcard_deck: { label: "Deck", icon: "flashcards" },
@@ -56,9 +54,9 @@ export function oneLine(segments: Segment[]): Segment[] {
 }
 
 /**
- * Where a hit opens: `job` for the job drawer, `hash` for a deep link (a page or a sheet, a tag's
- * settings page), `view` otherwise; `storage` is a session key the target view reads on
- * mount (a flashcard note, a study task).
+ * Where a hit opens: `job` for the job drawer, `hash` for a deep link (a page or a sheet, the settings
+ * page of a tag or a class), `view` otherwise; `storage` is a session key the target view reads on
+ * mount (a flashcard note).
  */
 export function hitTarget(hit: SearchHit):
   | { job: number }
@@ -66,9 +64,8 @@ export function hitTarget(hit: SearchHit):
   | { view: View; storage?: [string, string] } {
   if (hit.kind === "job") return { job: Number(hit.id) };
   if (["note_page", "quick_note", "sheet", "document"].includes(hit.kind)) return { hash: `#${hit.view}/${hit.id}` };
-  if (hit.kind === "tag") return { hash: "#settings/advanced" };
+  if (["tag", "study_subject"].includes(hit.kind)) return { hash: "#settings/advanced" };
   if (hit.kind === "flashcard_note") return { view: "flashcards", storage: ["kitty.flashcards.open-note", String(hit.id)] };
-  if (hit.kind === "study_task") return { view: "study", storage: ["kitty.study.open-task", String(hit.id)] };
   return { view: hit.view };
 }
 

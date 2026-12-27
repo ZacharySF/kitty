@@ -32,18 +32,17 @@ AREAS = ("notes", "tasks", "calendar", "cards", "jobs", "agents")
 #: The tools a plan item of each area may call; nothing outward beyond starting a worker.
 AREA_TOOLS: dict[str, tuple[str, ...]] = {
     "notes": ("create_page", "append_block", "add_canvas_node", "add_map_topic"),
-    "tasks": ("create_task", "create_study_task"),
+    "tasks": ("create_task",),
     "calendar": ("create_event",),
     "cards": ("add_card",),
     "jobs": ("create_task", "create_event"),
     "agents": ("start_worker",),
 }
 _TOOL_AREA = {"create_page": "notes", "append_block": "notes", "add_canvas_node": "notes", "add_map_topic": "notes",
-              "create_task": "tasks", "create_study_task": "tasks", "create_event": "calendar", "add_card": "cards",
-              "start_worker": "agents"}
+              "create_task": "tasks", "create_event": "calendar", "add_card": "cards", "start_worker": "agents"}
 #: The views links in the dump note open, by tool.
 _VIEW = {"add_map_topic": "schema", "create_event": "calendar", "create_task": "calendar",
-         "create_study_task": "study", "add_card": "flashcards", "start_worker": "herdr",
+         "add_card": "flashcards", "start_worker": "herdr",
          "complete_task": "calendar", "reschedule_task": "calendar", "drop_task": "calendar"}
 MAX_ITEMS = 40
 MAX_CALLS = 40
@@ -65,7 +64,7 @@ with two or three choices instead of "calls".
 
 Areas and the tools each may call:
 - notes: ideas and thoughts to keep: create_page, then append_block with "page" set to that title; add_map_topic.
-- tasks: to-dos: create_task, or create_study_task for study work.
+- tasks: to-dos: create_task.
 - calendar: anything at a time: create_event, one call per occurrence for repeats in the next two weeks.
 - cards: flashcards to make: add_card, one call per card, with a real question and answer.
 - jobs: job-search deadlines and follow-ups: create_task or create_event, named after the company.
@@ -242,7 +241,7 @@ def link(call: dict, outcome: dict) -> str:
     if name == "start_worker" and isinstance(data.get("agent"), dict):
         label = f"{data['agent'].get('name', 'agent')}: {args['task'][:80]}"
     label = label.replace("[", "(").replace("]", ")")
-    return f"[{label}](#{'study' if args.get('kind') == 'study_task' else _VIEW[name]})"
+    return f"[{label}](#{_VIEW[name]})"
 
 
 def _when(start: str) -> str:

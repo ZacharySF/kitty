@@ -2,7 +2,6 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { DESKTOP, PHONE, prefIs, rect, startApp } from "./app.mjs";
-import { patchReply } from "./buildRoutes.mjs";
 
 let app;
 before(async () => { app = await startApp(); });
@@ -96,14 +95,36 @@ describe("cards", () => {
     await context.close();
   });
 
-  test("the Study card draws the time of each of the last seven days", async () => {
-    const day = (ago) => { const date = new Date(Date.now() - ago * 86_400_000); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; };
-    const days = [[9, 9000], [2, 1800], [0, 3600]].map(([ago, seconds]) => ({ date: day(ago), seconds, subjects: [] }));
-    const setup = (context) => context.route(/\/api\/study\?/, (route) => patchReply(route, (body) => ({ ...body, stats: { ...body.stats, today: day(0), today_seconds: 3600, days } })));
+  test("the Study card says what each course in Cram still has today and when its exam is, and opens the one pressed", async () => {
+    /** Noon that many days from now, so the count of days does not turn while the test runs. */
+    const noon = (days) => { const day = new Date(); day.setHours(12, 0, 0, 0); return day.setDate(day.getDate() + days); };
+    const courses = [
+      { id: "math", title: "MATH 151", subject: "Engineering Mathematics I", left: 29, next: "Limits", exam: { label: "Final exam", at: noon(1) } },
+      { id: "phys", title: "PHYS 206", subject: "", left: 0, next: null, exam: { label: "Final exam", at: noon(11) } },
+      { id: "ecen", title: "ECEN 214", subject: "", left: null, next: null, exam: null },
+    ];
+    const setup = (context) => context.route(/\/api\/cram(\/courses)?$/, (route) => route.fulfill({ json: { state: "running", url: "http://127.0.0.1:65123", courses } }));
     const { page, problems, context } = await open({ build: MODES, setup });
-    const bars = card(page, "study").locator(".week i");
-    await bars.first().waitFor();
-    assert.deepEqual(await bars.evaluateAll((nodes) => nodes.map((node) => node.style.height)), ["4%", "4%", "4%", "4%", "50%", "4%", "100%"]);
+    const rows = card(page, "study").getByRole("listitem");
+    await rows.first().waitFor();
+    assert.deepEqual(await rows.evaluateAll((nodes) => nodes.map((node) => node.innerText.replace(/\s+/g, " ").trim())),
+      ["MATH 151 29 left · exam tomorrow", "PHYS 206 Done today · exam in 11 days", "ECEN 214"]);
+    await rows.nth(1).getByRole("link").click();
+    await at(page, "#study");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("while Cram is away the Study card says so and leads to where it starts", async () => {
+    let state = "stopped";
+    const setup = (context) => context.route("**/api/cram/courses", (route) => route.fulfill({ json: { state, courses: [] } }));
+    const { page, problems, context } = await open({ build: MODES, setup });
+    await card(page, "study").getByText("Cram is not running.").waitFor();
+    state = "missing";
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await card(page, "study").getByText("Cram is not on this computer yet.").waitFor();
+    await card(page, "study").getByRole("button", { name: "Open Study" }).click();
+    await at(page, "#study");
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -167,16 +188,16 @@ describe("cards", () => {
     await context.close();
   });
 
-  test("the Study card reads its numbers when they change, not every time the timer is asked for", async () => {
+  test("a focus is started, paused and gone on with on the Study card, which asks Cram once", async () => {
     let reads = 0;
-    const { page, problems, context } = await open({ build: MODES, setup: (context) => context.route(/\/api\/study\?/, (route) => { reads += 1; return route.continue(); }) });
+    const { page, problems, context } = await open({ build: MODES, setup: (context) => context.route("**/api/cram/courses", (route) => { reads += 1; return route.fulfill({ json: { state: "running", courses: [] } }); }) });
     page.on("dialog", (dialog) => void dialog.accept());
     await card(page, "study").getByRole("button", { name: "Start focus" }).click();
-    await card(page, "study").getByRole("button", { name: /^Focus · / }).waitFor();
-    await page.waitForTimeout(500);
-    const before = reads;
-    await page.waitForTimeout(4600);
-    assert.equal(reads, before, "it asked again with every poll of the timer");
+    await card(page, "study").getByRole("button", { name: /^Pause · \d\d:\d\d$/ }).click();
+    await card(page, "study").getByRole("button", { name: /^Resume · \d\d:\d\d$/ }).click();
+    await card(page, "study").getByRole("button", { name: /^Pause · / }).waitFor();
+    await page.waitForTimeout(2600);
+    assert.equal(reads, 1, "it asked again with every poll of the timer");
     await page.getByRole("button", { name: "What's next" }).click();
     await page.locator(".next-list").getByRole("button", { name: "Stop", exact: true }).click();
     await card(page, "study").getByRole("button", { name: "Start focus" }).waitFor();

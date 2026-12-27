@@ -125,7 +125,8 @@ export function deepMerge<T>(target: T, patch: unknown): T {
   return result as T;
 }
 
-/** Old per-browser preferences (before builds), removed once those that still exist have moved into the build. */
+/** What older versions kept in the browser: preferences from before builds, removed once those that still exist have moved
+ *  into the build, and what Study kept before it was Cram. */
 export const LEGACY_KEYS = [
   "kitty.theme",
   "kitty.graph.look",
@@ -139,6 +140,9 @@ export const LEGACY_KEYS = [
   "kitty.brain.view",
   "kitty.brain.colors",
   "kitty.notify.quiet",
+  "kitty-study-snapshot",
+  "kitty.study.class",
+  "kitty.study.notes-class",
 ] as const;
 
 type Reader = Pick<Storage, "getItem">;

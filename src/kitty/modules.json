@@ -45,7 +45,7 @@
     {
       "id": "brain",
       "label": "Brain",
-      "description": "See your workspace as a map or brain",
+      "description": "See your workspace as a 3D brain",
       "packs": ["brain"]
     }
   ],

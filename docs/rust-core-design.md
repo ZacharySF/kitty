@@ -83,7 +83,7 @@ shared by two modules downloads once. Activation stays at start-up.
 | `documents` | Documents & PDF | PDF engine |
 | `maps` | Mind maps | – |
 | `calendar` | Calendar, tasks, Google Calendar sync | – |
-| `study` | Study timer, plans, exams, progress | – |
+| `study` | Classes and the focus timer; Study itself is Cram, an app of its own | – |
 | `flashcards` | FSRS flashcards, Anki import | – |
 | `math` | Topics, lessons, sprints, answer checking | sympy worker (until replaced) |
 | `learnharness` | LearnHarness | LearnHarness app (275 MB) |
@@ -520,7 +520,8 @@ selection: base only.
    Rika's tools and the build's projection. `tests/test_study_parity.py` runs one scenario
    over every route, with the refusals between, through the front and through the Python
    core on two copies of a workspace at the same clock readings (`KITTY_TEST_NOW`), and
-   compares every answer, the rows left and the events recorded.
+   compares every answer, the rows left and the events recorded. Since Study became Cram
+   (26 December 2026) the classes and the timer are what is left of these routes.
 
    Measured on one synthetic workspace (6 subjects, 200 sessions, 40 goals; median of 200
    fresh-connection GETs; the commit before this port with its Python handlers against this

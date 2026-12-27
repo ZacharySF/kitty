@@ -35,7 +35,7 @@ LABEL_LIMIT = 120
 FOCUS_LIMIT = 200
 # kind -> (label, workspace view id in web/src/lib/workspace.ts)
 KINDS: dict[str, tuple[str, str]] = {
-    'subject': ('Study subjects', 'study'),
+    'subject': ('Classes', 'settings'),
     'deck': ('Flashcard decks', 'flashcards'),
     'notebook': ('Notebooks', 'notes'),
     'schema': ('Mind maps', 'schema'),
@@ -353,54 +353,37 @@ def _study_section(conn, focus=None):
         if not _section_rows(conn, 'SELECT 1 FROM study_subjects WHERE id = ?', subject_params):
             raise _not_found('subject')
         total_subjects = 1
-        total_projects = _count(conn, 'SELECT COUNT(*) FROM study_projects WHERE subject_id = ?', subject_params)
         total_concepts = _count(conn, STUDY_CONCEPTS + '''SELECT COUNT(*) FROM
             (SELECT DISTINCT map_id, concept_id FROM related WHERE subject_id = ?)''', subject_params)
     else:
         total_subjects = _count(conn, 'SELECT COUNT(*) FROM study_subjects')
-        total_projects = _count(conn, 'SELECT COUNT(*) FROM study_projects')
         total_concepts = _count(conn, STUDY_CONCEPTS +
                                 'SELECT COUNT(*) FROM (SELECT DISTINCT map_id, concept_id FROM related)')
-    has_projects = _count(conn, "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name = 'study_projects'")
-    project_count = '(SELECT COUNT(*) FROM study_projects p WHERE p.subject_id = s.id)' if has_projects else '0'
-    subjects = _section_rows(conn, f'''SELECT s.id, s.name, {project_count}
+    subjects = _section_rows(conn, f'''SELECT s.id, s.name
         FROM study_subjects s {subject_filter} ORDER BY s.name COLLATE NOCASE, s.id LIMIT ?''',
         (*subject_params, SECTION_GROUP_LIMIT))
     ids = [row[0] for row in subjects]
-    subject_ids = set(ids)
     placeholders = _placeholders(ids)
-    independent = '' if focus else 'subject_id IS NULL OR '
-    projects = _section_rows(conn, f'''SELECT id, name, subject_id FROM study_projects
-        WHERE {independent}subject_id IN ({placeholders})
-        ORDER BY name COLLATE NOCASE, id LIMIT ?''', (*ids, SECTION_GROUP_LIMIT))
     concepts = _section_rows(conn, STUDY_CONCEPTS + f'''SELECT map_id, concept_id, label
         FROM related WHERE subject_id IN ({placeholders})
         GROUP BY map_id, concept_id ORDER BY label COLLATE NOCASE, map_id, concept_id LIMIT ?''',
-        (*ids, SECTION_LIMIT - len(subjects) - len(projects)))
+        (*ids, SECTION_LIMIT - len(subjects)))
     concept_refs = [(map_id, key) for map_id, key, _ in concepts]
     relations = _section_rows(conn, STUDY_CONCEPTS + f'''SELECT map_id, concept_id, subject_id
         FROM related WHERE subject_id IN ({placeholders})
         AND (map_id, concept_id) IN ({','.join('(?,?)' for _ in concept_refs)})
         ORDER BY map_id, concept_id, subject_id''',
         (*ids, *(value for ref in concept_refs for value in ref))) if concept_refs else []
-    links, concept_groups, shown_projects = [], {}, {}
-    for ident, _, subject in projects:
-        if subject in subject_ids:
-            shown_projects[subject] = shown_projects.get(subject, 0) + 1
-            links.append(_link(f'subject:{subject}', f'project:{ident}', 'contains'))
+    links, concept_groups = [], {}
     for map_id, key, subject in relations:
         ref = f'{map_id}:{key}'
         concept_groups.setdefault(ref, f'subject:{subject}')
         links.append(_link(f'subject:{subject}', f'concept:{ref}', 'linked concept'))
-    nodes = [_node('subject', ident, name, f'subject:{ident}',
-                   f'{count} projects · {shown_projects.get(ident, 0)} shown', hub=True)
-             for ident, name, count in subjects]
-    nodes.extend(_node('project', ident, name, f'subject:{subject}' if subject in subject_ids else 'Independent projects')
-                 for ident, name, subject in projects)
+    nodes = [_node('subject', ident, name, f'subject:{ident}', hub=True) for ident, name in subjects]
     nodes.extend(_node('concept', f'{map_id}:{key}', label, concept_groups[f'{map_id}:{key}'],
                        'Explicit subject connection in a study schema map')
                  for map_id, key, label in concepts)
-    return _section_result(nodes, links, total_subjects + total_projects + total_concepts)
+    return _section_result(nodes, links, total_subjects + total_concepts)
 
 
 SECTIONS = {'jobs': _job_section, 'flashcards': _flashcard_section, 'notes': _note_section,
@@ -428,7 +411,7 @@ def _focus(section, query):
 
 
 #: Result kinds of kitty.core.search each section's ``?search=`` looks through.
-SEARCH_KINDS = {'notes': ['note_page'], 'study': ['study_subject', 'study_project'],
+SEARCH_KINDS = {'notes': ['note_page'], 'study': ['study_subject'],
                 'flashcards': ['flashcard_deck', 'flashcard_note'], 'jobs': ['job']}
 
 
@@ -463,15 +446,8 @@ def _search_section(conn, section, text, modules):
             nodes.append(_node('page', ident, title, f'notebook:{notebook}'))
             links.append(_link(f'notebook:{notebook}', f'page:{ident}', 'contains'))
     elif section == 'study':
-        for ident in ids.get('study_subject', []):
-            hub('subject', ident, next(hit['title'] for hit in found['hits'] if hit['kind'] == 'study_subject' and hit['id'] == ident))
-        projects = ids.get('study_project', [])
-        for ident, name, subject, subject_name in _section_rows(conn, f'''SELECT p.id, p.name, s.id, s.name FROM study_projects p
-                LEFT JOIN study_subjects s ON s.id = p.subject_id WHERE p.id IN ({_placeholders(projects)})''', projects):
-            if subject is not None:
-                hub('subject', subject, subject_name)
-                links.append(_link(f'subject:{subject}', f'project:{ident}', 'contains'))
-            nodes.append(_node('project', ident, name, f'subject:{subject}' if subject is not None else 'Independent projects'))
+        for hit in found['hits']:
+            hub('subject', hit['id'], hit['title'])
     elif section == 'flashcards':
         decks = ids.get('flashcard_deck', [])
         for ident, name in _section_rows(conn, f'SELECT id, name FROM flash_decks WHERE id IN ({_placeholders(decks)})', decks):

@@ -1,15 +1,15 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
   import { api, type Bootstrap } from "./lib/api";
-  import { isView, navItem, navigation, noteLink, viewEnabled, viewFromHash, type AnyView, type NoteLink, type View } from "./lib/workspace";
+  import { BARE, isView, navItem, navigation, noteLink, viewEnabled, viewFromHash, type AnyView, type NoteLink, type View } from "./lib/workspace";
   import { isNoteKind, type NoteKind } from "./lib/notes/place";
   import { placeOf, placeSections, stepPlace } from "./lib/places";
   import { activeModules, setActiveModules } from "./lib/modules.svelte";
   import AddJob from "./lib/AddJob.svelte";
   import CommandPalette from "./lib/CommandPalette.svelte";
   import QuickCapture from "./lib/QuickCapture.svelte";
-  import { newNoteClass, noteChord } from "./lib/noteChords";
-  import { createNotePage, studyClassFilter } from "./lib/noteClasses";
+  import { noteChord } from "./lib/noteChords";
+  import { createNotePage } from "./lib/noteClasses";
   import Icon from "./lib/Icon.svelte";
   import KeyboardHelp from "./lib/KeyboardHelp.svelte";
   import NextUp from "./lib/NextUp.svelte";
@@ -216,11 +216,10 @@
       return notifier.start({ calendar, job, rika: true });
     });
   });
-  /** Text or a focus another page hands to Study (or a card to Flashcards): opens it, then hands it on. */
-  function handToStudy(event: Event) {
+  /** Text another page would make a card of: opens Flashcards, then hands it on. */
+  function handToCards(event: Event) {
     const { type, detail } = event as CustomEvent;
-    const next: View = detail?.purpose === "flashcards" ? "flashcards" : "study";
-    if (!studyTools || view === next || detail?.routed || !navigate(next)) return;
+    if (!studyTools || view === "flashcards" || detail?.routed || !navigate("flashcards")) return;
     void tick().then(() => window.dispatchEvent(new CustomEvent(type, { detail: { ...detail, routed: true } })));
   }
   function quickAddCard(event: Event) {
@@ -302,32 +301,30 @@
     void renewPacks();
     const fullscreen = installPanelFullscreen(window, document);
     panelFullscreen = fullscreen.panels;
-    window.addEventListener("kitty-study-text", handToStudy);
-    window.addEventListener("kitty-study-focus", handToStudy);
+    window.addEventListener("kitty-card-text", handToCards);
     window.addEventListener("kitty-quick-card", quickAddCard);
     // The capture phase: an editor or terminal that takes these keys for itself never sees them.
     window.addEventListener("keydown", chords, true);
     return () => {
       fullscreen.dispose();
-      window.removeEventListener("kitty-study-text", handToStudy);
-      window.removeEventListener("kitty-study-focus", handToStudy);
+      window.removeEventListener("kitty-card-text", handToCards);
       window.removeEventListener("kitty-quick-card", quickAddCard);
       window.removeEventListener("keydown", chords, true);
     };
   });
 
   const modal = () => Boolean(document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]'));
-  let quickCapture = $state<{ open: (subjectId: number | null) => Promise<void> }>();
-  /** Ctrl + N: a new page, tagged with Study's selected class while Study is open, opened in Notes. */
+  let quickCapture = $state<{ open: () => Promise<void> }>();
+  /** Ctrl + N: a new page, opened in Notes. */
   async function newNotePage() {
     if (!workspace || !viewEnabled("notes", enabled, external)) return;
     try {
-      window.location.hash = `#notes/${await createNotePage(newNoteClass(view, studyClassFilter()))}`;
+      window.location.hash = `#notes/${await createNotePage()}`;
     } catch (cause) { error = (cause as Error).message; }
   }
   /** Ctrl + Shift + N: one field over the page, which can float the note in a window of its own. */
   async function quickNote() {
-    if (workspace && viewEnabled("quick-notes", enabled, external)) await quickCapture?.open(newNoteClass(view, studyClassFilter()));
+    if (workspace && viewEnabled("quick-notes", enabled, external)) await quickCapture?.open();
   }
   /** Ctrl + Shift + Space edits home, Ctrl + Shift + M shows its modes; home opens first when it is not the page. */
   async function atHome(run: (pane: PaneHandle | undefined) => void) {
@@ -437,7 +434,7 @@
     {#snippet next(folded)}{#if workspace}<NextUp {folded} study={studyTools} {revision} onview={navigate} />{/if}{/snippet}
     {#snippet notices()}{#if notifySources}<NotificationCenter onopen={openNotice} />{/if}{/snippet}
   </Sidebar>
-  <main id="main-content" tabindex="-1" class:pane={view !== "today"}>
+  <main id="main-content" tabindex="-1" class:pane={!BARE.includes(view)}>
     {#if workspace && view !== "settings"}<PairingPrompt />{/if}
     {#if workspace}<EffectsPrompt />{/if}
     {#if workspace?.modules.restart_required && view !== "settings"}<div class="demo-notice" role="status">

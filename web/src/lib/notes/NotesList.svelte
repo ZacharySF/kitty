@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { tick } from "svelte";
   import Icon from "../Icon.svelte";
   import { loadClasses, type NoteClass } from "../noteClasses";
   import { BLOCK_DRAG_TYPE } from "../BlockEditor.svelte";
@@ -31,7 +31,14 @@
   } = $props();
 
   let classes = $state.raw<Map<number, NoteClass>>(new Map());
-  onMount(() => { loadClasses().then((found) => (classes = new Map(found.map((one) => [one.id, one])))).catch(() => { /* Rows go without a class colour. */ }); });
+  // Asked for once per class that a row names and is not known yet: it may have been made since, here or elsewhere.
+  const asked = new Set<number>();
+  $effect(() => {
+    const fresh = items.flatMap(({ subject }) => (subject === null || classes.has(subject) || asked.has(subject) ? [] : [subject]));
+    if (!fresh.length) return;
+    for (const id of fresh) asked.add(id);
+    loadClasses(true).then((found) => (classes = new Map(found.map((one) => [one.id, one])))).catch(() => { /* Rows go without a class colour. */ });
+  });
 
   const KINDS = [["all", "All notes"], ["quick-notes", "Quick notes"], ["sheets", "Sheets"], ["schema", "Maps"], ["documents", "Documents"]] as const;
   const ICONS: Partial<Record<NoteItem["kind"], string>> = { "quick-notes": "quick-notes", sheets: "sheets", schema: "schema", documents: "documents" };

@@ -40,7 +40,7 @@ def test_sheet_tools_are_registered_with_honest_effects():
 
 
 def test_create_a_sheet_from_the_template_in_a_class_and_undo_it(ctx):
-    study.save_entity(ctx.conn, "subjects", {"name": "Quant"})
+    study.save_subject(ctx.conn, {"name": "Quant"})
     result = run(ctx, "create_sheet", title="Set 4 tricks", subject="quant", template="tricks")
     sheet = sheets.get(ctx.conn, result.data["sheet_id"])
     assert sheet["subject"] == "Quant" and sheet["template"] == "tricks" and result.summary == "Created the sheet Set 4 tricks"
@@ -48,7 +48,7 @@ def test_create_a_sheet_from_the_template_in_a_class_and_undo_it(ctx):
     assert [c["type"] for c in sheets.get(ctx.conn, custom.data["sheet_id"])["columns"]] == ["text", "number"]
     REGISTRY["create_sheet"].undo(ctx, result.undo)
     assert [item["title"] for item in sheets.list_sheets(ctx.conn)] == ["Grades"]
-    with pytest.raises(ToolError, match="No study subject"):
+    with pytest.raises(ToolError, match="No class is called"):
         run(ctx, "create_sheet", title="x", subject="Nope")
 
 

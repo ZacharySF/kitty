@@ -15,6 +15,7 @@
   import { isNoteKind, itemKey } from "./notes/place";
   import { togglePanelFullscreen } from "./panelFullscreen";
   import { useFocus } from "./rika/focus.svelte";
+  import { studyTimer } from "./studyTimer.svelte";
   /**
    * The one mind-map editor: a map among the notes, and a note page's own map (embedded). The canvas is the page,
    * the map's name at its top left; a tool pill builds, one small panel edits what is selected, and everything rarer
@@ -143,9 +144,7 @@
   };
   const REF_KINDS: Record<string, string> = {
     note_page: "Note page",
-    study_subject: "Study subject",
-    study_project: "Study project",
-    study_task: "Study task",
+    study_subject: "Class",
     calendar_event: "Calendar event",
     calendar_task: "Calendar task",
     job: "Job",
@@ -458,19 +457,24 @@
     if (!pane.active || dirty || blocked) return;
     if (purpose === "flashcards") {
       try { sessionStorage.setItem("kitty.flashcards.import-text", text); } catch { /* The live event still works. */ }
-      window.dispatchEvent(new CustomEvent("kitty-study-text", {detail: {text, purpose}}));
+      window.dispatchEvent(new CustomEvent("kitty-card-text", {detail: {text}}));
       location.hash = "#flashcards";
     } else {
       recall = true; revealed = current.graph.nodes.filter(n => !ids.has(n.id)).map(n => n.id);
     }
   }
+  /** A focus on the topic, in the map's class; the sidebar shows the timer, the map why it did not start. */
   async function startBranchSession() {
     if (!current || !node) return;
     finishInline(false);
-    const detail = {subject_id: current.graph.nodes.find(n => n.source?.kind === "subject")?.source?.id, concept: name(node)};
+    const {graph, live} = current;
+    const subject = graph.nodes.find(n => n.source?.kind === "subject" && !live[n.id]?.missing)?.source?.id;
+    const notes = name(node);
     if (dirty) await save();
     if (!pane.active || dirty || blocked) return;
-    window.dispatchEvent(new CustomEvent("kitty-study-focus", {detail}));
+    await studyTimer.act("start", {subject_id: subject ? Number(subject) : null, notes});
+    // The timer's own words last until it asks the server again, a moment later.
+    error = studyTimer.error;
   }
   /** Makes a map and shows it: its first topic (a class, when one is chosen) in the middle, over the template's. */
   async function make(title: string, below: string[] = [], subject?: { id: number; name: string }, mode = "study") {
@@ -2188,7 +2192,7 @@
         <section class="mention">
           <div class="mention-head"><button type="button" class="row" onclick={() => focusNode(s.node_id)}>{s.label}</button>{#if fresh}<button type="button" class="button" disabled={!editable || dirty} onclick={() => void applyAutoLinks([s.node_id])}>Link</button>{/if}</div>
           {#each s.references as r (`${r.kind}:${r.id}`)}
-            <a href={`#${isNoteKind(r.view) ? itemKey({ kind: r.view, id: Number(r.id) }) : r.view}`} onclick={leaveFor}><span>{r.title}</span><small>{REF_KINDS[r.kind] ?? r.kind}{r.linked ? ", linked" : ""}</small></a>
+            <a href={`#${isNoteKind(r.view) ? itemKey({ kind: r.view, id: Number(r.id) }) : r.kind === "study_subject" ? "settings/advanced" : r.view}`} onclick={leaveFor}><span>{r.title}</span><small>{REF_KINDS[r.kind] ?? r.kind}{r.linked ? ", linked" : ""}</small></a>
           {/each}
           {#if s.truncated}<small>More not shown</small>{/if}
         </section>

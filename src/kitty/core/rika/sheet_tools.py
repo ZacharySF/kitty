@@ -127,7 +127,7 @@ def _undo_quant(ctx: Context, undo: dict) -> None:
         if row is not None:
             from kitty.core import study
 
-            study.save_entity(ctx.conn, "subjects", {"action": "delete", "id": undo["subject_id"], "revision": row["revision"]})
+            study.save_subject(ctx.conn, {"action": "delete", "id": undo["subject_id"], "revision": row["revision"]})
 
 
 TOOLS = (
@@ -141,7 +141,7 @@ TOOLS = (
              max_rows=integer(f"Most rows to read (default {READ_ROWS})", maximum=sheets.MAX_ROWS)),
          "read", _read_sheet, module="workspace"),
     Tool("create_sheet", "Create a sheet with typed columns (text, number, date) or from a template (tricks: the "
-         "Tricks & patterns log), optionally filed under a study subject (class).",
+         "Tricks & patterns log), optionally filed under a class.",
          obj(("title",), title=string("Sheet title", maximum=sheets.MAX_TITLE),
              subject=string("Study subject (class) name", maximum=250),
              template=string("Template id", enum=tuple(sheets.TEMPLATES)),

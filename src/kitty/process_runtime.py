@@ -59,6 +59,7 @@ class LoopbackProcess:
         self.log = log
         self._child: subprocess.Popen | None = None
         self._lock = threading.Lock()
+        self._closing = threading.Event()
 
     @property
     def url(self) -> str:
@@ -105,7 +106,8 @@ class LoopbackProcess:
                 while self._child.poll() is None and time.monotonic() < deadline:
                     if self.available():
                         return
-                    time.sleep(0.1)
+                    if self._closing.wait(0.1):
+                        break
             except OSError:
                 self._stop()
                 raise RuntimeError(self.cannot_start()) from None
@@ -130,5 +132,8 @@ class LoopbackProcess:
             child.wait()
 
     def close(self) -> None:
+        """Stop the child; one that is still starting is not waited for."""
+        self._closing.set()
         with self._lock:
             self._stop()
+            self._closing.clear()

@@ -164,7 +164,7 @@ def test_links_check_existence_resolve_titles_and_show_deleted_targets(workspace
     assert links["note"] == {"kind": "note", "ref": refs["note"], "title": "Interview prep", "detail": "Page in Synthetic",
                              "view": "notes", "missing": False}
     assert links["block"]["title"] == "Practise STAR answers" and links["task"]["title"] == "Email the recruiter"
-    assert links["job"]["detail"] == "Synthetic Labs" and links["study_session"]["title"] == "Study · 45 min"
+    assert links["job"]["detail"] == "Synthetic Labs" and links["study_session"]["title"] == "Study · 45 min" and links["study_session"]["view"] is None
     assert links["mail"]["view"] is None and links["math_topic"]["view"] == "math"
     assert links["opportunity"]["view"] is None, "no page shows opportunities any more"
     for kind, ref in (("job", "999999"), ("note", "abc"), ("task", "missing"), ("mail", "0" * 32)):

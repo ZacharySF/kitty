@@ -60,7 +60,7 @@ const STATIC_TYPES: &[(&str, &str)] = &[
     ("ico", "image/x-icon"), ("woff", "font/woff"), ("woff2", "font/woff2"), ("ttf", "font/ttf"),
 ];
 /// Never copied between the two connections.
-const HOP_BY_HOP: &[&str] = &["connection", "keep-alive", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade"];
+pub(crate) const HOP_BY_HOP: &[&str] = &["connection", "keep-alive", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade"];
 /// Set by the front itself; a value a client sends is dropped, never forwarded.
 const FRONT_ONLY: &[&str] = &["x-kitty-front", "x-kitty-peer-port", "x-kitty-front-port"];
 

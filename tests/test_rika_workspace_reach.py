@@ -1,5 +1,5 @@
 """Rika's reach into the workspace modules: flashcard decks and quizzes, the calendar's
-week, study subjects and sessions, math progress, quick notes, documents,
+week, Cram's courses and study time, math progress, quick notes, documents,
 opportunities and the Brain, plus the views open_view can open. Synthetic data only."""
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from kitty.core import block_api, documents, notes, opportunities, quick_notes, study
+from kitty.core import block_api, documents, notes, opportunities, quick_notes
 from kitty.core.math import mastery
 from kitty.core.math import topics as graph
 from kitty.core.rika import tools
@@ -22,7 +22,7 @@ from kitty.core.rika.workspace_tools import VIEWS, view_for
 
 REGISTRY = tools.registry()
 NEW = {"list_decks": ("read", "workspace"), "quiz_cards": ("read", "workspace"), "edit_card": ("change", "workspace"),
-       "list_events": ("read", "workspace"), "list_subjects": ("read", "workspace"),
+       "list_events": ("read", "workspace"), "list_courses": ("read", "workspace"),
        "log_study_session": ("change", "workspace"), "math_progress": ("read", "math"),
        "find_math_topics": ("read", "math"), "create_quick_note": ("change", "workspace"),
        "find_documents": ("read", "workspace"), "read_document": ("read", "workspace"),
@@ -191,27 +191,26 @@ def test_list_events_shows_the_week_ahead_with_open_and_overdue_tasks(ctx):
 
 # Study --------------------------------------------------------------------------
 
-def test_list_subjects_shows_open_tasks_and_upcoming_exams(ctx):
-    today = local_today(ctx.conn)
-    chem = run(ctx, "create_subject", name="Chemistry").data["subject_id"]
-    run(ctx, "create_subject", name="History")
-    run(ctx, "create_study_task", title="Problem set 4", subject="Chemistry", due_date=(today + timedelta(days=2)).isoformat())
-    finished = run(ctx, "create_study_task", title="Old set", subject="Chemistry")
-    run(ctx, "complete_task", task_id=str(finished.data["task_id"]), kind="study_task")
-    study.save_entity(ctx.conn, "exams", {"title": "Midterm", "subject_id": chem,
-                                          "exam_date": (today + timedelta(days=9)).isoformat(), "timezone": "UTC"})
-    study.save_entity(ctx.conn, "exams", {"title": "Last year", "subject_id": chem,
-                                          "exam_date": (today - timedelta(days=300)).isoformat(), "timezone": "UTC"})
-    data = run(ctx, "list_subjects").data
-    subjects = {item["name"]: item for item in data["subjects"]}
-    assert subjects["Chemistry"]["open_tasks"] == 1 and subjects["History"]["open_tasks"] == 0
-    assert subjects["Chemistry"]["next_exam"] == {"title": "Midterm", "date": (today + timedelta(days=9)).isoformat()}
-    assert [task["title"] for task in data["tasks"]] == ["Problem set 4"] and data["tasks"][0]["subject"] == "Chemistry"
-    assert [exam["title"] for exam in data["exams"]] == ["Midterm"]
-    assert [item["name"] for item in run(ctx, "list_subjects", subject="history").data["subjects"]] == ["History"]
-    assert [item["name"] for item in run(ctx, "list_subjects", subject_id=chem).data["subjects"]] == ["Chemistry"]
-    with pytest.raises(ToolError):
-        run(ctx, "list_subjects", subject_id=99999)
+def test_list_courses_says_what_cram_has_today_and_what_things_are_filed_under(ctx):
+    run(ctx, "create_subject", name="Chemistry")
+    exam_day = local_today(ctx.conn) + timedelta(days=9)
+    noon = datetime(exam_day.year, exam_day.month, exam_day.day, 12, tzinfo=UTC)
+    course = {"subject": "", "exam": None, "left": 0, "next": None}
+    ctx.app.cram = SimpleNamespace(courses=lambda: [
+        {**course, "id": "m", "title": "MATH 151", "subject": "Engineering Mathematics I", "left": 3, "next": "Limits",
+         "exam": {"label": "Midterm", "at": int(noon.timestamp() * 1000)}},
+        {**course, "id": "p", "title": "PHYS 206"}, {**course, "id": "e", "title": "ECEN 214", "left": None}])
+    found = run(ctx, "list_courses")
+    assert found.summary == "3 courses in Cram, 3 steps left today"
+    assert found.data["classes"] == ["Chemistry"]
+    math, physics, circuits = found.data["courses"]
+    assert math == {"title": "MATH 151", "about": "Engineering Mathematics I", "steps_left_today": 3, "next_step": "Limits",
+                    "exam": {"name": "Midterm", "date": exam_day.isoformat()}}
+    assert physics == {"title": "PHYS 206", "steps_left_today": 0}
+    assert circuits == {"title": "ECEN 214"}  # Cram could not say
+    ctx.app.cram = SimpleNamespace(courses=lambda: None)
+    away = run(ctx, "list_courses")
+    assert away.summary == "Cram is not running" and away.data["classes"] == ["Chemistry"] and "courses" not in away.data
 
 
 def test_log_study_session_records_minutes_for_a_subject_and_undo_removes_it(ctx):
