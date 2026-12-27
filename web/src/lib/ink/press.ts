@@ -3,14 +3,14 @@ type Contact = { pointerType: string; button: number; buttons: number };
 export type Press = "tool" | "erase" | "lasso" | "pan" | "ignore";
 
 /**
- * The eraser end erases and so does the upper button; the button on the barrel picks up with a loop. A finger is a resting
- * palm while the pen is near, and only moves the page where `penOnly` says so.
+ * The eraser end erases; the lower button on the barrel picks up with a loop, the upper one moves the page. A finger is a
+ * resting palm while the pen is near, and only moves the page where `penOnly` says so.
  */
 export function pressOf(event: Contact, near: boolean, penOnly = false): Press {
   if (event.pointerType === "pen") {
     if (event.button === 5 || event.buttons & 32) return "erase";
     if (event.button === 2 || event.buttons & 2) return "lasso";
-    if (event.button === 1 || event.buttons & 4) return "erase";
+    if (event.button === 1 || event.buttons & 4) return "pan";
     return "tool";
   }
   if (event.pointerType === "touch") return near ? "ignore" : penOnly ? "pan" : "tool";

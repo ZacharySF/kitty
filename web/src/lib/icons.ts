@@ -105,6 +105,8 @@ export const ICONS: Record<string, string> = {
   "tool-rect": "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2z",
   "tool-ellipse": "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0",
   "tool-line": "M22 2 2 22",
+  "tool-ruler": "M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0ZM14.5 12.5l2-2M11.5 9.5l2-2M8.5 6.5l2-2M17.5 15.5l2-2",
+  "tool-space": "M3 5h18M3 19h18M12 8.5v7M9 11l3-3 3 3M9 13l3 3 3-3",
   "tool-arrow": "M13 5H19V11M19 5L5 19",
   "tool-connector": "M17 5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M3 19a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M5 17A12 12 0 0 1 17 5",
   // Who made an edit (actors.ts), keyed `actor-<look id>`

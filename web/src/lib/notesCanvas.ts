@@ -4,7 +4,8 @@ import { dabsOf, hold, lineOf } from "./ink/held.ts";
 import { INKS, LEVELS, type Nib } from "./ink/inks.ts";
 import { svgPath } from "./ink/nibs.ts";
 import { fillShape, fillsOf, middleOf, type Shape } from "./ink/paint.ts";
-import { boundsOf, moved, pack, scaleFor, type Samples } from "./ink/samples.ts";
+import { cut } from "./ink/cut.ts";
+import { STRIDE, boundsOf, moved, pack, scaleFor, type Samples } from "./ink/samples.ts";
 import type { Box, Painter } from "./ink/scene.ts";
 
 export type Point = [number, number, number];
@@ -234,6 +235,18 @@ export function inkElement(e: Omit<CanvasElement, "x" | "y" | "w" | "h" | "ink">
   const short = (value: number) => Number(value.toFixed(zoom > 4 ? 4 : 3));
   return { ...e, x: short(start[0] + left), y: short(start[1] + top), w: short(w), h: short(h), ink: pack(moved(samples, -left, -top), scale) };
 }
+/** What a round eraser at `p` leaves of a stroke, or null where it does not touch it. */
+export function cutStroke(e: CanvasElement, p: Point, radius: number): CanvasElement[] | null {
+  const reach = radius + e.width;
+  if (p[0] < e.x - reach || p[1] < e.y - reach || p[0] > e.x + e.w + reach || p[1] > e.y + e.h + reach) return null;
+  // A stroke from before is cut by its points and stays one of those.
+  const samples = e.ink ? hold(e.ink).samples : Float32Array.from((e.points ?? []).flatMap(([x, y, press], i) => [x, y, press, 0, 0, i * 8]));
+  return cut(samples, p[0] - e.x, p[1] - e.y, radius)?.map((piece) => {
+    const { ink, points, x, y, w, h, ...rest } = { ...e, id: uid() };
+    if (ink) return inkElement(rest, [x, y, 1], piece, hold(ink).scale / 100);
+    return finishStroke({ ...rest, x, y, w, h, points: Array.from({ length: piece.length / STRIDE }, (_, i) => [piece[i * STRIDE], piece[i * STRIDE + 1], piece[i * STRIDE + 2]]) });
+  }) ?? null;
+}
 export function finishStroke(e: CanvasElement): CanvasElement {
   if (!e.points?.length) return e;
   const left = Math.min(...e.points.map((p) => p[0])),
@@ -405,6 +418,8 @@ export function resizeElement(
     y: next.y + (e.y - old.y) * sy,
     w: e.w * sx,
     h: e.h * sy,
+    // Writing that is made larger is written larger: its line grows with it.
+    width: isStroke(e) ? Math.max(0.1, Math.min(100, e.width * Math.sqrt(sx * sy))) : e.width,
     points: e.points?.map((p) => [p[0] * sx, p[1] * sy, p[2]]),
     ink: e.ink && pack(moved(hold(e.ink).samples, 0, 0, sx, sy), Math.max(4, Math.round(hold(e.ink).scale / Math.max(sx, sy, 0.01)))),
     fontSize: e.fontSize
