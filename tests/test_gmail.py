@@ -86,14 +86,14 @@ class FakeSession:
         return FakeResponse(200, self.messages[message_id])
 
 
-def _apply(workspace, company: str, title: str, status: str = "applied") -> int:
+def _apply(workspace, company: str, title: str, status: str = "applied", applied_at: str | None = None) -> int:
     """Record an application at `company` and return its id."""
     track = workspace.config.track_names[0]
     job, _ = jobs_core.upsert_job(
         workspace.conn, company=company, title=title,
         url=f"https://example.invalid/{company}/{title}".replace(" ", "-"), tracks=[track],
     )
-    application = applications_core.record_application(workspace.conn, job.id, track=track)
+    application = applications_core.record_application(workspace.conn, job.id, track=track, applied_at=applied_at)
     if status != "applied":
         applications_core.set_status(workspace.conn, application.id, status)
     return application.id
@@ -264,6 +264,24 @@ def test_an_answer_that_fits_several_applications_waits_on_the_newest(workspace)
     assert all(one.to_status == "interview" and "2 applications" in one.evidence for one in waiting.values())
     assert [one.application_id for one in result.proposals] == [second, first]
     assert result.skipped_by_reason == {"several_applications": 1}            # a rejection would close one it may not mean
+
+
+def test_an_answer_is_never_about_an_application_sent_after_it(workspace):
+    """An automatic test comes seconds after its own application, sometimes before that is written down."""
+    first = _apply(workspace, "Example Logic", "Software Engineer Intern", applied_at="2026-09-21T14:13:17Z")
+    second = _apply(workspace, "Example Logic", "Compiler Intern", applied_at="2026-09-21T14:15:50Z")
+    invitation = "Please complete your online assessment."
+    session = FakeSession({
+        "v1": _written("v1", "Thank you", invitation, millis=1_790_000_000_000),            # 14:13:20
+        "v2": _written("v2", "Your assessment", invitation, millis=1_790_000_007_000),      # 14:13:27, the first one's too
+        "v3": _written("v3", "Thank you", invitation, millis=1_790_000_149_000),            # 14:15:49
+    })
+
+    result = check_gmail(workspace.conn, workspace.settings, session=session, delay=0)
+
+    about = {one.application_id: one.evidence.split()[1] for one in pending_proposals(workspace.conn)}
+    assert about == {first: "v1:", second: "v3:"}
+    assert result.skipped_by_reason == {"already_proposed": 1}
 
 
 def test_gmail_that_stopped_answering_is_recorded_as_a_failed_check(workspace, monkeypatch):
