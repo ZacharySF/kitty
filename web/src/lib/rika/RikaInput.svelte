@@ -8,7 +8,7 @@
   import { activeModules } from "../modules.svelte";
   import { brain, THINKING_LABELS, type Thinking } from "./brain.svelte";
   import { blindModel, modelOptions, nearestThinking, thinkingChoices } from "./models";
-  import { MOST, readFor } from "./pictures";
+  import { MOST, readFor, WORKS } from "./pictures";
   import { downloadLabel, voiceEnabled } from "./rika";
   import RikaMark from "./RikaMark.svelte";
   import RikaPictures from "./RikaPictures.svelte";
@@ -121,7 +121,7 @@
     rika.draft = input.value;
   }
   function take(files: File[], tooLarge: string[] = []) {
-    refused = tooLarge.length ? `${tooLarge.join(", ")} is too large.` : "";
+    refused = tooLarge.length ? `${tooLarge.join(", ")} is too large.` : files.length ? "" : WORKS;
     for (const file of files) {
       rika.reading = rika.reading.then(async () => {
         try {
@@ -137,13 +137,12 @@
     const data = event.clipboardData;
     if (!data) return;
     const files = pastedPictures(data);
-    // The desktop app's engine keeps back which file was copied.
+    // The desktop app's engine gives a copied file's address as text and keeps back which: the window hands the file over (`onFiles`).
     const hidden = !files.length && data.types.includes("text/uri-list") && !data.getData("text/uri-list");
     if (!files.length && !hidden) { refused = ""; return; }
     event.preventDefault();
     event.stopPropagation();
-    if (hidden) refused = "Drag the file here instead.";
-    else take(files);
+    if (!hidden) take(files);
   }
   function over(event: DragEvent) {
     if (!bringsAddress(event)) return;
