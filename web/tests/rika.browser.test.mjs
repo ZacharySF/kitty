@@ -802,7 +802,9 @@ const drawn = (page, width, height, colour = "#3b82f6") => page.evaluate(([width
   context.fillRect(0, 0, width, height);
   return canvas.toDataURL("image/png").split(",")[1];
 }, [width, height, colour]);
-const heightOf = async (page) => (await page.locator(".rika-field").boundingBox()).height;
+/** How high her words stand, and the field they are in. */
+const heightOf = async (page) => (await field(page).boundingBox()).height;
+const boxOf = async (page) => (await page.locator(".rika-field").boundingBox()).height;
 const thumbs = (page) => page.locator(".rika-field").getByRole("button", { name: "Show the picture" });
 
 for (const onpage of [true, false]) test(`a pasted text keeps its lines, and the field grows with it to eight and back (${onpage ? "her page" : "her dock"})`, async () => {
@@ -810,7 +812,7 @@ for (const onpage of [true, false]) test(`a pasted text keeps its lines, and the
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   if (!onpage) await page.keyboard.press("Control+r");
   await field(page).focus();
-  const one = await heightOf(page);
+  const one = await heightOf(page), empty = await boxOf(page);
   const paste = async (text) => { await page.evaluate((text) => navigator.clipboard.writeText(text), text); await page.keyboard.press("Control+v"); };
   await paste("resume? what exactly is the plan for professors");
   assert.equal(await field(page).inputValue(), "resume? what exactly is the plan for professors");
@@ -829,7 +831,7 @@ for (const onpage of [true, false]) test(`a pasted text keeps its lines, and the
   await until(() => messagePosts(rika).length === 1, "the message");
   assert.deepEqual(messagePosts(rika)[0], { text: `${LINES}\nThanks` });
   assert.equal(await field(page).inputValue(), "");
-  assert.equal(await heightOf(page), one, "the empty field is not one line again");
+  assert.deepEqual([await heightOf(page), await boxOf(page)], [one, empty], "the empty field is not one line again");
   await page.locator(".you").getByText("Line 30").waitFor();
   assert.deepEqual(problems, []);
   await context.close();

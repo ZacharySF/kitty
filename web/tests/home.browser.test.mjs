@@ -79,8 +79,8 @@ describe("asking", () => {
     const lines = Array.from({ length: 30 }, (_, index) => `Line ${index + 1}`).join("\n");
     await field.fill(lines);
     const photo = await carried(page, 2000, 1500, { type: "image/jpeg", name: "photo.jpg", noise: true });
-    await field.dispatchEvent("paste", { bubbles: true, cancelable: true, clipboardData: photo });
-    await field.dispatchEvent("drop", { bubbles: true, cancelable: true, dataTransfer: await carried(page, 300, 200) });
+    await photo.evaluate((data) => document.querySelector('textarea[aria-label="Ask Rika"]').dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true })));
+    await field.dispatchEvent("drop", { dataTransfer: await carried(page, 300, 200) });
     await page.locator(".rika-field .picture").nth(1).waitFor();
     const grown = await rect(page.locator(".rika-field"));
     assert.ok(grown.y === one.y && grown.height > one.height + 200, "the field does not grow down from where it stood");
