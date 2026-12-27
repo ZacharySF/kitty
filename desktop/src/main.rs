@@ -4,6 +4,8 @@ mod autostart;
 mod dropped;
 mod notifications;
 mod owner;
+#[cfg(target_os = "linux")]
+mod pointer;
 mod resumes;
 mod update_lifecycle;
 mod updates;
@@ -515,7 +517,10 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             #[cfg(target_os = "linux")]
-            neutral_xft_dpi();
+            {
+                neutral_xft_dpi();
+                app.handle().plugin(pointer::every_move())?;
+            }
             let root = workspace().map_err(std::io::Error::other)?;
             fs::create_dir_all(root.join(".private"))?;
             let root = root.canonicalize()?;

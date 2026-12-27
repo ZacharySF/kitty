@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
+  import { buildStore } from "../build.svelte";
   import Icon from "../Icon.svelte";
   import RikaConversation from "./RikaConversation.svelte";
   import RikaFocus from "./RikaFocus.svelte";
@@ -42,7 +43,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<aside class="dock pane" class:side bind:offsetWidth={width} aria-label={side ? "Rika side panel" : "Rika floating panel"} onkeydown={keydown}>
+<aside class="dock pane" class:side bind:offsetWidth={width} style:--editor-room={`${buildStore.editorRoom}px`} aria-label={side ? "Rika side panel" : "Rika floating panel"} onkeydown={keydown}>
   <header>
     <h2>Rika</h2>
     {#if waiting}<span class="waiting">{waiting} waiting</span>{/if}
@@ -67,7 +68,7 @@
   }
   .dock:not(.side) {
     position: fixed;
-    right: calc(var(--build-editor-space, 0px) + 20px);
+    right: calc(var(--editor-room) + 20px);
     bottom: 20px;
     z-index: 30;
     width: clamp(340px, 28vw, 420px);

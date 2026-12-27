@@ -1699,7 +1699,9 @@ On Wayland the app runs natively, so text and graphs stay sharp on fractional-sc
 screens; it does not go through XWayland. Wayland gives GTK no DPI setting, and WebKitGTK turns
 that into a negative device-pixel ratio (a blank, compressed page), so the app sets a neutral 96
 DPI when none is present; a DPI you set yourself is kept. An explicit `GDK_BACKEND` is
-respected. The window has no native menu strip. **Settings → Advanced → Desktop app** has **Keep
+respected. GTK passes on only the newest mouse move and only at frames of its own, which made
+drags stutter and cut the corners of ink, so the app has it pass on every one. The window has no
+native menu strip. **Settings → Advanced → Desktop app** has **Keep
 running when closed**, **Start at login**, **Check for updates** and **Quit rika!** (which saves
 and stops workers). The system-tray menu has **Show rika!**, **New quick note**, the same
 switch, updates and quit. Without a system tray, keeping the app running is unavailable. **Start

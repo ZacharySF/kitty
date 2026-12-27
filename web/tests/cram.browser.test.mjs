@@ -129,6 +129,22 @@ describe("Study is Cram", () => {
     await context.close();
   });
 
+  test("a course with a look of its own keeps its accent, and Cram is rika!'s again when it is left", async () => {
+    const { page, cram, frame, context } = await study({ theme: "nord" });
+    await cram.getByRole("button", { name: "Begin" }).waitFor();
+    const accent = (value) => frame().evaluate((value) => {
+      const root = document.querySelector(".root");
+      window.apps ??= root.getAttribute("style");
+      root.setAttribute("style", value ? `--dx-h: 20; --dx-accent: ${value}` : window.apps);
+    }, value);
+    await accent("oklch(0.7 0.2 20)");
+    await until(() => colour(frame(), "--dx-accent"), "oklch(0.7 0.2 20)");
+    assert.equal(await colour(frame(), "--dx-ground"), await worn(page, "--solid-void"), "the rest stays rika!'s");
+    await accent(null);
+    await until(() => colour(frame(), "--dx-accent"), await worn(page, "--br-signal"));
+    await context.close();
+  });
+
   test("a look picked in Cram itself stays Cram's, until it is set back", async () => {
     const { page, cram, frame, context } = await study({ theme: "nord" });
     await cram.getByRole("button", { name: "Begin" }).waitFor();

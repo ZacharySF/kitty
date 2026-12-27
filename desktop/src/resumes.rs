@@ -54,7 +54,10 @@ pub fn run(mut context: tauri::Context) {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             #[cfg(target_os = "linux")]
-            crate::neutral_xft_dpi();
+            {
+                crate::neutral_xft_dpi();
+                app.handle().plugin(crate::pointer::every_move())?;
+            }
             let rika = crate::workspace().map_err(io::Error::other)?;
             let root = workspace_path::select([], None, std::env::var_os("XDG_DATA_HOME"), std::env::var_os("HOME"))
                 .map_err(io::Error::other)?.with_file_name("resumes");
