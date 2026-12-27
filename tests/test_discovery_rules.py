@@ -315,6 +315,40 @@ def test_affirmative_alternatives_and_optional_qualifications(qualification_rule
     assert _verdict(qualification_rules, description=description).eligibility == expected
 
 
+@pytest.mark.parametrize("description", [
+    "Currently pursuing a BA/BS or Master's degree in Computer Science.",
+    "B.S., M.S. or Ph.D. student: currently pursuing a degree in Physics.",
+    "Currently pursuing a Ph.D., master's, bachelor's, or associate degree.",
+    "You are an undergraduate, graduate, or PhD student pursuing a degree in Physics.",
+    "Currently enrolled in a program (Associates, Bachelors, Masters) pursuing a degree in engineering.",
+    "Enrolled in a bachelor's program with 2 years done, or currently enrolled in a master's program.",
+    "Sophomores or seniors enrolled at a university or new graduates enrolled in a Master's program.",
+    "Undergraduate degrees (including students planning on attending/enrolled in a Master's program)",
+    "Candidates are Sophomore, Junior standing or Graduate student who are currently enrolled in a degree program.",
+    "Sophomore\n$18.00\nJunior\n$22.00\nSenior\n$22.00",                    # what each class year is paid
+])
+def test_a_lower_level_offered_beside_a_higher_one_is_left_to_a_closer_reading(qualification_rules, description):
+    assert _verdict(qualification_rules, description=description).eligibility in ("ambiguous", "boosted", "eligible")
+
+
+@pytest.mark.parametrize("description", [
+    "Graduated with a bachelor's degree from a college or university, currently enrolled in a Master's program.",
+    "Bachelor's degree in EE or CS and currently pursuing a Master's degree.",
+    "Must be a rising junior or have completed sophomore year.",
+    "Must be pursuing a master's or PhD degree.",
+    "Must be pursuing a master's or PhD degree on top of a bachelor's in physics.",
+    "Candidates should be at least a junior or senior, while those in a two-year program should be in their second year.",
+    "Junior\nSenior",
+])
+def test_a_lower_level_already_behind_the_student_opens_nothing(qualification_rules, description):
+    assert _verdict(qualification_rules, description=description).eligibility == "ineligible"
+
+
+@pytest.mark.parametrize("title", ["Quant Intern (Undergrad or Graduate)", "Undergraduate and Graduate Internship"])
+def test_a_title_for_undergraduates_and_graduates_is_open(qualification_rules, title):
+    assert _verdict(qualification_rules, title=title).eligibility != "ineligible"
+
+
 def test_title_boost_cannot_override_description_restriction(qualification_rules):
     assert _verdict(
         qualification_rules, title="Explore Intern",
