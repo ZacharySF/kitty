@@ -23,7 +23,7 @@ from kitty.core.resume_coach import normalize_text
 from kitty.models import Job
 
 #: Bump when the prompt or schema changes, so cached answers are asked again.
-PROMPT_VERSION = 2
+PROMPT_VERSION = 3
 MAX_NOTES = 3
 MAX_NOTE_CHARS = 300
 
@@ -138,8 +138,10 @@ def _distinct(resumes: list[ResumeText]) -> list[tuple[list[str], list[str], lis
 def system_prompt(config: Config, resumes: list[ResumeText]) -> str:
     """The cached system block: rules, who I am (no contact details), tracks, resumes."""
     profile = config.profile
+    current = ("A resume with another graduation date is out of date: rank by this one, and pick a resume that agrees with it "
+               "when two fit alike. ") if profile.graduation else ""
     me = (f"Student: {profile.standing} at {profile.school}, {profile.degree or ''} "
-          f"{profile.major}, graduating {profile.graduation}. Based in {profile.home_city}, "
+          f"{profile.major}, graduating {profile.graduation}. {current}Based in {profile.home_city}, "
           f"{profile.home_state}; {'open to remote' if profile.open_to_remote else 'on-site only'}. "
           f"Work authorization: {profile.work_authorization or 'not stated'}.")
     tracks = []

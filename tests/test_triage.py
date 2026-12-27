@@ -148,6 +148,15 @@ def test_a_changed_resume_does_not_rank_ranked_jobs_again(space):
     assert "Wrote a compiler" in plan.system and "Rust" in plan.system      # the next job is told what they say now
 
 
+def test_the_model_is_told_whose_graduation_date_holds(space):
+    """An old resume may stay registered; postings were ranked by its date, and out of his reach."""
+    _register(space, "Old", "Pat Example\nExpected May 2099")
+    dated = replace(space.config, profile=space.config.profile.model_copy(update={"graduation": "2098-12"}))
+    told = lambda config: next(line for line in plan_triage(space.conn, config, space.settings).system.splitlines() if line.startswith("Student:"))
+    assert "2098-12" in told(dated) and "out of date" in told(dated)
+    assert "out of date" not in told(space.config)                                  # no date in the profile, nothing to hold it against
+
+
 def test_answers_saved_when_resumes_were_part_of_the_key_still_count(space):
     plan = _rank(space)
     old = input_hash(space.config, plan.system, plan.users[space.ids.model])
