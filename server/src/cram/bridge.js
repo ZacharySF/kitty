@@ -96,9 +96,12 @@
     const key = event.code === "Space" ? "Space" : event.key.length === 1 ? event.key.toLowerCase() : event.key;
     const always = look.keys[`${event.ctrlKey || event.metaKey ? "Ctrl+" : ""}${event.altKey ? "Alt+" : ""}${event.shiftKey && key !== "?" ? "Shift+" : ""}${key}`];
     if (always === undefined || (!always && event.target.closest?.("input, textarea, select, [contenteditable]"))) return;
-    event.preventDefault();
     const { ctrlKey, metaKey, shiftKey, altKey, code } = event;
-    tell({ key: { key: event.key, code, ctrlKey, metaKey, shiftKey, altKey } });
+    const give = () => tell({ key: { key: event.key, code, ctrlKey, metaKey, shiftKey, altKey } });
+    // A key a page of Cram's may use too is rika!'s only when none of its listeners, which come after this one, took it.
+    if (!always) return setTimeout(() => event.defaultPrevented || give());
+    event.preventDefault();
+    give();
   });
   // A press here is one outside of whatever rika! has open over the page.
   addEventListener("pointerdown", () => tell({ press: true }), { capture: true, passive: true });

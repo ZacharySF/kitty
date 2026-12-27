@@ -18,7 +18,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
-use tokio::sync::Mutex;
+use tokio::sync::{oneshot, Mutex};
 
 /// How long the worker may take to open the workspace (the desktop shell allows the same).
 pub const READY_TIMEOUT: Duration = Duration::from_secs(90);
@@ -201,8 +201,8 @@ impl Worker {
     /// The worker's lines after readiness (its fixed commands: check-updates, new-quick-note,
     /// ...) go to the front's stdout for the shell to parse; the shell's lines on the front's
     /// stdin (`quit`, keep-running reports) go to the worker. The shell closing the front's
-    /// stdin closes the worker's, which stops it.
-    pub fn relay_owner_pipe(&mut self) {
+    /// stdin closes the worker's, which stops it; the receiver hears of it first.
+    pub fn relay_owner_pipe(&mut self) -> oneshot::Receiver<()> {
         if let Some(output) = self.output.take() {
             tokio::spawn(async move {
                 let mut lines = output.lines();
@@ -215,6 +215,7 @@ impl Worker {
             });
         }
         let input = self.stdin.clone();
+        let (gone, shell_gone) = oneshot::channel();
         tokio::spawn(async move {
             let mut lines = BufReader::new(tokio::io::stdin()).lines();
             while let Ok(Some(line)) = lines.next_line().await {
@@ -225,7 +226,9 @@ impl Worker {
                 }
             }
             input.lock().await.take();
+            let _ = gone.send(());
         });
+        shell_gone
     }
 
     /// Wait until the worker exits by itself (it crashed, failed, or the shell said quit).

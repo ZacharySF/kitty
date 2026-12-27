@@ -25,12 +25,12 @@ The thing you're looking for is always in the other app. The note is in one plac
 
 In rika!, a paragraph can belong to a project, a question and next Tuesday's study session all at once. You don't have to file it right the first time. Write it down, link it when you know where it goes, and **home shows you what's next**:
 
-<img src="docs/screenshots/readme/home.jpg" width="100%" alt="The rika! home on black: a sidebar of places with the next task at its top; beside it the question 'What do you want to do?' over one large field, and six equal cards for today, to-dos, a quick note, study, flashcards and goals.">
+<img src="docs/screenshots/readme/home.jpg" width="100%" alt="The rika! home on black: a sidebar of places with the next task at its top; beside it the question 'What do you want to do?' over one large field, and six equal cards for today, to-dos, a quick note, your courses with what each has left today, flashcards and goals.">
 
 <table>
   <tr>
     <td width="50%" valign="top"><img src="docs/screenshots/readme/notes.jpg" width="100%" alt="Notes: one list of pages, a document, a map, a sheet and quick notes on the left; the open page, 'Hash tables and collisions', on the right."><br><b>Write it down.</b> Pages, drawings, mind maps, sheets, documents and quick notes, in one list, newest first.</td>
-    <td width="50%" valign="top"><img src="docs/screenshots/readme/study.jpg" width="100%" alt="Study: a course in Cram as a map of topics joined by lines, beside its chapters; what is learned is filled in, what comes next is marked."><br><b>Learn it unit by unit.</b> Study is <a href="https://github.com/nunera/cram">Cram</a>: a map of the course, a plan up to the exam, reviews and a tutor, in rika!'s colours.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/readme/study.jpg" width="100%" alt="Study: a course in Cram as a map of topics joined by lines, the learned ones filled in and the next one marked; beside it the tutor asks a question about a graph."><br><b>Learn it unit by unit.</b> Study is <a href="https://github.com/nunera/cram">Cram</a>: a map of the course, a plan up to the exam, reviews and a tutor, in rika!'s colours.</td>
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/screenshots/readme/calendar.jpg" width="100%" alt="The calendar's week view: Day, Week, Month, Agenda, Year and Plan as tabs in one header row with the range and New event; below it a hairline grid of softly tinted events and a line marking the time now."><br><b>Give it a time.</b> A calendar, tasks and goals, with flashcards beside what you're learning.</td>
@@ -38,7 +38,7 @@ In rika!, a paragraph can belong to a project, a question and next Tuesday's stu
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/screenshots/readme/rika.jpg" width="100%" alt="Rika's page: Chat, Agents, Memory and Usage as tabs, and a conversation in which three drafted email replies wait for Send."><br><b>Replies, already drafted.</b> Rika writes them and watches your coding agents. No reply is sent until you say so.</td>
-    <td width="50%" valign="top"><img src="docs/screenshots/readme/aero.jpg" width="100%" alt="Another home in the Kitty theme, dark with yellow over a blurred film still: the question at the left, and around it two notes, a link, a page of notes, to-dos, study time and goals, each its own size."><br><b>Make it yours.</b> Drag anything anywhere, any size, and write on it. A home for class, one for work, in any of eighteen themes.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/readme/aero.jpg" width="100%" alt="Another home in the Kitty theme, dark with yellow over a blurred film still: the question at the left, and around it two notes, a link, a page of notes, to-dos, your courses and goals, each its own size."><br><b>Make it yours.</b> Drag anything anywhere, any size, and write on it. A home for class, one for work, in any of eighteen themes.</td>
   </tr>
 </table>
 

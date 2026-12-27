@@ -69,8 +69,8 @@ impl Door {
         Some(Self { listener, port })
     }
 
-    /// Serves the door to rika!'s page at `app` for as long as this process runs.
-    pub fn serve(self, app: &str) {
+    /// Serves the door to rika!'s page at `app`, and frees its port once this is dropped.
+    pub async fn serve(self, app: &str) {
         let cram = std::env::var("KITTY_CRAM_PORT").ok().and_then(|port| port.parse().ok()).unwrap_or(CRAM);
         let authority = format!("127.0.0.1:{}", self.port);
         let pass = Arc::new(Pass {
@@ -80,25 +80,23 @@ impl Door {
             script: include_str!("bridge.js").replace("\"APP_ORIGIN\"", &serde_json::json!(app).to_string()).into_bytes(),
             app: app.to_owned(),
         });
-        tokio::spawn(async move {
-            loop {
-                let Ok((stream, _)) = self.listener.accept().await else { continue };
-                let _ = stream.set_nodelay(true);
-                let pass = pass.clone();
-                tokio::spawn(async move {
-                    let service = service_fn(move |request| {
-                        let pass = pass.clone();
-                        async move { Ok::<_, Infallible>(pass.answer(request).await) }
-                    });
-                    let _ = http1::Builder::new()
-                        .timer(TokioTimer::new())
-                        .header_read_timeout(Duration::from_secs(10))
-                        .serve_connection(TokioIo::new(stream), service)
-                        .with_upgrades()
-                        .await;
+        loop {
+            let Ok((stream, _)) = self.listener.accept().await else { continue };
+            let _ = stream.set_nodelay(true);
+            let pass = pass.clone();
+            tokio::spawn(async move {
+                let service = service_fn(move |request| {
+                    let pass = pass.clone();
+                    async move { Ok::<_, Infallible>(pass.answer(request).await) }
                 });
-            }
-        });
+                let _ = http1::Builder::new()
+                    .timer(TokioTimer::new())
+                    .header_read_timeout(Duration::from_secs(10))
+                    .serve_connection(TokioIo::new(stream), service)
+                    .with_upgrades()
+                    .await;
+            });
+        }
     }
 }
 

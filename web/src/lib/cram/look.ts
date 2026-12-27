@@ -15,7 +15,7 @@ export type CramLook = {
   keys: Record<string, boolean>;
 };
 
-/** rika!'s own keys while Cram has the focus and does not use them; false: a text field keeps it. */
+/** rika!'s own keys while Cram has the focus; false: a text field keeps it, and so does a page of Cram's that uses it. */
 export const RIKA_KEYS: Record<string, boolean> = {
   "Ctrl+r": true, "Ctrl+n": true, "Ctrl+Shift+n": true, "Ctrl+Space": true, "Ctrl+Shift+Space": true, "Ctrl+Shift+m": true,
   "Ctrl+f": true, "Ctrl+o": true, "Ctrl+t": true, "Ctrl+w": true, "Ctrl+Tab": true, "Ctrl+Shift+Tab": true, "Ctrl+PageUp": true, "Ctrl+PageDown": true,
@@ -81,6 +81,8 @@ export function cramLook({ scheme, radius, colours: c }: CramTheme): CramLook {
     // Cram's panes stand in the window as rika!'s own do: at its edge, a gap apart, with the theme's corners.
     rule(".dx.root .shell", { padding: "0" }),
     rule(".dx-pane", { "border-radius": round }),
+    // Its folded sidebar floats over the page: here it stands at the edge like the open one, but in its phone layout.
+    `@media (min-width:761px){${rule(".strip .rail", { "inset-block": "0", "inset-inline-start": "0", "box-shadow": "none" })}${rule(".shell.strip:not([data-dock=full]) .area", { "padding-inline-start": "70px" })}}`,
     // A course on Cram's Home: its band sits on its card.
     rule(".tint>.band", { "border-radius": `${round} ${round} 0 0` }),
     rule(".tint .dx-pane", { "border-radius": `0 0 ${round} ${round}` }),

@@ -10,13 +10,14 @@ import os
 import signal
 import socket
 import stat
+import subprocess
 import sys
 import time
 from pathlib import Path
 
 import pytest
 from cram_support import course, plan, running_cram
-from terminal_support import front_site
+from terminal_support import RIKA_SERVER, front_site
 
 from kitty import web_auth
 from kitty.settings import Settings
@@ -258,15 +259,56 @@ def test_a_door_for_every_running_rika(tmp_path, cram):
         for site in (first, second):
             door = site.request("/api/cram")[1]["url"]
             assert ask(door, "/", Accept="text/html")[2]["Content-Security-Policy"].endswith(f"frame-ancestors {site.server.origin}")
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline and any(_answers(door) for door in doors):
+    assert all(closed(door) for door in doors)
+
+
+def closed(door: str, within: float = 5) -> bool:
+    """Whether nothing answers at this door any more, or soon will not."""
+    deadline = time.monotonic() + within
+    while time.monotonic() < deadline:
+        try:
+            ask(door, "/_rika/bridge.js")
+        except OSError:
+            return True
         time.sleep(0.05)
-    assert not any(_answers(door) for door in doors)
+    return False
 
 
-def _answers(url: str) -> bool:
+#: The backend, taking seconds to wind down after it was told to stop.
+SLOW_TO_STOP = "import time\nfrom kitty.web_server import main\ntry:\n    main()\nfinally:\n    time.sleep(4)"
+
+
+def test_a_rika_that_stops_frees_the_door_before_its_backend_is_done(tmp_path, cram):
+    """What Cram keeps in the page belongs to the door's address: the next rika! must find it free."""
+    with front_site(workspace(tmp_path), worker=[sys.executable, "-c", SLOW_TO_STOP]) as site:
+        door = site.request("/api/cram")[1]["url"]
+        site.process.send_signal(signal.SIGTERM)
+        assert closed(door, within=2)
+        assert site.process.poll() is None
+
+
+def test_a_window_that_vanished_frees_the_door_too(tmp_path, cram):
+    """Killed, the desktop window says no goodbye: its pipe to rika-server just ends."""
+    if not RIKA_SERVER.is_file():
+        pytest.skip(f"rika-server is not built ({RIKA_SERVER}); run cargo build --release in server/")
+    root = workspace(tmp_path).root
+    page = root / "dist"
+    page.mkdir()
+    (page / "index.html").write_text("<!doctype html><title>Synthetic</title>")
+    backend = ["-c", SLOW_TO_STOP, "--root", str(root)]
+    process = subprocess.Popen(
+        [str(RIKA_SERVER), "--desktop", "--port", "0", "--static-dir", str(page), "--root", str(root),
+         "--worker-program", sys.executable, *(part for argument in backend for part in ("--worker-arg", argument))],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+        env={**os.environ, "XDG_DATA_HOME": str(tmp_path / "xdg-data"), "KITTY_PACKS_URL": "http://127.0.0.1:9/"})
     try:
-        ask(url, "/_rika/bridge.js")
-        return True
-    except OSError:
-        return False
+        ready = json.loads(process.stdout.readline())
+        status, answer, _headers = ask(ready["origin"], "/api/cram", **{web_auth.HEADER: ready["secret"]})
+        assert status == 200
+        process.stdin.close()
+        assert closed(json.loads(answer)["url"], within=2)
+        assert process.poll() is None
+        assert process.wait(timeout=30) == 0
+    finally:
+        process.kill()
+        process.wait()

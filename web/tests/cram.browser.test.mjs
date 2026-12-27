@@ -21,6 +21,12 @@ const CRAM = `<!doctype html><html><head><script src="/_rika/bridge.js"></script
   paint();
   window.world = () => look.world;
   window.pick = (part) => { Object.assign(look, part); localStorage.setItem("cram.look", JSON.stringify(look)); paint(); };
+  // Cram's own use of a plain key: "/" goes to its chat.
+  addEventListener("keydown", (event) => {
+    if (event.key !== "/" || event.target.matches("input")) return;
+    event.preventDefault();
+    document.querySelector("input").focus();
+  });
   addEventListener("click", (event) => {
     const link = event.target.closest?.("a");
     if (!link) return;
@@ -188,6 +194,20 @@ describe("Study is Cram", () => {
     await cram.getByRole("button", { name: "Begin" }).focus();
     await page.keyboard.press("Control+ArrowRight");
     await page.waitForFunction(() => location.hash === "#notes");
+    await context.close();
+  });
+
+  test("a plain key Cram uses is Cram's alone; one it leaves is rika!'s", async () => {
+    const { page, cram, context } = await study();
+    const begin = cram.getByRole("button", { name: "Begin" });
+    await begin.focus();
+    await page.keyboard.press("/");
+    await cram.getByRole("textbox", { name: "Ask" }).and(cram.locator(":focus")).waitFor();
+    await page.waitForTimeout(300);
+    assert.equal(await page.evaluate(() => document.activeElement.title), "Cram", "rika! took the key as well");
+    await begin.focus();
+    await page.keyboard.press("[");
+    await page.getByRole("button", { name: /^Expand/ }).waitFor();
     await context.close();
   });
 

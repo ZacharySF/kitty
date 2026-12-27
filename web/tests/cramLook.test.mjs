@@ -83,6 +83,12 @@ test("dark shadows behind Cram's words stay with dark themes", () => {
   assert.doesNotMatch(of("nord").css, /text-shadow/);
 });
 
+test("Cram's folded sidebar stands at the edge as the open one does, except in its phone layout and a full chat", () => {
+  const { css } = of("kitty");
+  assert.match(css, /@media \(min-width:761px\)\{\.strip \.rail\{inset-block:0!important;inset-inline-start:0!important;[^}]*\}/);
+  assert.match(css, /\.shell\.strip:not\(\[data-dock=full\]\) \.area\{padding-inline-start:70px!important\}/);
+});
+
 test("a course's band and its card are one shape", () => {
   assert.match(of("kitty").css, /\.tint>\.band\{border-radius:12px 12px 0 0!important\}/);
   assert.match(of("kitty").css, /\.tint \.dx-pane\{border-radius:0 0 12px 12px!important\}/);

@@ -18,7 +18,7 @@ export function megabytes(bytes: number | null): string {
 const SHORT: Record<string, string> = {
   workspace: "Notes, calendar, goals and flashcards",
   voice: "Talk with Rika out loud",
-  brain: "Your workspace as a map",
+  brain: "Your workspace in 3D",
 };
 export const moduleLine = (item: ModuleInfo) => SHORT[item.id] ?? item.description;
 
