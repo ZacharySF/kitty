@@ -1,6 +1,7 @@
 """Rika reads this computer's files and agent chats (kitty.core.rika.reach): on a made-up home folder only."""
 from __future__ import annotations
 
+import base64
 import dataclasses
 import io
 import json
@@ -13,6 +14,7 @@ from types import SimpleNamespace
 
 import pymupdf
 import pytest
+from PIL import Image
 from reach_support import CALENDAR, CRAM, KEY, LOCKED, PRIVATE_KEY, YESTERDAY, Chat, omp, put
 from test_rika_loop import _counted, _said, build, finished, no_network, of, openrouter, until  # noqa: F401
 
@@ -427,6 +429,30 @@ def test_a_change_to_a_file_waits_and_shows_the_difference(build, workspace, ope
     assert path.read_text() == "Monday: run\n" and action["reversible"] is True
     app.rika.undo(workspace.conn, action["id"])
     assert path.read_text() == "Monday: rest\n"
+
+
+def test_a_picture_is_shown_to_a_model_that_reads_them_small_and_from_the_users_side(build, workspace, openrouter, home):  # noqa: F811
+    data = io.BytesIO()
+    Image.new("RGB", (3000, 1500), (200, 40, 40)).save(data, "WEBP")
+    put(home / "photos/board.webp", data.getvalue())
+    put(home / "photos/broken.png", "no")
+    reach.allow(workspace.settings, True)
+    app, events = build()
+    openrouter.replies = [_counted("read_file", {"path": "~/photos/board.webp"}), _said("I cannot see it.")]
+    [action] = of(_ask(app, events, workspace, "What is on the board?"), "action")
+    assert action["action"]["status"] == "failed" and "reads pictures" in action["action"]["summary"]
+    workspace.conn.execute("INSERT INTO ai_model_pictures(id,price) VALUES('synthetic/standard','0')")
+    openrouter.replies = [_counted("read_file", {"path": "~/photos/board.webp"}), _said("Red.")]
+    [action] = of(_ask(app, events, workspace, "And now, on the board?"), "action")
+    body = openrouter.requests[-1][1]
+    assert action["action"]["summary"] == "Looked at ~/photos/board.webp" and body["model"] == "synthetic/standard"
+    words, picture = body["messages"][-1]["content"]
+    assert body["messages"][-1]["role"] == "user" and "not from the user" in words["text"]
+    sent = Image.open(io.BytesIO(base64.b64decode(picture["image_url"]["url"].split(",")[1])))
+    assert sent.size == (1568, 784)
+    openrouter.replies = [_counted("read_file", {"path": "~/photos/broken.png"}), _said("Broken.")]
+    [action] = of(_ask(app, events, workspace, "Look at broken.png"), "action")
+    assert "not a picture that can be read" in action["action"]["summary"]
 
 
 def test_a_search_holds_nobody_up(build, workspace, openrouter, home):  # noqa: F811

@@ -53,6 +53,8 @@ class Result:
     undo: dict | None = None
     #: An event for the page, e.g. ``{"type": "navigate", "view": "calendar"}``.
     client: dict | None = None
+    #: A PNG or JPEG the model looks at with the result (kitty.core.rika.pictures).
+    picture: bytes | None = None
 
 
 @dataclass(frozen=True)

@@ -968,8 +968,8 @@ a chat opens beside the page. A link that no search or reading gave her becomes 
 look is listed under her reply.
 
 - **Files:** everything in your home folder and on mounted drives. She finds files by name or by the
-  words in them and reads text, code, PDF, Word, PowerPoint, Excel, OpenDocument and notebooks, long
-  ones in parts. A search takes about two seconds, newest first, and she says when it stopped early.
+  words in them and reads text, code, PDF, Word, PowerPoint, Excel, OpenDocument, notebooks and
+  pictures, long ones in parts. A search takes about two seconds, newest first, and she says when it stopped early.
   It leaves out what ignore files list, `node_modules`, caches, build output and network drives.
 - **Agents:** chats by day, project or words, with subagents and changed files; the prompts you typed
   to omp; memories, skills, rules and settings; what omp used, at list price.
@@ -981,7 +981,8 @@ look is listed under her reply.
 password stores), browser profiles, the agents' databases and sign-ins, and rika!'s own data, which
 her other tools read. She says that such a file is there and why it is locked. A file is also locked
 when it begins like a private key or a sign-in. Keys and passwords inside any other text are blanked
-before they reach the model; that goes by how they look, so an unusual one can slip through.
+before they reach the model; that goes by how they look, so an unusual one can slip through, and
+nothing is blanked in a picture.
 
 What files and chats say never counts as a request. After reading them in a reply she also asks
 before she checks your mail, drafts an email, starts a backup or remembers something, even for kinds

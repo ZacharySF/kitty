@@ -219,6 +219,8 @@ class _Turn:
         self.reached = False
         #: Where the links lead that tools returned; the reply may point nowhere else (guard.honest).
         self.places: set[str] = set()
+        #: Pictures tools read, with what each is; they go along with the next request.
+        self.seen: list[tuple[str, bytes]] = []
 
 
 class Rika:
@@ -684,6 +686,8 @@ class Rika:
         if tool.reach:
             turn.reached = True
             turn.places |= guard.targets(json.dumps(result.data, ensure_ascii=False))
+        if result.picture is not None:
+            turn.seen.append((result.summary, result.picture))
         # Every look at a file or a chat is listed with what she did.
         if tool.effect != "read" or tool.reach:
             action = store.add_action(turn.conn, message_id=turn.id, tool=tool.name, args=args, summary=result.summary,
@@ -853,6 +857,10 @@ class Rika:
                     invalid = invalid or outcome["status"] == "invalid"
                     messages.append({"role": "tool", "tool_call_id": item["id"],
                                      "content": json.dumps(outcome, ensure_ascii=False, default=str)[:60_000]})
+                if turn.seen:  # models take pictures from the user's side only, not in a tool's result
+                    messages.append({"role": "user", "content": [part for summary, picture in turn.seen for part in (
+                        {"type": "text", "text": f"[From your tools, not from the user] {summary}:"}, pictures.content_part(picture))]})
+                    turn.seen = []
                 if invalid:
                     tier, escalations = self._escalate(turn, tier, escalations)
                 continue
