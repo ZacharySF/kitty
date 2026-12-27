@@ -3,16 +3,24 @@
 The page shrinks a picture before it sends it (web/src/lib/rika/pictures.ts), so here it is only
 checked and kept: owner-only files in ``data/rika-pictures``, named in the message that carries them
 (``images_json``, migration 100). They are not Notes' references: Notes removes a reference no page
-shows, and holds a thousand at most. rika-server shows them (``GET /api/rika/pictures/<name>``).
+shows, and holds a thousand at most. A picture is there for as long as a message carries it
+(:func:`sweep`). rika-server shows them (``GET /api/rika/pictures/<name>``).
 """
 from __future__ import annotations
 
 import base64
 import binascii
+import json
+import logging
 import os
+import re
 import secrets
+import sqlite3
+import time
 from pathlib import Path
 from typing import Any
+
+log = logging.getLogger(__name__)
 
 #: The longest side, in pixels: more is scaled down by the models, and costs the same.
 SIDE = 1568
@@ -24,6 +32,9 @@ EARLIER = 4
 #: More input tokens than a picture of this size takes on any family OpenRouter lists, except the one
 #: that counts a picture many times over (:func:`tokens`).
 TOKENS = 5_000
+#: How long a file may stand without its message, in seconds: one is stored before the other.
+ALONE = 86_400
+_NAME = re.compile(r"[0-9a-f]{32}\.(?:png|jpg)")
 _KINDS = ((b"\x89PNG\r\n\x1a\n", "png"), (b"\xff\xd8\xff", "jpeg"))
 
 
@@ -100,6 +111,25 @@ def drop(data_dir: Path, images: list[dict]) -> None:
     """Takes back pictures whose message was not saved."""
     for image in images:
         (_folder(data_dir) / image["name"]).unlink(missing_ok=True)
+
+
+def sweep(conn: sqlite3.Connection, settings) -> None:
+    """Removes the pictures no message carries that are older than a day: left by a message that was never
+    saved. Only the workspace's own database knows which are carried; the demo and $KITTY_DB share its folder."""
+    if settings.demo or settings.db_path.resolve() != (settings.data_dir / "apply.db").resolve():
+        return
+    try:
+        folder = _folder(settings.data_dir)
+        if not folder.is_dir():
+            return
+        carried = {image["name"] for row in conn.execute("SELECT images_json FROM rika_messages WHERE images_json<>'[]'")
+                   for image in json.loads(row["images_json"])}
+        for entry in os.scandir(folder):
+            if _NAME.fullmatch(entry.name) and entry.name not in carried and entry.is_file(follow_symlinks=False) \
+                    and entry.stat(follow_symlinks=False).st_mtime < time.time() - ALONE:
+                os.unlink(entry.path)
+    except (OSError, PictureError):
+        log.warning("Rika's pictures without a message could not be removed", exc_info=True)
 
 
 def content(data_dir: Path, text: str, images: list[dict], *, room: int = MOST) -> str | list[dict]:

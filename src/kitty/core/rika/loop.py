@@ -212,6 +212,7 @@ class Rika:
         self._closed = threading.Event()
         with closing(connect(app.settings.db_path)) as conn:
             store.recover(conn)
+            pictures.sweep(conn, app.settings)
         self._worker = threading.Thread(target=self._work, name="rika-loop", daemon=True)
         self._poller = threading.Thread(target=self._poll_agents, name="rika-agents", daemon=True)
         self._worker.start()
