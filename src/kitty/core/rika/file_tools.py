@@ -85,7 +85,7 @@ def _find(ctx: Context, args: dict) -> Result:
         words = [part.strip() for part in args["query"].split('"') if part.strip()]
     endings = [f".{kind.strip().lstrip('.')}" for kind in args.get("kinds", ())]
     answer = reach.ask({"op": "files", "roots": roots, "words": words[:16], "inside": inside, "endings": endings,
-                        "closed": guard.closed(root), "limit": HITS, "deadline_ms": reach.LONGER_MS if args.get("longer") else reach.FILES_MS})
+                        "closed": guard.closed(root, inside=inside), "limit": HITS, "deadline_ms": reach.LONGER_MS if args.get("longer") else reach.FILES_MS})
     files = []
     for hit in answer["hits"]:
         path = Path(hit["path"])
@@ -104,7 +104,7 @@ def _find(ctx: Context, args: dict) -> Result:
         files.append(entry)
     where = f" in {guard.shown(roots[0])}" if args.get("folder") else ""
     more = answer["stopped"] or answer["matched"] > len(answer["hits"])
-    return Result(f"Looked {'inside files' if inside else 'for files'}{where} for {args['query']}: {_count(len(files), 'file')}{', and there may be more' if more else ''}", {
+    return Result(f"Looked {'inside files' if inside else 'for files'}{where} {'for' if inside else 'named'} {args['query']}: {_count(len(files), 'file')}{', and there may be more' if more else ''}", {
         "files": files, "looked_at": answer["read"] if inside else answer["walked"],
         "complete": not more,
         "left_out": "what ignore files list, node_modules, caches, build output, the agents' chats (they have their own search)" + ("; locked files, PDFs and Office files are not looked inside" if inside else ""),

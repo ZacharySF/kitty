@@ -80,6 +80,14 @@ def _day(milliseconds: int, zone: ZoneInfo) -> str:
     return f"{at.day} {at:%b %Y}"
 
 
+def _days(args: dict) -> str:
+    """The days asked for, in words: " of 24 Dec 2026", " from 20 Dec 2026 to 24 Dec 2026"."""
+    first, last = (f"{day.day} {day:%b %Y}" if day else "" for day in (date.fromisoformat(args[name]) if name in args else None for name in ("first_day", "last_day")))
+    if first == last:
+        return f" of {first}" if first else ""
+    return (f" from {first}" if first else "") + (f" to {last}" if last else "")
+
+
 def _count(number: int, word: str) -> str:
     return f"{number:,} {word}{'' if number == 1 else 's'}"
 
@@ -139,9 +147,7 @@ def _list(ctx: Context, args: dict) -> Result:
             "changed": [guard.shown(path) for path in chat["changed"][:CHANGED]],
             "link": guard.chat_link(chat["agent"], chat["id"], title, _day(chat["to"], zone))})
     more = answer["stopped"] or answer["more"]
-    days = f" from {args['first_day']}" if "first_day" in args else ""
-    days += f" to {args['last_day']}" if "last_day" in args else ""
-    return Result(f"Listed agent chats{f' in {args['project']}' if args.get('project') else ''}{days}: {len(chats)} found", {
+    return Result(f"Listed agent chats{f' in {args['project']}' if args.get('project') else ''}{_days(args)}: {len(chats)} found", {
         "chats": chats, "complete": not more, "note": NOTE + " Times and counts are only those of the days asked for."
         + (" There are more, newest first: narrow the days or the project." if more else "")})
 
@@ -260,7 +266,7 @@ def _spending(ctx: Context, args: dict) -> Result:
     answer = reach.ask({"op": "usage", "sources": _need_sources("omp"), **_span(args, zone), "limit": 10, "deadline_ms": reach.CHATS_MS})
     folders = [{**row, "folder": guard.shown(row["folder"])} for row in answer["folders"]]
     total = {key: value for key, value in answer["total"].items() if key != "of"}
-    return Result(f"Added up what omp used from {args['first_day']} to {args.get('last_day', today)}: ${total['cost_usd']:,.2f} at list price", {
+    return Result(f"Added up what omp used{_days({'last_day': today, **args})}: ${total['cost_usd']:,.2f} at list price", {
         "total": total, "by_model": answer["models"], "by_folder": folders, "complete": not answer["stopped"],
         "note": "Tokens and dollars as omp's own logs carry them, at list price; on a subscription that is not what is paid."
         + (" It stopped early: these are not all, so give fewer days." if answer["stopped"] else "")})

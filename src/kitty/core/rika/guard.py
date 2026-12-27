@@ -165,10 +165,12 @@ def locked_content(head: str) -> str | None:
     return None
 
 
-def closed(workspace: Path) -> list[Path]:
-    """Folders a search stays out of: the locked ones, and the agents' logs, which have their own search."""
+def closed(workspace: Path, *, inside: bool) -> list[Path]:
+    """Folders a search stays out of: programs' own, and the agents' logs, which have their own search; `inside`
+    files also the locked ones. By name a key is found, and said to be locked."""
     top = home()
-    return [*(top.joinpath(*folder) for folder, _ in _FOLDERS), top / ".config/BraveSoftware", *(workspace / name for name in ("data", "resumes", "config")),
+    return [*(top.joinpath(*folder) for folder, why in _FOLDERS if inside or why == _BROWSER), top / ".config/BraveSoftware", workspace / "data",
+            *((workspace / "resumes", workspace / "config") if inside else ()),
             top / ".omp/agent/sessions", top / ".omp/agent/blobs", top / ".omp/logs", top / ".omp/cache", top / ".omp/agent/cache",
             top / ".claude/projects", top / ".codex/sessions", top / ".local/share/containers", top / ".local/share/flatpak"]
 

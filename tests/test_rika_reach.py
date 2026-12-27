@@ -96,7 +96,7 @@ def test_locked_files_stay_locked_through_every_tool(use, home, tmp_path):
     found = use("find_files", query="marker", inside=True)
     assert [entry["path"] for entry in found["files"]] == ["~/open/readme.txt"]
     # By name it is there, locked, with the reason and no link.
-    for query, why in (("server.pem", "it holds keys"), ("harmless", "it is a private key"), ("session.json", "it holds sign-ins")):
+    for query, why in (("server.pem", "it holds keys"), ("id_ed25519", "it holds keys"), ("harmless", "it is a private key"), ("session.json", "it holds sign-ins")):
         [entry] = use("find_files", query=query)["files"]
         assert entry["locked"] == why and "link" not in entry
     listed = {entry["name"]: entry.get("locked") for entry in use("list_folder", path="~/app")["entries"]}
@@ -253,6 +253,7 @@ def test_yesterdays_chats_with_what_was_asked_and_changed(use, home):
     day = f"{YESTERDAY:%Y-%m-%d}"
     found = use("list_agent_chats", first_day=day, last_day=day)
     assert [chat["title"] for chat in found["chats"]] == ["Quicker reviews", "Fix the month view"] and found["complete"]
+    assert use.result.summary == f"Listed agent chats of {YESTERDAY.day} {YESTERDAY:%b %Y}: 2 found"
     cram, planner = found["chats"]
     assert planner["first_messages"] == ["The calendar shows the wrong week, fix it"] and planner["changed"] == ["~/projects/planner/web/month.ts"]
     assert cram["changed"] == ["~/projects/cram/src/queue.py", "~/projects/cram/src/cache.py", "~/projects/cram/tests/test_queue.py"]
