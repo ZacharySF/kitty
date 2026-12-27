@@ -515,13 +515,16 @@ describe("editing", () => {
       return event.defaultPrevented;
     });
     assert.equal(taken, false, "a copied table was pasted as a picture of it");
-    // The desktop app's engine only says that a file was copied, not which.
-    await page.evaluate(() => {
-      const data = { types: ["text/uri-list"], files: [], getData: () => "" };
-      document.activeElement.dispatchEvent(Object.defineProperty(new ClipboardEvent("paste", { bubbles: true, cancelable: true }), "clipboardData", { value: data }));
-    });
-    await page.getByRole("alert").getByText("Drag that file here, or pick it in the bar.").waitFor();
-    assert.equal(await pictures(page).count(), 1);
+    // A file copied in a file manager and pasted is handed over by the desktop app's window; it is meant for the board only while that is edited.
+    const paste = async (name) => page.evaluate((file) => window.dispatchEvent(new CustomEvent("kitty:files", { detail: { pasted: true, files: [file], large: [] } })),
+      { name, data: await small.evaluate((data) => new Promise((done) => { const reader = new FileReader(); reader.onload = () => done(reader.result.split(",")[1]); reader.readAsDataURL(data.files[0]); })) });
+    const small = await carried(page, 40, 40);
+    await paste("copied.png");
+    await pictures(page).nth(1).waitFor();
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    await paste("again.png");
+    await page.waitForTimeout(200);
+    assert.equal(await pictures(page).count(), 2);
     assert.deepEqual(problems, []);
     await context.close();
   });

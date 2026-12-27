@@ -98,10 +98,10 @@
     const look = () => tell({ look: cramLook(wornTheme()) });
     // Installed or opened by hand meanwhile.
     const back = () => { if (phase === "missing" || (phase === "stopped" && !problem)) void open(); };
-    const files = onFiles((given, { clientX, clientY }, tooLarge) => {
-      if (!pane.active || !frame) return;
+    const files = onFiles((given, at, tooLarge) => {
+      if (!pane.active || !frame || !at) return;
       const box = frame.getBoundingClientRect();
-      if (given.length) tell({ files: given, x: clientX - box.left, y: clientY - box.top });
+      if (given.length) tell({ files: given, x: at.clientX - box.left, y: at.clientY - box.top });
       large = tooLarge.join(", ");
     });
     window.addEventListener("message", heard);
