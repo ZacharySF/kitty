@@ -10,6 +10,7 @@
   import SidePanel from './SidePanel.svelte';
   import { documentHTML } from './notesDocument';
   import { togglePanelFullscreen } from './panelFullscreen';
+  import { keepUp, perFrame } from './pace';
   import { isConflict } from './quickNotes';
   import Select from './ui/Select.svelte';
   import { usePageMenu, useWorkspaceContext } from './workspaceContext.svelte';
@@ -44,6 +45,9 @@
   let panel = $state<'' | 'settings' | 'import'>('');
   let writer = $state<RichDocumentEditor>();
   let split = $state(storedSplit()), dragging = false;
+  let paper = $state<HTMLElement>();
+  /** The width a long preview's text is held at while the divider is dragged, in px; the title keeps its height meanwhile. */
+  let held = $state(0);
   let originals = $state<{id: string; name: string}[]>([]);
   const signature = $derived(JSON.stringify({title, content, format, destination}));
   const dirty = $derived(baseline !== signature);
@@ -247,8 +251,8 @@
   }
   /** A text field as tall as its text, so the page scrolls as one. */
   function grows(node: HTMLTextAreaElement) {
-    const fit = () => { node.style.height = 'auto'; node.style.height = `${node.scrollHeight}px`; };
-    $effect(() => { void [title, content]; fit(); });
+    const fit = () => { if (held) return; node.style.height = 'auto'; node.style.height = `${node.scrollHeight}px`; };
+    $effect(() => { void [title, content, held]; fit(); });
     const observer = new ResizeObserver(fit);
     observer.observe(node.parentElement!);
     return () => observer.disconnect();
@@ -269,18 +273,19 @@
     const handle = event.currentTarget as HTMLElement;
     event.preventDefault(); handle.focus(); handle.setPointerCapture(event.pointerId); dragging = true;
   }
-  function drag(event: PointerEvent) {
-    if (!dragging || !panes) return;
-    const box = panes.getBoundingClientRect(); resize(((event.clientX - box.left) / box.width) * 100);
-  }
-  function drop() { if (dragging) {dragging = false; remember();} }
+  const wrap = keepUp(() => (held = 0), () => (held ||= paper!.offsetWidth));
+  const follow = perFrame((x: number) => {
+    const box = panes!.getBoundingClientRect(); resize(((x - box.left) / box.width) * 100); wrap();
+  });
+  function drop() { if (dragging) {follow.flush(); wrap.settle(); dragging = false; remember();} }
+  onMount(() => () => {follow.stop(); wrap.stop();});
   function nudge(event: KeyboardEvent) {
     const next = {ArrowLeft: split - SPLIT_STEP, ArrowRight: split + SPLIT_STEP, Home: SPLIT_MIN, End: SPLIT_MAX}[event.key];
     if (next === undefined) return;
     event.preventDefault(); event.stopPropagation(); resize(next); remember();
   }
   /** The preview follows the source proportionally; the line numbers follow it exactly. */
-  function follow(source: HTMLElement) {
+  function scrolled(source: HTMLElement) {
     if (preview) preview.scrollTop = (source.scrollTop / Math.max(1, source.scrollHeight - source.clientHeight)) * (preview.scrollHeight - preview.clientHeight);
     if (gutter && source === editor) gutter.scrollTop = source.scrollTop;
   }
@@ -300,12 +305,12 @@
     {#if !shows}
       {#if ready}<div class="empty"><EmptyState title="No documents yet" /></div>{/if}
     {:else if mode === 'split'}
-      <div class="panes" bind:this={panes} style:--split={`${split}%`}>
+      <div class="panes" bind:this={panes} style:--source-share={`${split}%`}>
         <div class="src" id="documents-source">
           {@render titleField()}
           <div class="source">
             <div class="gutter" data-testid="line-numbers" aria-hidden="true" bind:this={gutter}>{#each { length: lineCount }, line}<span>{line + 1}</span>{/each}<span class="pad"></span></div>
-            <textarea class="lines" data-writing bind:this={editor} bind:value={content} onscroll={event => follow(event.currentTarget)} disabled={busy} wrap="off" spellcheck="true"
+            <textarea class="lines" data-writing bind:this={editor} bind:value={content} onscroll={event => scrolled(event.currentTarget)} disabled={busy} wrap="off" spellcheck="true"
               aria-label={format === 'markdown' ? 'Markdown source' : 'Plain text source'} placeholder="Start writing"></textarea>
           </div>
         </div>
@@ -313,9 +318,9 @@
         <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
         <div class="divider" role="separator" aria-label="Resize source and preview" aria-orientation="vertical" aria-controls="documents-source"
           aria-valuemin={SPLIT_MIN} aria-valuemax={SPLIT_MAX} aria-valuenow={split} aria-valuetext={`Source ${split}%`} tabindex="0"
-          onpointerdown={grab} onpointermove={drag} onpointerup={drop} onpointercancel={drop} onkeydown={nudge}></div>
-        <section class="preview" aria-label="Document preview" bind:this={preview}>
-          <div class="paper reading"><h1>{shownTitle}</h1>{@html rendered}</div>
+          onpointerdown={grab} onpointermove={event => dragging && follow(event.clientX)} onpointerup={drop} onpointercancel={drop} onmousedown={event => event.preventDefault()} onkeydown={nudge}></div>
+        <section class="preview" aria-label="Document preview" bind:this={preview} style:overflow-x={held ? 'hidden' : undefined}>
+          <div class="paper reading" bind:this={paper} style:width={held ? `${held}px` : undefined}><h1>{shownTitle}</h1>{@html rendered}</div>
         </section>
       </div>
     {:else}
@@ -477,10 +482,16 @@
   }
 
   /* ── Source beside its preview ── */
+  /* For `.panes` alone: inherited, as variables are, each step of a drag would restyle all of the text in them. */
+  @property --source-share {
+    syntax: "<percentage>";
+    inherits: false;
+    initial-value: 50%;
+  }
   .panes {
     display: grid;
     flex: 1;
-    grid-template-columns: var(--split) 1px minmax(0, 1fr);
+    grid-template-columns: var(--source-share) 1px minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
     min-height: 0;
   }

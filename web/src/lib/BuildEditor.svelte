@@ -8,6 +8,7 @@
   import { api, ApiError, type Problem } from "./api";
   import { buildStore, previewLook, reloadBuild } from "./build.svelte";
   import { lineOffset, problemLines, type Build } from "./buildCore";
+  import { keepUp, perFrame } from "./pace";
 
   let { onclose }: { onclose: () => void } = $props();
 
@@ -175,24 +176,31 @@
     (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
     drag = { pointer: event.pointerId, start: event.clientX, from: width };
   }
+  // A real split: the app narrows by the editor's width.
+  const makeRoom = keepUp(() => (buildStore.editorRoom = width));
+  const follow = perFrame((x: number) => {
+    width = clampWidth(drag!.from + drag!.start - x);
+    makeRoom();
+  });
   function dragMove(event: PointerEvent) {
-    if (drag?.pointer === event.pointerId) width = clampWidth(drag.from + drag.start - event.clientX);
+    if (drag?.pointer === event.pointerId) follow(event.clientX);
   }
   function dragEnd(event: PointerEvent) {
-    if (drag?.pointer === event.pointerId) drag = null;
+    if (drag?.pointer !== event.pointerId) return;
+    follow.flush();
+    makeRoom.settle();
+    drag = null;
   }
   function dividerKey(event: KeyboardEvent) {
     const step = { ArrowLeft: 24, ArrowRight: -24 }[event.key];
     if (step === undefined) return;
     event.preventDefault();
     width = clampWidth(width + step);
+    makeRoom.settle();
   }
 
-  // A real split: the workbench narrows by the editor's width.
-  $effect(() => {
-    document.documentElement.style.setProperty("--build-editor-space", `${width}px`);
-  });
   onMount(() => {
+    makeRoom.settle();
     // The caret starts at the top, not after the last line.
     field?.setSelectionRange(0, 0);
     field?.focus();
@@ -201,7 +209,9 @@
       clearTimeout(checkTimer);
       clearTimeout(saveTimer);
       previewLook(null);
-      document.documentElement.style.removeProperty("--build-editor-space");
+      follow.stop();
+      makeRoom.stop();
+      buildStore.editorRoom = 0;
     };
   });
 </script>
@@ -211,7 +221,7 @@
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div class="divider" role="separator" aria-label="Resize build editor" aria-orientation="vertical"
     aria-valuenow={width} aria-valuemin={MIN_WIDTH} tabindex="0"
-    onpointerdown={dragStart} onpointermove={dragMove} onpointerup={dragEnd} onpointercancel={dragEnd} onkeydown={dividerKey}></div>
+    onpointerdown={dragStart} onpointermove={dragMove} onpointerup={dragEnd} onpointercancel={dragEnd} onmousedown={(event) => event.preventDefault()} onkeydown={dividerKey}></div>
   <header>
     <h2>Build file</h2>
     <button class="text-button" onclick={() => void save()} disabled={!dirty || saving || conflict} title="Ctrl+S">Save</button>

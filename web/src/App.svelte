@@ -426,7 +426,7 @@
 <ThemeLayer />
 {#if view === "today" && buildStore.build.ui.appearance.background === "petals"}<PetalDrift />{/if}
 <a href="#main-content" class="skip-link">Skip to content</a>
-<div class="shell">
+<div class="shell" style:margin-right={buildStore.editorRoom ? `${buildStore.editorRoom}px` : undefined}>
   <Sidebar bind:this={sidebar} {sections} {view} current={place?.id ?? null} {marks} unread={notifier.unread}
     onplace={(next, inNewTab) => { if (inNewTab) newTab(next); else navigate(next); }}
     onsearch={() => (palette = true)} onsettings={() => openSettings()} onnotices={notifySources ? () => (notifier.drawer = !notifier.drawer) : undefined}>
@@ -519,7 +519,6 @@
     grid-template-rows: minmax(0, 1fr);
     gap: var(--gap);
     height: 100dvh;
-    margin-right: var(--build-editor-space, 0px);
     padding: var(--shell-inset, var(--gap));
   }
   main {

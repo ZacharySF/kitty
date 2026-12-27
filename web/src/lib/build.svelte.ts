@@ -40,6 +40,8 @@ class BuildStore {
   /** The last failure to load or save (shown as a notice in every window). */
   error = $state("");
   editorOpen = $state(false);
+  /** The room the open build editor takes at the window's right, which the app leaves it. */
+  editorRoom = $state(0);
 }
 
 export const buildStore = new BuildStore();
