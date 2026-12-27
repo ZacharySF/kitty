@@ -42,6 +42,8 @@ pub struct Filter {
     pub prefer_cities: Vec<String>,
     pub prefer_remote: bool,
     pub company_text: Option<String>,
+    /// Only these jobs: the ones whose facts pass (super::facts).
+    pub ids: Option<Vec<i64>>,
 }
 
 /// `WebApplication.job_filter(view)`.
@@ -122,7 +124,7 @@ impl Filter {
     }
 
     /// `_where`: the clause and its parameters.
-    fn where_(&self) -> Done<(String, Vec<Sql>)> {
+    pub(super) fn where_(&self) -> Done<(String, Vec<Sql>)> {
         let mut clauses: Vec<String> = Vec::new();
         let mut params: Vec<Sql> = Vec::new();
         let within = |column: &str, values: &[String], params: &mut Vec<Sql>| {
@@ -182,6 +184,10 @@ impl Filter {
             clauses.push("(j.title LIKE ? OR c.display_name LIKE ? OR j.location LIKE ?)".into());
             params.extend([Sql::Text(like.clone()), Sql::Text(like.clone()), Sql::Text(like)]);
         }
+        if let Some(ids) = &self.ids {
+            clauses.push("j.id IN (SELECT value FROM json_each(?))".into());
+            params.push(Sql::Text(serde_json::json!(ids).to_string()));
+        }
         let clause = if clauses.is_empty() { String::new() } else { format!(" WHERE {}", clauses.join(" AND ")) };
         Ok((clause, params))
     }
@@ -210,7 +216,9 @@ impl Filter {
 fn order_sql(order: &str) -> &'static str {
     match order {
         "company" => " ORDER BY c.display_name COLLATE NOCASE, j.title COLLATE NOCASE, j.id DESC",
-        "deadline" => " ORDER BY COALESCE(j.deadline_at, j.source_deadline_at) IS NULL, COALESCE(j.deadline_at, j.source_deadline_at), j.id DESC",
+        "deadline" => " ORDER BY COALESCE(j.deadline_at, j.source_deadline_at, (SELECT f.deadline FROM job_facts f WHERE f.job_id = j.id)) IS NULL, \
+                       COALESCE(j.deadline_at, j.source_deadline_at, (SELECT f.deadline FROM job_facts f WHERE f.job_id = j.id)), j.id DESC",
+        "pay" => " ORDER BY (SELECT f.pay_high FROM job_facts f WHERE f.job_id = j.id) DESC NULLS LAST, COALESCE(j.posted_at, j.first_seen_at) DESC, j.id DESC",
         "score" => " ORDER BY j.like_score IS NULL, j.like_score DESC, COALESCE(j.posted_at, j.first_seen_at) DESC, j.id DESC",
         "track" => " ORDER BY NOT EXISTS (SELECT 1 FROM job_tracks jt WHERE jt.job_id=j.id), \
                     (SELECT MIN(jt.track) FROM job_tracks jt WHERE jt.job_id=j.id) COLLATE NOCASE, \

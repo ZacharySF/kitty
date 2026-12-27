@@ -657,7 +657,7 @@ Stage 1: done.
   tests/test_schedule_cli.py tests/test_triage.py`.
 - 2026-12-27: the Resumes page has kalebtkim/internships' score and reading simulation (MIT) in
   `web/src/vendor/internships`, copied at the commit in its SOURCE.txt by
-  `scripts/vendor-resume-score.mjs`, which also applies two fixes proposed there and leaves one
+  `scripts/vendor-internships.mjs`, which also applies two fixes proposed there and leaves one
   recruiter's lists out. `resume/kit.ts` loads them when first wanted (`Reading`: the lines of the
   page's drawing, from `spans`); `resume/score.ts` gives `fitRole`, `fitPosting`, `quality`,
   `bestRoles`. A posting is read by `match.compare`, whose lines now say what they are
