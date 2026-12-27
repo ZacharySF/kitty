@@ -146,8 +146,8 @@ def test_other_sources_follow_their_tables_and_modules(workspace):
     assert card_hit["title"] == "Quantum spin"  # HTML is cleaned before it is indexed
     assert search.search(conn, "frac")["hits"] == [] and hits(search.search(conn, "½"))
     # Without ApplyAI, jobs and ApplyAI-sourced calendar copies are not searched; without the workspace, only jobs.
-    assert {kind for kind, _ in hits(search.search(conn, "quantum", modules=("workspace",)))} == {
-        "study_subject", "calendar_task", "flashcard_note"}
+    assert {kind for kind, _ in hits(search.search(conn, "quantum", modules=("workspace",)))} == {"calendar_task", "study_subject"}
+    assert [kind for kind, _ in hits(search.search(conn, "quantum", modules=("flashcards",)))] == ["flashcard_note"]
     assert hits(search.search(conn, "quantum", modules=("applyai",))) == [("job", job)]
     assert hits(search.search(conn, "quantum", kinds=["study_subject"])) == [("study_subject", subject)]
     conn.execute("UPDATE companies SET display_name='Renamed Optics' WHERE id=(SELECT company_id FROM jobs WHERE id=?)", (job,))
