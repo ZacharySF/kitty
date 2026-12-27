@@ -185,7 +185,7 @@ def test_with_both_off_rika_hears_of_neither(seeded):
 
 
 def test_with_both_on_rika_is_told_what_she_was():
-    app = SimpleNamespace(modules=MODULE_IDS)
+    app = SimpleNamespace(modules=MODULE_IDS, settings=SimpleNamespace(demo=True))
     available = tools.available(app)
     assert {"add_card", "list_decks", "quiz_cards", "edit_card", "math_progress", "find_math_topics"} <= set(available)
     assert loop.instructions(MODULE_IDS) == loop.SYSTEM and " flashcards," in loop.SYSTEM
