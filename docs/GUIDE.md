@@ -803,12 +803,16 @@ Every change is written at once and can be undone.
 a tool that no fact supports is marked beside its line; **It is true** records it as a fact, with
 you as the source. A fact marked `confidential` is never offered for a page.
 
-- **Match** holds the resume against a job from your list, a posting you paste, what a track's
-  newest saved postings ask for, or a recruiter's list: what is missing, what is true but not on
-  the page, what is only listed, and what a line shows. It gives no percentage. **Copy for this
-  job** makes that job's own copy.
-- **Checks** lists claims without a fact, weak wording, and what an application form reads from
-  the finished PDF. It is a readability report and does not predict any employer's system.
+- **Match** holds the resume against a kind of job, a job from your list, a posting you paste, what
+  a track's newest saved postings ask for, or a recruiter's list. What you can do something about
+  comes first: what is true but not on the page, with the fact, and what is only listed. Press one
+  to go where it belongs; **+4** is what a line with it adds to the fit. Then what is missing and
+  what a line shows, with the percent of postings that name it. **Fits best** names the
+  internships the open resume fits best. **Copy for this job** makes that job's own copy. The arrow
+  beside **Change** saves all of it as a PDF, with numbers on a picture of the page where to look.
+- **Checks** says how well the page is built, whatever the job, and lists claims without a fact,
+  weak wording, and what an application form reads from the finished PDF. It is a readability
+  report and does not predict any employer's system.
 - **All lines** shows every shared line against every resume; press to print one in more of them.
 - **Files** says which resume each track sends, how often each was sent and answered, where the
   resumes are kept, and whether Rika may read them. Add a finished PDF you made elsewhere here.
@@ -831,11 +835,19 @@ look, so a change made in one is in the other within a second. ApplyAI files wha
 next time the page opens in rika!. Without Typst it downloads the same pack rika! would. Its few
 files are in `~/.local/share/kitty/resumes/`.
 
-**Recruiter view** simulates where a recruiter's eyes go in the first seconds, with
-[resume-heatmap](https://github.com/kalebtkim/resume-heatmap). That project has no licence, so
-rika! does not ship it: the first time, it is fetched at a pinned version, checked and bundled on
-this computer, which needs Bun or Node.js. Lists of what recruiters ask for appear when your own
-`recruiter-roles.json` lies in the resume folder or in `data/`.
+**Fit and Quality** are the score of [Kaleb Kim's internships project](https://github.com/kalebtkim/internships),
+worked out here on the page as it is drawn; the same PDF gets the same numbers on
+[his site](https://intern.kalebkim.dev/resume), within a point. It is a judgement with a range:
+nothing links it to interviews. Low numbers are normal, so read the line beside it, which says how
+many real resumes in the field score lower. Fit blends how much of what is asked for your lines
+show with how much of that 400 simulated recruiters see in 20 seconds; work of another kind, an
+untidy layout and another degree hold it back. A skill in a line counts more than one in a list.
+What 590 kinds of job ask for was counted from real postings. Point at a bar to read what is
+behind it. Never add what is not true: only what your facts support is offered.
+
+**Recruiter view** shows where those simulated recruiters look, for 3 to 40 seconds. Lists of what
+one recruiter asks for appear when your own `recruiter-roles.json` lies in the resume folder or in
+`data/`.
 
 **What leaves the computer: nothing.** The page calls no model. Pages are drawn here by Typst: the
 program `$KITTY_TYPST` names, else the `typst` on `PATH`, else the module's pack. Only Rika's chat

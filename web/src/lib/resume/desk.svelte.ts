@@ -1,9 +1,11 @@
-import { api, ApiError, openApi, type TaskRecord } from "../api";
+import { ApiError, openApi } from "../api";
 import { onLive } from "../live";
 import { ask, pdfPath, tell } from "./api";
 import * as eyes from "./eyes";
-import { addressed, allLines, count, flipped, freshName, layBoard, printed, sameOrder, titled, UNKNOWN, type Block, type Board } from "./parts";
+import { load, Reading } from "./kit";
+import { addressed, allLines, count, flipped, freshName, homeOf, layBoard, printed, sameOrder, titleAt, titled, UNKNOWN, type Block, type Board } from "./parts";
 import { Pen } from "./pen";
+import type { Fact, Known } from "./score";
 import type { At, Card, Doc, Entry, Finding, Idea, JobRef, Line, Opened, Page, Place, Section, Standing, Start, Step } from "./types";
 
 export type Tab = "lines" | "match" | "checks" | "board" | "files" | "history";
@@ -12,8 +14,9 @@ export type Selection = { kind: "head" | "line" | "group" | "top" | "about"; id:
 /** One sentence about what just happened. */
 export type Note = { text: string; kind: "info" | "warn"; act?: { said: string; then: () => void } };
 /** What a resume is held against. */
-export type Against = { kind: "job"; job: JobRef } | { kind: "posting"; text: string } | { kind: "track" | "role"; name: string };
-export type Look = { seconds: number; waiting?: string; seen?: eyes.Look; eye?: eyes.Eye | null; picture?: eyes.Picture; stop?: () => void };
+/** `counted`: what the postings of one kind of job ask for, counted by kalebtkim/internships. */
+export type Against = { kind: "job"; job: JobRef } | { kind: "posting"; text: string } | { kind: "track" | "role"; name: string } | { kind: "counted"; id: string; name: string };
+export type Look = { seconds: number; seen?: eyes.Look; eye?: eyes.Eye | null; picture?: eyes.Picture; stop?: () => void };
 
 const kept = <T>(name: string, start: T): T => {
   try {
@@ -53,10 +56,12 @@ export class Desk {
   redoable = $state(false);
   against = $state.raw<Record<string, Against>>(kept("against", {}));
 
+  /** The drawing of the open resume; null while the one from before still stands there. */
+  readonly own = $derived(this.drawn?.doc.id === this.id ? this.drawn : null);
   /** Where each part of the text stands on the drawing, by its address. */
   readonly places = $derived.by(() => {
     const places = new Map<string, Place>();
-    if (this.drawn && this.drawn.doc.id === this.id) for (const part of printed(this.drawn.doc)) places.set(part.id, this.drawn.page.places[part.key]);
+    if (this.own) for (const part of printed(this.own.doc)) places.set(part.id, this.own.page.places[part.key]);
     return places;
   });
   /** What the checks say about each part, by its address. */
@@ -213,7 +218,7 @@ export class Desk {
           this.drawn = { doc: page.mark === mark ? doc : this.doc!, page };
           this.undrawn = "";
           this.#stand(id, { fits: page.fits, over: page.over, room: page.room });
-          if (this.look?.seen) this.#later("look", 250, () => this.lookFor(this.look?.seconds ?? 7));
+          if (this.look?.seen) this.#later("look", 250, () => void this.lookFor(this.look?.seconds ?? 7));
         } else if (page.mark === last) break; // the files moved on; the news of it brings the new text
         last = page.mark;
       }
@@ -496,7 +501,22 @@ export class Desk {
     void this.open(home.doc.id, { kind: "line", id: addressed(line.at), place: "list" });
   }
 
-  /* ---- where recruiters look ---- */
+  /* ---- the drawing as a reader sees it ---- */
+
+  #read: { page: Page; reading: Reading } | null = null;
+  /** The drawing on screen, read for the score. */
+  async reading(): Promise<Reading> {
+    const kit = await load();
+    const { page } = this.drawn!;
+    if (this.#read?.page !== page) this.#read = { page, reading: new Reading(kit, page) };
+    return this.#read.reading;
+  }
+  /** The facts, and which part of the page each is about. */
+  async known(): Promise<Known> {
+    const { facts } = await ask<{ facts: Fact[] }>("facts", { id: this.id });
+    const { doc } = this.drawn!;
+    return { facts, home: (fact) => homeOf(doc, fact), title: (key) => titleAt(doc, key) };
+  }
 
   async toggleLook(): Promise<void> {
     if (this.look) {
@@ -506,29 +526,26 @@ export class Desk {
     }
     this.sel = null;
     this.look = { seconds: 7 };
+    await this.lookFor(7);
+  }
+  async lookFor(seconds: number): Promise<void> {
+    if (!this.look || !this.drawn) return;
     try {
-      if (!this.start!.heat) {
-        this.look = { seconds: 7, waiting: "Fetching once from GitHub…" };
-        await finished((await tell<{ task: TaskRecord }>("heat")).task);
-        this.start = { ...this.start!, heat: true };
-      }
-      await eyes.load();
-      this.lookFor(7);
+      const reading = await this.reading();
+      if (!this.look) return; // closed meanwhile
+      this.look.stop?.();
+      this.look = { seconds, seen: eyes.simulate(reading, seconds) };
     } catch (error) {
       this.look = null;
       this.warn(error);
     }
   }
-  lookFor(seconds: number): void {
-    if (!this.look || !this.drawn) return;
-    this.look.stop?.();
-    this.look = { seconds, seen: eyes.simulate(this.drawn.page, seconds) };
-  }
-  watch(): void {
+  async watch(): Promise<void> {
+    const reading = await this.reading();
     if (!this.look?.seen) return;
     this.look.stop?.();
     const { seconds, seen } = this.look;
-    const stop = eyes.play(seen, seconds, (eye, picture) => {
+    const stop = eyes.play(reading, seen, seconds, (eye, picture) => {
       this.look = { seconds, seen, stop, eye, picture };
     }, () => {
       this.look = { seconds, seen };
@@ -565,13 +582,4 @@ export class Desk {
     clearTimeout(this.#timers.note);
     this.note = { text: said(error), kind: "warn" };
   }
-}
-
-/** Waits for a task the server runs in the background. */
-async function finished(task: TaskRecord): Promise<void> {
-  while (task.status === "running") {
-    await new Promise((done) => setTimeout(done, 400));
-    task = await api<TaskRecord>(`/tasks/${encodeURIComponent(task.id)}`);
-  }
-  if (task.status !== "completed") throw new Error(task.error || "Could not fetch it");
 }
