@@ -263,6 +263,9 @@ def discover(
     source: Annotated[Optional[list[str]], typer.Option(
         "--source", "-s", help="Only run these sources (repeatable). Default: every enabled one.",
     )] = None,
+    quick: Annotated[bool, typer.Option(
+        "--quick", help="For an hourly look: closes nothing, and judges only these sources' jobs again, not every stored one.",
+    )] = False,
 ) -> None:
     """Fetch new postings from the enabled sources, route and filter them, and store them."""
     from kitty.core.discovery import pipeline
@@ -277,7 +280,7 @@ def discover(
         raise typer.Exit(code=1)
     try:
         result = pipeline.run_discover(
-            workspace.settings, workspace.config, only=source or None,
+            workspace.settings, workspace.config, only=source or None, quick=quick,
             progress=lambda message: console.print(f"[dim]{message}[/dim]"),
         )
         _print_discover_report(build_report(workspace.conn, result.run_id, workspace.config.watchlist))
@@ -292,6 +295,8 @@ def refresh(
     dry_run: Annotated[bool, typer.Option("--dry-run", help="List the selection; make no public requests or fact updates.")] = False,
     track: Annotated[Optional[str], typer.Option("--track", help="Only stored jobs in this track.")] = None,
     job: Annotated[Optional[list[int]], typer.Option("--job", help="Check these exact stored job IDs (repeatable), including closed jobs.")] = None,
+    missing_text: Annotated[bool, typer.Option("--missing-text",
+        help="Instead: the newest postings that a list gave without their text, each looked at once.")] = False,
 ) -> None:
     """Refresh public evidence for favorites, then best-ranked jobs. Never discovers whole boards."""
     from kitty.core import refresh as refresh_core
@@ -301,7 +306,9 @@ def refresh(
     try:
         if track and track not in workspace.config.track_names:
             raise ValueError(f"Unknown track: {track}")
-        selected = refresh_core.select_jobs(workspace.conn, limit=limit, track=track, job_ids=job)
+        if job and missing_text:
+            raise ValueError("--job names the postings already; leave out --missing-text")
+        selected = refresh_core.select_jobs(workspace.conn, limit=limit, track=track, job_ids=job, missing_text=missing_text)
         if dry_run:
             console.print("Would refresh (no requests or evidence changes):")
             for candidate in selected:
@@ -310,7 +317,7 @@ def refresh(
                               f"{'  favorite' if candidate.favorited_at else ''}")
             return
         results = refresh_core.refresh_jobs(workspace.conn, workspace.config, workspace.settings,
-                                           limit=limit, track=track, job_ids=job)
+                                           limit=limit, track=track, job_ids=job, missing_text=missing_text)
         for result in results:
             current = jobs_core.get_job(workspace.conn, result.job_id)
             console.print(f"{result.job_id}  {escape(current.company_name)} - {escape(current.title)}: "

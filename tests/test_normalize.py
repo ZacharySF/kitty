@@ -1,5 +1,7 @@
 """Dedupe and normalization: the rules that decide what counts as one job."""
 
+import pytest
+
 from kitty.normalize import (
     canonical_url,
     company_from_url,
@@ -8,6 +10,8 @@ from kitty.normalize import (
     norm_location,
     norm_title,
     question_hash,
+    same_place,
+    same_title,
 )
 
 
@@ -26,6 +30,41 @@ def test_locations_collapse_state_names_and_remote():
     assert norm_location("Waco, Texas") == norm_location("Waco, TX")
     assert norm_location("Remote - US") == "remote"
     assert norm_location(None) == ""
+
+
+@pytest.mark.parametrize("one, other", [
+    ("USA, Eden Prairie, Minnesota, 55344", "Eden Prairie, MN, US"),
+    ("Kent, OH, US, 44240", "Kent, Ohio"),
+    ("San Jose, California, United States of America", "San Jose CA 95110"),
+    ("US - OH, Dayton", "Dayton, OH"),
+    ("US-AZ-Phoenix", "Phoenix, AZ"),
+    ("USA - California - Santa Clara; USA - Texas - Austin", "Santa Clara, CA,US, US; Austin, TX,US, US"),
+    ("Menlo Park, CA, Seattle, WA, New York, NY", "New York, NY, US"),
+    ("New York, United States", "NYC"),
+    ("Washington, District of Columbia", "Washington, D.C."),
+    ("Remote in USA", "US-Remote"),
+])
+def test_a_place_is_the_same_in_every_spelling(one, other):
+    assert same_place(one, other) and same_place(other, one)
+
+
+@pytest.mark.parametrize("one, other", [
+    ("Kent, OH", "Franklin, MA, US"),
+    ("Franklin, MA", "Franklin, TN"),
+    ("Buffalo, New York", "New York, NY"),
+    ("Seattle, Washington", "Washington, DC"),
+    ("Texas", "TX, US"),                       # a whole state is not one place
+    ("Austin, TX", None),
+    ("2 Locations", "3 Locations"),
+    ("Hybrid", "Hybrid"),
+])
+def test_two_places_are_not_the_same(one, other):
+    assert not same_place(one, other) and not same_place(other, one)
+
+
+def test_what_stands_in_brackets_tells_two_titles_apart():
+    assert same_title("Software Engineer Intern (Summer 2027)", "Software Engineer Internship - 2027")
+    assert not same_title("Software Engineer Intern (Backend)", "Software Engineer Intern (Frontend)")
 
 
 def test_same_posting_from_two_boards_shares_a_dedupe_key():

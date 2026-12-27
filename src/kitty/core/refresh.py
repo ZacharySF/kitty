@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from collections import Counter
 from dataclasses import dataclass
 from urllib.parse import parse_qs, quote, urlsplit
 
@@ -25,7 +26,7 @@ from kitty.core.discovery.workday import board_urls, parse_workday_detail
 from kitty.dates import now_iso, parse, to_iso
 from kitty.db.connection import transaction
 from kitty.models import Job
-from kitty.normalize import canonical_url
+from kitty.normalize import canonical_url, posting_key
 from kitty.settings import Settings
 
 
@@ -45,15 +46,66 @@ class RefreshResult:
     changed_fields: frozenset[str] = frozenset()
 
 
+def _is_aggregator(url: str) -> bool:
+    """A site that repeats employers' postings: it proves nothing about them."""
+    host = (urlsplit(url).hostname or "").lower()
+    return any(host == domain or host.endswith("." + domain) for domain in (
+        "indeed.com", "linkedin.com", "glassdoor.com", "ziprecruiter.com", "simplify.jobs", "github.com",
+    ))
+
+
+#: So many looks at a site that shows nothing; its other postings are then left alone.
+_LOOKS_AT_A_SITE = 3
+
+
+def _site(url: str) -> str:
+    """'greenhouse.io', 'example.com': a job platform behaves the same for all its employers."""
+    return ".".join((urlsplit(url).hostname or "").lower().split(".")[-2:])
+
+
+def _listed_without_text(conn: sqlite3.Connection, limit: int, track: str | None) -> list[int]:
+    """The newest open postings that a list gave without their text and that nobody has looked at yet.
+
+    A page that hides its text today hides it tomorrow, so one look each is enough here. Many
+    sites refuse programs: those that mostly showed the posting go first, the others get a few looks.
+    """
+    showed, refused = Counter(), Counter()
+    for url, was_open in conn.execute(
+        "SELECT COALESCE(apply_url, url), verification_status = 'open' FROM jobs WHERE verification_checked_at IS NOT NULL"
+    ):
+        (showed if was_open else refused)[_site(url)] += 1
+    rows = conn.execute(
+        "SELECT j.id, COALESCE(j.apply_url, j.url) AS url FROM jobs j "
+        "WHERE j.is_active = 1 AND COALESCE(j.jd_text, '') = '' AND j.verification_checked_at IS NULL "
+        "AND COALESCE(j.eligibility, '') != 'ineligible' AND j.queue_state IN ('new', 'queued') "
+        "AND (:track IS NULL OR EXISTS (SELECT 1 FROM job_tracks t WHERE t.job_id = j.id AND t.track = :track)) "
+        "ORDER BY COALESCE(j.posted_at, j.first_seen_at) DESC, j.id DESC", {"track": track},
+    ).fetchall()
+    known, unknown = [], []
+    for row in rows:
+        site = _site(row["url"])
+        if _is_aggregator(row["url"]):
+            continue
+        if showed[site] > refused[site]:
+            known.append(row["id"])
+        elif refused[site] < _LOOKS_AT_A_SITE:
+            refused[site] += 1                       # until it shows one
+            unknown.append(row["id"])
+    return (known + unknown)[:limit]
+
+
 def select_jobs(conn: sqlite3.Connection, *, limit: int = 10, track: str | None = None,
-                job_ids: list[int] | None = None) -> list[Job]:
+                job_ids: list[int] | None = None, missing_text: bool = False) -> list[Job]:
     """Favorites first; missing/stale descriptions first within favorites/ranked pool.
 
     Ties retain the normal best-first ordering. Explicit IDs may recheck closed
     postings; the automatic selection leaves applied/skipped/closed jobs alone.
+    `missing_text` takes the newest postings that a list gave without their text instead.
     """
     if not 1 <= limit <= 100:
         raise ValueError("refresh limit must be between 1 and 100")
+    if missing_text:
+        return [jobs_core.get_job(conn, job_id) for job_id in _listed_without_text(conn, limit, track)]
     jobs = jobs_core.list_jobs(conn, jobs_core.JobFilter(
         tracks=[track] if track else None, include_closed=bool(job_ids),
         not_applied=not bool(job_ids), order="best",
@@ -125,12 +177,10 @@ def _detail_endpoint(job: Job, url: str) -> tuple[str, str | None, str | None, s
 
 
 def _same_posting_url(left: str, right: str) -> bool:
-    from kitty.core.discovery.pipeline import _url_spellings
+    def key(url: str) -> str:
+        return posting_key(canonical_url(url).removesuffix("/apply"))
 
-    def without_apply(url: str) -> str:
-        return canonical_url(url).removesuffix("/apply")
-
-    return bool(set(_url_spellings(without_apply(left))) & set(_url_spellings(without_apply(right))))
+    return key(left) == key(right)
 
 
 def _same_detail_url(left: str, right: str) -> bool:
@@ -167,7 +217,8 @@ def check_posting(job: Job, pages: PublicPages) -> PostingCheck:
                 if not isinstance(info, dict) or not isinstance(info.get("externalUrl"), str):
                     return PostingCheck("unverified", "Workday detail lacks exact posting identity", page.url)
                 returned_endpoint, returned_kind, _, _ = _detail_endpoint(job, info["externalUrl"])
-                if returned_kind != "workday" or not _same_detail_url(returned_endpoint, endpoint):
+                # Workday ignores case, and lists write the site name in lower case.
+                if returned_kind != "workday" or not _same_detail_url(returned_endpoint.lower(), endpoint.lower()):
                     return PostingCheck("unverified", "Workday detail identifies another posting, tenant or site", page.url)
                 # Neither canApply nor posted has a documented closure contract.
                 if (info.get("canApply") is False or info.get("posted") is False
@@ -208,10 +259,7 @@ def check_posting(job: Job, pages: PublicPages) -> PostingCheck:
             if not posting.title or not posting.description:
                 return PostingCheck("unverified", "Exact detail lacks title or qualification evidence", page.url)
             return PostingCheck("open", "Authoritative ATS detail is active", page.url, page.retrieved_at, posting)
-        host = (urlsplit(page.url).hostname or "").lower()
-        if any(host == domain or host.endswith("." + domain) for domain in (
-            "indeed.com", "linkedin.com", "glassdoor.com", "ziprecruiter.com", "simplify.jobs", "github.com",
-        )):
+        if _is_aggregator(page.url):
             return PostingCheck("unverified", "Aggregator evidence cannot verify employer availability", page.url)
         postings = parse_job_postings(page, source="refresh")
         identities = {source.source_job_id for source in job.sources
@@ -302,14 +350,14 @@ def persist_check(conn: sqlite3.Connection, job_id: int, check: PostingCheck) ->
 
 def refresh_jobs(conn: sqlite3.Connection, config: Config, settings: Settings, *,
                  limit: int = 10, track: str | None = None, job_ids: list[int] | None = None,
-                 pages: PublicPages | None = None) -> list[RefreshResult]:
+                 missing_text: bool = False, pages: PublicPages | None = None) -> list[RefreshResult]:
     """Fetch at most limit exact details, rejudge free rules, and refresh likeness."""
     from kitty.core.discovery.pipeline import rejudge
     from kitty.core.triage.rules import apply_rules_tiers
 
     if track and track not in config.track_names:
         raise ValueError(f"Unknown track: {track}")
-    selected = select_jobs(conn, limit=limit, track=track, job_ids=job_ids)
+    selected = select_jobs(conn, limit=limit, track=track, job_ids=job_ids, missing_text=missing_text)
     http = None
     if pages is None:
         # A one-hour cache prevents rapid repeated preflight checks hammering sites;
@@ -320,7 +368,7 @@ def refresh_jobs(conn: sqlite3.Connection, config: Config, settings: Settings, *
     try:
         for job in selected:
             check = check_posting(job, pages)
-            with transaction(conn):
+            with transaction(conn, immediate=True):
                 changed = persist_check(conn, job.id, check)
                 if changed:
                     rejudge(conn, config.tracks.tracks, job_ids=[job.id])

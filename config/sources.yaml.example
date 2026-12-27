@@ -1,6 +1,12 @@
 # Copy locally with `kitty init`; edit the ignored runtime YAML, not this template.
 close_after_missed_runs: 3
 sources:
+  kaleb_index:  # kalebtkim/internships: about 33,000 US internships, republished every few minutes
+    kind: repo
+    enabled: true
+    fragile: false
+    min_interval_seconds: 1
+    cache_ttl_minutes: 10
   simplify2027:
     kind: repo
     enabled: true

@@ -636,6 +636,25 @@ Stage 1: done.
   Checks: `uv run pytest tests/test_cram.py tests/test_study.py tests/test_study_parity.py
   tests/test_migrations.py`; `web/tests/cram.browser.test.mjs`,
   `web/tests/classes.browser.test.mjs`.
+- 2026-12-27: source `kaleb_index` (first in discover order) reads kalebtkim/internships from the
+  files of its GitHub release `data`: `meta.json` names the current `us-<stamp>.json`, one list per
+  column. A missing column, columns of unequal length or fewer than 3,000 rows is an error. It is a
+  complete snapshot, so a posting that leaves it counts as a missed run. `raw.salary`, `years`, `gpa`
+  and `category` keep what it states; juniors or seniors only becomes an eligibility note.
+  `kitty refresh --missing-text` and `kitty discover --quick` serve it, and `kitty schedule print`
+  adds an hourly job with both. Discovery saves in turns of about a second (`SAVE_SECONDS`), each
+  one a transaction that reserves the writer first: SQLite refuses a transaction that has read and
+  then wants to write after somebody else saved, at once and whatever the timeout ("database is
+  locked"). Judging stored jobs again reads and decides outside a transaction and leaves a job that
+  changed meanwhile. A posting joins a stored job by address (`posting_key`: one key for every
+  spelling the job boards use) or, between two lists, by company, full title, term and a shared city
+  (`_same_opening`); `dedupe_key` alone kept Indeed's copies apart, whose places are written another
+  way. Jobs stored twice before stay two. Cached answers past their TTL are deleted after a run.
+  "Graphic design" is one word to track routing, and "marketing" and "trades" keep their form: they
+  are not graphics, market data or trading.
+  Checks: `uv run pytest tests/test_discovery_internship_index.py tests/test_discovery_pipeline.py
+  tests/test_discovery_rules.py tests/test_evidence_refresh.py tests/test_normalize.py
+  tests/test_schedule_cli.py tests/test_triage.py`.
 - 2026-12-27: the Resumes page has kalebtkim/internships' score and reading simulation (MIT) in
   `web/src/vendor/internships`, copied at the commit in its SOURCE.txt by
   `scripts/vendor-resume-score.mjs`, which also applies two fixes proposed there and leaves one

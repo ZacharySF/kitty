@@ -103,7 +103,7 @@ def run_grouped(conn: sqlite3.Connection, config: Config, plan: triage_run.Triag
             continue
         waiting = {job.id: job for job in group}
         share = Usage(**{f.name: getattr(usage, f.name) // len(group) for f in fields(Usage)})
-        with transaction(conn):
+        with transaction(conn, immediate=True):
             for item in items if isinstance(items, list) else []:
                 job = waiting.pop(item.get("job_id"), None) if isinstance(item, dict) else None
                 if job is None:

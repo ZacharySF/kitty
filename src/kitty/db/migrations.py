@@ -10,7 +10,8 @@ module, so frozen builds that bundle only data files under migrations/ still run
 `-- python after: package.module:function` runs the function after the statements
 instead, for a conversion that fills the tables the script creates.
 
-Every number is used once (tests/test_migration_numbers.py; 021 was never used). Branches
+Every number is used once (tests/test_migration_numbers.py; 021 was never used, and 070-099
+are taken outside this repository: after 069 comes 100). Branches
 built in parallel fill each other's gaps: main's 034-037, 044 and 045 shipped before the
 platform stack (032/033, 038-043, 046 and 047), so a database at main's schema applies 032
 and 033 after 045, then 038-043, 046 and 047. The stack's own 035-039 were renumbered

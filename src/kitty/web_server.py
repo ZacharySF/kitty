@@ -51,7 +51,7 @@ MAX_BODY = 20 * 1024 * 1024  # Bounded canvas JSON + base64 raster import.
 MAX_FILE = 32 * 1024 * 1024
 # Deliberately an allowlist: adding a future paid adapter cannot enable it here.
 FREE_SOURCES = frozenset({
-    "simplify2027", "nuft2027", "vansh2027", "speedyapply2027", "derec4", "greenhouse",
+    "kaleb_index", "simplify2027", "nuft2027", "vansh2027", "speedyapply2027", "derec4", "greenhouse",
     "lever", "ashby", "smartrecruiters", "workable", "workday", "employers",
     "local_employers", "usajobs", "research", "yc_internships", "hackernews",
     "starbucks", "hiringcafe", "linkedin", "jobspy",

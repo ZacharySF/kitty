@@ -2,7 +2,7 @@
 
 Each new message is classified, matched to one open application, and turned
 into a status_events row with state='proposed'. An invitation that fits several
-applications at one employer waits on the newest, and says so. A proposal changes
+applications at one employer waits on the newest one sent before it, and says so. A proposal changes
 nothing until I confirm it (applications.confirm_proposal). Every message looked at is
 remembered in gmail_messages, whatever the outcome, so it is never fetched or
 proposed again. The run is recorded in `runs` with kind 'mail'.
@@ -13,6 +13,7 @@ from __future__ import annotations
 import sqlite3
 import time
 from dataclasses import asdict, dataclass, field
+from datetime import timedelta
 
 from kitty.core import applications as applications_core
 from kitty.core import sources as sources_core
@@ -23,7 +24,7 @@ from kitty.core.gmail.fetch import (
     list_message_ids,
 )
 from kitty.core.gmail.match import OpenApplication, match_application, open_applications
-from kitty.dates import now_iso
+from kitty.dates import now_iso, parse
 from kitty.db import transaction
 from kitty.settings import Settings
 
@@ -31,6 +32,8 @@ from kitty.settings import Settings
 DEFAULT_LIMIT = 200
 #: What an employer waits for me to do: worth showing even when the application is a guess.
 _WANTS_ME = ("oa", "interview", "offer")
+#: An application is written down seconds after it went out; an automatic email can be faster.
+_WRITTEN_DOWN = timedelta(minutes=1)
 
 
 @dataclass(frozen=True)
@@ -107,6 +110,12 @@ def _pending_exists(conn: sqlite3.Connection, application_id: int, to_status: st
     return row is not None
 
 
+def _sent_before(message: GmailMessage, applications: tuple[OpenApplication, ...]) -> list[OpenApplication]:
+    """Those the message can be about: one sent after it is not. All of them when the times rule out every one."""
+    received = parse(message.received_at)
+    return [one for one in applications if received and (sent := parse(one.applied_at)) and sent <= received + _WRITTEN_DOWN] or list(applications)
+
+
 def _process(
     conn: sqlite3.Connection,
     message: GmailMessage,
@@ -125,8 +134,9 @@ def _process(
     match = match_application(message, applications)
     about = match.application
     if about is None and match.candidates and to_status in _WANTS_ME:
-        about = next((one for one in reversed(match.candidates)
-                      if one.status != to_status and not _pending_exists(conn, one.id, to_status)), match.candidates[-1])
+        sent = _sent_before(message, match.candidates)
+        about = next((one for one in reversed(sent)
+                      if one.status != to_status and not _pending_exists(conn, one.id, to_status)), sent[-1])
     if about is None:
         _remember(conn, message, match.reason or "no_company")
         result.skip(match.reason or "no_company")

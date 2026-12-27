@@ -1,5 +1,7 @@
 """Routing, eligibility and the text helpers: the rules that decide what I see."""
 
+import time
+
 import pytest
 
 from kitty.config import EligibilityRules
@@ -83,6 +85,25 @@ def test_title_routing_uses_search_terms(tracks):
     assert "software engineer intern" in matches[0].reason
 
 
+@pytest.mark.parametrize("title, wanted", [
+    ("Graphics Driver Intern", "graphics intern"),
+    ("Graphics Design Verification Intern", "graphics intern"),              # the design of graphics chips
+    ("Graphic Design Intern - Summer 2027", "graphic design intern"),
+    ("Marketing and Graphics Designer Intern", "graphic design intern"),
+    ("Intern, Market Data Engineering", "market data intern"),
+    ("Markets Trading Summer Intern", "trading intern"),
+    ("Skilled Trades Internship", "skilled trades intern"),
+    ("Marketing Intern", "marketing intern"),
+])
+def test_words_that_look_alike_are_not_confused(tracks, title, wanted):
+    # Graphic design is not graphics, marketing data not market data, the trades not trading.
+    terms = ["graphics intern", "graphic design intern", "market data intern", "trading intern",
+             "skilled trades intern", "marketing intern"]
+    each = [tracks[0].model_copy(update={"name": term, "sources": ["greenhouse"], "search_terms": [term]}) for term in terms]
+    found = {match.track for match in route(title, None, "greenhouse", each)}
+    assert wanted in found and found <= {wanted} | ({"marketing intern"} if "Marketing" in title else set())
+
+
 def test_hyphenated_titles_match_joined_terms(tracks):
     assert [m.track for m in route("Back-End Engineer Intern", None, "greenhouse", tracks)] == ["software"]
 
@@ -97,6 +118,15 @@ def test_description_routing_ignores_degree_sentences(tracks):
     matches = route("Engineering Intern", text, "greenhouse", tracks)
     assert [m.track for m in matches] == ["embedded"]
     assert matches[0].reason.startswith("description mentions")
+
+
+def test_a_description_without_full_stops_is_read_once(tracks):
+    # The search for degree sentences started over at every letter, so twice the text took
+    # four times as long: seconds for one page like this one, minutes for every stored job.
+    text = "you will write tools and talk to people " * 1000 + "embedded systems firmware"
+    started = time.perf_counter()
+    assert "embedded" in {match.track for match in route("Summer Intern", text, "greenhouse", tracks)}
+    assert time.perf_counter() - started < 1
 
 
 def test_description_adds_track_without_duplicate_title_match(tracks):

@@ -214,7 +214,7 @@ def run_now(conn: sqlite3.Connection, config: Config, plan: TriagePlan, settings
                 cached = _cached_answer(conn, job.id, config.triage.model, plan.hashes[job.id])
                 if cached is not None and (job.tier_source == "llm" or usable(cached, plan)):
                     if job.tier_source != "llm":
-                        with transaction(conn):
+                        with transaction(conn, immediate=True):
                             result.cached_applied += _use_answer(conn, config, plan, job, cached, result)
                     continue
                 params = request_params(config, plan, plan.users[job.id])
@@ -284,7 +284,7 @@ def run_now(conn: sqlite3.Connection, config: Config, plan: TriagePlan, settings
                     result.errors.append(f"{job.id}: {exc}")
                     save()
                     continue
-                with transaction(conn):
+                with transaction(conn, immediate=True):
                     # Cache only checked answers, including their grounding checks.
                     applied = _use_answer(conn, config, plan, job, answer, result)
                     result.applied += applied
