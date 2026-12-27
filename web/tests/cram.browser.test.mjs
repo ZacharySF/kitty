@@ -41,28 +41,37 @@ let app;
 before(async () => { app = await startApp(); });
 after(() => app?.stop());
 
-/** Study with Cram behind it; `states` are the answers of \`GET /api/cram\`, the last one from then on. */
-async function study({ hash = "study", states = ["running"], start, courses = [], ...options } = {}) {
+/** Study with Cram behind it; `states` are the answers of `GET /api/cram`, the last one from then on. `stored` is what the door
+ *  keeps of the page's storage, oldest first: the last is what a page is given. */
+async function study({ hash = "study", states = ["running"], courses = [], stored = [], ...options } = {}) {
   const asked = [];
   const { page, ...rest } = await app.open(hash, {
     viewport: DESKTOP, ...options,
     async setup(context) {
-      await context.route("**/api/cram", (route) => route.fulfill({ json: { state: states.length > 1 ? states.shift() : states[0], url: DOOR } }));
+      await context.route("**/api/cram", (route) => {
+        const state = states.length > 1 ? states.shift() : states[0];
+        return route.fulfill({ json: { url: DOOR, problem: null, ...(typeof state === "string" ? { state } : state) } });
+      });
       await context.route("**/api/cram/courses", (route) => route.fulfill({ json: { state: "running", courses } }));
       await context.route("**/api/cram/start", (route) => {
         asked.push("start");
-        return start ? route.fulfill(start(asked.length)) : route.fulfill({ json: { state: "running", url: DOOR } });
+        return route.fulfill({ json: { state: "starting", url: DOOR, problem: null } });
       });
       await context.route(`${DOOR}/**`, (route) => {
         const { pathname } = new URL(route.request().url());
         if (pathname === "/_rika/bridge.js") return route.fulfill({ contentType: "text/javascript", body: BRIDGE.replace('"APP_ORIGIN"', JSON.stringify(new URL(app.base).origin)) });
-        asked.push(new URL(route.request().url()).pathname);
-        return route.fulfill({ contentType: "text/html; charset=utf-8", body: CRAM });
+        if (pathname === "/_rika/kept") {
+          stored.push(route.request().postDataJSON());
+          return route.fulfill({ status: 204 });
+        }
+        asked.push(pathname);
+        const kept = stored.length ? ` data-kept="${JSON.stringify(stored.at(-1)).replaceAll("&", "&amp;").replaceAll('"', "&quot;")}"` : "";
+        return route.fulfill({ contentType: "text/html; charset=utf-8", body: CRAM.replace('bridge.js"', `bridge.js"${kept}`) });
       });
     },
   });
   const cram = page.frameLocator('iframe[title="Cram"]');
-  return { page, cram, asked, frame: () => page.frames().find((frame) => frame.url().startsWith(DOOR)), ...rest };
+  return { page, cram, asked, stored, frame: () => page.frames().find((frame) => frame.url().startsWith(DOOR)), ...rest };
 }
 const places = (page) => page.getByRole("navigation", { name: "Places" });
 const colour = (frame, name) => frame.evaluate((name) => getComputedStyle(document.querySelector(".root")).getPropertyValue(name).trim(), name);
@@ -132,6 +141,39 @@ describe("Study is Cram", () => {
     await context.close();
   });
 
+  test("a Cram without the world rika! names keeps rika!'s look when any other part of its look is saved", async () => {
+    const { page, cram, frame, context } = await study({ theme: "blossom" });
+    await cram.getByRole("button", { name: "Begin" }).waitFor();
+    await frame().evaluate(() => window.pick({ blur: 8, world: "dusk" }));
+    assert.equal(await colour(frame(), "--dx-ground"), await worn(page, "--solid-void"));
+    await context.close();
+  });
+
+  test("what Cram stores in its page is handed over as it changes, and is there again in a window that forgot it", async () => {
+    const { page, cram, frame, stored, context } = await study({ stored: [{ at: 5, entries: { "cram.last.m": 'chat "1" & more', "cram.old": "x" } }] });
+    const begin = cram.getByRole("button", { name: "Begin" });
+    await begin.waitFor();
+    assert.equal(await frame().evaluate(() => localStorage.getItem("cram.last.m")), 'chat "1" & more');
+    await frame().evaluate(() => {
+      localStorage.setItem("cram.last.m", "chat 2");
+      localStorage.removeItem("cram.old");
+      localStorage.setItem("cram.bell.read", "{}");
+      sessionStorage.setItem("tab", "mine");
+    });
+    await until(async () => stored.at(-1).entries, { "cram.last.m": "chat 2", "cram.bell.read": "{}" });
+    assert.equal(stored.length, 2, "changes that come together are one message");
+    // Right after a change the page may be loaded again: what it has is newer than what the door gives it.
+    await frame().evaluate(() => { localStorage.setItem("cram.last.m", "chat 3"); location.reload(); });
+    await until(() => frame().evaluate(() => [window.loads, localStorage.getItem("cram.last.m")]), [2, "chat 3"]);
+    await until(async () => stored.at(-1).entries["cram.last.m"], "chat 3");
+    // Another window, or the browser, has gone on since: the newest counts, whole.
+    stored.push({ at: stored.at(-1).at + 1, entries: { "cram.last.m": "chat 9" } });
+    await page.reload();
+    await begin.waitFor();
+    assert.deepEqual(await frame().evaluate(() => [localStorage.getItem("cram.last.m"), localStorage.getItem("cram.bell.read")]), ["chat 9", null]);
+    await context.close();
+  });
+
   test("it opens where it was left, and at what a link names", async () => {
     const { page, cram, frame, asked, context } = await study();
     await cram.getByRole("link", { name: "PHYS 206" }).click();
@@ -164,7 +206,7 @@ describe("Study is Cram", () => {
   test("Ctrl K finds a course by its name and opens it in Cram", async () => {
     const { page, cram, frame, problems, context } = await study({ hash: "goals", courses: [
       { id: "math 151", title: "MATH 151", subject: "", left: 0, next: null, exam: null }, { id: "phys206", title: "PHYS 206", subject: "", left: 2, next: "Optics", exam: null }] });
-    await places(page).getByRole("link", { name: "Goals", exact: true }).waitFor();
+    await page.getByRole("heading", { name: "Goals", level: 1 }).waitFor();
     await page.keyboard.press("Control+k");
     const palette = page.getByRole("dialog", { name: "Search rika!" });
     await palette.getByRole("combobox").fill("math 1");
@@ -185,7 +227,9 @@ describe("Study is Cram", () => {
     await page.keyboard.press("Escape");
     await palette.waitFor({ state: "detached" });
     const field = cram.getByRole("textbox", { name: "Ask" });
-    await field.focus();
+    // Clicked and then typed in, a moment later, as a hand does.
+    await field.click();
+    await page.waitForTimeout(300);
     await page.keyboard.type("what is n/a?");
     assert.equal(await field.inputValue(), "what is n/a?");
     assert.equal(await page.getByRole("dialog").count(), 0);
@@ -211,6 +255,27 @@ describe("Study is Cram", () => {
     await context.close();
   });
 
+  test("with the focus in Cram, full screen stays while its key is held, and Escape leaves it", async () => {
+    const { page, cram, context } = await study();
+    await cram.getByRole("button", { name: "Begin" }).focus();
+    const full = page.locator("[data-kitty-panel][data-panel-fullscreen]");
+    await page.keyboard.down("Control");
+    for (let held = 0; held < 4; held += 1) await page.keyboard.down("f");
+    await page.keyboard.up("f");
+    await page.keyboard.up("Control");
+    await full.waitFor();
+    await page.waitForTimeout(200);
+    assert.equal(await full.count(), 1);
+    await cram.getByRole("textbox", { name: "Ask" }).focus();
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(200);
+    assert.equal(await full.count(), 1, "a text field keeps its Escape");
+    await cram.getByRole("button", { name: "Begin" }).focus();
+    await page.keyboard.press("Escape");
+    await full.waitFor({ state: "detached" });
+    await context.close();
+  });
+
   test("files let go on the desktop app's window land in Cram where they were let go", async () => {
     const { page, cram, frame, problems, context } = await study();
     const zone = cram.getByRole("button", { name: "Begin" });
@@ -225,8 +290,15 @@ describe("Study is Cram", () => {
     });
     const box = await zone.boundingBox();
     await page.evaluate(([x, y]) => window.dispatchEvent(new CustomEvent("kitty:files", { detail: { x, y, files: [
-      { name: "Syllabus.PDF", data: btoa("%PDF-1.7") }, { name: "board.png", data: btoa("png") }, { name: "notes.md", data: btoa("# Week 1") }] } })), [box.x + 5, box.y + 5]);
+      { name: "Syllabus.PDF", data: btoa("%PDF-1.7") }, { name: "board.png", data: btoa("png") }, { name: "notes.md", data: btoa("# Week 1") }], large: [] } })), [box.x + 5, box.y + 5]);
     await until(() => frame().evaluate(() => window.got), [["Syllabus.PDF", "application/pdf", "%PDF-1.7"], ["board.png", "image/png", "png"], ["notes.md", "", "# Week 1"]]);
+    // One the window does not hand over is not lost without a word.
+    await page.evaluate(([x, y]) => window.dispatchEvent(new CustomEvent("kitty:files", { detail: { x, y, files: [], large: ["Scanned book.pdf"] } })), [box.x + 5, box.y + 5]);
+    const told = page.getByRole("alert").filter({ hasText: "Scanned book.pdf" });
+    await told.waitFor();
+    await told.getByRole("button", { name: "Dismiss" }).click();
+    await told.waitFor({ state: "detached" });
+    assert.equal(await frame().evaluate(() => window.got.length), 3, "nothing is dropped without a file");
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -245,12 +317,17 @@ describe("Study is Cram", () => {
 
 describe("while Cram is not there", () => {
   test("one that is stopped is started as Study opens; one that will not start says why and can be tried again", async () => {
-    const { cram, asked, context } = await study({ states: ["stopped", "running"] });
+    const { cram, asked, context } = await study({ states: ["stopped", "starting", "starting", "running"] });
     await cram.getByRole("button", { name: "Begin" }).waitFor();
     assert.deepEqual(asked, ["start", "/"]);
     await context.close();
+    // Another window is starting it.
+    const second = await study({ states: ["starting", "running"] });
+    await second.cram.getByRole("button", { name: "Begin" }).waitFor();
+    assert.deepEqual(second.asked, ["/"]);
+    await second.context.close();
 
-    const failing = await study({ states: ["stopped"], start: (count) => (count > 1 ? { json: { state: "running", url: DOOR } } : { status: 503, json: { error: "Cram did not become ready." } }) });
+    const failing = await study({ states: ["stopped", "starting", { state: "stopped", problem: "Cram did not become ready." }, "stopped", "running"] });
     await failing.page.getByRole("heading", { name: "Cram is not running" }).waitFor();
     await failing.page.getByText("Cram did not become ready.").waitFor();
     await failing.page.getByRole("button", { name: "Start Cram" }).click();

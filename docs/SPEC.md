@@ -620,13 +620,19 @@ Stage 1: done.
 - 2026-12-26: Study is Cram. The page of classes, tasks, exams, plans, guides and weekly
   statistics is gone, with `GET /api/study` and the POST routes `projects`, `targets`,
   `tasks`, `exams`, `plan`, `generate-plan`, `guide`, `returns` and `sessions`. What stays:
-  classes (`GET|POST /api/study/subjects`; made in any class picker, which offers Cram's
-  courses too, and named, coloured and deleted in Settings → Advanced), the focus timer
+  classes (`GET|POST /api/study/subjects`; made where a note or quick note is filed, among
+  Cram's courses, and named, coloured and deleted in Settings → Advanced), the focus timer
   (`GET|POST /api/study/timer`, `POST /api/study/settings`) with its study sessions, and
-  Rika's `log_study_session`. `GET /api/cram` says whether Cram runs and at which address its
-  page is framed, `POST /api/cram/start` starts it, `GET /api/cram/courses` gives Home's card,
+  Rika's `log_study_session`. `GET /api/cram` says whether Cram runs, at which address its
+  page is framed and why the last start failed; `POST /api/cram/start` starts it in the
+  background (`starting` until it answers); `GET /api/cram/courses` gives Home's card,
   Ctrl+K and Rika's `list_courses` each course with today's open steps and its next exam.
+  The door in front of Cram (`server/src/cram`) also keeps what Cram stores in its page
+  (`PUT /_rika/kept`, `.private/cram-page.json`), which a desktop web view forgets.
   Rika's `create_study_task` and the `study_task` kind of her task tools are gone: study work
-  is a task like any other. Migration 069 takes projects and tasks out of the search index;
-  every stored row stays in its table. Checks: `uv run pytest tests/test_cram.py
-  tests/test_study.py tests/test_study_parity.py`; `web/tests/cram.browser.test.mjs`.
+  is a task like any other. Migration 069 takes projects and tasks out of the search index,
+  turns what Rika still asked about them into ordinary tasks, and numbers classes so that a
+  deleted one's number is never given out again; every stored row stays in its table.
+  Checks: `uv run pytest tests/test_cram.py tests/test_study.py tests/test_study_parity.py
+  tests/test_migrations.py`; `web/tests/cram.browser.test.mjs`,
+  `web/tests/classes.browser.test.mjs`.

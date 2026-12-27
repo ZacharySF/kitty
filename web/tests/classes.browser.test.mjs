@@ -8,7 +8,14 @@ let app;
 before(async () => { app = await startApp(); });
 after(() => app?.stop());
 
-const COURSES = [{ id: "m", title: "MATH 151", subject: "", left: 2, next: null, exam: null }, { id: "c", title: "chem 117", subject: "", left: 0, next: null, exam: null }];
+const course = (id, title) => ({ id, title, subject: "", left: 0, next: null, exam: null });
+// Cram's titles are not unique: the same course may be there twice.
+const COURSES = [course("m", "MATH 151"), course("c", "chem 117"), course("m2", "Math 151")];
+/** Opened by its keys once the page has its own things on screen: before that the app takes none. */
+async function quickNote(page) {
+  await page.locator(".page-head").getByRole("button", { name: "New", exact: true }).waitFor();
+  await page.keyboard.press("Control+Shift+N");
+}
 const classes = async () => (await app.kitty.request("/study/subjects")).subjects.map(({ name, color }) => ({ name, color }));
 const names = async () => (await classes()).map((one) => one.name).sort();
 
@@ -18,8 +25,7 @@ test("a note's class is picked, made by typing it, or taken from Cram's courses"
   const { page, problems, context } = await app.open("notes", {
     viewport: DESKTOP, setup: (context) => context.route("**/api/cram/courses", (route) => { asked += 1; return route.fulfill({ json: { state: "running", courses: COURSES } }); }),
   });
-  await page.getByRole("button", { name: /^Collapse/ }).waitFor();
-  await page.keyboard.press("Control+Shift+N");
+  await quickNote(page);
   const note = page.getByRole("dialog", { name: "Quick note" });
   const picker = note.getByRole("combobox", { name: "Class" });
   await picker.click();
@@ -27,7 +33,7 @@ test("a note's class is picked, made by typing it, or taken from Cram's courses"
   // A course already here under its name is not offered twice.
   await list.getByRole("option", { name: /MATH 151/ }).waitFor();
   const offered = (await list.getByRole("option").allInnerTexts()).map((text) => text.replace(/\s+/g, " ").trim());
-  assert.equal(offered.filter((text) => /chem 117/i.test(text)).length, 1, offered.join(" | "));
+  for (const name of [/chem 117/i, /math 151/i]) assert.equal(offered.filter((text) => name.test(text)).length, 1, offered.join(" | "));
   assert.ok(offered.includes("MATH 151 Cram"), offered.join(" | "));
   await list.getByRole("option", { name: /MATH 151/ }).click();
   await picker.getByText("MATH 151").waitFor();
@@ -45,10 +51,56 @@ test("a note's class is picked, made by typing it, or taken from Cram's courses"
   await context.close();
 });
 
+test("a class that could not be made says why, until another is picked", async () => {
+  await app.kitty.request("/study/subjects", { action: "save", name: "ARTS 104", color: "#4c9be8" });
+  const { page, context } = await app.open("notes", { viewport: DESKTOP, setup: async (context) => {
+    await context.route("**/api/cram/courses", (route) => route.fulfill({ json: { state: "running", courses: [course("p", "PHYS 206")] } }));
+    await context.route("**/api/study/subjects", (route) => (route.request().method() === "POST" ? route.fulfill({ status: 400, json: { error: "No room for another class." } }) : route.continue()));
+  } });
+  await quickNote(page);
+  const note = page.getByRole("dialog", { name: "Quick note" }), picker = note.getByRole("combobox", { name: "Class" });
+  await picker.click();
+  await page.getByRole("option", { name: /PHYS 206/ }).click();
+  await note.getByRole("alert").filter({ hasText: "No room for another class." }).waitFor();
+  assert.match(await picker.innerText(), /No class/, "a class that was not made stands as the note's");
+  await picker.click();
+  await page.getByRole("option", { name: "ARTS 104" }).click();
+  await note.getByRole("alert").waitFor({ state: "detached" });
+  await context.close();
+});
+
+test("the notes list and a sheet know a class that was made after they opened", async () => {
+  const { page, problems, context } = await app.open("notes", { viewport: DESKTOP, setup: (context) => context.route("**/api/cram/courses", (route) => route.fulfill({ json: { state: "missing", courses: [] } })) });
+  await page.locator(".page-head").getByRole("button", { name: "New", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Page/ }).click();
+  const row = page.getByRole("navigation", { name: "Everything written" }).locator('[aria-current="page"]');
+  await row.waitFor();
+  await page.getByRole("combobox", { name: "Class" }).click();
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Search Class");
+  await page.keyboard.type("GEOL 101");
+  await page.getByRole("option", { name: "Add “GEOL 101”" }).click();
+  await page.getByRole("combobox", { name: "Class" }).getByText("GEOL 101").waitFor();
+  const { color } = (await classes()).find((one) => one.name === "GEOL 101");
+  await page.waitForFunction((color) => {
+    const swatch = Object.assign(document.createElement("i"), { style: `background: ${color}` });
+    return document.querySelector('nav [aria-current="page"] .tone')?.style.background === swatch.style.background;
+  }, color);
+  // Made elsewhere (by Rika, in another window), then a sheet is opened here.
+  await app.kitty.request("/study/subjects", { action: "save", name: "STAT 211", color: "#46b38a" });
+  await page.locator(".page-head").getByRole("button", { name: "New", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Sheet", exact: true }).click();
+  await page.getByRole("textbox", { name: "Sheet name" }).waitFor();
+  await page.locator(".page-head").getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: /class/i }).click();
+  await page.getByRole("complementary", { name: "Class" }).getByRole("combobox", { name: "Class" }).click();
+  await page.getByRole("option", { name: "STAT 211" }).waitFor();
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
 test("without Cram the picker has your classes alone", async () => {
   const { page, problems, context } = await app.open("notes", { viewport: DESKTOP, setup: (context) => context.route("**/api/cram/courses", (route) => route.fulfill({ status: 503, json: { error: "no" } })) });
-  await page.getByRole("button", { name: /^Collapse/ }).waitFor();
-  await page.keyboard.press("Control+Shift+N");
+  await quickNote(page);
   await page.getByRole("dialog", { name: "Quick note" }).getByRole("combobox", { name: "Class" }).click();
   await page.getByRole("option", { name: "CHEM 117" }).waitFor();
   assert.equal(await page.getByRole("option", { name: /Cram/ }).count(), 0);

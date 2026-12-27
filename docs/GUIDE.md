@@ -470,16 +470,21 @@ new version; rika! never updates it for you.
   stays until you press Reset there, and a course with a look of its own keeps it.
 - **From elsewhere.** Home's Study card and Ctrl + K open a course directly. Rika can say what Cram
   has for today, what comes next and when the exams are; she changes nothing in it. rika!'s own keys
-  work in Study too, except the single letters while you type.
+  work in Study too, except where Cram uses the same key itself or you are typing.
+- **Files** dropped on Study go to Cram. In the desktop app that is for files up to 64 MB; a larger
+  one is chosen with Cram's own button.
 - **How it is shown.** Cram lets no page frame it. rika-server passes it through a second address on
   this computer (port 7358, `server/src/cram`) that only this rika! may frame and that keeps Cram's
   own rules about who may ask it for what. The demo never shows your Cram.
+- **What Cram remembers in its page** (where Continue goes, open chats, what you have read) is kept
+  in the workspace, in `.private/cram-page.json`, because the desktop app's web view forgets what a
+  framed page stores. Your courses, progress and files stay in Cram's own data.
 
 **The focus timer** is rika!'s, in the sidebar on every page. A focus is followed by a break, then
 the next focus. Only a focus you finish counts as study time, and so does what you tell Rika you
 did; stopping early, breaks and pauses do not. Press the running timer for **Pause** and **Stop**.
 The gear beside **Start focus** has both lengths, the sound and notifications; a change applies from
-the next phase. Home and Math show the same timer.
+the next phase. Home, Math and a topic of a mind map start the same timer.
 
 **Classes** are what notes, quick notes, sheets, events and calendars can be filed under. Pick one
 where a note says **No class**, or type a new name; the list offers Cram's courses too. Their names

@@ -10,14 +10,14 @@ import os
 import signal
 import socket
 import stat
-import subprocess
 import sys
 import time
+from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
 from cram_support import course, plan, running_cram
-from terminal_support import RIKA_SERVER, front_site
+from terminal_support import front_site
 
 from kitty import web_auth
 from kitty.settings import Settings
@@ -134,6 +134,10 @@ def test_streams_uploads_and_sockets_pass_through(tmp_path, cram):
         book = os.urandom(1 << 20) * 24
         status, answer, _headers = ask(door, "/api/courses/a/sources", "POST", book, Origin=door)
         assert status == 200 and json.loads(answer) == {"bytes": len(book), "sha256": hashlib.sha256(book).hexdigest()}
+        # What it serves from its API is the user's own files: as large as they are, and as they are.
+        status, page, headers = ask(door, "/api/sources/book.html", Accept="text/html")
+        assert status == 200 and page == cram.book and b"_rika" not in page
+        assert headers["Content-Security-Policy"] == f"frame-ancestors {site.server.origin}"
         # A socket, should Cram ever open one.
         host, port = door.removeprefix("http://").split(":")
         with socket.create_connection((host, int(port)), timeout=10) as sock:
@@ -148,6 +152,54 @@ def test_streams_uploads_and_sockets_pass_through(tmp_path, cram):
             assert sock.recv(16) == b"ping"
 
 
+def kept_in(page: bytes) -> dict | None:
+    """What the page's first script is given to put back (server/src/cram/bridge.js)."""
+    class Script(HTMLParser):
+        kept = None
+
+        def handle_starttag(self, tag, attrs):
+            if tag == "script" and (found := dict(attrs).get("data-kept")):
+                self.kept = json.loads(found)
+
+    script = Script()
+    script.feed(page.decode())
+    return script.kept
+
+
+def test_what_cram_keeps_in_its_page_outlives_the_window(tmp_path, cram):
+    """The desktop app's web view forgets what a page in a frame stores, so the door keeps it for Cram."""
+    settings = workspace(tmp_path)
+    stored = {"at": 1766800000000, "entries": {"cram.last.a": '{"kind":"chat","title":"<b>R&D</b> \\"1\\" é"}', "cram.bell.read": "{}"}}
+    path = settings.root / ".private" / "cram-page.json"
+    with front_site(settings) as site:
+        door = site.request("/api/cram")[1]["url"]
+        assert kept_in(ask(door, "/", Accept="text/html")[1]) is None
+
+        def keep(data: bytes, method="PUT", **headers):
+            return ask(door, "/_rika/kept", method, data, **{"Origin": door, **headers})[0]
+
+        cram.seen.clear()
+        assert keep(json.dumps(stored).encode()) == 204
+        # Cram's own page alone may write it, in the one shape there is.
+        for refused in (keep(b"{}", Origin="https://evil.example"), keep(b"{}", Origin=site.server.origin)):
+            assert refused == 403
+        for odd in (b"", b"[]", b'{"at": 1}', b'{"at": "1", "entries": {}}', b'{"at": 2, "entries": {"a": 1}}'):
+            assert keep(odd) == 400, odd
+        assert keep(b'{"at": 2, "entries": {"a": "' + b"x" * (8 << 20) + b'"}}') == 413
+        # An older one that arrives late does not win.
+        assert keep(json.dumps({"at": 1, "entries": {}}).encode()) == 204
+        assert keep(b"{}", method="POST") == 405
+        assert cram.seen == [], "this is between the page and rika!"
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+        assert kept_in(ask(door, "/c/a", Accept="text/html")[1]) == stored
+    with front_site(settings) as site:
+        door = site.request("/api/cram")[1]["url"]
+        assert kept_in(ask(door, "/", Accept="text/html")[1]) == stored
+        # A damaged file is no reason to show no Cram.
+        path.write_text("{")
+        assert ask(door, "/", Accept="text/html")[0] == 200
+
+
 def test_a_cram_that_went_away_says_so_in_its_frame(tmp_path, monkeypatch):
     monkeypatch.setenv("KITTY_CRAM_PORT", str(free_port()))
     with front_site(workspace(tmp_path)) as site:
@@ -157,8 +209,8 @@ def test_a_cram_that_went_away_says_so_in_its_frame(tmp_path, monkeypatch):
         assert status == 502 and b'<script src="/_rika/bridge.js" data-away>' in body
         assert headers["Content-Security-Policy"] == f"frame-ancestors {site.server.origin}"
         assert ask(state["url"], "/api/courses")[0] == 502
-        status, answer = site.request("/api/cram/start", {})
-        assert status == 503 and "not installed" in answer["error"]
+        state = started(site)
+        assert state["state"] == "missing" and "not installed" in state["problem"]
         assert site.request("/api/cram/courses") == (200, {"state": "missing", "courses": []})
 
 
@@ -167,6 +219,17 @@ def install_cram(folder: Path, log: Path, monkeypatch) -> None:
     program.write_text(f"#!/bin/sh\nexec {sys.executable} {SUPPORT} \"$@\"\n")
     program.chmod(program.stat().st_mode | stat.S_IXUSR)
     monkeypatch.setenv("FAKE_CRAM_LOG", str(log))
+
+
+def started(site) -> dict:
+    """Asks for a start as Study does, and waits until it came to something."""
+    status, state = site.request("/api/cram/start", {})
+    assert status == 200
+    deadline = time.monotonic() + 30
+    while state["state"] == "starting" and time.monotonic() < deadline:
+        time.sleep(0.05)
+        state = site.request("/api/cram")[1]
+    return state
 
 
 def entries(log: Path) -> list[dict]:
@@ -183,19 +246,38 @@ def test_an_installed_cram_is_started_and_stopped_with_rika(tmp_path, monkeypatc
     install_cram(profile, log, monkeypatch)
     with front_site(workspace(tmp_path)) as site:
         assert site.request("/api/cram")[1]["state"] == "stopped"
-        status, state = site.request("/api/cram/start", {})
-        assert (status, state["state"]) == (200, "running")
+        state = started(site)
+        assert (state["state"], state["problem"]) == ("running", None)
         assert b"CRAM" in ask(state["url"], "/", Accept="text/html")[1]
         # A second start keeps the one that runs.
-        assert site.request("/api/cram/start", {})[1]["state"] == "running"
-    [started, stopped] = entries(log)
-    assert started["argv"] == ["--port", str(port)]
+        assert started(site)["state"] == "running"
+    [begun, stopped] = entries(log)
+    assert begun["argv"] == ["--port", str(port)]
     # It is the user's own app: their home folder and programs, none of rika!'s.
-    assert started["env"]["HOME"] == str(tmp_path / "home")
-    assert str(profile) in started["env"]["PATH"].split(os.pathsep)
-    assert not [name for name in started["env"] if name.startswith("KITTY_") or name.endswith("_API_KEY")]
+    assert begun["env"]["HOME"] == str(tmp_path / "home")
+    assert str(profile) in begun["env"]["PATH"].split(os.pathsep)
+    assert not [name for name in begun["env"] if name.startswith("KITTY_") or name.endswith("_API_KEY")]
     # Ctrl-C is the stop Cram drains on.
     assert stopped == {"stopped": "SIGINT"}
+
+
+def test_a_cram_that_takes_its_time_holds_nothing_else_up(tmp_path, monkeypatch):
+    """Study starts it as it opens: what is saved elsewhere meanwhile, and quitting, do not wait for it."""
+    monkeypatch.setenv("KITTY_CRAM_PORT", str(free_port()))
+    (tmp_path / "home").mkdir()
+    program = tmp_path / "bin" / "cram"
+    program.write_text(f"#!/bin/sh\nexec {sys.executable} -c 'import time; time.sleep(60)'\n")
+    program.chmod(0o755)
+    with front_site(workspace(tmp_path)) as site:
+        before = time.monotonic()
+        assert site.request("/api/cram/start", {})[1]["state"] == "starting"
+        assert site.request("/api/cram/start", {})[1]["state"] == "starting"
+        settings = site.request("/api/study/timer")[1]["settings"]
+        assert site.request("/api/study/settings", {**settings, "sound": not settings["sound"]})[0] == 200
+        assert site.request("/api/cram")[1]["state"] == "starting"
+        assert time.monotonic() - before < 5
+        before = time.monotonic()
+    assert time.monotonic() - before < 10
 
 
 def test_the_users_own_service_runs_cram_when_there_is_one(tmp_path, monkeypatch):
@@ -208,7 +290,7 @@ def test_the_users_own_service_runs_cram_when_there_is_one(tmp_path, monkeypatch
     systemctl.chmod(0o755)
     try:
         with front_site(workspace(tmp_path)) as site:
-            assert site.request("/api/cram/start", {})[1]["state"] == "running"
+            assert started(site)["state"] == "running"
             assert (tmp_path / "systemctl.log").read_text().splitlines()[-1] == "--user start cram.service"
         # rika! did not start this one, so it does not stop it.
         assert [entry for entry in entries(log) if "stopped" in entry] == []
@@ -234,6 +316,19 @@ def test_courses_say_the_exam_and_what_today_still_has(tmp_path, cram):
     assert rows["past"]["exam"] is None and rows["past"]["left"] == 1
     # A plan that could not be read is not a finished one.
     assert rows["broken"]["left"] is None
+
+
+def test_a_later_cram_that_says_a_course_differently_keeps_the_others(tmp_path, cram):
+    """Its answers are its own to change: what cannot be read is left out, and nothing fails over it."""
+    cram.courses = [course("a", "MATH 151", 3), course("b", "CHEM 117", 4), course("c", "PHYS 206", 5), "d", {"id": "e"},
+                    course("f", "ECEN 214", examAt="tomorrow"), {name: value for name, value in course("g", "BIOL 111", 6).items() if name != "subject"}]
+    today = plan(("learn", "Limits", False))["days"][0]
+    cram.plans = {"a": plan(("learn", "Limits", False)), "b": {"weeks": []}, "c": {"days": [{"day": today["day"]}]},
+                  "g": {"days": [{**today, "items": [{"kind": "learn", "done": False}]}]}}
+    with front_site(workspace(tmp_path)) as site:
+        status, answer = site.request("/api/cram/courses")
+    assert status == 200
+    assert [(row["id"], row["left"]) for row in answer["courses"]] == [("a", 1), ("b", None), ("c", None), ("g", None)]
 
 
 def test_a_demo_and_a_workspace_without_study_never_reach_a_cram(tmp_path, monkeypatch, cram):
@@ -272,43 +367,3 @@ def closed(door: str, within: float = 5) -> bool:
             return True
         time.sleep(0.05)
     return False
-
-
-#: The backend, taking seconds to wind down after it was told to stop.
-SLOW_TO_STOP = "import time\nfrom kitty.web_server import main\ntry:\n    main()\nfinally:\n    time.sleep(4)"
-
-
-def test_a_rika_that_stops_frees_the_door_before_its_backend_is_done(tmp_path, cram):
-    """What Cram keeps in the page belongs to the door's address: the next rika! must find it free."""
-    with front_site(workspace(tmp_path), worker=[sys.executable, "-c", SLOW_TO_STOP]) as site:
-        door = site.request("/api/cram")[1]["url"]
-        site.process.send_signal(signal.SIGTERM)
-        assert closed(door, within=2)
-        assert site.process.poll() is None
-
-
-def test_a_window_that_vanished_frees_the_door_too(tmp_path, cram):
-    """Killed, the desktop window says no goodbye: its pipe to rika-server just ends."""
-    if not RIKA_SERVER.is_file():
-        pytest.skip(f"rika-server is not built ({RIKA_SERVER}); run cargo build --release in server/")
-    root = workspace(tmp_path).root
-    page = root / "dist"
-    page.mkdir()
-    (page / "index.html").write_text("<!doctype html><title>Synthetic</title>")
-    backend = ["-c", SLOW_TO_STOP, "--root", str(root)]
-    process = subprocess.Popen(
-        [str(RIKA_SERVER), "--desktop", "--port", "0", "--static-dir", str(page), "--root", str(root),
-         "--worker-program", sys.executable, *(part for argument in backend for part in ("--worker-arg", argument))],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
-        env={**os.environ, "XDG_DATA_HOME": str(tmp_path / "xdg-data"), "KITTY_PACKS_URL": "http://127.0.0.1:9/"})
-    try:
-        ready = json.loads(process.stdout.readline())
-        status, answer, _headers = ask(ready["origin"], "/api/cram", **{web_auth.HEADER: ready["secret"]})
-        assert status == 200
-        process.stdin.close()
-        assert closed(json.loads(answer)["url"], within=2)
-        assert process.poll() is None
-        assert process.wait(timeout=30) == 0
-    finally:
-        process.kill()
-        process.wait()

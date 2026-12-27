@@ -88,6 +88,8 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path.startswith("/api/courses/") and self.path.endswith("/plan"):
             found = self.server.plans.get(self.path.split("/")[3])
             self._json(found if found is not None else {"error": "no plan"}, 200 if found is not None else 500)
+        elif self.path == "/api/sources/book.html":
+            self._send(200, self.server.book, "text/html; charset=utf-8", Content_Security_Policy="frame-ancestors 'none'")
         elif self.path == "/api/events":
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
@@ -133,6 +135,8 @@ class FakeCram(ThreadingHTTPServer):
         self.release = threading.Event()
         self.courses: list[dict] = []
         self.plans: dict[str, dict] = {}
+        #: A page the user uploaded, larger than any page of an app.
+        self.book = b"<p>Chapter</p>" * (5 << 20 >> 3)
 
 
 @contextmanager

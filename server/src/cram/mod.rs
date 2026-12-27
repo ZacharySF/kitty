@@ -9,12 +9,19 @@
 //! page's Origin, and what changes something says where it comes from. It changes three things.
 //! Cram's pages may be framed by this rika!, and by nothing else; they begin with `bridge.js`,
 //! which puts rika!'s colours on them, remembers their place and hands back rika!'s own keys;
-//! and they are not cached, since both name this start's address. Bodies stream both ways.
+//! and they are not cached, since both name this start's address. Bodies stream both ways, and
+//! the user's own files (all that Cram's API serves as a page) come as they are.
+//!
+//! What Cram stores in its page ("Continue", open chats, read marks) is kept here too: the
+//! desktop app's web view holds what a page in a frame stores in memory only, and would forget
+//! it with every quit. The script hands it over as it changes and puts it back in a fresh page.
 //!
 //! The Python side finds and starts Cram (`kitty.web_cram`) and names the door among its frames
 //! (`frame_ports`) while Study may show it; only then is the door served.
 
+use std::collections::BTreeMap;
 use std::convert::Infallible;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -26,16 +33,25 @@ use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::{TokioIo, TokioTimer};
+use serde::{Deserialize, Serialize};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Mutex;
 
 use crate::front::{Body, HOP_BY_HOP};
+use crate::packs::write_atomic;
+use crate::private::Mode;
 
 /// Where Cram listens unless `$KITTY_CRAM_PORT` says otherwise (`cram_server::DEFAULT_PORT`).
 const CRAM: u16 = 7357;
-/// The same port at every start, so what Cram keeps in the browser for its address stays; a
-/// second rika! and a demo take any free one.
+/// The same port at every start, so that what a browser allowed this address (the microphone)
+/// stays allowed; a second rika! and a demo take any free one.
 const DOOR: u16 = 7358;
 const SCRIPT: &str = "/_rika/bridge.js";
+/// Where the script hands over what Cram stored in its page, and its file in the workspace's `.private/`.
+const KEPT: &str = "/_rika/kept";
+const KEPT_FILE: &str = "cram-page.json";
+/// Far more than an app stores in a page.
+const KEPT_MAX: usize = 8 * 1024 * 1024;
 /// The largest page read whole to add the script to it.
 const PAGE_MAX: usize = 4 * 1024 * 1024;
 /// Not passed on: what belongs to the page's own connection, and compression, which a page could
@@ -47,6 +63,7 @@ const VALIDATORS: &[&str] = &["if-none-match", "if-modified-since"];
 pub struct Door {
     listener: TcpListener,
     pub port: u16,
+    cram: u16,
 }
 
 /// What each request is answered with: the door's address, Cram's, and the rika! that may frame it.
@@ -56,47 +73,67 @@ struct Pass {
     cram: String,
     script: Vec<u8>,
     app: String,
+    /// The workspace's `.private/`.
+    private: PathBuf,
+    /// When what was kept last was stored in the page: requests may overtake each other.
+    newest: Mutex<u64>,
+}
+
+/// What Cram stored in its page, and when (the page's clock, in milliseconds).
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Kept {
+    at: u64,
+    entries: BTreeMap<String, String>,
 }
 
 impl Door {
     pub async fn open(demo: bool) -> Option<Self> {
-        let usual = if demo { None } else { TcpListener::bind(("127.0.0.1", DOOR)).await.ok() };
+        Self::beside(std::env::var("KITTY_CRAM_PORT").ok().and_then(|port| port.parse().ok()).unwrap_or(CRAM), demo).await
+    }
+
+    async fn beside(cram: u16, demo: bool) -> Option<Self> {
+        let usual = if demo || cram == DOOR { None } else { TcpListener::bind(("127.0.0.1", DOOR)).await.ok() };
         let listener = match usual {
             Some(listener) => listener,
             None => TcpListener::bind(("127.0.0.1", 0)).await.ok()?,
         };
         let port = listener.local_addr().ok()?.port();
-        Some(Self { listener, port })
+        Some(Self { listener, port, cram })
     }
 
-    /// Serves the door to rika!'s page at `app`, and frees its port once this is dropped.
-    pub async fn serve(self, app: &str) {
-        let cram = std::env::var("KITTY_CRAM_PORT").ok().and_then(|port| port.parse().ok()).unwrap_or(CRAM);
+    /// Serves the door to rika!'s page at `app` for as long as this process runs; `private` is the
+    /// workspace's `.private/`.
+    pub fn serve(self, app: &str, private: PathBuf) {
         let authority = format!("127.0.0.1:{}", self.port);
         let pass = Arc::new(Pass {
             origin: format!("http://{authority}"),
             authority,
-            cram: format!("127.0.0.1:{cram}"),
+            cram: format!("127.0.0.1:{}", self.cram),
             script: include_str!("bridge.js").replace("\"APP_ORIGIN\"", &serde_json::json!(app).to_string()).into_bytes(),
             app: app.to_owned(),
+            private,
+            newest: Mutex::new(0),
         });
-        loop {
-            let Ok((stream, _)) = self.listener.accept().await else { continue };
-            let _ = stream.set_nodelay(true);
-            let pass = pass.clone();
-            tokio::spawn(async move {
-                let service = service_fn(move |request| {
-                    let pass = pass.clone();
-                    async move { Ok::<_, Infallible>(pass.answer(request).await) }
+        tokio::spawn(async move {
+            loop {
+                let Ok((stream, _)) = self.listener.accept().await else { continue };
+                let _ = stream.set_nodelay(true);
+                let pass = pass.clone();
+                tokio::spawn(async move {
+                    let service = service_fn(move |request| {
+                        let pass = pass.clone();
+                        async move { Ok::<_, Infallible>(pass.answer(request).await) }
+                    });
+                    let _ = http1::Builder::new()
+                        .timer(TokioTimer::new())
+                        .header_read_timeout(Duration::from_secs(10))
+                        .serve_connection(TokioIo::new(stream), service)
+                        .with_upgrades()
+                        .await;
                 });
-                let _ = http1::Builder::new()
-                    .timer(TokioTimer::new())
-                    .header_read_timeout(Duration::from_secs(10))
-                    .serve_connection(TokioIo::new(stream), service)
-                    .with_upgrades()
-                    .await;
-            });
-        }
+            }
+        });
     }
 }
 
@@ -119,10 +156,12 @@ fn framed_by(app: &str, policy: &str) -> HeaderValue {
     HeaderValue::from_str(&policy.join("; ")).expect("a policy that was a header is one again")
 }
 
-/// The page with the script first in its head, before anything of Cram's runs or shows.
-fn with_script(page: &[u8]) -> Vec<u8> {
+/// The page with the script first in its head, before anything of Cram's runs or shows, and with
+/// what Cram stored there before, for the script to put back.
+fn with_script(page: &[u8], kept: Option<&str>) -> Vec<u8> {
     let head = page.windows(6).position(|tag| tag.eq_ignore_ascii_case(b"<head>")).map_or(0, |at| at + 6);
-    [&page[..head], format!("<script src=\"{SCRIPT}\"></script>").as_bytes(), &page[head..]].concat()
+    let kept = kept.map(|kept| format!(" data-kept=\"{}\"", kept.replace('&', "&amp;").replace('"', "&quot;"))).unwrap_or_default();
+    [&page[..head], format!("<script src=\"{SCRIPT}\"{kept}></script>").as_bytes(), &page[head..]].concat()
 }
 
 impl Pass {
@@ -146,6 +185,10 @@ impl Pass {
         if request.uri().path() == SCRIPT {
             return plain(StatusCode::OK, "text/javascript; charset=utf-8", self.script.clone());
         }
+        if request.uri().path() == KEPT {
+            return self.keep(request).await;
+        }
+        let file = request.uri().path().starts_with("/api/");
         let page = request.headers().get("accept").and_then(|value| value.to_str().ok()).is_some_and(|value| value.contains("text/html"));
         let upgrade = request.headers().contains_key("upgrade").then(|| hyper::upgrade::on(&mut request));
         let Some(mut response) = self.pass(request, page, upgrade.is_some()).await else {
@@ -177,16 +220,51 @@ impl Pass {
             return Response::from_parts(parts, incoming.boxed());
         }
         let policies: Vec<_> = parts.headers.get_all("content-security-policy").iter().map(|value| value.to_str().unwrap_or("").to_owned()).collect();
-        for name in ["content-security-policy", "x-frame-options", "content-length", "etag", "last-modified"] {
+        for name in ["content-security-policy", "x-frame-options"] {
             parts.headers.remove(name);
         }
         for policy in if policies.is_empty() { vec![String::new()] } else { policies } {
             parts.headers.append("content-security-policy", framed_by(&self.app, &policy));
         }
+        if file {
+            return Response::from_parts(parts, incoming.boxed());
+        }
+        for name in ["content-length", "etag", "last-modified"] {
+            parts.headers.remove(name);
+        }
         parts.headers.insert("cache-control", HeaderValue::from_static("no-store"));
+        let kept = tokio::fs::read_to_string(self.private.join(KEPT_FILE)).await.ok();
         match Limited::new(incoming, PAGE_MAX).collect().await {
-            Ok(data) => Response::from_parts(parts, body(with_script(&data.to_bytes()))),
+            Ok(data) => Response::from_parts(parts, body(with_script(&data.to_bytes(), kept.as_deref()))),
             Err(_) => plain(StatusCode::BAD_GATEWAY, "text/plain; charset=utf-8", "Cram's page did not arrive whole."),
+        }
+    }
+
+    /// Keeps what Cram stored in its page: all of it, each time some of it changed.
+    async fn keep(&self, request: Request<Incoming>) -> Response<Body> {
+        let say = |status, words: &'static str| plain(status, "text/plain; charset=utf-8", words);
+        if request.method() != Method::PUT {
+            return say(StatusCode::METHOD_NOT_ALLOWED, "What Cram's page stores is put here.");
+        }
+        let Ok(data) = Limited::new(request.into_body(), KEPT_MAX).collect().await else {
+            return say(StatusCode::PAYLOAD_TOO_LARGE, "Cram's page stores more than is kept.");
+        };
+        let Ok(kept) = serde_json::from_slice::<Kept>(&data.to_bytes()) else {
+            return say(StatusCode::BAD_REQUEST, "What Cram's page stores is {at, entries}.");
+        };
+        let mut newest = self.newest.lock().await;
+        if kept.at < *newest {
+            return say(StatusCode::NO_CONTENT, "");
+        }
+        *newest = kept.at;
+        let private = self.private.clone();
+        let written = tokio::task::spawn_blocking(move || {
+            std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&private)?;
+            write_atomic(&private, KEPT_FILE, &serde_json::to_vec(&kept)?)
+        });
+        match written.await {
+            Ok(Ok(())) => say(StatusCode::NO_CONTENT, ""),
+            _ => say(StatusCode::INTERNAL_SERVER_ERROR, "What Cram's page stores could not be written."),
         }
     }
 
@@ -237,17 +315,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_demo_leaves_the_usual_port_to_the_workspace() {
-        let (first, second) = (Door::open(true).await.unwrap(), Door::open(true).await.unwrap());
-        assert!(first.port != DOOR && second.port != DOOR && first.port != second.port);
+    async fn the_usual_port_is_left_to_the_workspace_and_to_a_cram_that_has_it() {
+        let (demo, taken) = (Door::beside(CRAM, true).await.unwrap(), Door::beside(DOOR, false).await.unwrap());
+        assert!(demo.port != DOOR && taken.port != DOOR && demo.port != taken.port);
     }
 
     #[test]
     fn the_script_runs_before_anything_else_in_a_page() {
         let tag = "<script src=\"/_rika/bridge.js\"></script>";
-        let page = |html: &str| String::from_utf8(with_script(html.as_bytes())).unwrap();
+        let page = |html: &str| String::from_utf8(with_script(html.as_bytes(), None)).unwrap();
         assert_eq!(page("<html>\n<HEAD>\n<meta></HEAD>é"), format!("<html>\n<HEAD>{tag}\n<meta></HEAD>é"));
         assert_eq!(page("<p>no head"), format!("{tag}<p>no head"));
         assert_eq!(page(""), tag);
+        let kept = with_script(b"<head>", Some(r#"{"at":1,"entries":{"a":"\"R&D\" >"}}"#));
+        assert_eq!(String::from_utf8(kept).unwrap(),
+                   "<head><script src=\"/_rika/bridge.js\" data-kept=\"{&quot;at&quot;:1,&quot;entries&quot;:{&quot;a&quot;:&quot;\\&quot;R&amp;D\\&quot; >&quot;}}\"></script>");
     }
 }

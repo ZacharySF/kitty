@@ -10,7 +10,7 @@ use url::Url;
 
 /// WebKit's number for a list of addresses, among the forms it takes a drag in.
 const ADDRESSES: u32 = 2;
-/// More than any photo takes; a larger file is left alone.
+/// More than any photo takes; of a larger file the page learns only the name.
 const MOST: u64 = 64 * 1024 * 1024;
 
 pub fn watch(window: &tauri::WebviewWindow) -> tauri::Result<()> {
@@ -34,7 +34,8 @@ pub fn watch(window: &tauri::WebviewWindow) -> tauri::Result<()> {
             context.drag_finish(true, false, time);
             let page = page.clone();
             thread::spawn(move || {
-                let detail = json!({ "x": x, "y": y, "files": files.iter().filter_map(|path| read(path)).collect::<Vec<_>>() });
+                let (given, large) = read(&files);
+                let detail = json!({ "x": x, "y": y, "files": given, "large": large });
                 let _ = page.eval(format!("window.dispatchEvent(new CustomEvent('kitty:files', {{ detail: {detail} }}))"));
             });
             true
@@ -46,11 +47,20 @@ fn local(address: &str) -> Option<PathBuf> {
     Url::parse(address).ok().filter(|url| url.scheme() == "file")?.to_file_path().ok()
 }
 
-fn read(path: &Path) -> Option<Value> {
-    let meta = fs::metadata(path).ok()?;
-    if !meta.is_file() || meta.len() > MOST { return None; }
-    let data = base64::engine::general_purpose::STANDARD.encode(fs::read(path).ok()?);
-    Some(json!({ "name": path.file_name()?.to_string_lossy(), "data": data }))
+/// The files as the page takes them, and the names of those larger than `MOST`. Folders and what is gone are left out.
+fn read(paths: &[PathBuf]) -> (Vec<Value>, Vec<String>) {
+    let (mut given, mut large) = (Vec::new(), Vec::new());
+    for path in paths {
+        let (Some(name), Ok(meta)) = (path.file_name(), fs::metadata(path)) else { continue };
+        let name = name.to_string_lossy().into_owned();
+        if !meta.is_file() { continue; }
+        if meta.len() > MOST {
+            large.push(name);
+        } else if let Ok(data) = fs::read(path) {
+            given.push(json!({ "name": name, "data": base64::engine::general_purpose::STANDARD.encode(data) }));
+        }
+    }
+    (given, large)
 }
 
 #[cfg(test)]
@@ -66,14 +76,14 @@ mod tests {
     }
 
     #[test]
-    fn a_file_is_handed_over_by_its_name_and_a_folder_is_not() {
+    fn a_file_is_handed_over_a_large_one_named_and_a_folder_left() {
         let folder = std::env::temp_dir().join(format!("kitty-dropped-{}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
-        let file = folder.join("My cat.png");
+        let (file, book) = (folder.join("My cat.png"), folder.join("Scanned book.pdf"));
         fs::write(&file, b"\x89PNG").unwrap();
-        assert_eq!(read(&file), Some(json!({ "name": "My cat.png", "data": "iVBORw==" })));
-        assert_eq!(read(&folder), None);
-        assert_eq!(read(&folder.join("gone.png")), None);
+        fs::File::create(&book).unwrap().set_len(MOST + 1).unwrap();
+        let read = read(&[folder.clone(), file, folder.join("gone.png"), book]);
         fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(read, (vec![json!({ "name": "My cat.png", "data": "iVBORw==" })], vec!["Scanned book.pdf".to_owned()]));
     }
 }

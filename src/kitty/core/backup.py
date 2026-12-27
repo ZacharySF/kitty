@@ -73,7 +73,6 @@ COUNTS = (
     ("Document originals", "SELECT count(*) FROM document_originals"),
     ("Calendar events", "SELECT count(*) FROM calendar_events WHERE deleted=0"),
     ("Tasks", "SELECT count(*) FROM calendar_tasks WHERE deleted=0"),
-    ("Study tasks", "SELECT count(*) FROM study_tasks"),
     ("Flashcards", "SELECT count(*) FROM flash_cards"),
     ("Flashcard reviews", "SELECT count(*) FROM flash_reviews"),
     ("Goals", "SELECT count(*) FROM goals"),

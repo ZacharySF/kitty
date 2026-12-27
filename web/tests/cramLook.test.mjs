@@ -96,6 +96,6 @@ test("a course's band and its card are one shape", () => {
 
 test("rika!'s keys do not take one Cram needs while you write", () => {
   for (const chord of ["Ctrl+c", "Ctrl+v", "Ctrl+x", "Ctrl+a", "Ctrl+z", "Ctrl+k", "Ctrl+Enter"]) assert.ok(!(chord in RIKA_KEYS), chord);
-  for (const chord of ["Ctrl+y", "Ctrl+ArrowLeft", "Ctrl+ArrowRight", "/", "[", "?"]) assert.equal(RIKA_KEYS[chord], false, chord);
+  for (const chord of ["Ctrl+y", "Ctrl+ArrowLeft", "Ctrl+ArrowRight", "/", "[", "?", "Escape"]) assert.equal(RIKA_KEYS[chord], false, chord);
   for (const chord of ["Ctrl+r", "Ctrl+n", "Ctrl+Shift+n", "Ctrl+Space", "Ctrl+f", "Ctrl+o"]) assert.equal(RIKA_KEYS[chord], true, chord);
 });

@@ -29,6 +29,7 @@
     } catch { /* What was there stays. */ }
   }
   function choose(next: string) {
+    error = "";
     if (next.startsWith("cram ")) void make(next.slice(5));
     else onchange(next ? Number(next) : null);
   }

@@ -161,7 +161,7 @@ window.fetch = async (input, init = {}) => {
   if (path === "/quick-notes/1") return json({ id: 1, body: "Synthetic groceries\noat milk", tint: "mint", pinned: false, subject_id: null, revision: 1, created_at: now, updated_at: now });
   if (path === "/sheets") return json({ sheets: [] });
   if (path === "/documents") return json({ documents: [] });
-  if (path === "/study") return json({ subjects: [] });
+  if (path === "/study/subjects") return json({ subjects: [] });
   if (path === "/search") return json({ query: url.searchParams.get("q"), hits: [], total: 0, truncated: false });
   return json({ error: "not in harness" }, 404);
 };

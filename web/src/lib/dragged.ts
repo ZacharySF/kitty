@@ -11,15 +11,15 @@ export function bringsAddress(event: DragEvent): boolean {
 }
 export const inField = (event: DragEvent) => !!(event.target as Element).closest("input, textarea, [contenteditable]");
 
-/** Files the desktop app's window hands over (desktop/src/dropped.rs), and where they were let go. */
-export function onFiles(take: (files: File[], at: { clientX: number; clientY: number }) => void): () => void {
+/** Files the desktop app's window hands over (desktop/src/dropped.rs), where they were let go, and the names of those too large for that. */
+export function onFiles(take: (files: File[], at: { clientX: number; clientY: number }, large: string[]) => void): () => void {
   const typeOf = (name: string) => {
     const end = /\.(\w+)$/.exec(name)?.[1].toLowerCase() ?? "";
     return end === "pdf" ? "application/pdf" : ["png", "gif", "webp", "avif", "jpeg"].includes(end) ? `image/${end}` : ({ jpg: "image/jpeg", svg: "image/svg+xml" }[end] ?? "");
   };
   const hear = (event: Event) => {
-    const { x, y, files } = (event as CustomEvent<{ x: number; y: number; files: { name: string; data: string }[] }>).detail;
-    take(files.map(({ name, data }) => new File([Uint8Array.from(atob(data), (byte) => byte.charCodeAt(0))], name, { type: typeOf(name) })), { clientX: x, clientY: y });
+    const { x, y, files, large } = (event as CustomEvent<{ x: number; y: number; files: { name: string; data: string }[]; large: string[] }>).detail;
+    take(files.map(({ name, data }) => new File([Uint8Array.from(atob(data), (byte) => byte.charCodeAt(0))], name, { type: typeOf(name) })), { clientX: x, clientY: y }, large);
   };
   window.addEventListener("kitty:files", hear);
   return () => window.removeEventListener("kitty:files", hear);

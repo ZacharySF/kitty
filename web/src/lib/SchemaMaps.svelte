@@ -463,15 +463,18 @@
       recall = true; revealed = current.graph.nodes.filter(n => !ids.has(n.id)).map(n => n.id);
     }
   }
-  /** A focus on the topic, in the map's class; the sidebar shows the timer, or why it did not start. */
+  /** A focus on the topic, in the map's class; the sidebar shows the timer, the map why it did not start. */
   async function startBranchSession() {
     if (!current || !node) return;
     finishInline(false);
-    const subject = current.graph.nodes.find(n => n.source?.kind === "subject")?.source?.id;
+    const {graph, live} = current;
+    const subject = graph.nodes.find(n => n.source?.kind === "subject" && !live[n.id]?.missing)?.source?.id;
     const notes = name(node);
     if (dirty) await save();
     if (!pane.active || dirty || blocked) return;
     await studyTimer.act("start", {subject_id: subject ? Number(subject) : null, notes});
+    // The timer's own words last until it asks the server again, a moment later.
+    error = studyTimer.error;
   }
   /** Makes a map and shows it: its first topic (a class, when one is chosen) in the middle, over the template's. */
   async function make(title: string, below: string[] = [], subject?: { id: number; name: string }, mode = "study") {
@@ -2189,7 +2192,7 @@
         <section class="mention">
           <div class="mention-head"><button type="button" class="row" onclick={() => focusNode(s.node_id)}>{s.label}</button>{#if fresh}<button type="button" class="button" disabled={!editable || dirty} onclick={() => void applyAutoLinks([s.node_id])}>Link</button>{/if}</div>
           {#each s.references as r (`${r.kind}:${r.id}`)}
-            <a href={`#${isNoteKind(r.view) ? itemKey({ kind: r.view, id: Number(r.id) }) : r.view}`} onclick={leaveFor}><span>{r.title}</span><small>{REF_KINDS[r.kind] ?? r.kind}{r.linked ? ", linked" : ""}</small></a>
+            <a href={`#${isNoteKind(r.view) ? itemKey({ kind: r.view, id: Number(r.id) }) : r.kind === "study_subject" ? "settings/advanced" : r.view}`} onclick={leaveFor}><span>{r.title}</span><small>{REF_KINDS[r.kind] ?? r.kind}{r.linked ? ", linked" : ""}</small></a>
           {/each}
           {#if s.truncated}<small>More not shown</small>{/if}
         </section>

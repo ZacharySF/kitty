@@ -265,8 +265,8 @@ fn data_dir() -> PathBuf {
     data.join("kitty/packs")
 }
 
-/// `content` replaces `path` atomically: a temporary file, fsync, rename, directory fsync.
-fn write_atomic(dir: &Path, name: &str, content: &[u8]) -> std::io::Result<()> {
+/// `content` replaces `dir/name` atomically, owner-only: a temporary file, fsync, rename, directory fsync.
+pub(crate) fn write_atomic(dir: &Path, name: &str, content: &[u8]) -> std::io::Result<()> {
     let temporary = dir.join(format!("{TEMPORARY}{name}.{}", crate::auth::token_hex(6)));
     let written = (|| {
         let mut handle = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&temporary)?;

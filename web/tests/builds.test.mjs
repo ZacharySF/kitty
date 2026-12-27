@@ -13,8 +13,9 @@ test('every legacy key is listed for removal, including those of settings that a
   assert.deepEqual([...LEGACY_KEYS].sort(), [
     'kitty.appearance', 'kitty.atlas.physics', 'kitty.brain.colors', 'kitty.brain.view',
     'kitty.coding-agent', 'kitty.graph.default-layout', 'kitty.graph.look',
-    'kitty.graph.tree-default.v2', 'kitty.home.look', 'kitty.notes.pen-only', 'kitty.notify.quiet', 'kitty.theme',
-  ]);
+    'kitty.graph.tree-default.v2', 'kitty.home.look', 'kitty.notes.pen-only', 'kitty.notify.quiet', 'kitty-study-snapshot', 'kitty.study.class',
+    'kitty.study.notes-class', 'kitty.theme',
+  ].sort());
   // Device and window state stays local and is never collected.
   const { keys } = collectLegacy(storage({
     'kitty.notes.tabs': '[1]', 'kitty-calendar-notifications': 'true', 'kitty.ink.recent': '[]', 'kitty.home.rail': 'collapsed',
@@ -39,6 +40,7 @@ test('legacy preferences become one patch for the build', () => {
       scaffold: false, pointSize: 0.5, background: 'black', panel: true }),
     'kitty.brain.colors': JSON.stringify({ section: { notes: '#AABBCC', jobs: 'red' }, type: 4 }),
     'kitty.notify.quiet': JSON.stringify({ enabled: true, from: 1380, to: 5000, letCalendar: false, digest: true }),
+    'kitty-study-snapshot': '{"subjects":[]}', 'kitty.study.class': '3', 'kitty.study.notes-class': '3',
   }));
   assert.equal(keys.length, LEGACY_KEYS.length);
   assert.deepEqual(patch, {

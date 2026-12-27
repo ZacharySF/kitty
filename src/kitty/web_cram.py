@@ -1,7 +1,8 @@
 """Study's routes to Cram (kitty.cram_runtime)::
 
-    GET  /api/cram          -> {state: "running" | "stopped" | "missing", url}; url is the door its page frames
-    POST /api/cram/start {} -> the same, once it answers; 503 with the reason when it does not
+    GET  /api/cram          -> {state: "running" | "starting" | "stopped" | "missing", url, problem}; url is the
+                               door its page frames, problem why the last start came to nothing
+    POST /api/cram/start {} -> the same at once, "starting": it starts in the background, and the page asks again
     GET  /api/cram/courses  -> {state, courses: [{id, title, subject, exam: {label, at} | null, left, next}]}
 """
 from __future__ import annotations
@@ -19,9 +20,9 @@ def stop(app):
     app.cram.close()
 
 
-def _state(app) -> dict:
+def _answer(app, state: str) -> dict:
     door = app.cram.door
-    return {"state": app.cram.state(), "url": f"http://127.0.0.1:{door}" if door else None}
+    return {"state": state, "url": f"http://127.0.0.1:{door}" if door else None, "problem": app.cram.problem}
 
 
 def get(app, conn, path, query):
@@ -29,7 +30,7 @@ def get(app, conn, path, query):
         return None
     app._no_query(query)
     if path == PATH:
-        return _state(app)
+        return _answer(app, app.cram.state())
     courses = app.cram.courses()
     return {"state": app.cram.state() if courses is None else "running", "courses": courses or []}
 
@@ -41,8 +42,5 @@ def post(app, conn, path, body):
         return None
     if body:
         raise APIError(400, "Start takes no settings")
-    try:
-        app.cram.open()
-    except RuntimeError as error:
-        raise APIError(503, str(error)) from None
-    return _state(app)
+    app.cram.begin()
+    return _answer(app, "starting")

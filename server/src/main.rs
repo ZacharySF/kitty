@@ -58,7 +58,6 @@ use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use tokio::net::TcpListener;
-use tokio::sync::oneshot;
 
 use front::{Backend, Front};
 use worker::{Launch, Worker};
@@ -160,7 +159,9 @@ async fn run(options: Options) -> Result<(), String> {
     let door = cram::Door::open(database.demo.is_some()).await;
     let environment = [("KITTY_PACKS", packs.worker_env()), ("KITTY_CRAM_DOOR", door.as_ref().map(|door| door.port.to_string()).unwrap_or_default())];
     let mut worker = Worker::start(&options.launch, &origin, &flags, &environment).await.map_err(|error| failed(&error))?;
-    let door = door.filter(|door| worker.frame_ports.contains(&door.port));
+    if let Some(door) = door.filter(|door| worker.frame_ports.contains(&door.port)) {
+        door.serve(&origin, database.paths.root.join(".private"));
+    }
     let packs = packs.with_worker(std::mem::take(&mut worker.packs.built_in));
     if let Err(message) = database.opened_by_worker(&worker.db_path) {
         worker.stop(WORKER_GRACE).await;
@@ -192,18 +193,17 @@ async fn run(options: Options) -> Result<(), String> {
 
     live::start(&front, database.paths.db_path.clone());
     builds::service::start(front.clone(), database.paths.db_path.clone(), database.paths.root.clone(), options.safe || options.launch.args.iter().any(|arg| arg == "--safe"));
-    let shell_gone = if options.desktop {
+    if options.desktop {
         // The shell's readiness contract (desktop/src/owner.rs `readiness`): it injects this
         // secret into rika!'s own windows. This pipe is private to the shell.
         println!("{}", serde_json::json!({ "origin": origin, "secret": front.auth.secret() }));
-        worker.relay_owner_pipe()
+        worker.relay_owner_pipe();
     } else {
         worker.drain_output();
         let code = front.auth.issue_code();
         println!("rika! {}website: {origin}/?code={code}", if options.demo { "synthetic demo " } else { "" });
         tokio::spawn(announce_links(front.clone(), code));
-        oneshot::channel().1
-    };
+    }
 
     let serving = async {
         loop {
@@ -221,20 +221,9 @@ async fn run(options: Options) -> Result<(), String> {
             });
         }
     };
-    let serving_cram = async {
-        match door {
-            Some(door) => door.serve(&origin).await,
-            None => std::future::pending().await,
-        }
-    };
     let outcome = tokio::select! {
         () = serving => Ok(()),
-        // Ends with the front, not with the worker, which may take a while to stop: the next
-        // rika! finds this port free, and with it what Cram's page had stored for its address.
-        () = serving_cram => Ok(()),
         () = stopped => Ok(()),
-        // The shell was killed: its pipe closed without a quit.
-        Ok(()) = shell_gone => Ok(()),
         // The shell's quit reaches the worker through the owner pipe: a clean exit ends the front too.
         status = worker.exited() => match status {
             Ok(status) if status.success() => Ok(()),

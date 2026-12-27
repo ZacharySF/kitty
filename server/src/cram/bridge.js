@@ -13,10 +13,34 @@
   /** The look this page started in: Cram reads its own once. */
   const started = look?.cram;
 
+  // ── What Cram stores here ───────────────────────────────────────────────────
+  // "Continue", open chats, read marks. A desktop web view holds what a page in a frame stores in memory only, so the door
+  // keeps it in a file and gives it to each page. The newest counts, whole: that, or what is here.
+  const SAVED = "rika.saved";
+  const { getItem, setItem, removeItem, clear } = Storage.prototype;
+  const given = read(document.currentScript.dataset.kept);
+  if (given && given.at > Number(getItem.call(localStorage, SAVED))) {
+    clear.call(localStorage);
+    for (const [name, value] of Object.entries({ ...given.entries, [SAVED]: given.at })) setItem.call(localStorage, name, value);
+  }
+  let saving;
+  function changed() {
+    clearTimeout(saving);
+    saving = setTimeout(save, 300);
+  }
+  function save(leaving = false) {
+    clearTimeout(saving);
+    saving = undefined;
+    const at = Date.now();
+    setItem.call(localStorage, SAVED, at);
+    const { [SAVED]: _, ...entries } = { ...localStorage };
+    fetch("/_rika/kept", { method: "PUT", body: JSON.stringify({ at, entries }), keepalive: leaving }).catch(() => { /* The next change brings it along. */ });
+  }
+  addEventListener("pagehide", () => { if (saving) save(true); });
+
   // ── The look ────────────────────────────────────────────────────────────────
   const KEY = "cram.look";
   const CHOICE = ["world", "accent", "accentHue", "chat", "chatHue"];
-  const { getItem, setItem } = Storage.prototype;
   const kept = () => read(getItem.call(localStorage, KEY)) ?? {};
   /** A look picked on Cram's own Look page stays: rika!'s steps aside until Reset there. */
   const picked = (saved = kept()) => (saved.world ?? "dusk") !== "dusk" || (saved.accent ?? "world") !== "world" || (saved.chat ?? "match") !== "match";
@@ -28,12 +52,26 @@
     return key === KEY && this === localStorage && started && !picked() ? JSON.stringify({ ...read(saved), ...started }) : saved;
   };
   Storage.prototype.setItem = function (key, value) {
-    if (key !== KEY || this !== localStorage) return setItem.call(this, key, value);
+    if (key !== KEY || this !== localStorage) {
+      setItem.call(this, key, value);
+      if (this === localStorage) changed();
+      return;
+    }
     const next = read(value) ?? {};
-    // Cram saves all of its look with any part of it: what came from rika! is no choice of its own.
-    if (started && Object.entries(started).every(([name, given]) => next[name] === given)) for (const name of CHOICE) delete next[name];
+    // Cram saves all of its look with any part of it: what came from rika! is no choice of its own. A Cram that does not
+    // know the world it was given is in its first one.
+    if (started && Object.entries(started).every(([name, mine]) => next[name] === mine || (name === "world" && next.world === "dusk"))) for (const name of CHOICE) delete next[name];
     setItem.call(this, key, JSON.stringify(next));
+    changed();
     wear();
+  };
+  Storage.prototype.removeItem = function (key) {
+    removeItem.call(this, key);
+    if (this === localStorage) changed();
+  };
+  Storage.prototype.clear = function () {
+    clear.call(this);
+    if (this === localStorage) changed();
   };
   wear();
   let again;
@@ -96,8 +134,8 @@
     const key = event.code === "Space" ? "Space" : event.key.length === 1 ? event.key.toLowerCase() : event.key;
     const always = look.keys[`${event.ctrlKey || event.metaKey ? "Ctrl+" : ""}${event.altKey ? "Alt+" : ""}${event.shiftKey && key !== "?" ? "Shift+" : ""}${key}`];
     if (always === undefined || (!always && event.target.closest?.("input, textarea, select, [contenteditable]"))) return;
-    const { ctrlKey, metaKey, shiftKey, altKey, code } = event;
-    const give = () => tell({ key: { key: event.key, code, ctrlKey, metaKey, shiftKey, altKey } });
+    const { ctrlKey, metaKey, shiftKey, altKey, code, repeat } = event;
+    const give = () => tell({ key: { key: event.key, code, ctrlKey, metaKey, shiftKey, altKey, repeat } });
     // A key a page of Cram's may use too is rika!'s only when none of its listeners, which come after this one, took it.
     if (!always) return setTimeout(() => event.defaultPrevented || give());
     event.preventDefault();

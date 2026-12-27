@@ -19,7 +19,7 @@ export type CramLook = {
 export const RIKA_KEYS: Record<string, boolean> = {
   "Ctrl+r": true, "Ctrl+n": true, "Ctrl+Shift+n": true, "Ctrl+Space": true, "Ctrl+Shift+Space": true, "Ctrl+Shift+m": true,
   "Ctrl+f": true, "Ctrl+o": true, "Ctrl+t": true, "Ctrl+w": true, "Ctrl+Tab": true, "Ctrl+Shift+Tab": true, "Ctrl+PageUp": true, "Ctrl+PageDown": true,
-  "Ctrl+y": false, "Ctrl+ArrowLeft": false, "Ctrl+ArrowRight": false, "/": false, "[": false, "?": false,
+  "Ctrl+y": false, "Ctrl+ArrowLeft": false, "Ctrl+ArrowRight": false, "/": false, "[": false, "?": false, Escape: false,
 };
 
 const channels = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));

@@ -111,7 +111,7 @@
   }
 
   onMount(() => {
-    void readClasses();
+    void readClasses(true);
     listTemplates().then(found => (templates = found), () => {});
   });
 </script>

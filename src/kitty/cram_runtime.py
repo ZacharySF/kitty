@@ -3,8 +3,8 @@
 Cram (https://github.com/nunera/cram) is a program of the user's own, with its own data,
 settings and updates. rika! shows the one that answers on its port, whichever version that
 is, so an updated Cram is an updated Study. While none answers, Study starts the installed
-one: the user's own ``cram.service`` where there is one, else a child of rika!, which stops
-with it. The page reaches it through rika-server's door (server/src/cram).
+one in the background: the user's own ``cram.service`` where there is one, else a child of
+rika!, which stops with it. The page reaches it through rika-server's door (server/src/cram).
 """
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ import re
 import shutil
 import signal
 import subprocess
+import threading
 import time
 from http.client import HTTPConnection, HTTPException
 from pathlib import Path
@@ -49,6 +50,9 @@ class CramRuntime(LoopbackProcess):
         door = os.environ.get("KITTY_CRAM_DOOR", "")
         #: The loopback port rika-server passes to Cram, the one its page frames.
         self.door = int(door) if door.isdecimal() and not self.hidden else None
+        self._start: threading.Thread | None = None
+        #: Why the last start came to nothing.
+        self.problem: str | None = None
 
     def _get(self, path: str) -> Any:
         """One of Cram's JSON answers, or None when it gives none."""
@@ -69,9 +73,11 @@ class CramRuntime(LoopbackProcess):
         return isinstance(answer, dict) and "build" in answer
 
     def state(self) -> str:
-        """``running``, ``stopped`` (Start can run it) or ``missing``."""
+        """``running``, ``starting``, ``stopped`` (``begin`` can run it) or ``missing``."""
         if self.available():
             return "running"
+        if self._start is not None and self._start.is_alive():
+            return "starting"
         return "stopped" if not self.hidden and (self._service() or shutil.which("cram", path=_path())) else "missing"
 
     @staticmethod
@@ -87,6 +93,19 @@ class CramRuntime(LoopbackProcess):
 
     def _service(self) -> bool:
         return self._systemctl("cat", SERVICE)
+
+    def begin(self) -> None:
+        """Starts Cram without waiting for it; ``state`` and ``problem`` say what came of it."""
+        if self._start is None or not self._start.is_alive():
+            self.problem = None
+            self._start = threading.Thread(target=self._begin, daemon=True, name="kitty-cram")
+            self._start.start()
+
+    def _begin(self) -> None:
+        try:
+            self.open()
+        except RuntimeError as error:
+            self.problem = str(error)
 
     def open(self) -> None:
         if self.hidden:
@@ -119,28 +138,36 @@ class CramRuntime(LoopbackProcess):
                 pass
         super()._stop()
 
+    def _today(self, ident: str) -> list[str] | None:
+        """The open steps of a course's plan for today; None for a plan Cram did not give, or not in the way known here."""
+        plan = self._get(f"/api/courses/{ident}/plan")
+        today = time.strftime("%Y-%m-%d")
+        try:
+            return [item["title"] for day in plan["days"] if day["day"] == today
+                    for item in day["items"] if not item["done"] and item["kind"] in _STEPS]
+        except (KeyError, TypeError):
+            return None
+
     def courses(self) -> list[dict[str, Any]] | None:
         """Cram's courses, the nearest exam first, each with what today's plan still has; None while it is away.
 
-        ``left`` counts today's open steps as Cram does and ``next`` is the first of them; both are None for a
-        plan Cram could not give.
+        ``left`` counts today's open steps as Cram does and ``next`` is the first of them; both are None
+        without a plan. A course a later Cram says differently is left out.
         """
         found = None if self.hidden else self._get("/api/courses")
         if not isinstance(found, list):
             return None
         now = time.time() * 1000
-        today = time.strftime("%Y-%m-%d")
         rows = []
         for course in found:
-            if course.get("quick"):
+            try:
+                if course.get("quick"):
+                    continue
+                exam = course.get("examAt")
+                row = {"id": course["id"], "title": course["title"], "subject": course.get("subject") or "",
+                       "exam": {"label": course.get("examLabel") or "Exam", "at": exam} if exam and exam > now else None}
+            except (AttributeError, KeyError, TypeError):
                 continue
-            plan = self._get(f"/api/courses/{course['id']}/plan")
-            steps = None
-            if isinstance(plan, dict):
-                steps = [item["title"] for day in plan["days"] if day["day"] == today
-                         for item in day["items"] if not item["done"] and item["kind"] in _STEPS]
-            exam = course.get("examAt")
-            rows.append({"id": course["id"], "title": course["title"], "subject": course["subject"],
-                         "exam": {"label": course.get("examLabel") or "Exam", "at": exam} if exam and exam > now else None,
-                         "left": None if steps is None else len(steps), "next": steps[0] if steps else None})
+            steps = self._today(row["id"])
+            rows.append({**row, "left": None if steps is None else len(steps), "next": steps[0] if steps else None})
         return sorted(rows, key=lambda row: row["exam"]["at"] if row["exam"] else float("inf"))

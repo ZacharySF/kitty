@@ -10,11 +10,14 @@ export function loadClasses(fresh = false): Promise<NoteClass[]> {
   if (fresh || !shared) shared = api<{ subjects: NoteClass[] }>("/study/subjects").then((data) => data.subjects, (cause) => { shared = null; throw cause; });
   return shared;
 }
-/** The titles of Cram's courses that no class is named after yet; none while Cram is away. */
+/** The titles of Cram's courses that no class is named after yet, each once; none while Cram is away. */
 export async function newCourses(classes: NoteClass[]): Promise<string[]> {
   const { courses } = await api<{ courses: CramCourse[] }>("/cram/courses").catch(() => ({ courses: [] }));
-  const taken = classes.map((one) => one.name.toLowerCase());
-  return courses.map((course) => course.title).filter((title) => !taken.includes(title.toLowerCase()));
+  const taken = new Set(classes.map((one) => one.name.toLowerCase()));
+  return courses.map((course) => course.title).filter((title) => {
+    const name = title.toLowerCase();
+    return !taken.has(name) && taken.add(name);
+  });
 }
 
 const COLOURS = ["#e0567a", "#4c9be8", "#46b38a", "#e2a33b", "#a07be0", "#e07b4c"];
