@@ -47,16 +47,20 @@ test("canvases take the world nearest the accent, and its hue", () => {
   assert.equal(nord.accent, "custom");
   assert.equal(nord.chat, "match");
   assert.ok(Math.abs(nord.accentHue - 194) < 4, String(nord.accentHue));
-  // Cram rounds a hue to a tenth; the sheet looks for the very accent Cram then writes on its root.
-  assert.ok(of("nord").css.includes(`[style*="--dx-accent: oklch(0.72 0.15 ${nord.accentHue})"]`));
+  // Cram rounds a hue to a tenth; its page is told apart by the very accent Cram then writes on its root.
+  assert.equal(of("nord").own, `--dx-accent: oklch(0.72 0.15 ${nord.accentHue})`);
   assert.equal(nord.accentHue, Math.round(nord.accentHue * 10) / 10);
+});
+
+test("no rule looks at the style Cram gives its elements: it changes at every step of a drag there, and WebKit would match it each time", () => {
+  for (const theme of THEMES) assert.doesNotMatch(look(theme).css, /\[style/, theme.id);
 });
 
 test("a theme of greys greys what Cram paints; the others leave its colours", () => {
   assert.match(of("kitty").css, /cram-mark[^{]*\{filter:grayscale\(1\)/);
   for (const id of ["nord", "blossom", "speed"]) assert.doesNotMatch(of(id).css, /grayscale/, id);
   // A course with a look of its own keeps it: its canvases are not greyed.
-  assert.match(of("kitty").css, /\] \.dx canvas\{filter:none!important\}/);
+  assert.match(of("kitty").css, /\.dx\.root\[data-rika\] \.dx canvas\{filter:none!important\}/);
 });
 
 test("the night sky keeps to dark themes, on their ground", () => {

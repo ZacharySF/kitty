@@ -10,6 +10,8 @@ import type { RoleToken } from "../buildCore.ts";
 export type CramTheme = { scheme: "dark" | "light"; radius: number; colours: Record<RoleToken | "onSignal", string> };
 export type CramLook = {
   css: string;
+  /** The app's accent as Cram writes it on its root: not there while a course with a look of its own is open. */
+  own: string;
   /** Laid over Cram's saved look, until one is picked on Cram's own Look page. */
   cram: { world: string; accent: "custom"; accentHue: number; chat: "match" };
   keys: Record<string, boolean>;
@@ -61,8 +63,9 @@ export function cramLook({ scheme, radius, colours: c }: CramTheme): CramLook {
   };
   // Cram's own Transparency slider thins these as it does its own (its glass.ts): `--dx-solid` and `--dx-clear`.
   const pane = (colour: string, made: number, solid: number, clear: number) => `color-mix(in srgb,${colour} calc(${made}% + ${solid}%*var(--dx-solid) - ${clear}%*var(--dx-clear)),transparent)`;
-  /** The app's accent as Cram writes it on its root: not there while a course with a look of its own is open. */
-  const own = `.dx.root[style*="--dx-accent: oklch(0.72 0.15 ${cram.accentHue})"]`;
+  // Cram in its own accent: bridge.js marks it. A rule that looked at the style itself would have WebKit match it anew at
+  // every style Cram changes, and a drag changes one at each step.
+  const own = ".dx.root[data-rika]";
   const accented = light ? ".dx" : own;
   const accent = readable(c.signal, 4.5);
   const round = `${Math.min(12, radius)}px`;
@@ -107,7 +110,7 @@ export function cramLook({ scheme, radius, colours: c }: CramTheme): CramLook {
     css.push(rule(".dx.root", { isolation: "isolate" }), rule(".sky", { "mix-blend-mode": "screen" }));
   }
   if (grey) css.push(rule(`${own}>.sky,${own} canvas,${own} cram-mark`, { filter: "grayscale(1) brightness(1.25)" }), rule(`${own} .dx canvas`, { filter: "none" }), rule(`${own}>.sky canvas`, { filter: "none" }));
-  return { css: css.join("\n"), cram, keys: RIKA_KEYS };
+  return { css: css.join("\n"), own: `--dx-accent: oklch(0.72 0.15 ${cram.accentHue})`, cram, keys: RIKA_KEYS };
 }
 
 /** rika!'s theme as the page wears it now, the build's own colours included. */

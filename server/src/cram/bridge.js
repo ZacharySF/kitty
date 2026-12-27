@@ -8,7 +8,7 @@
   if (document.currentScript?.dataset.away !== undefined) return tell({ away: true });
 
   const read = (text) => { try { return JSON.parse(text) ?? null; } catch { return null; } };
-  /** rika!'s look: `css` over Cram's variables, `cram` the look its canvases are painted in, `keys` rika!'s own. The frame's name brings it. */
+  /** rika!'s look: `css` over Cram's variables, `own` how Cram writes the accent it has from rika!, `cram` the look its canvases are painted in, `keys` rika!'s own. The frame's name brings it. */
   let look = read(window.name);
   /** The look this page started in: Cram reads its own once. */
   const started = look?.cram;
@@ -54,7 +54,20 @@
   const picked = (saved = kept()) => (saved.world ?? "dusk") !== "dusk" || (saved.accent ?? "world") !== "world" || (saved.chat ?? "match") !== "match";
   const sheet = new CSSStyleSheet();
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-  const wear = () => sheet.replaceSync(look && !picked() ? look.css : "");
+  /** Marks Cram's root while the accent on it is rika!'s: a course can have one of its own. */
+  let root;
+  const mark = () => root?.toggleAttribute("data-rika", !!look && (root.getAttribute("style") ?? "").includes(look.own));
+  new MutationObserver((_, waiting) => {
+    root = document.querySelector(".dx.root");
+    if (!root) return;
+    waiting.disconnect();
+    new MutationObserver(mark).observe(root, { attributeFilter: ["style"] });
+    mark();
+  }).observe(document, { childList: true, subtree: true });
+  function wear() {
+    sheet.replaceSync(look && !picked() ? look.css : "");
+    mark();
+  }
   Storage.prototype.getItem = function (key) {
     const saved = getItem.call(this, key);
     return key === KEY && this === localStorage && started && !picked() ? JSON.stringify({ ...read(saved), ...started }) : saved;
