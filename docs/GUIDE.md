@@ -725,11 +725,22 @@ Before the first form, fill in Your details, and write a resume or add its PDF u
 
 ### Find
 
-**New** shows what came in during the last two weeks and is not decided yet, best fit first;
-the filter button has older ones, the type and the order. `A` or **Apply** moves a job to the
-next step, `X` or **Skip** sets it aside, and either opens the next one, with Undo for eight
-seconds. `S` saves it, `O` opens the posting. **Skills** marks what your best-fitting resume
-names or one of your facts backs.
+**New** shows what came in during the last two weeks and is not decided yet, best fit first.
+`A` or **Apply** moves a job to the next step, `X` or **Skip** sets it aside, and either opens
+the next one, with Undo for eight seconds. `S` saves it, `O` opens the posting. **Skills** marks
+what your best-fitting resume names or one of your facts backs. The search wants every word,
+wherever it stands: title, company, place or a skill the posting names. `"In quotes"` stands
+together, `-senior` is left out, and `swe`, `ml` or `nyc` mean their long names.
+
+**Filters** are those of [Kaleb Kim's index](https://intern.kalebkim.dev), each choice with
+how many jobs it would show: type, when it was posted, season, pay, place and state, your year,
+deadline, what to leave out (citizens only, a clearance, no visa sponsorship, a GPA above yours),
+skills, major, field, extras and company. The order is there too. What is on stands under the
+search; press it to take it off. **Tell me about new ones** makes them an alert: the bell says
+when a job comes in that passes. **Alerts**, at the foot, lists them. A job lists what its posting says: season, pay, place, who can
+apply, limits and length. That is read from the posting's own text by fixed rules, not by a
+model, so check the posting before you rely on it. One that does not say stays in the list,
+unless you ask only for those that do.
 
 **Find new jobs** runs every enabled free [source](#finding-jobs). ⋯ has **Add a job…** (a link
 and, if you want, what its page says), **Check if still open** (up to 100 of the listed

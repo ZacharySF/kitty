@@ -63,7 +63,7 @@ fn filtered(env: &Env, call: &Call) -> Done<Filter> {
     let (conn, config) = (env.conn, env.config()?);
     if call.names().any(|name| !facts::PARAMETERS.contains(&name)
         && !matches!(name, "view" | "search" | "track" | "tier" | "offset" | "limit" | "saved" | "source" | "eligibility" | "status" | "state"
-                     | "closed" | "order" | "company" | "age" | "favorites")) {
+                     | "closed" | "order" | "company" | "age" | "favorites" | "since")) {
         return Err(fail(400, "Unknown jobs query parameter"));
     }
     let view = call.get("view").unwrap_or("jobs");
@@ -98,6 +98,10 @@ fn filtered(env: &Env, call: &Call) -> Done<Filter> {
     }
     if let Some(age) = call.get("age") {
         filt.posted_within_days = if age.is_empty() { None } else { Some(json!(integer(age, "Age", 1, 36500)?)) };
+    }
+    if let Some(since) = call.get("since") {
+        let moment = dates::parse(Some(since)).ok_or_else(|| fail(400, "since must be a moment such as 2026-12-27T12:00:00Z"))?;
+        filt.since = Some(dates::to_iso(&moment)?);
     }
     let favorites = call.get("favorites").unwrap_or("");
     if favorites != "" && favorites != "1" {
@@ -404,6 +408,7 @@ fn detail(env: &Env, call: &Call, job_id: i64) -> Done<Value> {
         None => choose_resume(conn, env.config()?, &job)?,
     };
     let mut result = job.json()?;
+    result.insert("last_seen_at".into(), job.get("last_seen_at")?.clone());
     result.insert("facts".into(), facts::listed(conn, &[job_id])?.remove(&job_id).unwrap_or(Value::Null));
     result.insert("description".into(), job.get("jd_text")?.clone());
     result.insert("my_notes".into(), job.get("my_notes")?.clone());

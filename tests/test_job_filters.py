@@ -54,6 +54,28 @@ def test_a_filter_shows_the_postings_that_say_so(app, ids, wanted, names):  # no
     assert shown(app, ids, **wanted) == set(names.split())
 
 
+@pytest.mark.parametrize("search, names", [
+    ("intern verilog", "chip"), ("nvidia summer", "chip"), ("intern -python", "plain silent learning york"), ('"design intern"', "chip"), ("dev intern", "web"), ("swe", ""), ("js", ""), ("tx", "chip silent"),
+    ("nyc", "york"), ("ml", "learning"), ("data -\"data intern\"", ""), ("100%", ""), ("(intern)", "chip web plain silent learning york"), ("-", "chip web plain silent learning york"),
+])
+def test_a_search_finds_every_word_anywhere_and_leaves_out_what_has_a_minus(app, ids, workspace, search, names):  # noqa: F811
+    for name, title, place in (("learning", "Machine Learning Intern", "Boston, MA"), ("york", "Html Intern", "New York, NY")):
+        made, _ = jobs.upsert_job(workspace.conn, company="Example", title=title, url=f"https://example.invalid/{name}", source="manual", source_job_id=name, location=place)
+        ids[name] = made.id
+    assert shown(app, ids, search=search) == set(names.split())
+    assert {job.id for job in jobs.list_jobs(workspace.conn, jobs.JobFilter(text=search))} == {ids[name] for name in names.split()}, "the commands search the same way"
+
+
+def test_what_came_in_since_a_moment_can_be_asked_for(app, ids, workspace):  # noqa: F811
+    workspace.conn.execute("UPDATE jobs SET first_seen_at = '2026-01-02T00:00:00Z' WHERE id = ?", (ids["chip"],))
+    workspace.conn.execute("UPDATE jobs SET first_seen_at = '2026-01-01T00:00:00Z' WHERE id != ?", (ids["chip"],))
+    workspace.conn.commit()
+    since = lambda moment, **more: app.get_json(None, "/api/jobs/facets", {"view": "jobs", "since": moment, **more})["total"]
+    assert (since("2026-01-01T00:00:00Z"), since("2025-12-31T00:00:00Z"), since("2026-01-02T00:00:00Z"), since("2025-12-31T00:00:00Z", skill="Python")) == (1, 4, 0, 2)
+    with pytest.raises(APIError):
+        since("yesterday")
+
+
 def test_every_option_says_how_many_it_would_show(app, ids):  # noqa: F811
     counts = app.get_json(None, "/api/jobs/facets", {"view": "jobs"})
     assert counts["total"] == 4
@@ -70,6 +92,7 @@ def test_a_job_says_its_facts_in_the_list_and_when_opened(app, ids, workspace): 
     assert listed["facts"]["pay"] == "$40 to $55 an hour" and listed["facts"]["seasons"] == ["Summer 2027"] and listed["facts"]["flags"] == ["citizen"]
     opened = app.get_json(None, f"/api/jobs/{ids['chip']}", {})
     assert opened["facts"] == job_facts.listed(workspace.conn, [ids["chip"]])[ids["chip"]]
+    assert opened["last_seen_at"] == workspace.conn.execute("SELECT last_seen_at FROM jobs WHERE id = ?", (ids["chip"],)).fetchone()[0]
     late, _ = jobs.upsert_job(workspace.conn, company="Late", title="Late Intern", url="https://example.invalid/late", source="manual", source_job_id="late")
     assert app.get_json(None, f"/api/jobs/{late.id}", {})["facts"] is None, "not read yet"
     assert late.id in {job["id"] for job in app.get_json(None, "/api/jobs", {"view": "jobs"})["jobs"]}

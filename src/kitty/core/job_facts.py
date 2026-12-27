@@ -101,7 +101,8 @@ def read(conn: sqlite3.Connection, job_ids: Iterable[int] | None = None, *, stop
             conn.executemany(f"INSERT OR REPLACE INTO job_facts({', '.join(_COLUMNS)}) VALUES ({', '.join(f':{name}' for name in _COLUMNS)})",
                              [one for one in found if one["job_id"] in there])
         done += len(found)
-        time.sleep(rest)
+        if rest:
+            time.sleep(rest)
     return done
 
 

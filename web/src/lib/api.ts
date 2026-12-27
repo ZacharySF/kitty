@@ -1,3 +1,25 @@
+/** What a posting says in its own words (kitty.core.job_facts); empty where it does not. */
+export interface Facts {
+  pay: string;
+  /** Dollars an hour. */
+  pay_low: number | null;
+  pay_high: number | null;
+  deadline: string | null;
+  seasons: string[];
+  place: "" | "remote" | "hybrid" | "onsite";
+  states: string[];
+  years: string[];
+  /** It asks for an undergraduate and names no year. */
+  undergrad: boolean;
+  /** Its own sentence on who can apply. */
+  who: string;
+  field: string;
+  skills: string[];
+  majors: string[];
+  gpa: number | null;
+  weeks: number | null;
+  flags: string[];
+}
 export interface Job {
   id: number;
   company: string;
@@ -21,8 +43,12 @@ export interface Job {
   verification_status: string;
   verification_reason: string | null;
   verification_checked_at: string | null;
+  /** Null until the posting was read; only the lists and the open job carry them. */
+  facts?: Facts | null;
 }
 export interface JobDetail extends Job {
+  /** When a search last found it. */
+  last_seen_at: string;
   description: string | null;
   my_notes: string | null;
   tier_reason: string | null;
