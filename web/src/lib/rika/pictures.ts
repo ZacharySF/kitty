@@ -10,6 +10,8 @@ export const MOST = 8;
 const SIDE = 1568;
 /** Above this a screenshot goes as JPEG: it reads the same and is kept for as long as the conversation. */
 const HEAVY = 600_000;
+/** What works, said to a file that is neither. */
+export const WORKS = "Rika takes pictures and text files.";
 /** The longest text a message holds (kitty.core.rika.loop). */
 const TEXT_MAX = 100_000;
 
@@ -25,7 +27,7 @@ async function text(file: File): Promise<string | null> {
 export async function readFor(file: File): Promise<string | Picture> {
   const words = await text(file);
   if (words !== null) return words;
-  const opened = await openPicture(file).catch(() => { throw new Error("Rika takes pictures and text files."); });
+  const opened = await openPicture(file).catch(() => { throw new Error(WORKS); });
   try {
     let small = await shrunk(opened, SIDE, "image/png");
     if (small.blob.size > HEAVY) {

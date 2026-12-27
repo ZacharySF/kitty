@@ -932,6 +932,15 @@ pub fn undo(conn: &Connection, history_id: i64) -> Done<Value> {
                 params![bind(&pick("data", Value::Null))?, if restored { bind(&before["deleted"])? } else { Sql::Integer(1) },
                         bind(&pick("repeat_anchor", s("")))?, bind(&pick("task_series_id", Value::Null))?, bind(&pick("previous_task_id", Value::Null))?,
                         now_iso(), bind(entity_id)?])?;
+            // Last: a series has one open task at a time, and until now that was the one above.
+            for old in after.get("removed").and_then(Value::as_array).into_iter().flatten() {
+                let revision = old["revision"].as_i64().ok_or_else(internal)? + 1;
+                let restored = conn.execute("UPDATE calendar_tasks SET deleted=0,revision=revision+1,updated_at=? WHERE id=? AND deleted=1 AND revision=?",
+                    params![now_iso(), bind(&old["id"])?, revision])?;
+                if restored == 0 {
+                    return Err(fail(409, "Task changed since that action; cannot undo safely"));
+                }
+            }
         } else {
             let current = snapshot(conn, entity_id)?;
             if !py::eq(&current["row"]["revision"], &after["row"]["revision"]) {
@@ -1128,14 +1137,27 @@ fn next_task_due(data: &Obj, anchor_value: &str, completed_at: &str) -> Done<Opt
     }
 }
 
+/// `_remove_tasks`: other tasks of a series go along with the one being saved.
+fn remove_tasks(conn: &Connection, removed: Vec<Obj>, changed_at: &str) -> Done<Vec<Value>> {
+    for found in &removed {
+        conn.execute("UPDATE calendar_tasks SET deleted=1,revision=revision+1,updated_at=? WHERE id=?", params![changed_at, bind(&found["id"])?])?;
+    }
+    Ok(removed.into_iter().map(Value::Object).collect())
+}
+
+/// `save_task(conn, body)`: also what completing, reopening and deleting (`scope`) do to a repeating task's series.
 pub fn save_task(conn: &Connection, body: &Obj) -> Done<Obj> {
-    if body.keys().any(|key| !TASK_FIELDS.contains(&key.as_str()) && !["id", "revision", "delete"].contains(&key.as_str())) {
+    if body.keys().any(|key| !TASK_FIELDS.contains(&key.as_str()) && !["id", "revision", "delete", "scope"].contains(&key.as_str())) {
         return Err(bad("Unknown task field"));
     }
     if !get(body, "delete", &Value::Bool(false)).is_boolean() {
         return Err(bad("Delete must be boolean"));
     }
     let deleting = flag(body, "delete");
+    let scope = match body.get("scope").filter(|scope| py::truthy(scope)) {
+        None => "",
+        Some(scope) => scope.as_str().filter(|scope| deleting && ["this", "future", "all"].contains(scope)).ok_or_else(|| bad("Invalid delete scope"))?,
+    };
     let given = body.get("id").filter(|id| py::truthy(id));
     let ident = given.cloned().unwrap_or_else(|| s(&uuid()));
     let mut next_task = Value::Null;
@@ -1157,7 +1179,8 @@ pub fn save_task(conn: &Connection, body: &Obj) -> Done<Obj> {
         let data = normalize_task(conn, body, &previous, &changed_at)?;
         let was_done = previous.get("status").is_some_and(|status| status == "done");
         let completed = data["status"] == "done" && !was_done;
-        let successor = row(conn, "SELECT id FROM calendar_tasks WHERE previous_task_id=? AND deleted=0", [bind(&ident)?])?;
+        let successor = row(conn, "SELECT * FROM calendar_tasks WHERE previous_task_id=? AND deleted=0", [bind(&ident)?])?;
+        let mut removed = Vec::new();
         if was_done {
             for key in ["repeat_frequency", "repeat_interval", "repeat_until"] {
                 let default = if key == "repeat_interval" { json!(1) } else { s("") };
@@ -1165,8 +1188,11 @@ pub fn save_task(conn: &Connection, body: &Obj) -> Done<Obj> {
                     return Err(fail(409, "Edit repetition on the next pending task, not completed history"));
                 }
             }
-            if data["status"] != "done" && successor.is_some() {
-                return Err(fail(409, "This completion has a next task; use undo to reopen it safely"));
+            if let Some(next) = successor.as_ref().filter(|_| data["status"] != "done") {
+                if next["revision"] != 1 {
+                    return Err(fail(409, "The next one of this task was changed since, so this one stays done"));
+                }
+                removed = remove_tasks(conn, vec![next.clone()], &changed_at)?;
             }
         }
         let mut anchor = found.as_ref().map(|found| found["repeat_anchor"].clone()).unwrap_or_else(|| s(""));
@@ -1192,17 +1218,38 @@ pub fn save_task(conn: &Connection, body: &Obj) -> Done<Obj> {
                 params![bind(&ident)?, text_data, bind(&anchor)?, bind(&series_id)?, changed_at])?;
         }
         let mut after = row(conn, "SELECT * FROM calendar_tasks WHERE id=?", [bind(&ident)?])?.ok_or_else(internal)?;
-        if completed && flag(&data, "repeat_frequency") && !deleting {
-            let next_due = next_task_due(&data, anchor.as_str().unwrap_or(""), &changed_at)?;
-            if let (Some(next_due), None) = (next_due, &successor) {
+        let previous_id = if completed && !deleting {
+            Some(ident.clone())
+        } else if scope == "this" && (data["status"] == "todo" || data["status"] == "doing") {
+            // The deleted one leaves the line: the next one follows the one before it.
+            Some(after["previous_task_id"].clone())
+        } else {
+            None
+        };
+        if let Some(previous_id) = previous_id.filter(|_| flag(&data, "repeat_frequency") && successor.is_none()) {
+            if let Some(next_due) = next_task_due(&data, anchor.as_str().unwrap_or(""), &changed_at)? {
                 let next_id = uuid();
                 let next_data = with(&data, &[("due", s(&next_due)), ("status", s("todo")), ("completed_at", Value::Null)]);
                 conn.execute("INSERT INTO calendar_tasks(id,data,repeat_anchor,task_series_id,previous_task_id,updated_at) VALUES(?,?,?,?,?,?)",
-                    params![next_id, py::dumps(&Value::Object(next_data)), bind(&anchor)?, bind(&series_id)?, bind(&ident)?, changed_at])?;
+                    params![next_id, py::dumps(&Value::Object(next_data)), bind(&anchor)?, bind(&series_id)?, bind(&previous_id)?, changed_at])?;
                 let created = row(conn, "SELECT * FROM calendar_tasks WHERE id=?", [&next_id])?.ok_or_else(internal)?;
-                next_task = Value::Object(task_output(&created)?);
+                if !deleting {
+                    next_task = Value::Object(task_output(&created)?);
+                }
                 after.insert("created".into(), Value::Object(created));
             }
+        }
+        if scope == "future" {
+            let later = rows(conn, "WITH RECURSIVE later(id) AS (SELECT id FROM calendar_tasks WHERE previous_task_id=? UNION \
+                SELECT t.id FROM calendar_tasks t JOIN later ON t.previous_task_id=later.id) \
+                SELECT * FROM calendar_tasks WHERE deleted=0 AND id IN (SELECT id FROM later) ORDER BY id", [bind(&ident)?])?;
+            removed = remove_tasks(conn, later, &changed_at)?;
+        } else if scope == "all" && py::truthy(&series_id) {
+            let series = rows(conn, "SELECT * FROM calendar_tasks WHERE deleted=0 AND task_series_id=? ORDER BY id", [bind(&series_id)?])?;
+            removed = remove_tasks(conn, series, &changed_at)?;
+        }
+        if !removed.is_empty() {
+            after.insert("removed".into(), Value::Array(removed));
         }
         let before = found.map(Value::Object).unwrap_or(Value::Null);
         let undo_id = history(conn, "task", &ident, &before, &Value::Object(after.clone()))?;

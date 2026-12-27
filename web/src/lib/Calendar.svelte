@@ -1,9 +1,10 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
   import EmptyState from "./EmptyState.svelte";
   import Icon from "./Icon.svelte";
   import PageActions from "./PageActions.svelte";
-  import { api } from "./api";
+  import { api, ApiError } from "./api";
   import { usePageMenu, usePageTabs, useWorkspaceContext } from "./workspaceContext.svelte";
   import { togglePanelFullscreen } from "./panelFullscreen";
   import { itemPaint, subjectOf, type Subject } from "./calendar/palette";
@@ -18,14 +19,14 @@
   import RepeatDelete from "./calendar/RepeatDelete.svelte";
   import { nextFreeGap, PLAN_END, PLAN_LENGTH, PLAN_START } from "./calendar/plan";
   import { addDays, clock12, dateAt, dayLoad, placeTimed, shiftWall, slot, span12, wallParts, type TimedPlacement } from "./calendar/dates";
-  import { tickBox } from "./ui/tickBox";
   import ToastStack from "./ui/ToastStack.svelte";
   import CalendarQuickAdd from "./calendar/CalendarQuickAdd.svelte";
   import { wallAt, type QuickKind, type QuickPlan, type QuickSlot } from "./calendar/quickAdd";
   import { useFocus } from "./rika/focus.svelte";
   import CalendarIntegrations from "./calendar/CalendarIntegrations.svelte";
   import EventDelete from "./calendar/EventDelete.svelte";
-  import { deleteBody, deleteTarget, eventKey, lockedCalendars, type DeleteScope } from "./calendar/eventDelete";
+  import TaskCheck from "./calendar/TaskCheck.svelte";
+  import { deleteBody, deleteTarget, eventKey, lockedCalendars, taskKey, type DeleteScope } from "./calendar/eventDelete";
   import type { Cal, CalendarEvent as Event, CalendarTask as Task, EventDraft } from "./calendar/types";
   let { revision = 0, demo = false, active = true }: {
     revision?: number; demo?: boolean; active?: boolean;
@@ -91,12 +92,12 @@
   let taskEditor = $state.raw<Task | null>(null);
   let calendarsOpen = $state(false);
   let draft = $state.raw<EventDraft | null>(null);
-  /** The event a click selected (`eventKey`): Delete or Backspace removes it; Escape or a click elsewhere lets go. */
-  let pickedEvent = $state<string | null>(null);
-  /** Whether the editor takes focus when it opens: not after a pointer click, which leaves it on the event. */
+  /** The event or task a click selected (`eventKey`, `taskKey`): Delete or Backspace removes it; Escape or a click elsewhere lets go. */
+  let picked = $state<string | null>(null);
+  /** Whether the editor takes focus when it opens: not after a pointer click, which leaves it on what was clicked. */
   let editorFocus = $state(true);
-  /** The repeating event whose deletion waits for which of its days go. */
-  let deleting = $state.raw<Event | null>(null);
+  /** The repeating event or task whose deletion waits for which of its days go. */
+  let deleting = $state.raw<{ title: string; choose: (scope: DeleteScope) => void } | null>(null);
   const locked = $derived(lockedCalendars(data.calendars));
   /** How long the Undo toast of something deleted stays. */
   const UNDO_MS = 8000;
@@ -110,7 +111,6 @@
   let invalidDropTarget = $state("");
   /** Why what is dragged cannot land here. */
   let dragMessage = $state("");
-  let suppressClickUntil = 0;
   /**
    * The side panel (mini month, tasks to schedule): ] folds or opens it. Beside a wide grid the choice is
    * remembered; on a narrow one it opens over the grid for the moment.
@@ -136,8 +136,9 @@
     taskEditor = null;
     calendarsOpen = false;
   }
-  function openTask(task: Task) {
+  function openTask(task: Task, focus = true) {
     closeEditors();
+    editorFocus = focus;
     taskEditor = task;
   }
   /** The quick add; a clicked slot or range fills in its time, else the selected day. */
@@ -156,9 +157,18 @@
     pane.setStatus(error ? { state: "failed", detail: error } : pending > 0 ? { state: "unsaved", detail: "Saving…" } : { state: "saved" });
     return () => pane.setStatus(null);
   });
+  /** Ticks on their way to the server: the status each task is about to have, so its box answers at once. */
+  let ticks = $state.raw<Record<string, { status: string }>>({});
+  const tasks = $derived(data.tasks.map((task) => (ticks[task.id!] ? { ...task, status: ticks[task.id!].status } : task)));
+  /** Tasks ticked in the list on screen: it keeps them, struck through, so a second press can reopen them. */
+  const justTicked = new SvelteSet<string>();
+  $effect(() => {
+    void [section, view, sideShown, isActive];
+    untrack(() => justTicked.clear());
+  });
   /** Open tasks without a time yet (undated or dated only); a task with a time is on the grid, so scheduled. */
-  const trayTasks = $derived(data.tasks.filter((task) =>
-    task.status !== "done" && task.status !== "cancelled" && (!task.due || task.due.length <= 10),
+  const trayTasks = $derived(tasks.filter((task) =>
+    (task.status !== "done" || justTicked.has(task.id!)) && task.status !== "cancelled" && task.due.length <= 10,
   ));
   const hours = Array.from({ length: 48 }, (_, i) => i);
   let focusedSlot = $state(18);
@@ -264,7 +274,7 @@
     return open ? data.events.map((e) => (e.id === open.id && e.occurrence === open.occurrence ? { ...e, ...open } : e)) : data.events;
   });
   function tasksOn(day: string) {
-    return data.tasks.filter(
+    return tasks.filter(
       (t) =>
         t.due &&
         t.status !== "cancelled" &&
@@ -281,7 +291,7 @@
       view === "week" || view === "day"
         ? days.map((day) => [day, placeTimed<GridItem>([
             ...eventsOn(day).filter((e) => !e.all_day).map((e) => ({ kind: "event" as const, item: e, start: e.start, end: e.end })),
-            ...data.tasks.filter((t) => t.due.length > 10 && t.status !== "cancelled" && parts(t.due).date === day)
+            ...tasks.filter((t) => t.due.length > 10 && t.status !== "cancelled" && parts(t.due).date === day)
               .map((t) => ({ kind: "task" as const, item: t, start: t.due, end: new Date(Date.parse(t.due) + PLAN_LENGTH * 60000).toISOString() })),
           ], day, tz)])
         : [],
@@ -322,10 +332,10 @@
   const yearMinutes = $derived(view === "year" ? dayLoad(data.events, tz) : {});
   /** Open tasks on the plan day (undated, dated that day, or timed that day), with planned start minute. */
   const planTasks = $derived(view === "plan"
-    ? data.tasks
+    ? tasks
         .filter((t) => t.id && t.status !== "cancelled" &&
           (!t.due || (t.due.length === 10 ? t.due : parts(t.due).date) === anchor) &&
-          (t.status !== "done" || !!t.due))
+          (t.status !== "done" || !!t.due || justTicked.has(t.id)))
         .map((t) => ({ task: t, at: t.due.length > 10 ? parts(t.due).hour * 60 + parts(t.due).minute : null }))
     : []);
   async function planTask(id: string) {
@@ -378,16 +388,18 @@
     anchor = selectedDate;
   }
   let eventEditor = $state<EventEditor>();
+  let taskForm = $state<TaskEditor>();
   /**
-   * A clicked event keeps focus while its editor is open, so Delete reaches it. Typing (or Enter) there
+   * A clicked event or task keeps focus while its editor is open, so Delete reaches it. Typing (or Enter) there
    * goes to the editor's title.
    */
   function typeInEditor(event: KeyboardEvent, target: HTMLElement) {
-    if (!editor || event.ctrlKey || event.metaKey || event.altKey || (event.key.length !== 1 && event.key !== "Enter") ||
-        !target.matches("[data-event] > :first-child") || target.parentElement?.dataset.event !== eventKey(editor)) return false;
-    // Enter would press the event again and reopen the editor over what was typed.
+    const open = editor ? eventKey(editor) : taskEditor && taskKey(taskEditor);
+    if (!open || event.ctrlKey || event.metaKey || event.altKey || (event.key.length !== 1 && event.key !== "Enter") ||
+        !target.matches("[data-event] > button:not(.event-x, .resize)") || target.parentElement?.dataset.event !== open) return false;
+    // Enter would press it again and reopen the editor over what was typed.
     if (event.key === "Enter") event.preventDefault();
-    eventEditor?.focusField();
+    (editor ? eventEditor : taskForm)?.focusField();
     return true;
   }
   /** A key on the page itself (its header included), not in a field, a dialog, a menu or another part of the window. */
@@ -444,18 +456,20 @@
     return true;
   }
   function openEvent(e: Event, focus = true) {
-    if (!isActive || Date.now() < suppressClickUntil) return;
+    if (!isActive) return;
     closeEditors();
     editorFocus = focus;
     editor = e;
   }
-  /** A click selects the event for Delete and Backspace and opens its editor; only a keyboard press moves focus there. */
-  function pickEvent(e: Event, click: MouseEvent) {
-    if (!isActive || Date.now() < suppressClickUntil) return;
-    pickedEvent = eventKey(e);
-    openEvent(e, click.detail === 0);
+  /** A click selects the event or task for Delete and Backspace and opens its editor; only a keyboard press moves focus there. */
+  function pick(key: string, click: MouseEvent, open: (focus: boolean) => void) {
+    if (!isActive) return;
+    picked = key;
+    open(click.detail === 0);
     if (click.detail) (click.currentTarget as HTMLElement).focus({ preventScroll: true });
   }
+  const pickEvent = (e: Event, click: MouseEvent) => pick(eventKey(e), click, (focus) => openEvent(e, focus));
+  const pickTask = (t: Task, click: MouseEvent) => pick(taskKey(t), click, (focus) => openTask(t, focus));
   /** Saves an editor's changes and closes it; a failure stays open with its error. */
   const saveEditor = (work: () => Promise<unknown>) => void changed(async () => {
     const result = await work() as { undo_id?: number; next_task?: Task | null };
@@ -472,20 +486,28 @@
   async function removeEvent(item: Event, scope?: DeleteScope) {
     if (!isActive || pending || locked.has(item.calendar_id)) return;
     if (item.rrule && !scope) {
-      deleting = item;
+      deleting = { title: item.title, choose: (chosen) => void removeEvent(item, chosen) };
       return;
     }
     deleting = null;
     const result = (await changed(() => api<Event>(`/calendar/events/${item.id}`, deleteBody(item, scope)))) as Event | undefined;
     if (!result) return;
     if (editor?.id === item.id) editor = null;
-    if (pickedEvent === eventKey(item)) pickedEvent = null;
+    if (picked === eventKey(item)) picked = null;
     deleted(result, item.title, "Event deleted");
   }
-  async function removeTask(item: Task) {
-    const result = (await changed(() => api<Task>("/calendar/tasks", { id: item.id, revision: item.revision, delete: true }))) as Task | undefined;
+  /** Deletes a task as an event is deleted: at once with an Undo toast, a repeating one after asking which of its days go. */
+  async function removeTask(item: Task, scope?: DeleteScope) {
+    if (!isActive) return;
+    if (item.repeat_frequency && !scope) {
+      deleting = { title: item.title, choose: (chosen) => void removeTask(item, chosen) };
+      return;
+    }
+    deleting = null;
+    const result = await saveTask(item.id!, scope ? { delete: true, scope } : { delete: true });
     if (!result) return;
-    taskEditor = null;
+    if (taskEditor?.id === item.id) taskEditor = null;
+    if (picked === taskKey(item)) picked = null;
     deleted(result, item.title, "Task deleted");
   }
   async function undo(id: number) {
@@ -496,19 +518,21 @@
       await load();
     });
   }
-  /** Delete or Backspace removes the focused event, else the selected one; never while typing or inside a dialog. */
+  /** Delete or Backspace removes the focused event or task, else the selected one; never while typing or inside a dialog. */
   function deleteKey(event: KeyboardEvent) {
     if ((event.key !== "Delete" && event.key !== "Backspace") || event.defaultPrevented || event.repeat ||
         event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || !onPage(event.target as HTMLElement)) return;
     const focused = (event.target as HTMLElement).closest<HTMLElement>("[data-event]")?.dataset.event;
-    if (!focused && !pickedEvent) return;
+    if (!focused && !picked) return;
     // Taken even when nothing is deleted (a read-only event), so Backspace never turns into Back.
     event.preventDefault();
-    const item = deleteTarget(data.events, locked, focused, pickedEvent);
+    const task = tasks.find((one) => taskKey(one) === (focused ?? picked));
+    if (task) return void removeTask(task);
+    const item = deleteTarget(data.events, locked, focused, picked);
     if (item) void removeEvent(item);
   }
   function beginRange(value: string, allDay: boolean, event: PointerEvent) {
-    if (!isActive || dragEvent || Date.now() < suppressClickUntil) return;
+    if (!isActive) return;
     if (event.button !== 0) return;
     selectedDate = value.slice(0, 10);
     rangeStart = value;
@@ -655,7 +679,6 @@
     if (!isActive || pending) { event.preventDefault(); return; }
     rangeStart = null;
     rangeEnd = null;
-    suppressClickUntil = Number.POSITIVE_INFINITY;
     dragEvent = e;
     dragMode = mode;
     event.dataTransfer?.setData("application/kitty-event", e.id);
@@ -688,14 +711,11 @@
     invalidDropTarget = "";
     dragMessage = "";
     dragEvent = null;
-    // The click a drop ends with is not a click; without a drag (a tab left) every click is.
-    if (suppressClickUntil === Number.POSITIVE_INFINITY) suppressClickUntil = Date.now() + 350;
   }
   function dragTask(task: Task, event: DragEvent) {
     if (!isActive || pending || !task.id) { event.preventDefault(); return; }
     rangeStart = null;
     rangeEnd = null;
-    suppressClickUntil = Number.POSITIVE_INFINITY;
     dragEvent = null;
     dragMode = "move";
     event.dataTransfer?.setData("application/kitty-task", task.id);
@@ -705,17 +725,40 @@
     const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect();
     return slot(day, Math.max(0, Math.min(47, Math.floor((event.clientY - bounds.top) / bounds.height * 48))));
   }
-  function blockDragClick(event: MouseEvent) {
-    if (isActive && Date.now() < suppressClickUntil && event.target instanceof Element &&
-        event.target.closest('[draggable="true"]')) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-    }
+  let taskLine: Promise<unknown> = Promise.resolve();
+  /**
+   * Saves one change to a task. Changes wait for each other, so a quick second press is never lost and goes out on the
+   * revision the first one left. A task changed elsewhere meanwhile (by Rika, in another window) is read again and
+   * takes this change all the same: it names one thing, not the whole task.
+   */
+  function saveTask(id: string, change: { status: string } | { delete: true; scope?: DeleteScope }) {
+    const send = () => api<Task>("/calendar/tasks", { id, revision: data.tasks.find((task) => task.id === id)?.revision, ...change });
+    const turn = taskLine.then(() => changed(async () => {
+      try {
+        return await send();
+      } catch (e) {
+        if (!(e instanceof ApiError) || e.status !== 409) throw e;
+        await load();
+        return await send();
+      }
+    }) as Promise<Task | undefined>);
+    taskLine = turn;
+    return turn;
   }
-  const taskStatus = (task: Task, status: string) =>
-    changed(() => api<Task>("/calendar/tasks", { id: task.id, revision: task.revision, status }));
-  /** Completes or reopens a task; false when it was not saved. */
-  const toggleTask = async (task: Task) => !!(await taskStatus(task, task.status === "done" ? "todo" : "done"));
+  /** Completes or reopens a task: shown at once, taken back with the reason when it could not be saved. */
+  async function toggleTask(task: Task) {
+    const id = task.id!;
+    const tick = { status: task.status === "done" ? "todo" : "done" };
+    ticks = { ...ticks, [id]: tick };
+    justTicked.add(id);
+    const saved = await saveTask(id, tick);
+    // Its open editor goes on from what was just saved.
+    if (saved && taskEditor?.id === id) taskEditor = saved;
+    // A later press has its own.
+    if (ticks[id] !== tick) return;
+    const { [id]: _, ...rest } = ticks;
+    ticks = rest;
+  }
   $effect(() => {
     revision;
     anchor;
@@ -732,13 +775,11 @@
     }
   });
   onMount(() => {
-    window.addEventListener("click", blockDragClick, true);
     if (pane.active && sectionIn(location.hash) === null) history.replaceState({ ...history.state, calendarSection: section }, "");
     window.addEventListener("popstate", followSection);
     window.addEventListener("hashchange", followSection);
     const clockTimer = setInterval(() => (clock = new Date().toISOString()), 60000);
     return () => {
-      window.removeEventListener("click", blockDragClick, true);
       window.removeEventListener("popstate", followSection);
       window.removeEventListener("hashchange", followSection);
       clearInterval(clockTimer);
@@ -753,17 +794,18 @@
 <svelte:window
   onpointerup={finishRange}
   onpointercancel={() => { rangeStart = null; rangeEnd = null; }}
+  onpointerdowncapture={finishDrag}
   onpointerdown={(e) => {
-    // A press anywhere but an event or an open editor or popover lets the selected event go.
-    if (pickedEvent && !(e.target as Element).closest?.("[data-event], [role=dialog]")) pickedEvent = null;
+    // A press anywhere but an event, a task or an open editor or popover lets the selected one go.
+    if (picked && !(e.target as Element).closest?.("[data-event], [role=dialog]")) picked = null;
   }}
   onkeydown={(e) => {
     if (!isActive) return;
-    // Escape on the question about a repeating event closes only that.
+    // Escape on the question about a repeating one closes only that.
     if (e.key === "Escape" && !e.defaultPrevented && !deleting) {
       closeEditors();
       rangeStart = null;
-      pickedEvent = null;
+      picked = null;
       sideOver = false;
     }
     calendarKey(e);
@@ -793,9 +835,17 @@
 {#snippet eventX(e: Event)}
   {#if !locked.has(e.calendar_id)}<EventDelete title={e.title} ondelete={() => void removeEvent(e)} />{/if}
 {/snippet}
-{#snippet taskCheck(t: Task)}
-  <input type="checkbox" class="check" checked={t.status === "done"} disabled={pending > 0} style:border-color={taskColor(t)}
-    aria-label={`${t.status === "done" ? "Reopen" : "Complete"} ${t.title}`} onchange={(event) => tickBox(event, toggleTask(t), () => t.status === "done")} />
+{#snippet taskCheck(t: Task)}<TaskCheck task={t} color={taskColor(t)} ontoggle={() => void toggleTask(t)} />{/snippet}
+{#snippet taskX(t: Task)}<EventDelete title={t.title} ondelete={() => void removeTask(t)} />{/snippet}
+<!-- A task on one line, in a month's day or the all-day row: its box, then the rest, which opens it. -->
+{#snippet taskChip(t: Task, day: string)}
+  <div class="event-row task" class:done={t.status === "done"} class:picked={picked === taskKey(t)} data-event={taskKey(t)}
+    draggable="true" role="group" aria-label={t.title} ondragstart={(event) => dragTask(t, event)} ondragend={finishDrag}>
+    {@render taskCheck(t)}
+    <button type="button" class="chip" title={t.title} aria-current={picked === taskKey(t) ? "true" : undefined}
+      onclick={(click) => { selectedDate = day; pickTask(t, click); }}><span class="what">{t.title}</span>{#if t.due.length > 10}<span class="when">{at12(t.due)}</span>{/if}</button>
+    {@render taskX(t)}
+  </div>
 {/snippet}
 {#snippet repeats()}<span class="mark" role="img" aria-label="Repeats" title="Repeats"><Icon name="refresh" size={12} /></span>{/snippet}
 
@@ -817,7 +867,7 @@
   <div class="columns" class:narrow bind:clientWidth={width}>
     <div class="main" class:scrolls={section !== "calendar" || view === "agenda" || view === "year"}>
       {#if section === "tasks"}
-        <TaskList tasks={data.tasks} subjects={data.subjects} {today} busy={pending > 0} when={(due) => label(due, due.length === 10)} onopen={openTask} ontoggle={toggleTask} />
+        <TaskList {tasks} subjects={data.subjects} {today} {picked} when={(due) => label(due, due.length === 10)} onopen={pickTask} ontoggle={(task) => void toggleTask(task)} ondelete={(task) => void removeTask(task)} />
       {:else if section === "integrations"}
         <!-- CalendarIntegrations, below: it stays mounted so a running sync keeps going. -->
       {:else if view === "month"}
@@ -839,17 +889,16 @@
               ondragleave={leaveDrop} ondragover={(e) => allowDrop(...monthDrop(day), e)} ondrop={(e) => dropOn(...monthDrop(day), e)}>
               <button type="button" class="day-number" aria-label={`Open ${dateTitle(day, { weekday: "long", month: "long", day: "numeric" })}`} onclick={() => openDay(day)}>{Number(day.slice(8))}</button>
               {#each dayEvents.slice(0, lines) as e (e.id + e.occurrence)}
-                <div class="event-row" class:picked={pickedEvent === eventKey(e)} data-event={eventKey(e)}>
+                <div class="event-row" class:picked={picked === eventKey(e)} data-event={eventKey(e)}>
                   <button type="button" class="chip event" style={blockStyle(e)} title={e.title} draggable="true" ondragstart={(event) => drag(e, event)} ondragend={finishDrag}
-                    aria-current={pickedEvent === eventKey(e) ? "true" : undefined} onclick={(click) => { selectedDate = day; pickEvent(e, click); }}>
+                    aria-current={picked === eventKey(e) ? "true" : undefined} onclick={(click) => { selectedDate = day; pickEvent(e, click); }}>
                     <span class="what">{e.title}</span>{#if !e.all_day}<span class="when">{at12(e.start)}</span>{/if}
                   </button>
                   {@render eventX(e)}
                 </div>
               {/each}
               {#each dayTasks.slice(0, Math.max(0, lines - dayEvents.length)) as t (t.id)}
-                <button type="button" class="chip task" class:done={t.status === "done"} title={t.title} draggable="true" ondragstart={(event) => dragTask(t, event)} ondragend={finishDrag}
-                  onclick={() => { selectedDate = day; openTask(t); }}><i style:border-color={taskColor(t)}></i><span class="what">{t.title}</span>{#if t.due.length > 10}<span class="when">{at12(t.due)}</span>{/if}</button>
+                {@render taskChip(t, day)}
               {/each}
               {#if total > lines}<button type="button" class="more" onclick={() => openDay(day)}>+{total - lines}<span class="long">&nbsp;more</span></button>{/if}
             </div>
@@ -873,15 +922,14 @@
                 ondragleave={leaveDrop} ondragover={(event) => allowDrop(day, true, event)} ondrop={(event) => dropOn(day, true, event)}>
                 <button type="button" class="slot" aria-label={`Create all-day event on ${day}`} onclick={() => openQuick(day, addDays(day, 1))}></button>
                 {#each eventsOn(day).filter((e) => e.all_day) as e (eventKey(e))}
-                  <div class="event-row" class:picked={pickedEvent === eventKey(e)} data-event={eventKey(e)}>
+                  <div class="event-row" class:picked={picked === eventKey(e)} data-event={eventKey(e)}>
                     <button type="button" class="chip event" style={blockStyle(e)} draggable="true" ondragstart={(event) => drag(e, event)} ondragend={finishDrag}
-                      aria-current={pickedEvent === eventKey(e) ? "true" : undefined} onclick={(click) => { selectedDate = day; pickEvent(e, click); }} title={e.title}><span class="what">{e.title}</span></button>
+                      aria-current={picked === eventKey(e) ? "true" : undefined} onclick={(click) => { selectedDate = day; pickEvent(e, click); }} title={e.title}><span class="what">{e.title}</span></button>
                     {@render eventX(e)}
                   </div>
                 {/each}
                 {#each tasksOn(day).filter((task) => task.due.length === 10) as t (t.id)}
-                  <button type="button" class="chip task" class:done={t.status === "done"} draggable="true" ondragstart={(event) => dragTask(t, event)} ondragend={finishDrag}
-                    onclick={() => { selectedDate = day; openTask(t); }} title={t.title}><i style:border-color={taskColor(t)}></i><span class="what">{t.title}</span></button>
+                  {@render taskChip(t, day)}
                 {/each}
               </div>
             {/each}
@@ -917,13 +965,13 @@
                     {#if day === today}<div class="now-line" style={`top:${currentMinute / 1440 * 100}%`} role="img" aria-label={`Now ${clock12(currentMinute)}`}></div>{/if}
                     {#each weekItems[day] as placement (placement.event.kind === "event" ? eventKey(placement.event.item) : `task:${placement.event.item.id}`)}
                       {@const minutes = placement.end - placement.start}
-                      {@const lines = Math.max(1, Math.min(3, Math.floor(((Math.max(30, minutes) / 30) * SLOT - 28) / 18)))}
                       {#if placement.event.kind === "event"}
+                        {@const lines = Math.max(1, Math.min(3, Math.floor(((Math.max(30, minutes) / 30) * SLOT - 28) / 18)))}
                         {@const e = placement.event.item}
-                        <div class="timed event" class:brief={minutes < 45} class:picked={pickedEvent === eventKey(e)} draggable="true" role="group" aria-label={e.title} data-event={eventKey(e)}
+                        <div class="timed event" class:brief={minutes < 45} class:picked={picked === eventKey(e)} draggable="true" role="group" aria-label={e.title} data-event={eventKey(e)}
                           style={`${blockStyle(e)};--lines:${lines};${lane(placement)}`} ondragstart={(event) => drag(e, event)} ondragend={finishDrag}>
                           <button type="button" class="words" title={`${e.title}, ${when12(e)}`} aria-label={`Edit ${e.title}, ${label(e.start)} – ${label(e.end)}`}
-                            aria-current={pickedEvent === eventKey(e) ? "true" : undefined} onclick={(click) => { selectedDate = day; pickEvent(e, click); }}>
+                            aria-current={picked === eventKey(e) ? "true" : undefined} onclick={(click) => { selectedDate = day; pickEvent(e, click); }}>
                             <strong>{e.title}</strong>
                             <span class="when">{minutes < 45 ? at12(e.start) : when12(e)}{#if e.rrule}{@render repeats()}{/if}</span>
                           </button>
@@ -933,13 +981,14 @@
                       {:else}
                         {@const t = placement.event.item}
                         <!-- A task: its box completes it (or reopens it), the rest opens it; it drags like one in the side panel. -->
-                        <div class="timed task" class:brief={minutes < 45} class:done={t.status === "done"} draggable="true" role="group" aria-label={t.title}
-                          style={`--lines:${lines};${lane(placement)}`} ondragstart={(event) => dragTask(t, event)} ondragend={finishDrag}>
+                        <div class="timed brief task" class:done={t.status === "done"} class:picked={picked === taskKey(t)} data-event={taskKey(t)}
+                          draggable="true" role="group" aria-label={t.title} style={lane(placement)} ondragstart={(event) => dragTask(t, event)} ondragend={finishDrag}>
                           {@render taskCheck(t)}
-                          <button type="button" class="words" title={`${t.title}, ${at12(t.due)}`} onclick={() => { selectedDate = day; openTask(t); }}>
-                            <strong>{t.title}</strong>
-                            <span class="when">{at12(t.due)}{#if t.repeat_frequency}{@render repeats()}{/if}</span>
+                          <button type="button" class="words" title={`${t.title}, ${at12(t.due)}`} aria-current={picked === taskKey(t) ? "true" : undefined}
+                            onclick={(click) => { selectedDate = day; pickTask(t, click); }}>
+                            <span class="flow"><span><strong>{t.title}</strong> <span class="when">{at12(t.due)}{#if t.repeat_frequency}{@render repeats()}{/if}</span></span></span>
                           </button>
+                          {@render taskX(t)}
                         </div>
                       {/if}
                     {/each}
@@ -957,12 +1006,12 @@
           busy={pending > 0}
           events={timedEvents(anchor).map((p) => ({ key: eventKey(p.event), title: p.event.title,
             start: p.start, end: p.end, column: p.column, columns: p.columns, style: blockStyle(p.event),
-            picked: pickedEvent === eventKey(p.event), open: (click: MouseEvent) => pickEvent(p.event, click),
+            picked: picked === eventKey(p.event), open: (click: MouseEvent) => pickEvent(p.event, click),
             ondelete: locked.has(p.event.calendar_id) ? undefined : () => void removeEvent(p.event) }))}
-          tasks={planTasks.map(({ task, at }) => ({ id: task.id!, title: task.title, done: task.status === "done", at, color: taskColor(task), open: () => openTask(task) }))}
+          tasks={planTasks.map(({ task, at }) => ({ task, at, key: taskKey(task), color: taskColor(task), picked: picked === taskKey(task),
+            open: (click: MouseEvent) => pickTask(task, click), ontoggle: () => void toggleTask(task), ondelete: () => void removeTask(task) }))}
           onplan={(id) => void planTask(id)}
-          onunplan={(id) => void unplanTask(id)}
-          ontoggle={async (id) => { const task = data.tasks.find((t) => t.id === id); return !!task && toggleTask(task); }} />
+          onunplan={(id) => void unplanTask(id)} />
       {:else}
         <div class="agenda" role="region" aria-label="Agenda">
           {#each days as day}{#if eventsOn(day).length || tasksOn(day).length}
@@ -971,8 +1020,8 @@
                 >{dateTitle(day, { weekday: "short" })} <strong>{dateTitle(day, { month: "short", day: "numeric" })}</strong></button></h2>
               <div class="rows">
                 {#each eventsOn(day) as e (eventKey(e))}
-                  <div class="event-row row" class:picked={pickedEvent === eventKey(e)} data-event={eventKey(e)}>
-                    <button type="button" style={blockStyle(e)} aria-current={pickedEvent === eventKey(e) ? "true" : undefined} onclick={(click) => pickEvent(e, click)}>
+                  <div class="event-row row" class:picked={picked === eventKey(e)} data-event={eventKey(e)}>
+                    <button type="button" style={blockStyle(e)} aria-current={picked === eventKey(e) ? "true" : undefined} onclick={(click) => pickEvent(e, click)}>
                       <i></i><strong>{e.title}{#if e.rrule}{@render repeats()}{/if}</strong>
                       <span class="where">{e.location}</span><span class="when">{when12(e)}</span>
                     </button>
@@ -980,9 +1029,10 @@
                   </div>
                 {/each}
                 {#each tasksOn(day) as t (t.id)}
-                  <div class="row" class:done={t.status === "done"}>
+                  <div class="event-row row" class:done={t.status === "done"} class:picked={picked === taskKey(t)} data-event={taskKey(t)}>
                     {@render taskCheck(t)}
-                    <button type="button" onclick={() => openTask(t)}><strong>{t.title}</strong><span class="when">{t.due.length > 10 ? at12(t.due) : ""}</span></button>
+                    <button type="button" aria-current={picked === taskKey(t) ? "true" : undefined} onclick={(click) => pickTask(t, click)}><strong>{t.title}</strong><span class="when">{t.due.length > 10 ? at12(t.due) : ""}</span></button>
+                    {@render taskX(t)}
                   </div>
                 {/each}
               </div>
@@ -999,13 +1049,13 @@
       {@const event = editor}
       {#key eventKey(event)}
         <div class="side editor"><EventEditor bind:this={eventEditor} {event} calendars={data.calendars} subjects={data.subjects} locked={locked.has(event.calendar_id)} autofocus={editorFocus} pending={pending > 0} {error} {resolveTime} {run} save={saveEditor}
-          ondelete={locked.has(event.calendar_id) ? undefined : () => void removeEvent(event)} onclose={() => { closeEditors(); pickedEvent = null; }} bind:draft /></div>
+          ondelete={locked.has(event.calendar_id) ? undefined : () => void removeEvent(event)} onclose={() => { closeEditors(); picked = null; }} bind:draft /></div>
       {/key}
     {:else if taskEditor}
       {@const task = taskEditor}
       {#key task.id}
-        <div class="side editor"><TaskEditor {task} calendars={data.calendars} subjects={data.subjects} pending={pending > 0} {error} {resolveTime} save={saveEditor}
-          ondelete={() => void removeTask(task)} onclose={closeEditors} /></div>
+        <div class="side editor"><TaskEditor bind:this={taskForm} {task} autofocus={editorFocus} calendars={data.calendars} subjects={data.subjects} pending={pending > 0} {error} {resolveTime} save={saveEditor}
+          ondelete={() => void removeTask(task)} onclose={() => { closeEditors(); picked = null; }} /></div>
       {/key}
     {:else if calendarsOpen}
       <div class="side editor"><CalendarList calendars={data.calendars} subjects={data.subjects} bind:tz pending={pending > 0} {error} onclose={closeEditors}
@@ -1018,9 +1068,12 @@
           <section aria-label="Tasks to schedule">
             <h3>Tasks to schedule</h3>
             {#each trayTasks as task (task.id)}
-              <button type="button" class="tray" draggable="true" title="Drag onto a time" ondragstart={(event) => dragTask(task, event)} ondragend={finishDrag} onclick={() => openTask(task)}>
-                <i style:border-color={taskColor(task)}></i><span>{task.title}</span>{#if task.due}<small class:late={task.due < today}>{dateTitle(task.due, { month: "short", day: "numeric" })}</small>{/if}
-              </button>
+              <div class="tray" class:done={task.status === "done"} class:picked={picked === taskKey(task)} data-event={taskKey(task)}
+                draggable="true" role="group" aria-label={task.title} title="Drag onto a time" ondragstart={(event) => dragTask(task, event)} ondragend={finishDrag}>
+                {@render taskCheck(task)}
+                <button type="button" onclick={(click) => pickTask(task, click)}><span class="what">{task.title}</span>{#if task.due}<small class:late={task.due < today}>{dateTitle(task.due, { month: "short", day: "numeric" })}</small>{/if}</button>
+                {@render taskX(task)}
+              </div>
             {:else}<p>None</p>{/each}
           </section>
         {/if}
@@ -1030,8 +1083,7 @@
 </section>
 
 {#if deleting}
-  {@const event = deleting}
-  <RepeatDelete title={event.title} onchoose={(scope) => void removeEvent(event, scope)} onclose={() => (deleting = null)} />
+  <RepeatDelete title={deleting.title} onchoose={deleting.choose} onclose={() => (deleting = null)} />
 {/if}
 
 {#if isActive}
@@ -1202,25 +1254,29 @@
     color: var(--muted);
   }
   .tray {
+    --task-box: 12px;
+    position: relative;
     display: flex;
     align-items: center;
-    gap: 9px;
-    width: 100%;
     min-height: 34px;
-    padding: 0;
     border-bottom: 1px solid var(--hairline);
-    background: none;
-    text-align: left;
   }
   .tray:hover {
     background: var(--wash);
   }
-  .tray span {
+  .tray > button:not(:global(.event-x)) {
+    display: flex;
     flex: 1;
+    align-items: center;
+    align-self: stretch;
+    gap: 9px;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    padding: 0 0 0 9px;
+    background: none;
+    text-align: left;
+  }
+  .tray .what {
+    font-weight: inherit;
   }
   .tray small {
     color: var(--muted);
@@ -1230,17 +1286,6 @@
     color: var(--warning);
   }
 
-  /* A task's mark where it only stands for the task; where it completes it, it is a checkbox. */
-  :is(.tray, .chip) > i {
-    flex: none;
-    width: 12px;
-    height: 12px;
-    border: 1.5px solid color-mix(in srgb, var(--ink) 45%, transparent);
-    border-radius: min(4px, var(--r-panel));
-  }
-  .done i {
-    background: color-mix(in srgb, var(--ink) 45%, transparent);
-  }
   .done :is(strong, .what) {
     color: var(--muted);
     text-decoration: line-through;
@@ -1275,7 +1320,7 @@
     margin-left: 6px;
     vertical-align: -2px;
   }
-  /* An event with its x (calendar/EventDelete.svelte). Selected, it carries a ring until Escape or a press elsewhere. */
+  /* An event or a task with its x (calendar/EventDelete.svelte). Selected, it carries a ring until Escape or a press elsewhere. */
   .event-row {
     position: relative;
     flex: none;
@@ -1301,11 +1346,20 @@
     font-size: var(--fs-label);
     text-align: left;
   }
-  .chip.task {
+  .event-row.task {
+    --task-box: 12px;
+    display: flex;
+  }
+  .event-row.task:hover {
+    background: var(--wash);
+  }
+  .task > .chip {
+    flex: 1;
+    padding-left: 6px;
     background: none;
   }
-  .chip.task:hover {
-    background: var(--wash);
+  .event-row.task > :global(.task-check) {
+    margin-left: -1px;
   }
   .what {
     flex: 1;
@@ -1376,7 +1430,7 @@
   .outside .day-number {
     color: var(--subtle);
   }
-  .outside :is(.event-row, .chip.task) {
+  .outside .event-row {
     opacity: 0.55;
   }
   .today .day-number {
@@ -1558,19 +1612,14 @@
   }
   /* A task with a time: the pane itself inside a hairline, its box first. */
   .timed.task {
-    align-items: flex-start;
     border: 1px solid var(--hairline);
     background: var(--solid-panel);
   }
   .timed.task:hover {
     background: color-mix(in srgb, var(--ink) 4%, var(--solid-panel));
   }
-  .check {
-    margin: 6px 0 0 7px;
-  }
-  .timed.brief .check {
-    align-self: center;
-    margin-top: 0;
+  .timed > :global(.task-check) {
+    margin-left: -1px;
   }
   .words {
     display: flex;
@@ -1623,15 +1672,37 @@
   .brief .words .when {
     flex: none;
   }
+  /* A task's title runs on over its second line, with the time after it while there is room. */
+  .flow {
+    display: -webkit-box;
+    max-width: 100%;
+    overflow: hidden;
+    font-size: var(--fs-control);
+    line-height: 1.15;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+  .brief .flow strong {
+    display: inline;
+    word-break: normal;
+  }
   /* In a lane too narrow for a word, the title is one line ending in an ellipsis instead of broken letters. */
   @container block (max-width: 76px) {
-    .words strong {
+    .words strong,
+    .brief .flow strong {
       display: block;
       text-overflow: ellipsis;
       white-space: nowrap;
       word-break: normal;
     }
     .brief .words .when {
+      display: none;
+    }
+  }
+  /* Narrower than the box and the x together, a task keeps its box; Delete and its editor delete it. */
+  @container block (max-width: 56px) {
+    .task > :global(.event-x) {
       display: none;
     }
   }
@@ -1697,10 +1768,14 @@
     background: none;
     text-align: left;
   }
-  .row > .check {
-    margin: 0 0 0 12px;
+  .row > :global(.task-check) {
+    margin-left: 4px;
   }
-  .row > .check + button {
+  /* The window draws its scrollbar over the right edge. */
+  .row > :global(.event-x) {
+    right: 14px;
+  }
+  .row > :global(.task-check + button) {
     grid-template-columns: minmax(0, 1fr) 148px;
   }
   .row i {
@@ -1747,7 +1822,8 @@
     }
     /* The x would cover half of a block this narrow; its editor deletes it. */
     .week .when,
-    .week .check,
+    .week :global(.task-check),
+    .month :global(.task-check),
     :is(.month, .week) :global(.event-x) {
       display: none;
     }
@@ -1785,9 +1861,6 @@
       padding: 0 4px;
       font-size: var(--fs-chrome);
     }
-    .chip > i {
-      display: none;
-    }
     .more {
       padding: 0 4px;
       font-size: var(--fs-chrome);
@@ -1806,10 +1879,10 @@
       grid-template-columns: 17px minmax(0, 1fr) auto;
       padding-inline: 14px;
     }
-    .row > .check {
-      margin-left: 14px;
+    .row > :global(.task-check) {
+      margin-left: 6px;
     }
-    .row > .check + button {
+    .row > :global(.task-check + button) {
       grid-template-columns: minmax(0, 1fr) auto;
       padding-left: 12px;
     }

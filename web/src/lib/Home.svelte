@@ -165,10 +165,9 @@
     if (!editing || !pane.active || !data) return;
     const files = pastedPictures(data);
     if (files.length) { event.preventDefault(); void show(files); }
-    // The desktop app's engine keeps back which file was copied.
-    else if (data.types.includes("text/uri-list") && !data.getData("text/uri-list")) error = "Drag that file here, or pick it in the bar.";
   }
-  $effect(() => onFiles((files, at) => { if (pane.active) void show(files, board?.under(at)); }));
+  // A picture let go here is always meant for the board; one pasted, only while it is edited.
+  $effect(() => onFiles((files, at) => { if (pane.active && (at || editing)) void show(files, at && board?.under(at)); }));
   const brings = (event: DragEvent) => pane.active && (bringsAddress(event) || (editing && event.dataTransfer!.types.includes("text/plain") && !inField(event)));
   function over(event: DragEvent) {
     if (!brings(event)) return;

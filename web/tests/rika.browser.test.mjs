@@ -900,6 +900,19 @@ test("a text file comes as its words where the caret is; anything else says what
   await hand(x + 20, y + 10, ["film.mkv"]);
   await says.getByText("film.mkv is too large.").waitFor();
   await page.waitForFunction(() => document.querySelector('[aria-label="Ask Rika"]').value.includes("!?after"));
+  // A file copied in a file manager and pasted is handed over too: hers while the caret is in her field. A folder holds nothing to give.
+  const pasted = (files) => page.evaluate((files) => window.dispatchEvent(new CustomEvent("kitty:files", { detail: { pasted: true, files, large: [] } })), files);
+  await pasted([{ name: "y.txt", data: btoa("+") }]);
+  await page.waitForFunction(() => document.querySelector('[aria-label="Ask Rika"]').value.includes("!?+after"));
+  // The page's own event of that paste, which names no file, may come after it: it says nothing.
+  await page.evaluate(() => { const event = new ClipboardEvent("paste", { bubbles: true, cancelable: true }); Object.defineProperty(event, "clipboardData", { value: { types: ["text/uri-list"], files: [], getData: () => "" } }); document.activeElement.dispatchEvent(event); });
+  assert.equal(await says.count(), 0);
+  await pasted([]);
+  await says.getByText("Rika takes pictures and text files.").waitFor();
+  await field(page).evaluate((node) => node.blur());
+  await pasted([{ name: "z.txt", data: btoa("elsewhere") }]);
+  await page.waitForTimeout(100);
+  assert.ok(!(await field(page).inputValue()).includes("elsewhere"));
   assert.deepEqual(problems, []);
   await context.close();
 });

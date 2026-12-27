@@ -2,16 +2,16 @@
   import Icon from "../Icon.svelte";
 
   /**
-   * The x in an event's top-right corner. Its parent is the positioned element that carries
+   * The x in an event's or a task's top-right corner. Its parent is the positioned element that carries
    * `data-event`; the x shows while the pointer is over that element, while focus is inside
    * it, or while it is selected (class `picked`), so touch and the keyboard reach it too.
-   * A press deletes: it neither opens the event nor starts a drag. The second press of a
-   * double-click does nothing, since by then the next event may lie under the pointer.
+   * A press deletes: it neither opens it nor starts a drag. The second press of a
+   * double-click does nothing, since by then the next one may lie under the pointer.
    */
   let { title, ondelete }: { title: string; ondelete: () => void } = $props();
 </script>
 
-<!-- Holding the press back keeps a draggable event under the x from being picked up. -->
+<!-- Holding the press back keeps a draggable row under the x from being picked up. -->
 <button type="button" class="event-x" aria-label={`Delete ${title}`} title="Delete (Del)" aria-keyshortcuts="Delete Backspace"
   onmousedown={(event) => event.preventDefault()}
   onpointerdown={(event) => event.stopPropagation()}

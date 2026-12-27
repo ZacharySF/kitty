@@ -6,7 +6,7 @@
   let { title, closeLabel, autofocus = true, error = "", pending, children, more, actions, onsave, ondelete, onclose }: {
     title: string;
     closeLabel: string;
-    /** Off when a clicked event keeps the focus. */
+    /** Off when what was clicked keeps the focus. */
     autofocus?: boolean;
     error?: string;
     pending: boolean;

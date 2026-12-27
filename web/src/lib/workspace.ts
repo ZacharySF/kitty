@@ -169,7 +169,7 @@ const shortcutGroups: ShortcutGroup[] = [
       ["T", "Today"],
       ["N", "New event"],
       ["]", "Side panel"],
-      ["Delete", "Delete the event in focus"],
+      ["Delete", "Delete the event or task in focus"],
       ["Ctrl + Z", "Undo the last change"],
     ],
   },

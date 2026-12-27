@@ -386,8 +386,12 @@ understood. Click an empty slot, or drag over several, to start at that time.
 change its length. Dropped on the all-day row it becomes all-day, and dropped back on an
 hour it gets a time. A task with a time takes half an hour.
 
-**Deleting.** Delete or Backspace removes the event you clicked or focused; so does its
-**x**. A single event goes at once, with **Undo** for eight seconds and Ctrl + Z after
+**Ticking off.** Press a task's box, on any view, and it is done; press again to reopen it.
+A repeating task then makes its next one, and reopening takes that one back unless you have
+changed it.
+
+**Deleting.** Delete or Backspace removes the event or task you clicked or focused; so does
+its **x**. A single one goes at once, with **Undo** for eight seconds and Ctrl + Z after
 that. A repeating one asks which of its days go. Events of read-only calendars (Outlook)
 cannot be changed.
 
@@ -875,10 +879,10 @@ notice with **Undo**. Her page also has **Agents**, **Memory** and **Usage**.
 
 **Texts and pictures.** Paste a text of up to 100,000 characters with its lines; Shift + Enter
 makes a line, Enter sends. Paste or drop up to eight pictures, with words or alone: press one to
-see it large, **×** leaves it out. A text file dropped on the field comes as its words. Pictures are
+see it large, **×** leaves it out. A text file comes as its words. Pictures are
 shrunk to 1568 pixels, kept in `data/rika-pictures/` and sent to her model with the message and with
 the next questions about it; **Auto** takes a model that reads pictures, and one you chose that
-cannot says so before anything is sent. In the desktop app, drag a copied file in instead of pasting it.
+cannot says so before anything is sent.
 
 **What she sees.** Each request says which page is open and, if something is open there, its
 kind, id, title and a short detail such as "3 cards due", nothing else from the page.
