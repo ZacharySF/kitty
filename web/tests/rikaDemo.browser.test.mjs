@@ -136,7 +136,11 @@ describe("Rika against the demo's scripted responder", () => {
     await search.fill("Open terminal");
     await search.press("Enter");
     await page.waitForFunction(() => location.hash === "#herdr");
-    const first = () => page.locator('[data-page-tabs] [aria-current="page"]', { hasText: "herdr" }).waitFor();
+    // Until it has asked for its session: xterm throws when its page goes in the moment it opens.
+    const first = async () => {
+      await page.locator('[data-page-tabs] [aria-current="page"]', { hasText: "herdr" }).waitFor();
+      await page.getByText("No herdr in this test").first().waitFor();
+    };
     await first();
     assert.deepEqual(await page.locator("[data-page-tabs] button").allInnerTexts(), ["herdr", "Skills"]);
     await page.evaluate(() => (location.hash = "#agent-skills"));

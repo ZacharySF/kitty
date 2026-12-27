@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from terminal_support import front_site, make_root, site
 from test_web_clients import call as ingress_call
-from test_web_clients import EXTENSION, pair
+from test_web_clients import pair
 
 from kitty.core import agent_access, agent_policy, agent_sessions, block_api, clients, confine
 from kitty.core.blocks import history, retention
@@ -341,7 +341,7 @@ def test_clients_take_the_agent_session_kind_but_never_list_or_pair_it(tmp_path)
         # An agent token reaches only the agent routes; a paired client's token never reaches them.
         assert ingress_call(running, "GET", "/api/ingress/recent", token=token)[0] == 403
         _, paired = pair(running)
-        assert ingress_call(running, "POST", "/api/ingress/agent/call", {"tool": "list_tags"}, token=paired, origin=EXTENSION)[0] == 401
+        assert ingress_call(running, "POST", "/api/ingress/agent/call", {"tool": "list_tags"}, token=paired)[0] == 401
 
 
 # ------------------------------------------------------------------------------- HTTP
