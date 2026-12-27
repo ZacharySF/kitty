@@ -605,6 +605,12 @@ def undo(conn, history_id):
                           before.get('repeat_anchor', '') if before else current['repeat_anchor'],
                           before.get('task_series_id') if before else current['task_series_id'],
                           before.get('previous_task_id') if before else current['previous_task_id'], now(), row['entity_id']))
+            # Last: a series has one open task at a time, and until now that was the one above.
+            for old in after.get('removed', []):
+                restored = conn.execute('UPDATE calendar_tasks SET deleted=0,revision=revision+1,updated_at=? WHERE id=? AND deleted=1 AND revision=?',
+                                        (now(), old['id'], old['revision'] + 1))
+                if not restored.rowcount:
+                    fail('Task changed since that action; cannot undo safely', 409)
         else:
             current = _snapshot(conn, row['entity_id'])
             if current['row']['revision'] != after['row']['revision']:
@@ -713,11 +719,37 @@ def _next_task_due(data, anchor_value, completed_at):
         index += 1
 
 
+def _remove_tasks(conn, rows, changed_at):
+    """Delete other tasks of a series along with the one being saved; undo brings them back."""
+    removed = [dict(row) for row in rows]
+    for row in removed:
+        conn.execute('UPDATE calendar_tasks SET deleted=1,revision=revision+1,updated_at=? WHERE id=?', (changed_at, row['id']))
+    return removed
+
+
+def _insert_next_task(conn, data, due, anchor, series_id, previous_id, changed_at):
+    next_id = uuid4().hex
+    next_data = {**data, 'due': due, 'status': 'todo', 'completed_at': None}
+    conn.execute('INSERT INTO calendar_tasks(id,data,repeat_anchor,task_series_id,previous_task_id,updated_at) VALUES(?,?,?,?,?,?)',
+                 (next_id, json.dumps(next_data), anchor, series_id, previous_id, changed_at))
+    return dict(conn.execute('SELECT * FROM calendar_tasks WHERE id=?', (next_id,)).fetchone())
+
+
 def save_task(conn, body):
-    if set(body) - TASK_FIELDS - {'id', 'revision', 'delete'}:
+    """Create, change or delete one task.
+
+    Completing a repeating task makes its next one; reopening it takes that one away again, unless
+    it was changed since. Deleting a repeating task takes a `scope`: `this` leaves the rest of the
+    series (an open task's next one is made), `future` takes every later one too, `all` the whole
+    series. Without a scope only this row goes.
+    """
+    if set(body) - TASK_FIELDS - {'id', 'revision', 'delete', 'scope'}:
         fail('Unknown task field')
-    if not isinstance(body.get('delete', False), bool):
+    deleting, scope = body.get('delete', False), body.get('scope', '')
+    if not isinstance(deleting, bool):
         fail('Delete must be boolean')
+    if scope and (not deleting or scope not in ('this', 'future', 'all')):
+        fail('Invalid delete scope')
     ident = body.get('id') or uuid4().hex
     next_task = None
     with transaction(conn, immediate=True):
@@ -730,13 +762,16 @@ def save_task(conn, body):
         changed_at = now()
         data = _normalize_task(conn, body, previous, changed_at)
         completed = data['status'] == 'done' and previous.get('status') != 'done'
-        successor = conn.execute('SELECT id FROM calendar_tasks WHERE previous_task_id=? AND deleted=0', (ident,)).fetchone()
+        successor = conn.execute('SELECT * FROM calendar_tasks WHERE previous_task_id=? AND deleted=0', (ident,)).fetchone()
+        removed = []
         if previous.get('status') == 'done':
             if any(key in body and data[key] != previous.get(key, '' if key != 'repeat_interval' else 1)
                    for key in ('repeat_frequency', 'repeat_interval', 'repeat_until')):
                 fail('Edit repetition on the next pending task, not completed history', 409)
             if data['status'] != 'done' and successor:
-                fail('This completion has a next task; use undo to reopen it safely', 409)
+                if successor['revision'] != 1:
+                    fail('The next one of this task was changed since, so this one stays done', 409)
+                removed = _remove_tasks(conn, [successor], changed_at)
         anchor = row['repeat_anchor'] if row else ''
         series_id = row['task_series_id'] if row else None
         if data['repeat_frequency']:
@@ -748,21 +783,35 @@ def save_task(conn, body):
             anchor = ''
         if row:
             conn.execute('UPDATE calendar_tasks SET data=?,repeat_anchor=?,task_series_id=?,revision=revision+1,deleted=?,updated_at=? WHERE id=? AND revision=?',
-                         (json.dumps(data), anchor, series_id, int(body.get('delete', False)), changed_at, ident, row['revision']))
+                         (json.dumps(data), anchor, series_id, int(deleting), changed_at, ident, row['revision']))
         else:
             conn.execute('INSERT INTO calendar_tasks(id,data,repeat_anchor,task_series_id,updated_at) VALUES(?,?,?,?,?)',
                          (ident, json.dumps(data), anchor, series_id, changed_at))
         after = dict(conn.execute('SELECT * FROM calendar_tasks WHERE id=?', (ident,)).fetchone())
-        if completed and data['repeat_frequency'] and not body.get('delete'):
-            next_due = _next_task_due(data, anchor, changed_at)
-            if next_due and not successor:
-                next_id = uuid4().hex
-                next_data = {**data, 'due': next_due, 'status': 'todo', 'completed_at': None}
-                conn.execute('INSERT INTO calendar_tasks(id,data,repeat_anchor,task_series_id,previous_task_id,updated_at) VALUES(?,?,?,?,?,?)',
-                             (next_id, json.dumps(next_data), anchor, series_id, ident, changed_at))
-                created = dict(conn.execute('SELECT * FROM calendar_tasks WHERE id=?', (next_id,)).fetchone())
-                after['created'] = created
+        created = None
+        if data['repeat_frequency'] and not successor:
+            next_due = None
+            if completed and not deleting:
+                previous_id, next_due = ident, _next_task_due(data, anchor, changed_at)
+            elif scope == 'this' and data['status'] in {'todo', 'doing'}:
+                # The deleted one leaves the line: the next one follows the one before it.
+                previous_id, next_due = after['previous_task_id'], _next_task_due(data, anchor, changed_at)
+            if next_due:
+                created = _insert_next_task(conn, data, next_due, anchor, series_id, previous_id, changed_at)
+        if scope == 'future':
+            removed = _remove_tasks(conn, conn.execute(
+                'WITH RECURSIVE later(id) AS (SELECT id FROM calendar_tasks WHERE previous_task_id=? UNION'
+                ' SELECT t.id FROM calendar_tasks t JOIN later ON t.previous_task_id=later.id)'
+                ' SELECT * FROM calendar_tasks WHERE deleted=0 AND id IN (SELECT id FROM later) ORDER BY id', (ident,)).fetchall(), changed_at)
+        elif scope == 'all' and series_id:
+            removed = _remove_tasks(conn, conn.execute(
+                'SELECT * FROM calendar_tasks WHERE deleted=0 AND task_series_id=? ORDER BY id', (series_id,)).fetchall(), changed_at)
+        if created:
+            after['created'] = created
+            if not deleting:
                 next_task = _task_output(created)
+        if removed:
+            after['removed'] = removed
         undo_id = _history(conn, 'task', ident, dict(row) if row else None, after)
     return {**_task_output(after), 'undo_id': undo_id, 'next_task': next_task}
 

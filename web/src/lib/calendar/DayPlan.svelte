@@ -1,22 +1,25 @@
 <script module lang="ts">
+  import type { CalendarTask } from "./types";
+
   /**
    * `style` sets `--block`, the event's colour (subject, palette slot or calendar), which tints it.
    * `key` names the event to the calendar's Delete key; `ondelete` is absent for a read-only calendar's event.
    */
   export type PlanEvent = { key: string; title: string; start: number; end: number; column: number; columns: number; style: string;
     picked: boolean; open: (click: MouseEvent) => void; ondelete?: () => void };
-  /** `color` is the task's study subject colour; unlinked tasks stay neutral. */
-  export type PlanTask = { id: string; title: string; done: boolean; at: number | null; color?: string; open: () => void };
+  /** `at` is its planned start minute, `key` its name to the Delete key, `color` its study subject's; unlinked tasks stay neutral. */
+  export type PlanTask = { task: CalendarTask; at: number | null; key: string; color?: string; picked: boolean;
+    open: (click: MouseEvent) => void; ontoggle: () => void; ondelete: () => void };
 </script>
 
 <script lang="ts">
   import { PLAN_END, PLAN_LENGTH, PLAN_START } from "./plan";
   import { clock12 as clock } from "./dates";
   import EventDelete from "./EventDelete.svelte";
-  import { tickBox } from "../ui/tickBox";
+  import TaskCheck from "./TaskCheck.svelte";
 
   /** One day's hours beside its tasks; Plan drops a task into the next free gap. */
-  let { now = null, events, tasks, busy = false, onplan, onunplan, ontoggle }: {
+  let { now = null, events, tasks, busy = false, onplan, onunplan }: {
     /** Current minute when the day is today. */
     now?: number | null;
     events: PlanEvent[];
@@ -24,8 +27,6 @@
     busy?: boolean;
     onplan: (id: string) => void;
     onunplan: (id: string) => void;
-    /** Resolves to whether it was saved. */
-    ontoggle: (id: string) => Promise<boolean>;
   } = $props();
   /** An hour's height in px, the week grid's. */
   const HOUR = 72;
@@ -50,9 +51,13 @@
           </div>
         {/if}
       {/each}
-      {#each tasks.filter((t) => t.at !== null) as t (t.id)}
-        <button class="blk task" style:top={`${top(t.at ?? 0) + 1}px`} style:height={`${(PLAN_LENGTH / 60) * HOUR - 2}px`}
-          onclick={t.open}><i style:border-color={t.color}></i><strong>{t.title}</strong></button>
+      {#each tasks.filter((t) => t.at !== null) as t (t.key)}
+        <div class="blk task" class:done={t.task.status === "done"} class:picked={t.picked} data-event={t.key}
+          style:top={`${top(t.at ?? 0) + 1}px`} style:height={`${(PLAN_LENGTH / 60) * HOUR - 2}px`}>
+          <TaskCheck task={t.task} color={t.color} ontoggle={t.ontoggle} />
+          <button class="open" aria-current={t.picked ? "true" : undefined} onclick={t.open}><strong>{t.task.title}</strong></button>
+          <EventDelete title={t.task.title} ondelete={t.ondelete} />
+        </div>
       {/each}
       {#if live !== null}<div class="now" style:top={`${top(live)}px`} aria-hidden="true"><span>{clock(live)}</span></div>{/if}
     </div>
@@ -60,16 +65,17 @@
   <div class="tasks">
     <h3>Tasks</h3>
     <ul class="row-list">
-      {#each tasks as t (t.id)}
-        <li class:done={t.done}>
-          <input type="checkbox" checked={t.done} disabled={busy} style:border-color={t.color} aria-label={`${t.done ? "Reopen" : "Complete"} ${t.title}`} onchange={(event) => tickBox(event, ontoggle(t.id), () => t.done)} />
-          <button class="title" onclick={t.open}>{t.title}</button>
-          {#if !t.done}
+      {#each tasks as t (t.key)}
+        <li class:done={t.task.status === "done"} class:picked={t.picked} data-event={t.key}>
+          <TaskCheck task={t.task} color={t.color} ontoggle={t.ontoggle} />
+          <button class="title" aria-current={t.picked ? "true" : undefined} onclick={t.open}>{t.task.title}</button>
+          {#if t.task.status !== "done"}
             <button class="button" disabled={busy}
-              aria-label={t.at !== null ? `Unplan ${t.title} (${clock(t.at)})` : `Plan ${t.title}`}
+              aria-label={t.at !== null ? `Unplan ${t.task.title} (${clock(t.at)})` : `Plan ${t.task.title}`}
               title={t.at !== null ? "Take it off the day" : "Put it in the next free half hour"}
-              onclick={() => (t.at !== null ? onunplan(t.id) : onplan(t.id))}>{t.at !== null ? clock(t.at) : "Plan"}</button>
+              onclick={() => (t.at !== null ? onunplan(t.task.id!) : onplan(t.task.id!))}>{t.at !== null ? clock(t.at) : "Plan"}</button>
           {/if}
+          <EventDelete title={t.task.title} ondelete={t.ondelete} />
         </li>
       {:else}
         <li class="none">No open tasks</li>
@@ -93,8 +99,10 @@
     overflow: auto;
     overscroll-behavior: contain;
   }
+  /* No scrollbar, as in the week's hours: it would lie over the blocks' x. */
   .hours {
     padding: 12px 0;
+    scrollbar-width: none;
   }
   .tasks {
     border-left: 1px solid var(--hairline);
@@ -165,25 +173,20 @@
   .open:focus-visible {
     outline-offset: -2px;
   }
-  .blk.picked {
+  .picked {
     outline: 2px solid var(--ink);
     outline-offset: -2px;
   }
   .blk.task {
     left: 2px;
     width: calc(100% - 6px);
-    align-items: center;
-    gap: 8px;
-    padding: 0 8px;
+    --task-box: 13px;
+    padding-left: 8px;
     border: 1px solid var(--hairline);
     background: var(--solid-panel);
   }
-  .blk.task i {
-    flex: none;
-    width: 13px;
-    height: 13px;
-    border: 1.5px solid var(--muted);
-    border-radius: min(4px, var(--r-panel));
+  .task > .open {
+    align-items: center;
   }
   .now {
     position: absolute;
@@ -205,6 +208,13 @@
   .row-list > :first-child {
     border-top: 1px solid var(--hairline);
   }
+  /* The x stands between Plan and the scrollbar, which the window draws over the right edge. */
+  li {
+    padding-right: 38px;
+  }
+  li > :global(.event-x) {
+    right: 14px;
+  }
   .title {
     flex: 1;
     min-width: 0;
@@ -220,7 +230,7 @@
   .button {
     font-variant-numeric: tabular-nums;
   }
-  .done .title {
+  .done :is(.title, strong) {
     color: var(--muted);
     text-decoration: line-through;
   }

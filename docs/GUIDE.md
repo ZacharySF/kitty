@@ -386,8 +386,12 @@ understood. Click an empty slot, or drag over several, to start at that time.
 change its length. Dropped on the all-day row it becomes all-day, and dropped back on an
 hour it gets a time. A task with a time takes half an hour.
 
-**Deleting.** Delete or Backspace removes the event you clicked or focused; so does its
-**x**. A single event goes at once, with **Undo** for eight seconds and Ctrl + Z after
+**Ticking off.** Press a task's box, on any view, and it is done; press again to reopen it.
+A repeating task then makes its next one, and reopening takes that one back unless you have
+changed it.
+
+**Deleting.** Delete or Backspace removes the event or task you clicked or focused; so does
+its **x**. A single one goes at once, with **Undo** for eight seconds and Ctrl + Z after
 that. A repeating one asks which of its days go. Events of read-only calendars (Outlook)
 cannot be changed.
 
