@@ -36,7 +36,7 @@ def _(pattern: str) -> re.Pattern:
 
 
 PATTERNS = (
-    ("terminal", _(r"open (?:a |the |new |a new )?(?:terminal|tern(?: window)?)")),
+    ("terminal", _(r"open (?:a |the |new |a new )?terminal")),
     ("view", _(r"(?:open|go to|show(?: me)?) (?:the |my )?(?P<view>[\w &-]{2,40}?)(?: view| page)?")),
     ("task", _(r"(?:add (?:a |an )?(?:todo|(?:study )?task)(?: to)?|(?:new )?study task) (?P<title>.+)")),
     ("event", _(r"add (?:an? )?event (?P<title>.+)")),
@@ -92,7 +92,7 @@ def parse(text: str, conn: sqlite3.Connection, tools: dict) -> Plan | None:
 def _plan(name: str, match: re.Match, conn: sqlite3.Connection) -> Plan | None:
     group = match.groupdict()
     if name == "terminal":
-        return Plan([("open_terminal", {})])
+        return Plan([("open_view", {"view": "herdr"})])
     if name == "view":
         view = view_for(group["view"])
         return Plan([("open_view", {"view": view})]) if view else None

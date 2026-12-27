@@ -153,7 +153,7 @@ def seed(settings, monkeypatch):
     root = settings.root
     monkeypatch.setattr(agent_demo, "datetime", Clock)
     ids = {name: str(uuid.uuid5(uuid.NAMESPACE_URL, f"https://kitty.invalid/demo/agent/{name}"))
-           for name in ("omp", "claude", "codex-tern", "codex-old", "refused")}
+           for name in ("omp", "claude", "codex", "codex-old", "refused")}
     old = (BASE - timedelta(days=40)).isoformat(timespec="seconds")
     recent = (BASE - timedelta(hours=1)).isoformat(timespec="seconds")
     with closing(connect(settings.db_path)) as conn:
@@ -226,7 +226,7 @@ def scenario(call, ids):
                  {"id": "nope", "hold": False}, {"id": busy, "hold": "yes"}, {"id": busy, "hold": 1}, {"id": busy},
                  {"hold": True}, {"id": 5, "hold": True}, {"id": busy, "hold": True, "x": 1}, {"id": "old", "hold": True}):
         do(PREFIX + "/sessions/hold", body)
-    for body in ({"id": "live"}, {"id": "live"}, {"id": "pending"}, {"id": ids["refused"]}, {"id": ids["codex-tern"]},
+    for body in ({"id": "live"}, {"id": "live"}, {"id": "pending"}, {"id": ids["refused"]}, {"id": ids["codex"]},
                  {"id": "nope"}, {"id": "live", "x": 1}, {}, {"id": None}, {"id": ["live"]}):
         do(PREFIX + "/sessions/end", body)
     do(PREFIX)

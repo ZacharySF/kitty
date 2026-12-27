@@ -72,27 +72,17 @@ def _start_worker(ctx: Context, args: dict) -> Result:
 
 def _command_card(ctx: Context, args: dict) -> tuple[str, str]:
     cwd = _directory(ctx, args.get("cwd"))
-    return f"Run a shell command in {cwd.name or cwd}", f"$ {args['command']}\n\nRuns in a new Tern tab in {cwd}."
+    return f"Run a shell command in {cwd.name or cwd}", f"$ {args['command']}\n\nRuns in a new herdr tab in {cwd}."
 
 
 def _run_command(ctx: Context, args: dict) -> Result:
     if ctx.demo:
         raise ToolError("Shell commands are unavailable in the demo")
     try:
-        block = ctx.app.rika.agents.run_command(args["command"], _directory(ctx, args.get("cwd")))
+        pane = ctx.app.rika.agents.run_command(args["command"], _directory(ctx, args.get("cwd")))
     except AgentError as exc:
         raise ToolError(str(exc)) from None
-    return Result("Started the command in a Tern tab", {"tern_pane": block})
-
-
-def _open_terminal(ctx: Context, args: dict) -> Result:
-    if ctx.demo:
-        return Result("Opened a terminal (the demo opens no window)", {"window": None})
-    try:
-        ctx.app.rika.agents.open_terminal()
-    except AgentError as exc:
-        raise ToolError(str(exc)) from None
-    return Result("Opened a Tern window", {"window": "tern"})
+    return Result("Started the command in a herdr tab", {"herdr_pane": pane})
 
 
 def _list_agents(ctx: Context, args: dict) -> Result:
@@ -117,10 +107,8 @@ TOOLS = (
                          "(names from the agent's skill list; needs its agent skills turned on)",
                          "items": string("Agent skill name", maximum=80)}),
          "outward", _start_worker, module="terminal", describe=_worker_card),
-    Tool("run_command", "Run a shell command in a new Tern tab.",
+    Tool("run_command", "Run a shell command in a new herdr tab.",
          obj(("command",), command=string("Shell command", maximum=4000),
              cwd=string("Absolute working directory; defaults to the workspace", maximum=4096)),
          "outward", _run_command, module="terminal", describe=_command_card),
-    Tool("open_terminal", "Open a Tern terminal window on rika!'s session.", obj(), "change", _open_terminal,
-         module="terminal"),
 )

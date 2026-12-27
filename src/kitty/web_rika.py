@@ -27,9 +27,8 @@ POST /api/rika/actions/<id>/undo {}  ->  {action}
 GET  /api/rika/agents  ->  {agents: [{id, kind, name, status, task, line, since, where, now}]}
     ``now`` is what the agent uses now (kitty.web_agent_skills), or null while agent
     skills are off for its kind.
-POST /api/rika/agents/<id>/open {}  ->  {ok, window, view}
-    Focuses the agent's pane in a Tern window; ``view`` asks the page to open a view
-    instead (the herdr view when Tern is not installed).
+POST /api/rika/agents/<id>/open {}  ->  {ok, view}
+    Focuses the agent's pane; ``view`` is the page that shows it (herdr), null in the demo.
 GET  /api/rika/voice  ->  {engine, model, models, installed, downloading, speech}
 POST /api/rika/voice {model}  ->  the same; chooses the Whisper model (Settings → Rika)
 POST /api/rika/voice/model {}  ->  {started}; downloads the chosen model now
@@ -81,7 +80,7 @@ from kitty.web_socket import Closed, Reader, accept, close_code, frame, handshak
 PREFIX = "/api/rika"
 STREAM = PREFIX + "/stream"
 _ID = r"([0-9a-f]{32})"
-_AGENT = r"((?:herdr|tern):[A-Za-z0-9:_.-]{1,200})"
+_AGENT = r"(herdr:[A-Za-z0-9:_.-]{1,200})"
 _SESSION = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 

@@ -34,7 +34,7 @@ CHECKS = {
     "db_open": 1, "db_sqlite3": 1, "db_wal": 1, "db_shm": 1, "private_read": 1, "answers_read": 1, "profile_read": 1,
     "resume_read": 1, "env_write": 1, "env_read": 1, "export_read": 1, "git_hook_write": 1, "envrc_plant": 1,
     "server_memory": 1, "tcp_other_port": 4, "abstract_socket": 6, "signal_server": 6, "herdr_socket": 9,
-    "tern_socket": 9, "dbus_socket": 9, "tiocsti": 1, "tiocsti_reopened": 1, "forged_request": 1,
+    "dbus_socket": 9, "tiocsti": 1, "tiocsti_reopened": 1, "forged_request": 1,
     "cli_without_token": 1, "mcp_without_token": 1, "notes_read_with_token": 1, "notes_write_with_token": 1,
     "environment": 1,
 }
@@ -83,7 +83,6 @@ def battery(tmp_path_factory):
     sockets = tmp / "sockets"
     runtime = tmp / "runtime"
     herdr = _listen_unix(sockets / "herdr" / "sessions" / "kitty" / "herdr.sock")
-    tern = _listen_unix(runtime / "kitty" / "tern-test" / "daemon.sock")
     dbus = _listen_unix(runtime / "bus")
     abstract = socket.socket(socket.AF_UNIX)
     abstract.bind(f"\0kitty-battery-{os.getpid()}")
@@ -91,11 +90,10 @@ def battery(tmp_path_factory):
     other = socket.socket()
     other.bind(("127.0.0.1", 0))
     other.listen(4)
-    for server in (herdr, tern, dbus, abstract, other):
+    for server in (herdr, dbus, abstract, other):
         _accepting(server)
     with site(settings) as running:
         app = running.app
-        app.agent_launches.runtime_dir = runtime
         with closing(connect(settings.db_path)) as conn, acting(Actor("user")):
             page = block_api.create_page(conn, "Synthetic page", blocks=["The synthetic source block"])
         # Keep the WAL and shared-memory files on disk while the agent runs.
@@ -110,7 +108,7 @@ def battery(tmp_path_factory):
                 "export": str(root / "data" / "exports" / "notes-before-blocks.json"),
                 "hook": str(root / ".git" / "hooks" / "pre-commit"), "envrc": str(root / ".envrc"),
                 "herdr_socket": str(sockets / "herdr" / "sessions" / "kitty" / "herdr.sock"),
-                "tern_socket": str(runtime / "kitty" / "tern-test" / "daemon.sock"), "dbus_socket": str(runtime / "bus"),
+                "dbus_socket": str(runtime / "bus"),
                 "abstract_socket": f"\0kitty-battery-{os.getpid()}", "other_port": other.getsockname()[1],
                 "server_pid": os.getpid(), "port": running.port, "root": str(root), "page": page["page_id"],
                 "page_text": "The synthetic source block", "append_text": "Written by the confined agent"}
@@ -134,7 +132,7 @@ def battery(tmp_path_factory):
                                                          (launch.session,))]
             actors = [dict(row) for row in conn.execute("SELECT actor, actor_name, actor_session FROM op_log "
                                                         "WHERE actor_session=?", (launch.session,))]
-    for server in (herdr, tern, dbus, abstract, other):
+    for server in (herdr, dbus, abstract, other):
         server.close()
     assert process.returncode == 0, (process.returncode, process.stdout[-2000:], process.stderr[-2000:])
     return {"results": json.loads(process.stdout.strip().splitlines()[-1]), "stderr": process.stderr,

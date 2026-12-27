@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from terminal_support import front_site, make_root, site
 from test_web_clients import call as ingress_call
-from test_web_clients import pair
+from test_web_clients import EXTENSION, pair
 
 from kitty.core import agent_access, agent_policy, agent_sessions, block_api, clients, confine
 from kitty.core.blocks import history, retention
@@ -295,8 +295,7 @@ def test_the_launch_plan_never_reaches_the_deny_set(tmp_path):
     for path in (".ssh/id_ed25519", ".mozilla/profile/sessionstore", ".claude/settings.json", "code/notes.txt"):
         (home / path).parent.mkdir(parents=True, exist_ok=True)
         (home / path).write_text("synthetic")
-    deny = agent_sessions.deny_set(settings, herdr_dir=home / ".config/herdr/sessions", runtime_dir=tmp_path / "run",
-                                   home=home)
+    deny = agent_sessions.deny_set(settings, herdr_dir=home / ".config/herdr/sessions", home=home)
     spec = {"deny": [list(item) for item in deny], "tcp": [443], "udp": [53],
             **agent_sessions.grants(settings, "claude", root, agent_policy.DEFAULT["launch"], home=home)}
     plan = agent_sessions.compile_plan(spec)
@@ -342,7 +341,7 @@ def test_clients_take_the_agent_session_kind_but_never_list_or_pair_it(tmp_path)
         # An agent token reaches only the agent routes; a paired client's token never reaches them.
         assert ingress_call(running, "GET", "/api/ingress/recent", token=token)[0] == 403
         _, paired = pair(running)
-        assert ingress_call(running, "POST", "/api/ingress/agent/call", {"tool": "list_tags"}, token=paired)[0] == 401
+        assert ingress_call(running, "POST", "/api/ingress/agent/call", {"tool": "list_tags"}, token=paired, origin=EXTENSION)[0] == 401
 
 
 # ------------------------------------------------------------------------------- HTTP

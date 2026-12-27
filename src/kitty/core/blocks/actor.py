@@ -7,8 +7,8 @@ that wrote it, a display name and (for agents and clients) a session:
 - ``agent``: a program acting for them: ``kitty mcp`` (one session per server process,
   named by the MCP client's ``initialize``), ``kitty notes`` (one session per command,
   or ``KITTY_AGENT_SESSION``), and rika!'s own assistant (one per conversation);
-- ``client``: a paired client (the Tern plugin, the browser extension), named by its
-  pairing, its session the client ID;
+- ``client``: a paired client (the browser extension), named by its pairing, its
+  session the client ID;
 - ``system``: rika! itself (migrations, history compaction);
 - ``peer``: a merge from a paired device, named by that device; ``via`` lists the
   actors whose changes the merge carried from it (their kind, name and session).

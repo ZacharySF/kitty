@@ -103,9 +103,9 @@ def test_each_launch_has_its_own_secret(running, tmp_path):
 
 
 def test_ingress_keeps_its_bearer_tokens_and_needs_no_secret(running):
-    body = {"name": "Tern plugin", "kind": "tern-plugin", "scopes": ["read"]}
-    status, answer = running.request("/api/ingress/pair", body, headers={"Origin": None, "X-Kitty-Request": None,
-                                                                          web_auth.HEADER: None})
+    body = {"name": "Extension", "kind": "browser-extension", "scopes": ["read"]}
+    status, answer = running.request("/api/ingress/pair", body, headers={
+        "Origin": "chrome-extension://" + "b" * 32, "X-Kitty-Request": None, web_auth.HEADER: None})
     assert status == 202, answer
     status, _answer = running.request("/api/ingress/recent", headers={"Origin": None, web_auth.HEADER: None})
     assert status == 401, "the ingress answers with its own bearer refusal"

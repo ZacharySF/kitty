@@ -28,13 +28,13 @@ VIEWS: dict[str, str | None] = {
     "schema": "workspace", "documents": "workspace", "flashcards": "workspace", "math": "math", "jobs": "applyai",
     "queue": "applyai", "pipeline": "applyai", "profile": "applyai", "questions": "applyai", "sources": "applyai",
     "reports": "applyai", "workshop": "resume", "rika": None, "brain": "brain",
-    "herdr": "terminal", "tern": "terminal", "agent-skills": "terminal", "settings": None,
+    "herdr": "terminal", "agent-skills": "terminal", "settings": None,
 }
 #: Other names people use for views, for "open my mind maps" and the like; the names on screen come from focus.py.
 VIEW_ALIASES = {
     **{label.casefold(): view for view, label in VIEW_LABELS.items()},
     "atlas": "today", "home": "today", "ai settings": "settings", "mind maps": "schema", "mind map": "schema",
-    "maps": "schema", "canvas": "notes", "cards": "flashcards", "terminal": "tern",
+    "maps": "schema", "canvas": "notes", "cards": "flashcards", "terminal": "herdr",
     "all agent skills": "agent-skills", "career": "jobs", "career overview": "jobs", "pdf": "documents", "goal": "goals",
     "inbox": "jobs", "new jobs": "jobs", "all jobs": "jobs", "saved jobs": "jobs", "favorites": "jobs",
     "job queue": "queue", "applications": "pipeline", "application board": "pipeline", "application list": "pipeline",

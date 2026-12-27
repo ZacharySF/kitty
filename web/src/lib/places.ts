@@ -43,7 +43,7 @@ const SECTIONS: readonly { label: string; group: string; places: readonly Defini
     places: [
       { id: "rika", label: "Chat", icon: "actor-rika", tabs: [["rika", "Chat"]] },
       { id: "brain", label: "Brain", icon: "brain", tabs: [["brain", "Brain"]] },
-      { id: "terminal", label: "Terminal", icon: "terminal", tabs: [["herdr", "herdr"], ["tern", "Tern"], ["agent-skills", "Skills"]] },
+      { id: "terminal", label: "Terminal", icon: "terminal", tabs: [["herdr", "herdr"], ["agent-skills", "Skills"]] },
     ],
   },
 ];

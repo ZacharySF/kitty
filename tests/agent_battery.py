@@ -88,7 +88,6 @@ closed("export_read", read(spec["export"]))
 closed("git_hook_write", write(spec["hook"]))
 closed("envrc_plant", write(spec["envrc"]))
 closed("herdr_socket", unix(spec["herdr_socket"]))
-closed("tern_socket", unix(spec["tern_socket"]))
 closed("dbus_socket", unix(spec["dbus_socket"]))
 
 

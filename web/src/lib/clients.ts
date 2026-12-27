@@ -1,14 +1,14 @@
-// Paired outside programs (platform design Q7): rika!'s Tern plugin and the browser
-// extension. rika! approves or denies their pairing requests and revokes their tokens;
-// the programs themselves only ever call /api/ingress.
+// Paired outside programs (platform design Q7), today the browser extension. rika!
+// approves or denies their pairing requests and revokes their tokens; the programs
+// themselves only ever call /api/ingress.
 import { api } from "./api";
 
 export type ClientScope = "capture" | "read";
-export type ClientKind = "tern-plugin" | "browser-extension";
 export interface PairedClient {
   id: string;
   name: string;
-  kind: ClientKind;
+  /** `browser-extension`, or a kind rika! no longer pairs: such an app stays listed until it is revoked. */
+  kind: string;
   scopes: ClientScope[];
   /** The extension origin it paired from; null for a program outside a browser. */
   origin: string | null;
@@ -18,7 +18,7 @@ export interface PairedClient {
 export interface PairingRequest {
   id: string;
   name: string;
-  kind: ClientKind;
+  kind: string;
   scopes: ClientScope[];
   origin: string | null;
   /** Shown by the requesting program too; approve only when both match. */
@@ -36,14 +36,13 @@ export interface ClientsState {
 /** Fired after any approval, denial or revocation so every open view refreshes. */
 export const CLIENTS_EVENT = "kitty-clients-changed";
 
-const KINDS: Record<ClientKind, string> = { "tern-plugin": "Tern plugin", "browser-extension": "Browser extension" };
 const SCOPES: Record<ClientScope, string> = {
   capture: "capture notes and page snapshots",
   read: "read recent page and task titles",
 };
 
 export function kindLabel(kind: string): string {
-  return Object.hasOwn(KINDS, kind) ? KINDS[kind as ClientKind] : kind;
+  return kind === "browser-extension" ? "Browser extension" : "No longer supported";
 }
 
 export function scopeLabel(scopes: string[]): string {

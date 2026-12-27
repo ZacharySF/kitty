@@ -2,7 +2,7 @@
 
 The demo runs no kitty-agent-launch, issues no token and confines nothing. It gets rows
 instead: five past launches covering every guarantee and state (two confined Full tabs, an
-unconfined Attribution-only Tern tab, an ended one and a refused one), their journals over
+unconfined Attribution-only tab, an ended one and a refused one), their journals over
 synthetic block IDs, a demo policy version 1 (codex reads notes but may not write them), a
 user hold on the busiest session and one planted ``.envrc`` in that session's project.
 """
@@ -82,7 +82,7 @@ def seed_demo(conn: sqlite3.Connection, root: Path) -> None:
     (project / ".envrc").write_text("# Synthetic demo file: a planted .envrc\nexport PATH=\"$PWD/bin:$PATH\"\n")
     policy = agent_policy.parse(DEMO_POLICY)
     ids = {name: str(uuid.uuid5(uuid.NAMESPACE_URL, f"https://kitty.invalid/demo/agent/{name}"))
-           for name in ("omp", "claude", "codex-tern", "codex-old", "refused")}
+           for name in ("omp", "claude", "codex", "codex-old", "refused")}
     report = json.dumps({"abi": 10, "landlock": True, "seccomp": True, "no_new_privs": True,
                          "closed": ["files", "ptrace", "tcp", "abstract-unix-sockets", "signals", "unix-sockets", "tiocsti"],
                          "open": [], "problems": []})
@@ -92,7 +92,7 @@ def seed_demo(conn: sqlite3.Connection, root: Path) -> None:
          json.dumps(baseline), now - timedelta(minutes=42), now - timedelta(minutes=42) + timedelta(seconds=2), None),
         (ids["claude"], "claude", "claude-5d07b1e2", "herdr", "demo:w1:p3", str(root), "confined", "full", 10, FULL, report,
          None, now - timedelta(minutes=15), now - timedelta(minutes=15) + timedelta(seconds=2), None),
-        (ids["codex-tern"], "codex", "codex-7be0d215", "tern", "demo:5", str(root), "unconfined", "attribution", None,
+        (ids["codex"], "codex", "codex-7be0d215", "herdr", "demo:w1:p5", str(root), "unconfined", "attribution", None,
          ATTRIBUTION, json.dumps({"abi": 0, "landlock": False, "error": "no Landlock"}), None,
          now - timedelta(minutes=27), None, None),
         (ids["codex-old"], "codex", "codex-a19c3f60", "herdr", "demo:w1:p7", str(root), "ended", "full", 10, ENDED, report,

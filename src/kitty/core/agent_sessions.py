@@ -13,9 +13,9 @@ kitty-agent-launch (kitty.agent_launch), which
 
 rika! issues the token only after checking, from outside, that the exchange came from
 the launcher it started: the TCP connection belongs to the reported pid, that pid
-descends from the tab's pane (herdr's ``pane process-info`` shell, or rika!'s own Tern
-daemon), it runs rika!'s launcher image (the interpreter or desktop sidecar with the
-launcher's exact arguments, Python's isolated mode), and ``/proc`` shows no_new_privs
+descends from the tab's pane (herdr's ``pane process-info`` shell), it runs rika!'s
+launcher image (the interpreter or desktop sidecar with the launcher's
+exact arguments, Python's isolated mode), and ``/proc`` shows no_new_privs
 and a seccomp filter. Landlock itself is not visible from outside; the launcher's code
 applies it before the exchange. A tab that never completes the exchange (say a shell
 start-up file put another PATH first) gets no token, and its session says so.
@@ -55,7 +55,7 @@ from kitty.db import connect
 #: A nonce must be exchanged within this many seconds of the tab's creation.
 LAUNCH_TTL = 120.0
 MAX_PENDING = 16
-HOSTS = ("herdr", "tern", "direct")
+HOSTS = ("herdr", "direct")
 #: How the UI names each guarantee (a tab's label, Settings → Agents).
 GUARANTEE_LABELS = {"full": "Full", "attribution": "Attribution only", "none": "Not mediated"}
 #: Rights by name in a launch spec.
@@ -82,7 +82,7 @@ PLANTED = (".envrc", ".git/config", ".git/hooks", ".git/info", ".vscode/tasks.js
            ".devcontainer/devcontainer.json")
 MEDIATION_NOTE = """\
 rika! confined this Agent tab. rika!'s database, private files, saved answers, profile and
-resumes are closed to this process, and so are herdr's and Tern's sockets (no new panes).
+resumes are closed to this process, and so are herdr's sockets (no new panes).
 Read and write rika!'s notes through `kitty notes ...` or the `kitty mcp` server: both use
 $KITTY_AGENT_TOKEN, and rika! records every page and block you read or write.
 """
@@ -120,7 +120,7 @@ def host_guarantee() -> dict:
 
 # ------------------------------------------------------------------------------ spec
 
-def deny_set(settings, *, herdr_dir: Path | None, runtime_dir: Path | None, home: Path | None) -> list[tuple[str, str]]:
+def deny_set(settings, *, herdr_dir: Path | None, home: Path | None) -> list[tuple[str, str]]:
     """``(path, purpose)`` nothing in an agent tab may reach."""
     root, db = settings.root, Path(settings.db_path)
     paths = [(db, "store"), *((db.with_name(db.name + suffix), "store") for suffix in ("-wal", "-shm", "-journal")),
@@ -129,8 +129,6 @@ def deny_set(settings, *, herdr_dir: Path | None, runtime_dir: Path | None, home
              (root / "resumes", "resume")]
     if herdr_dir is not None:
         paths.append((herdr_dir, "deputy:herdr"))
-    if runtime_dir is not None:
-        paths.append((runtime_dir / "kitty", "deputy:tern"))
     if home is not None:
         paths += [(home / name, "secrets") for name in HOME_DENY]
     out: list[tuple[str, str]] = []
@@ -364,12 +362,10 @@ class Launches:
     """Pending launches of this web application (memory; their sessions are rows)."""
 
     def __init__(self, settings, *, port: Callable[[], int | None], herdr_dir: Callable[[], Path | None] = lambda: None,
-                 runtime_dir: Path | None = None, home: Path | None = None,
-                 exceptions: Callable[[str], list[tuple[str, str]]] = lambda kind: []):
+                 home: Path | None = None, exceptions: Callable[[str], list[tuple[str, str]]] = lambda kind: []):
         self.settings = settings
         self._port = port
         self._herdr_dir = herdr_dir
-        self.runtime_dir = runtime_dir
         self.home = home
         self._exceptions = exceptions
         self._lock = threading.Lock()
@@ -454,8 +450,7 @@ class Launches:
             port = self._port()
             herdr = self._herdr_dir()
             spec = {"session": launch.session, "kind": launch.kind, "cwd": str(launch.cwd),
-                    "deny": [list(item) for item in deny_set(self.settings, herdr_dir=herdr, runtime_dir=self.runtime_dir,
-                                                             home=self.home)],
+                    "deny": [list(item) for item in deny_set(self.settings, herdr_dir=herdr, home=self.home)],
                     **grants(self.settings, launch.kind, launch.cwd, launch_cfg, home=self.home,
                              exceptions=self._exceptions(launch.kind)),
                     "tcp": sorted({*(launch_cfg["tcp_ports"]), *([port] if port else [])}),

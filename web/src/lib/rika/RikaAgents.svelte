@@ -12,7 +12,7 @@
   import { rika } from "./session.svelte";
 
   /**
-   * The Agents tab of Rika's page: a row per worker agent she sees in herdr and Tern, with its state and for how long.
+   * The Agents tab of Rika's page: a row per worker agent she sees in herdr, with its state and for how long.
    * A row opens the agent's session; its ⋯ lists the skills it can be given.
    */
   let { onview }: { onview: (next: View) => void } = $props();

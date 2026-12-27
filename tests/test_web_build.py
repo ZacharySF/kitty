@@ -255,20 +255,6 @@ def test_safe_mode_is_announced_to_every_window(tmp_path):
             window.close()
 
 
-def test_the_tern_plugin_setting_gates_its_pairing(running):
-    path = "/api/ingress/pair"
-    body = {"name": "kitty Tern plugin", "kind": "tern-plugin", "scopes": ["capture"]}
-    assert running.request(path, body, headers={"Origin": None, "X-Kitty-Request": None})[0] == 202
-    edit_file(running, lambda data: data.update(settings={"tern": {"plugin": False}}))
-    # The build watcher projects the edit within a quarter second. Waiting on the active build,
-    # not on more pairing requests: only three may wait at once, so polling them would be refused first.
-    deadline = time.time() + 5
-    while running.request("/api/build")[1]["build"]["settings"]["tern"]["plugin"] and time.time() < deadline:
-        time.sleep(.05)
-    status, answer = running.request(path, body, headers={"Origin": None, "X-Kitty-Request": None})
-    assert status == 403 and "Tern plugin is turned off" in answer["error"]
-
-
 def test_the_page_opens_with_safe_in_its_address_and_nothing_else(running):
     assert running.request("/?safe")[0] == 200
     assert running.request("/?safe=1")[0] == 200
@@ -351,7 +337,7 @@ def test_the_front_projects_builds_with_python_s_writes(tmp_path):
                                          "study": {"focus_seconds": 1800, "sound": False},
                                          "opportunities": {"monitoring": True, "interval_hours": 12},
                                          "tags": {"mode": "always"}, "history": {"retention_days": 7},
-                                         "tern": {"plugin": False}, "notes": {"allow_ai": True}}}, indent=1)
+                                         "notes": {"allow_ai": True}}}, indent=1)
         base = running.request("/api/build")[1]["revision"]
         assert running.request("/api/build/save", {"text": saved, "base": base}) == (200, {"ok": True})
         project.replace(conn, twin.root, saved)

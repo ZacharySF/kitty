@@ -53,7 +53,7 @@ _DEMO_JOBS: tuple[tuple[str, str, str, str, str | None, str, int, int | None], .
     ("Meridian Arch (demo)", "Performance Modeling Intern", "Remote", "cpu", "C", "ineligible", 18, None),
     ("Saltgrass Robotics (demo)", "Embedded Software Intern", "Houston, TX", "embedded", "A", "eligible", 3, 12),
     ("Beacon Avionics (demo)", "Firmware Intern", "Hewitt, TX", "embedded", "B", "eligible", 6, None),
-    ("Tern Devices (demo)", "Edge ML Intern", "Remote", "embedded", "B", "ambiguous", 11, None),
+    ("Heron Devices (demo)", "Edge ML Intern", "Remote", "embedded", "B", "ambiguous", 11, None),
     ("Lakeside Sensors (demo)", "Embedded Systems Co-op", "Woodway, TX", "embedded", "C", "ambiguous", 20, None),
     ("Main Street Coffee (demo)", "Barista - Part Time", "Waco, TX", "parttime", "B", "eligible", 1, None),
     ("Town Library (demo)", "Student Library Assistant", "Waco, TX", "parttime", "B", "eligible", 2, None),

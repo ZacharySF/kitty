@@ -38,7 +38,7 @@ def pairing(clock):
     return clients.Pairing(clock=clock)
 
 
-def ask(pairing, name="Tern", kind="tern-plugin", scopes=("capture",), origin=None):
+def ask(pairing, name="Reader", kind="browser-extension", scopes=("capture",), origin=EXTENSION):
     return pairing.request({"name": name, "kind": kind, "scopes": list(scopes)}, origin)
 
 
@@ -47,24 +47,24 @@ def test_a_request_shows_a_short_code_and_waits_for_the_user(pairing):
     assert ticket["status"] == "pending" and re.fullmatch(r"[A-Z2-9]{3}-[A-Z2-9]{3}", ticket["code"])
     assert len(ticket["request"]) >= 40 and ticket["expires_in"] == clients.REQUEST_TTL
     [waiting] = pairing.waiting()
-    assert waiting["code"] == ticket["code"] and waiting["name"] == "Tern" and waiting["scopes"] == ["capture", "read"]
+    assert waiting["code"] == ticket["code"] and waiting["name"] == "Reader" and waiting["scopes"] == ["capture", "read"]
     # The poll secret is the client's alone; kitty's UI addresses the request by a separate ID.
     assert ticket["request"] not in waiting.values() and waiting["id"] != ticket["request"]
 
 
 def test_approval_hands_the_token_out_once_and_stores_only_its_hash(pairing, conn):
     ticket = ask(pairing, scopes=("read", "capture"))
-    assert pairing.status(conn, ticket["request"], None) == {"status": "pending"}
+    assert pairing.status(conn, ticket["request"], EXTENSION) == {"status": "pending"}
     pairing.decide(pairing.waiting()[0]["id"], approve=True)
-    result = pairing.status(conn, ticket["request"], None)
+    result = pairing.status(conn, ticket["request"], EXTENSION)
     assert result["status"] == "approved" and result["client"]["scopes"] == ["capture", "read"]
     token = result["token"]
-    assert pairing.status(conn, ticket["request"], None) == {"status": "expired"}
+    assert pairing.status(conn, ticket["request"], EXTENSION) == {"status": "expired"}
     [row] = conn.execute("SELECT * FROM clients").fetchall()
     assert row["token_hash"] == hashlib.sha256(token.encode()).hexdigest()
     assert token not in str(tuple(row))
     client = clients.authenticate(conn, token)
-    assert client is not None and client["name"] == "Tern" and client["scopes"] == ["capture", "read"]
+    assert client is not None and client["name"] == "Reader" and client["scopes"] == ["capture", "read"]
     assert clients.authenticate(conn, token + "x") is None
     assert clients.authenticate(conn, "") is None
 
@@ -72,8 +72,8 @@ def test_approval_hands_the_token_out_once_and_stores_only_its_hash(pairing, con
 def test_denial_is_reported_once_and_creates_no_client(pairing, conn):
     ticket = ask(pairing)
     pairing.decide(pairing.waiting()[0]["id"], approve=False)
-    assert pairing.status(conn, ticket["request"], None) == {"status": "denied"}
-    assert pairing.status(conn, ticket["request"], None) == {"status": "expired"}
+    assert pairing.status(conn, ticket["request"], EXTENSION) == {"status": "denied"}
+    assert pairing.status(conn, ticket["request"], EXTENSION) == {"status": "expired"}
     assert pairing.waiting() == []
     assert conn.execute("SELECT COUNT(*) FROM clients").fetchone()[0] == 0
 
@@ -86,11 +86,11 @@ def test_requests_expire_even_after_approval(pairing, conn, clock):
     with pytest.raises(clients.ClientError) as missing:
         pairing.decide(request_id, approve=True)
     assert missing.value.status == 404
-    assert pairing.status(conn, ticket["request"], None) == {"status": "expired"}
+    assert pairing.status(conn, ticket["request"], EXTENSION) == {"status": "expired"}
     late = ask(pairing)
     pairing.decide(pairing.waiting()[0]["id"], approve=True)
     clock.now += clients.REQUEST_TTL + 1
-    assert pairing.status(conn, late["request"], None) == {"status": "expired"}
+    assert pairing.status(conn, late["request"], EXTENSION) == {"status": "expired"}
     assert conn.execute("SELECT COUNT(*) FROM clients").fetchone()[0] == 0
 
 
@@ -114,28 +114,37 @@ def test_waiting_requests_and_new_requests_are_rate_limited(pairing, clock):
 
 
 @pytest.mark.parametrize("body", [
-    {"name": "", "kind": "tern-plugin", "scopes": ["capture"]},
-    {"name": "x" * 81, "kind": "tern-plugin", "scopes": ["capture"]},
-    {"name": "bad\nname", "kind": "tern-plugin", "scopes": ["capture"]},
-    {"name": "Tern", "kind": "shell", "scopes": ["capture"]},
-    {"name": "Tern", "kind": "tern-plugin", "scopes": []},
-    {"name": "Tern", "kind": "tern-plugin", "scopes": ["admin"]},
-    {"name": "Tern", "kind": "tern-plugin", "scopes": ["read", "read"]},
-    {"name": "Tern", "kind": "tern-plugin", "scopes": "capture"},
-    {"name": "Tern", "kind": "tern-plugin", "scopes": ["capture"], "token": "chosen"},
+    {"name": "", "kind": "browser-extension", "scopes": ["capture"]},
+    {"name": "x" * 81, "kind": "browser-extension", "scopes": ["capture"]},
+    {"name": "bad\nname", "kind": "browser-extension", "scopes": ["capture"]},
+    {"name": "Reader", "kind": "shell", "scopes": ["capture"]},
+    {"name": "Reader", "kind": "browser-extension", "scopes": []},
+    {"name": "Reader", "kind": "browser-extension", "scopes": ["admin"]},
+    {"name": "Reader", "kind": "browser-extension", "scopes": ["read", "read"]},
+    {"name": "Reader", "kind": "browser-extension", "scopes": "capture"},
+    {"name": "Reader", "kind": "browser-extension", "scopes": ["capture"], "token": "chosen"},
 ])
 def test_malformed_requests_are_refused(pairing, body):
     with pytest.raises(clients.ClientError) as refused:
-        pairing.request(body, None)
+        pairing.request(body, EXTENSION)
     assert refused.value.status == 400
+
+
+@pytest.mark.parametrize("origin", [None, EXTENSION])
+def test_a_kind_rika_no_longer_pairs_is_refused_like_an_unknown_one(pairing, origin):
+    refusals = []
+    for kind in ("tern-plugin", "never-existed"):
+        with pytest.raises(clients.ClientError) as refused:
+            ask(pairing, kind=kind, origin=origin)
+        refusals.append((refused.value.status, str(refused.value)))
+    assert refusals[0] == refusals[1] == (400, "Kind must be one of: browser-extension")
+    assert pairing.waiting() == []
 
 
 def test_an_extension_pairs_from_its_own_origin_and_polls_from_it(pairing, conn):
     with pytest.raises(clients.ClientError):
-        ask(pairing, kind="browser-extension")
-    with pytest.raises(clients.ClientError):
-        ask(pairing, kind="tern-plugin", origin=EXTENSION)
-    ticket = ask(pairing, kind="browser-extension", origin=EXTENSION)
+        ask(pairing, origin=None)
+    ticket = ask(pairing)
     assert pairing.waiting()[0]["origin"] == EXTENSION
     pairing.decide(pairing.waiting()[0]["id"], approve=True)
     other = "moz-extension://" + "0" * 8 + "-0000-4000-8000-" + "0" * 12
@@ -160,7 +169,7 @@ def test_only_browser_extension_origins_qualify(origin, extension):
 
 
 def test_revoking_ends_the_token_and_hides_the_client(pairing, conn):
-    client, token = clients.create(conn, "Tern", "tern-plugin", ["capture"], None)
+    client, token = clients.create(conn, "Reader", "browser-extension", ["capture"], EXTENSION)
     assert [item["id"] for item in clients.listing(conn)] == [client["id"]]
     clients.revoke(conn, client["id"])
     assert clients.authenticate(conn, token) is None
@@ -171,7 +180,7 @@ def test_revoking_ends_the_token_and_hides_the_client(pairing, conn):
 
 
 def test_use_is_recorded_without_a_write_on_every_call(conn):
-    _client, token = clients.create(conn, "Tern", "tern-plugin", ["read"], None)
+    _client, token = clients.create(conn, "Reader", "browser-extension", ["read"], EXTENSION)
     assert clients.listing(conn)[0]["last_used_at"] is None
     clients.authenticate(conn, token)
     first = clients.listing(conn)[0]["last_used_at"]

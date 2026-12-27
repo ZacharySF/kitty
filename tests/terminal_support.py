@@ -4,7 +4,8 @@ The fake mirrors only the herdr v0.9.5 surface rika! uses: ``herdr --session NAM
 launches (or attaches to) a detached server and runs a client on its terminal;
 ``herdr --session NAME session stop NAME`` stops that server; ``herdr --session NAME
 server`` runs it headless. ``workspace create`` adds a focused workspace and ``agent
-prompt PANE TEXT`` accepts a prompt for a listed agent. Sockets live where
+prompt PANE TEXT`` accepts a prompt for a listed agent; ``pane run PANE COMMAND`` types
+a line and, like herdr's, prints nothing. Sockets live where
 herdr keeps them (``$XDG_CONFIG_HOME/herdr/sessions/NAME``). Every invocation is
 appended to a JSON-lines log so tests can prove what ran, with which environment.
 """
@@ -171,6 +172,8 @@ elif rest[:2] == ["agent", "prompt"]:
         print(json.dumps({{"error": {{"code": "agent_not_found", "message": "no agent"}}}}), file=sys.stderr)
         sys.exit(1)
     print(json.dumps({{"result": {{"type": "agent_prompted", "pane_id": rest[2]}}}}))
+elif rest[:2] == ["pane", "run"] and len(rest) == 4:
+    sys.exit(0 if listening(api) else 1)
 elif rest[:2] == ["agent", "read"] or rest[:2] == ["agent", "focus"]:
     if not listening(api):
         sys.exit(1)

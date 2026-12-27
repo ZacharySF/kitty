@@ -139,7 +139,7 @@ pub fn settings_from_rows(conn: &Connection) -> Result<Value, Failure> {
     let study = row(conn, "SELECT focus_seconds, short_break_seconds, sound, notifications FROM study_settings WHERE id=1")?;
     let monitoring = row(conn, "SELECT enabled, interval_hours FROM opportunity_settings WHERE id=1")?;
     let tags = row(conn, "SELECT mode FROM tag_settings WHERE id=1")?;
-    let state = row(conn, "SELECT history_retention_days, tern_plugin FROM build_state WHERE id=1")?;
+    let state = row(conn, "SELECT history_retention_days FROM build_state WHERE id=1")?;
     Ok(dict(vec![
         ("ai", dict(vec![
             ("model", value_of(&ai[0])?), ("routing", value_of(&ai[1])?), ("max_output_tokens", value_of(&ai[2])?),
@@ -154,7 +154,6 @@ pub fn settings_from_rows(conn: &Connection) -> Result<Value, Failure> {
             ("sound", Value::Bool(truthy(&study[2]))), ("notifications", Value::Bool(truthy(&study[3]))),
         ])),
         ("opportunities", dict(vec![("monitoring", Value::Bool(truthy(&monitoring[0]))), ("interval_hours", value_of(&monitoring[1])?)])),
-        ("tern", dict(vec![("plugin", Value::Bool(truthy(&state[1])))])),
     ]))
 }
 
@@ -204,9 +203,8 @@ pub fn apply(conn: &Connection, build: &Value) -> Result<(), Failure> {
     }
     let mode = bind(at(settings, &["tags", "mode"])?)?;
     execute(conn, "UPDATE tag_settings SET mode=?, revision=revision+1 WHERE id=1 AND mode IS NOT ?", vec![mode.clone(), mode])?;
-    execute(conn, "UPDATE build_state SET history_retention_days=?, tern_plugin=? WHERE id=1",
-            vec![bind(at(settings, &["history", "retention_days"])?)?,
-                 Sql::Integer(i64::from(value_truthy(at(settings, &["tern", "plugin"])?)))])?;
+    execute(conn, "UPDATE build_state SET history_retention_days=? WHERE id=1",
+            vec![bind(at(settings, &["history", "retention_days"])?)?])?;
     Ok(())
 }
 
@@ -228,8 +226,8 @@ fn move_rows_into(source: &[u32], rows: Value) -> Result<Text, Failure> {
     changed(source, |build| {
         let Value::Dict(rows) = rows else { return Err(Failure::internal()) };
         for (name, values) in rows.iter() {
-            if *name == text("history") || *name == text("tern") {
-                continue; // no older table held these; their defaults apply
+            if *name == text("history") {
+                continue; // no older table held it; its default applies
             }
             let name = super::value::lossy(name);
             let target = section(build, &["settings", &name]);

@@ -63,7 +63,7 @@ _DEMO_NOW = {
     "herdr:demo:w1:p2": ("no-mistakes", "bash", "Running the parser tests"),
     "herdr:demo:w1:p3": ("grill-me", "Bash", None),
     "herdr:demo:w1:p4": ("lavish", "write", "Writing the exam-dates summary"),
-    "tern:demo:6": ("pdf", "Read", None),
+    "herdr:demo:w1:p6": ("pdf", "Read", None),
 }
 
 

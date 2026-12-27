@@ -1,6 +1,6 @@
 # Rika: the agent that runs rika!
 
-Rika is rika!'s own consumer agent, modelled on Meta's Muse (September 2026: a personal agent that acts across your apps, has a real-time voice mode, and asks you to approve critical actions). You type to it or talk to it. It operates every part of the app: canvas, notes, nodes, mind maps, flashcards, calendar, study, job search, email, settings. It conducts the other agents: it starts omp, Claude Code and Codex in herdr panes and Tern windows, hands them work, keeps them unblocked and reports back.
+Rika is rika!'s own consumer agent, modelled on Meta's Muse (September 2026: a personal agent that acts across your apps, has a real-time voice mode, and asks you to approve critical actions). You type to it or talk to it. It operates every part of the app: canvas, notes, nodes, mind maps, flashcards, calendar, study, job search, email, settings. It conducts the other agents: it starts omp, Claude Code and Codex in herdr panes, hands them work, keeps them unblocked and reports back.
 
 What it does for you:
 - It takes ten-minute brain dumps and turns each into one reviewed plan.
@@ -8,7 +8,7 @@ What it does for you:
 - It drafts email.
 - It routes every request to the smallest model tier that can handle it, and learns over time to spend fewer tokens.
 
-The design was decided in an interview (November 2026). It speaks of a **Rika bar** and a **history drawer**; the app has neither.
+The design was decided in an interview (November 2026). It speaks of a **Rika bar**, a **history drawer** and Tern windows; the app has none of them (Tern left on 27 December 2026).
 
 **Where Rika is.** Her page has the tabs Chat, Agents, Memory and Usage (`RikaPage.svelte`). Ctrl + R brings the same conversation over any page (`RikaDock.svelte`), and home's field opens her page. Opened by hand it takes focus; opened by itself (an approval, a plan, a brain dump) it leaves focus where it was. Reply toasts show only while the conversation is not on screen. While she listens or writes, her mark turns and the field's edge takes the accent. Voice (Q3, Q5, Q7) is the `voice` module's: without it Rika is text only. Below, read "the bar" as Rika's field and "the history drawer" as the conversation.
 
@@ -16,7 +16,7 @@ The design was decided in an interview (November 2026). It speaks of a **Rika ba
 
 - **Rika**: the app's own consumer agent you talk or type to; it operates every part of rika! and directs other agents. *Avoid:* assistant, first mate, copilot.
 - **Rika's page** and **Rika over the page**: the two places her conversation shows. *Avoid:* prompt box.
-- **Worker agent**: a coding or task agent Rika starts and directs, namely omp, Claude Code or Codex in a herdr pane or Tern window. *Avoid:* subagent.
+- **Worker agent**: a coding or task agent Rika starts and directs, namely omp, Claude Code or Codex in a herdr pane. *Avoid:* subagent.
 - **Brain dump**: a long spoken or typed ramble that Rika turns into one plan of actions at the end. *Avoid:* voice note.
 - **Tier**: a model size class Rika routes to:
   - **fast**: the cheapest tier, with the lowest latency;
@@ -211,13 +211,12 @@ B lost because it makes a consumer agent depend on a terminal tool. C lost becau
 - Meta Muse (2026-09): a personal agent that acts across your apps, with real-time voice and approval of critical actions ([Meta newsroom](https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent), [ai.meta.com/muse](https://ai.meta.com/muse)).
 - kitty!'s AI layer is OpenRouter-based: the key is in `.private/openrouter-key` or `OPENROUTER_API_KEY`, with budgets, reviewed `ai_request` effects (the effects kernel) over the `ai_reviews` spend ledger, and price ceilings (`src/kitty/web_ai.py`, `src/kitty/core/triage/openrouter.py`, `config.py`).
 - The Tauri webview (WebKitGTK) has no Web Speech API, so speech-to-text needs its own engine.
-- herdr's `agent list` carries each agent's session pointer and status, and kitty! polls it every 3 s (`HerdrRuntime.activity()` in `src/kitty/core/terminal.py`). Tern panes come from `tern inspect --json` (`src/kitty/core/tern.py`).
-- Tern runs as systemd user services outside the NixOS AppImage sandbox (v0.3.23), so panes see the user's tools.
+- herdr's `agent list` carries each agent's session pointer and status, and kitty! polls it every 3 s (`HerdrRuntime.activity()` in `src/kitty/core/terminal.py`).
 - Gmail OAuth already exists for job-status tracking.
 
 ## Risks
 
-- **Removing the dock (Q1 C):** users lose the in-window terminal. *Mitigation:* herdr has a page of its own (Terminal), Tern windows open from Ctrl K, and the herdr runtime keeps running underneath.
+- **Removing the dock (Q1 C):** users lose the in-window terminal. *Mitigation:* herdr has a page of its own (Terminal), which Ctrl K opens too, and the herdr runtime keeps running underneath.
 - **Voice model download and CPU (Q5):** *Mitigation:* download the model on first use with progress, pick a small model by default, and let Settings choose a larger one.
 - **Wrong actions from mishearing:** *Mitigation:* reversible changes come with Undo, outward ones need approval (Q9), and brain dumps go through plan review (Q7).
 - **Auto-send email (Q16 B):** a mistaken reply can't be unsent. *Mitigation:* auto-send is off per kind by default, every send is logged, and Undo-send is offered within Gmail's delay.
