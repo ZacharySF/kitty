@@ -6,7 +6,8 @@ import { currentContext, focusSent } from "./focus.svelte";
 import { notifier } from "../notifications.svelte";
 import { NOTICE_EVENT, sendSystem } from "../systemNotify";
 import { Mic, MicError } from "./mic";
-import { askedAt, mergeEntries, rikaSocketUrl, voiceEnabled, type Entry, type History, type Id, type PlanChoice, type RikaAction, type RikaAgent, type RikaApproval, type RikaDraft, type RikaMessage, type RikaPlan, type Segment, type StreamEvent, type VoiceMode } from "./rika";
+import type { Picture } from "./pictures";
+import { askedAt, mergeEntries, rikaSocketUrl, voiceEnabled, type Entry, type History, type Id, type PlanChoice, type RikaAction, type RikaAgent, type RikaApproval, type RikaDraft, type RikaMessage, type RikaPlan, type Segment, type SentPicture, type StreamEvent, type VoiceMode } from "./rika";
 
 /** How long a finished reply's toast stays before only the conversation has it. */
 export const RIKA_TOAST_MS = 9000;
@@ -45,6 +46,10 @@ export class RikaSession {
   error = $state("");
   /** What is typed to her and not sent yet, the same in every field of hers: home's, her page's, her dock's. */
   draft = $state("");
+  /** The pictures that go along with it. */
+  pictures = $state.raw<Picture[]>([]);
+  /** Files being read for the draft: what is sent waits for them. */
+  reading: Promise<void> = Promise.resolve();
   connected = $state(false);
   /** Rika over the page (RikaDock.svelte): floating in the corner, or beside the page; `auto` when she opened by herself. */
   dock = $state<{ open: boolean; side: boolean; auto: boolean }>({ open: false, side: false, auto: false });
@@ -236,11 +241,22 @@ export class RikaSession {
     return () => this.listeners.delete(listener);
   }
 
+  /** Sends what was typed or said with the draft's pictures; what fails gives them back. */
+  async say(text: string, spoken = false) {
+    const pictures = this.pictures;
+    this.pictures = [];
+    const sent = await this.send(text, undefined, spoken, pictures);
+    if (sent) for (const picture of pictures) URL.revokeObjectURL(picture.url);
+    else this.pictures = [...pictures, ...this.pictures];
+    return sent;
+  }
+
   /** Sends a request, with what the owner is looking at (focus.svelte.ts) as its `context`. */
-  async send(text: string, tier?: RikaMessage["tier"], spoken = false) {
+  async send(text: string, tier?: RikaMessage["tier"], spoken = false, pictures: Picture[] = []) {
     const request = text.trim();
-    if (!request) return false;
+    if (!request && !pictures.length) return false;
     const body: Record<string, unknown> = { text: request };
+    if (pictures.length) body.images = pictures.map(({ data, width, height }) => ({ data, width, height }));
     if (tier) body.tier = tier;
     if (spoken) body.spoken = true;
     const context = currentContext(isView);
@@ -269,11 +285,11 @@ export class RikaSession {
     const sentAt = new Date().toISOString();
     this.waiting = [...this.waiting, ticket];
     try {
-      const sent = await api<{ conversation_id: Id; message_id: Id }>(path, body);
+      const sent = await api<{ conversation_id: Id; message_id: Id; images?: SentPicture[] }>(path, body);
       // The reply's first event names the user message it answers.
       this.waiting = this.waiting.map((item) => (item === ticket ? String(sent.message_id) : item));
       if (!this.message(sent.message_id))
-        this.upsert({ kind: "message", id: sent.message_id, conversation_id: sent.conversation_id, role: "user", text, source, created_at: sentAt });
+        this.upsert({ kind: "message", id: sent.message_id, conversation_id: sent.conversation_id, role: "user", text, images: sent.images, source, created_at: sentAt });
       return true;
     } catch (cause) {
       this.waiting = this.waiting.filter((item) => item !== ticket);
@@ -372,7 +388,7 @@ export class RikaSession {
         const { mode, prefix } = this.voice;
         this.endVoice();
         if (mode === "dump") void this.dump(event.text, event.segments, event.duration);
-        else if (event.text.trim()) void this.send(`${prefix} ${event.text}`.trim(), undefined, true);
+        else if (event.text.trim()) void this.say(`${prefix} ${event.text}`.trim(), true);
         else this.error = "Rika heard nothing; hold Space and speak";
         break;
       }

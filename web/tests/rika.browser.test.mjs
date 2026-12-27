@@ -69,9 +69,11 @@ const LINKS = { i1: ["[[CS 220 · Final project idea]]"], i2: ["[Orgo midterm (F
  * `brief` is today's morning brief and `memory` what she remembers. `hold` keeps a turn streaming (or its approval back) until `release()`. With `brain`
  * (and `catalog`) it answers /api/rika/brain and /api/rika/models as kitty.web_rika does.
  */
-async function fakeRika(context, { agents = AGENTS, history = [], brain = null, catalog = null, brief = null, memory = null } = {}) {
+async function fakeRika(context, { refuse = null, agents = AGENTS, history = [], brain = null, catalog = null, brief = null, memory = null } = {}) {
   const posts = [];
   const gets = [];
+  /** What each sent picture was, by the name it is kept under. */
+  const kept = new Map();
   let plan = null;
   let socket;
   let ids = 100;
@@ -170,10 +172,13 @@ async function fakeRika(context, { agents = AGENTS, history = [], brain = null, 
       return route.fulfill({ json: brain });
     }
     if (catalog && path === "/api/rika/models") return route.fulfill({ json: catalog });
+    if (path.startsWith("/api/rika/pictures/")) return route.fulfill({ contentType: "image/png", body: Buffer.from(kept.get(path.split("/").at(-1)), "base64") });
     if (path === "/api/rika/messages") {
+      if (refuse?.()) return route.fulfill({ status: 409, json: { error: refuse() } });
       const userId = ++ids;
-      await route.fulfill({ json: { conversation_id: 1, message_id: userId } });
-      send({ type: "message", message: { id: userId, role: "user", text: body.text, source: body.spoken ? "voice" : "typed", created_at: now() } });
+      const images = (body.images ?? []).map(({ data, width, height }, index) => { const name = `${userId}-${index}.png`; kept.set(name, data); return { name, width, height }; });
+      await route.fulfill({ json: { conversation_id: 1, message_id: userId, images } });
+      send({ type: "message", message: { id: userId, role: "user", text: body.text, images, source: body.spoken ? "voice" : "typed", created_at: now() } });
       setTimeout(() => reply(userId, body.text), 30);
       return;
     }
@@ -769,6 +774,157 @@ test("her dock names what is open and sends it with each message; a suggestion s
   await ask(page, "hello");
   await until(() => sent().length === 4, "the request on Rika's page");
   assert.deepEqual(sent()[3], { text: "hello" });
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+// What is pasted and dropped into her field ------------------------------------------------
+
+const LINES = Array.from({ length: 30 }, (_, index) => `Line ${index + 1} of the plan for professors`).join("\n");
+/** Copies what the page is given onto the clipboard event of a real paste: `files` are [name, type, base64 or text]. */
+const give = (page, { text = "", files = [], types = {} }, on = "paste") => page.evaluate(async ([text, files, types, on]) => {
+  const data = new DataTransfer();
+  if (text) data.setData("text/plain", text);
+  for (const [type, value] of Object.entries(types)) data.setData(type, value);
+  for (const [name, type, content] of files) {
+    const bytes = type.startsWith("image/") ? Uint8Array.from(atob(content), (c) => c.charCodeAt(0)) : content === null ? new Uint8Array([0xff, 0, 0xfe]) : content;
+    data.items.add(new File([bytes], name, { type }));
+  }
+  const field = document.querySelector('[aria-label="Ask Rika"]'), init = { bubbles: true, cancelable: true };
+  if (on === "paste") field.focus();
+  return field.dispatchEvent(on === "paste" ? new ClipboardEvent("paste", { ...init, clipboardData: data }) : new DragEvent("drop", { ...init, dataTransfer: data }));
+}, [text, files, types, on]);
+/** A drawn picture of that size, as base64 PNG. */
+const drawn = (page, width, height, colour = "#3b82f6") => page.evaluate(([width, height, colour]) => {
+  const canvas = Object.assign(document.createElement("canvas"), { width, height });
+  const context = canvas.getContext("2d");
+  context.fillStyle = colour;
+  context.fillRect(0, 0, width, height);
+  return canvas.toDataURL("image/png").split(",")[1];
+}, [width, height, colour]);
+const heightOf = async (page) => (await page.locator(".rika-field").boundingBox()).height;
+const thumbs = (page) => page.locator(".rika-field").getByRole("button", { name: "Show the picture" });
+
+for (const onpage of [true, false]) test(`a pasted text keeps its lines, and the field grows with it to eight and back (${onpage ? "her page" : "her dock"})`, async () => {
+  const { page, rika, problems, context } = await harness({ onpage });
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  if (!onpage) await page.keyboard.press("Control+r");
+  await field(page).focus();
+  const one = await heightOf(page);
+  const paste = async (text) => { await page.evaluate((text) => navigator.clipboard.writeText(text), text); await page.keyboard.press("Control+v"); };
+  await paste("resume? what exactly is the plan for professors");
+  assert.equal(await field(page).inputValue(), "resume? what exactly is the plan for professors");
+  await field(page).fill("");
+  await paste("one\ntwo\nthree");
+  assert.ok(Math.abs(await heightOf(page) - one - 44) < 2, "three lines are not three lines high");
+  await field(page).fill("");
+  await paste(LINES);
+  assert.equal(await field(page).inputValue(), LINES);
+  assert.ok(Math.abs(await heightOf(page) - one - 154) < 2, "it does not stop at eight lines");
+  assert.ok(await field(page).evaluate((node) => node.scrollHeight > node.clientHeight), "a longer text does not scroll");
+  await field(page).press("Shift+Enter");
+  await field(page).pressSequentially("Thanks");
+  assert.deepEqual(messagePosts(rika), [], "Shift Enter sent it");
+  await field(page).press("Enter");
+  await until(() => messagePosts(rika).length === 1, "the message");
+  assert.deepEqual(messagePosts(rika)[0], { text: `${LINES}\nThanks` });
+  assert.equal(await field(page).inputValue(), "");
+  assert.equal(await heightOf(page), one, "the empty field is not one line again");
+  await page.locator(".you").getByText("Line 30").waitFor();
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("pictures stand small in the field, go along shrunk, and show small, then large, in the conversation", async () => {
+  const { page, rika, problems, context } = await harness({ onpage: true });
+  await field(page).waitFor();
+  const wide = ["screenshot.png", "image/png", await drawn(page, 3136, 1000)], small = ["b.png", "image/png", await drawn(page, 40, 30, "#ef4444")];
+  assert.equal(await give(page, { files: [wide] }), false, "the picture was left to the browser");
+  await give(page, { files: [small, small] });
+  await thumbs(page).nth(2).waitFor();
+  await page.locator(".rika-field").getByRole("button", { name: "Remove the picture" }).nth(1).click();
+  assert.equal(await thumbs(page).count(), 2);
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Ask Rika");
+  await field(page).press("Enter");
+  await until(() => messagePosts(rika).length === 1, "the message");
+  const [sent] = messagePosts(rika);
+  assert.equal(sent.text, "");
+  assert.deepEqual(sent.images.map(({ width, height }) => [width, height]), [[1568, 500], [40, 30]]);
+  assert.ok(sent.images.every(({ data }) => data.startsWith("iVBOR")));
+  assert.equal(await thumbs(page).count(), 0, "the pictures stayed in the field");
+  const shown = page.getByRole("region", { name: "Conversation" }).getByRole("button", { name: "Show the picture" });
+  await page.waitForFunction(() => { const images = [...document.querySelectorAll(".conversation .picture img")]; return images.length === 2 && images.every((image) => image.naturalWidth); });
+  assert.equal(await page.locator(".you").count(), 0, "a picture alone has an empty bubble");
+  assert.ok((await shown.first().boundingBox()).width <= 222);
+  await shown.first().click();
+  const dialog = page.getByRole("dialog", { name: "Picture" });
+  assert.ok((await dialog.locator("img").boundingBox()).width > 1000, "the pressed picture is not large");
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("Escape puts a large picture back and leaves her dock open", async () => {
+  const { page, problems, context } = await harness();
+  await page.keyboard.press("Control+r");
+  await field(page).waitFor();
+  await give(page, { files: [["a.png", "image/png", await drawn(page, 40, 30)]] });
+  await thumbs(page).click();
+  await page.getByRole("dialog", { name: "Picture" }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog", { name: "Picture" }).waitFor({ state: "hidden" });
+  assert.equal(await dock(page).count(), 1);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("a text file comes as its words where the caret is; anything else says what works", async () => {
+  const { page, problems, context } = await harness({ onpage: true });
+  await field(page).fill("before after");
+  await field(page).evaluate((node) => node.setSelectionRange(7, 7));
+  await give(page, { files: [["notes.txt", "", "one\ntwo "]] });
+  await page.waitForFunction(() => document.querySelector('[aria-label="Ask Rika"]').value === "before one\ntwo after");
+  const says = page.locator(".rika-field").getByRole("alert");
+  await give(page, { files: [["book.pdf", "application/pdf", null]] });
+  await says.getByText("Rika takes pictures and text files.").waitFor();
+  // Dropped by the browser, and handed over by the desktop app: one let go beside the field is not hers.
+  await give(page, { files: [["more.md", "text/markdown", "!"]] }, "drop");
+  await page.waitForFunction(() => document.querySelector('[aria-label="Ask Rika"]').value.includes("two !after"));
+  assert.equal(await says.count(), 0, "what was refused is still said");
+  const { x, y } = await page.locator(".rika-field").boundingBox();
+  const hand = (x, y, large = []) => page.evaluate((detail) => window.dispatchEvent(new CustomEvent("kitty:files", { detail })), { x, y, files: [{ name: "x.txt", data: btoa("?") }], large });
+  await hand(x + 20, y - 60);
+  await hand(x + 20, y + 10, ["film.mkv"]);
+  await says.getByText("film.mkv is too large.").waitFor();
+  await page.waitForFunction(() => document.querySelector('[aria-label="Ask Rika"]').value.includes("!?after"));
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("a model that reads no pictures is said before anything is sent, and what fails comes back whole", async () => {
+  let refusal = "";
+  const catalog = { ...OMP_CATALOG, models: OMP_CATALOG.models.map((model) => ({ ...model, pictures: !model.id.includes("codex") })) };
+  const { page, rika, problems, context } = await harness({ onpage: true, refuse: () => refusal, brain: brainOf("omp", { model: "openai-codex/gpt-5-codex" }), catalog });
+  await chip(page, "Model").waitFor();
+  await give(page, { files: [["a.png", "image/png", await drawn(page, 40, 30)]] });
+  await page.locator(".rika-field").getByRole("alert").getByText("GPT-5 Codex can't read pictures. Choose Auto or another model.").waitFor();
+  await field(page).fill("what is this");
+  await field(page).press("Enter");
+  await page.waitForTimeout(150);
+  assert.deepEqual(messagePosts(rika), []);
+  assert.deepEqual([await field(page).inputValue(), await thumbs(page).count()], ["what is this", 1]);
+  await chip(page, "Model").click();
+  await page.getByRole("option", { name: /^Auto/ }).click();
+  await page.locator(".rika-field").getByRole("alert").waitFor({ state: "detached" });
+  refusal = "None of Rika's models reads pictures. Choose another in Settings → Rika.";
+  await field(page).press("Enter");
+  await page.getByRole("region", { name: "Conversation" }).getByText(refusal).waitFor();
+  assert.deepEqual([await field(page).inputValue(), await thumbs(page).count()], ["what is this", 1]);
+  refusal = "";
+  await field(page).press("Enter");
+  await until(() => messagePosts(rika).length === 2, "the message");
+  assert.equal(messagePosts(rika)[1].images.length, 1);
   assert.deepEqual(problems, []);
   await context.close();
 });

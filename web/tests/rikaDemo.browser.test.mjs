@@ -171,7 +171,7 @@ describe("Rika against the demo's scripted responder", () => {
     await openDock(page);
     await field(page).focus();
     await page.keyboard.down(" ");
-    await page.waitForFunction(() => document.querySelector('input[aria-label="Ask Rika"]').placeholder.startsWith("Add a task"), null, { timeout: 15_000 });
+    await page.waitForFunction(() => document.querySelector('[aria-label="Ask Rika"]').placeholder.startsWith("Add a task"), null, { timeout: 15_000 });
     assert.equal(await page.locator(".rika-field").getAttribute("data-listening"), "command");
     const spoken = page.waitForResponse((response) => /\/api\/rika\/speech\//.test(response.url()), { timeout: 20_000 });
     await page.keyboard.up(" ");

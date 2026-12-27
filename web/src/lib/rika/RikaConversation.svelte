@@ -7,6 +7,7 @@
   import RikaActions from "./RikaActions.svelte";
   import RikaConfirm from "./RikaConfirm.svelte";
   import RikaMail from "./RikaMail.svelte";
+  import RikaPictures from "./RikaPictures.svelte";
   import RikaPlan from "./RikaPlan.svelte";
   import { conversationBlocks, costLabel, saysOnlyWhatItDid, talkClock, usageReadout, voiceEnabled, type RikaMessage } from "./rika";
   import { rika } from "./session.svelte";
@@ -99,7 +100,8 @@
         {:else if block.kind === "message"}
           {@const message = block.message}
           {#if message.role === "user"}
-            <p class="you" class:dump={message.source === "dump"} title={about(message)}>{message.text}</p>
+            {#if message.images?.length}<div class="sent"><RikaPictures pictures={message.images} /></div>{/if}
+            {#if message.text}<p class="you" class:dump={message.source === "dump"} title={about(message)}>{message.text}</p>{/if}
           {:else if today && message.model === "brief" && String(message.id) === String(today.message_id)}
             <div class="brief" data-brief>
               <p title={about(message)}>{message.text.split("\n")[0]}</p>
@@ -198,6 +200,13 @@
   .you,
   .said {
     white-space: pre-wrap;
+  }
+  .sent {
+    justify-self: end;
+    max-width: 82%;
+  }
+  .sent > :global(ul) {
+    justify-content: flex-end;
   }
   .you {
     justify-self: end;

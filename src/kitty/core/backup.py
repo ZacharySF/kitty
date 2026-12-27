@@ -51,7 +51,7 @@ KIND = "rika-workspace-backup"
 MANIFEST = "manifest.json"
 DATABASE = "workspace.db"
 #: Folders under the workspace root whose files are durable content, all copied.
-FOLDERS = ("data/notes-attachments", "data/document-originals", "resumes", "data/resume_versions",
+FOLDERS = ("data/notes-attachments", "data/rika-pictures", "data/document-originals", "resumes", "data/resume_versions",
            "data/approved_resumes", "data/exports", "data/build-history", "data/modules", "data/modules-data",
            "data/demo_resumes")
 #: Never copied, even when a row names a file inside: credentials, caches, runtime state and the

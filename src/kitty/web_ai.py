@@ -169,8 +169,9 @@ def _price(value):
 def _ceilings(pricing):
     """(prompt, completion) USD per token that bound every charge a request here can incur, or None.
 
-    Requests send only text, no ``tools``/``plugins`` web search and ``max_price.request: 0``,
-    so image and opt-in web-search fees never apply and per-request fees are refused.
+    Requests send no ``tools``/``plugins`` web search and ``max_price.request: 0``, so opt-in
+    web-search fees never apply and per-request fees are refused. Only Rika sends pictures; their
+    price is kept apart (``ai_model_pictures``) and added to her request's cost.
     Reasoning tokens count against ``max_tokens`` but may be priced as ``internal_reasoning``;
     Anthropic cache breakpoints bill writes at ``input_cache_write``; and ``overrides`` raise
     prices for long prompts. Each ceiling is the highest of those, so the reviewed maximum
@@ -194,7 +195,7 @@ def _refresh_models(app):
             response = client.get(BASE_URL + '/models')
             response.raise_for_status()
             data = response.json().get('data', [])
-        models, reasoning = [], []
+        models, reasoning, sighted = [], [], []
         for item in data:
             modality = item.get('architecture', {}).get('output_modalities', ['text'])
             if 'text' not in modality or not isinstance(item.get('id'), str):
@@ -214,13 +215,19 @@ def _refresh_models(app):
             parameters = item.get('supported_parameters')
             if isinstance(parameters, list) and 'reasoning' in parameters:
                 reasoning.append((item['id'],))
+            # Rika sends a picture only where OpenRouter takes one, at a price known before.
+            reads, picture = item.get('architecture', {}).get('input_modalities'), _price(item['pricing'].get('image', '0'))
+            if isinstance(reads, list) and 'image' in reads and picture is not None:
+                sighted.append((item['id'], str(picture)))
         if not models:
             raise _error(502, 'No compatible text models were returned')
         with closing(connect(app.settings.db_path)) as conn, transaction(conn):
             conn.execute('DELETE FROM ai_models')
             conn.execute('DELETE FROM ai_model_reasoning')
+            conn.execute('DELETE FROM ai_model_pictures')
             conn.executemany('INSERT INTO ai_models VALUES(?,?,?,?,?,?)', models)
             conn.executemany('INSERT INTO ai_model_reasoning(id) VALUES(?)', reasoning)
+            conn.executemany('INSERT INTO ai_model_pictures(id,price) VALUES(?,?)', sighted)
         return {'models_refreshed': len(models)}
     except httpx.HTTPError:
         raise _error(502, 'OpenRouter model discovery failed; nothing was sent for inference') from None

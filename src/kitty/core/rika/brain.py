@@ -20,6 +20,9 @@ The thinking level (:data:`THINKING`, chosen beside Rika's field) rides on each 
 it (:mod:`kitty.core.rika.llm`); ``off`` sends none. omp maps a level a model lacks to
 the nearest one it has.
 
+A request that holds pictures goes to a model that reads them (:func:`picture_model`): the pinned
+one, else Auto's model for the tier or the next of hers that does.
+
 Python modules may read :func:`catalog` (and :func:`auto_thinking`) to offer the same
 choice, and pass a model id and ``thinking=`` to :func:`kitty.core.rika.llm.prepare`.
 """
@@ -51,6 +54,8 @@ _MODEL = re.compile(r"[A-Za-z0-9@][A-Za-z0-9._:/@+~-]{0,199}")
 _OPENROUTER_MODEL = re.compile(r"[!-~]{1,200}")
 #: How long one ``omp models --json`` answer is reused, and how long it may take.
 OMP_CATALOG_TTL = 60
+#: Whether a model reads pictures does not change: asked before each picture is sent, it may be a day old.
+OMP_CATALOG_KEPT = 86_400
 OMP_CATALOG_TIMEOUT = 20
 #: (omp's path, when it was read, the catalog) of the last ``omp models --json``.
 _omp_cache: tuple[str, float, list[dict]] | None = None
@@ -132,15 +137,16 @@ def tier_models(app, conn) -> dict[str, str]:
 
 
 def catalog(app, conn) -> list[dict]:
-    """The models this computer's brain can use, as ``{"id", "label", "thinking"}``: omp's
+    """The models this computer's brain can use, as ``{"id", "label", "thinking", "pictures"}``: omp's
     ``omp models --json`` (reused for :data:`OMP_CATALOG_TTL` seconds; empty when omp is
     missing or fails) or Settings → Rika's OpenRouter list. ``thinking`` is ``off`` and the
-    levels of :data:`THINKING` the model accepts."""
+    levels of :data:`THINKING` the model accepts; ``pictures`` is whether it reads them."""
     if load(app.settings).provider == "omp":
         return [dict(entry, thinking=list(entry["thinking"])) for entry in _omp_catalog()]
-    rows = conn.execute("SELECT m.id, m.name, r.id IS NOT NULL AS reasoning FROM ai_models m "
-                        "LEFT JOIN ai_model_reasoning r ON r.id = m.id ORDER BY m.name, m.id").fetchall()
-    return [{"id": row["id"], "label": row["name"],
+    rows = conn.execute("SELECT m.id, m.name, r.id IS NOT NULL AS reasoning, p.id IS NOT NULL AS pictures FROM ai_models m "
+                        "LEFT JOIN ai_model_reasoning r ON r.id = m.id LEFT JOIN ai_model_pictures p ON p.id = m.id "
+                        "ORDER BY m.name, m.id").fetchall()
+    return [{"id": row["id"], "label": row["name"], "pictures": bool(row["pictures"]),
              "thinking": list(OPENROUTER_THINKING if row["reasoning"] else ("off",))} for row in rows]
 
 
@@ -154,13 +160,34 @@ def auto_thinking(app, conn, found: list[dict]) -> list[str]:
     return [level for level in THINKING if all(level in levels[model] for model in tiers)]
 
 
-def _omp_catalog() -> list[dict]:
+def picture_model(app, conn, tier: str) -> str:
+    """The model for a request on `tier` that holds pictures; ValueError says why there is none.
+    A model the brain does not list is trusted to read them, as it is to answer at all."""
+    chosen = load(app.settings)
+    listed = {entry["id"]: entry for entry in (_omp_catalog(OMP_CATALOG_KEPT) if chosen.provider == "omp" else catalog(app, conn))}
+
+    def reads(model: str) -> bool:
+        return model not in listed or listed[model]["pictures"]
+
+    if chosen.model:
+        if not reads(chosen.model):
+            raise ValueError(f"{listed[chosen.model]['label']} can't read pictures. Choose Auto or another model.")
+        return chosen.model
+    tiers = tier_models(app, conn)
+    at = TIERS.index(tier)
+    for one in (*TIERS[at:], *reversed(TIERS[:at])):
+        if reads(tiers[one]):
+            return tiers[one]
+    raise ValueError("None of Rika's models reads pictures. Choose another in Settings → Rika.")
+
+
+def _omp_catalog(reused: float = OMP_CATALOG_TTL) -> list[dict]:
     global _omp_cache
     program = omp.program()
     if program is None:
         return []
     now = time.monotonic()
-    if _omp_cache is not None and _omp_cache[0] == program and now - _omp_cache[1] < OMP_CATALOG_TTL:
+    if _omp_cache is not None and _omp_cache[0] == program and now - _omp_cache[1] < reused:
         return _omp_cache[2]
     found = read_omp_catalog(program)
     _omp_cache = (program, now, found)
@@ -168,7 +195,7 @@ def _omp_catalog() -> list[dict]:
 
 
 def read_omp_catalog(program: str) -> list[dict]:
-    """`program`'s ``omp models --json`` as ``{"id", "label", "thinking"}`` entries: the models
+    """`program`'s ``omp models --json`` as :func:`catalog` entries: the models
     omp lists as available to it; empty when it fails. Reads omp's catalog, sends no model request."""
     try:
         finished = subprocess.run([program, "models", "--json"], capture_output=True, text=True,
@@ -187,6 +214,8 @@ def read_omp_catalog(program: str) -> list[dict]:
         if not isinstance(selector, str) or not _MODEL.fullmatch(selector):
             continue
         supported = levels if entry.get("reasoning") is True and isinstance(levels, list) else []
+        takes = entry.get("input")
         found.append({"id": selector, "label": name if isinstance(name, str) and name.strip() else selector,
+                      "pictures": not isinstance(takes, list) or "image" in takes,
                       "thinking": ["off", *(level for level in THINKING[1:] if level in supported)]})
     return found

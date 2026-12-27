@@ -131,11 +131,11 @@ def test_the_omp_catalog_lists_omps_models_with_rikas_levels_they_support(worksp
     brain.save(workspace.settings, "omp", {})
     found = brain.catalog(_app(workspace), workspace.conn)
     assert found == [
-        {"id": "anthropic/claude-opus-5-5", "label": "Claude Opus 5.5", "thinking": ["off", "low", "medium", "high", "max"]},
-        {"id": "anthropic/claude-haiku-5-5", "label": "Claude Haiku 5.5", "thinking": ["off", "low", "high"]},
-        {"id": "anthropic/claude-sonnet-5-5", "label": "Claude Sonnet 5.5", "thinking": ["off", "low", "medium", "high"]},
-        {"id": "openrouter/~unbiased/pareto", "label": "Pareto", "thinking": ["off"]},
-        {"id": "openai-codex/gpt-plain", "label": "GPT Plain", "thinking": ["off"]},
+        {"id": "anthropic/claude-opus-5-5", "label": "Claude Opus 5.5", "pictures": True, "thinking": ["off", "low", "medium", "high", "max"]},
+        {"id": "anthropic/claude-haiku-5-5", "label": "Claude Haiku 5.5", "pictures": True, "thinking": ["off", "low", "high"]},
+        {"id": "anthropic/claude-sonnet-5-5", "label": "Claude Sonnet 5.5", "pictures": True, "thinking": ["off", "low", "medium", "high"]},
+        {"id": "openrouter/~unbiased/pareto", "label": "Pareto", "pictures": True, "thinking": ["off"]},
+        {"id": "openai-codex/gpt-plain", "label": "GPT Plain", "pictures": True, "thinking": ["off"]},
     ]
     # Cached for the process: a second look does not start omp again.
     assert brain.catalog(_app(workspace), workspace.conn) == found
@@ -166,9 +166,9 @@ def test_the_openrouter_catalog_is_settings_list_with_effort_for_reasoning_model
     _reasoning(workspace.conn, "synthetic/deep", "synthetic/standard")
     found = brain.catalog(_app(workspace), workspace.conn)
     assert found == [
-        {"id": "synthetic/deep", "label": "deep", "thinking": ["off", "low", "medium", "high"]},
-        {"id": "synthetic/fast", "label": "fast", "thinking": ["off"]},
-        {"id": "synthetic/standard", "label": "standard", "thinking": ["off", "low", "medium", "high"]},
+        {"id": "synthetic/deep", "label": "deep", "pictures": False, "thinking": ["off", "low", "medium", "high"]},
+        {"id": "synthetic/fast", "label": "fast", "pictures": False, "thinking": ["off"]},
+        {"id": "synthetic/standard", "label": "standard", "pictures": False, "thinking": ["off", "low", "medium", "high"]},
     ]
     # The fast tier cannot think, so Auto can only be off.
     assert brain.auto_thinking(_app(workspace), workspace.conn, found) == ["off"]
@@ -302,7 +302,7 @@ def test_the_model_is_chosen_and_the_catalog_read_over_http(tmp_path, monkeypatc
         status, answer = running.request("/api/rika/models")
         assert status == 200 and answer == {
             "provider": "openrouter", "auto": list(brain.THINKING),
-            "models": [{"id": "synthetic/deep", "label": "Deep", "thinking": ["off", "low", "medium", "high"]}]}
+            "models": [{"id": "synthetic/deep", "label": "Deep", "pictures": False, "thinking": ["off", "low", "medium", "high"]}]}
         status, answer = running.request("/api/rika/brain", {"provider": "openrouter", "model": "synthetic/deep", "thinking": "high"})
         assert status == 200 and (answer["model"], answer["thinking"]) == ("synthetic/deep", "high")
         assert brain.load(running.app.settings).model == "synthetic/deep"
@@ -315,7 +315,7 @@ def test_the_model_is_chosen_and_the_catalog_read_over_http(tmp_path, monkeypatc
         assert status == 200 and answer["model"] == "anthropic/claude-opus-5-5"
         status, answer = running.request("/api/rika/models")
         assert status == 200 and answer["provider"] == "omp" and answer["auto"] == ["off", "low", "high"]
-        assert answer["models"][0] == {"id": "anthropic/claude-opus-5-5", "label": "Claude Opus 5.5",
+        assert answer["models"][0] == {"id": "anthropic/claude-opus-5-5", "label": "Claude Opus 5.5", "pictures": True,
                                        "thinking": ["off", "low", "medium", "high", "max"]}
         assert running.request("/api/rika/models?x=1")[0] == 400
         status, answer = running.request("/api/rika/brain", {"provider": "omp", "model": ""})
