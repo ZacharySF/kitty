@@ -803,6 +803,10 @@ Every change is written at once and can be undone.
 a tool that no fact supports is marked beside its line; **It is true** records it as a fact, with
 you as the source. A fact marked `confidential` is never offered for a page.
 
+**Certificates need proof.** An employer can look one up. A resume that names a certificate is
+exported only when a fact names the same one and its `source` holds a link: the badge, or the page
+that verifies it. **Checks** says which are missing. One you still work on may say "in progress".
+
 - **Match** holds the resume against a job from your list, a posting you paste, what a track's
   newest saved postings ask for, or a recruiter's list: what is missing, what is true but not on
   the page, what is only listed, and what a line shows. It gives no percentage. **Copy for this

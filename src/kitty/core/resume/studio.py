@@ -18,7 +18,7 @@ from statistics import median
 import pymupdf
 
 from . import bank as facts
-from . import build, check, claims, extract, lint, match, model, roles, written
+from . import build, certificates, check, claims, extract, lint, match, model, roles, written
 from .finding import Finding, order
 from .model import ResumeError, plain
 from .source import Desk, add_fact
@@ -211,7 +211,7 @@ class Studio:
     def _found(self, resume: model.Resume) -> list[tuple[str | None, Finding]]:
         """Claims against the facts, and wording, each with the key of the part it is about."""
         known, keys = self.bank(resume), {}
-        found = [*(claims.check(resume, known) if known else []), *lint.findings(lint.from_resume(resume), known=" ".join(known.said) if known else "")]
+        found = [*([*claims.check(resume, known), *certificates.check(resume, known)] if known else []), *lint.findings(lint.from_resume(resume), known=" ".join(known.said) if known else "")]
         for i, section in enumerate(resume.sections):
             keys[section.title] = f"s{i}"
             for j, entry in enumerate(section.entries):
@@ -327,7 +327,12 @@ class Studio:
             return self._after(version, [])
 
     def save(self, versions: list[str]) -> list[dict]:
-        """Write the PDFs, where the source says they go."""
+        """Write the PDFs, where the source says they go. One that names a certificate without a link to prove it is not written, nor the others with it."""
+        with self.lock:
+            for version in versions:
+                resume = self.desk.load(version)
+                if (known := self.bank(resume)) and (lacks := certificates.check(resume, known)):
+                    raise ResumeError(f"{titled(version)} is not exported: {lacks[0].message}")
         drawn = {version: self.drawing(version) for version in versions}
         with self.lock:
             paths = {version: self.finished(version) for version in versions}
