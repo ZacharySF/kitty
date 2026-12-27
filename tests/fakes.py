@@ -53,5 +53,8 @@ class FakeHttp:
         self.requests_made += 1
         return self._answer(url)
 
+    def drop_expired(self) -> None:
+        pass
+
     def close(self) -> None:
         pass

@@ -243,7 +243,7 @@ def apply_verdict(conn: sqlite3.Connection, job: Job, verdict: Verdict, resume_i
 
 def _apply_rules(conn: sqlite3.Connection, plan: TriagePlan) -> int:
     applied = 0
-    with transaction(conn):
+    with transaction(conn, immediate=True):
         for job, tier, reason in plan.rules:
             current = jobs_core.get_job(conn, job.id)
             if current is not None and current.tier_source != "manual":
@@ -291,7 +291,7 @@ def _use_answer(conn, config: Config, plan: TriagePlan, job: Job, answer: str, r
 
 def _apply_cached(conn, config: Config, plan: TriagePlan, result: RunResult) -> None:
     """Reuse answers already paid for (same job, same model, same prompt)."""
-    with transaction(conn):
+    with transaction(conn, immediate=True):
         for job, answer in plan.cached:
             result.cached_applied += _use_answer(conn, config, plan, job, answer, result)
 
@@ -354,7 +354,7 @@ def run_now(conn: sqlite3.Connection, config: Config, plan: TriagePlan, client: 
         except AnswerError as exc:
             result.errors.append(f"{job.id} {job.company_name}: {exc}")
             continue
-        with transaction(conn):
+        with transaction(conn, immediate=True):
             # Only a usable answer is cached: a bad one cached would count as done forever.
             if _use_answer(conn, config, plan, job, answer, result):
                 result.applied += 1
@@ -419,8 +419,9 @@ def collect_batches(conn: sqlite3.Connection, config: Config, settings: Settings
             continue
         plan = base_plan(conn, config, settings)          # current resumes, for checking notes
         model = stats.get("model", config.triage.model)
-        with transaction(conn):
-            for entry in client.messages.batches.results(stats["batch_id"]):
+        entries = list(client.messages.batches.results(stats["batch_id"]))      # downloaded before the database is held
+        with transaction(conn, immediate=True):
+            for entry in entries:
                 meta = stats["jobs"].get(entry.custom_id)
                 job = jobs_core.get_job(conn, meta["job_id"]) if meta else None
                 if job is None:

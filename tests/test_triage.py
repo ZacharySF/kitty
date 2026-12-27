@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import sqlite3
+from contextlib import suppress
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -114,6 +116,25 @@ def test_now_run_tiers_picks_a_resume_and_keeps_only_real_quotes(space):
     system = client.sent[0]["system"][0]
     assert system["cache_control"]["ttl"] == "1h"
     assert "you@example.invalid" not in system["text"] and "555" not in system["text"]
+
+
+def test_a_save_from_another_program_does_not_stop_the_ranking(space, monkeypatch):
+    # The ranking reads a job, then saves its answer. Someone else saving in between made
+    # SQLite refuse the second step at once, and the paid answer was lost.
+    plan = plan_triage(space.conn, space.config, space.settings)
+    other = sqlite3.connect(space.settings.db_path, isolation_level=None, timeout=0)
+    other.execute("CREATE TABLE another_program (saved INTEGER)")
+    read = jobs_core.get_job
+
+    def read_then_someone_saves(conn, job_id):
+        job = read(conn, job_id)
+        with suppress(sqlite3.OperationalError):                       # held by the ranking: they wait
+            other.execute("INSERT INTO another_program VALUES (1)")
+        return job
+
+    monkeypatch.setattr(jobs_core, "get_job", read_then_someone_saves)
+    run_now(space.conn, space.config, plan, FakeClient(_answer(space.label)))
+    assert _get(space, space.ids.model).tier_source == "llm"
 
 
 def test_a_second_run_reuses_the_saved_answer_for_free(space):

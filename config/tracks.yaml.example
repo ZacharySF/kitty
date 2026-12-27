@@ -15,6 +15,7 @@ tracks:
   - trading infrastructure intern
   - market data intern
   sources:
+  - kaleb_index
   - simplify2027
   - vansh2027
   - speedyapply2027
@@ -57,6 +58,7 @@ tracks:
   - graphics intern
   - machine learning systems intern
   sources:
+  - kaleb_index
   - simplify2027
   - vansh2027
   - speedyapply2027
@@ -102,6 +104,7 @@ tracks:
   - processor architecture intern
   - chip design intern
   sources:
+  - kaleb_index
   - simplify2027
   - vansh2027
   - speedyapply2027
@@ -143,6 +146,7 @@ tracks:
   - robotics software intern
   - electronics engineering intern
   sources:
+  - kaleb_index
   - simplify2027
   - vansh2027
   - speedyapply2027
@@ -190,6 +194,7 @@ tracks:
   - compiler intern
   - software development intern
   sources:
+  - kaleb_index
   - simplify2027
   - vansh2027
   - speedyapply2027
@@ -231,6 +236,7 @@ tracks:
   - power electronics intern
   - instrumentation intern
   sources:
+  - kaleb_index
   - simplify2027
   - vansh2027
   - speedyapply2027
