@@ -106,6 +106,21 @@ _ALTERNATIVE = re.compile(
     r"(?:,?\s*or|/|through|to|[-–])\s*(?:a\s+|an\s+|rising\s+)?$",
     re.I,
 )
+#: A bachelor's student the way degree lists write it: "BA/BS or Master's", "B.S., M.S. or Ph.D. student".
+_BACHELOR = re.compile(r"\b(?:[Bb]achelor[\w'’]*|[Uu]ndergrad\w*|B\.?\s?[AS]\.?(?![\w'’]))")
+#: A level behind the student: "graduated with a bachelor's degree", "completed sophomore year".
+_FINISHED = re.compile(
+    r"\b(?:complet\w*|finish\w*|earn\w*|obtain\w*|receiv\w*|hold\w*|possess\w*|graduated with|have|has|after)\b[^,;.]{0,30}$", re.I
+)
+_EITHER = re.compile(r"\bor\b|/|\bas well as\b|\bthrough\b|^[\s,.]*(?:,|[–-]|&|\band\b)[\s,.]*$", re.I)
+#: The rest of a list of higher levels, whose own "or" offers nothing lower: "junior or senior", "master's or PhD".
+_MORE_OF_IT = re.compile(rf"(?:,|/|\b(?:or|and)\b)?\s*(?:{_GRAD.pattern}|{_STANDING.pattern})", re.I)
+#: One level on top of the other: "a bachelor's degree and currently pursuing a master's".
+_BOTH = re.compile(
+    r"\band\s+(?:(?:is|are|be|must|currently|actively|now|also)\s+)*"
+    r"(?:pursuing|enrolled|working|accepted|admitted|attending|entering|seeking)\b",
+    re.I,
+)
 _CONDITIONAL = re.compile(r"\b(?:if|unless|provided|subject to|depending on)\b", re.I)
 _ASSERTION_BOUNDARY = re.compile(r",|\b(?:and|with|while)\b", re.I)
 
@@ -144,6 +159,20 @@ def _alternative(clause: str, match: re.Match[str], allowed: re.Pattern[str]) ->
         if any(
             _ALTERNATIVE.fullmatch(clause[left.end():right.start()])
             for left, right in zip(group, group[1:])
+        ):
+            return True
+    return False
+
+
+def _lower_beside(clause: str, match: re.Match[str], lower: tuple[re.Pattern[str], ...]) -> bool:
+    """Whether a clause offers a lower level next to this one, in looser words than `_alternative` takes as proof."""
+    if _has_negation(clause):
+        return False
+    for other in (found for pattern in lower for found in pattern.finditer(clause)):
+        between = clause[min(other.end(), match.end()):max(other.start(), match.start())]
+        if (
+            not _FINISHED.search(clause[:other.start()]) and not _BOTH.search(between)
+            and _EITHER.search(_MORE_OF_IT.sub("", between))
         ):
             return True
     return False
@@ -195,7 +224,8 @@ def _qualification_verdict(
         requirements.append(("junior/senior standing", _STANDING))
 
     for text, is_title in ((title, True), (description, False)):
-        for clause in _clauses(text):
+        clauses = _clauses(text)
+        for clause in clauses:
             evidence = _quoted(clause)
             relevant = bool(_UNDERCLASS.search(clause) or _UNDERGRAD.search(clause))
             for pattern in (_UNDERCLASS, _UNDERGRAD):
@@ -217,15 +247,18 @@ def _qualification_verdict(
                     allowed = _UNDERGRAD if is_degree else _UNDERCLASS
                     if _alternative(clause, match, allowed):
                         continue
+                    alone = clause.lower() == match.group(0).lower()
+                    lower = (_BACHELOR, _UNDERCLASS) if is_degree else (_UNDERCLASS,)
+                    # A level alone on its line is a heading, or a row of a table when a lower one stands alone too.
+                    if _lower_beside(clause, match, lower) or (alone and any(allowed.fullmatch(other) for other in clauses)):
+                        uncertain = Verdict("ambiguous", f"unclear qualification — {evidence}")
+                        continue
                     if _has_negation(context):
                         uncertain = Verdict("ambiguous", f"unclear qualification — {evidence}")
                         continue
                     # A phrase alone is a qualification heading; contextual mentions
                     # (e.g. working with senior engineers) are not requirements.
-                    if (
-                        (is_title and pattern is not _STANDING) or _REQUIRED.search(context)
-                        or clause.lower() == match.group(0).lower()
-                    ):
+                    if (is_title and pattern is not _STANDING) or _REQUIRED.search(context) or alone:
                         return Verdict("ineligible", f"requires {phrase} — {evidence}"), None, None
                     uncertain = Verdict("ambiguous", f"unclear qualification — {evidence}")
 
