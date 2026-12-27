@@ -43,10 +43,14 @@ def _sync_now(ctx: Context, args: dict) -> Result:
     return Result("Started a GitHub backup", {"repo": backup.state(ctx.conn)["repo"]})
 
 
+def _sync_card(ctx: Context, args: dict) -> tuple[str, str]:
+    return "Start a GitHub backup now", f"Sends your notes to {_backup(ctx).state(ctx.conn)['repo'] or 'your repository'}. Rika read files or chats in this answer."
+
+
 TOOLS = (
     Tool("sync_status", "How the GitHub backup of the notes is doing: the repository, the last run, the next run "
          "and any problem. The owner sets the backup up in Settings → Backup; you cannot.",
          obj(), "read", _sync_status),
     Tool("sync_now", "Start a GitHub backup run now. Works only when the owner has connected a repository and "
-         "the backup is not paused.", obj(), "change", _sync_now),
+         "the backup is not paused.", obj(), "change", _sync_now, describe=_sync_card),
 )

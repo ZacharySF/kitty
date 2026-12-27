@@ -10,6 +10,11 @@ Each tool declares its effect:
   modules, starting a worker agent, shell commands): the loop asks for approval
   first, with the summary and detail from ``describe``.
 
+Files and agent chats (``reach``, off until the person turns it on) are other people's words
+too: once a turn has read them, a ``change`` that sends something on or outlives the turn, which
+says so by having a ``describe``, asks first as well. So no planted sentence travels by a kind of
+mail that sends itself, a backup or a remembered preference.
+
 Arguments are validated against the tool's schema before anything runs; a
 validation failure is reported back to the model and escalates the tier.
 """
@@ -48,6 +53,8 @@ class Result:
     undo: dict | None = None
     #: An event for the page, e.g. ``{"type": "navigate", "view": "calendar"}``.
     client: dict | None = None
+    #: A PNG or JPEG the model looks at with the result (kitty.core.rika.pictures).
+    picture: bytes | None = None
 
 
 @dataclass(frozen=True)
@@ -60,8 +67,10 @@ class Tool:
     undo: Callable[[Context, dict], None] | None = None
     #: The feature module that must be active, or None for the core.
     module: str | None = None
-    #: (summary, detail) for an approval card; outward tools only.
+    #: (summary, detail) for an approval card: every outward tool, and a change that asks once files or chats were read.
     describe: Callable[[Context, dict], tuple[str, str]] | None = None
+    #: It works on this computer's files or agent chats: offered only while the person allows it, and every use is listed.
+    reach: bool = False
 
     @property
     def reversible(self) -> bool:
@@ -150,6 +159,8 @@ def registry() -> dict[str, Tool]:
     from kitty.core.rika import (
         apply_tools,
         career_tools,
+        chat_tools,
+        file_tools,
         goal_tools,
         learning_tools,
         mail_tools,
@@ -165,7 +176,7 @@ def registry() -> dict[str, Tool]:
 
     tools = [*workspace_tools.TOOLS, *outward.TOOLS, *goal_tools.TOOLS, *mail_tools.TOOLS, *memory_tools.TOOLS,
              *sync_tools.TOOLS, *resume_tools.TOOLS, *study_tools.TOOLS, *plan_tools.TOOLS, *career_tools.TOOLS,
-             *apply_tools.TOOLS, *learning_tools.TOOLS, *sheet_tools.TOOLS]
+             *apply_tools.TOOLS, *learning_tools.TOOLS, *sheet_tools.TOOLS, *file_tools.TOOLS, *chat_tools.TOOLS]
     found = {tool.name: tool for tool in tools}
     if len(found) != len(tools):
         raise RuntimeError("Duplicate Rika tool name")
@@ -173,5 +184,9 @@ def registry() -> dict[str, Tool]:
 
 
 def available(app) -> dict[str, Tool]:
-    """The tools of this process's active modules."""
-    return {name: tool for name, tool in registry().items() if tool.module is None or tool.module in app.modules}
+    """The tools of this process's active modules, those for files and chats only while they are allowed (never in the demo)."""
+    from kitty.core.rika import reach
+
+    allowed = not app.settings.demo and reach.allowed(app.settings)
+    return {name: tool for name, tool in registry().items()
+            if (tool.module is None or tool.module in app.modules) and (allowed or not tool.reach)}

@@ -46,6 +46,7 @@ mod terminal;
 mod agents;
 mod worker;
 mod account;
+mod reach;
 mod rika;
 mod insights;
 mod jobs;
@@ -157,7 +158,10 @@ async fn run(options: Options) -> Result<(), String> {
     let packs = packs::Packs::open(&static_dir);
     // The door to Cram (`$KITTY_CRAM_DOOR`), which the worker names among its frames while Study may show it.
     let door = cram::Door::open(database.demo.is_some()).await;
-    let environment = [("KITTY_PACKS", packs.worker_env()), ("KITTY_CRAM_DOOR", door.as_ref().map(|door| door.port.to_string()).unwrap_or_default())];
+    // The worker runs this program again for Rika's searches (`rika-server reach`).
+    let program = std::env::current_exe().map(|path| path.display().to_string()).unwrap_or_default();
+    let environment = [("KITTY_PACKS", packs.worker_env()), ("KITTY_CRAM_DOOR", door.as_ref().map(|door| door.port.to_string()).unwrap_or_default()),
+                       ("KITTY_RIKA_SERVER", program)];
     let mut worker = Worker::start(&options.launch, &origin, &flags, &environment).await.map_err(|error| failed(&error))?;
     if let Some(door) = door.filter(|door| worker.frame_ports.contains(&door.port)) {
         door.serve(&origin, database.paths.root.join(".private"));
@@ -270,6 +274,10 @@ async fn main() {
     // Hidden and test-only: math generation and checks on stdin, for tests/test_math_parity.py.
     if std::env::args().nth(1).as_deref() == Some("math") {
         std::process::exit(math::test_command());
+    }
+    // What Rika reads on this computer: started by the worker (kitty.core.rika.reach) for one answer.
+    if std::env::args().nth(1).as_deref() == Some("reach") {
+        std::process::exit(reach::command());
     }
     let options = match options() {
         Ok(options) => options,

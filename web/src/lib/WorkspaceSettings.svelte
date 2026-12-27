@@ -40,6 +40,7 @@
   import RikaModelSettings from "./rika/RikaModelSettings.svelte";
   import RikaVoiceSettings from "./rika/RikaVoiceSettings.svelte";
   import EmailSettings from "./rika/settings/EmailSettings.svelte";
+  import ReachSettings from "./rika/settings/ReachSettings.svelte";
   import RoutingMemory from "./rika/settings/RoutingMemory.svelte";
   import "./settingsRows.css";
   import TagSettings from "./TagSettings.svelte";
@@ -128,7 +129,7 @@
         <section class="set-group" aria-label="Modules"><ModulePicker bind:overrides={moduleOverrides} onsaved={onchange} /></section>
         {#if moduleStore.modules}<ExternalModules modules={moduleStore.modules} onstate={adoptExternal} />{/if}
       {:else if shown === "notifications"}<QuietHours />
-      {:else if shown === "rika"}<RikaModelSettings {demo} /><RikaCustomise /><RikaVoiceSettings /><EmailSettings /><RoutingMemory />
+      {:else if shown === "rika"}<RikaModelSettings {demo} /><ReachSettings /><RikaCustomise /><RikaVoiceSettings /><EmailSettings /><RoutingMemory />
       {:else if shown === "accounts"}<AccountSettings />{#if applyai}<ApplyAccounts />{/if}
       {:else if shown === "keys"}<Keys />
       {:else if shown === "devices"}<Devices /><ConnectedApps /><PhoneSettings />

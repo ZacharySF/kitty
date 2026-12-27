@@ -56,8 +56,8 @@ def test_they_belong_to_the_resumes_module_and_only_the_opt_in_waits_for_a_tap()
     assert {name: (tool.effect, tool.reversible) for name, tool in TOOLS.items()} == {
         "list_resumes": ("read", False), "read_resume": ("read", False), "suggest_resume_line": ("change", True),
         "tailor_resume": ("change", False), "enable_resume_help": ("outward", False)}
-    assert set(TOOLS) <= set(tools.available(SimpleNamespace(modules=("resume",))))
-    assert not set(TOOLS) & set(tools.available(SimpleNamespace(modules=("applyai",))))
+    assert set(TOOLS) <= set(tools.available(SimpleNamespace(settings=SimpleNamespace(demo=True), modules=("resume",))))
+    assert not set(TOOLS) & set(tools.available(SimpleNamespace(settings=SimpleNamespace(demo=True), modules=("applyai",))))
 
 
 @pytest.mark.parametrize("name, args", [

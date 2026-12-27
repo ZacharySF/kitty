@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { conversationBlocks, costLabel, dayTitle, entryKey, holdLeft, holdClock, mergeEntries, mailLine, rikaSocketUrl, saysOnlyWhatItDid, sinceLabel, usageReadout, usd, voiceEnabled } from '../src/lib/rika/rika.ts';
+import { conversationBlocks, costLabel, dayTitle, difference, entryKey, holdLeft, holdClock, mergeEntries, mailLine, replyParts, rikaSocketUrl, saysOnlyWhatItDid, sinceLabel, usageReadout, usd, voiceEnabled } from '../src/lib/rika/rika.ts';
 
 test('voice is the voice module with its pack installed: otherwise Rika is text only', () => {
   assert.equal(voiceEnabled({ enabled: ['workspace', 'voice'] }), true);
@@ -266,4 +266,16 @@ test('a question sits under the reply that asks it, even when the page stamped t
   const reply = { kind: 'message', id: 'm', role: 'rika', text: 'Which day?', created_at: '2026-11-14T10:00:00.250Z' };
   const merged = mergeEntries([reply], [{ kind: 'plan', ...plan, created_at: askedAt(plan, reply) }]);
   assert.deepEqual(merged.map(entryKey), ['message:m', 'plan:p']);
+});
+
+test('a reply is words and links to files and agent chats; other brackets stay words, and half a link shows its label', () => {
+  assert.deepEqual(replyParts('In [plan.md, line 3](file:~/a%20b/plan.md#3) and [Fix it, 24 Dec](chat:omp/01#7).'), [
+    { text: 'In ' }, { text: 'plan.md, line 3', link: 'file:~/a%20b/plan.md#3' }, { text: ' and ' }, { text: 'Fix it, 24 Dec', link: 'chat:omp/01#7' }, { text: '.' }]);
+  assert.deepEqual(replyParts('a[0] and [web](https://example.test)'), [{ text: 'a[0] and [web](https://example.test)' }]);
+  assert.deepEqual(replyParts('See [plan.md](file:~/pl'), [{ text: 'See plan.md' }]);
+});
+
+test('an approval to write a file is its lines that come and go; any other is words', () => {
+  assert.deepEqual(difference({ tool: 'edit_file', detail: '@@ -1 +1 @@\n-rest\n+run\n@@ -9 +9 @@\n same' }).map((line) => line.kind), ['removed', 'added', 'place', 'same']);
+  assert.equal(difference({ tool: 'run_command', detail: '- not a difference' }), null);
 });

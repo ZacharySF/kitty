@@ -17,7 +17,7 @@ from rich.markup import escape
 from kitty.cli.common import error_console
 from kitty.cli.root import app
 
-#: Top-level commands first (init … mcp), then the command groups (resumes … policy).
+#: Top-level commands first (init … mcp), then the command groups (resumes … rika).
 _REGISTRATION_ORDER = (
     "onboarding",
     "jobs",
@@ -38,6 +38,7 @@ _REGISTRATION_ORDER = (
     "notes",
     "effects",
     "policy",
+    "rika",
 )
 for _name in _REGISTRATION_ORDER:
     importlib.import_module(f"kitty.cli.{_name}")

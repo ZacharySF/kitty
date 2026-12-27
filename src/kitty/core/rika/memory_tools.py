@@ -27,6 +27,10 @@ def _remember_preference(ctx: Context, args: dict) -> Result:
                   undo={"id": item["id"], "text": item["text"], "updated_at": item["updated_at"]})
 
 
+def _remember_card(ctx: Context, args: dict) -> tuple[str, str]:
+    return f"Remember: {args['text']}", "Rika read files or chats in this answer. She follows what she remembers from now on, in replies to email too."
+
+
 def _undo_remember_preference(ctx: Context, undo: dict) -> None:
     try:
         current = memory.preference(ctx.conn, undo["id"])
@@ -43,5 +47,5 @@ TOOLS = (
          obj(("query",), query=string("Words to look for", maximum=300)), "read", _search_memory),
     Tool("remember_preference", "Remember a lasting preference the user stated, in one short sentence in their words.",
          obj(("text",), text=string("The preference", maximum=memory.PREFERENCE_MAX)),
-         "change", _remember_preference, _undo_remember_preference),
+         "change", _remember_preference, _undo_remember_preference, describe=_remember_card),
 )

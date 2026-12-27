@@ -132,6 +132,10 @@ async function fakeBackend(context, { routes = ROUTES, mailbox = MAILBOX, drafts
       state.mail.drafts = state.mail.drafts.map((item) => (item.id === next.id ? next : item));
       return json({ draft: next });
     }
+    if (path === "/api/rika/reach") {
+      if (body) state.reach = body.files_and_omp;
+      return json({ files_and_omp: state.reach ?? false });
+    }
     if (path === "/api/rika/memory") return json({ preferences: state.prefs });
     if (path === "/api/rika/preferences") {
       const preference = { id: state.nextPref++, text: body.text, source: "added", created_at: iso(), updated_at: iso() };
@@ -304,6 +308,23 @@ test("How she answers: a choice is kept as a preference and replaces the other o
   await until(() => backend.posts.length === 3, "the replacement");
   assert.equal(backend.posts[1].path, "/api/rika/preferences/10/delete");
   assert.equal(backend.state.prefs.at(-1).text, "Give detailed replies and explain the reasoning");
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("Files and omp: off at first, one press lets her read, and one line says where it goes", async () => {
+  const { page, backend, problems, context } = await open("settings/rika");
+  const part = region(page, "What she can read");
+  const control = part.getByRole("switch", { name: "Files and omp" });
+  await part.getByText("What she reads goes to the model she talks on.").waitFor();
+  await page.waitForFunction(() => !document.querySelector('[aria-label="What she can read"] [role="switch"]').disabled);
+  assert.equal(await control.getAttribute("aria-checked"), "false");
+  await control.click();
+  await until(() => backend.state.reach === true, "the switch");
+  await page.waitForFunction(() => document.querySelector('[aria-label="What she can read"] [role="switch"]').getAttribute("aria-checked") === "true");
+  if (process.env.SHOTS) await part.screenshot({ path: `${process.env.SHOTS}/switch.png` });
+  await control.press("Space");
+  await until(() => backend.state.reach === false, "off again");
   assert.deepEqual(problems, []);
   await context.close();
 });
