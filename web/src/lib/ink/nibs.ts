@@ -56,7 +56,7 @@ function dab(samples: Samples, i: number, nib: Nib, width: number, fine: number,
   // Which way it goes, over about three pixels however far apart the samples are.
   let a = at, b = at;
   for (let j = 1; j < 4 && Math.hypot(samples[b] - samples[a], samples[b + 1] - samples[a + 1]) < 3 * fine; j++) { a = Math.max(0, i - j) * STRIDE; b = Math.min(count - 1, i + j) * STRIDE; }
-  const ink = INKS[nib], here = { hard: even ? ink.loose(speed) : p / some, speed, lean: lean(tx / some, ty / some), way: Math.atan2(samples[b + 1] - samples[a + 1], samples[b] - samples[a]), edge: edgeOf(tx / some, ty / some) };
+  const ink = INKS[nib], here = { hard: even ? ink.loose(speed, i) : p / some, speed, lean: lean(tx / some, ty / some), way: Math.atan2(samples[b + 1] - samples[a + 1], samples[b] - samples[a]), edge: edgeOf(tx / some, ty / some) };
   const r = (width / 2) * ink.wide(here), level = ink.dark ? Math.round((LEVELS - 1) * clamp(ink.dark(here))) : LEVELS - 1;
   return [x / all, y / all, Math.max(r, width * 0.04), level];
 }

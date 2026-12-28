@@ -22,8 +22,8 @@ export type Ink = {
   taper?: number;
   /** Both ends run out over this many widths, down to `least` of the width, with any pen. */
   ends?: { over: number; least: number };
-  /** What stands in for the pressure where there is none, by the speed: a quick line is a light one. */
-  loose(speed: number): number;
+  /** What stands in for the pressure where there is none, by the speed: a quick line is a light one. `n`: samples since it began. */
+  loose(speed: number, n: number): number;
   /** Its ends are cut off straight. */
   flat?: true;
   /** It is brightest when it is written, and settles (fresh.ts). */
@@ -38,7 +38,8 @@ const yields = (give: number, p: number) => (1 - give + 2 * give * press(p)) / (
 /** A pencil held low lies on its side: broad and faint. */
 const flat = (lean: number) => ease((lean - 42) / 24);
 const quick = (speed: number) => 0.62 - 0.42 * clamp(speed / 1.6);
-const loose = (speed: number) => 0.22 + 0.78 / (1 + (speed / 0.35) ** 1.3);
+/** From the middle on: a dot stands still, and is not the hardest press there is. */
+const loose = (speed: number, n: number) => 0.5 + (0.78 / (1 + (speed / 0.35) ** 1.3) - 0.28) * (1 - 0.7 ** n);
 
 export const INKS: Record<Nib, Ink> = {
   even: { name: "Even line", wide: () => 0.9, most: 0.9, loose },

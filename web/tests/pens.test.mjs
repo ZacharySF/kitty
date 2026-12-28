@@ -68,6 +68,8 @@ test("the brush goes from a hair to a finger, and every stroke ends in a point",
   for (const at of [0, 1]) assert.ok(width("brush", line(0.9), at) < width("brush", line(0.9)) * 0.15, `it does not run out at ${at}`);
   const dot = dabs("brush", record([[0, 5, 5, 0.6]]));
   assert.ok(dot[2] > 1.5, "a dot has no body");
+  // With a mouse a dot is one of middling pressure, not the hardest.
+  assert.ok(dabs("brush", record([[0, 5, 5, 0.5]]))[2] < 2.2);
   // A tap trembles by a pixel or two: still a dot.
   assert.ok(Math.max(...Array.from({ length: 3 }, (_, i) => dabs("brush", record([[0, 5, 5, 0.6], [8, 6, 5, 0.61], [16, 6.5, 5.5, 0.6]]))[i * 4 + 2])) > 1.2);
 });
