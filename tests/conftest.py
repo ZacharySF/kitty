@@ -19,6 +19,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 # Tests never touch the owner's OS keyring: off for this process and every child it starts.
 os.environ["KITTY_KEYRING"] = "none"
+# Nor the address of the owner's open Study: a server takes any free port for its own (server/src/cram).
+os.environ["KITTY_STUDY_PORT"] = "0"
 
 
 @pytest.fixture(autouse=True)
