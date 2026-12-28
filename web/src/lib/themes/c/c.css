@@ -39,10 +39,6 @@
   background: color-mix(in srgb, var(--c-blood) 60%, transparent);
 }
 
-:root[data-theme="c"] .brand-dot {
-  color: #e0525f;
-}
-
 /* Keyboard focus: the blood glow, with a red diamond pinned to the ring's top-left corner. */
 :root[data-theme="c"] .theme-focus[data-focus-style="glow"]::before {
   box-shadow:

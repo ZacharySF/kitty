@@ -1,3 +1,4 @@
+import "@fontsource-variable/fredoka";
 import type { ThemeModule } from "../contract";
 import Art from "./Art.svelte";
 import EmptyArt from "./EmptyArt.svelte";
