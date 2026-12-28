@@ -11,7 +11,7 @@
   import Tile from "../ui/Tile.svelte";
   import UndoBar from "../UndoBar.svelte";
   import type { View } from "../workspace";
-  import { usePageMenu, useWorkspaceContext } from "../workspaceContext.svelte";
+  import { usePageList, usePageMenu, useWorkspaceContext } from "../workspaceContext.svelte";
   import { sought } from "./handoff.svelte";
   import OpenJob from "./OpenJob.svelte";
   import RankDialog from "./RankDialog.svelte";
@@ -28,6 +28,7 @@
   } = $props();
   const pane = useWorkspaceContext();
   const phone = new MediaQuery("max-width: 760px");
+  usePageList(() => phone.current ? null : { label: "jobs" });
   const demo = $derived(workspace?.demo ?? true);
   const PAGE = 60;
   type Show = "new" | "saved" | "skipped" | "all";

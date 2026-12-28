@@ -35,6 +35,16 @@
   const trail = $state<WorkspaceTrail>({ section: null, root: null, nodes: [] });
   let status = $state<SaveStatus | null>(null);
   const head = $state<PageHeadParts>({ tabs: null, list: null, menu: [], actions: null });
+  let loader = $state<Loader>();
+  /** The page's own list at the left, for the sidebar. While the next page's code is on its way, what the last one said stands. */
+  let list = $state<"none" | "open" | "folded">("none");
+  $effect(() => {
+    const now = head.list ? (head.list.folded ? "folded" : "open") : loader ? null : "none";
+    // A page that goes and the loader after it change in one update: only what is left at its end counts.
+    let gone = false;
+    queueMicrotask(() => { if (now && !gone) list = now; });
+    return () => { gone = true; };
+  });
   /** A place of several pages goes by its own name; one of a single page, by that page's ("Rika", whose place is "Chat"). */
   const title = $derived((place && (place.tabs.length > 1 || place.inside.length) ? place.label : navItem(view, activeModules.views)?.label) ?? "");
   provideWorkspaceContext({
@@ -75,6 +85,7 @@
 
   export function breadcrumbs() { return trail; }
   export function saveStatus() { return status; }
+  export function ownList() { return list; }
   export function hasUnsavedChanges(): boolean {
     if (view === "profile") return profile?.hasUnsavedChanges() ?? false;
     if (view === "workshop") return workshop?.hasUnsavedChanges() ?? false;
@@ -96,7 +107,7 @@
       home?.focusSearch();
       return true;
     }
-    if (event.key === "]" && head.list) {
+    if (event.key === "]" && head.list?.toggle) {
       event.preventDefault();
       head.list.toggle();
       return true;
@@ -108,7 +119,7 @@
   }
 </script>
 
-{#snippet pending()}<Loader kind="view" label="rika! is waking up…" />{/snippet}
+{#snippet pending()}<Loader bind:this={loader} kind="view" label="rika! is waking up…" />{/snippet}
 <!-- Home's cards and Cram's panes stand on the backdrop itself. -->
 {#if !BARE.includes(view)}
   <PageHead {view} {place} {title} {trail} {status} {head} {onview} counts={{ queue: workspace?.counts?.queued, pipeline: workspace?.counts?.applications }} onrika={view === "rika" ? undefined : () => rika.show()} />
