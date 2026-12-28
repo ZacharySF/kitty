@@ -70,7 +70,7 @@ test("the desktop's pen writes with its pressure, tilt and every sample, and its
   await page.mouse.up();
   const [ink, ...more] = await elements(page);
   assert.equal(more.length, 0, "the mouse double drew too");
-  assert.equal(ink.nib, "fountain");
+  assert.equal(ink.nib, "even");
   const kept = unpack(ink.ink).samples;
   assert.equal(kept.length / STRIDE, samples.length);
   samples.forEach(([time, x, y, p, tx, ty], i) => {
@@ -106,7 +106,7 @@ test("the eraser end erases, the upper button moves the page, the lower one pick
 
 test("the wet ink is the ink that stays: nothing jumps when the pen lifts", async (t) => {
   const page = await open(t);
-  for (const name of ["Fountain pen", "Ballpoint", "Pencil"]) {
+  for (const name of ["Even line", "Fountain pen", "Brush", "Fresh ink"]) {
     const tool = page.getByRole("toolbar", { name: "Drawing tools" }).getByRole("button", { name: "Pen", exact: true });
     await tool.click();
     await page.getByRole("button", { name, exact: true }).click();
@@ -284,7 +284,7 @@ test("the precise eraser leaves what it does not touch, as one step back", async
   await give(page, stroke(path([[500, 340], [500, 460]])));
   const pieces = await elements(page);
   assert.equal(pieces.length, 2);
-  assert.ok(pieces.every((e) => e.w > 170 && e.w < 200 && e.kind === "pen" && e.nib === "fountain"), JSON.stringify(pieces.map((e) => e.w)));
+  assert.ok(pieces.every((e) => e.w > 170 && e.w < 200 && e.kind === "pen" && e.nib === "even"), JSON.stringify(pieces.map((e) => e.w)));
   assert.equal(new Set(pieces.map((e) => e.id)).size, 2);
   await page.keyboard.press("Control+z");
   assert.equal((await elements(page)).length, 1);

@@ -61,6 +61,8 @@ const harness = {
   calls, server, failSaves: false,
   /** Pages whose opening fails, or takes its time. */
   failOpen: 0, slowOpen: 0,
+  /** How many pages the next PDF has. */
+  deck: 3,
   /** What kitty would have saved for page `id`: title, canvas and outline text. */
   saved: (id) => ({ title: blocks(id).root.text, revision: blocks(id).revision, document: structuredClone(pages.get(id).document),
     blocks: blocks(id).blocks.map((item) => ({ id: item.id, text: item.text, type: item.type })) }),
@@ -105,6 +107,16 @@ const pageMaps = new Map();
 // `status` is the save state Notes reports to its workspace tab dot.
 harness.status = null;
 
+/** A made-up slide, 4 : 3: one broad bar on its ground, white on black when it is turned dark. */
+function slidePicture(query) {
+  const wide = +query.get("width"), high = Math.round(wide * 0.75), left = +(query.get("left") ?? 0), top = +(query.get("top") ?? 0), part = query.has("left"), dark = query.get("dark") === "1";
+  const canvas = new OffscreenCanvas(part ? Math.min(1024, wide - left) : wide, part ? Math.min(1024, high - top) : high), ctx = canvas.getContext("2d");
+  ctx.fillStyle = dark ? "#000" : "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = dark ? "#fff" : "#000";
+  ctx.fillRect(wide * 0.1 - left, high * 0.2 - top, wide * 0.8, high * 0.1);
+  return canvas.convertToBlob();
+}
 const build = createBuildStub();
 window.fetch = async (input, init = {}) => {
   const answer = build.fetch(input, init);
@@ -122,6 +134,10 @@ window.fetch = async (input, init = {}) => {
   if (path === "/notes" && method === "GET") {
     return json({ folders: [], notebooks, pages: [...pages.keys()].map(summary), preferences });
   }
+  if (path === "/notes/slides" && method === "POST") return json({ file: "a".repeat(32), pages: Array.from({ length: harness.deck }, () => [960, 720]) });
+  if (path === "/notes/slides/export" && method === "POST") return json({ task: { id: "t", status: "completed", result: { id: "e".repeat(32) } } });
+  if (path === `/notes/slides/export/${"e".repeat(32)}`) return new Response("%PDF-made up", { headers: { "Content-Type": "application/pdf" } });
+  if (/^\/notes\/slides\/a{32}\/\d+$/.test(path)) return new Response(await slidePicture(url.searchParams), { headers: { "Content-Type": "image/png" } });
   if (path === "/notes/pen") return json({ file: "data/pen-check.json" });
   if (path === "/notes/preferences" && method === "POST") {
     preferences = { allow_ai: body.allow_ai, retention_days: body.retention_days, revision: preferences.revision + 1 };

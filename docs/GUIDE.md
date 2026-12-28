@@ -585,12 +585,30 @@ under Connections. Scanned PDFs are not read (no OCR), nor are other apps' noteb
 
 The canvas has no edges. The wheel pans, Ctrl + wheel or a pinch zooms, Space with a drag
 pans. Tools have single keys (`?` lists them). The pill's ⋯ has the shapes, sizes, paper,
-snapping, images and PDFs, layers and a **Text outline**: every text on the canvas as a list,
+snapping, images, layers and a **Text outline**: every text on the canvas as a list,
 for the keyboard and screen readers.
 
-A line's width follows the pen's pressure, or the speed when there is none. Press the pen button
-again to choose a fountain pen, a ballpoint or a pencil, which shades when you tilt it. A palm that
-rests while the pen is near is ignored; **Pen only** keeps fingers from drawing at any time. In full
+Press the pen button again to choose the pen; each remembers its size:
+
+- **Even line** has one width, however hard you press.
+- **Fountain pen** has a broad nib: thin one way, full the other. It turns with the way you hold the pen.
+- **Brush** goes from a hair to a finger by how hard you press, and every stroke ends in a point.
+- **Fresh ink** is the brightest thing on the page and settles into a soft grey over a minute.
+
+The highlighter is a broad band behind your words. It pulls itself straight along a nearly straight
+line. What you wrote with the pens there were before looks as it did.
+
+A page is plain. ⋯ → **Paper** has two others:
+
+- **Engineering pad**: faint green squares of 5 mm, every fifth line a little stronger. A clean shape
+  (below) catches on them.
+- **Slides…** lays the pages of a PDF (up to 64 MB) under your pen, one below the other, turned dark,
+  with room beside them. Dropping a PDF on the page does the same, and another one goes below. The
+  eraser and the loop leave slides alone. ⋯ turns the slide in the middle back to its own colours;
+  another paper takes them all away, and Undo brings them back. The PDF stays on this computer. The
+  page's ⋯ → **Export as PDF** gives you the slides with your ink on and beside them.
+
+A palm that rests while the pen is near is ignored; **Pen only** keeps fingers from drawing at any time. In full
 screen two taps at the middle of the left or right edge turn the page. The round target under the
 zoom brings the whole drawing into sight, never larger than it was drawn.
 
