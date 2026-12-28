@@ -47,7 +47,7 @@ can add any good features from the current rika resume workshop into this".
 
 11. **One score, with its limits** (2026-12-27: the owner and Kaleb Kim put their two resume tools together). Fit and
     Quality are the score of kalebtkim/internships, copied at a pinned commit (`web/src/vendor/internships`,
-    `scripts/vendor-resume-score.mjs`) and run in the page on the words of its own drawing, so no PDF is read twice and
+    `scripts/vendor-internships.mjs`) and run in the page on the words of its own drawing, so no PDF is read twice and
     nothing is sent anywhere. Until then the page gave no percentage. The number always stands with its range and with
     what real resumes score. It never picks which resume is sent: measured on eight real ones, it put the wrong one first
     for three kinds of job. rika!'s facts decide what is offered: a skill that no fact supports is only named as missing.

@@ -8,9 +8,11 @@ function, which is what makes cross-source dedupe and provenance automatic.
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import timedelta
+from pathlib import Path
 from typing import Iterable, Sequence
 
 from kitty.config import ViewFilters
@@ -100,6 +102,30 @@ def _in_clause(column: str, values: Sequence[str], params: list[object]) -> str:
     return f"{column} IN ({placeholders})"
 
 
+#: What somebody types for a longer name in a posting, after kalebtkim/internships; server/src/jobs/filter.rs reads it too.
+_WORDS: dict[str, str] = json.loads(Path(__file__).with_name("job_words.json").read_text(encoding="utf-8"))
+_TERM = re.compile(r'(-?)(?:"([^"]+)"|(\S+))')
+_APART = str.maketrans("/,()|", "     ")
+#: All that a search looks at, as words with a space on either side: title, company, place, and the skills and majors the posting names.
+_SAID = ("(' ' || replace(replace(replace(replace(replace(j.title || ' ' || c.display_name || ' ' || COALESCE(j.location, '') || ' ' || "
+         "COALESCE((SELECT f.skills || f.majors FROM job_facts f WHERE f.job_id = j.id), ''), '/', ' '), ',', ' '), '(', ' '), ')', ' '), '|', ' ') || ' ')")
+
+
+def search_terms(text: str) -> list[tuple[bool, list[str]]]:
+    """A search as what a job has to have, each as LIKE patterns of which one will do: every word, wherever it stands; not the ones
+    with a minus. Words in quotes stand together, and a word of one or two letters is a whole word."""
+    found = []
+    for minus, quoted, bare in _TERM.findall(text):
+        term = " ".join((quoted or bare).translate(_APART).split()).lower()
+        if not term.strip("-"):
+            continue
+        whole = bool(quoted) or len(term) <= 2
+        spellings = [term, *([] if quoted else filter(None, [_WORDS.get(term)]))]
+        escaped = [re.sub(r"([\\%_])", r"\\\1", spelling) for spelling in spellings]
+        found.append((bool(minus), [f"% {one} %" if whole and at == 0 else f"%{one}%" for at, one in enumerate(escaped)]))
+    return found
+
+
 def _where(filt: JobFilter) -> tuple[str, list[object]]:
     """Build the WHERE clause and parameters for a JobFilter."""
     clauses: list[str] = []
@@ -153,20 +179,20 @@ def _where(filt: JobFilter) -> tuple[str, list[object]]:
     if filt.company_text and filt.company_text.strip():
         clauses.append("instr(lower(c.display_name), lower(?)) > 0")
         params.append(filt.company_text.strip())
-    if filt.text:
-        like = f"%{filt.text.strip()}%"
-        clauses.append("(j.title LIKE ? OR c.display_name LIKE ? OR j.location LIKE ?)")
-        params.extend([like, like, like])
+    for left_out, spellings in search_terms(filt.text or ""):
+        clauses.append(f"{'NOT ' if left_out else ''}({' OR '.join([f"{_SAID} LIKE ? ESCAPE '\\'"] * len(spellings))})")
+        params.extend(spellings)
 
     where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
     return where, params
 
 
+#: What somebody typed, else what the source says, else what the posting's own text does.
+_DEADLINE = "COALESCE(j.deadline_at, j.source_deadline_at, (SELECT f.deadline FROM job_facts f WHERE f.job_id = j.id))"
 _ORDER_SQL = {
     "newest": " ORDER BY COALESCE(j.posted_at, j.first_seen_at) DESC, j.id DESC",
     "company": " ORDER BY c.display_name COLLATE NOCASE, j.title COLLATE NOCASE, j.id DESC",
-    "deadline": " ORDER BY COALESCE(j.deadline_at, j.source_deadline_at) IS NULL, "
-                "COALESCE(j.deadline_at, j.source_deadline_at), j.id DESC",
+    "deadline": f" ORDER BY {_DEADLINE} IS NULL, {_DEADLINE}, j.id DESC",
     # Unknown scores sort last; zero and negative scores remain meaningful.
     "score": " ORDER BY j.like_score IS NULL, j.like_score DESC, "
              "COALESCE(j.posted_at, j.first_seen_at) DESC, j.id DESC",
