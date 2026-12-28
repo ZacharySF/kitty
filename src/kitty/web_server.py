@@ -473,7 +473,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         # LearnHarness's fixed frame plus this process's framed module servers (kitty.web_external_modules).
         frames = " ".join(f"http://127.0.0.1:{port}" for port in (3210, *self.server.app.frame_ports()))
-        self.send_header("Content-Security-Policy", f"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data:; font-src 'self'; connect-src 'self'; frame-src {frames}; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        self.send_header("Content-Security-Policy", f"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src {frames}; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         for key, value in self.response_headers.items():
             self.send_header(key, value)
         if download:

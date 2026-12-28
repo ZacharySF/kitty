@@ -52,7 +52,7 @@ const EXECUTE: &str = "/api/effects/execute";
 const DENY: &str = "/api/effects/deny";
 /// The worker's side of these routes (`kitty.web_effects_worker`); never a page's.
 const INTERNAL: &str = "/api/internal/effects";
-const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data:; font-src 'self'; connect-src 'self'; frame-src http://127.0.0.1:3210; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src http://127.0.0.1:3210; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
 /// The database the worker opened and this launch's window session.
 struct Effects {

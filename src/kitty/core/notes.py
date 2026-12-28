@@ -8,6 +8,7 @@ import json
 import math
 import os
 import re
+import shutil
 import sqlite3
 import uuid
 from contextlib import nullcontext
@@ -34,7 +35,7 @@ MAX_PAGES = 500
 MAX_PIXELS = 16_000_000
 ID = re.compile(r"[a-zA-Z0-9_-]{1,80}\Z")
 COLOR = re.compile(r"#[0-9a-fA-F]{6}\Z")
-KINDS = frozenset({"pen", "highlighter", "text", "sticky", "rect", "ellipse", "line", "arrow", "connector", "image"})
+KINDS = frozenset({"pen", "highlighter", "text", "sticky", "rect", "ellipse", "line", "arrow", "connector", "image", "box"})
 
 
 class NotesError(ValueError):
@@ -183,8 +184,8 @@ def normalize(value: Any, conn: sqlite3.Connection | None = None) -> dict:
                     raise NotesError("Stroke point must be x, y, pressure")
                 item["points"].append([number(point[0]), number(point[1]), number(point[2], 0, 1)])
         if "at" in element:
-            if kind not in {"pen", "highlighter"}:
-                raise NotesError("Only a stroke knows when it was written")
+            if kind not in {"pen", "highlighter", "box"}:
+                raise NotesError("Only a stroke or a box knows when it was written")
             item["at"] = integer(element["at"])
         if kind in {"text", "sticky"}:
             item["text"] = text(element.get("text", ""), 20_000)
@@ -250,6 +251,20 @@ def _invalid_slides():
 
 def _invalid_point():
     raise NotesError("Line point must be x, y, pressure")
+
+
+def sweep_sounds(conn: sqlite3.Connection, data_dir: Path) -> int:
+    """Remove what was recorded on pages that are gone for good (purged from Trash); how many pages that were.
+
+    A page's sounds are a folder named after its block (server/src/notes/sounds.rs), so nothing else has to know them."""
+    root = data_dir / "notes-sounds"
+    if not root.is_dir() or root.is_symlink():
+        return 0
+    gone = [folder for folder in root.iterdir() if folder.is_dir() and not folder.is_symlink()
+            and not conn.execute("SELECT 1 FROM blocks WHERE id=?", (folder.name,)).fetchone()]
+    for folder in gone:
+        shutil.rmtree(folder)
+    return len(gone)
 
 
 # Note pages live in the block backend (kitty.core.blocks): a `page` root block with the

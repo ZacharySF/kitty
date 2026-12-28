@@ -34,7 +34,7 @@ from kitty.core.blocks.pagedoc import TAG_KEY, Block, OrderedPageDoc
 #: Fixed namespace so a canvas element always maps to the same block ID.
 NAMESPACE = uuid.UUID("5d2b9c1e-4a7f-4e4b-9b39-0c7f0c3b6a11")
 ELEMENT_TYPES = {"pen": "ink", "highlighter": "ink", "text": "text_box", "sticky": "sticky", "rect": "shape",
-                 "ellipse": "shape", "line": "shape", "arrow": "shape", "connector": "connector", "image": "image"}
+                 "ellipse": "shape", "line": "shape", "arrow": "shape", "box": "shape", "connector": "connector", "image": "image"}
 TEXT_KINDS = frozenset({"text", "sticky"})
 CANVAS_SETTINGS = ("version", "grid", "snap", "background", "slides", "layers")
 CANVAS_TYPES = frozenset(ELEMENT_TYPES.values())

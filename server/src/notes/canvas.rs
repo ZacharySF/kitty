@@ -26,7 +26,7 @@ const MAX_SAMPLES: usize = 20_000;
 const MAX_SLIDES: usize = 1000;
 /// What a pen can be; a highlighter's is `band`, or none before there was one.
 pub const NIBS: [&str; 7] = ["even", "broad", "brush", "fresh", "fountain", "ball", "pencil"];
-const KINDS: [&str; 10] = ["pen", "highlighter", "text", "sticky", "rect", "ellipse", "line", "arrow", "connector", "image"];
+const KINDS: [&str; 11] = ["pen", "highlighter", "text", "sticky", "rect", "ellipse", "line", "arrow", "connector", "image", "box"];
 const NOTE_TAGS: [&str; 4] = ["todo", "important", "question", "definition"];
 const BACKGROUNDS: [&str; 6] = ["blank", "engineering", "lined", "grid", "dotted", "cornell"];
 const SETTINGS: [&str; 6] = ["version", "grid", "snap", "background", "slides", "layers"];
@@ -49,6 +49,11 @@ fn uuid5(name: &str) -> String {
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     let hex = hex::encode(bytes);
     format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..])
+}
+
+/// `convert._element_block_id`.
+pub fn element_block_id(page_id: &str, element: &str) -> String {
+    uuid5(&format!("{page_id}/element/{element}"))
 }
 
 pub fn canvas_block_id(page_id: &str) -> String {
@@ -241,8 +246,8 @@ pub fn normalize(value: &Value, conn: Option<&Connection>) -> Done<Map<String, V
             item.insert("points".into(), Value::Array(clean));
         }
         if let Some(at) = element.get("at") {
-            if !matches!(kind, "pen" | "highlighter") {
-                return Err(bad("Only a stroke knows when it was written"));
+            if !matches!(kind, "pen" | "highlighter" | "box") {
+                return Err(bad("Only a stroke or a box knows when it was written"));
             }
             item.insert("at".into(), integer(at, 1, MAX_INTEGER)?.into());
         }
@@ -409,7 +414,7 @@ pub fn canvas_specs(page_id: &str, document: &Map<String, Value>) -> Done<Vec<Sp
         let eid = element["id"].as_str().ok_or_else(internal)?;
         props.insert("element_id".into(), eid.into());
         let text = element.get("text").and_then(Value::as_str).unwrap_or("").to_owned();
-        specs.push(Spec { id: uuid5(&format!("{page_id}/element/{eid}")), parent: canvas_id.clone(), kind: element_type(kind).into(), props, text });
+        specs.push(Spec { id: element_block_id(page_id, eid), parent: canvas_id.clone(), kind: element_type(kind).into(), props, text });
     }
     if !run.is_empty() {
         specs.push(ink_spec(page_id, &canvas_id, &run)?);

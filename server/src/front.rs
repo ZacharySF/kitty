@@ -42,7 +42,7 @@ pub const MAX_BODY: u64 = 20 * 1024 * 1024;
 const MAX_LARGE_BODY: u64 = 90 * 1024 * 1024;
 const LARGE_BODIES: [&str; 3] = ["/api/notes/slides", "/api/notes/slides/export", "/api/notes/import"];
 const INGRESS: &str = "/api/ingress";
-const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data:; font-src 'self'; connect-src 'self'; frame-src http://127.0.0.1:3210; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src http://127.0.0.1:3210; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 /// The worker's own route for its external modules' state (`kitty.web_external_modules`).
 const EXTERNAL_PATH: &str = "/api/external-modules";
 /// Element view scripts of external modules, served by the worker (`RequestHandler._module_asset`).
