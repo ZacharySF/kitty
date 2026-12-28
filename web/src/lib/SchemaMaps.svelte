@@ -1050,6 +1050,8 @@
     if (!erasing.erased) { remember(); erasing.erased = true; }
     current.graph.strokes = current.graph.strokes.filter(s => !hit.has(s.id));
   }
+  /** Strokes of fresh ink written since the map was opened: they settle, the others have. */
+  const freshInk = new Set<string>();
   /** Attaches the lifted stroke to the nearest shown topic, relative to that topic; a scribble strikes out the ink under it. */
   function finishInk({start: [x, y], stroke, fine}: Writing, {samples, scribbled}: ReturnType<Writing["end"]>) {
     if (!current) return;
@@ -1061,7 +1063,9 @@
     if (!owner) { error = "Add a topic first: ink sticks to the nearest topic."; return; }
     if (strokes.length >= MOST_STROKES) { error = `A map holds at most ${MOST_STROKES} ink strokes; erase some first.`; return; }
     remember();
-    current.graph.strokes = [...strokes, {id: crypto.randomUUID(), node: owner.id, nib: stroke.nib, ink: pack(moved(samples, x - owner.x, y - owner.y), scaleFor(1 / fine))}];
+    const id = crypto.randomUUID();
+    if (stroke.nib === "fresh") freshInk.add(id);
+    current.graph.strokes = [...strokes, {id, node: owner.id, nib: stroke.nib, ink: pack(moved(samples, x - owner.x, y - owner.y), scaleFor(1 / fine))}];
   }
   /** Selects every shown topic whose centre lies inside the barrel-button loop. */
   function finishLasso(loop: [number, number][]) {
@@ -2125,7 +2129,7 @@
               <g class="ink" aria-hidden="true">
                 {#each current.graph.strokes ?? [] as s (s.id)}
                   {@const owner = shownById.get(s.node)}
-                  {#if owner}<path transform={`translate(${owner.x},${owner.y})`} d={s.ink ? svgPath(dabsOf(s.ink, s.nib ?? "fountain", INK_WIDTH)) : inkOutline(s.points!, INK_WIDTH)} data-stroke={s.id} data-ink-node={s.node} />{/if}
+                  {#if owner}<path transform={`translate(${owner.x},${owner.y})`} d={s.ink ? svgPath(dabsOf(s.ink, s.nib ?? "fountain", INK_WIDTH)) : inkOutline(s.points!, INK_WIDTH)} class:settles={s.nib === "fresh"} class:fresh={freshInk.has(s.id)} data-stroke={s.id} data-ink-node={s.node} />{/if}
                 {/each}
               </g>
             {/if}
@@ -2373,6 +2377,10 @@
     opacity: 0.88;
     pointer-events: none;
   }
+  /* Fresh ink settles into a soft grey over a minute (ink/fresh.ts), in steps too small to see. */
+  .ink .settles { opacity: 0.6; }
+  .ink .fresh { animation: settles 60s steps(40, end) backwards; }
+  @keyframes settles { from { opacity: 1; } }
   /* Far out a line keeps a width that can be seen. */
   .far .ink {
     stroke: var(--ink);

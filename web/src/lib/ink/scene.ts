@@ -8,6 +8,8 @@ export type Box = { x: number; y: number; w: number; h: number };
 export type Painter<T> = {
   /** Everything on the page, the lowest first. */
   items: readonly T[];
+  /** Things that are the same and yet look different than when they were last drawn. */
+  again?: readonly T[];
   /** Where a thing can leave a mark. */
   box(item: T): Box;
   draw(ctx: CanvasRenderingContext2D, item: T, zoom: number): void;
@@ -24,6 +26,28 @@ const REST = 90;
 type Rect = [left: number, top: number, right: number, bottom: number];
 /** The page on whole pixels of the screen, so what is drawn can be moved without blurring. */
 export const onPixels = (view: View, ratio: number): View => ({ x: Math.round(view.x * ratio) / ratio, y: Math.round(view.y * ratio) / ratio, zoom: view.zoom });
+
+/** The pixels a part of the page can touch, of a canvas `w` by `h`. */
+const pixels = ([left, top, right, bottom]: Rect, { x, y, zoom }: View, ratio: number, w: number, h: number): Rect => {
+  const scale = zoom * ratio;
+  return [Math.max(0, Math.floor(left * scale + x * ratio) - 2), Math.max(0, Math.floor(top * scale + y * ratio) - 2), Math.min(w, Math.ceil(right * scale + x * ratio) + 2), Math.min(h, Math.ceil(bottom * scale + y * ratio) + 2)];
+};
+/** Parts that lie on each other become one, so nothing is drawn twice; those out of sight go. */
+function together(parts: Rect[]): Rect[] {
+  const out: Rect[] = [];
+  for (let part of parts) {
+    if (part[0] >= part[2] || part[1] >= part[3]) continue;
+    for (let i = 0; i < out.length; i++) {
+      const [left, top, right, bottom] = out[i];
+      if (left >= part[2] || part[0] >= right || top >= part[3] || part[1] >= bottom) continue;
+      part = [Math.min(left, part[0]), Math.min(top, part[1]), Math.max(right, part[2]), Math.max(bottom, part[3])];
+      out.splice(i, 1);
+      i = -1;
+    }
+    out.push(part);
+  }
+  return out;
+}
 
 export class Scene<T> {
   #canvas: HTMLCanvasElement;
@@ -58,6 +82,7 @@ export class Scene<T> {
       if (dy) parts.push(dy > 0 ? [0, 0, w, dy] : [0, h + dy, w, h]);
     }
     if (last.items !== page.items) parts.push(...this.#changed(page, last.items, view, ratio, w, h));
+    if (page.again) parts.push(...together(page.again.map((item) => { const { x, y, w: wide, h: high } = page.box(item); return pixels([x, y, x + wide, y + high], view, ratio, w, h); })));
     for (const part of parts) this.#part(ctx, page, view, width, height, ratio, part);
     this.#drawn = { view, items: page.items, look: page.look };
   }
@@ -68,7 +93,7 @@ export class Scene<T> {
     let start = 0, end = 0;
     while (start < before.length && start < now.length && before[start] === now[start]) start++;
     while (end < before.length - start && end < now.length - start && before[before.length - 1 - end] === now[now.length - 1 - end]) end++;
-    const gone = new Set(before.slice(start, before.length - end)), scale = view.zoom * ratio;
+    const gone = new Set(before.slice(start, before.length - end));
     const all: Rect = [Infinity, Infinity, -Infinity, -Infinity];
     const add = (item: T) => {
       const { x, y, w: wide, h: high } = page.box(item);
@@ -80,9 +105,7 @@ export class Scene<T> {
     const shuffled = order.some((item, i) => item !== was[i]);
     for (const item of gone) if (shuffled || !stays.has(item)) add(item);
     for (const item of kept) if (shuffled || !gone.has(item)) add(item);
-    if (all[0] > all[2]) return [];
-    const part: Rect = [Math.max(0, Math.floor(all[0] * scale + view.x * ratio) - 2), Math.max(0, Math.floor(all[1] * scale + view.y * ratio) - 2),
-      Math.min(w, Math.ceil(all[2] * scale + view.x * ratio) + 2), Math.min(h, Math.ceil(all[3] * scale + view.y * ratio) + 2)];
+    const part = pixels(all, view, ratio, w, h);
     return part[0] < part[2] && part[1] < part[3] ? [part] : [];
   }
   #part(ctx: CanvasRenderingContext2D, page: Painter<T>, view: View, width: number, height: number, ratio: number, [left, top, right, bottom]: Rect) {

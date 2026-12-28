@@ -141,22 +141,31 @@
     lassoSelection,
     noteTabSwipe,
     noteTabEdge,
+    SQUARE,
+    gridStep,
     pagePainter,
     paperPattern,
     pointsOf,
     removeElements,
     resizeElement,
+    sheetsOf,
     svgPNG,
+    strokeColor,
     uid,
+    wetBlend,
     world,
     zoomAt,
     type Bounds,
     type CanvasDocument,
     type CanvasElement,
+    lightPaper,
+    sixDigits,
     type ElementKind,
+    type PageItem,
     type Point,
     type Viewport,
   } from "./notesCanvas";
+  import { onFiles } from "./dragged";
   import { strikes } from "./ink/cut";
   import { PenNear, pressOf, pressureOf, samplesOf } from "./ink/press";
   import { along, edgeAt, type Ruler } from "./ink/ruler";
@@ -164,8 +173,14 @@
   import ToolMenu from "./ink/ToolMenu.svelte";
   import { Scene, onPixels } from "./ink/scene";
   import { Writing } from "./ink/writing";
+  import { Pull } from "./ink/pull";
+  import { SETTLES } from "./ink/fresh";
+  import { INKS } from "./ink/inks";
+  import { straightened } from "./ink/shapes";
+  import { prefersReducedMotion } from "./appearance";
+  import { SlideShow, TOP, laidOut, middleSlide, pictureOf, type Slide } from "./ink/slides";
   import NibMenu from "./ink/NibMenu.svelte";
-  import { chosen } from "./ink/chosen.svelte";
+  import { chosen, type Sized } from "./ink/chosen.svelte";
   let {
     open, fresh = false, onopened, onchanged,
     revision = 0, demo = false, notebook = 0, pages = [], notebooks = [], allowAi = false, full = false, onedge,
@@ -313,7 +328,6 @@
   let tool = $state<Tool>("pen"),
     color = $state(CANVAS_INK),
     fillColor = $state("#fff2a8"),
-    lineWidth = $state(3),
     fontSize = $state(20),
     layerId = $state("default");
   let selected = $state<string[]>([]),
@@ -414,21 +428,20 @@
   const PILL_TOOLS: Tool[] = ["select", "pen", "highlighter", "eraser", "text", "sticky"];
   const pillTools = tools.filter(item => PILL_TOOLS.includes(item.id));
   const moreTools = tools.filter(item => !PILL_TOOLS.includes(item.id));
-  /** Each kind of tool keeps its own size: a fine pen, a broad marker, a roomy eraser. */
-  type SizeKind = "pen" | "highlighter" | "eraser";
-  const sizeKind = (id: Tool): SizeKind => (id === "highlighter" || id === "eraser" ? id : "pen");
-  const STROKE_SIZES: Record<SizeKind, number[]> = { pen: [2, 4, 8], highlighter: [10, 16, 24], eraser: [6, 12, 24] };
-  const toolSizes: Record<SizeKind, number> = { pen: 3, highlighter: 16, eraser: 12 };
-  const PAPERS = ["blank", "lined", "grid", "dotted", "cornell"].map(value => ({ value, label: value[0].toUpperCase() + value.slice(1) }));
+  /** Each tool keeps its own size, and each pen: a fine line, a broad marker, a roomy eraser. */
+  const sized = $derived<Sized>(tool === "highlighter" || tool === "eraser" ? tool : chosen.nib);
+  const lineWidth = $derived(chosen.size(sized));
+  const strokeSizes = $derived(sized === "highlighter" ? [10, 17, 24] : sized === "eraser" ? [6, 12, 24] : [2, 4, 8]);
+  /** The papers there are; one from before stands among them only on a page that has it. */
+  const papers = $derived([["blank", "Plain"], ["engineering", "Engineering pad"], ["lined", "Lined"], ["grid", "Grid"], ["dotted", "Dotted"], ["cornell", "Cornell"], ["slides", "Slides…"]]
+    .filter(([value]) => ["blank", "engineering", "slides"].includes(value) || value === doc.background).map(([value, label]) => ({ value, label })));
   const TAGS = [
     { value: "", label: "No tag" }, { value: "todo", label: "To-do" }, { value: "important", label: "Important" },
     { value: "question", label: "Question" }, { value: "definition", label: "Definition" },
   ];
   function chooseTool(id: Tool) {
     finishActiveGesture();
-    toolSizes[sizeKind(tool)] = lineWidth;
     tool = id;
-    lineWidth = toolSizes[sizeKind(id)];
   }
   function moveSelectionToLayer(next: string) {
     if (doc.layers.find((l) => l.id === next)?.locked) {
@@ -445,6 +458,7 @@
   function recoveryKey(id = pageId) {
     return `kitty.notes.pending.${id}`;
   }
+  const NO_SLIDES: readonly Slide[] = [];
   /** The drawing as the server has it. */
   let kept: CanvasDocument = emptyDocument();
   /** What is not saved yet: every stroke writes this, so of a full page only what changed goes in. */
@@ -618,6 +632,8 @@
       viewRevision = page.viewport_revision;
       doc = kept = page.document;
       view = page.viewport;
+      // Ink that was fresh when the page was left has settled.
+      born.clear();
       layerId =
         doc.layers.find((l) => l.visible && !l.locked)?.id ?? doc.layers[0].id;
       selected = [];
@@ -701,11 +717,6 @@
       const page = await api<Page>("/notes/pages", { notebook_id, title: "Untitled page" });
       onchanged();
       await openPage(page.id,false,true);
-      // New pages start on the dot grid, as an infinite canvas does; existing pages keep their paper.
-      if (pageId === page.id && !doc.background && !doc.elements.length) {
-        doc = { ...doc, background: "dotted" };
-        scheduleContent();
-      }
       await tick();
       if (pageId === page.id && noteMode === "text") titleField?.select();
     } catch (cause) {
@@ -729,7 +740,7 @@
     scheduleContent();
   }
   /** The eraser's radius in screen px: its own size, also for the pen's eraser end. */
-  const eraserRadius = () => (tool === "eraser" ? lineWidth : toolSizes.eraser);
+  const eraserRadius = () => chosen.size("eraser");
   function eraseAt(p: Point) {
     const reach = eraserRadius() / view.zoom;
     if (chosen.eraser === "precise") {
@@ -737,6 +748,8 @@
       const elements = doc.elements.flatMap((e) => {
         const left = isStroke(e) && editable(e, doc) ? cutStroke(e, p, reach) : null;
         changed ||= !!left;
+        // What is left of a stroke is as old as it.
+        if (left && born.has(e.id)) for (const piece of left) born.set(piece.id, born.get(e.id)!);
         return left ?? [e];
       });
       if (changed) doc = { ...doc, elements };
@@ -921,8 +934,7 @@
       if (letsGo) selected = [];
       return;
     }
-    const x = doc.snap ? Math.round(p[0] / 25) * 25 : p[0],
-      y = doc.snap ? Math.round(p[1] / 25) * 25 : p[1];
+    const [x, y] = snapped(p);
     const e: CanvasElement = {
       id: uid(),
       kind: mode as ElementKind,
@@ -949,25 +961,53 @@
     gesture = { ...base, start: [x, y, p[2]], mode: "draw", id: e.id };
     doc = { ...doc, elements: [...doc.elements, e] };
   }
+  /** On the lines of the paper, where the page says so. */
+  function snapped([x, y]: Point | [number, number]): [number, number] {
+    const step = gridStep(doc);
+    return doc.snap ? [Math.round(x / step) * step, Math.round(y / step) * step] : [x, y];
+  }
   /** Ink stays out of the document until the pen lifts: it is wet, and drawn over the page. */
   function startInk(event: PointerEvent) {
+    endPull();
     const rect = canvas!.getBoundingClientRect(), now = view, half = (lineWidth * now.zoom) / 2, edge = ruler && edgeAt(ruler, event.clientX - rect.left, event.clientY - rect.top);
-    live = new Writing(wetCanvas!, { nib: tool === "highlighter" ? "marker" : chosen.nib, width: lineWidth, color: inkColor({ kind: tool, color }, paper) }, 1 / now.zoom, event, (sample) => {
+    const nib = tool === "highlighter" ? "band" : chosen.nib, [px, py] = world(event.clientX - rect.left, event.clientY - rect.top, now);
+    // The words under the marker keep their colour while it goes over them, too.
+    wetCanvas!.style.mixBlendMode = nib === "band" ? { "source-over": "", lighten: "lighten", multiply: "multiply" }[wetBlend(doc, slides.shown, px, py, paper)] : "";
+    live = new Writing(wetCanvas!, { nib, width: lineWidth, color: strokeColor({ kind: nib === "band" ? "highlighter" : "pen", color, nib }, paper, 0) }, 1 / now.zoom, event, (sample) => {
       const x = sample.clientX - rect.left, y = sample.clientY - rect.top, at = edge ? along(edge, x, y, half) : [x, y];
       return [(at[0] - now.x) / now.zoom, (at[1] - now.y) / now.zoom];
-    }, () => requestPaint(false));
+    }, () => requestPaint(false), doc.background === "engineering" ? SQUARE : 0);
   }
   /** The stroke joins the page; the wet one goes in the same picture. One that let go of what was picked, or struck something out, does not. */
   function dryInk(event?: PointerEvent) {
-    const wet = live!, { start: [x, y], stroke: { nib, width }, fine } = wet, { samples, scribbled, tap } = wet.end(event);
+    const wet = live!, { start: [x, y], stroke, fine, cleaned } = wet, { nib, width } = stroke, { samples, scribbled, tap } = wet.end(event);
     drying = wet;
     live = null;
     requestPaint(false);
     if (tap && letsGo) return;
     const struck = scribbled ? doc.elements.filter((e) => isStroke(e) && editable(e, doc) && strikes(samples, pointsOf(e), e.x - x, e.y - y)) : [];
     if (struck.length) { doc = removeElements(doc, new Set(struck.map((e) => e.id))); return; }
-    const kind = nib === "marker" ? { kind: "highlighter" as const } : { kind: "pen" as const, nib };
-    doc = { ...doc, elements: [...doc.elements, inkElement({ id: uid(), ...kind, layer: layerId, color, fill: "none", width }, [x, y, 1], samples, 1 / fine)] };
+    const line = nib === "band" && !cleaned ? straightened(samples, fine) : null;
+    const e = inkElement({ id: uid(), kind: nib === "band" ? "highlighter" : "pen", nib, layer: layerId, color, fill: "none", width }, [x, y, 1], line ?? samples, 1 / fine);
+    doc = { ...doc, elements: [...doc.elements, e] };
+    if (line && !prefersReducedMotion()) pull = new Pull(wetCanvas!, e, stroke, fine, [x, y], samples, line);
+    if (INKS[nib].settles) { born.set(e.id, performance.now()); settle(); }
+  }
+  /** When each stroke of fresh ink was written; none of it is saved. */
+  const born = new Map<string, number>();
+  const ageOf = (e: CanvasElement) => { const at = born.get(e.id); return at === undefined ? 1 : Math.min(1, (performance.now() - at) / SETTLES); };
+  /** Fresh ink is drawn again once a second, which is as often as its shade changes by what can be seen; never while the pen is down for less than four. */
+  let settling: ReturnType<typeof setTimeout> | undefined, settledAt = 0, again: CanvasElement[] | undefined;
+  function settle() {
+    settling ??= setTimeout(() => {
+      settling = undefined;
+      if (live && performance.now() - settledAt < 4000) return settle();
+      settledAt = performance.now();
+      again = doc.elements.filter((e) => born.has(e.id));
+      requestPaint();
+      for (const [id, at] of born) if (settledAt - at >= SETTLES) born.delete(id);
+      if (born.size) settle();
+    }, live ? 250 : 1000);
   }
   function pointerMove(event: PointerEvent) {
     if (consumedPointers.has(event.pointerId)) { event.preventDefault(); return; }
@@ -1026,8 +1066,7 @@
     } else if (gesture.mode === "draw") {
       const e = doc.elements.find((e) => e.id === gesture!.id);
       if (!e) return;
-      const endX = doc.snap ? Math.round(p[0] / 25) * 25 : p[0],
-        endY = doc.snap ? Math.round(p[1] / 25) * 25 : p[1],
+      const [endX, endY] = snapped(p),
         x = Math.min(gesture.start[0], endX),
         y = Math.min(gesture.start[1], endY);
       const next = {
@@ -1064,8 +1103,7 @@
           1,
         ]);
     } else if (gesture.mode === "move") {
-      const mx = doc.snap ? Math.round(dx / 25) * 25 : dx,
-        my = doc.snap ? Math.round(dy / 25) * 25 : dy;
+      const [mx, my] = snapped([dx, dy]);
       if (!mx && !my && doc === gesture.before) return;
       doc = {
         ...doc,
@@ -1077,10 +1115,12 @@
       };
     } else if (gesture.mode === "space") {
       // Everything below the line makes room, or closes up to what is above it.
-      const { before, start } = gesture, from = start[1], moves = new Set(before.elements.filter((e) => editable(e, before) && e.y + e.h / 2 > from));
-      const step = paperPattern(before) === "blank" ? 1 : 25, room = Math.min(Infinity, ...[...moves].map((e) => e.y)) - from, by = Math.max(-Math.max(0, room), Math.round(dy / step) * step);
+      // Slides go along: what is written on them stays on them.
+      const { before, start } = gesture, from = start[1], below = (e: Bounds) => e.y + e.h / 2 > from, moves = new Set<Bounds>([...before.elements.filter((e) => editable(e, before) && below(e)), ...(before.slides ?? []).filter(below)]);
+      const step = paperPattern(before) === "blank" ? 1 : gridStep(before), room = Math.min(Infinity, ...[...moves].map((e) => e.y)) - from, by = Math.max(-Math.max(0, room), Math.round(dy / step) * step);
       overlay = levelLine(from + by);
-      if (by || doc !== before) doc = by ? { ...before, elements: before.elements.map((e) => (moves.has(e) ? { ...e, y: e.y + by } : e)) } : before;
+      const down = <T extends Bounds>(e: T): T => (moves.has(e) ? { ...e, y: e.y + by } : e);
+      if (by || doc !== before) doc = by ? { ...before, elements: before.elements.map(down), ...(before.slides && { slides: before.slides.map(down) }) } : before;
     } else if (gesture.mode === "resize") {
       const b = gesture.box!, inkOnly = selectedElements.every(isStroke);
       // Writing keeps its proportions; Shift lets go of them.
@@ -1219,6 +1259,7 @@
       gesture = null;
     }
     if (live) { live.clear(); live = null; }
+    endPull();
     hover = null;
     overlay = [];
     if (clear) {
@@ -1255,7 +1296,7 @@
     scheduleView();
   }
   function fitContent() {
-    view = fit(doc.elements, width, height);
+    view = fit([...(doc.slides ?? []), ...doc.elements], width, height);
     scheduleView();
   }
   /** A hovering pen (or a mouse with the eraser) shows the nib or the eraser it will come down with. */
@@ -1443,50 +1484,40 @@
       event.stopPropagation();
     }
   }
-  async function importReference(event: Event) {
-    const input = event.target as HTMLInputElement,
-      file = input.files?.[0];
-    input.value = "";
-    if (!file || !pageId) return;
-    if (file.size > 12 * 1024 * 1024) {
-      error = "Import is limited to 12 MiB.";
+  /** A file that was chosen or let go on the page: a PDF becomes slides under the pen, a picture an element among the others. */
+  async function addFile(file: File | undefined) {
+    if (!file || !pageId || busy) return;
+    const pdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+    if (!pdf && file.size > 12 * 1024 * 1024) {
+      error = "A picture can have up to 12 MB.";
       return;
     }
     const layer = doc.layers.find((l) => l.id === layerId);
-    if (!layer?.visible || layer.locked) {
+    if (!pdf && (!layer?.visible || layer.locked)) {
       error = "Choose a visible unlocked layer before importing.";
       return;
     }
     busy = true;
     error = "";
-    operationStatus = "Rasterizing reference locally…";
+    operationStatus = pdf ? "Reading the slides…" : "Reading the picture…";
+    const page = pageId;
     try {
-      const result = await awaitImport<{
-        attachments: { id: string; width: number; height: number }[];
-      }>(await api("/notes/attachments", { data: await base64(file), name: file.name }));
-      const center = world(width / 2, height / 2, view);
-      let y = center[1];
-      const added = result.attachments.map((a) => {
-        const w = Math.min(800, a.width),
-          h = (a.height * w) / a.width;
-        const e: CanvasElement = {
-          id: uid(),
-          kind: "image",
-          layer: layerId,
-          x: center[0] - w / 2,
-          y,
-          w,
-          h,
-          color,
-          fill: "none",
-          width: 1,
-          attachment: a.id,
-        };
-        y += h + 30;
-        return e;
-      });
-      commit({ ...doc, elements: [...doc.elements, ...added] });
-      selected = added.map((e) => e.id);
+      if (pdf) {
+        const { file: id, pages } = await api<{ file: string; pages: [number, number][] }>("/notes/slides", { data: await base64(file), name: file.name.slice(0, 180) });
+        if (pageId !== page) return;
+        const added = laidOut(id, pages, [...(doc.slides ?? []), ...doc.elements], doc.slides);
+        commit({ ...doc, background: "blank", slides: [...(doc.slides ?? []), ...added] });
+        // The first of them where the page begins, at its own size.
+        view = { x: 0, y: TOP - added[0].y, zoom: 1 };
+        scheduleView();
+      } else {
+        const { attachments: [picture] } = await awaitImport<{ attachments: { id: string; width: number; height: number }[] }>(await api("/notes/attachments", { data: await base64(file), name: file.name }));
+        if (pageId !== page) return;
+        const centre = world(width / 2, height / 2, view), w = Math.min(800, picture.width), h = (picture.height * w) / picture.width;
+        const e: CanvasElement = { id: uid(), kind: "image", layer: layerId, x: centre[0] - w / 2, y: centre[1] - h / 2, w, h, color, fill: "none", width: 1, attachment: picture.id };
+        commit({ ...doc, elements: [...doc.elements, e] });
+        selected = [e.id];
+      }
     } catch (cause) {
       error = (cause as Error).message;
     } finally {
@@ -1494,7 +1525,38 @@
       operationStatus = "";
     }
   }
-  async function exportPage(kind: "json" | "svg" | "png") {
+  function takeFile(event: Event) {
+    const input = event.currentTarget as HTMLInputElement, file = input.files?.[0];
+    input.value = "";
+    void addFile(file);
+  }
+  let slidesFile = $state<HTMLInputElement>();
+  /** Plain or squares in place of slides takes them off the page; Undo brings them back. */
+  function choosePaper(next: string) {
+    if (next === "slides") { slidesFile?.click(); return; }
+    const { slides: _, ...rest } = doc;
+    commit({ ...rest, background: next as CanvasDocument["background"] });
+  }
+  /** The slide in the middle of the page, which the menu can turn back to its own colours. */
+  const middle = $derived(doc.slides?.length ? middleSlide(doc.slides, view, width, height) : -1);
+  const turnSlide = () => commit({ ...doc, slides: doc.slides!.map((slide, i) => { if (i !== middle) return slide; const { own, ...rest } = slide; return own ? rest : { ...rest, own: true }; }) });
+  // What the desktop window hands over, and in a browser what is let go on the page.
+  $effect(() => stage && onFiles((files, at, large) => { if (!pane.active || !at) return; if (large.length) error = `${large[0]} is too large.`; else void addFile(files[0]); }, stage));
+  /** A slide's picture for an export, twice as fine as on the page. */
+  const slidePicture = async (slide: Slide) => `data:image/png;base64,${await fetchBase64(pictureOf(slide, !slide.own && !lightPaper(paper), Math.round(slide.w * 2)))}`;
+  async function fetchBase64(path: string): Promise<string> {
+    const response = await apiFetch(path);
+    if (!response.ok) throw new Error("A picture or slide of this page is missing; export stopped");
+    return base64(await response.blob());
+  }
+  /** The page's slides with what is written on and beside them, as a PDF. */
+  async function exportPDF(): Promise<Blob> {
+    const pages = await sheetsOf(doc, paper, slides.shown), { id } = await awaitImport<{ id: string }>(await api("/notes/slides/export", { paper: sixDigits(paper), pages }));
+    const response = await apiFetch(`/notes/slides/export/${id}`);
+    if (!response.ok) throw new Error("The export was lost; try again");
+    return response.blob();
+  }
+  async function exportPage(kind: "json" | "svg" | "png" | "pdf") {
     if (!pageId) return;
     busy = true;
     error = "";
@@ -1515,23 +1577,16 @@
         const attachments = [];
         let bytes = 0;
         for (const id of refs) {
-          const response = await apiFetch(`/notes/attachments/${id}`);
-          if (!response.ok)
-            throw new Error("Reference unavailable; export stopped");
-          const blob = await response.blob();
-          bytes += blob.size;
+          const data = await fetchBase64(`/notes/attachments/${id}`);
+          bytes += data.length * 0.75;
           if (bytes > 12 * 1024 * 1024)
             throw new Error(
               "Portable page exceeds 12 MiB of references. Split references across pages.",
             );
-          const data = await new Promise<string>((resolve, reject) => {
-            const r = new FileReader();
-            r.onload = () => resolve(String(r.result).split(",")[1]);
-            r.onerror = () => reject(new Error("Cannot export reference"));
-            r.readAsDataURL(blob);
-          });
           attachments.push({ id, name: "Reference.png", data });
         }
+        for (const id of new Set(doc.slides?.map((slide) => slide.file)))
+          attachments.push({ id, name: "Slides.pdf", data: await fetchBase64(`/notes/slides/${id}`) });
         await noteOutline?.flush();
         const blocks = (await api<BlocksResult>(`/notes/pages/${pageId}/blocks`)).blocks;
         downloadBlob(
@@ -1560,8 +1615,10 @@
           ),
           `${name}.kitty.json`,
         );
+      } else if (kind === "pdf") {
+        downloadBlob(await exportPDF(), `${name}.pdf`);
       } else {
-        const svg = await exportSVG(doc, paper);
+        const svg = await exportSVG(doc, paper, slides.shown, slidePicture);
         downloadBlob(
           kind === "svg"
             ? new Blob([svg], { type: "image/svg+xml" })
@@ -1615,6 +1672,7 @@
     { label: "Connections…", onselect: () => { connectionsOpen = true; } },
     { label: "History…", onselect: () => { historyOpen = true; } },
     ...(noteMode === "canvas" ? [
+      ...(doc.slides?.length ? [{ label: "Export as PDF", disabled: busy, onselect: () => void exportPage("pdf") }] : []),
       { label: "Export as PNG", disabled: busy, onselect: () => void exportPage("png") },
       { label: "Export as SVG", disabled: busy, onselect: () => void exportPage("svg") },
       { label: "Pen check…", onselect: () => { penCheck = true; } },
@@ -1692,7 +1750,9 @@
       window.removeEventListener("kitty:theme",syncColors);
       density?.removeEventListener("change", densityChanged);
       cancelAnimationFrame(frame);
+      clearTimeout(settling);
       scene?.stop();
+      slides.stop();
       finishActiveGesture();
       clearTimeout(saveTimer);
       clearTimeout(viewTimer);
@@ -1741,7 +1801,16 @@
     }
   });
   // Once a picture: the page where it changed, and over it the wet ink, which alone is drawn while the pen writes.
-  let frame = 0, pageStale = true, scene: Scene<CanvasElement> | undefined;
+  let frame = 0, pageStale = true, scene: Scene<PageItem> | undefined;
+  const slides = new SlideShow(requestPaint, () => (error ||= "A slide could not be drawn."));
+  /** A marker's band on its way onto its line: the page shows it once it is there. */
+  let pull: Pull<CanvasElement> | null = null;
+  function endPull() {
+    if (!pull) return;
+    pull.clear();
+    pull = null;
+    requestPaint();
+  }
   /** The stroke that just joined the page, on the wet canvas until the page shows it. */
   let drying: Writing | null = null;
   function requestPaint(stale = true) {
@@ -1752,14 +1821,19 @@
     frame = 0;
     if (!pane.active || !canvas || !wetCanvas || !pageId || noteMode !== "canvas") return;
     const ratio = window.devicePixelRatio || 1, shown = onPixels(view, ratio);
+    if (pull?.done) endPull();
     if (pageStale) {
       pageStale = false;
       scene ??= new Scene(canvas, requestPaint);
-      scene.paint(pagePainter(doc, images, ink, paper, imageEpoch), shown, width, height, ratio);
+      slides.take(doc.slides ?? NO_SLIDES, !lightPaper(paper));
+      slides.look(shown, width, height, ratio);
+      scene.paint(pagePainter(doc, images, ink, paper, imageEpoch, { slides: slides.shown, without: pull?.element, age: ageOf, again }), shown, width, height, ratio);
+      again = undefined;
       if (wetCanvas.width !== canvas.width || wetCanvas.height !== canvas.height) { wetCanvas.width = canvas.width; wetCanvas.height = canvas.height; }
     }
     if (drying) { drying.clear(); drying = null; }
     live?.paint(shown, ratio);
+    if (pull) { pull.paint(shown, ratio); requestPaint(false); }
   }
   $effect(() => {
     // Every change to the page is another `doc`; the wet stroke asks for pictures itself.
@@ -1826,7 +1900,9 @@
           </div>
         {/if}
         <div class="canvas-panel" hidden={noteMode !== "canvas"}>
-          <div class="canvas-stage" class:hovering={hover} bind:this={stage} onpointerdowncapture={event=>{if(event.pointerType==="touch")onedge?.();}}>
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div class="canvas-stage" class:hovering={hover} bind:this={stage} data-takes-files ondragover={(event) => { if (event.dataTransfer?.types.includes("Files")) { event.preventDefault(); event.stopPropagation(); } }}
+            ondrop={(event) => { const file = event.dataTransfer?.files[0]; if (!file) return; event.preventDefault(); event.stopPropagation(); void addFile(file); }} onpointerdowncapture={event=>{if(event.pointerType==="touch")onedge?.();}}>
             <canvas
               bind:this={canvas}
               data-ink
@@ -1862,6 +1938,7 @@
                 {#if overlay.length}<polyline points={overlay.map((p) => `${(p[0] * view.zoom + view.x).toFixed(1)},${(p[1] * view.zoom + view.y).toFixed(1)}`).join(" ")} />{/if}
               </svg>
             {/if}
+            <input bind:this={slidesFile} type="file" hidden aria-label="Slides" accept="application/pdf" onchange={takeFile} />
             {#if ruler}<RulerEdge bind:ruler />{/if}
             {#if hover}<div class="ink-cursor" class:nib={!hover.eraser} aria-hidden="true" style:transform={`translate(${hover.x}px, ${hover.y}px)`}
               style:width={`${Math.max(3, hover.size)}px`} style:height={`${Math.max(3, hover.size)}px`} style:--nib={inkColor({ kind: tool, color }, paper)}></div>{/if}
@@ -1874,7 +1951,7 @@
             </div>
             <CanvasPill label="Drawing tools" id={`${pane.id}-drawing-tools`} storageKey="kitty.notes.canvas-tools" moreLabel="More canvas tools" menuLabel="Canvas options" stageHeight={height}>
               {#each pillTools as item (item.id)}
-                {#if item.id === "pen"}<NibMenu label={item.label} key={item.key} active={tool === "pen"} width={lineWidth} onchoose={() => chooseTool("pen")} />
+                {#if item.id === "pen"}<NibMenu label={item.label} key={item.key} active={tool === "pen"} onchoose={() => chooseTool("pen")} />
                 {:else if item.id === "eraser"}<ToolMenu label={item.label} key={item.key} icon="tool-eraser" active={tool === "eraser"} choices="Eraser" onchoose={() => chooseTool("eraser")}>
                     {#snippet children(close)}
                       {#each [["stroke", "Whole strokes"], ["precise", "Only what it touches"]] as const as [value, name] (value)}
@@ -1887,7 +1964,7 @@
               <span class="pill-rule" aria-hidden="true"></span>
               <CanvasColorMenu label="Ink" bind:value={() => color, pickColor}/>
               <span class="pill-rule" aria-hidden="true"></span>
-              <button class="pill-btn" aria-label={`Stroke size ${lineWidth}`} title="Stroke size" onclick={() => { const sizes = STROKE_SIZES[sizeKind(tool)]; lineWidth = sizes.find(size => size > lineWidth) ?? sizes[0]; }}><span class="stroke-dot" style:width={`${Math.min(lineWidth, 14) + 2}px`} style:height={`${Math.min(lineWidth, 14) + 2}px`}></span></button>
+              <button class="pill-btn" aria-label={`Stroke size ${lineWidth}`} title="Stroke size" onclick={() => chosen.resize(sized, strokeSizes.find(size => size > lineWidth) ?? strokeSizes[0])}><span class="stroke-dot" style:width={`${Math.min(lineWidth, 14) + 2}px`} style:height={`${Math.min(lineWidth, 14) + 2}px`}></span></button>
               <button class="pill-btn" aria-label="Pen only" aria-pressed={penOnly} title="Pen only: fingers pan and zoom" onclick={() => void setPreferences({ ui: { notes: { pen_only: !penOnly } } })}><Icon name="pen-only" size={17}/></button>
               <span class="pill-rule" aria-hidden="true"></span>
               <button class="pill-btn" aria-label="Undo" aria-keyshortcuts="Control+Z" title="Undo · Ctrl Z" disabled={!undoStack.length} onclick={() => applyUndo()}><Icon name="undo" size={16}/></button>
@@ -1904,13 +1981,14 @@
                   <CanvasColorMenu label="Fill" placement="inline" bind:value={fillColor}/>
                 {/if}
                 <hr />
-                <label class="pill-range">{tool === "eraser" ? "Eraser" : "Stroke"}<span><input type="range" min="1" max="60" aria-label={tool === "eraser" ? "Eraser radius" : "Stroke width"} bind:value={lineWidth}/><output>{lineWidth}</output></span></label>
+                <label class="pill-range">{tool === "eraser" ? "Eraser" : "Stroke"}<span><input type="range" min="1" max="60" aria-label={tool === "eraser" ? "Eraser radius" : "Stroke width"} bind:value={() => lineWidth, (size) => chosen.resize(sized, size)}/><output>{lineWidth}</output></span></label>
                 <label class="pill-range">Text size<span><input type="number" min="8" max="120" bind:value={fontSize}/></span></label>
-                <div class="pill-range">Paper<Select label="Paper" kind="list" options={PAPERS}
-                  bind:value={() => paperPattern(doc), (next: string) => commit({...doc, background: next as CanvasDocument["background"]})} /></div>
+                <div class="pill-range">Paper<Select label="Paper" kind="list" options={papers} placeholder="Slides"
+                  bind:value={() => (doc.slides?.length ? "" : paperPattern(doc)), (next: string) => { if (next === "slides") close(); choosePaper(next); }} /></div>
+                {#if middle >= 0}<label class="pill-range">Slide {middle + 1} in its own colours<input type="checkbox" checked={!!doc.slides?.[middle].own} onchange={turnSlide}/></label>{/if}
                 <label class="pill-range">Snap to grid<input type="checkbox" checked={doc.snap} onchange={(e) => commit({ ...doc, snap: e.currentTarget.checked })}/></label>
                 <hr />
-                <label class="pill-menu-item file-button">Add image or PDF…<input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" disabled={busy} onchange={(event) => { close(); void importReference(event); }} /></label>
+                <label class="pill-menu-item file-button">Add image…<input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onchange={(event) => { close(); takeFile(event); }} /></label>
                 {#if copied}<button class="pill-menu-item" onclick={() => { close(); paste(); }}>Paste</button>{/if}
                 <button class="pill-menu-item" onclick={() => { close(); layersOpen = true; }}>Layers…</button>
                 <button class="pill-menu-item" aria-pressed={outline} onclick={() => { close(); outline = !outline; }}>Text outline</button>
@@ -2031,7 +2109,7 @@
   /* The pane's edge is drawn under the page, so what is filled stops short of it. */
   /* Canvas: one infinite surface to every edge; its controls stand on it, hairlined. */
   .canvas-panel { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
-  .canvas-stage { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: var(--solid-void); }
+  .canvas-stage { position: relative; isolation: isolate; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: var(--solid-void); }
   .canvas-stage > :global(canvas) { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; outline-offset: -3px; }
   .canvas-stage.hovering > :global(canvas) { cursor: none; }
   .canvas-stage :is(.wet, .marks) { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }

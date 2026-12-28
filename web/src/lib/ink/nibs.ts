@@ -3,7 +3,7 @@
  * filled. A dab in the middle of the stroke is the mean of its neighbours on both sides, so the hand's tremble goes; the
  * newest one has none after it and stands where the pen is, so nothing lags.
  */
-import { INKS, LEVELS, type Nib } from "./inks.ts";
+import { INKS, LEVELS, type Ink, type Nib } from "./inks.ts";
 import { PRESSURE, STRIDE, TILT_X, TILT_Y, TIME, countOf, type Samples } from "./samples.ts";
 
 /** x, y, radius, level. */
@@ -23,6 +23,14 @@ const clamp = (value: number, low = 0, high = 1) => Math.max(low, Math.min(high,
 /** How far the pen leans from upright, in degrees. */
 export const lean = (tiltX: number, tiltY: number) =>
   (Math.atan(Math.hypot(Math.tan((clamp(tiltX, -85, 85) * Math.PI) / 180), Math.tan((clamp(tiltY, -85, 85) * Math.PI) / 180))) * 180) / Math.PI;
+
+/** How the edge of a broad nib stands: across the way the pen leans, or a writer's eighth of a turn where it is upright. */
+function edgeOf(tiltX: number, tiltY: number): number {
+  const [x, y] = [tiltX, tiltY].map((tilt) => Math.tan((clamp(tilt, -85, 85) * Math.PI) / 180)), leans = clamp((Math.hypot(tiltX, tiltY) - 4) / 8);
+  // An edge has no front: half a turn is the same edge, so what is mixed is twice the angle.
+  const twice = 2 * Math.atan2(y, x) - Math.PI;
+  return Math.atan2(leans * Math.sin(twice) - (1 - leans), leans * Math.cos(twice)) / 2;
+}
 
 /** The dab of sample `i`. `fine` is a screen pixel at the zoom it was written at: tremble is about that large. */
 function dab(samples: Samples, i: number, nib: Nib, width: number, fine: number, even: boolean): [x: number, y: number, r: number, level: number] {
@@ -45,8 +53,10 @@ function dab(samples: Samples, i: number, nib: Nib, width: number, fine: number,
   let way = 0;
   for (let k = from; k < to; k += STRIDE) way += Math.hypot(samples[k + STRIDE] - samples[k], samples[k + STRIDE + 1] - samples[k + 1]);
   const speed = way / fine / Math.max(1, samples[to + TIME] - samples[from + TIME]);
-  // Without pressure the speed stands in for it: a quick line is a thin one.
-  const ink = INKS[nib], here = { hard: even ? 0.62 - 0.42 * clamp(speed / 1.6) : p / some, speed, lean: lean(tx / some, ty / some), way: Math.atan2(samples[to + 1] - samples[from + 1], samples[to] - samples[from]) };
+  // Which way it goes, over about three pixels however far apart the samples are.
+  let a = at, b = at;
+  for (let j = 1; j < 4 && Math.hypot(samples[b] - samples[a], samples[b + 1] - samples[a + 1]) < 3 * fine; j++) { a = Math.max(0, i - j) * STRIDE; b = Math.min(count - 1, i + j) * STRIDE; }
+  const ink = INKS[nib], here = { hard: even ? ink.loose(speed) : p / some, speed, lean: lean(tx / some, ty / some), way: Math.atan2(samples[b + 1] - samples[a + 1], samples[b] - samples[a]), edge: edgeOf(tx / some, ty / some) };
   const r = (width / 2) * ink.wide(here), level = ink.dark ? Math.round((LEVELS - 1) * clamp(ink.dark(here))) : LEVELS - 1;
   return [x / all, y / all, Math.max(r, width * 0.04), level];
 }
@@ -57,6 +67,8 @@ function dab(samples: Samples, i: number, nib: Nib, width: number, fine: number,
  */
 export class Trace {
   readonly dabs: Dabs = [];
+  /** How far along the line each row is; of inks whose ends run out, `dabs` has them whole until it is finished (`runOut`). */
+  readonly ways: number[] = [];
   /** How many rows of `dabs` will not change any more. */
   settled = 0;
   #kept = 0; #way = 0; #even = true; #last: number[][] = [];
@@ -67,7 +79,8 @@ export class Trace {
     const count = countOf(samples), even = this.#even && steady(samples);
     if (even !== this.#even) { this.#even = even; this.settled = this.#kept = this.#way = 0; this.#last = []; }
     this.dabs.length = this.settled * ROW;
-    const taper = even ? INKS[this.nib].taper * this.width : 0;
+    this.ways.length = this.settled;
+    const { taper: runs = 0, ends } = INKS[this.nib], taper = even ? runs * this.width : 0;
     let way = this.#way, last = this.#last;
     const own = (i: number) => dab(samples, i, this.nib, this.width, this.fine, even);
     let next = this.#kept < count ? own(this.#kept) : null;
@@ -85,15 +98,19 @@ export class Trace {
       if (i + UNSETTLED < count) { this.#kept = i + 1; this.#way = way; this.#last = last; this.settled = this.dabs.length / ROW; }
     }
     if (finished && taper) this.#thin(way, taper);
+    if (finished && ends) runOut(this.dabs, this.ways, way, ends, this.width);
     return this;
   }
   #lay([x, y, r, level]: number[], way: number, taper: number) {
+    this.ways.push(way);
     this.dabs.push(x, y, taper ? r * (0.12 + 0.88 * clamp(way / taper) * (2 - clamp(way / taper))) : r, level);
   }
   /** A bend is followed by a curve through its neighbours; a straight way needs nothing between. */
   #pieces(a: number[], b: number[], c: number[], d: number[], gap: number) {
     const turn = (p: number[], q: number[], s: number[]) => Math.abs(Math.atan2((q[0] - p[0]) * (s[1] - q[1]) - (q[1] - p[1]) * (s[0] - q[0]), (q[0] - p[0]) * (s[0] - q[0]) + (q[1] - p[1]) * (s[1] - q[1])));
-    return Math.max(1, Math.min(8, Math.ceil(gap / (3 * this.fine)), Math.ceil(Math.max(turn(a, b, c), turn(b, c, d)) / 0.14)));
+    const bends = Math.max(1, Math.min(8, Math.ceil(gap / (3 * this.fine)), Math.ceil(Math.max(turn(a, b, c), turn(b, c, d)) / 0.14)));
+    // Where an end runs out there must be something between to run out.
+    return INKS[this.nib].ends ? Math.max(bends, Math.min(24, Math.ceil(gap / (4 * this.fine)))) : bends;
   }
   /** The other end, once it is known where it is. */
   #thin(total: number, taper: number) {
@@ -105,6 +122,11 @@ export class Trace {
       if (i) left += Math.hypot(dabs[i] - dabs[i - ROW], dabs[i + 1] - dabs[i - ROW + 1]);
     }
   }
+}
+/** Both ends of a line of `total` run out. A short one is all ends: it keeps the more of its body the more it is a dot. */
+export function runOut(dabs: Dabs, ways: readonly number[], total: number, { over, least }: NonNullable<Ink["ends"]>, width: number) {
+  const body = Math.max(least, 1 - total / (1.5 * width));
+  for (let i = 0; i < ways.length; i++) dabs[i * ROW + 2] *= body + (1 - body) * clamp(Math.min(ways[i], total - ways[i]) / (over * width));
 }
 /** The curve from b to c that also heeds a and d, at t. */
 function between(a: number[], b: number[], c: number[], d: number[], t: number): number[] {
@@ -118,21 +140,28 @@ export type Sink = { moveTo(x: number, y: number): void; quadraticCurveTo(cx: nu
 
 /**
  * The outline around dabs `from` to `to` (rows, both included) in closed shapes that all turn the same way, so where they or
- * the stroke cross nothing cancels. Each has round ends; a hairpin starts a new one, which leaves a round corner.
+ * the stroke cross nothing cancels. Each has round ends; a hairpin starts a new one, which leaves a round corner. `flat`:
+ * which of the stroke's own two ends are cut off straight.
  */
-export function outline(dabs: Dabs, from: number, to: number, sink: Sink) {
+export type Flat = { start: boolean; end: boolean };
+export function outline(dabs: Dabs, from: number, to: number, sink: Sink, flat?: Flat) {
   let start = from;
   for (let i = from + 1; i < to; i++) {
     const [ax, ay, bx, by] = [dabs[i * ROW] - dabs[(i - 1) * ROW], dabs[i * ROW + 1] - dabs[(i - 1) * ROW + 1], dabs[(i + 1) * ROW] - dabs[i * ROW], dabs[(i + 1) * ROW + 1] - dabs[i * ROW + 1]];
-    if (ax * bx + ay * by < 0.35 * Math.hypot(ax, ay) * Math.hypot(bx, by)) { piece(dabs, start, i, sink); start = i; }
+    if (ax * bx + ay * by < 0.35 * Math.hypot(ax, ay) * Math.hypot(bx, by)) { piece(dabs, start, i, sink, !!flat?.start && start === from, false); start = i; }
   }
-  piece(dabs, start, to, sink);
+  piece(dabs, start, to, sink, !!flat?.start && start === from, !!flat?.end);
 }
-function piece(dabs: Dabs, from: number, to: number, sink: Sink) {
+function piece(dabs: Dabs, from: number, to: number, sink: Sink, flatStart: boolean, flatEnd: boolean) {
+  // Nothing to cut across in a dot.
+  if (from === to) flatStart = flatEnd = false;
   const points: number[] = [], right: number[] = [];
   let dx = 1, dy = 0, first: [number, number] | null = null;
   for (let i = from; i <= to; i++) {
-    const a = Math.max(from, i - 1) * ROW, b = Math.min(to, i + 1) * ROW, at = i * ROW;
+    const at = i * ROW, square = i === from ? flatStart : i === to && flatEnd;
+    let a = Math.max(from, i - 1) * ROW, b = Math.min(to, i + 1) * ROW;
+    // Cut across the way it goes there, not across the hand's first tremble.
+    if (square) while (Math.hypot(dabs[b] - dabs[a], dabs[b + 1] - dabs[a + 1]) < dabs[at + 2] && (i === from ? b < to * ROW : a > from * ROW)) { if (i === from) b += ROW; else a -= ROW; }
     const wx = dabs[b] - dabs[a], wy = dabs[b + 1] - dabs[a + 1], length = Math.hypot(wx, wy);
     if (length > 1e-6) { dx = wx / length; dy = wy / length; first ??= [dx, dy]; }
     const x = dabs[at], y = dabs[at + 1], r = dabs[at + 2];
@@ -141,6 +170,8 @@ function piece(dabs: Dabs, from: number, to: number, sink: Sink) {
       // On the inside of a tight bend the edge would run back over itself.
       if (n && i < to && (px - side[n - 2]) * dx + (py - side[n - 1]) * dy <= 0) continue;
       side.push(px, py);
+      // Twice, so the curves through the middles come to the corner.
+      if (square) side.push(px, py);
     }
   }
   const cap = (row: number, ux: number, uy: number) => {
@@ -150,9 +181,9 @@ function piece(dabs: Dabs, from: number, to: number, sink: Sink) {
       points.push(dabs[at] + (-uy * c + ux * s) * r, dabs[at + 1] + (ux * c + uy * s) * r);
     }
   };
-  cap(to, dx, dy);
+  if (!flatEnd) cap(to, dx, dy);
   for (let i = right.length - 2; i >= 0; i -= 2) points.push(right[i], right[i + 1]);
-  cap(from, -(first ?? [1, 0])[0], -(first ?? [1, 0])[1]);
+  if (!flatStart) cap(from, -(first ?? [1, 0])[0], -(first ?? [1, 0])[1]);
   const n = points.length;
   sink.moveTo((points[n - 2] + points[0]) / 2, (points[n - 1] + points[1]) / 2);
   for (let i = 0; i < n; i += 2) {
@@ -174,14 +205,14 @@ export function eachLevel(dabs: Dabs, from: number, to: number, run: (level: num
 }
 export const rows = (dabs: Dabs) => dabs.length / ROW;
 
-/** The outline as the text of an SVG path, moved by (dx, dy). */
-export function svgPath(dabs: Dabs, dx = 0, dy = 0): string {
+/** The outline as the text of an SVG path, moved by (dx, dy); `flat`: its ends are cut off straight. */
+export function svgPath(dabs: Dabs, dx = 0, dy = 0, flat = false): string {
   let text = "";
   const n = (value: number) => Math.round(value * 100) / 100;
   outline(dabs, 0, rows(dabs) - 1, {
     moveTo: (x, y) => { text += `M${n(x + dx)} ${n(y + dy)}`; },
     quadraticCurveTo: (a, b, x, y) => { text += `Q${n(a + dx)} ${n(b + dy)} ${n(x + dx)} ${n(y + dy)}`; },
     closePath: () => { text += "Z"; },
-  });
+  }, { start: flat, end: flat });
   return text;
 }

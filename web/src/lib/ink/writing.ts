@@ -3,7 +3,7 @@ import { INKS } from "./inks.ts";
 import { scribble } from "./cut.ts";
 import { pressureOf, samplesOf } from "./press.ts";
 import { boundsOf, type Samples } from "./samples.ts";
-import { drawn, pulled, shapeIn, type Clean, type XY } from "./shapes.ts";
+import { caught, drawn, pulled, shapeIn, type Clean, type XY } from "./shapes.ts";
 import { Wet, type Stroke, type View } from "./wet.ts";
 
 /** How long the pen rests at the end of a stroke before it is drawn clean, in ms. */
@@ -29,13 +29,16 @@ export class Writing {
   /** Where on the page a sample of the pen is. */
   #place: (event: PointerEvent) => XY;
   #again: () => void;
+  /** How far apart the lines of the paper are that a clean shape catches on; 0 on any other. */
+  #squares: number;
 
-  constructor(canvas: HTMLCanvasElement, stroke: Stroke, fine: number, event: PointerEvent, place: (event: PointerEvent) => XY, again: () => void) {
+  constructor(canvas: HTMLCanvasElement, stroke: Stroke, fine: number, event: PointerEvent, place: (event: PointerEvent) => XY, again: () => void, squares = 0) {
     this.#canvas = canvas;
     this.stroke = stroke;
     this.fine = fine;
     this.#place = place;
     this.#again = again;
+    this.#squares = squares;
     this.start = place(event);
     this.#began = event.timeStamp;
     this.#wet = new Wet(canvas, stroke, fine);
@@ -89,7 +92,7 @@ export class Writing {
   #draw(shape: Clean, press: number) {
     this.#wet.clear();
     this.#wet = new Wet(this.#canvas, this.stroke, this.fine);
-    this.#wet.recording.take(drawn(shape, press, this.stroke.width, this.fine));
+    this.#wet.recording.take(drawn(this.#squares ? caught(shape, this.start, this.#squares) : shape, press, this.stroke.width, this.fine));
     this.#ahead = null;
     this.#again();
   }

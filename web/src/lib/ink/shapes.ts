@@ -126,6 +126,54 @@ export function pulled(shape: Clean, held: XY, now: XY): Clean {
   return { ...shape, at: shape.at.map(([x, y]): XY => [centre[0] + (x - centre[0]) * k, centre[1] + (y - centre[1]) * k]) };
 }
 
+/** How near a square's line what is drawn clean must come to catch on it, in the page's units. */
+const CATCHES = 10;
+/** The shape on the engineering pad: corners, centres and level lines go to the squares, `step` apart, that they nearly meet. `start`: where on the page its points are counted from. */
+export function caught(shape: Clean, start: XY, step: number): Clean {
+  const to = (value: number, axis: 0 | 1) => { const near = Math.round((value + start[axis]) / step) * step; return Math.abs(near - value - start[axis]) < CATCHES ? near - start[axis] : value; };
+  // Both or neither: a corner that caught on one line only would lean.
+  const corner = (p: XY): XY => { const near = p.map((value, axis) => Math.round((value + start[axis]) / step) * step - start[axis]) as XY; return far(p, near) < CATCHES ? near : p; };
+  const { kind, at } = shape;
+  if (kind === "line" || kind === "arrow") {
+    const [a, b] = at, level = a[1] === b[1], upright = a[0] === b[0];
+    const next: XY[] = level || upright ? at.map((p): XY => [to(p[0], 0), to(p[1], 1)]) : at.map(corner);
+    return far(next[0], next[1]) ? { kind, at: next } : shape;
+  }
+  if (kind === "ellipse") {
+    const centre = corner(at[0]), half = (p: XY): XY => { const d = far(p, at[0]), whole = Math.max(step / 2, (Math.round((2 * d) / step) * step) / 2), k = Math.abs(whole - d) < CATCHES / 2 ? whole / d : 1; return [centre[0] + (p[0] - at[0][0]) * k, centre[1] + (p[1] - at[0][1]) * k]; };
+    return { kind, at: [centre, half(at[1]), half(at[2])] };
+  }
+  // A box that stands level keeps its right angles whichever sides catch; a turned one stays.
+  const next = kind === "triangle" ? at.map(corner) : at[0][1] === at[1][1] ? at.map((p): XY => [to(p[0], 0), to(p[1], 1)]) : at;
+  return next.every((p, i) => far(p, next[(i + 1) % next.length]) > 0) ? { kind, at: next } : shape;
+}
+
+/** A nearly straight stroke of the marker from its first to its last sample, level where it nearly is; null where it is not straight. */
+export function straightened(samples: Samples, fine: number): Samples | null {
+  const count = countOf(samples), last = samples.length - STRIDE, a: XY = [samples[0], samples[1]], b: XY = [samples[last], samples[last + 1]], d = far(a, b);
+  if (d < 36 * fine) return null;
+  let way = 0, sum = a[1];
+  for (let i = STRIDE; i < samples.length; i += STRIDE) {
+    const p: XY = [samples[i], samples[i + 1]];
+    way += Math.hypot(p[0] - samples[i - STRIDE], p[1] - samples[i - STRIDE + 1]);
+    sum += p[1];
+    if (toLine(p, a, b) > Math.max(6 * fine, d * 0.08)) return null;
+  }
+  if (way > d * 1.15) return null;
+  const out = Float32Array.from([...samples.subarray(0, STRIDE), ...samples.subarray(last)]);
+  if (Math.abs(b[1] - a[1]) < d * 0.09) out[1] = out[STRIDE + 1] = sum / count;
+  return out;
+}
+/** `samples` on their way onto the line from the first to the last of `line`: 0 where they were written, 1 on it. */
+export function towards(samples: Samples, line: Samples, part: number): Samples {
+  const out = samples.slice(), n = Math.max(1, countOf(samples) - 1);
+  for (let i = 0; i <= n; i++) for (const axis of [0, 1]) {
+    const at = i * STRIDE + axis, there = line[axis] + ((line[STRIDE + axis] - line[axis]) * i) / n;
+    out[at] += (there - out[at]) * part;
+  }
+  return out;
+}
+
 /**
  * The shape as a pen would have drawn it, `press` hard all along. `width`: the line's, for the size of an arrow's head. The
  * pressure trembles by less than can be seen: one that never changes is taken for a mouse, whose lines run out at both ends.
