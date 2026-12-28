@@ -96,7 +96,7 @@ test("the sheet holds the class's other pages, goes to them, and takes a box off
   await sheet(page).getByText("Taken off").waitFor();
   assert.ok(!(await page.evaluate(() => window.notesHarness.saved(3).document.elements)).some((e) => e.kind === "box"));
   await sheet(page).getByRole("button", { name: "Undo" }).click();
-  await page.waitForFunction(() => window.notesHarness.saved(3).document.elements.some((e) => e.kind === "box"));
+  await page.waitForFunction(() => window.notesHarness.saved(3).document.elements.some((e) => e.kind === "box") && document.querySelectorAll(".sheet .formula").length === 2);
   await all.first().click();
   await page.waitForFunction(() => window.notesHarness.shown?.id === 3);
   await canvas(page).waitFor();

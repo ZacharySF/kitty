@@ -32,6 +32,7 @@
     onleave: () => void;
   } = $props();
 
+  // The line opens where something moves on it: a mouse left lying there while the pen writes would open it again and again.
   /** How wide a formula is here at most, and its scale. */
   const ROOM = 244, MOST = 0.5;
   /** As thick as a fine pen, however small the formula is. */
@@ -82,7 +83,7 @@
 </script>
 
 {#if formulas.length || removed}
-  <button type="button" class="edge" class:open bind:this={edge} aria-label="Formula sheet" aria-keyshortcuts="F" title="Formula sheet · F" aria-expanded={open} inert={open} onpointerenter={() => (open = true)} onclick={toggle}></button>
+  <button type="button" class="edge" class:open bind:this={edge} aria-label="Formula sheet" aria-keyshortcuts="F" title="Formula sheet · F" aria-expanded={open} inert={open} onpointermove={() => (open = true)} onclick={toggle}></button>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions (keys move between its formulas) -->
   <section class="sheet" class:open bind:this={sheet} aria-label="Formula sheet" tabindex="-1" inert={!open} onkeydown={keydown}
     onpointerleave={(event) => { if (event.pointerType === "mouse" && !landing && !sheet?.querySelector("[aria-expanded=true]")) open = false; }}>

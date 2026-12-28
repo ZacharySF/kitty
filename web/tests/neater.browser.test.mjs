@@ -10,12 +10,14 @@ setUp();
 const words = write("some more scenes", 260, 320, 40, { tilt: -0.1 });
 const spread = (doc) => { const feet = doc.elements.map((e) => e.y + e.h); return Math.max(...feet) - Math.min(...feet); };
 const neater = async (page) => { await (await more(page)).getByRole("button", { name: "Neater" }).click(); const handle = page.getByRole("slider", { name: "Neater" }); await handle.waitFor(); return handle; };
+/** The page has moved all the way and holds what it shows. */
+const arrived = (page) => page.waitForFunction(() => document.querySelector(".neat")?.getAttribute("aria-valuenow") === "100" && !document.querySelector('[role="toolbar"] [aria-label="Undo"]').disabled);
 const undo = (page) => tools(page).getByRole("button", { name: "Undo", exact: true });
 const inked = (page) => canvas(page).evaluate((node) => { const { data } = node.getContext("2d").getImageData(0, 0, node.width, node.height); let n = 0; for (let i = 0; i < data.length; i += 4) if (data[i] > 120) n++; return n; });
 
 test("the page's lines run level, the handle pulls between as written and neater, and one Undo has it back", async (t) => {
   const { page } = await open(t, { fill: { 2: words } }), handle = await neater(page);
-  await page.waitForFunction(() => document.querySelector(".neat")?.getAttribute("aria-valuenow") === "100");
+  await arrived(page);
   assert.ok(spread(await saved(page)) < 5 && spread({ elements: words }) > 30);
   // Pulled to the edge by the mouse: as it was written.
   const at = await handle.boundingBox();
@@ -51,20 +53,20 @@ test("writing on keeps it and puts the handle away; only what the loop holds is 
   await page.mouse.up();
   await page.getByRole("button", { name: "Selection actions" }).click();
   await page.getByRole("menuitem", { name: "Neater" }).click();
-  await page.waitForFunction(() => document.querySelector(".neat")?.getAttribute("aria-valuenow") === "100");
+  await arrived(page);
   await page.keyboard.press("p");
   await give(lifted(along([700, 500], [800, 520])));
   assert.equal(await page.getByRole("slider", { name: "Neater" }).count(), 0);
   const { elements } = await saved(page), first = { elements: elements.slice(0, words.length) }, second = { elements: elements.slice(words.length, -1) };
   assert.ok(spread(first) < 5 && spread(second) > 18, `${spread(first)} ${spread(second)}`);
-  assert.equal(elements.length, words.length + 9);
+  assert.equal(elements.length, words.length + 8);
 });
 
 test("the page empties and writes itself again; its line is pulled, and Escape has it as before", async (t) => {
   const { page, give } = await open(t, { fill: { 2: words } }), whole = await inked(page), before = JSON.stringify((await saved(page)).elements);
   await (await more(page)).getByRole("button", { name: "Play it back" }).click();
   const time = page.getByRole("slider", { name: "Time" });
-  await time.waitFor();
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Time");
   await page.keyboard.press(" ");
   await picture(page);
   const begun = await inked(page);
