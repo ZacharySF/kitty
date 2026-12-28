@@ -5,20 +5,24 @@
   import { pageQuery, BLOCK_DRAG_TYPE } from "../BlockEditor.svelte";
   import BlockTrash from "../BlockTrash.svelte";
   import EmptyState from "../EmptyState.svelte";
+  import { FoldedList } from "../foldedList.svelte";
   import Icon from "../Icon.svelte";
   import { onBlockChange, transact } from "../live";
   import Loader from "../Loader.svelte";
   import NotebookDialog from "../NotebookDialog.svelte";
   import PageActions from "../PageActions.svelte";
+  import { focusContext, FULLSCREEN_ATTRIBUTE, PANEL_FULLSCREEN_EVENT } from "../panelFullscreen";
   import type { SearchResult } from "../searchHits";
+  import FullscreenButton from "../ui/FullscreenButton.svelte";
   import OverflowMenu, { type OverflowItem } from "../ui/OverflowMenu.svelte";
   import { noteLink } from "../workspace";
-  import { usePageMenu, useWorkspaceContext, type PageHeadParts } from "../workspaceContext.svelte";
+  import { usePageList, usePageMenu, useWorkspaceContext, type PageHeadParts } from "../workspaceContext.svelte";
+  import EdgeStrip from "./EdgeStrip.svelte";
   import ImportDrawer from "./ImportDrawer.svelte";
   import KindHead from "./KindHead.svelte";
   import NotesList from "./NotesList.svelte";
   import PlacePicker from "./PlacePicker.svelte";
-  import { dayOf, inFilter, isNoteKind, itemKey, matches, shownTitle, type KindPage, type NoteFilter, type NoteItem, type NoteKind } from "./place";
+  import { BLOCK_ROOTS, dayOf, inFilter, isNoteKind, itemKey, matches, shownTitle, type KindPage, type NoteFilter, type NoteItem, type NoteKind } from "./place";
   import StorageDrawer from "./StorageDrawer.svelte";
   import { Written } from "./written.svelte";
 
@@ -34,14 +38,14 @@
     onitem: (view: NoteKind, id: number | null, title: string) => void;
   } = $props();
 
-  const LAST = "kitty.notes.last", FOLDED = "kitty.notes.list";
+  const LAST = "kitty.notes.last";
   const pane = useWorkspaceContext();
   const written = new Written();
   /** The page's own controls and menu (KindHead); drawn beside this place's. */
-  const head = $state<PageHeadParts>({ tabs: null, menu: [], actions: null });
+  const head = $state<PageHeadParts>({ tabs: null, list: null, menu: [], actions: null });
   type Shown = { kind: NoteKind; open: number | null; fresh: boolean };
   let shown = $state.raw<Shown | null>(null);
-  let page = $state<(KindPage & { isCanvasFullscreen?: () => boolean; dropBlocks?: (page: number, ids: string[]) => void }) | undefined>();
+  let page = $state<(KindPage & { isCanvas?: () => boolean; dropBlocks?: (page: number, ids: string[]) => void }) | undefined>();
   let error = $state("");
 
   // ── Moving from one thing to another ──────────────────────────────────────
@@ -156,22 +160,22 @@
     }, 180);
     return () => { live = false; clearTimeout(timer); };
   });
-  const all = $derived(beyond.length ? [...written.items, ...beyond.filter((item) => !holds(item))] : written.items);
+  /** What is on its way to Trash: gone from the list at once. */
+  let leaving = $state.raw<Set<string>>(new Set());
+  const all = $derived((beyond.length ? [...written.items, ...beyond.filter((item) => !holds(item))] : written.items).filter((item) => !leaving.has(itemKey(item))));
   const items = $derived(all.filter((item) => inFilter(item, filter) && (!query.trim() || matches(item, query.trim()) || found.has(itemKey(item)))));
   const current = $derived(shown?.open ? `${shown.kind}/${shown.open}` : "");
   const openItem = $derived(all.find((item) => itemKey(item) === current));
 
   const phone = new MediaQuery("(max-width: 760px)");
-  let folded = $state(false), onPhone = $state(false);
-  try { folded = localStorage.getItem(FOLDED) === "closed"; } catch { /* Open. */ }
+  const list = new FoldedList("kitty.notes.list");
+  let onPhone = $state(false);
   // A phone starts at the list, unless the address names one thing.
   untrack(() => { onPhone = open !== null; });
   /** Whether a phone shows the list, and with it nothing of what is open behind it. */
   const listOnly = $derived(phone.current && !onPhone);
-  function fold(on: boolean) {
-    folded = on;
-    try { localStorage.setItem(FOLDED, on ? "closed" : "open"); } catch { /* It still folds. */ }
-  }
+  const listHidden = $derived(phone.current ? onPhone : list.folded);
+  usePageList(() => phone.current ? null : { label: "notes", folded: list.folded, open: shown ? openItem?.title || "Untitled" : "", toggle: list.toggle });
   function choose(item: NoteItem, newTab = false) {
     if (newTab) return pane.openTab({ view: item.kind, id: item.id });
     onPhone = true;
@@ -219,59 +223,68 @@
     const reply = await transact({ txn_id: crypto.randomUUID(), ops: [{ op: "set", id: state.page_id, props: { notebook_id: notebook } }], base: {} });
     if (reply.type !== "ack") throw new Error(reply.error);
   });
-  async function remove(item: NoteItem) {
-    // What Trash keeps goes there unasked, with Undo; a map is gone for good.
-    if (item.kind === "schema" && !confirm(`Delete “${item.title || "Untitled"}” for good? Maps do not go to Trash.`)) return;
-    const isOpen = itemKey(item) === current;
-    // Its last words are saved first, so Trash holds all of it; then the newest revision is the one deleted.
-    if (isOpen && (stuck || !(await leave()))) return;
-    await written.load(item.kind);
-    const at = items.findIndex((one) => itemKey(one) === itemKey(item)), revision = written.items.find((one) => itemKey(one) === itemKey(item))?.revision ?? item.revision;
-    const near = items[at + 1] ?? items[at - 1];
-    const done = await act(item.kind, async () => {
-      if (item.kind === "notes") await api(`/notes/pages/${item.id}/delete`, { revision, confirm: true });
-      else if (item.kind === "documents") await api(`/documents/${item.id}/delete`, { revision });
-      else await api(`/${item.kind}/delete`, { id: item.id, revision, ...(item.kind === "schema" ? { confirm: true } : {}) });
-      if (item.kind !== "schema") offerUndo(item, isOpen);
-    });
-    if (!done || itemKey(item) !== current) return;
-    const next = near ?? written.items.find((one) => itemKey(one) !== itemKey(item));
-    put(next ? { kind: next.kind, open: next.id, fresh: false } : null);
-    onPhone = false;
+  /** To Trash, one or many of any kind, as one change: unasked, with Undo for all of them. */
+  async function remove(gone: NoteItem[]) {
+    if (!gone.length) return;
+    const keys = new Set(gone.map(itemKey)), stays = (one: NoteItem) => !keys.has(itemKey(one));
+    const wasOpen = keys.has(current) ? openItem ?? null : null;
+    // Its last words are saved first, so Trash holds all of it.
+    if (wasOpen && (stuck || !(await leave()))) return;
+    const at = items.findIndex((one) => itemKey(one) === current);
+    const next = items.slice(at + 1).find(stays) ?? items.slice(0, Math.max(at, 0)).reverse().find(stays) ?? written.items.find(stays);
+    error = "";
+    leaving = keys;
+    try {
+      const { items: trashed } = await api<Trashed>("/notes/trash", { items: gone.map(({ kind, id }) => ({ kind: BLOCK_ROOTS[kind], id })) });
+      offerUndo({ gone, trashed, wasOpen });
+      if (wasOpen && itemKey(wasOpen) === current) {
+        put(next ? { kind: next.kind, open: next.id, fresh: false } : null);
+        onPhone = false;
+      }
+    } catch (cause) { error = (cause as Error).message; }
+    await reload(gone);
+    leaving = new Set();
   }
-  /** What was deleted last, while it can still be brought back with one press. */
-  let deleted = $state.raw<{ item: NoteItem; wasOpen: boolean } | null>(null);
+  const reload = (changed: NoteItem[]) => Promise.all([...new Set(changed.map((one) => one.kind))].map((kind) => written.load(kind)));
+  type Trashed = { items: { kind: string; id: number }[] };
+  /** What was deleted last, while it can still be brought back with one press; `trashed` is what Trash calls it. */
+  type Deleted = { gone: NoteItem[]; trashed: Trashed["items"]; wasOpen: NoteItem | null };
+  let deleted = $state.raw<Deleted | null>(null);
   let undoTimer: ReturnType<typeof setTimeout> | undefined;
-  function offerUndo(item: NoteItem, wasOpen: boolean) {
-    deleted = { item, wasOpen };
+  function offerUndo(last: Deleted) {
+    deleted = last;
     clearTimeout(undoTimer);
     undoTimer = setTimeout(() => (deleted = null), 10_000);
   }
-  const TRASHED: Partial<Record<NoteKind, string>> = { notes: "page", "quick-notes": "quick_note", sheets: "sheet", documents: "document" };
   async function undo() {
     const last = deleted;
     if (!last) return;
     clearTimeout(undoTimer);
     deleted = null;
-    await act(last.item.kind, async () => {
-      const { items: kept } = await api<{ items: { id: string; page_id: string; type: string; root: { type: string; number: number | null } }[] }>("/blocks/trash");
-      const found = kept.find((one) => one.id === one.page_id && one.root.type === TRASHED[last.item.kind] && one.root.number === last.item.id);
-      if (!found) throw new Error("It is no longer in Trash.");
-      await api("/blocks/trash/restore", { id: found.id });
-    });
-    if (last.wasOpen && !error) choose(last.item);
+    error = "";
+    try {
+      const { items: back } = await api<Trashed>("/notes/trash/restore", { items: last.trashed });
+      await reload(last.gone);
+      if (last.wasOpen) choose({ ...last.wasOpen, id: back[last.gone.indexOf(last.wasOpen)].id });
+    } catch (cause) { error = (cause as Error).message; }
+  }
+  /** Ctrl Z right after a delete, unless the focus is in what is open, which has an undo of its own. */
+  function undoKey(event: KeyboardEvent) {
+    if (!deleted || !pane.active || event.defaultPrevented || event.shiftKey || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "z") return;
+    if (focusContext(event.target) !== "other" || stage?.contains(event.target as Node)) return;
+    event.preventDefault();
+    void undo();
   }
   const actions = (item: NoteItem): OverflowItem[] => [
     { label: "Open in new tab", onselect: () => choose(item, true) },
     ...(item.favourite === null ? [] : [{ label: item.favourite ? "Remove from favourites" : "Add to favourites", onselect: () => void favour(item) }]),
     ...(item.kind === "notes" ? [{ label: "Move to notebook…", onselect: () => (filing = item) }] : []),
     { separator: true },
-    { label: item.kind === "schema" ? "Delete…" : "Delete", danger: true, onselect: () => void remove(item) },
+    { label: "Delete", danger: true, onselect: () => void remove([item]) },
   ];
   usePageMenu(() => listOnly ? [] : [
     ...head.menu,
     ...(head.menu.length && openItem ? [{ separator: true as const }] : []),
-    ...(phone.current ? [] : [{ label: folded ? "Show the list" : "Hide the list", onselect: () => fold(!folded) }]),
     ...(openItem ? actions(openItem) : []),
   ]);
   const makes: OverflowItem[] = [
@@ -294,42 +307,68 @@
   }
 
   export const hasUnsavedChanges = () => page?.hasUnsavedChanges() ?? false;
-  export const isCanvasFullscreen = () => page?.isCanvasFullscreen?.() ?? false;
-  export const newCanvasPage = async () => { await page?.create(); };
+  /** Ctrl T in full screen: another one of its kind, there. False when it is not in full screen. */
+  export async function makeInFull(): Promise<boolean> {
+    if (!full || !shown) return false;
+    await make(shown.kind);
+    return true;
+  }
+
+  // ── Full screen: what is open, alone ──────────────────────────────────────
+  let stage = $state<HTMLElement>(), full = $state(false), edge = $state<ReturnType<typeof EdgeStrip>>();
+  /** A canvas has the full screen button in its own corner. */
+  const canvas = $derived(page?.isCanvas?.() ?? false);
+  /** What its strip steps to: the pages of its notebook in library order, or all of its kind. */
+  const beside = $derived(!full || !shown ? [] : shown.kind !== "notes" ? all.filter((item) => item.kind === shown!.kind)
+    : written.lists.pages.filter((one) => one.notebook_id === openItem?.notebook).map((one) => ({ kind: "notes" as const, id: one.id, title: shownTitle(one.title) })));
 
   $effect(() => { if (pane.active) { void revision; untrack(() => void written.loadAll()); } });
   onMount(() => {
     const day = setInterval(() => { if (dayOf(new Date()) !== dayOf(written.now)) written.now = new Date(); }, 60_000);
     const stop = written.follow(onBlockChange);
-    return () => { clearInterval(day); clearTimeout(undoTimer); stop(); };
+    const screen = () => (full = stage?.hasAttribute(FULLSCREEN_ATTRIBUTE) ?? false);
+    window.addEventListener(PANEL_FULLSCREEN_EVENT, screen);
+    return () => { clearInterval(day); clearTimeout(undoTimer); stop(); window.removeEventListener(PANEL_FULLSCREEN_EVENT, screen); };
   });
   const changed = (kind: NoteKind) => () => void written.load(kind);
   const given = (at: Shown) => ({ open: at.open, fresh: at.fresh, onopened: (id: number | null, title: string) => opened(at.kind, id, title), onchanged: changed(at.kind) });
 </script>
 
 <!-- A link on a phone shows what it names, even what was open behind the list. -->
-<svelte:window onhashchange={() => { if (pane.active && noteLink(location.hash.slice(1))?.id) onPhone = true; }} />
+<svelte:window onhashchange={() => { if (pane.active && noteLink(location.hash.slice(1))?.id) onPhone = true; }} onkeydown={undoKey} />
 {#snippet problem()}
   {#if error || written.error}<p class="error-banner" role="alert"><span>{error || written.error}</span><button type="button" class="icon-button" aria-label="Dismiss" onclick={() => { error = ""; written.dismiss(); }}><Icon name="close" size={13} /></button></p>{/if}
 {/snippet}
 {#snippet pending()}<Loader kind="view" label="" />{/snippet}
 
 <PageActions>
-  {#if folded && !phone.current}<button type="button" class="icon-button" aria-label="Show the list" title="Show the list" onclick={() => fold(false)}><Icon name="sidebar-open" size={16} /></button>{/if}
   <OverflowMenu items={makes} label="New">
     {#snippet trigger(button)}<button type="button" class="button primary" {...button}><Icon name="plus" size={15} />New</button>{/snippet}
   </OverflowMenu>
   {#if head.actions && !listOnly}{@render head.actions()}{/if}
+  {#if shown && !listOnly && !canvas}<FullscreenButton size={16} />{/if}
 </PageActions>
 
-<div class="place" class:folded={folded && !phone.current} data-fills-window>
-  <aside hidden={phone.current ? onPhone : folded}>
+<div class="place" class:folded={list.folded && !phone.current} data-fills-window>
+  <aside hidden={listHidden}>
     {#if listOnly}{@render problem()}{/if}
-    <NotesList {items} {current} bind:filter bind:query notebooks={written.notebooks} folders={written.folders} now={written.now} ready={written.ready && !written.error} {actions}
-      onopen={choose} ontoday={() => void today()} onname={(kind, id) => (naming = { kind, id })} ontrash={() => (trash = true)} onstorage={() => (storage = true)} onblocks={dropped} />
+    <NotesList {items} {current} visible={!listHidden} bind:filter bind:query notebooks={written.notebooks} folders={written.folders} now={written.now} ready={written.ready && !written.error} {actions}
+      onopen={choose} ondelete={remove} ontoday={() => void today()} onname={(kind, id) => (naming = { kind, id })} ontrash={() => (trash = true)} onstorage={() => (storage = true)} onblocks={dropped} />
   </aside>
-  <div class="open" hidden={listOnly}>
-    {#if phone.current}<button type="button" class="back text-button" onclick={() => (onPhone = false)}><Icon name="chevron-right" size={16} />All notes</button>{/if}
+  <div class="open" hidden={listOnly} data-kitty-panel="page" tabindex="-1" bind:this={stage}>
+    {#if full && shown}
+      {@const at = shown}
+      <EdgeStrip bind:this={edge} host={stage}>
+        <nav class="beside" aria-label={at.kind === "notes" ? "Pages in this notebook" : "More of its kind"}>
+          {#each beside as one (one.id)}<button type="button" class="choice" aria-current={one.id === at.open ? "page" : undefined} onclick={() => void go({ kind: one.kind, open: one.id, fresh: false })}>{one.title || "Untitled"}</button>{/each}
+        </nav>
+        <button type="button" class="icon-button" aria-label="New" title="New · Ctrl T" onclick={() => void make(at.kind)}><Icon name="plus" size={15} /></button>
+        {#if head.actions}{@render head.actions()}{/if}
+        {#if head.menu.length}<OverflowMenu items={head.menu} label="More" />{/if}
+      </EdgeStrip>
+      {#if !canvas}<div class="leave"><FullscreenButton /></div>{/if}
+    {/if}
+    {#if phone.current && !full}<button type="button" class="back text-button" onclick={() => (onPhone = false)}><Icon name="chevron-right" size={16} />All notes</button>{/if}
     {#if stuck}
       <div class="error-banner" role="alert"><span>{openItem?.title ? `“${openItem.title}”` : "This"} could not be saved</span>
         <button type="button" class="button" onclick={() => stuck?.("again")}>Try again</button><button type="button" class="button" onclick={() => stuck?.("discard")}>Discard</button></div>
@@ -341,7 +380,7 @@
         <KindHead {head}>
           {#if at.kind === "notes"}
             {#await import("../Notes.svelte")}{@render pending()}{:then { default: Notes }}
-              <Notes bind:this={page} {...given(at)} {revision} {demo} {notebook} pages={written.lists.pages} notebooks={written.notebooks} allowAi={written.preferences.allow_ai} />
+              <Notes bind:this={page} {...given(at)} {revision} {demo} {full} onedge={() => edge?.reveal()} {notebook} pages={written.lists.pages} notebooks={written.notebooks} allowAi={written.preferences.allow_ai} />
             {/await}
           {:else if at.kind === "quick-notes"}
             {#await import("./QuickNotePage.svelte")}{@render pending()}{:then { default: QuickNotePage }}
@@ -365,7 +404,7 @@
     </div>
   </div>
 
-  {#if deleted}<div class="undo" role="status"><span>“{deleted.item.title || "Untitled"}” is in Trash</span><button type="button" class="text-button" onclick={() => void undo()}>Undo</button></div>{/if}
+  {#if deleted}<div class="undo" role="status"><span>{deleted.gone.length === 1 ? `“${deleted.gone[0].title || "Untitled"}” is` : `${deleted.gone.length} notes are`} in Trash</span><button type="button" class="text-button" onclick={() => void undo()}>Undo</button></div>{/if}
   {#if trash}<BlockTrash onclose={() => { trash = false; void written.loadAll(); }} onopen={(id) => { trash = false; void written.loadAll().then(() => { location.hash = `#notes/${id}`; }); }} />{/if}
   {#if naming}{#key naming}<NotebookDialog {...naming} folders={written.folders} notebooks={written.notebooks} onclose={() => (naming = null)}
       onsaved={async (id, made) => { const kind = naming?.kind; await written.load("notes"); if (made && kind === "notebook") filter = { notebook: id }; }} />{/key}{/if}
@@ -378,7 +417,17 @@
   .place { position: relative; display: grid; grid-template-columns: 330px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100%; }
   .place.folded { grid-template-columns: minmax(0, 1fr); }
   aside { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--hairline); }
-  .open { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .open { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .open:focus { outline: none; }
+  .open[data-panel-fullscreen] { overflow: hidden; background: var(--solid-void); }
+  /* The way out, in the corner where the canvas has it. */
+  .leave { position: absolute; top: 20px; right: 12px; z-index: 5; padding: 4px; border: 1px solid var(--hairline); border-radius: min(10px, var(--r-panel)); background: var(--solid-panel); transform: translateY(var(--strip, 0)); transition: transform var(--motion-ms, 160ms) var(--motion-ease, ease-out); }
+  /* Beside a panel at the right (SidePanel.svelte), not over its own button. */
+  .open:has(:global(.side-panel)) > .leave { right: 332px; }
+  .leave > :global(.icon-button) { width: 38px; }
+  .beside { display: flex; flex: 1; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .beside button { flex: none; max-width: 200px; height: var(--control-h); padding: 0 11px; overflow: hidden; border-radius: var(--r-control); background: none; color: var(--muted); font: 500 var(--fs-control) / 1.4 var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
+  .beside button:is(:hover, [aria-current="page"]) { color: var(--ink); }
   :is(aside, .open)[hidden] { display: none; }
   .kind { position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); flex: 1; min-height: 0; }
   .undo { position: absolute; bottom: 18px; left: 50%; z-index: 6; display: flex; align-items: center; gap: 14px; max-width: calc(100% - 24px); padding: 5px 16px; border: 1px solid var(--hairline); border-radius: var(--r-card); background: var(--solid-raised); translate: -50% 0; }
@@ -391,5 +440,6 @@
   @media (max-width: 760px) {
     .place { grid-template-columns: minmax(0, 1fr); }
     aside { border-right: 0; }
+    .beside { visibility: hidden; }
   }
 </style>

@@ -34,6 +34,8 @@ pub enum Command {
     KeepRunning(bool),
     /// Start at login, hidden in the tray (autostart.rs).
     Autostart(bool),
+    /// The whole screen for the main window, or no longer.
+    Fullscreen(bool),
     Quit,
     /// Save, stop the backend and reopen: a module change applies (Settings → Modules, first run).
     Restart,
@@ -96,6 +98,8 @@ pub fn parse(line: &str) -> Option<Command> {
         "keep-running-off" => Some(Command::KeepRunning(false)),
         "autostart-on" => Some(Command::Autostart(true)),
         "autostart-off" => Some(Command::Autostart(false)),
+        "fullscreen-on" => Some(Command::Fullscreen(true)),
+        "fullscreen-off" => Some(Command::Fullscreen(false)),
         "quit" => Some(Command::Quit),
         "restart" => Some(Command::Restart),
         _ => None,
@@ -131,6 +135,8 @@ mod tests {
         assert_eq!(parse(r#"{"command":"keep-running-off"}"#), Some(Command::KeepRunning(false)));
         assert_eq!(parse(r#"{"command":"autostart-on"}"#), Some(Command::Autostart(true)));
         assert_eq!(parse(r#"{"command":"autostart-off"}"#), Some(Command::Autostart(false)));
+        assert_eq!(parse(r#"{"command":"fullscreen-on"}"#), Some(Command::Fullscreen(true)));
+        assert_eq!(parse(r#"{"command":"fullscreen-off"}"#), Some(Command::Fullscreen(false)));
         assert_eq!(parse("{\"command\":\"quit\"}\n"), Some(Command::Quit));
         assert_eq!(parse(r#"{"command":"restart"}"#), Some(Command::Restart));
     }

@@ -35,6 +35,10 @@
 
 <header class="page-head">
   <div class="where">
+    {#if head.list}
+      {@const does = `${head.list.folded ? "Show" : "Hide"} the list of ${head.list.label}`}
+      <button type="button" class="icon-button" aria-label={does} aria-keyshortcuts="]" title={`${does} · ]`} onclick={head.list.toggle}><Icon name={head.list.folded ? "sidebar-open" : "sidebar-close"} size={16} /></button>
+    {/if}
     {#if quiet && place}
       <button type="button" class="crumb" onclick={() => onview(place.tabs[0].view)}>{place.label}</button><span class="slash" aria-hidden="true">/</span><h1>{quiet.label}</h1>
     {:else if nodes.length}
@@ -44,6 +48,9 @@
         {#if node.onclick && index < nodes.length - 1}<button type="button" class="crumb" onclick={node.onclick}>{node.label}</button>
         {:else}<h1 title={node.label}>{node.label}</h1>{/if}
       {/each}
+    {:else if head.list?.folded && head.list.open}
+      <button type="button" class="crumb" onclick={head.list.toggle}>{title}</button><span class="slash" aria-hidden="true">/</span>
+      <h1><button type="button" class="open" title={head.list.open} onclick={head.list.toggle}>{head.list.open}</button></h1>
     {:else}<h1>{title}</h1>{/if}
     {#if status && status.state !== "saved"}<StatusDot state={status.state} detail={status.detail} />{/if}
   </div>
@@ -99,6 +106,20 @@
   }
   .crumb:hover {
     color: var(--ink);
+  }
+  .open {
+    max-width: 100%;
+    padding: 4px 0;
+    overflow: hidden;
+    background: none;
+    font: inherit;
+    letter-spacing: inherit;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .where > .icon-button {
+    flex: none;
+    margin-left: -8px;
   }
   .slash {
     color: var(--subtle);

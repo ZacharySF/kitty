@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Trash: deleted pages and blocks, newest first, kept for the
+  // Trash: deleted pages, blocks and maps, newest first, kept for the
   // 30-day history window and then purged. Restoring brings back everything that one
   // delete sent to Trash, as a new transaction.
   import { onMount } from "svelte";
@@ -9,7 +9,7 @@
 
   type Item = { id: string; type: string; page_id: string; deleted_at: string; title: string; root: { type: string; number: number | null; title: string } };
   const RETENTION_DAYS = 30;
-  const KINDS: Record<string, string> = { page: "Note page", document: "Document", quick_note: "Quick note", sheet: "Sheet" };
+  const KINDS: Record<string, string> = { page: "Note page", document: "Document", quick_note: "Quick note", sheet: "Sheet", map: "Map" };
 
   let { onclose, onopen }: { onclose: () => void; onopen?: (pageNumber: number) => void } = $props();
   let dialog: HTMLDialogElement;
@@ -22,7 +22,10 @@
   const daysLeft = (item: Item) => Math.max(0, Math.ceil(RETENTION_DAYS - (Date.now() - new Date(item.deleted_at).getTime()) / 86_400_000));
   async function load() {
     try {
-      items = (await api<{ items: Item[] }>("/blocks/trash")).items;
+      const [blocks, maps] = await Promise.all([api<{ items: Item[] }>("/blocks/trash"), api<{ items: { id: number; title: string; deleted_at: string }[] }>("/schema/trash")]);
+      // A map is no block: it is a row of its own, known by its number in Trash.
+      items = [...blocks.items, ...maps.items.map(({ id, title, deleted_at }): Item => ({ id: `map/${id}`, type: "map", page_id: `map/${id}`, deleted_at, title, root: { type: "map", number: id, title } }))]
+        .sort((a, b) => Date.parse(b.deleted_at) - Date.parse(a.deleted_at));
     } catch (cause) {
       error = (cause as Error).message;
     }
@@ -31,7 +34,8 @@
   async function restore(item: Item) {
     busy = item.id;
     try {
-      await api("/blocks/trash/restore", { id: item.id });
+      if (item.type === "map") await api("/notes/trash/restore", { items: [{ kind: "map", id: item.root.number }] });
+      else await api("/blocks/trash/restore", { id: item.id });
       restored = item;
       error = "";
       await load();

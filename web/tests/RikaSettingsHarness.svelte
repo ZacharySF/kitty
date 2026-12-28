@@ -6,7 +6,7 @@
 
   let { opened }: { opened: (view: string) => void } = $props();
   const trail: WorkspaceTrail = { section: null, root: null, nodes: [] };
-  const head = $state<PageHeadParts>({ tabs: null, menu: [], actions: null });
+  const head = $state<PageHeadParts>({ tabs: null, list: null, menu: [], actions: null });
   provideWorkspaceContext({
     head,
     id: "harness",

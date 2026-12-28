@@ -97,7 +97,8 @@ test('group selection, resizing, and connectors survive JSON reload',()=>{
 test('fit handles empty pages, point strokes, and widely spaced drawings within zoom limits',()=>{
   assert.deepEqual(fit([],1000,800),{x:0,y:0,zoom:1});
   const fitted=fit([rect('a',-5000,-4000),rect('b',6000,7000)],1000,800);
-  assert.ok(fitted.zoom>=.05&&fitted.zoom<=3);
+  assert.ok(fitted.zoom>=.05&&fitted.zoom<=1);
+  assert.equal(fit([rect('small',0,0)],1000,800).zoom,1,'a small drawing is not blown up');
   const point=fit([{...stroke(),w:0,h:0}],1000,800);
   assert.ok(Number.isFinite(point.x)&&Number.isFinite(point.y));
   assert.equal(zoomAt({x:0,y:0,zoom:19},0,0,10).zoom,20);

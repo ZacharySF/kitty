@@ -22,7 +22,6 @@
   import OverflowMenu, { type OverflowItem } from "./ui/OverflowMenu.svelte";
   import Select from "./ui/Select.svelte";
   import { isNoteKind, itemKey } from "./notes/place";
-  import { togglePanelFullscreen } from "./panelFullscreen";
   import { useFocus } from "./rika/focus.svelte";
   import { studyTimer } from "./studyTimer.svelte";
   /**
@@ -714,14 +713,7 @@
     return run;
   }
   async function removeMap() {
-    if (
-      !current ||
-      !editable ||
-      !confirm(
-        `Permanently delete “${current.title}” and its graph? Export first to keep a copy.`,
-      )
-    )
-      return;
+    if (!current || !editable || !confirm(`Move “${current.title}” to Trash?`)) return;
     busy = true;
     error = "";
     try {
@@ -1294,7 +1286,7 @@
       width = Math.max(...ns.map((n) => n.x + box(n).w)) - left,
       height = Math.max(...ns.map((n) => n.y + box(n).h)) - top;
     // The tool pill keeps the canvas's foot.
-    const w = rect.width, h = rect.height - 60, z = Math.max(0.1, Math.min(1.25, (w - 60) / width, (h - 40) / height));
+    const w = rect.width, h = rect.height - 60, z = Math.max(0.1, Math.min(1, (w - 60) / width, (h - 40) / height));
     return { x: (w - width * z) / 2 - left * z, y: (h - height * z) / 2 - top * z, zoom: z };
   }
   function frame() {
@@ -1897,7 +1889,6 @@
     linking = node.id;
     focusOn(node.id);
   }
-  const fullScreen: OverflowItem = {label: "Full screen", kbd: "Ctrl F", onselect: () => container && togglePanelFullscreen(container)};
   const fromTemplate = $derived<OverflowItem>({label: "New from a template…", onselect: () => { template = "Lecture"; panel = "new"; }, disabled: busy});
   const importMap = $derived<OverflowItem>({label: "Import…", onselect: () => importInput?.click(), disabled: busy});
   const mapMenu = $derived<OverflowItem[]>(current ? [
@@ -1915,7 +1906,7 @@
     ...(embedded ? [] : [fromTemplate, importMap]),
     {label: "Export", onselect: download},
     // The list of notes deletes a map of its own.
-    ...(embedded ? [{separator: true} as const, {label: "Delete map…", danger: true, onselect: removeMap, disabled: !editable}] : [fullScreen]),
+    ...(embedded ? [{separator: true} as const, {label: "Delete map…", danger: true, onselect: removeMap, disabled: !editable}] : []),
   ] : [fromTemplate, importMap]);
   if (untrack(() => !embedded)) usePageMenu(() => mapMenu);
   const topicActions = $derived<OverflowItem[]>(node && current ? [

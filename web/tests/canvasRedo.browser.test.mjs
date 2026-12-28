@@ -73,8 +73,7 @@ async function body(page) {
   const header = await rect(page.locator(".page-head"));
   return { left: list.right, right: workspace.right, top: header.bottom, bottom: workspace.bottom };
 }
-const more = (page) => page.locator(".page-head").getByRole("button", { name: "More", exact: true });
-const fullScreen = async (page) => { await more(page).click(); await page.getByRole("menuitem", { name: /^Full screen/ }).click(); };
+const fullScreen = (page) => page.getByRole("group", { name: "Zoom" }).getByRole("button", { name: "Full screen", exact: true }).click();
 async function fillsBody(page, what) {
   const area = await body(page), box = await rect(canvas(page));
   near(box.left, area.left, `${what}: left edge`);
@@ -126,15 +125,15 @@ test("the canvas fills the page body edge to edge at 1568×942 and after the win
 async function quietChrome(page, what) {
   assert.equal(await page.getByRole("button", { name: /^Save/ }).count(), 0, `${what}: a Save button shows in fullscreen`);
   assert.equal(await page.getByText(/Saved locally|Unsaved|Saving/).count(), 0, `${what}: the save status shows in fullscreen`);
-  // One exit control, an icon with its key in the tooltip, in the slide-in strip.
+  // One exit control, an icon with its key in the tooltip, where the way in is: the corner's stack.
   const exit = page.getByRole("button", { name: "Exit full screen", exact: true });
   assert.equal(await exit.count(), 1, `${what}: not exactly one exit control`);
   assert.equal((await exit.textContent()).trim(), "", `${what}: the exit control still has words`);
   assert.match(await exit.getAttribute("title"), /Esc/, `${what}: the exit tooltip does not name Esc`);
-  assert.equal(await exit.evaluate((node) => !!node.closest(".canvas-strip")), true, `${what}: the exit control is not in the top strip`);
+  assert.equal(await exit.evaluate((node) => !!node.closest(".zoom-stack")), true, `${what}: the exit control is not in the corner`);
 }
 
-test("Ctrl+F and ⋯ → Full screen make the canvas the whole window with no save chrome; Esc or the strip's exit leaves", async () => {
+test("Ctrl+F and the corner's button make the canvas the whole screen with no save chrome; Esc or the same button leaves", async () => {
   const { page, problems, context } = await openCanvas();
   await page.evaluate(() => window.notesHarness.installPanelFullscreen());
   // Outside fullscreen the page's save state is reported to its tab dot as before.
@@ -145,14 +144,13 @@ test("Ctrl+F and ⋯ → Full screen make the canvas the whole window with no sa
   await fillsWindow(page, "panel fullscreen");
   await quietChrome(page, "panel fullscreen");
   // The header waits above the top edge and slides in when the pointer reaches it.
-  const header = page.locator(".canvas-strip");
+  const header = page.locator(".open > header");
   await until(async () => (await rect(header)).bottom <= 1, "the header slid away");
   await page.mouse.move(700, 4);
   await until(async () => (await rect(header)).top >= 0, "the header came back at the top edge");
   await page.getByRole("button", { name: "Exit full screen", exact: true }).click();
   await settled(page);
   await fillsBody(page, "after panel fullscreen");
-  // Full screen from ⋯: native where the host allows it, the panel fullscreen where it refuses. Esc leaves it.
   await fullScreen(page);
   await until(async () => (await rect(canvas(page))).top === 0, "canvas fullscreen covered the window");
   await settled(page);
@@ -199,8 +197,14 @@ test("the zoom stack zooms in and out, resets and fits the drawing; the keys do 
   assert.equal(await percent(), 80);
   await level.click();
   assert.equal(await percent(), 100);
+  // Fit brings a small drawing back as large as it was drawn, and makes only one that is too large smaller.
+  await zoom.getByRole("button", { name: "Zoom in" }).click();
   await zoom.getByRole("button", { name: "Fit to content" }).click();
-  assert.notEqual(await percent(), 100, "Fit did not frame the page's two stickies");
+  assert.equal(await percent(), 100);
+  await page.setViewportSize({ width: 860, height: 700 });
+  await settled(page);
+  await zoom.getByRole("button", { name: "Fit to content" }).click();
+  assert.ok(await percent() < 100, "Fit did not frame the page's two stickies");
   await canvas(page).focus();
   await page.keyboard.press("0");
   assert.equal(await percent(), 100);

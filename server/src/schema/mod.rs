@@ -46,7 +46,7 @@ fn owns(path: &str, mutation: bool) -> bool {
         matches!(path, "/api/schema/create" | "/api/schema/import" | "/api/schema/add-node" | "/api/schema/save" | "/api/schema/delete"
             | "/api/schema/undo" | "/api/schema/transfer")
     } else {
-        matches!(path, "/api/schema" | "/api/schema/map" | "/api/schema/export" | "/api/schema/network")
+        matches!(path, "/api/schema" | "/api/schema/map" | "/api/schema/export" | "/api/schema/network" | "/api/schema/trash")
     }
 }
 
@@ -898,7 +898,7 @@ impl Maps<'_> {
         db::transaction(self.conn, true, || {
             let row = self.row(get(body, "id"))?;
             revision(&row, get(body, "revision"))?;
-            self.conn.execute("DELETE FROM schema_maps WHERE id=?", [id_of(&row)?])?;
+            to_trash(self.conn, id_of(&row)?)?;
             Ok(json!({"deleted": row["id"]}))
         })
     }
@@ -1068,6 +1068,39 @@ fn branch(document: &Document, root: &Value) -> Done<HashSet<String>> {
     }
 }
 
+/// Puts a map in Trash as it is, and lets go of those whose 30 days are over; its number there.
+pub(crate) fn to_trash(conn: &Connection, id: i64) -> Done<i64> {
+    let now = time::now_iso();
+    conn.execute("DELETE FROM schema_trash WHERE julianday(deleted_at) < julianday(?) - 30", [&now])?;
+    let kept = conn.execute("INSERT INTO schema_trash(map_id,title,mode,graph_json,viewport_json,previous_json,revision,updated_at,page_id,deleted_at) \
+                             SELECT id,title,mode,graph_json,viewport_json,previous_json,revision,updated_at,\
+                             (SELECT page_id FROM note_page_maps WHERE map_id=schema_maps.id),? FROM schema_maps WHERE id=?", params![now, id])?;
+    if kept == 0 {
+        return Err(bad("Map not found"));
+    }
+    let number = conn.last_insert_rowid();
+    conn.execute("DELETE FROM schema_maps WHERE id=?", [id])?;
+    Ok(number)
+}
+
+/// Takes a map out of Trash as it was, on its page if it was a page's and that has no other; its ID.
+pub(crate) fn from_trash(conn: &Connection, number: i64) -> Done<i64> {
+    if count(conn)? >= MAX_MAPS {
+        return Err(bad("At most 100 maps are supported; delete one first"));
+    }
+    let back = conn.execute("INSERT INTO schema_maps(id,title,mode,graph_json,viewport_json,previous_json,revision,updated_at) \
+                             SELECT CASE WHEN EXISTS(SELECT 1 FROM schema_maps WHERE id=map_id) THEN NULL ELSE map_id END,\
+                             title,mode,graph_json,viewport_json,previous_json,revision,updated_at FROM schema_trash WHERE id=?", [number])?;
+    if back == 0 {
+        return Err(fail(404, "It is no longer in Trash"));
+    }
+    let id = conn.last_insert_rowid();
+    conn.execute("INSERT OR IGNORE INTO note_page_maps(page_id,map_id,migrated) SELECT page_id,?,0 FROM schema_trash \
+                  WHERE id=? AND page_id IN (SELECT json_extract(properties,'$.number') FROM blocks WHERE type='page' AND parent_id IS NULL)", params![id, number])?;
+    conn.execute("DELETE FROM schema_trash WHERE id=?", [number])?;
+    Ok(id)
+}
+
 // The web layer ------------------------------------------------------------------
 
 /// `_applyai_sources`: the job and company records a list of nodes links.
@@ -1159,6 +1192,10 @@ fn answer(ctx: &Ctx, call: &Call) -> Done<Option<Value>> {
         "/api/schema" => {
             call.no_query()?;
             maps.workspace()?
+        }
+        "/api/schema/trash" => {
+            call.no_query()?;
+            json!({"items": db::rows(ctx.conn, "SELECT id,title,deleted_at FROM schema_trash ORDER BY deleted_at DESC,id DESC", [])?})
         }
         "/api/schema/map" => maps.load(&map_id(call)?)?,
         "/api/schema/export" => maps.export(&map_id(call)?)?,

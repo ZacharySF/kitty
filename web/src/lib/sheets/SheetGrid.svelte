@@ -5,7 +5,6 @@
   import { isConflict } from "../quickNotes";
   import { useFocus } from "../rika/focus.svelte";
   import SidePanel from "../SidePanel.svelte";
-  import { togglePanelFullscreen } from "../panelFullscreen";
   import OverflowMenu, { type OverflowItem } from "../ui/OverflowMenu.svelte";
   import QuickAdd from "../ui/QuickAdd.svelte";
   import Select, { type SelectOption } from "../ui/Select.svelte";
@@ -394,7 +393,6 @@
     { label: "Class…", onselect: openDetails },
     { label: "Export CSV", onselect: () => void download("csv") },
     { label: "Export XLSX", onselect: () => void download("xlsx") },
-    { label: "Full screen", kbd: "Ctrl F", onselect: () => grid && togglePanelFullscreen(grid) },
     { separator: true },
     ...starts,
   ]);
