@@ -133,6 +133,9 @@ describe("the bar, away", () => {
     await moment(page);
     assert.equal(await shown(page), false);
     assert.equal((await rect(line(page))).width, 14, "the line's room covers the rows");
+    await page.keyboard.press("]");
+    await page.waitForFunction(() => document.querySelector(".line").getBoundingClientRect().right <= document.querySelector("main").getBoundingClientRect().left);
+    await page.keyboard.press("]");
     await page.mouse.move(12, 300);
     await out(page);
     assert.deepEqual(problems, []);
@@ -164,6 +167,11 @@ describe("the bar, away", () => {
     for (const x of [100, 80, 60, 40]) await page.mouse.move(x, 300);
     await moment(page);
     assert.equal(await shown(page), false);
+    await page.mouse.move(600, 300);
+    for (const x of [215, 135, 65]) await page.mouse.move(x, 300);
+    await page.mouse.move(60, 300);
+    await moment(page);
+    assert.equal(await shown(page), false, "it came for a pointer that stopped on the page");
     await page.mouse.move(600, 300);
     for (const x of [205, 125, 45]) await page.mouse.move(x, 300);
     await out(page);
