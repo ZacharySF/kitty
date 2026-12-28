@@ -10,9 +10,11 @@
  */
 import { api } from "./api";
 import { buildStore, onBuildChange } from "./build.svelte";
+import { jobAlerts } from "./jobs/alerts.svelte";
+import { alertQuery } from "./jobs/filters";
 import {
-  DEFAULT_QUIET, QUIET_EVENT, SYSTEM_KEY, calendarNotice, digestLine, emptyLedger, jobNotice, readLedger, quietOf, rikaNotice, step,
-  writeLedger, type CalendarReminder, type JobReminder, type Ledger, type Notice, type QuietHours, type RikaAlert,
+  DEFAULT_QUIET, QUIET_EVENT, SYSTEM_KEY, calendarNotice, digestLine, emptyLedger, jobNotice, newsNotice, readLedger, quietOf, rikaNotice, step,
+  writeLedger, type CalendarReminder, type JobNews, type JobReminder, type Ledger, type Notice, type QuietHours, type RikaAlert,
 } from "./notify";
 import { NOTICE_EVENT, closeSystem, inDesktopApp, sendSystem, systemReady } from "./systemNotify";
 
@@ -21,6 +23,8 @@ export type Toast = { id: number; notice: Notice | null; digest: Notice[] | null
 export const TOAST_MS = 8000;
 const MAX_TOASTS = 4;
 const POLL_MS = 30_000;
+/** The searches run every hour, so there is no hurry to count what they found. */
+const NEWS_MS = 5 * 60_000;
 const CALENDAR_SNOOZE_MS = 10 * 60_000;
 const PROBLEM_SNOOZE_MS = 24 * 60 * 60_000;
 
@@ -38,6 +42,7 @@ class Notifier {
   private sources = { calendar: false, job: false, rika: false };
   private nextToast = 1;
   private busy = false;
+  private news = { of: jobAlerts.list, at: 0, found: [] as JobNews[] };
 
   /** Starts polling the sources the active modules provide; returns the stop function. */
   start(sources: { calendar: boolean; job: boolean; rika: boolean }): () => void {
@@ -83,16 +88,31 @@ class Notifier {
     };
   }
 
+  /** What came in for each job alert: counted every few minutes, and at once when an alert changed. */
+  private async jobNews(): Promise<JobNews[]> {
+    const alerts = jobAlerts.list;
+    if (this.news.of !== alerts || Date.now() - this.news.at > NEWS_MS) {
+      const before = this.news.found;
+      const counted = await Promise.all(alerts.map(async (alert): Promise<JobNews> => {
+        const { total } = await api<{ total: number }>(`/jobs/facets?${new URLSearchParams(alertQuery(alert))}`);
+        return before.find((one) => one.name === alert.name && one.since === alert.since && one.total === total) ?? { name: alert.name, since: alert.since, total, at: new Date().toISOString() };
+      }));
+      this.news = { of: alerts, at: Date.now(), found: counted.filter((one) => one.total) };
+    }
+    return this.news.found;
+  }
+
   async refresh(): Promise<void> {
     if (this.busy) return;
     this.busy = true;
     try {
-      const [calendar, job, rika] = await Promise.all([
+      const [calendar, job, rika, news] = await Promise.all([
         this.sources.calendar ? api<{ items: CalendarReminder[] }>("/calendar/reminders") : null,
         this.sources.job ? api<{ due: JobReminder[] }>("/reminders") : null,
         this.sources.rika ? api<{ alerts: RikaAlert[] }>("/rika/alerts") : null,
+        this.sources.job ? this.jobNews() : [],
       ]);
-      const notices = [...(calendar?.items.map(calendarNotice) ?? []), ...(job?.due.map(jobNotice) ?? []), ...(rika?.alerts.map(rikaNotice) ?? [])];
+      const notices = [...(calendar?.items.map(calendarNotice) ?? []), ...(job?.due.map(jobNotice) ?? []), ...(rika?.alerts.map(rikaNotice) ?? []), ...news.map(newsNotice)];
       const result = step(this.ledger, notices, this.quiet, new Date());
       this.visible = result.visible;
       this.save(result.ledger);
@@ -151,11 +171,12 @@ class Notifier {
     }
   }
 
-  /** Dismisses a calendar reminder, marks a job-search reminder done, or marks a Rika match not relevant; a backup problem comes back in a day while it lasts. */
+  /** Dismisses a calendar reminder, marks a job-search reminder done or new jobs seen, or marks a Rika match not relevant; a backup problem comes back in a day while it lasts. */
   async clear(notice: Notice) {
     const { target } = notice;
     try {
       if (target.kind === "job") await api(`/reminders/${target.id}/complete`, {});
+      else if (target.kind === "jobs") jobAlerts.seen(target.name);
       else if (target.kind === "rika" && target.goal_id === null) this.save({ ...this.ledger, snoozed: { ...this.ledger.snoozed, [notice.key]: new Date(Date.now() + PROBLEM_SNOOZE_MS).toISOString() } });
       else if (target.kind === "rika") await api(`/goals/matches/${encodeURIComponent(String(target.id))}`, { decision: "dismiss" });
       else await api("/calendar/reminders/dismiss", { event_id: target.event_id, occurrence: target.occurrence, minutes: target.minutes });

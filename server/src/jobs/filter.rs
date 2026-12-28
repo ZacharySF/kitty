@@ -1,6 +1,9 @@
 //! `jobs.JobFilter` and the queries it builds (`_where`, `_ORDER_SQL`, `_best_order`,
 //! `list_jobs`, `count_jobs`), with `WebApplication.job_filter`'s views.
 
+use std::collections::HashMap;
+use std::sync::LazyLock;
+
 use rusqlite::types::Value as Sql;
 use rusqlite::Connection;
 use serde_json::Value;
@@ -13,6 +16,51 @@ use crate::ported::{fail, internal, py, Done};
 
 /// `jobs.NOT_FILTERED_OUT`.
 pub const NOT_FILTERED_OUT: [&str; 4] = ["boosted", "eligible", "ambiguous", "unknown"];
+
+/// `jobs._WORDS`: what somebody types for a longer name in a posting.
+static WORDS: LazyLock<HashMap<String, String>> =
+    LazyLock::new(|| serde_json::from_str(include_str!("../../../src/kitty/core/job_words.json")).expect("job_words.json holds words"));
+
+/// `jobs._SAID`: all that a search looks at, as words with a space on either side.
+const SAID: &str = "(' ' || replace(replace(replace(replace(replace(j.title || ' ' || c.display_name || ' ' || COALESCE(j.location, '') || ' ' || \
+    COALESCE((SELECT f.skills || f.majors FROM job_facts f WHERE f.job_id = j.id), ''), '/', ' '), ',', ' '), '(', ' '), ')', ' '), '|', ' ') || ' ')";
+
+/// The terms of a search as they are typed (`jobs._TERM`): whether a minus leaves it out, whether it is in quotes, and its text.
+fn typed(text: &str) -> Vec<(bool, bool, &str)> {
+    let mut found = Vec::new();
+    let mut rest = text.trim_start();
+    while !rest.is_empty() {
+        let (minus, after) = rest.strip_prefix('-').map_or((false, rest), |after| (true, after));
+        // Quotes around nothing, or without an end, are letters like any other.
+        let quoted = after.strip_prefix('"').and_then(|inner| inner.split_once('"')).filter(|(inside, _)| !inside.is_empty());
+        let (term, next) = match quoted {
+            Some((inside, next)) => ((minus, true, inside), next),
+            None if after.starts_with(|c: char| !c.is_whitespace()) => {
+                let end = after.find(char::is_whitespace).unwrap_or(after.len());
+                ((minus, false, &after[..end]), &after[end..])
+            }
+            // A minus alone is a word.
+            None => ((false, false, &rest[..1]), after),
+        };
+        found.push(term);
+        rest = next.trim_start();
+    }
+    found
+}
+
+/// `jobs.search_terms`: what a job has to have, each as LIKE patterns of which one will do.
+fn search_terms(text: &str) -> Vec<(bool, Vec<String>)> {
+    typed(text).into_iter().filter_map(|(minus, quoted, term)| {
+        let term = term.replace(['/', ',', '(', ')', '|'], " ").split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+        if term.trim_matches('-').is_empty() {
+            return None;
+        }
+        let escaped = |text: &str| text.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+        let own = if quoted || term.chars().count() <= 2 { format!("% {} %", escaped(&term)) } else { format!("%{}%", escaped(&term)) };
+        let long = WORDS.get(&term).filter(|_| !quoted).map(|long| format!("%{}%", escaped(long)));
+        Some((minus, std::iter::once(own).chain(long).collect()))
+    }).collect()
+}
 
 fn owned(values: &[&str]) -> Vec<String> {
     values.iter().map(|value| (*value).to_owned()).collect()
@@ -42,6 +90,10 @@ pub struct Filter {
     pub prefer_cities: Vec<String>,
     pub prefer_remote: bool,
     pub company_text: Option<String>,
+    /// Only what came in after this moment.
+    pub since: Option<String>,
+    /// Only these jobs: the ones whose facts pass (super::facts).
+    pub ids: Option<Vec<i64>>,
 }
 
 /// `WebApplication.job_filter(view)`.
@@ -122,7 +174,7 @@ impl Filter {
     }
 
     /// `_where`: the clause and its parameters.
-    fn where_(&self) -> Done<(String, Vec<Sql>)> {
+    pub(super) fn where_(&self) -> Done<(String, Vec<Sql>)> {
         let mut clauses: Vec<String> = Vec::new();
         let mut params: Vec<Sql> = Vec::new();
         let within = |column: &str, values: &[String], params: &mut Vec<Sql>| {
@@ -177,10 +229,18 @@ impl Filter {
             clauses.push("instr(lower(c.display_name), lower(?)) > 0".into());
             params.push(Sql::Text(company.to_owned()));
         }
-        if let Some(text) = self.text.as_deref().filter(|text| !text.is_empty()) {
-            let like = format!("%{}%", py::strip(text));
-            clauses.push("(j.title LIKE ? OR c.display_name LIKE ? OR j.location LIKE ?)".into());
-            params.extend([Sql::Text(like.clone()), Sql::Text(like.clone()), Sql::Text(like)]);
+        for (left_out, spellings) in search_terms(self.text.as_deref().unwrap_or("")) {
+            let any = vec![format!("{SAID} LIKE ? ESCAPE '\\'"); spellings.len()].join(" OR ");
+            clauses.push(format!("{}({any})", if left_out { "NOT " } else { "" }));
+            params.extend(spellings.into_iter().map(Sql::Text));
+        }
+        if let Some(since) = &self.since {
+            clauses.push("j.first_seen_at > ?".into());
+            params.push(Sql::Text(since.clone()));
+        }
+        if let Some(ids) = &self.ids {
+            clauses.push("j.id IN (SELECT value FROM json_each(?))".into());
+            params.push(Sql::Text(serde_json::json!(ids).to_string()));
         }
         let clause = if clauses.is_empty() { String::new() } else { format!(" WHERE {}", clauses.join(" AND ")) };
         Ok((clause, params))
@@ -210,7 +270,9 @@ impl Filter {
 fn order_sql(order: &str) -> &'static str {
     match order {
         "company" => " ORDER BY c.display_name COLLATE NOCASE, j.title COLLATE NOCASE, j.id DESC",
-        "deadline" => " ORDER BY COALESCE(j.deadline_at, j.source_deadline_at) IS NULL, COALESCE(j.deadline_at, j.source_deadline_at), j.id DESC",
+        "deadline" => " ORDER BY COALESCE(j.deadline_at, j.source_deadline_at, (SELECT f.deadline FROM job_facts f WHERE f.job_id = j.id)) IS NULL, \
+                       COALESCE(j.deadline_at, j.source_deadline_at, (SELECT f.deadline FROM job_facts f WHERE f.job_id = j.id)), j.id DESC",
+        "pay" => " ORDER BY (SELECT f.pay_high FROM job_facts f WHERE f.job_id = j.id) DESC NULLS LAST, COALESCE(j.posted_at, j.first_seen_at) DESC, j.id DESC",
         "score" => " ORDER BY j.like_score IS NULL, j.like_score DESC, COALESCE(j.posted_at, j.first_seen_at) DESC, j.id DESC",
         "track" => " ORDER BY NOT EXISTS (SELECT 1 FROM job_tracks jt WHERE jt.job_id=j.id), \
                     (SELECT MIN(jt.track) FROM job_tracks jt WHERE jt.job_id=j.id) COLLATE NOCASE, \

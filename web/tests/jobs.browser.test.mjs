@@ -10,12 +10,14 @@ import { createServer as createNetServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 import { chromium } from "playwright-core";
+import { openSearch } from "./app.mjs";
 import { routeBuild } from "./buildRoutes.mjs";
 import { announcement, authorize, exchange } from "./kittyServer.js";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const repository = fileURLToPath(new URL("../..", import.meta.url));
 const VIEWPORT = { width: 1280, height: 850 };
+const NO_FACTS = { pay: "", pay_low: null, pay_high: null, deadline: null, seasons: [], place: "", states: [], years: [], undergrad: false, who: "", field: "", skills: [], majors: [], gpa: null, weeks: null, flags: [] };
 
 let backend;
 let secret;
@@ -154,7 +156,7 @@ test("Find opens on the first new job; Apply and Skip move on to the next, and e
   await openTitle(page).getByText(names[1], { exact: true }).waitFor();
   assert.equal((await call(page, `/jobs/${id}`)).queue_state, "skipped");
   await page.keyboard.press("/");
-  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Search roles or companies");
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Search jobs");
   await page.keyboard.type("xax");
   await page.getByRole("heading", { name: "No matches" }).waitFor();
   assert.equal((await call(page, `/jobs/${id}`)).queue_state, "skipped");
@@ -172,7 +174,7 @@ test("Find opens on the first new job; Apply and Skip move on to the next, and e
 test("a long list loads as it is scrolled, and the open job shows what the posting says", async () => {
   const total = 400;
   const job = (id) => ({ id, company: `Company ${id}`, title: `Role ${id}`, location: "Waco, TX", is_remote: false, tier: "A", tier_reason: "Asks for your coursework", tracks: [], url: "https://example.invalid/x", eligibility: "eligible",
-    eligibility_reason: null, queue_state: "new", status: null, favorite: false, posted_at: null, deadline_at: null, fill_state: "unattempted", is_active: true, description: "First line\n\n- one\n- two", application: null, resume: null });
+    eligibility_reason: null, queue_state: "new", status: null, favorite: false, posted_at: null, deadline_at: null, fill_state: "unattempted", is_active: true, description: "First line\n\n- one\n- two", last_seen_at: "2026-12-27T00:00:00Z", facts: { ...NO_FACTS, pay: "$38 an hour" }, application: null, resume: null });
   const { page, problems, context } = await open("jobs", { setup: async (context) => {
     await context.route(/\/api\/jobs\?/, (route) => {
       const params = new URL(route.request().url()).searchParams;
@@ -180,7 +182,7 @@ test("a long list loads as it is scrolled, and the open job shows what the posti
       return route.fulfill({ json: { total, jobs: Array.from({ length: Math.min(limit, total - offset) }, (_, i) => job(offset + i + 1)) } });
     });
     await context.route(/\/api\/jobs\/\d+$/, (route) => route.fulfill({ json: job(Number(route.request().url().split("/").pop())) }));
-    await context.route(/\/api\/jobs\/fit/, (route) => route.fulfill({ json: { jobs: [{ skills: [{ term: "Python", covered: "resume" }, { term: "Rust", covered: null }], pay: { text: "$38 an hour" } }] } }));
+    await context.route(/\/api\/jobs\/fit/, (route) => route.fulfill({ json: { jobs: [{ skills: [{ term: "Python", covered: "resume" }, { term: "Rust", covered: null }] }] } }));
   } });
   await openTitle(page).getByText("Role 1", { exact: true }).waitFor();
   const article = page.locator("article");
@@ -195,6 +197,56 @@ test("a long list loads as it is scrolled, and the open job shows what the posti
     list.scrollTo(0, list.scrollHeight);
     return list.querySelectorAll("[data-job-id]").length === all;
   }, total, { polling: 100 });
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("filters narrow the list, say how many each choice shows, stay after a restart, and a notification tells what is new to them", async () => {
+  const { page, problems, context } = await open("sources", { setup: (context) => context.clock.install() });
+  await add(page, "Chip Intern, Summer 2027", { description: "Verilog. Pay: $40 to $55 per hour. For college juniors. Must be a U.S. citizen." });
+  await add(page, "Web Intern, Fall 2027", { description: "JavaScript. Pay: $25 per hour, 12 week internship.", location: "Remote" });
+  await page.goto(new URL("#jobs", base).href);
+  await rows(page).filter({ hasText: "Chip Intern" }).getByText("$40 to $55/hr", { exact: true }).waitFor();
+
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "Filters" });
+  await panel.getByRole("button", { name: /^Season/ }).click();
+  await panel.getByRole("checkbox", { name: "Fall 2027 1" }).waitFor();
+  await panel.getByRole("checkbox", { name: "Summer 2027 1" }).check();
+  await panel.getByRole("button", { name: /^Pay/ }).click();
+  await panel.getByRole("spinbutton", { name: /At least/ }).fill("30");
+  await page.keyboard.press("Tab");
+  await panel.getByText("1 job", { exact: true }).waitFor();
+  await panel.getByRole("checkbox", { name: "Tell me about new ones" }).check();
+  await page.keyboard.press("Escape");
+  assert.deepEqual(await rows(page).locator("b").allInnerTexts(), ["Chip Intern, Summer 2027"]);
+  await page.locator("article").getByText("Must be a U.S. citizen", { exact: false }).first().waitFor();
+  assert.deepEqual(await page.locator("article dt").allInnerTexts(), ["Who can apply", "Season", "Work authorization", "Last confirmed open"]);
+
+  // What is on is a row of chips, also after a restart.
+  const on = page.getByRole("group", { name: "Filters that are on" });
+  await page.reload();
+  await on.getByRole("button", { name: "Remove Summer 2027" }).waitFor();
+  assert.deepEqual(await rows(page).locator("b").allInnerTexts(), ["Chip Intern, Summer 2027"]);
+  await on.getByRole("button", { name: "Remove Summer 2027" }).click();
+  await on.getByRole("button", { name: "Remove $30 an hour or more" }).click();
+  await on.waitFor({ state: "detached" });
+  await rows(page).filter({ hasText: "Web Intern" }).waitFor();
+
+  // Something new that passes the alert is news in the search field, which opens it.
+  await new Promise((done) => setTimeout(done, 1100));
+  await add(page, "Verification Intern, Summer 2027", { description: "UVM. Pay: $60 per hour." });
+  await add(page, "Cheap Intern, Summer 2027", { description: "Pay: $15 per hour." });
+  await page.clock.fastForward(6 * 60_000);
+  await openSearch(page);
+  await page.getByRole("option", { name: /^1 new job.*Summer 2027, \$30 an hour or more/ }).click();
+  await on.getByRole("button", { name: "Remove $30 an hour or more" }).waitFor();
+  await rows(page).first().getByText("Verification Intern, Summer 2027", { exact: true }).waitFor();
+  assert.deepEqual(await rows(page).locator("b").allInnerTexts(), ["Verification Intern, Summer 2027", "Chip Intern, Summer 2027"]);
+  await page.clock.fastForward(6 * 60_000);
+  await openSearch(page);
+  await page.getByRole("option", { name: "Settings", exact: true }).waitFor();
+  assert.equal(await page.getByRole("option", { name: /new job/ }).count(), 0, "it was looked at");
   assert.deepEqual(problems, []);
   await context.close();
 });

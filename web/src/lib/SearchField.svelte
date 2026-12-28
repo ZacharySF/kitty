@@ -120,6 +120,8 @@
   const clears = ({ target }: Notice) => (target.kind === "job" ? "Done" : target.kind === "rika" && target.goal_id !== null ? "Not relevant" : "Dismiss");
   const news = $derived(notifier.visible.filter((notice) => !notifier.ledger.read.includes(notice.key)).reverse().map((notice): Line => ({
     id: notice.key, label: notice.title, icon: "bell", marks: [[notice.title, false]], fresh: true,
+    // "3 new jobs" says too little by itself: the filters they passed.
+    snippet: notice.target.kind === "jobs" ? [[notice.body, false]] : [],
     meta: [notice.body, SOURCE_LABEL[notice.source], when(notice), notifier.ledger.held.includes(notice.key) ? "held" : ""].filter(Boolean).join(" · "),
     run: () => { notifier.read(notice.key); onnotice(notice); },
     off: { label: clears(notice), icon: notice.target.kind === "job" ? "check" : "close", run: () => void notifier.clear(notice) },

@@ -26,7 +26,7 @@ from test_blocks_parity import base_time
 
 from kitty import dates, models
 from kitty.config import load_config
-from kitty.core import applications, favorites, followups, jobs, pipeline, record_events, reminders, resume_versions, resumes, sources, today
+from kitty.core import applications, favorites, followups, job_facts, jobs, pipeline, record_events, reminders, resume_versions, resumes, sources, today
 from kitty.core.apply.filler import choose_resume
 from kitty.core.workspace import sync_config_to_db
 from kitty.db import connect
@@ -182,7 +182,8 @@ class Reference:
             else:
                 filt.limit = offset + limit
                 page = jobs.list_jobs(conn, filt)[offset:] if offset < total else []
-            return {"jobs": [_job_json(job) for job in page], "total": total}
+            said = job_facts.listed(conn, [job.id for job in page])
+            return {"jobs": [{**_job_json(job), "facts": said.get(job.id)} for job in page], "total": total}
         if path == "/api/pipeline":
             if set(query) - {"track"}:
                 raise APIError(400, "Unknown pipeline parameter")
@@ -228,6 +229,7 @@ class Reference:
                       else choose_resume(conn, self.config, job) if not application else None)
             result = _job_json(job)
             result.update({
+                "last_seen_at": job.last_seen_at, "facts": job_facts.listed(conn, [job.id]).get(job.id),
                 "description": job.jd_text, "my_notes": job.my_notes,
                 "tier_reason": job.tier_reason, "fill_blocker": job.fill_blocker,
                 "resume": {"id": chosen.id, "label": chosen.label} if chosen else None,
@@ -664,6 +666,7 @@ def seed(workspace, base, monkeypatch):
                      "VALUES ('Are you authorized?', 'h1', ?, 2, 0, ?, ?)", (j13, iso(base), iso(base)))
 
         conn.commit()
+    job_facts.read(conn)
     seeded["j"] = [seeded[f"j{number}"] for number in range(1, 15)]
     return seeded
 
@@ -702,6 +705,9 @@ def scenario(call, seeded, base, root, modules=MODULE_IDS):
     do("/api/jobs", view="apply", order="newest")
     do("/api/jobs", search="intern", limit="3", offset="2")
     do("/api/jobs", search="  INTERN  ", company="0")
+    for search in ("intern -python", '"research intern" verilog', "ml intern", 'a - -"b c" "" "d', "tx -100%", "É"):
+        do("/api/jobs", search=search)
+    do("/api/jobs", order="deadline")
     do("/api/jobs", search="100%", company="1")
     do("/api/jobs/selection", search="filler", company="1")
     do("/api/jobs", expect=400, company="2")

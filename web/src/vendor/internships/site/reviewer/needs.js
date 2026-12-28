@@ -1,4 +1,4 @@
-// The names of the roles in kalebtkim/internships's site/reviewer/needs.js, without one recruiter's lists (scripts/vendor-resume-score.mjs).
+// The names of the roles in kalebtkim/internships's site/reviewer/needs.js, without one recruiter's lists (scripts/vendor-internships.mjs).
 export const NEEDS = {
   "software": {"level":"intern","group":"Software","name":"Software engineer","search":"software","videos":0,"needs":null},
   "fullstack": {"level":"intern","group":"Software","name":"Full stack","search":"fullstack","videos":0,"needs":null},
