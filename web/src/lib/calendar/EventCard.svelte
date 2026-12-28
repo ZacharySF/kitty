@@ -1,6 +1,7 @@
 <script lang="ts">
   import Select from "../ui/Select.svelte";
   import { safeUrl } from "../api";
+  import { Changes } from "./changes.svelte";
   import ColorField from "./ColorField.svelte";
   import { addDays, wallParts } from "./dates";
   import type { DeleteScope } from "./eventDelete";
@@ -11,7 +12,6 @@
   import type { Place } from "./place";
   import type { EventChange, Records } from "./records.svelte";
   import { repeatOf, repeatOptions, repeatRule } from "./repeat";
-  import { Typed } from "./typed.svelte";
   import type { CalendarEvent } from "./types";
   import { readWhen, sayWhen, type When } from "./when";
 
@@ -55,10 +55,10 @@
     attachments: event.attachments.map((one) => `${one.title} | ${one.url}`).join("\n"),
     google_options: JSON.stringify(event.google_options),
   });
-  const typed = new Typed<Name>(() => said, leaveLine);
+  const changes = new Changes<Name>(() => said, leaveLine);
   const lines = (text: string) => text.split("\n").map((line) => line.trim()).filter(Boolean);
   function leaveLine(name: Name, text: string) {
-    if (name === "title") return text ? change({ title: text }, name) : typed.drop(name);
+    if (name === "title") return text ? change({ title: text }, name) : changes.drop(name);
     if (name === "when") return changeWhen(text);
     if (name === "exdates") return change({ exdates: lines(text) }, name);
     if (name === "attendees") return change({ attendees: lines(text).map((line) => {
@@ -78,59 +78,38 @@
 
   /* ── Which days a change is for ────────────────────────────────────────── */
   const SCOPES: { scope: DeleteScope; label: string }[] = [{ scope: "this", label: "This one" }, { scope: "future", label: "This and later" }, { scope: "all", label: "All" }];
-  type Asked = { scopes: DeleteScope[]; answer: (scope: DeleteScope) => void; line?: Name };
-  let asked = $state.raw<Asked | null>(null);
-  /** What was answered holds for the changes after it, while it is open. */
-  let meant: DeleteScope | null = null;
-  function forDays(scopes: DeleteScope[], answer: (scope: DeleteScope) => void, line?: Name) {
-    if (!event.rrule) return answer("all");
-    if (scopes.length === 1) return answer(scopes[0]);
-    if (meant && scopes.includes(meant)) return answer(meant);
-    asked = { scopes, line, answer: (scope) => { meant = scope; asked = null; answer(scope); } };
-  }
-  function drop() {
-    if (asked?.line) typed.drop(asked.line);
-    asked = null;
-  }
+  const forDays = (scopes: DeleteScope[], then: (scope: DeleteScope) => void, line?: Name) => (event.rrule ? changes.ask(scopes, then, line) : then("all"));
   /** A series keeps its calendar and its rule for all of its days. */
   const SERIES = ["calendar_id", "rrule", "exdates"];
   const change = (what: EventChange, line?: Name) =>
-    forDays(Object.keys(what).some((name) => SERIES.includes(name)) ? ["future", "all"] : ["this", "future", "all"], (scope) => void keep(what, scope, line), line);
+    forDays(Object.keys(what).some((name) => SERIES.includes(name)) ? ["future", "all"] : ["this", "future", "all"], (scope) => keep(what, scope, line), line);
   function changeWhen(text: string) {
     // Of a series, one day alone may go anywhere; other weekdays are for the series.
     const once = readWhen(text, span, event.rrule, true), every = readWhen(text, span, event.rrule);
     if (!every) return;
     const one = !!once && !once.days && once.rrule === event.rrule, weekly = event.rrule.startsWith("FREQ=WEEKLY");
     const dated = weekly && !every.days && every.rrule === event.rrule && every.start.slice(0, 10) !== span.start.slice(0, 10);
-    forDays(dated ? ["this"] : one ? ["this", "future", "all"] : ["future", "all"], (scope) => void keep({ when: scope === "this" ? once! : every }, scope, "when"), "when");
+    forDays(dated ? ["this"] : one ? ["this", "future", "all"] : ["future", "all"], (scope) => keep({ when: scope === "this" ? once! : every }, scope, "when"), "when");
   }
 
   /* ── Keeping ───────────────────────────────────────────────────────────── */
-  let failed = false;
   let undo = $state.raw<{ id: number; was: CalendarEvent } | null>(null);
-  async function keep(what: EventChange, scope: DeleteScope, line?: Name) {
-    failed = false;
+  const keep = (what: EventChange, scope: DeleteScope, line?: Name) => changes.keep(async () => {
+    const was = event;
     // Deleted while a line was still being written: there is nothing left to keep it in.
-    if (!records.data.events.some((one) => one.id === event.id)) return;
-    const was = event, kept = await records.changeEvent(was, what, scope);
-    if (!kept) { failed = true; return; }
-    if (line) typed.drop(line);
+    if (!records.data.events.some((one) => one.id === was.id)) return true;
+    const kept = await records.changeEvent(was, what, scope);
+    if (!kept) return false;
     undo = kept.undo ? { id: kept.undo, was } : null;
     if (kept.event) onbecame(kept.event);
-  }
+    return true;
+  }, line);
   async function takeBack() {
     const { id, was } = undo!;
     undo = null;
     await records.undo(id);
     onbecame(was);
   }
-  async function saving() {
-    await records.settled();
-    if (!failed) return true;
-    failed = false;
-    return false;
-  }
-
   /* ── More ──────────────────────────────────────────────────────────────── */
   let open = $state(false);
   const REMINDERS = [
@@ -167,18 +146,18 @@
   };
   const source = $derived(event.source_url ? safeUrl(event.source_url) : undefined);
   const link = $derived(event.url ? safeUrl(event.url) : undefined);
-  const bad = $derived(!readWhen(typed.text("when"), span, event.rrule));
+  const bad = $derived(!readWhen(changes.text("when"), span, event.rrule));
 </script>
 
-<Grown bind:this={card} label="Event" {color} {place} {focus} bind:open deletable={!locked} asking={!!asked} {saving} ondrop={drop} {ondelete} {onclosed}>
-  <Line {typed} name="title" label="Name" big {locked} />
-  <Line {typed} name="when" label="Days and time" {bad} {locked} />
-  <Line {typed} name="location" label="Place" placeholder="Place" {locked} />
-  <Line {typed} name="description" label="Note" placeholder="Note" long {locked} />
+<Grown bind:this={card} label="Event" {color} {place} {focus} bind:open deletable={!locked} {changes} {ondelete} {onclosed}>
+  <Line {changes} name="title" label="Name" big {locked} />
+  <Line {changes} name="when" label="Days and time" {bad} {locked} />
+  <Line {changes} name="location" label="Place" placeholder="Place" {locked} />
+  <Line {changes} name="description" label="Note" placeholder="Note" long {locked} />
   {#snippet words()}
-    {#if asked}
+    {#if changes.asked}
       <div class="asked" role="group" aria-label="Which days are meant">
-        {#each SCOPES.filter((one) => asked!.scopes.includes(one.scope)) as { scope, label } (scope)}<button type="button" onclick={() => asked!.answer(scope)}>{label}</button>{/each}
+        {#each SCOPES.filter((one) => changes.asked!.scopes.includes(one.scope)) as { scope, label } (scope)}<button type="button" onclick={() => changes.asked!.answer(scope)}>{label}</button>{/each}
       </div>
     {:else if undo && records.undoId === undo.id}<button type="button" onclick={() => void takeBack()}>Undo</button>{/if}
   {/snippet}
@@ -187,17 +166,17 @@
     <div class="row"><span>Repeats</span><Select label="Repeats" kind="list" value={repeatOf(event.rrule)} disabled={locked} options={repeatOptions(event.rrule)}
       onchange={(choice) => change({ rrule: repeatRule(choice, event.rrule) })} /></div>
     {#if event.rrule}
-      <Line {typed} name="rrule" label="Repeat rule" caption="Rule" long {locked} />
-      <Line {typed} name="exdates" label="Skipped dates, one a line" caption="But not on" placeholder="2027-03-15" list {locked} />
+      <Line {changes} name="rrule" label="Repeat rule" caption="Rule" long {locked} />
+      <Line {changes} name="exdates" label="Skipped dates, one a line" caption="But not on" placeholder="2027-03-15" list {locked} />
     {/if}
     <div class="row"><span>Calendar</span><Select label="Calendar" kind="list" value={event.calendar_id} disabled={locked} onchange={(calendar_id) => change({ calendar_id })}
       options={calendars.map((one) => ({ value: one.id, label: one.name, color: calendarPaint(one, subjects).color }))} /></div>
     {#if !locked}<ColorField {subjects} bind:subject={() => event.subject_id, (subject_id) => change({ subject_id })} bind:color={() => event.color, (color) => change({ color })} {inherited} />{/if}
     <div class="row"><span>Reminder</span><Select label="Reminder" kind="list" value={reminder} disabled={locked} options={reminders} onchange={(value) => change({ reminders: value ? value.split(",").map(Number) : [] })} /></div>
-    <Line {typed} name="url" label="Link" caption="Link" placeholder="https://…" {locked} />
+    <Line {changes} name="url" label="Link" caption="Link" placeholder="https://…" {locked} />
     {#if link}<div class="row"><span></span><a href={link} target="_blank" rel="noreferrer">Open link</a></div>{/if}
-    <Line {typed} name="attendees" label="People, one a line: address, name" caption="People" placeholder="address, name" list {locked} />
-    <Line {typed} name="attachments" label="Attachments, one a line: title | address" caption="Files" placeholder="title | https://…" list {locked} />
+    <Line {changes} name="attendees" label="People, one a line: address, name" caption="People" placeholder="address, name" list {locked} />
+    <Line {changes} name="attachments" label="Attachments, one a line: title | address" caption="Files" placeholder="title | https://…" list {locked} />
     <div class="row"><span>Shows as</span><Select label="Shows as" kind="list" value={event.busy ? "busy" : "free"} disabled={locked} onchange={(value) => change({ busy: value === "busy" })} options={[{ value: "busy", label: "Busy" }, { value: "free", label: "Free" }]} /></div>
     <div class="row"><span>Privacy</span><Select label="Privacy" kind="list" value={event.privacy} disabled={locked} onchange={(privacy) => change({ privacy })}
       options={[{ value: "default", label: "Default" }, { value: "public", label: "Public" }, { value: "private", label: "Private" }, { value: "confidential", label: "Confidential" }]} /></div>
@@ -207,7 +186,7 @@
     {#if google}
       <div class="row"><span>In Google</span><Select label="Google event type" kind="list" value={event.event_type} disabled={locked} onchange={(event_type) => change({ event_type, google_options: GOOGLE_OPTIONS[event_type] })}
         options={[{ value: "default", label: "Normal" }, { value: "focusTime", label: "Focus time" }, { value: "outOfOffice", label: "Out of office" }, { value: "workingLocation", label: "Working location" }]} /></div>
-      <Line {typed} name="google_options" label="Google properties, as JSON" caption="Properties" long {locked} />
+      <Line {changes} name="google_options" label="Google properties, as JSON" caption="Properties" long {locked} />
     {/if}
     {#if source}<div class="row"><span></span><a href={source} target="_blank" rel="noreferrer">Open source</a></div>{/if}
   {/snippet}

@@ -4,11 +4,11 @@ import type { Rect } from "./zoom.ts";
 export type Place = {
   /** The page it opens over: how wide, and how far down it may reach. */
   readonly page: { w: number; h: number };
-  /** The thing as it is drawn now, `solid` px of it without dots; null when no page in sight has it. Follows its changes. */
+  /** The thing as it is drawn now, `solid` px of it without dots; null when no page in sight has it, or the page is hidden. Follows its changes. */
   home: () => (Rect & { solid: number }) | null;
   /** Lets everything under `over` step back whole, until the answer is called. */
   clear: (over: Rect) => () => void;
-  /** Puts the focus back on it. */
+  /** Puts the focus back on it, or on the page when it is gone. */
   focus: () => void;
 };
 
@@ -33,7 +33,7 @@ export function placeOf(of: string, frame: HTMLElement, pressed: Element | null,
     home: () => {
       drawn();
       const node = find();
-      return node ? { ...rectOf(node), solid: Math.min(22, node.offsetHeight) } : null;
+      return node?.offsetWidth ? { ...rectOf(node), solid: Math.min(22, node.offsetHeight) } : null;
     },
     clear: ({ x, y, w, h }) => {
       drawn();
@@ -44,6 +44,6 @@ export function placeOf(of: string, frame: HTMLElement, pressed: Element | null,
       for (const node of behind) node.toggleAttribute("data-behind", node.inert = true);
       return () => { for (const node of behind) node.toggleAttribute("data-behind", node.inert = false); };
     },
-    focus: () => find()?.querySelector<HTMLElement>("button:not(.event-x)")?.focus({ preventScroll: true }),
+    focus: () => (find()?.querySelector<HTMLElement>("button:not(.event-x)") ?? frame).focus({ preventScroll: true }),
   };
 }

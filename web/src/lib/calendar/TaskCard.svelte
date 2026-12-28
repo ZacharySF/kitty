@@ -1,6 +1,7 @@
 <script lang="ts">
   import TaskMapAction from "../TaskMapAction.svelte";
   import Select from "../ui/Select.svelte";
+  import { Changes } from "./changes.svelte";
   import Grown from "./Grown.svelte";
   import { spanOf } from "./items";
   import Line from "./Line.svelte";
@@ -9,7 +10,6 @@
   import type { Records } from "./records.svelte";
   import { REPEATS } from "./repeat";
   import TaskCheck from "./TaskCheck.svelte";
-  import { Typed } from "./typed.svelte";
   import type { CalendarTask } from "./types";
   import { readWhen, sayWhen } from "./when";
 
@@ -46,7 +46,7 @@
     project: task.project,
     tags: task.tags.join(", "),
   });
-  const typed = new Typed<Name>(() => said, leaveLine);
+  const changes = new Changes<Name>(() => said, leaveLine);
   /** What a line says as the task's value; undefined when it is not understood. */
   function read(name: Name, text: string): string | number | string[] | undefined {
     if (name === "title") return text || undefined;
@@ -56,54 +56,47 @@
   }
   function leaveLine(name: Name, text: string) {
     const value = read(name, text);
-    if (value !== undefined) void keep({ [name]: value }, name);
-    else if (name === "title") typed.drop(name);
+    if (value !== undefined) keep({ [name]: value }, name);
+    else if (name === "title") changes.drop(name);
   }
 
-  let failed = false;
   let undo = $state<number | null>(null);
-  async function keep(change: Partial<CalendarTask>, line?: Name) {
-    failed = false;
-    if (!records.data.tasks.some((one) => one.id === task.id)) return;
+  const keep = (change: Partial<CalendarTask>, line?: Name) => changes.keep(async () => {
+    const { id } = task;
+    if (!records.data.tasks.some((one) => one.id === id)) return true;
     const saved = await records.changeTask(task, change);
-    if (!saved) { failed = true; return; }
-    if (line) typed.drop(line);
+    if (!saved) return false;
     undo = saved.undo_id ?? null;
-  }
-  async function saving() {
-    await records.settled();
-    if (!failed) return true;
-    failed = false;
-    return false;
-  }
+    return true;
+  }, line);
   const PERIODS: Record<string, string> = { DAILY: "days", WEEKLY: "weeks", MONTHLY: "months", YEARLY: "years" };
 </script>
 
-<Grown bind:this={card} label="Task" {color} {place} {focus} deletable asking={false} {saving} ondrop={() => {}} {ondelete} {onclosed}>
-  <div class="name"><TaskCheck {task} ontoggle={ontick} /><Line {typed} name="title" label="Name" big /></div>
-  <Line {typed} name="due" label="Due" placeholder="No day" bad={read("due", typed.text("due")) === undefined} />
-  <Line {typed} name="description" label="Note" placeholder="Note" long />
+<Grown bind:this={card} label="Task" {color} {place} {focus} deletable {changes} {ondelete} {onclosed}>
+  <div class="name"><TaskCheck {task} ontoggle={ontick} /><Line {changes} name="title" label="Name" big /></div>
+  <Line {changes} name="due" label="Due" placeholder="No day" bad={read("due", changes.text("due")) === undefined} />
+  <Line {changes} name="description" label="Note" placeholder="Note" long />
   {#snippet words()}
     {#if undo && records.undoId === undo}<button type="button" onclick={() => void records.undo(undo!)}>Undo</button>{/if}
   {/snippet}
   {#snippet rest()}
     <div class="row"><span>Repeats</span><Select label="Repeats" kind="list" value={task.repeat_frequency} disabled={finished} options={REPEATS}
-      onchange={(repeat_frequency) => void keep(repeat_frequency ? { repeat_frequency } : { repeat_frequency, repeat_interval: 1, repeat_until: "" })} /></div>
+      onchange={(repeat_frequency) => keep(repeat_frequency ? { repeat_frequency } : { repeat_frequency, repeat_interval: 1, repeat_until: "" })} /></div>
     {#if task.repeat_frequency}
-      <Line {typed} name="repeat_interval" label={`Every how many ${PERIODS[task.repeat_frequency]}`} caption={`Every … ${PERIODS[task.repeat_frequency]}`} locked={finished} bad={read("repeat_interval", typed.text("repeat_interval")) === undefined} />
-      <Line {typed} name="repeat_until" label="Repeats until" caption="Until" placeholder="No end" locked={finished} bad={read("repeat_until", typed.text("repeat_until")) === undefined} />
+      <Line {changes} name="repeat_interval" label={`Every how many ${PERIODS[task.repeat_frequency]}`} caption={`Every … ${PERIODS[task.repeat_frequency]}`} locked={finished} bad={read("repeat_interval", changes.text("repeat_interval")) === undefined} />
+      <Line {changes} name="repeat_until" label="Repeats until" caption="Until" placeholder="No end" locked={finished} bad={read("repeat_until", changes.text("repeat_until")) === undefined} />
     {/if}
-    <div class="row"><span>Status</span><Select label="Status" kind="list" value={task.status} onchange={(status) => void keep({ status })}
+    <div class="row"><span>Status</span><Select label="Status" kind="list" value={task.status} onchange={(status) => keep({ status })}
       options={[{ value: "todo", label: "To do" }, { value: "doing", label: "In progress" }, { value: "done", label: "Done" }, { value: "cancelled", label: "Cancelled" }]} /></div>
-    <div class="row"><span>Priority</span><Select label="Priority" kind="list" value={task.priority} onchange={(priority) => void keep({ priority })}
+    <div class="row"><span>Priority</span><Select label="Priority" kind="list" value={task.priority} onchange={(priority) => keep({ priority })}
       options={[{ value: "low", label: "Low" }, { value: "normal", label: "Normal" }, { value: "high", label: "High" }, { value: "urgent", label: "Urgent" }]} /></div>
-    {#if subjects.length}<div class="row"><span>Class</span><Select label="Class" kind="list" value={String(task.subject_id ?? "")} onchange={(value) => void keep({ subject_id: value ? Number(value) : null })}
+    {#if subjects.length}<div class="row"><span>Class</span><Select label="Class" kind="list" value={String(task.subject_id ?? "")} onchange={(value) => keep({ subject_id: value ? Number(value) : null })}
       options={[{ value: "", label: "No class" }, ...subjects.map((one) => ({ value: String(one.id), label: one.name, color: one.color }))]} /></div>{/if}
-    <div class="row"><span>Calendar</span><Select label="Calendar" kind="list" value={task.calendar_id} onchange={(calendar_id) => void keep({ calendar_id })}
+    <div class="row"><span>Calendar</span><Select label="Calendar" kind="list" value={task.calendar_id} onchange={(calendar_id) => keep({ calendar_id })}
       options={calendars.map((one) => ({ value: one.id, label: one.name, color: calendarPaint(one, subjects).color }))} /></div>
-    <Line {typed} name="project" label="Project" caption="Project" />
-    <Line {typed} name="tags" label="Tags" caption="Tags" placeholder="lab, chem" />
-    <div class="row"><span>Time zone</span><Select kind="timezone" label="Time zone" value={task.timezone} onchange={(timezone) => void keep({ timezone })} /></div>
+    <Line {changes} name="project" label="Project" caption="Project" />
+    <Line {changes} name="tags" label="Tags" caption="Tags" placeholder="lab, chem" />
+    <div class="row"><span>Time zone</span><Select kind="timezone" label="Time zone" value={task.timezone} onchange={(timezone) => keep({ timezone })} /></div>
     <TaskMapAction task={{ id: task.id!, title: task.title }} />
   {/snippet}
 </Grown>

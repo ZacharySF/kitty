@@ -132,8 +132,6 @@ export class Records {
     this.line = turn;
     return turn;
   }
-  /** Resolves once every change made so far is saved, or could not be. */
-  settled = () => this.line;
   /** `due`, when it changes, is a day, a wall time in the page's zone, or empty. */
   private saveTask(id: string, { due, ...change }: Partial<CalendarTask> & { delete?: true; scope?: DeleteScope }) {
     return this.inTurn(async () => api<CalendarTask>("/calendar/tasks", {

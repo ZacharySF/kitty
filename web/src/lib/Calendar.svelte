@@ -533,7 +533,12 @@
     }
     deleting = null;
     if (!(event ? await records.removeEvent(event, scope) : task && await records.removeTask(task, scope))) return;
-    if (opened?.of === of) closed();
+    if (opened?.of === of) {
+      closed();
+      // The field that had the focus is gone with it.
+      await tick();
+      if (document.activeElement === document.body) frame?.focus({ preventScroll: true });
+    }
     if (picked === of) picked = null;
   }
   const acts: Acts = {
@@ -725,7 +730,7 @@
   }} />
 
 <section class="calendar" class:dragging bind:this={page} data-fills-window data-writes aria-label="Calendar workspace">
-  <div class="columns" bind:this={frame} bind:clientWidth={across}>
+  <div class="columns" tabindex="-1" bind:this={frame} bind:clientWidth={across}>
     <!-- svelte-ignore a11y_no_static_element_interactions (the line at the foot does by key what a press on an empty time does) -->
     <div class="main" bind:this={main} bind:clientWidth={width} bind:clientHeight={height} onpointerdown={press} onwheel={wheel} style:--pad={width < 560 ? "14px" : "32px"}
       style:--thing={large ? "15px" : "14px"} style:--thing-when={large ? "14px" : "13px"} style:--thing-line={large ? "19px" : "18px"}>
@@ -833,6 +838,9 @@
     display: flex;
     min-width: 0;
     min-height: 0;
+  }
+  .columns:focus {
+    outline: none;
   }
   .main {
     /* What a list begins at, as the days do. */

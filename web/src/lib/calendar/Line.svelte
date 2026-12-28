@@ -1,9 +1,9 @@
 <script lang="ts" generics="Name extends string">
-  import type { Typed } from "./typed.svelte";
+  import type { Changes } from "./changes.svelte";
 
   /** One line of an opened thing: its words, written over where they stand. What `caption` names stands beside it. */
-  let { typed, name, label, caption, placeholder, locked = false, bad = false, long = false, list = false, big = false }: {
-    typed: Typed<Name>;
+  let { changes, name, label, caption, placeholder, locked = false, bad = false, long = false, list = false, big = false }: {
+    changes: Changes<Name>;
     name: Name;
     /** What it is, for who cannot see where it stands. */
     label: string;
@@ -18,7 +18,7 @@
     list?: boolean;
     big?: boolean;
   } = $props();
-  const text = $derived(typed.text(name));
+  const text = $derived(changes.text(name));
   function fit(node: HTMLTextAreaElement, _: string) {
     const set = () => { node.style.height = "0"; node.style.height = `${node.scrollHeight}px`; };
     set();
@@ -30,10 +30,10 @@
   {#if caption}<span>{caption}</span>{/if}
   {#if long || list}
     <textarea rows="1" use:fit={text} value={text} aria-label={label} {placeholder} readonly={locked} spellcheck="false" data-list={list ? "" : undefined}
-      oninput={(event) => typed.write(name, event.currentTarget.value)} onblur={() => typed.leave(name)}></textarea>
+      oninput={(event) => changes.write(name, event.currentTarget.value)} onfocus={() => changes.enter(name)} onblur={() => changes.leave(name)}></textarea>
   {:else}
     <input class:big class:bad value={text} aria-label={label} aria-invalid={bad ? "true" : undefined} {placeholder} readonly={locked} spellcheck="false" autocomplete="off"
-      oninput={(event) => typed.write(name, event.currentTarget.value)} onblur={() => typed.leave(name)} />
+      oninput={(event) => changes.write(name, event.currentTarget.value)} onfocus={() => changes.enter(name)} onblur={() => changes.leave(name)} />
   {/if}
 </label>
 

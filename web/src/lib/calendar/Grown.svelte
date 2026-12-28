@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { onMount, tick, untrack, type Snippet } from "svelte";
+  import { onMount, untrack, type Snippet } from "svelte";
   import { Tween } from "svelte/motion";
   import { fade } from "../dither";
   import { still } from "../motion";
+  import type { Left } from "./changes.svelte";
   import type { Place } from "./place";
   import { onBand } from "./palette";
   import { ease } from "./zoom";
@@ -11,7 +12,7 @@
    * A thing that opened where it stands: its own field of dots grows until its lines have room, solid under them. What
    * it would cover steps back whole. It grows small again when one presses beside it, on Enter and on Escape.
    */
-  let { label, color, place, focus, open = $bindable(false), deletable, asking, saving, ondrop, children, rest, words, ondelete, onclosed }: {
+  let { label, color, place, focus, open = $bindable(false), deletable, changes, children, rest, words, ondelete, onclosed }: {
     /** "Event" or "Task". */
     label: string;
     color: string;
@@ -22,12 +23,8 @@
     open?: boolean;
     /** Otherwise it can only be read. */
     deletable: boolean;
-    /** It waits for an answer, in `words`, and does not close over it. */
-    asking: boolean;
-    /** Resolves once what was changed is saved; false when it could not be, and is still written here. */
-    saving: () => Promise<boolean>;
-    /** The answer it waited for does not come: what was changed goes back. */
-    ondrop: () => void;
+    /** What is under way in it. While that asks something, the question stands in `words`. */
+    changes: { readonly asked: object | null; finish: () => Promise<Left> };
     children: Snippet;
     rest: Snippet;
     /** What stands at its foot between More and Delete. */
@@ -47,9 +44,8 @@
     return { x: Math.max(8, from.x + w > across - 16 ? from.x + from.w - w : from.x), y: Math.max(8, Math.min(from.y, down - 10 - h)), w, h };
   });
   const box = new Tween({ ...start, seen: 0 }, { duration: 160, easing: ease });
-  let moving: Promise<void> | undefined;
   $effect(() => {
-    moving = box.set(shut ? { ...from, seen: 0 } : { ...end, solid: end.h - DOTS, seen: 1 }, still() ? { duration: 0 } : undefined);
+    void box.set(shut ? { ...from, seen: 0 } : { ...end, solid: end.h - DOTS, seen: 1 }, still() ? { duration: 0 } : undefined);
   });
   // A thing that was changed stands elsewhere: it is there that it grows small again.
   $effect(() => { from = place.home() ?? from; });
@@ -64,34 +60,34 @@
     name.setSelectionRange(name.value.length, name.value.length);
   }
   let closing: Promise<boolean> | null = null;
-  /** Keeps what is still being written and grows small. False when it stays, for an answer or for what could not be saved. */
-  export const close = () => (closing ??= leave().finally(() => (closing = null)));
   /** It was left while it asked: the answer closes it. */
   let leaving = false;
+  /** Runs once it stands small again. */
+  let small: (() => void) | undefined;
+  $effect(() => { if (shut && box.current.seen === 0) small?.(); });
   $effect(() => {
-    if (asking) root!.querySelector<HTMLElement>(".words button")?.focus({ preventScroll: true });
-    else if (leaving) void close();
+    if (changes.asked) root!.querySelector<HTMLElement>(".words button")?.focus({ preventScroll: true });
+    else if (leaving) untrack(() => void close());
   });
+  /** Keeps what is still being written and grows small. False when it stays, for an answer or for what could not be saved. */
+  export const close = () => (closing ??= leave().finally(() => (closing = null)));
+  const within = () => !!root?.contains(document.activeElement);
   async function leave(): Promise<boolean> {
     leaving = false;
-    const within = root!.contains(document.activeElement);
-    // Asked already and left without an answer.
-    if (asking) ondrop();
-    // The line that is left hands over what was written in it.
-    else if (within) root!.focus({ preventScroll: true });
-    if (asking || !(await saving()) || asking) {
-      leaving = asking;
-      return false;
-    }
+    if (within()) root!.focus({ preventScroll: true });
+    const left = await changes.finish();
+    // Deleted meanwhile.
+    if (!root) return true;
+    leaving = left === "asked";
+    if (left !== "kept") return false;
     const home = place.home();
-    shut = true;
     if (home) {
       from = home;
-      await tick();
-      await moving;
+      await new Promise<void>((resolve) => { small = resolve; shut = true; });
     }
+    // Unless the focus went on to something else already.
+    if (within()) place.focus();
     onclosed();
-    if (within) place.focus();
     return true;
   }
   function key(event: KeyboardEvent) {
@@ -122,7 +118,7 @@
       {#if open}<div class="rest">{@render rest()}</div>{/if}
       <!-- A press here does not leave the line one is in. -->
       <div class="words" role="presentation" onmousedown={(event) => event.preventDefault()}>
-        {#if asking}{@render words?.()}
+        {#if changes.asked}{@render words?.()}
         {:else}
           <button type="button" aria-expanded={open} onclick={() => (open = !open)}>{open ? "Less" : "More"}</button>
           {@render words?.()}
