@@ -42,6 +42,10 @@
     acceptOps, attachedTags, liveSuggestions, mergeSuggestions, rejectOps, suggestionsAt, unnamedTags, type SuggestionItem, type Suggestions,
   } from "./blockTags";
   import { quoteEdit } from "./mirror";
+  import { blockPaper, originOf } from "./ink/blockPaper";
+  import { groupBox, inkOf, type InkGroup } from "./ink/pageInk";
+  import PageInk from "./ink/PageInk.svelte";
+  import { penOn } from "./ink/pagePen";
   import Icon from "./Icon.svelte";
 
   let {
@@ -149,6 +153,11 @@
       paintSuggestions(true);
     };
   });
+
+  // The room round the blocks (`data-sheet`) is written on as well.
+  $effect(() => { if (root && sync) return penOn(root.closest<HTMLElement>("[data-sheet]") ?? root, blockPaper(root, sync, startWriting)); });
+  /** How far the ink under a block's text reaches: what follows it stands below that. */
+  const inkDepth = (ink: InkGroup[]) => Math.max(0, ...ink.filter((group) => group.below).map((group) => { const box = groupBox(group.strokes); return box.y + box.h; }));
 
   // Auto-tags ----------------------------------------------------------------------------
 
@@ -989,6 +998,7 @@
   {#each rows as row, index (row.block.id)}
     {@const block = row.block}
     {@const tagged = attachedTags(block, tagNames)}
+    {@const ink = inkOf(block.properties)}
     <div
       class="block-row type-{block.type}"
       class:selected={chosen.has(block.id)}
@@ -1019,7 +1029,7 @@
             onclick={() => setCollapsed(block.id, !block.properties.collapsed)}><Icon name="chevron-right" size={13} /></button>
         {/if}
       </div>
-      <div class="block-body">
+      <div class="block-body" style:padding-bottom={ink.length && inkDepth(ink) ? `${inkDepth(ink) + 8}px` : undefined}>
         {#if block.type === "divider"}
           <button class="divider" aria-label={`Divider, block ${index + 1}`} onclick={() => selectRange(block.id, block.id)}><hr /></button>
         {:else if block.type === "page_link"}
@@ -1078,13 +1088,14 @@
           {/if}
         {/if}
         {@render extras?.(block)}
+        {#if ink.length}<PageInk {ink} text={block.text} origin={(group, from) => { const [x, y] = originOf(root!.querySelector<HTMLElement>(`[data-block-id="${block.id}"] .block-body`)!, block.text, group); return [x - from.left, y - from.top]; }} />{/if}
       </div>
     </div>
   {/each}
   {#if sync && !rows.length}
-    <button class="empty" onclick={() => void startWriting()}>{PLACEHOLDER}</button>
+    <button class="empty" data-blank onclick={() => void startWriting()}>{PLACEHOLDER}</button>
   {:else if sync}
-    <button class="tail" aria-label="Add a block at the end" onclick={() => void clickTail()}></button>
+    <button class="tail" data-blank aria-label="Add a block at the end" onclick={() => void clickTail()}></button>
   {/if}
 </div>
 <div class="sr-only" aria-live="polite">{announcement}</div>

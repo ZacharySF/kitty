@@ -22,6 +22,14 @@ fn body(value: &Value) -> Done<&str> {
 fn tint(value: &Value) -> Done<&str> {
     value.as_str().filter(|s| TINTS.contains(s)).ok_or_else(|| refuse(format!("Tint must be one of {}", TINTS.join(", "))))
 }
+/// What the pen wrote on it (web/src/lib/ink/pageInk.ts); null takes it all away.
+fn ink(value: &Value) -> Done<&Value> {
+    let packed = |stroke: &Value| crate::notes::canvas::packed(stroke.get("ink")).is_some();
+    let group = |group: &Value| group["strokes"].as_array().is_some_and(|strokes| strokes.iter().all(packed));
+    if !value.is_null() && !value.as_array().is_some_and(|groups| groups.iter().all(group)) { return Err(refuse("A quick note's ink is groups of packed strokes")); }
+    if value.to_string().len() > 1024 * 1024 { return Err(refuse("Ink on a quick note is limited to 1 MiB")); }
+    Ok(value)
+}
 fn props(row: &Row) -> Done<Row> {
     serde_json::from_str(row.get("properties").and_then(Value::as_str).ok_or_else(internal)?).map_err(|_| internal())
 }
@@ -42,10 +50,11 @@ fn current(conn: &Connection, note: &Value, revision: &Value) -> Done<Row> {
     Ok(row)
 }
 
-pub fn create(conn: &Connection, body_value: Option<&Value>, tint_value: Option<&Value>, subject: Option<&Value>) -> Done<Value> {
+pub fn create(conn: &Connection, body_value: Option<&Value>, tint_value: Option<&Value>, subject: Option<&Value>, ink_value: Option<&Value>) -> Done<Value> {
     let empty = json!(""); let rose = json!("rose");
     let text = body(body_value.unwrap_or(&empty))?;
     let color = tint(tint_value.unwrap_or(&rose))?;
+    let ink = ink_value.map(ink).transpose()?;
     let number = transaction(conn, true, || {
         let mut stmt = conn.prepare("SELECT COALESCE(MAX(json_extract(properties,'$.number')),0)+1 FROM blocks WHERE type='quick_note' AND parent_id IS NULL")?;
         let mut rows = stmt.query([])?;
@@ -54,6 +63,7 @@ pub fn create(conn: &Connection, body_value: Option<&Value>, tint_value: Option<
         if let Some(class) = classes::class_id(conn, subject.unwrap_or(&Value::Null))? {
             props["subject_id"] = class.into();
         }
+        if let Some(ink) = ink { props["ink"] = ink.clone(); }
         let bid = store::uuid4()?;
         apply(conn, vec![json!({"op": "insert", "id": bid, "type": "quick_note", "parent": null, "text": text, "props": props})])?;
         Ok(number)
@@ -61,10 +71,11 @@ pub fn create(conn: &Connection, body_value: Option<&Value>, tint_value: Option<
     get(conn, &number)
 }
 
-pub fn save(conn: &Connection, id: &Value, revision: &Value, body_value: Option<&Value>, tint_value: Option<&Value>, pinned: Option<&Value>, subject: Option<&Value>) -> Done<Value> {
+pub fn save(conn: &Connection, id: &Value, revision: &Value, body_value: Option<&Value>, tint_value: Option<&Value>, pinned: Option<&Value>, subject: Option<&Value>, ink_value: Option<&Value>) -> Done<Value> {
     let text = non_null(body_value).map(body).transpose()?;
     let color = non_null(tint_value).map(tint).transpose()?;
     let pinned = non_null(pinned);
+    let ink = ink_value.map(ink).transpose()?;
     if pinned.is_some_and(|v| !v.is_boolean()) { return Err(refuse("Pinned must be true or false")); }
     db::transaction(conn, true, || {
         let row = current(conn, id, revision)?;
@@ -76,6 +87,7 @@ pub fn save(conn: &Connection, id: &Value, revision: &Value, body_value: Option<
         if let Some(color) = color { props.insert("tint".into(), color.into()); }
         if let Some(pinned) = pinned { props.insert("pinned".into(), pinned.clone()); }
         if let Some(subject) = subject { props.insert("subject_id".into(), classes::class_id(conn, subject)?.into()); }
+        if let Some(ink) = ink { props.insert("ink".into(), ink.clone()); }
         let mut ops = Vec::new();
         if let Some(text) = text { if row["text"] != text { ops.push(json!({"op": "text", "id": row["id"], "text": text})); } }
         ops.push(json!({"op": "set", "id": row["id"], "props": props}));
@@ -100,6 +112,8 @@ mod tests {
         assert_eq!(body(&Value::Null).unwrap_err().message, "Quick note text must be text");
         assert!(body(&json!("é".repeat(32768))).is_ok());
         assert_eq!(body(&json!("é".repeat(32769))).unwrap_err().message, "Quick notes are limited to 64 KiB");
+        assert!(ink(&json!([{"at": 0, "word": "", "strokes": [{"ink": "AWQAAAAAAAAA"}]}])).is_err() && ink(&json!({})).is_err() && ink(&json!([1])).is_err());
+        assert!(ink(&json!([])).is_ok() && ink(&Value::Null).is_ok());
         assert_eq!(tint(&json!([])).unwrap_err().status, 400);
         assert!(non_null(Some(&Value::Null)).is_none());
     }

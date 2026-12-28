@@ -18,7 +18,7 @@
 
   async function close() { await draft?.flush(); window.close(); }
   async function remove() {
-    if (!draft || (draft.body.trim() && !window.confirm(`Delete “${noteTitle(draft.body)}”?`))) return;
+    if (!draft || (!draft.blank && !window.confirm(`Delete “${noteTitle(draft)}”?`))) return;
     if (await draft.remove()) window.close();
   }
   onMount(() => {
@@ -38,7 +38,7 @@
   });
 </script>
 
-<svelte:head><title>{draft?.note ? noteTitle(draft.body) : "Quick note"} · rika!</title></svelte:head>
+<svelte:head><title>{draft?.note ? noteTitle(draft) : "Quick note"} · rika!</title></svelte:head>
 <main>
   {#if draft}
     {@const now = draft}

@@ -205,7 +205,7 @@
 {/snippet}
 
 <div class="text-note">
-  <div class="page-scroll">
+  <div class="page-scroll" data-sheet>
     <div class="sheet">
       {#if outline && headings.length > 3 && !panelOpen && !mirror}
         <nav class="toc" aria-label="On this page">

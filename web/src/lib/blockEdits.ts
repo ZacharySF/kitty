@@ -3,6 +3,7 @@
 // They read a PageDoc and never change it; the sync engine applies the operations.
 import { keysBetween } from "./blockKeys.ts";
 import { isTextType, visibleRows, type BlockData, type Op, type PageDoc, type Props } from "./blockDoc.ts";
+import { inkOf, joinInk, splitInk, type InkGroup } from "./ink/pageInk.ts";
 import { concatMarks, marksOf, sliceMarks, type Mark, type Spec } from "./blockText.ts";
 
 export type Focus = { id: string; offset: number };
@@ -14,6 +15,7 @@ const CONTINUING: Record<string, true> = { bulleted_list: true, numbered_list: t
 export const ATOMIC: Record<string, true> = { divider: true, page_link: true };
 
 const marksProp = (marks: Mark[]): Props => ({ marks: marks.length ? marks : null });
+const inkProp = (ink: InkGroup[]): Props => ({ ink: ink.length ? ink : null });
 
 function readingOrder(doc: PageDoc): Map<string, number> {
   const order = new Map<string, number>();
@@ -86,11 +88,12 @@ export function split(doc: PageDoc, id: string, start: number, end: number, newI
   const marks = marksOf(block);
   const ops: Op[] = [{ op: "text", id, text: block.text.slice(0, start) }];
   if (marks.length) ops.push({ op: "set", id, props: marksProp(sliceMarks(marks, 0, start)) });
-  const after = sliceMarks(marks, end, block.text.length);
+  const after = sliceMarks(marks, end, block.text.length), [inkBefore, inkAfter] = splitInk(inkOf(block.properties), block.text, end);
+  if (inkAfter.length) ops.push({ op: "set", id, props: inkProp(inkBefore) });
   const nested = !block.properties.collapsed && doc.children(id).some((child) => isTextType(child.type));
   const parent = nested ? id : block.parent_id!;
   const [key] = nested ? firstChildKeys(doc, id, 1) : placeAfter(doc, block, 1);
-  ops.push({ op: "insert", id: created, type, parent, key, props: after.length ? { marks: after } : {}, text: block.text.slice(end) });
+  ops.push({ op: "insert", id: created, type, parent, key, props: { ...(after.length ? { marks: after } : {}), ...(inkAfter.length ? { ink: inkAfter } : {}) }, text: block.text.slice(end) });
   return { ops, focus: { id: created, offset: 0 } };
 }
 
@@ -99,6 +102,8 @@ function merge(doc: PageDoc, target: BlockData, source: BlockData): Edit {
   const ops: Op[] = [{ op: "text", id: target.id, text: target.text + source.text }];
   const marks = concatMarks(marksOf(target), target.text.length, marksOf(source));
   if (marks.length || marksOf(target).length) ops.push({ op: "set", id: target.id, props: marksProp(marks) });
+  const ink = inkOf(source.properties);
+  if (ink.length) ops.push({ op: "set", id: target.id, props: inkProp(joinInk(inkOf(target.properties), target.text, ink)) });
   const kids = doc.children(source.id);
   if (kids.length) {
     const keys = source.parent_id === target.id ? placeBefore(doc, source, kids.length) : lastChildKeys(doc, target.id, kids.length);

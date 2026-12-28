@@ -1,15 +1,19 @@
 import { createQuickNote, deleteQuickNote, getQuickNote, isConflict, saveQuickNote, type QuickNote, type QuickNotePatch, type Tint } from "../quickNotes";
+import type { InkGroup } from "../ink/pageInk";
 
 /** One quick note while it is written: it saves itself shortly after each change, and never over another window's edit. */
 export class QuickDraft {
   note = $state.raw<QuickNote | null>(null);
   body = $state("");
+  ink = $state.raw<InkGroup[]>([]);
   tint = $state<Tint>("rose");
   pinned = $state(false);
   subject = $state<number | null>(null);
   status = $state<"saved" | "editing" | "saving" | "conflict" | "error">("saved");
   message = $state("");
   #dirty = $state(false);
+  /** The ink as it is stored: it is sent only when it changed. */
+  #kept: InkGroup[] | null = null;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #queue: Promise<unknown> = Promise.resolve();
   #onsaved: (note: QuickNote) => void;
@@ -19,10 +23,13 @@ export class QuickDraft {
     this.subject = subject;
     if (note) this.#adopt(note);
   }
+  /** Whether there is nothing on it yet. */
+  get blank(): boolean { return !this.body.trim() && !this.ink.length; }
   get unsaved(): boolean { return this.#dirty || this.status === "error" || this.status === "conflict"; }
   #adopt(next: QuickNote) {
     this.note = next;
     this.body = next.body;
+    this.ink = this.#kept = next.ink ?? [];
     this.tint = next.tint;
     this.pinned = next.pinned;
     this.subject = next.subject_id;
@@ -33,8 +40,9 @@ export class QuickDraft {
   receive(next: QuickNote) {
     if (!this.#dirty && this.status !== "conflict" && (!this.note || next.revision > this.note.revision)) this.#adopt(next);
   }
-  type(body: string) {
-    this.body = body;
+  type(body: string) { this.body = body; this.#change(); }
+  draw(ink: InkGroup[]) { this.ink = ink; this.#change(); }
+  #change() {
     this.#dirty = true;
     this.status = "editing";
     clearTimeout(this.#timer);
@@ -45,7 +53,7 @@ export class QuickDraft {
     if (patch.tint) this.tint = patch.tint;
     if (patch.pinned !== undefined) this.pinned = patch.pinned;
     if (patch.subject_id !== undefined) this.subject = patch.subject_id;
-    // An empty new note keeps the choice until it has words.
+    // An empty new note keeps the choice until something is on it.
     return this.note ? this.flush(patch) : Promise.resolve(true);
   }
   /** Saves what is pending; false when it could not. */
@@ -53,20 +61,21 @@ export class QuickDraft {
     clearTimeout(this.#timer);
     this.#queue = this.#queue.then(async () => {
       if (this.status === "conflict") return;
-      const body = this.body;
+      const { body, ink } = this;
       try {
         if (!this.note) {
-          if (!body.trim()) { this.#dirty = false; return; }
+          if (this.blank) { this.#dirty = false; return; }
           this.status = "saving";
-          this.note = await createQuickNote(body, this.tint, this.subject);
+          this.note = await createQuickNote(body, this.tint, this.subject, ink);
           if (this.pinned) this.note = await saveQuickNote(this.note, { pinned: true });
         } else {
-          const changes: QuickNotePatch = this.#dirty ? { ...patch, body } : patch;
+          const changes: QuickNotePatch = this.#dirty ? { ...patch, body, ...(ink === this.#kept ? {} : { ink: ink.length ? ink : null }) } : patch;
           if (!Object.keys(changes).length) return;
           this.status = "saving";
           this.note = await saveQuickNote(this.note, changes);
         }
-        if (this.body === body) this.#dirty = false;
+        this.#kept = ink;
+        if (this.body === body && this.ink === ink) this.#dirty = false;
         this.status = this.#dirty ? "editing" : "saved";
         this.#onsaved(this.note);
       } catch (cause) {
@@ -83,6 +92,7 @@ export class QuickDraft {
       const latest = await getQuickNote(this.note.id);
       if (!mine) { this.#adopt(latest); this.#onsaved(latest); return; }
       this.note = latest;
+      this.#kept = null;
       this.status = "editing";
       this.#dirty = true;
       await this.flush({ tint: this.tint, pinned: this.pinned, subject_id: this.subject });
@@ -92,6 +102,7 @@ export class QuickDraft {
   discard() {
     clearTimeout(this.#timer);
     this.body = "";
+    this.ink = [];
     this.#dirty = false;
     this.status = "saved";
     if (this.note) this.#adopt(this.note);

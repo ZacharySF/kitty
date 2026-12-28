@@ -1358,7 +1358,8 @@
   /** The colour of the next ink, and of what is picked. */
   function pickColor(next: string) {
     color = next;
-    if (selectedElements.some((e) => editable(e, doc))) commit({ ...doc, elements: doc.elements.map((e) => (selected.includes(e.id) && editable(e, doc) ? { ...e, color: next } : e)) });
+    // Not what only goes along with a picture.
+    if (selectedElements.some((e) => editable(e, doc)) && !selectedElements.some((e) => e.kind === "image")) commit({ ...doc, elements: doc.elements.map((e) => (selected.includes(e.id) && editable(e, doc) ? { ...e, color: next } : e)) });
   }
   function copySelected() {
     const ids = new Set(selected);

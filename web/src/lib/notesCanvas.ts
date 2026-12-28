@@ -390,18 +390,22 @@ export function lassoSelection(
     )
     .map((e) => e.id);
 }
+/** With what is picked goes its group, and with a picture what was put on it: ink stays with the slide it was written over. */
 export function expandGroups(doc: CanvasDocument, ids: string[]): string[] {
   const groups = new Set(
     doc.elements
       .filter((e) => ids.includes(e.id) && e.group)
       .map((e) => e.group),
   );
+  const under: CanvasElement[] = [];
   return doc.elements
-    .filter(
-      (e) =>
-        editable(e, doc) &&
-        (ids.includes(e.id) || (!!e.group && groups.has(e.group))),
-    )
+    .filter((e) => {
+      if (!editable(e, doc)) return false;
+      const x = e.x + e.w / 2, y = e.y + e.h / 2;
+      const goes = ids.includes(e.id) || (!!e.group && groups.has(e.group)) || under.some((b) => x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h);
+      if (goes && e.kind === "image") under.push(e);
+      return goes;
+    })
     .map((e) => e.id);
 }
 export function resizeElement(

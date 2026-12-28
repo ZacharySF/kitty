@@ -16,8 +16,8 @@ pub(crate) const SELECT: &str = "SELECT b.*, s.id AS subject_id FROM blocks b LE
 static ONE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/api/quick-notes/([1-9][0-9]{0,15})$").expect("valid"));
 /// `FIELDS`: each write's allowed and required body fields.
 const WRITES: [(&str, &[&str], &[&str]); 3] = [
-    ("create", &["body", "tint", "subject_id"], &[]),
-    ("save", &["id", "revision", "body", "tint", "pinned", "subject_id"], &["id", "revision"]),
+    ("create", &["body", "tint", "subject_id", "ink"], &[]),
+    ("save", &["id", "revision", "body", "tint", "pinned", "subject_id", "ink"], &["id", "revision"]),
     ("delete", &["id", "revision"], &["id", "revision"]),
 ];
 
@@ -37,7 +37,7 @@ fn owns(path: &str, mutation: bool) -> bool {
 pub fn note(row: Map<String, Value>) -> Done<Value> {
     let props: Value = row.get("properties").and_then(Value::as_str).and_then(|text| serde_json::from_str(text).ok()).ok_or_else(internal)?;
     let field = |name: &str| props.get(name).cloned().ok_or_else(internal);
-    Ok(json!({
+    let mut note = json!({
         "id": field("number")?,
         "body": row.get("text").cloned().unwrap_or(Value::Null),
         "tint": field("tint")?,
@@ -46,7 +46,11 @@ pub fn note(row: Map<String, Value>) -> Done<Value> {
         "revision": field("revision")?,
         "created_at": row.get("created_at").cloned().unwrap_or(Value::Null),
         "updated_at": row.get("updated_at").cloned().unwrap_or(Value::Null),
-    }))
+    });
+    if let Some(ink) = props.get("ink").filter(|ink| !ink.is_null()) {
+        note["ink"] = ink.clone();
+    }
+    Ok(note)
 }
 
 fn answer(ctx: &Ctx, call: &Call) -> Done<Option<Value>> {
@@ -90,8 +94,8 @@ fn write(ctx: &Ctx, path: &str, body: &Map<String, Value>) -> Done<Option<Value>
     let given = |key: &str| body.get(key).filter(|value| !value.is_null());
     use crate::blocks::quick;
     Ok(Some(match *operation {
-        "create" => quick::create(ctx.conn, body.get("body"), body.get("tint"), body.get("subject_id"))?,
-        "save" => quick::save(ctx.conn, &body["id"], &body["revision"], given("body"), given("tint"), given("pinned"), body.get("subject_id"))?,
+        "create" => quick::create(ctx.conn, body.get("body"), body.get("tint"), body.get("subject_id"), given("ink"))?,
+        "save" => quick::save(ctx.conn, &body["id"], &body["revision"], given("body"), given("tint"), given("pinned"), body.get("subject_id"), body.get("ink"))?,
         _ => {
             quick::delete(ctx.conn, &body["id"], &body["revision"])?;
             json!({"ok": true})

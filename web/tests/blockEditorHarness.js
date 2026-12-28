@@ -6,6 +6,7 @@ import "/src/lib/themes/engine.css";
 import { loadBuild, setTheme } from "/src/lib/build.svelte.ts";
 import { createBuildStub } from "./buildStub.js";
 import { keysBetween } from "/src/lib/blockKeys.ts";
+import { takePen } from "/src/lib/ink/nativePen.ts";
 import { createBlockServer } from "./fakeBlockServer.js";
 import BlockEditorHarness from "./BlockEditorHarness.svelte";
 
@@ -40,6 +41,7 @@ window.fetch = async (input, init = {}) => {
 
 const opened = [];
 await loadBuild();
+takePen();
 mount(BlockEditorHarness, { target: document.getElementById("view"), props: { opened } });
 window.blockHarness = {
   server, opened, PAGE, OTHER, id, setTheme,

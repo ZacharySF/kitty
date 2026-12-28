@@ -8,7 +8,7 @@
 
   /**
    * A note written on the board. It is a quick note, so it stands in Notes too. Without an `id` it is new: it gets one
-   * with its first words, and goes again when it is left without any. One that is a web address is a link until it is
+   * with the first thing on it, and goes again when it is left empty. One that is a web address is a link until it is
    * written in.
    */
   let { id, tint, writing, revision, onkept, onwriting, onempty }: {
@@ -44,7 +44,7 @@
 {#if lost && !draft}<p class="pane muted">{lost}</p>
 {:else if link}<Shortcut icon="link" {...link} />
 {:else if draft}
-  <div class="sticky" onfocusin={() => onwriting(true)} onfocusout={() => { onwriting(false); if (id === null && !draft?.body.trim()) onempty(); }}><QuickText {draft} small autofocus={id === null} /></div>
+  <div class="sticky" onfocusin={() => onwriting(true)} onfocusout={() => { onwriting(false); if (id === null && draft?.blank !== false) onempty(); }}><QuickText {draft} small autofocus={id === null} /></div>
 {/if}
 
 <style>

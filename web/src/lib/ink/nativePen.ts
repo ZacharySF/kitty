@@ -1,6 +1,7 @@
 /**
  * The pen of the desktop app on Linux. WebKitGTK calls it a mouse and leaves out how hard, how slanted, which end and which
  * button; the app hands those over itself (desktop/src/pen.rs), every sample of them. On a surface marked `data-ink` they
+ * (`data-ink="text"` where the surface is written text) they
  * become the pointer events a pen gives in any other browser, and the mouse's double is kept from the page. Everywhere else
  * the pen goes on as a mouse, so it still presses buttons and picks up what can be dragged.
  */
@@ -11,10 +12,14 @@ export const SURFACE = "[data-ink]";
 const TIP = 1, BARREL = 2, UPPER = 4, ERASER = 32, CONTACT = TIP | ERASER;
 /** Not a number the engine gives a pointer of its own. */
 export const PEN_ID = 4399;
-/** Inside a surface, still the engine's: words are typed there. */
-const FIELD = "input, textarea, select, button, a, [contenteditable='true']";
+/** Inside a surface, still the engine's: pressed, or typed in. Where the pen writes on the words themselves, only what is pressed (`data-blank`: a button that is empty page). */
+export const PRESSED = "input, select, button:not([data-blank]), audio, video";
+const TYPED = "textarea, a, [contenteditable='true']";
 
-const surfaceAt = (element: Element | null) => (element && !element.closest(FIELD) ? element.closest(SURFACE) : null);
+function surfaceAt(element: Element | null) {
+  const surface = element?.closest(SURFACE);
+  return !surface || element!.closest(PRESSED) || (surface.getAttribute("data-ink") !== "text" && element!.closest(TYPED)) ? null : surface;
+}
 /** What is pressed, as Pointer Events count it: with a button held on the barrel that one alone, not the tip. */
 const pressed = (buttons: number) => (buttons & ERASER ? ERASER : buttons & BARREL ? BARREL : buttons & UPPER ? UPPER : buttons & TIP);
 const numberOf = (buttons: number) => ({ [TIP]: 0, [BARREL]: 2, [UPPER]: 1, [ERASER]: 5 })[pressed(buttons)] ?? -1;

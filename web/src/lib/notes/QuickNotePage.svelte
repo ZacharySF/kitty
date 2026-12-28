@@ -30,7 +30,7 @@
     const id = note?.id ?? null;
     if (id === told) return;
     told = id;
-    onopened(id, note ? noteTitle(note.body) : "");
+    onopened(id, note ? noteTitle(note) : "");
   }
   function saved(note: QuickNote) {
     tell(note);
@@ -61,7 +61,7 @@
     untrack(() => { told = id; if (fresh && id === null) show(null); else void load(id); });
   });
 
-  /** An empty note; it is stored, and listed, with its first words. */
+  /** An empty note; it is stored, and listed, with the first thing on it. */
   export async function create() { show(null); tell(null); }
   export async function flush() { return (await draft?.flush()) ?? true; }
   export const discard = () => draft?.discard();
@@ -79,7 +79,8 @@
       const start = firstBlock(doc, id), specs = parseMarkdown(rest.join("\n").trim());
       for (const op of start.ops) doc.apply(op);
       const text = specs.length ? insertSpecs(doc, start.focus!.id, 0, 0, specs, id).ops : [];
-      const reply = await transact({ txn_id: id(), base: {}, ops: [{ op: "text", id: state.page_id, text: first.trim().slice(0, 200) || "Untitled" }, ...(specs.length ? [...start.ops, ...text] : [])] });
+      const reply = await transact({ txn_id: id(), base: {}, ops: [{ op: "text", id: state.page_id, text: first.trim().slice(0, 200) || "Untitled" }, ...(specs.length || from.ink.length ? [...start.ops, ...text] : []),
+        ...(from.ink.length ? [{ op: "set" as const, id: start.focus!.id, props: { ink: from.ink } }] : [])] });
       if (reply.type !== "ack") throw new Error(reply.error);
       await from.remove();
       onpage(page);
@@ -100,7 +101,7 @@
     pane.setStatus(status === "conflict" || status === "error" ? { state: "failed", detail: draft?.message } : status && status !== "saved" ? { state: "unsaved" } : { state: "saved" });
     return () => pane.setStatus(null);
   });
-  useFocus(() => draft?.note ? { kind: "quick_note", id: draft.note.id, title: noteTitle(draft.body), detail: draft.pinned ? "pinned" : undefined } : null);
+  useFocus(() => draft?.note ? { kind: "quick_note", id: draft.note.id, title: noteTitle(draft), detail: draft.pinned ? "pinned" : undefined } : null);
   onMount(() => {
     // The same note in its own window, or on another device.
     const stop = onBlockChange((change) => {
@@ -124,7 +125,7 @@
   });
 </script>
 
-<div class="quick-page">
+<div class="quick-page" data-sheet>
   <div class="sheet">
     {#if error}<p class="error-banner" role="alert">{error}</p>{/if}
     {#if draft}

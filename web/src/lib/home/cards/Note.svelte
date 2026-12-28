@@ -42,7 +42,7 @@
   <textarea bind:value={draft.text} placeholder="Write it down…" aria-label="Quick note"
     onkeydown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); void save(); } }}></textarea>
   <ul>
-    {#each notes.slice(0, Math.max(0, rows - 3)) as note (note.id)}<li><button type="button" class="name" onclick={() => onview("quick-notes")}>{noteTitle(note.body)}</button></li>{/each}
+    {#each notes.slice(0, Math.max(0, rows - 3)) as note (note.id)}<li><button type="button" class="name" onclick={() => onview("quick-notes")}>{noteTitle(note)}</button></li>{/each}
   </ul>
 </HomeCard>
 

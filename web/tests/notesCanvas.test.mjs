@@ -85,6 +85,10 @@ test('group selection, resizing, and connectors survive JSON reload',()=>{
   const connector={...rect('join',0,0),kind:'connector',from:'a',to:'b',points:[[0,0,1],[1,1,1]]};
   const doc=document(a,b,connector);
   assert.deepEqual(expandGroups(doc,['a']),['a','b']);
+  const at=(id,kind,x,y)=>({...rect(id,x,y),kind,w:10,h:10}),slide={...at('slide','image',0,0),w:200,h:100};
+  const pages={...emptyDocument(),elements:[at('under','pen',20,20),slide,at('on','pen',20,20),at('beside','pen',300,20)]};
+  assert.deepEqual(expandGroups(pages,['slide']),['slide','on']);
+  assert.deepEqual(expandGroups(pages,['on']),['on']);
   const resized=resizeElement(a,{x:10,y:20,w:300,h:300},{x:10,y:20,w:600,h:150});
   assert.deepEqual([resized.x,resized.y,resized.w,resized.h],[10,20,200,50]);
   const reloaded=JSON.parse(JSON.stringify(doc));

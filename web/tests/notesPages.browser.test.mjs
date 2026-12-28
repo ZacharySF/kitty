@@ -338,6 +338,33 @@ describe("notes canvas background", () => {
 });
 
 describe("quick notes", () => {
+  test("what the pen writes on a quick note is kept, stands smaller on a narrower card, and goes along into a page", async () => {
+    const { page, context, assertClean } = await onPage();
+    await make(page, "Quick note");
+    const text = page.getByRole("textbox", { name: "Quick note text" }), box = await text.boundingBox();
+    await page.evaluate(({ x, y }) => {
+      const samples = Array.from({ length: 40 }, (_, i) => [i * 8, x + 100 + i * 9, y + 260 + Math.sin(i / 4) * 12, 0.5, 0, 0, 1]);
+      dispatchEvent(new CustomEvent("kitty:pen", { detail: { width: innerWidth, samples: [...samples, [330, x + 460, y + 260, 0, 0, 0, 0], [340]] } }));
+    }, box);
+    const note = async () => (await app.kitty.request("/quick-notes")).notes.find((one) => one.ink);
+    await until(note, "the ink is saved, on a note without a word");
+    assert.equal((await note()).ink[0].strokes.length, 1);
+    await page.reload();
+    const line = page.locator(".page-ink path"), wide = await line.boundingBox();
+    assert.ok(Math.abs(wide.x - box.x - 100) < 4 && wide.width > 340, JSON.stringify([wide, box]));
+    assert.ok((await text.boundingBox()).height > 270, "the card ends above its ink");
+    const floating = await context.newPage();
+    await floating.setViewportSize({ width: 380, height: 460 });
+    await floating.goto(`${app.kitty.origin}/#quick-note/${(await note()).id}`);
+    const narrow = await floating.locator(".page-ink path").boundingBox();
+    assert.ok(narrow.x + narrow.width < 380 && narrow.width > 200, JSON.stringify(narrow));
+    await floating.close();
+    await choose(page, "Turn into a page");
+    await shows(page, "Untitled");
+    await page.locator(".block-body .page-ink path").waitFor();
+    await assertClean?.();
+    await context.close();
+  });
   test("a note saves itself, takes a colour, floats in its own window, becomes a page", async () => {
     const { page, problems, context } = await onPage();
     await make(page, "Quick note");

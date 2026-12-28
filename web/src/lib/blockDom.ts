@@ -33,7 +33,8 @@ export function readEditable(element: HTMLElement): { text: string; marks: Mark[
   return { text, marks: normalizeMarks(marks, text.length) };
 }
 
-function offsetOf(element: HTMLElement, node: Node, offset: number): number {
+/** Where a point of the DOM is in the text of `element`. */
+export function offsetOf(element: HTMLElement, node: Node, offset: number): number {
   let total = 0;
   let found = -1;
   const walk = (current: Node): boolean => {
