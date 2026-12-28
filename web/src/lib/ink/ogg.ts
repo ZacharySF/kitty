@@ -65,7 +65,7 @@ export class Ogg {
   /** How long it is so far, in ms. */
   get long() { return (this.#at / RATE) * 1000; }
 }
-function joined(parts: readonly Uint8Array[]): Uint8Array {
+export function joined(parts: readonly Uint8Array[]): Uint8Array {
   const all = new Uint8Array(parts.reduce((sum, { length }) => sum + length, 0));
   let at = 0;
   for (const part of parts) { all.set(part, at); at += part.length; }

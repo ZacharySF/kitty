@@ -5,7 +5,6 @@
 //! here leaves the computer.
 
 use std::io::Write;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -18,6 +17,7 @@ use super::library::root_block;
 use super::{bad, body_keys, integer, MAX_INTEGER};
 use crate::front::{refuse, send, Body, Front, Refusal};
 use crate::ported::{db, disabled, fail, internal, Done};
+use crate::private::{no_follow, Mode};
 use crate::target::{parse_target, Target};
 
 const FOLDER: &str = "notes-sounds";
@@ -51,7 +51,7 @@ fn is_block(text: &str) -> bool {
 
 /// Adds `data` at `offset` of a file. What is there already, because its answer got lost, is not written twice.
 fn append(path: &Path, offset: u64, data: &[u8]) -> Done<u64> {
-    let mut file = std::fs::OpenOptions::new().append(true).create(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(path).map_err(|_| internal())?;
+    let mut file = no_follow(std::fs::OpenOptions::new().append(true).create(true).mode(0o600)).open(path).map_err(|_| internal())?;
     let size = file.metadata().map_err(|_| internal())?.len();
     if size == offset + data.len() as u64 {
         return Ok(size);
@@ -145,7 +145,7 @@ pub async fn route(front: &Front, target: &Target, forward_target: &str, request
         }
         let gone = || fail(404, "This sound is gone");
         let folder = folder(&front.bootstrap.root().join("data"), page, false)?.ok_or_else(gone)?;
-        let mut file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(folder.join(format!("{started}.ogg"))).map_err(|_| gone())?;
+        let mut file = no_follow(std::fs::OpenOptions::new().read(true)).open(folder.join(format!("{started}.ogg"))).map_err(|_| gone())?;
         let mut data = Vec::new();
         std::io::Read::read_to_end(&mut file, &mut data).map_err(|_| gone())?;
         Ok(data)

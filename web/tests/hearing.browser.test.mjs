@@ -34,6 +34,13 @@ test("the dot records while he writes, the disk has it every few seconds, and a 
   const { elements } = await saved(page), [sound, ...none] = await kept(page), long = sound.bars.length * 250;
   assert.equal(none.length, 0);
   assert.equal(elements.length, 3);
+  // A player finds its way in it: its pages are numbered from the first on, over every part that was written.
+  const pages = await page.evaluate(() => {
+    const data = Uint8Array.from([...window.notesHarness.sounds.values()][0].data), view = new DataView(data.buffer), numbers = [];
+    for (let at = 0; at < data.length;) { numbers.push(view.getUint32(at + 18, true)); let size = 27 + data[at + 26]; for (let i = 0; i < data[at + 26]; i++) size += data[at + 27 + i]; at += size; }
+    return numbers;
+  });
+  assert.deepEqual(pages, pages.map((_, i) => i));
   // As long as it was: its strokes lie in it, in their order.
   assert.ok(elements.every((e) => e.at > sound.started && e.at < sound.started + long + 300), `${elements.map((e) => e.at - sound.started)} of ${long}`);
   assert.ok(Math.max(...sound.bars) > 40, "it heard nothing");

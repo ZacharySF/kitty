@@ -8,7 +8,7 @@ import { ApiError, api } from "../api";
 import { activeModules } from "../modules.svelte";
 import { Mic, MicError, VOICE_RATE } from "../rika/mic";
 import HearingMark from "./HearingMark.svelte";
-import { Ogg } from "./ogg";
+import { joined, Ogg } from "./ogg";
 import { Silence } from "./sound";
 
 /** How long a bar is and how often the disk gets what came, in ms (server/src/notes/sounds.rs has the same bar). */
@@ -72,15 +72,14 @@ class Taking {
   /** Hands over what came since the last time. */
   write(keepalive = false): Promise<void> {
     if (this.#packets.length) {
-      const body = this.#ogg.body(this.#packets), head = this.#begun ? null : new Ogg(0);
+      const data = this.#begun ? this.#ogg.body(this.#packets) : joined([this.#ogg.head(this.#skip), this.#ogg.body(this.#packets)]);
       this.#packets = [];
-      this.#waiting.push({ data: head ? this.#first(body) : body, bars: this.#bars });
+      this.#waiting.push({ data, bars: this.#bars });
       this.#bars = [];
       this.#begun = true;
     }
     return (this.#sending ??= this.#send(keepalive).finally(() => { this.#sending = null; }));
   }
-  #first(body: Uint8Array): Uint8Array { const head = this.#ogg.head(this.#skip), all = new Uint8Array(head.length + body.length); all.set(head); all.set(body, head.length); return all; }
   async #send(keepalive: boolean) {
     for (let failures = 0; this.#waiting.length;) {
       const { data, bars } = this.#waiting[0];
