@@ -67,8 +67,8 @@ function grain(ctx: CanvasRenderingContext2D, color: string, level: number): Can
  * round, as ink is that is still fresh.
  */
 export function fillShape(ctx: CanvasRenderingContext2D, shape: Shape, color: string, nib: Nib, zoom: number, at: { x: number; y: number }, glow = 0) {
-  const { alpha, dark } = INKS[nib];
-  if (alpha) ctx.globalAlpha = alpha;
+  const { alpha, dark } = INKS[nib], shade = ctx.globalAlpha;
+  if (alpha) ctx.globalAlpha = alpha * shade;
   for (const { level, path } of shape.fills) {
     const rough = dark && level < LEVELS - 1 ? grain(ctx, color, level) : null;
     rough?.setTransform(new DOMMatrix([1 / FINE, 0, 0, 1 / FINE, -(at.x % (TILE / FINE)), -(at.y % (TILE / FINE))]));
@@ -76,7 +76,7 @@ export function fillShape(ctx: CanvasRenderingContext2D, shape: Shape, color: st
     ctx.fill(path);
     if (glow) { ctx.strokeStyle = color; ctx.lineWidth = glow; ctx.lineJoin = "round"; ctx.stroke(path); }
   }
-  if (alpha) ctx.globalAlpha = 1;
+  if (alpha) ctx.globalAlpha = shade;
   else if (shape.middle) keepWhole(ctx, shape.middle, color, zoom);
 }
 /** The least width of a line on the screen, in its pixels, once the page is made smaller than it is. */

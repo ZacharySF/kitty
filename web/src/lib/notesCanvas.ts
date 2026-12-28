@@ -6,6 +6,7 @@ import { INKS, LEVELS, type Nib } from "./ink/inks.ts";
 import { svgPath } from "./ink/nibs.ts";
 import { fillShape, fillsOf, middleOf, type Shape } from "./ink/paint.ts";
 import { cut } from "./ink/cut.ts";
+import { LETTER, onLetter } from "./ink/letter.ts";
 import { STRIDE, TIME, boundsOf, moved, pack, scaleFor, type Samples } from "./ink/samples.ts";
 import type { Box, Painter } from "./ink/scene.ts";
 import { drawSlide, slideAt, type Shown, type Slide } from "./ink/slides.ts";
@@ -28,7 +29,9 @@ export type ElementKind =
   | "line"
   | "arrow"
   | "connector"
-  | "image";
+  | "image"
+  /** A box around a formula (ink/boxes.ts): what lies in it is on the sheet of the page's class. */
+  | "box";
 export type CanvasElement = {
   id: string;
   kind: ElementKind;
@@ -45,7 +48,7 @@ export type CanvasElement = {
   /** A stroke's samples, packed (ink/samples.ts), from its own top left. */
   ink?: string;
   nib?: Nib;
-  /** When a stroke was begun, in ms since 1970; one from before has none. */
+  /** When a stroke was begun or a box drawn, in ms since 1970; a stroke from before has none. */
   at?: number;
   text?: string;
   fontSize?: number;
@@ -344,12 +347,19 @@ export function hit(
     const [a, b] = endpoints(e, all);
     return distanceSegment(p, a, b) <= tolerance + e.width / 2;
   }
+  // A box is its four lines; what it holds is there to be written on, picked and erased.
+  if (e.kind === "box") return boxLines(e).some(([a, b]) => distanceSegment(p, a, b) <= tolerance + e.width / 2);
   return (
     p[0] >= e.x - tolerance &&
     p[0] <= e.x + e.w + tolerance &&
     p[1] >= e.y - tolerance &&
     p[1] <= e.y + e.h + tolerance
   );
+}
+/** The four sides of a box. */
+export function boxLines({ x, y, w, h }: Bounds): [Point, Point][] {
+  const at: Point[] = [[x, y, 1], [x + w, y, 1], [x + w, y + h, 1], [x, y + h, 1]];
+  return at.map((from, i) => [from, at[(i + 1) % 4]]);
 }
 export function hitTop(
   doc: CanvasDocument,
@@ -428,7 +438,7 @@ export function lassoSelection(
     .filter(
       (e) =>
         editable(e, doc) &&
-        (pointsOf(e).some((p) =>
+        (e.kind === "box" ? boxLines(e).every(([p]) => insidePolygon(p, polygon)) : pointsOf(e).some((p) =>
           insidePolygon([e.x + p[0], e.y + p[1], 1], polygon),
         ) ||
           insidePolygon([e.x + e.w / 2, e.y + e.h / 2, 1], polygon)),
@@ -586,6 +596,10 @@ function drawElement(
     );
     ctx.fill();
     ctx.stroke();
+  } else if (e.kind === "box") {
+    ctx.beginPath();
+    ctx.roundRect(e.x, e.y, e.w, e.h, ROUND);
+    ctx.stroke();
   } else if (e.kind === "rect") {
     ctx.fillRect(e.x, e.y, e.w, e.h);
     ctx.strokeRect(e.x, e.y, e.w, e.h);
@@ -605,6 +619,8 @@ function drawElement(
   }
   ctx.restore();
 }
+/** How round the corners of a box are. */
+export const ROUND = 10;
 const linesOf = (e: CanvasElement) => wrapText(e.text ?? "", Math.max(1, Math.floor((e.w - 16) / ((e.fontSize ?? 20) * 0.6))));
 
 /** The elements as they are drawn, the lowest first. A connector takes its ends along, so moving either is a change of its own. */
@@ -707,8 +723,10 @@ export type PageItem = CanvasElement | Shown;
 export type Lively = {
   /** The slides with what is there of their pictures. */
   slides?: readonly Shown[];
-  /** A stroke that is drawn elsewhere for the moment. */
-  without?: CanvasElement;
+  /** How strongly an element is drawn, 0…1: one that is drawn elsewhere for the moment is not drawn at all. */
+  shade?(e: CanvasElement): number;
+  /** Another one: all of it is shaded anew. */
+  turn?: number;
   /** How far a stroke's ink has settled, 0…1. */
   age?(e: CanvasElement): number;
   /** Strokes whose ink looks different than when it was last drawn. */
@@ -717,23 +735,27 @@ export type Lively = {
 const NOTHING: readonly Shown[] = [];
 /** The same list while nothing in it changed, so the scene knows at once. */
 let listed: { of: unknown[]; items: PageItem[] } | null = null;
-function itemsOf(doc: CanvasDocument, slides: readonly Shown[], without?: CanvasElement): readonly PageItem[] {
-  const ink = painted(doc), of = [ink, slides, without];
-  if (!slides.length && !without) return ink;
-  if (!listed || of.some((part, i) => part !== listed!.of[i])) listed = { of, items: [...slides, ...(without ? ink.filter((e) => e !== without) : ink)] };
+function itemsOf(doc: CanvasDocument, slides: readonly Shown[]): readonly PageItem[] {
+  const ink = painted(doc), of = [ink, slides];
+  if (!slides.length) return ink;
+  if (!listed || of.some((part, i) => part !== listed!.of[i])) listed = { of, items: [...slides, ...ink] };
   return listed.items;
 }
 /** The page for the scene that draws it. `ink` and `paper`: the theme's text and void colours; `epoch` counts loaded pictures. */
-export function pagePainter(doc: CanvasDocument, images: Map<string, HTMLImageElement>, ink: string, paper: string, epoch = 0, { slides = NOTHING, without, age, again }: Lively = {}): Painter<PageItem> {
+export function pagePainter(doc: CanvasDocument, images: Map<string, HTMLImageElement>, ink: string, paper: string, epoch = 0, { slides = NOTHING, shade, turn = 0, age, again }: Lively = {}): Painter<PageItem> {
   const pattern = paperPattern(doc);
   return {
-    items: itemsOf(doc, slides, without),
+    items: itemsOf(doc, slides),
     again,
     box: (item) => ("slide" in item ? item.slide : markBox(item)),
     draw: (ctx, item, zoom) => {
-      if ("slide" in item) drawSlide(ctx, item);
-      else if (isStroke(item)) drawInk(ctx, item, paper, zoom, age?.(item), blendOf(item, slides));
+      if ("slide" in item) return drawSlide(ctx, item);
+      const strong = shade?.(item) ?? 1;
+      if (!strong) return;
+      ctx.globalAlpha = strong;
+      if (isStroke(item)) drawInk(ctx, item, paper, zoom, age?.(item), blendOf(item, slides));
       else drawElement(ctx, item, images, paper);
+      ctx.globalAlpha = 1;
     },
     ground: (ctx, view, width, height) => {
       ctx.fillStyle = paper;
@@ -742,7 +764,7 @@ export function pagePainter(doc: CanvasDocument, images: Map<string, HTMLImageEl
       else paintPaper(ctx, pattern, view, width, height, ink);
     },
     // The lines of Cornell paper stand still while the page moves: it is drawn whole each time.
-    look: [pattern === "cornell" ? {} : pattern, ink, paper, epoch],
+    look: [pattern === "cornell" ? {} : pattern, ink, paper, epoch, turn],
   };
 }
 const escapeXML = (s: string) =>
@@ -803,8 +825,8 @@ function svgParts(elements: readonly CanvasElement[], doc: CanvasDocument, backg
     }
     if (e.kind === "ellipse")
       return `<ellipse cx="${e.x + e.w / 2}" cy="${e.y + e.h / 2}" rx="${e.w / 2}" ry="${e.h / 2}" ${style}/>`;
-    if (e.kind === "rect")
-      return `<rect x="${e.x}" y="${e.y}" width="${e.w}" height="${e.h}" ${style}/>`;
+    if (e.kind === "rect" || e.kind === "box")
+      return `<rect x="${e.x}" y="${e.y}" width="${e.w}" height="${e.h}"${e.kind === "box" ? ` rx="${ROUND}"` : ""} ${style}/>`;
     if (e.kind === "image")
       return `<image x="${e.x}" y="${e.y}" width="${e.w}" height="${e.h}" ${forPDF ? "xlink:" : ""}href="${escapeXML(refs.get(e.attachment!)!)}"/>`;
     const size = e.fontSize ?? 20;
@@ -851,6 +873,17 @@ export async function sheetsOf(doc: CanvasDocument, paper: string, shown: readon
     return { w, h: sheet.h, ink: drawn.length ? svgOf(sheet, svgParts(drawn, doc, paper, refs, shown, true)) : "",
       slides: slides.filter(on).map(({ file, page, own, ...at }) => ({ file, page, x: at.x - x, y: at.y - sheet.y, w: at.w, h: at.h, dark: !own && !lightPaper(paper) })) };
   });
+}
+/** The formulas of a class on one letter page, his ink on white, as the one sheet of a PDF. */
+export async function letterOf(name: string, formulas: readonly { at: Bounds; elements: CanvasElement[] }[]): Promise<Sheet> {
+  const page = emptyDocument(), places = onLetter(formulas.map(({ at }) => at)), refs = await picturesOf({ ...page, elements: formulas.flatMap(({ elements }) => elements) });
+  const parts = formulas.map(({ at, elements }, i) => {
+    const { x, y, scale } = places[i];
+    // Small as it may be, no line is thinner than a printer draws it well.
+    const drawn = elements.map((e) => (isStroke(e) ? { ...e, width: Math.max(e.width, 1.1 / scale) } : e));
+    return `<g transform="translate(${x} ${y}) scale(${scale}) translate(${-at.x} ${-at.y})">${svgParts(drawn, page, "#ffffff", refs, [], true)}</g>`;
+  });
+  return { ...LETTER, slides: [], ink: svgOf({ x: 0, y: 0, ...LETTER }, `<text x="54" y="66" font-family="sans-serif" font-size="13" fill="#6e6e73">${escapeXML(name)}</text>${parts.join("")}`) };
 }
 export async function svgPNG(svg: string): Promise<Blob> {
   const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
