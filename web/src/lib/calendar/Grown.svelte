@@ -74,8 +74,11 @@
   const within = () => !!root?.contains(document.activeElement);
   async function leave(): Promise<boolean> {
     leaving = false;
-    if (within()) root!.focus({ preventScroll: true });
-    const left = await changes.finish();
+    // First it is given what is written, then the focus leaves the line: the other way round, the line's own question
+    // would be taken for one that was left without an answer.
+    const finished = changes.finish();
+    if (within() && !changes.asked) root!.focus({ preventScroll: true });
+    const left = await finished;
     // Deleted meanwhile.
     if (!root) return true;
     leaving = left === "asked";

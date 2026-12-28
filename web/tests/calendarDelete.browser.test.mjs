@@ -9,7 +9,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { startApp } from "./app.mjs";
-import { card, line, show, view as region } from "./calendarHands.mjs";
+import { card, idle, line, show, view as region } from "./calendarHands.mjs";
 
 let app;
 let kitty;
@@ -57,6 +57,7 @@ async function until(check, what) {
 async function calendar(setup) {
   const opened = await app.open("calendar", { setup });
   opened.page.setDefaultTimeout(8000);
+  await idle(opened.page);
   await week(opened.page).waitFor({ timeout: 60000 });
   return opened;
 }

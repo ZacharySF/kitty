@@ -19,6 +19,8 @@ export async function until(check, what) {
 export const view = (page, name) => page.getByRole("region", { name: name === "Year" ? "Year overview" : `${name} calendar`, exact: true });
 /** An event or a to-do on the page. */
 export const block = (page, title) => page.locator(".sheet").getByRole("group", { name: title, exact: true });
+/** Takes the pointer to where nothing is: at the left edge, where it starts, the bar would come. */
+export const idle = (page) => page.mouse.move(640, 3);
 /** What stands open, grown from where it was pressed. */
 export const card = (page, name = "Event") => page.getByRole("dialog", { name, exact: true });
 /** Writes over a line of what stands open, and leaves it. */

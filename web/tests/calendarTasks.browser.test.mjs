@@ -3,7 +3,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { DESKTOP, startApp } from "./app.mjs";
-import { card, dragTo, menu, rewrite, show, spot } from "./calendarHands.mjs";
+import { card, dragTo, idle, menu, rewrite, show, spot } from "./calendarHands.mjs";
 
 let app;
 before(async () => {
@@ -43,6 +43,7 @@ const has = (title, status) => until(async () => (await stored(title))[0]?.statu
 async function calendar(body, options = {}) {
   const { page, problems, context } = await app.open("calendar", { viewport: DESKTOP, ...options });
   page.setDefaultTimeout(8000);
+  await idle(page);
   await page.getByRole("region", { name: "Week calendar" }).waitFor({ timeout: 60_000 });
   await body(page);
   assert.deepEqual(problems, []);
@@ -105,7 +106,7 @@ for (const [name, place] of Object.entries(PLACES)) {
       assert.equal(await page.getByRole("dialog", { name: "Task" }).count(), 0, "the box opened the task");
 
       const row = scope.locator("[data-event]").filter({ has: box(page, "Lab report") });
-      await page.mouse.move(0, 0);
+      await idle(page);
       await page.evaluate(() => document.activeElement?.blur());
       await until(() => x(row, "Lab report").evaluate((node) => getComputedStyle(node).opacity === "0"), "the x is hidden at rest");
       await opener(scope, "Lab report").hover();

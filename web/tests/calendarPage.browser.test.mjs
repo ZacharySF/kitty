@@ -3,7 +3,7 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { DESKTOP, PHONE, rect, startApp } from "./app.mjs";
-import { atRest, away, beside, block, card, dragTo, faint, line, localDay, menu, pill, rewrite, say, settled, show, spot, until, view } from "./calendarHands.mjs";
+import { atRest, away, beside, block, card, dragTo, faint, idle, line, localDay, menu, pill, rewrite, say, settled, show, spot, until, view } from "./calendarHands.mjs";
 
 let app;
 let open;
@@ -47,6 +47,7 @@ const choice = (scope, name) => scope.getByRole("radio", { name, exact: true }).
 async function calendar(options, body, hash = "calendar") {
   const { page, problems, context } = await open(hash, options);
   page.setDefaultTimeout(10_000);
+  await idle(page);
   if (hash === "calendar") await view(page, options.viewport === PHONE ? "Day" : "Week").waitFor({ timeout: 60_000 });
   await body(page, context);
   assert.deepEqual(problems, []);
@@ -107,6 +108,27 @@ describe("the page alone", () => {
     await page.getByRole("button", { name: "Show calendar tools" }).click();
     await pill(page).waitFor();
   }));
+});
+
+describe("the page and the sidebar", () => {
+  for (const viewport of [{ width: 1536, height: 960 }, { width: 1920, height: 1080 }])
+    test(`at ${viewport.width} the hours and Monday are reached without the sidebar coming, and it can stand beside them`, () => calendar({ viewport }, async (page) => {
+      const seen = () => page.locator(".side:is(.out, .beside)").count();
+      const hour = await rect(page.locator("[data-hour]").first()), monday = await rect(page.locator(".sheet [data-date]").first());
+      for (const x of [hour.left + 1, monday.left + 1]) {
+        await page.mouse.move(x, 420, { steps: 6 });
+        await page.waitForTimeout(250);
+        assert.equal(await seen(), 0, `the sidebar comes at ${x}`);
+      }
+      assert.equal((await rect(page.locator("main"))).left, 0);
+      await idle(page);
+      await page.locator("main").focus();
+      await page.keyboard.press("[");
+      await until(async () => (await rect(page.locator("main"))).left === (await rect(page.locator(".side"))).right + 8, "the page begins beside it");
+      assert.equal((await rect(page.locator("main"))).right, viewport.width);
+      const [side, first] = [await rect(page.locator(".side")), await rect(page.locator("[data-hour]").first())];
+      assert.ok(first.left > side.right, "the sidebar lies over the hours");
+    }));
 });
 
 describe("the line", () => {

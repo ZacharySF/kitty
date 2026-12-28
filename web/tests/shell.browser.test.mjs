@@ -297,7 +297,8 @@ describe("the bar, beside the page", () => {
     await onPage(page);
     await page.keyboard.press("[");
     await gone(page);
-    assert.equal((await rect(page.locator("main"))).left, 8);
+    // The calendar goes to the window's edges; the others keep their gap.
+    assert.equal((await rect(page.locator("main"))).left, 0);
     await page.reload();
     await place(page, "Calendar").waitFor();
     assert.equal(await shown(page), false);
@@ -456,8 +457,11 @@ describe("what is in it", () => {
 describe("page header", () => {
   test("every page has its name once, in the same place, and only what is inside the pane scrolls", async () => {
     const { page, problems, context } = await open("calendar", { viewport: { width: 1280, height: 720 } });
-    await title(page).waitFor();
-    // Home and Study (Cram's own pages) fill the pane and have no header.
+    // The calendar has no header: its name is the month it shows.
+    const month = page.getByRole("heading", { level: 1 });
+    await month.waitFor();
+    assert.deepEqual([await month.count(), await title(page).count()], [1, 0]);
+    // Nor do Home and Study (Cram's own pages), which fill the window too.
     const views = await page.evaluate(async () => { const { BARE, navigation } = await import("/src/lib/workspace.ts"); return navigation.map((item) => item.id).filter((id) => !BARE.includes(id)); });
     let seat = null;
     for (const view of views) {
