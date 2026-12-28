@@ -54,6 +54,8 @@
   /** The pointer has been away from the edge since the bar was sent off: only going there again brings it back. */
   let armed = true;
   let near = false;
+  /** Where the mouse was at its last move. */
+  let was = 0;
   let pen = -Infinity;
   /** What had the keyboard before it came here, and where in its words the caret stood. */
   let from: HTMLElement | null = null;
@@ -129,7 +131,10 @@
     if (!mouse(event)) return;
     if (frame) framed = frame.getBoundingClientRect().left < reach();
     else if (framed && event.clientX > reach()) framed = false;
-    near = event.clientX < FAR && event.clientX < reach();
+    // Quick enough to be out of the window at its next move: the desktop app's engine does not tell that it has left.
+    const quick = was - event.clientX;
+    was = event.clientX;
+    near = was < FAR && (was < reach() || (quick < FAR && was < quick));
     // A press that goes to the edge draws or marks there; let go, it brings nothing.
     if (!near) armed = true;
     else if (event.buttons) armed = false;

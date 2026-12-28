@@ -157,6 +157,20 @@ describe("the bar, away", () => {
     await context.close();
   });
 
+  test("a flick to the left whose next step is out of the window brings it; the same way at a walk does not", async () => {
+    const { page, problems, context } = await open("today");
+    await place(page, "Home").waitFor();
+    await page.mouse.move(600, 300);
+    for (const x of [100, 80, 60, 40]) await page.mouse.move(x, 300);
+    await moment(page);
+    assert.equal(await shown(page), false);
+    await page.mouse.move(600, 300);
+    for (const x of [205, 125, 45]) await page.mouse.move(x, 300);
+    await out(page);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
   test("a press on the line brings it, and a press beside it sends it off at once", async () => {
     const { page, problems, context } = await open("today", { touch: true });
     await place(page, "Home").waitFor();
