@@ -10,7 +10,7 @@ setUp();
 const sheet = (page) => page.getByRole("region", { name: "Formula sheet" });
 const edge = (page) => page.locator("button.edge");
 /** To the short line at the right edge, as a mouse goes there. */
-const pointAt = async (page) => { const { x, y, width, height } = await edge(page).boundingBox(); await page.mouse.move(x - 40, y); await page.mouse.move(x + width / 2, y + height / 2, { steps: 3 }); await sheet(page).waitFor(); await page.waitForTimeout(350); };
+const pointAt = async (page) => { const { x, y, width, height } = await edge(page).boundingBox(); await page.mouse.move(x - 40, y); await page.mouse.move(x + width / 2, y + height / 2, { steps: 3 }); await page.mouse.move(x + width / 2, y + height / 2 + 2); await sheet(page).waitFor(); await page.waitForTimeout(350); };
 const kinds = (doc) => doc.elements.map((e) => e.kind);
 /** The samples of a box drawn by hand around (l, t, r, b). */
 const boxing = (l, t, r, b) => {
@@ -72,7 +72,7 @@ test("what changes on the page changes on the sheet: written into, moved, erased
   await page.mouse.move(at.x + 480, at.y + 260, { steps: 4 });
   await page.mouse.up();
   const doc = await saved(page);
-  assert.deepEqual([doc.elements[0].x - formula[0].x, doc.elements[0].y - formula[0].y], [30, 50]);
+  assert.deepEqual([doc.elements[0].x - formula[0].x, doc.elements[0].y - formula[0].y], [30, 50], await page.evaluate(([before, now]) => JSON.stringify({ focus: document.activeElement?.outerHTML.slice(0, 160), tools: [...document.querySelectorAll('[aria-pressed="true"]')].map((n) => n.getAttribute("aria-label")), before, now }), [doc.elements.map((e) => [e.kind, e.x, e.y]), formula.map((e) => [e.x, e.y])]));
   // The eraser on its line takes the box and leaves the formula.
   await page.keyboard.press("e");
   await page.mouse.move(at.x + 480, at.y + 240);

@@ -28,7 +28,7 @@ test("the page's lines run level, the handle pulls between as written and neater
   assert.equal(await handle.getAttribute("aria-valuenow"), "50");
   await page.mouse.up();
   const half = spread(await saved(page));
-  assert.ok(half > 12 && half < 28, `${half}`);
+  assert.ok(Math.abs(half - spread({ elements: words }) / 2) < 3, `${half}`);
   await handle.focus();
   for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowRight");
   assert.ok(Math.abs(spread(await saved(page)) - spread({ elements: words })) < 0.1);
