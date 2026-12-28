@@ -18,6 +18,8 @@
   import TabOverview from "./lib/TabOverview.svelte";
   import NotificationCenter from "./lib/NotificationCenter.svelte";
   import NotificationToasts from "./lib/NotificationToasts.svelte";
+  import { jobAlerts } from "./lib/jobs/alerts.svelte";
+  import { seekJobs } from "./lib/jobs/handoff.svelte";
   import { notifier } from "./lib/notifications.svelte";
   import type { Notice } from "./lib/notify";
   import WorkspacePane from "./lib/WorkspacePane.svelte";
@@ -201,6 +203,10 @@
       else window.location.hash = goalHash(target.goal_id);
     }
     else if (target.kind === "calendar") navigate("calendar");
+    else if (target.kind === "jobs") {
+      const alert = jobAlerts.seen(target.name);
+      if (alert) seekJobs(alert.search, alert.filters);
+    }
     else if (target.job_id !== null && applyai) openJob(target.job_id);
     else navigate("pipeline");
   }

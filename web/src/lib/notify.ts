@@ -12,6 +12,7 @@ export type RikaAlert = { id: number | string; key: string; title: string; body:
 export type Target =
   | { kind: "calendar"; event_id: string; occurrence: string; minutes: number }
   | { kind: "job"; id: number; job_id: number | null }
+  | { kind: "jobs"; name: string }
   | { kind: "rika"; id: number | string; goal_id: number | string | null; view: string | null };
 export type Notice = { key: string; source: Source; title: string; body: string; due: string; target: Target };
 
@@ -82,6 +83,13 @@ export function jobNotice(item: JobReminder): Notice {
     due: item.due_at,
     target: { kind: "job", id: item.id, job_id: item.job_id },
   };
+}
+
+/** What came in for a job alert (jobs/alerts.svelte.ts) after `since`, as it was first counted `at`. */
+export type JobNews = { name: string; since: string; total: number; at: string };
+/** Another number is another notice, so more jobs toast again. */
+export function newsNotice({ name, since, total, at }: JobNews): Notice {
+  return { key: `jobs:${name}:${since}:${total}`, source: "job", title: `${total} new ${total === 1 ? "job" : "jobs"}`, body: name, due: at, target: { kind: "jobs", name } };
 }
 
 /** Rika's alert key names its goal match, so each match toasts once. */

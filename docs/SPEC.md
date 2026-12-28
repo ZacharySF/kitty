@@ -659,7 +659,7 @@ Stage 1: done.
   tests/test_schedule_cli.py tests/test_triage.py`.
 - 2026-12-27: the Resumes page has kalebtkim/internships' score and reading simulation (MIT) in
   `web/src/vendor/internships`, copied at the commit in its SOURCE.txt by
-  `scripts/vendor-resume-score.mjs`, which also applies two fixes proposed there and leaves one
+  `scripts/vendor-internships.mjs`, which also applies two fixes proposed there and leaves one
   recruiter's lists out. `resume/kit.ts` loads them when first wanted (`Reading`: the lines of the
   page's drawing, from `spans`); `resume/score.ts` gives `fitRole`, `fitPosting`, `quality`,
   `bestRoles`. A posting is read by `match.compare`, whose lines now say what they are
@@ -687,3 +687,19 @@ Stage 1: done.
   `packages/resume-editor` of kalebtkim/internships.
   Checks: `uv run pytest tests/test_resume_alone.py tests/test_resume_editor_alone.py tests/test_web_resume.py`;
   `web/tests/resumeScore.test.mjs`, `web/tests/resumes.browser.test.mjs`, `web/tests/resumeEditor.browser.test.mjs`.
+- 2026-12-27: Jobs has the filters of kalebtkim/internships. `core/job_facts.py` reads each open posting's
+  own text with his `pipeline/extract.py` (MIT, copied to `src/kitty/vendor/internships` by
+  `scripts/vendor-internships.mjs`) into `job_facts` (migration 103): pay by the hour (its own
+  words, else what a list says), deadline, seasons, place, states, class years, field, skills, majors, GPA, weeks,
+  flags. `read` takes what is new or changed (a digest of title, place, text and `VERSION`), newest first, and saves a few at a time; `kitty discover`, `kitty refresh`
+  and `POST /api/jobs/add` read what they brought, the worker the rest 20 seconds after it starts. `core/pay.py`
+  is gone and `/api/jobs/fit` has no pay. `server/src/jobs/facts.rs` filters: `GET /api/jobs` and
+  `/api/jobs/selection` take `field season place in skill major at year` (values joined by `|`), `named pay paid due
+  rule gpa extra` and the order `pay`; `GET /api/jobs/facets` takes the same and answers `total` and, for each
+  counted filter, its values with how many jobs each would show (a posting that only one filter keeps out counts
+  for the options of that one). A job in a list and the open one carry `facts`, null until read.
+  `search` is every word, wherever it stands (`jobs.search_terms`, the same in `filter.rs`; short names in
+  `core/job_words.json`), `since` only what came in after a moment. The page keeps its filters and alerts in
+  `localStorage` (`kitty.jobs.filters`, `kitty.jobs.alerts`); the notifier counts what is new to each alert.
+  Checks: `uv run pytest tests/test_job_facts.py tests/test_job_filters.py`; `web/tests/jobFilters.test.mjs`,
+  `web/tests/jobs.browser.test.mjs`.

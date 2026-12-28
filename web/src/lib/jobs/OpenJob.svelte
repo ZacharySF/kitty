@@ -5,7 +5,8 @@
   import { useFocus } from "../rika/focus.svelte";
   import Tile from "../ui/Tile.svelte";
   import type { View } from "../workspace";
-  import { blocks, dueSoon, reason, shortDate } from "./words";
+  import { told } from "./filters";
+  import { blocks, due, dueSoon, reason, shortDate } from "./words";
 
   /** The job being read: what it is, Apply or Skip, why it fits, and the posting's own text. */
   let { id, busy, onback, ondecide, onsave, onview }: {
@@ -17,18 +18,20 @@
     onsave: (job: Job) => Promise<void>;
     onview: (view: View) => void;
   } = $props();
-  type Fit = { skills: { term: string; covered: string | null }[]; pay: { text: string } | null };
+  type Fit = { skills: { term: string; covered: string | null }[] };
   let job = $state<JobDetail | null>(null);
   let fit = $state<Fit | null>(null);
   let error = $state("");
   const url = $derived(job && safeUrl(job.url));
   const why = $derived(job ? reason(job) : "");
+  const deadline = $derived(job?.deadline_at ?? job?.facts?.deadline);
+  const facts = $derived(job?.facts ? told(job.facts, job.is_active ? shortDate(job.last_seen_at) : "") : []);
   useFocus(() => job && { kind: "job", id: job.id, title: `${job.title} at ${job.company}`, detail: [job.location, job.tier && `rank ${job.tier}`, job.status || job.queue_state].filter(Boolean).join(" · ") });
 
   $effect(() => {
     const wanted = id;
     void api<JobDetail>(`/jobs/${wanted}`).then((found) => { if (wanted === id) job = found; }, (cause) => (error = cause.message));
-    // The skills and pay come from reading the text; the page stands without them.
+    // What the resumes cover takes a look at them; the page stands without it.
     void api<{ jobs: Fit[] }>(`/jobs/fit?ids=${wanted}`).then((found) => { if (wanted === id) fit = found.jobs[0] ?? null; }, () => {});
   });
   const place = (item: JobDetail) => [item.location, item.is_remote && "Remote"].filter(Boolean).join(", ");
@@ -59,8 +62,8 @@
     <p class="company">{job.company}</p>
     <ul class="facts" aria-label="At a glance">
       {#if place(job)}<li><Icon name="location" size={15} />{place(job)}</li>{/if}
-      {#if job.deadline_at}<li class:soon={dueSoon(job.deadline_at)}><Icon name="clock" size={15} />Due {shortDate(job.deadline_at)}</li>{/if}
-      {#if fit?.pay}<li>{fit.pay.text}</li>{/if}
+      {#if deadline}<li class:soon={dueSoon(deadline)}><Icon name="clock" size={15} />{due(deadline)}</li>{/if}
+      {#if job.facts?.pay}<li>{job.facts.pay}</li>{/if}
       {#if job.posted_at}<li>Posted {shortDate(job.posted_at)}</li>{/if}
     </ul>
     <div class="acts">
@@ -75,6 +78,13 @@
       {:else if url}<a class="button big" href={url} target="_blank" rel="noopener noreferrer">Posting<Icon name="external" size={15} /></a>{/if}
     </div>
     {#if why}<p class="why">{why}</p>{/if}
+    {#if facts.length}
+      <dl>
+        {#each facts as [name, text] (name)}
+          <div><dt>{name}</dt><dd>{text}{#if name === "Who can apply" && job.facts?.who}<q>{job.facts.who}</q>{/if}</dd></div>
+        {/each}
+      </dl>
+    {/if}
     {#if job.description}
       <h3 class="part">About the job</h3>
       {#each blocks(job.description) as block, index (index)}
@@ -164,6 +174,30 @@
     font-size: 15px;
     line-height: 1.55;
   }
+  dl {
+    display: grid;
+    gap: 9px;
+    margin: 24px 0 0;
+    font-size: 14.5px;
+    line-height: 1.5;
+  }
+  dl div {
+    display: grid;
+    grid-template-columns: 168px minmax(0, 1fr);
+    gap: 16px;
+  }
+  dt {
+    color: var(--muted);
+  }
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  q {
+    display: block;
+    color: var(--muted);
+    quotes: "“" "”";
+  }
   .part {
     margin: 26px 0 8px;
     font: 650 17px / 1.3 var(--font-ui);
@@ -211,6 +245,10 @@
     }
     .title {
       font-size: 25px;
+    }
+    dl div {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0;
     }
     .main {
       position: absolute;

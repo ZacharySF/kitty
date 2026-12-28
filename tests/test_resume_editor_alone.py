@@ -175,6 +175,18 @@ def test_the_export_is_whole_and_says_where_it_comes_from(checkout):
 
 
 
+def test_only_what_is_public_goes_out(tmp_path):
+    """It is written into a public repository, and a branch can hold files that are not public."""
+    def git(*args):
+        subprocess.run(["git", "-C", tmp_path, "-c", "user.name=A", "-c", "user.email=a@example.com", *args], check=True, capture_output=True)
+    git("init", "-q")
+    git("commit", "-q", "--allow-empty", "-m", "merged")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    assert export.public(tmp_path)
+    git("commit", "-q", "--allow-empty", "-m", "a branch's own")
+    assert not export.public(tmp_path)
+
+
 def test_it_fetches_the_same_typst_as_rika():
     pins = lambda path, name: next(ast.literal_eval(node.value) for node in ast.parse(path.read_text()).body if isinstance(node, (ast.Assign, ast.AnnAssign)) and getattr(node.targets[0] if isinstance(node, ast.Assign) else node.target, "id", "") == name)
     editor, rika = ROOT / "editor/edit.py", ROOT / "desktop/fetch_typst.py"

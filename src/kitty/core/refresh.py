@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from urllib.parse import parse_qs, quote, urlsplit
 
 from kitty.config import Config, WatchlistCompany
-from kitty.core import jobs as jobs_core, likeness
+from kitty.core import job_facts, jobs as jobs_core, likeness
 from kitty.core.discovery.ats import parse_greenhouse, parse_lever, smartrecruiters_description
 from kitty.core.discovery.base import NormalizedJob
 from kitty.core.discovery.http import HttpError, PoliteHttp, RateLimited
@@ -375,6 +375,7 @@ def refresh_jobs(conn: sqlite3.Connection, config: Config, settings: Settings, *
             results.append(RefreshResult(job.id, check, frozenset(changed)))
         apply_rules_tiers(conn, config)
         likeness.rescore(conn)
+        job_facts.read(conn)
         return results
     finally:
         if http is not None:

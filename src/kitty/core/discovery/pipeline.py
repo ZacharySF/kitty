@@ -27,7 +27,7 @@ from urllib.parse import urlsplit
 
 from kitty.config import Config, Track, WatchlistFile
 from kitty.core import jobs as jobs_core
-from kitty.core import likeness
+from kitty.core import job_facts, likeness
 from kitty.core import sources as sources_core
 from kitty.core.evidence import chosen_facts, source_authority
 from kitty.core.discovery.ats import (
@@ -790,6 +790,7 @@ def run_discover(
         say(f"rules tiers set or updated: {tiered}")
         if likeness.rescore(conn):
             say("like scores updated from your favorites")
+        say(f"postings read for the filters: {job_facts.read(conn)}")
         sources_core.finish_run(conn, run_id, stats={
             "sources": {name: tally.as_dict() for name, tally in tallies.items()},
             "rejudged": rejudged,
