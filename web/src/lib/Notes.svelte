@@ -2464,7 +2464,7 @@
   .ink-cursor.nib { border: 0; background: var(--nib); }
   /* The microphone: a ring, and a red dot for as long as it runs. */
   .record span { width: 9px; height: 9px; border: 1.5px solid currentColor; border-radius: 50%; }
-  .canvas-stage :global(.canvas-pill) .record[aria-pressed="true"] { background: none; color: var(--error); }
+  .canvas-stage .pill-btn.record[aria-pressed="true"] { background: none; color: var(--error); }
   .record[aria-pressed="true"] span { background: currentColor; }
   .stroke-dot { display: block; border-radius: 50%; background: currentColor; }
   .file-button { position: relative; overflow: hidden; }

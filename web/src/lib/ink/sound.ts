@@ -6,7 +6,9 @@ export type Sound = { id: string; started: number; long: number; bars: number[] 
 /** The sound that ran when a stroke was begun, the last one where two did. */
 export function soundOf(e: CanvasElement, sounds: readonly Sound[]): Sound | undefined {
   const at = beganAt(e);
-  return at === undefined ? undefined : sounds.findLast((sound) => at >= sound.started && at <= sound.started + sound.long);
+  if (at === undefined) return undefined;
+  for (let i = sounds.length - 1; i >= 0; i--) if (at >= sounds[i].started && at <= sounds[i].started + sounds[i].long) return sounds[i];
+  return undefined;
 }
 /** Just before a stroke, where listening begins, in ms: what is written was said a moment earlier. */
 const BEFORE = 1000;
