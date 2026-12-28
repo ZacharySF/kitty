@@ -2,7 +2,7 @@
 // slides to the new place, and nothing moves when Motion is off.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { DESKTOP, startApp } from "./app.mjs";
+import { DESKTOP, goTo, reachBar, startApp } from "./app.mjs";
 
 let app;
 before(async () => { app = await startApp(); });
@@ -26,7 +26,7 @@ const moving = (page) => page.evaluate(() => document.getAnimations().filter((an
 
 test("a page rises into place once, and then nothing on it moves", async () => {
   const { page, problems, context } = await open();
-  await place(page, "Flashcards").click();
+  await goTo(page, "Flashcards");
   await page.getByRole("heading", { level: 1, name: "Flashcards" }).waitFor();
   await page.waitForFunction(() => window.__moved.some(([name, isPage]) => isPage && name === "anim-rise"));
   await page.waitForTimeout(900);
@@ -39,6 +39,7 @@ test("a page rises into place once, and then nothing on it moves", async () => {
 
 test("the marker of where you are slides to the new place, then is that place's own again", async () => {
   const { page, problems, context } = await open();
+  await reachBar(page);
   const target = await place(page, "Math").evaluate((node) => node.getBoundingClientRect().top);
   await page.evaluate(() => {
     window.__slides = [];
@@ -57,7 +58,7 @@ test("the marker of where you are slides to the new place, then is that place's 
 
 test("with Motion off nothing moves, and pages open all the same", async () => {
   const { page, problems, context } = await open({ motion: "reduced" });
-  await place(page, "Flashcards").click();
+  await goTo(page, "Flashcards");
   await page.getByRole("heading", { level: 1, name: "Flashcards" }).waitFor();
   await page.waitForTimeout(300);
   assert.equal(await moving(page), 0);

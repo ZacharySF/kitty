@@ -458,7 +458,7 @@ describe("Rika alerts", () => {
     const minute = new Date().getHours() * 60 + new Date().getMinutes();
     const quiet = { enabled: true, from: (minute + 1380) % 1440, to: (minute + 60) % 1440, letCalendar: true, digest: true };
     const { page, problems, context } = await open("#today", { quiet });
-    await page.locator(".wordmark").waitFor({ timeout: 60_000 });
+    await page.locator(".side .cat").waitFor({ timeout: 60_000 });
     await page.waitForFunction((key) => JSON.parse(localStorage.getItem("kitty.notify.ledger") ?? "{}").held?.includes(key), alerts[0].key, { timeout: 30_000 });
     assert.equal(await page.getByRole("list", { name: "New notifications" }).getByRole("listitem").filter({ hasText: alerts[0].title }).count(), 0, "an alert toasted during quiet hours");
     assert.deepEqual(problems, []);

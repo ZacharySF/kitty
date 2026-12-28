@@ -2,7 +2,7 @@
 // from UTC, the zone a new workspace starts with.
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { DESKTOP, startApp } from "./app.mjs";
+import { DESKTOP, reachBar, startApp } from "./app.mjs";
 
 const zone = new Date().getUTCHours() < 11 ? "Pacific/Pago_Pago" : "Pacific/Kiritimati";
 let app;
@@ -19,6 +19,7 @@ test("a zone that cannot be saved is tried once, and a focus names it itself", a
   let tries = 0;
   const { page, context } = await app.open("goals", { viewport: DESKTOP, timezoneId: zone, setup: (context) =>
     context.route("**/api/study/settings", (route) => { tries += 1; return route.fulfill({ status: 500, json: { error: "no" } }); }) });
+  await reachBar(page);
   await page.getByRole("button", { name: "What's next" }).click();
   const started = page.waitForRequest((request) => request.url().endsWith("/api/study/timer") && request.method() === "POST");
   await page.locator(".next-list").getByRole("button", { name: "Start focus" }).click();
