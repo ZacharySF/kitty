@@ -6,17 +6,18 @@
   import Icon from "../Icon.svelte";
   import Loader from "../Loader.svelte";
   import PageActions from "../PageActions.svelte";
-  import Popover from "../ui/Popover.svelte";
   import Select from "../ui/Select.svelte";
   import Tile from "../ui/Tile.svelte";
   import UndoBar from "../UndoBar.svelte";
   import type { View } from "../workspace";
   import { usePageMenu, useWorkspaceContext } from "../workspaceContext.svelte";
-  import { sought } from "./handoff.svelte";
+  import FilterPanel from "./Filters.svelte";
+  import { ANY, chips, query as filterQuery, stated, type Filters } from "./filters";
+  import { seekJobs, sought } from "./handoff.svelte";
   import OpenJob from "./OpenJob.svelte";
   import RankDialog from "./RankDialog.svelte";
   import { CHECK_LIMIT, checkPostings, runSources } from "./run";
-  import { dueSoon, shortDate } from "./words";
+  import { due, dueSoon } from "./words";
 
   /** Jobs, first step: go through what came in and say Apply or Skip to each. */
   let { workspace, initialJobId = null, onchange, onadd, onview }: {
@@ -41,9 +42,19 @@
   // svelte-ignore state_referenced_locally
   let show = $state<Show>(initialJobId === null ? "new" : "all");
   let search = $state("");
-  let track = $state("");
-  let order = $state("best");
-  let older = $state(false);
+  /** The filters and the order stay as they were left, on this computer. */
+  const KEPT = "kitty.jobs.filters";
+  function kept(): { filters: Filters; order: string } {
+    try {
+      const { filters, order } = JSON.parse(localStorage.getItem(KEPT) ?? "{}");
+      return { filters: { ...ANY, ...filters }, order: order ?? "best" };
+    } catch {
+      return { filters: { ...ANY }, order: "best" };
+    }
+  }
+  const before = kept();
+  let filters = $state.raw<Filters>(before.filters);
+  let order = $state(before.order);
   // svelte-ignore state_referenced_locally
   let open = $state<number | null>(initialJobId);
   let busy = $state(false);
@@ -60,12 +71,13 @@
   let typing: ReturnType<typeof setTimeout> | undefined;
   let lastTimer: ReturnType<typeof setTimeout> | undefined;
   let workingTimer: ReturnType<typeof setTimeout> | undefined;
-  const filtered = $derived(!!(search || track));
-  const narrowed = $derived(!!track || order !== "best" || (show === "new" && older));
+  const tracks = $derived(workspace?.tracks ?? []);
+  const on = $derived(chips(filters, tracks));
+  const filtered = $derived(!!search || on.length > 0);
+  const base = $derived({ view: VIEWS[show].view, state: VIEWS[show].state ?? "", search });
 
   function query(offset: number) {
-    const { view, state = "" } = VIEWS[show];
-    return new URLSearchParams({ view, state, search, track, order, offset: String(offset), limit: String(PAGE), ...(show === "new" ? { age: older ? "" : "14" } : {}) });
+    return new URLSearchParams({ ...base, ...filterQuery(filters, show === "new"), order, offset: String(offset), limit: String(PAGE) });
   }
   async function load(more = false) {
     if (more && (loading || jobs.length >= total)) return;
@@ -92,10 +104,14 @@
     list?.scrollTo({ top: 0 });
     return load();
   }
+  function narrow(next: Filters) {
+    filters = next;
+    try { localStorage.setItem(KEPT, JSON.stringify({ filters, order })); } catch { /* They last until the window closes. */ }
+    return reload();
+  }
   function clear() {
     search = "";
-    track = "";
-    return reload();
+    return narrow({ ...ANY });
   }
   function select(id: number) {
     open = id;
@@ -207,11 +223,14 @@
     return true;
   }
   $effect(() => {
-    if (!pane.active || !sought.text) return;
-    search = sought.text;
-    sought.text = "";
-    track = "";
-    show = "all";
+    const asked = sought.now;
+    if (!pane.active || !asked) return;
+    sought.now = null;
+    search = asked.search;
+    filters = asked.filters ?? { ...ANY };
+    // Another page's search goes over everything; an alert shows what is new to it.
+    show = asked.filters ? "new" : "all";
+    if (asked.filters) order = "newest";
     untrack(() => void reload());
   });
   onMount(() => {
@@ -234,7 +253,7 @@
       event.preventDefault();
       void reload();
     }}>
-      <label class="search-field"><Icon name="search" size={16} /><input bind:this={field} bind:value={search} type="search" placeholder="Search" aria-label="Search roles or companies" oninput={() => {
+      <label class="search-field"><Icon name="search" size={16} /><input bind:this={field} bind:value={search} type="search" placeholder="Search" aria-label="Search jobs" title={'Every word counts, in a title, company, place or skill. "In quotes" stands together, -senior is left out.'} oninput={() => {
         clearTimeout(typing);
         typing = setTimeout(() => void reload(), 180);
       }} onkeydown={(event) => {
@@ -244,27 +263,26 @@
         step(open === null ? 1 : 0);
       }} /></label>
       <Select label="Show" kind="list" bind:value={show} onchange={reload} options={[{ value: "new", label: "New" }, { value: "saved", label: "Saved" }, { value: "skipped", label: "Skipped" }, { value: "all", label: "All" }]} />
-      <Popover label="Filters" placement="bottom-end" class="job-filters">
-        {#snippet trigger(props)}<button type="button" class="icon-button" class:narrowed aria-label="Filters" title="Filters" {...props}><Icon name="customise" size={16} /></button>{/snippet}
-        <div class="filters">
-          <span>Type</span>
-          <Select label="Type" kind="list" bind:value={track} onchange={reload} options={[{ value: "", label: "All" }, ...(workspace?.tracks ?? []).map((item) => ({ value: item.name, label: item.label }))]} />
-          <span>Sort by</span>
-          <Select label="Sort by" kind="list" bind:value={order} onchange={reload} options={[{ value: "best", label: "Best fit" }, { value: "deadline", label: "Deadline" }, { value: "newest", label: "Newest" }]} />
-          {#if show === "new"}<label><input type="checkbox" bind:checked={older} onchange={reload} />Older than two weeks too</label>{/if}
-        </div>
-      </Popover>
+      <FilterPanel bind:order {filters} fresh={show === "new"} {base} {search} {tracks} onfilter={narrow} onorder={() => void narrow(filters)} onalert={(alert) => seekJobs(alert.search, alert.filters)} />
     </form>
+    {#if on.length}
+      <div class="on" role="group" aria-label="Filters that are on">
+        {#each on as { text, without } (text)}<button type="button" aria-label="Remove {text}" onclick={() => void narrow(without)}>{text}<Icon name="close" size={12} /></button>{/each}
+        {#if !loading}<span role="status">{total.toLocaleString("en-US")} {total === 1 ? "job" : "jobs"}</span>{/if}
+      </div>
+    {/if}
     {#if error}<p class="error-banner" role="alert">{error}</p>{/if}
     <div class="rows" role="region" aria-label="Job results" aria-busy={loading} bind:this={list} onscroll={(event) => {
       const node = event.currentTarget;
       if (node.scrollHeight - node.scrollTop - node.clientHeight < 900) void load(true);
     }}>
       {#each jobs as job (job.id)}
+        {@const deadline = job.deadline_at ?? job.facts?.deadline}
+        {@const facts = job.facts ? stated(job.facts) : []}
         <button type="button" class="row choice" data-job-id={job.id} aria-current={open === job.id ? "true" : undefined} onclick={() => (open = job.id)}>
           <Tile name={job.company} size={40} />
-          <span class="text"><b>{job.title}</b><span>{[job.company, job.location || (job.is_remote ? "Remote" : "")].filter(Boolean).join(" · ")}</span></span>
-          {#if job.deadline_at}<time class:soon={dueSoon(job.deadline_at)}>Due {shortDate(job.deadline_at)}</time>{/if}
+          <span class="text"><b>{job.title}</b><span>{[job.company, job.location || (job.is_remote ? "Remote" : "")].filter(Boolean).join(" · ")}</span>{#if facts.length}<small>{#each facts as fact (fact)}<i>{fact}</i>{/each}</small>{/if}</span>
+          {#if deadline}<time class:soon={dueSoon(deadline)}>{due(deadline)}</time>{/if}
         </button>
       {/each}
       {#if loading && !jobs.length}<Loader label="Loading jobs…" />
@@ -323,8 +341,29 @@
     min-width: 92px;
     font-weight: 500;
   }
-  .narrowed {
-    color: var(--accent);
+  .on {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 0 14px 10px;
+  }
+  .on button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 26px;
+    padding: 0 9px;
+    border-radius: min(13px, var(--r-panel) * 2);
+    background: var(--chosen, var(--wash));
+    font-size: var(--fs-label);
+  }
+  .on span {
+    margin-left: auto;
+    color: var(--muted);
+    font-size: var(--fs-label);
+    font-variant-numeric: tabular-nums;
   }
   .error-banner {
     margin: 0 14px 10px;
@@ -349,7 +388,7 @@
     background: none;
     text-align: left;
     content-visibility: auto;
-    contain-intrinsic-size: auto 62px;
+    contain-intrinsic-size: auto 82px;
   }
   .text {
     min-width: 0;
@@ -368,6 +407,22 @@
     font-size: 13.5px;
     line-height: 1.4;
   }
+  .text small {
+    display: flex;
+    gap: 14px;
+    margin-top: 3px;
+    color: var(--subtle);
+    font-size: 12.5px;
+    line-height: 1.4;
+    /* One line: a fact that does not fit wraps out of sight as a whole. */
+    flex-wrap: wrap;
+    height: 1.4em;
+    overflow: hidden;
+  }
+  .text i {
+    flex: none;
+    font-style: normal;
+  }
   time {
     color: var(--muted);
     font-size: 13px;
@@ -376,25 +431,6 @@
   }
   time.soon {
     color: var(--warning);
-  }
-  .filters {
-    display: grid;
-    grid-template-columns: auto minmax(160px, 1fr);
-    align-items: center;
-    gap: 10px 16px;
-    padding: 10px;
-    color: var(--muted);
-  }
-  .filters :global(.select-trigger) {
-    width: 100%;
-  }
-  .filters label {
-    display: flex;
-    grid-column: 1 / -1;
-    align-items: center;
-    gap: 9px;
-    min-height: 32px;
-    color: var(--ink);
   }
   @media (max-width: 760px) {
     .find {

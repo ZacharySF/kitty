@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_QUIET, SOURCE_LABEL, calendarNotice, clock, digestLine, emptyLedger, holds, inQuietHours,
-  jobNotice, quietOf, quietPreference, rikaNotice, step,
+  jobNotice, quietOf, quietPreference, rikaNotice, step, newsNotice
 } from '../src/lib/notify.ts';
 
 function memory(initial = {}) {
@@ -25,6 +25,13 @@ test('reminders from both sources become notices with stable keys', () => {
   assert.equal(followup.body, 'Follow-up');
   assert.deepEqual(followup.target, { kind: 'job', id: 7, job_id: 3 });
   assert.equal(calendarNotice({ event_id: 'e', occurrence: 'o', minutes: 0, title: 'Standup', due: 'x' }).body, 'Starting now');
+});
+
+test('new jobs of an alert are one notice, and more of them another', () => {
+  const news = (total) => newsNotice({ name: 'Summer 2027, Nvidia', since: '2026-12-27T08:00:00Z', total, at: '2026-12-27T09:00:00Z' });
+  assert.deepEqual(news(1), { key: 'jobs:Summer 2027, Nvidia:2026-12-27T08:00:00Z:1', source: 'job', title: '1 new job', body: 'Summer 2027, Nvidia', due: '2026-12-27T09:00:00Z', target: { kind: 'jobs', name: 'Summer 2027, Nvidia' } });
+  assert.equal(news(12).title, '12 new jobs');
+  assert.notEqual(news(12).key, news(1).key);
 });
 
 test('quiet hours wrap past midnight and an empty window is never quiet', () => {

@@ -8,6 +8,11 @@ export function shortDate(value: string, now = new Date()): string {
 const DAY = 86_400_000;
 const dayOf = (value: string) => new Date(/^\d{4}-\d\d-\d\d($|T00:00:00(\.0+)?(Z|\+00:00)$)/.test(value) ? `${value.slice(0, 10)}T00:00` : value);
 
+/** When applications close, in a word or two. */
+export function due(value: string, now = new Date()): string {
+  return dayOf(value).getTime() < new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() ? "Deadline passed" : `Due ${shortDate(value, now)}`;
+}
+
 /** Due today or within a week. */
 export function dueSoon(value: string, now = new Date()): boolean {
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();

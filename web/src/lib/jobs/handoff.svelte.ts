@@ -1,6 +1,8 @@
-/** Words another page asked the job search to look for. The search takes them once it is on screen. */
-export const sought = $state<{ text: string }>({ text: "" });
-export function seekJobs(text: string): void {
-  sought.text = text;
+import type { Filters } from "./filters";
+
+/** What another page asked the job search to show. The search takes it once it is on screen. */
+export const sought = $state<{ now: { search: string; filters?: Filters } | null }>({ now: null });
+export function seekJobs(search: string, filters?: Filters): void {
+  sought.now = { search, filters };
   location.hash = "#jobs";
 }
