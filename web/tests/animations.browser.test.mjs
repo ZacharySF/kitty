@@ -11,7 +11,8 @@ after(() => app?.stop());
 async function open(appearance = {}) {
   const opened = await app.open("goals", { viewport: DESKTOP, build: { ui: { animations: { on: true }, appearance } } });
   await opened.page.waitForFunction(() => document.documentElement.dataset.anim === "on");
-  await opened.page.locator(".page-body > *").first().waitFor();
+  // Goals itself, not what stands in its place while it loads: it rises too.
+  await opened.page.locator(".page-body > .goals").waitFor();
   // Everything that starts moving from here on, by what it is and what moves.
   await opened.page.evaluate(() => {
     window.__moved = [];

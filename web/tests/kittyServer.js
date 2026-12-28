@@ -14,6 +14,10 @@ import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 
+// Every server a test file starts, by startKitty or by itself, inherits this: Study's door on any free port, never the
+// one of the owner's open rika! (server/src/cram).
+process.env.KITTY_STUDY_PORT = "0";
+
 const web = fileURLToPath(new URL("..", import.meta.url));
 const repo = fileURLToPath(new URL("../..", import.meta.url));
 

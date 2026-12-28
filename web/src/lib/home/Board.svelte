@@ -239,6 +239,8 @@
     const box = board!.getBoundingClientRect();
     return { x: Math.round(((event.clientX - box.x) / box.width) * COLUMNS), y: Math.round((event.clientY - box.y) / ROW) };
   }
+  /** How many rows a column is wide by now; a narrow window tells nothing about the board. */
+  export function column() { return wide ? width / COLUMNS / ROW : undefined; }
   function write(event: MouseEvent) {
     const at = editing && event.target === board && under(event);
     if (at) onwrite(at);

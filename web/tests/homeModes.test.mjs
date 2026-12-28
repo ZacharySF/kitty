@@ -139,6 +139,7 @@ test('a picture stands on the board under the number it is stored by, in its own
   // A column is 1.3 rows wide on a full window.
   assert.deepEqual(pictureSize(1600, 1200), {w: 16, h: 16});
   assert.deepEqual(pictureSize(1200, 1600), {w: 10, h: 17}, 'a tall one is not taller than the window');
+  assert.deepEqual(pictureSize(2000, 1000, 1.6), {w: 16, h: 13}, 'wider columns take more rows');
   assert.deepEqual(pictureSize(3000, 500), {w: 16, h: 3});
   assert.deepEqual(pictureSize(48, 48), {w: 4, h: 5}, 'a small one is not blown up');
 });

@@ -40,10 +40,11 @@ const wordOf = (view: NoteKind) => (Object.keys(WRITTEN) as Word[]).find((word) 
 export const writtenId = (view: NoteKind, item: number) => `${wordOf(view)}-${item}`;
 export const writtenLabel = (view: NoteKind): string => WRITTEN[wordOf(view)].label;
 export const pictureId = (image: string) => `image-${image}`;
-/** What a picture of so many pixels takes, in its own proportions: at most a third of the board across, and a window's height. */
-export function pictureSize(width: number, height: number): Size {
-  const rows = (height / width) * WIDE;
-  const w = Math.max(4, Math.min(16, Math.round(18 / rows), Math.ceil(width / (ROW * WIDE))));
+/** What a picture of so many pixels takes, in its own proportions: at most a third of the board across, and a window's height.
+ *  `wide`: how many rows a column is wide. */
+export function pictureSize(width: number, height: number, wide = WIDE): Size {
+  const rows = (height / width) * wide;
+  const w = Math.max(4, Math.min(16, Math.round(18 / rows), Math.ceil(width / (ROW * wide))));
   return { w, h: Math.max(3, Math.round(w * rows)) };
 }
 /** An add-on's page has slashes in its name, which an id cannot. */

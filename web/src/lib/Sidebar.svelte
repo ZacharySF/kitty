@@ -31,6 +31,8 @@
   const LINGER = 300;
   /** How near the page's left side counts as its edge: 24 px from the window's, 14 where a list stands there. */
   const REACH = 16, REACH_LIST = 6;
+  /** Without a move for this long, a pointer that flew has left. */
+  const FLOWN = 60;
   /** No edge is this far in, whatever frame a theme draws around the window. */
   const FAR = 100;
   /** This long after the pen, what the desktop app's engine calls a mouse is still the pen (ink/nativePen.ts). */
@@ -54,8 +56,11 @@
   /** The pointer has been away from the edge since the bar was sent off: only going there again brings it back. */
   let armed = true;
   let near = false;
-  /** Where the mouse was at its last move. */
+  /** Where the mouse was at its last move, and how far that went to the left. */
   let was = 0;
+  let pace = 0;
+  /** It flies to the left and may be out of the window by now. */
+  let flown: ReturnType<typeof setTimeout> | undefined;
   let pen = -Infinity;
   /** What had the keyboard before it came here, and where in its words the caret stood. */
   let from: HTMLElement | null = null;
@@ -131,10 +136,14 @@
     if (!mouse(event)) return;
     if (frame) framed = frame.getBoundingClientRect().left < reach();
     else if (framed && event.clientX > reach()) framed = false;
-    // Quick enough to be out of the window at its next move: the desktop app's engine does not tell that it has left.
-    const quick = was - event.clientX;
+    // Two steps, each long enough to be out of the window with one more, and then none: the desktop app's engine does not
+    // tell that the pointer has left.
+    clearTimeout(flown);
+    const step = was - event.clientX, flies = step > event.clientX && pace > event.clientX;
     was = event.clientX;
-    near = was < FAR && (was < reach() || (quick < FAR && was < quick));
+    pace = step;
+    near = was < FAR && was < reach();
+    if (flies && was < FAR && !near && !event.buttons && !out) flown = setTimeout(() => { near = true; come(); }, FLOWN);
     // A press that goes to the edge draws or marks there; let go, it brings nothing.
     if (!near) armed = true;
     else if (event.buttons) armed = false;
@@ -148,6 +157,7 @@
     else over = false;
   }
   function pressed(event: PointerEvent) {
+    clearTimeout(flown);
     if (out && !phone && !side.contains(event.target as Node) && !dialog()) leave();
   }
   function escape(event: KeyboardEvent) {
@@ -161,6 +171,7 @@
     window.addEventListener("kitty:pen", drawn);
     document.documentElement.addEventListener("pointerleave", left);
     return () => {
+      clearTimeout(flown);
       window.removeEventListener("kitty:pen", drawn);
       document.documentElement.removeEventListener("pointerleave", left);
     };
@@ -173,7 +184,7 @@
 <svelte:window bind:innerWidth={width} onpointermovecapture={moved} onpointerovercapture={moved} onpointerdowncapture={pressed} onkeydowncapture={escape} onblur={() => (over = false)} />
 
 {#if !phone && !beside}
-  <button type="button" class="line" class:narrow={list === "open"} hidden={out} tabindex="-1" aria-label="Sidebar" onclick={() => { out = over = true; }}></button>
+  <button type="button" class="line" style:width={list === "open" ? "14px" : list === "folded" ? "var(--gap)" : undefined} hidden={out} tabindex="-1" aria-label="Sidebar" onclick={() => { out = over = true; }}></button>
   {#if framed && !out}<div class="rim" style:width={`${reach()}px`}></div>{/if}
 {/if}
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions (only holds it out while the keyboard or a drag is in it) -->
@@ -253,16 +264,13 @@
     margin-left: calc(-1 * var(--gap));
     background: none;
   }
-  /* Room for a pen to hit it, but not over the rows of a list. */
+  /* Room for a pen to hit it, but little over the rows of a list and none over a drawing. */
   .line {
     position: relative;
     align-self: center;
     width: 20px;
     height: 120px;
     padding: 0;
-  }
-  .line.narrow {
-    width: 14px;
   }
   .line::before {
     content: "";

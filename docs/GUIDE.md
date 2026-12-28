@@ -506,7 +506,9 @@ new version; rika! never updates it for you.
   one is chosen with Cram's own button.
 - **How it is shown.** Cram lets no page frame it. rika-server passes it through a second address on
   this computer (port 7358, `server/src/cram`) that only this rika! may frame and that keeps Cram's
-  own rules about who may ask it for what. The demo never shows your Cram.
+  own rules about who may ask it for what. The demo never shows your Cram. While another program has
+  that port, Study uses a free one and is back at its own the next time you open it after that program
+  is gone. `KITTY_STUDY_PORT` names another port, or 0 for any free one.
 - **What Cram remembers in its page** (where Continue goes, open chats, what you have read) is kept
   in the workspace, in `.private/cram-page.json`, because the desktop app's web view forgets what a
   framed page stores. Your courses, progress and files stay in Cram's own data.
