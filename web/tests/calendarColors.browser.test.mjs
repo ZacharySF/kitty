@@ -1,7 +1,7 @@
 // Calendar colours in a real browser against an in-memory stand-in for the
 // calendar API (tests/calendarHarness.js; synthetic data): subject-linked events take
 // the study subject's colour and lock it; unlinked ones pick a theme palette slot.
-// A block is a flat tint of its colour (`--block`).
+// A band is its colour (`--tone`), darker once it is over.
 // Run with Node >=22 and a matching Playwright Chromium:
 // PLAYWRIGHT_BROWSERS_PATH=<Nix playwright-driver.browsers store path> \
 // PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=true node --test tests/calendarColors.browser.test.mjs
@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 import { chromium } from "playwright-core";
+import { menu } from "./calendarHands.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 let server;
@@ -31,6 +32,8 @@ async function calendar(theme = "kitty") {
   const context = await browser.newContext({ viewport: { width: 1280, height: 850 } });
   await context.addInitScript((id) => localStorage.setItem("kitty.theme", id), theme);
   const page = await context.newPage();
+  // Before the day's first event: nothing is over yet, so every band has its own colour.
+  await page.clock.setFixedTime(new Date(new Date().setHours(7, 0, 0, 0)));
   page.setDefaultTimeout(5000);
   const problems = [];
   page.on("pageerror", (error) => problems.push(error.message));
@@ -41,11 +44,10 @@ async function calendar(theme = "kitty") {
   return { page, problems, context };
 }
 const block = (page, title) => page.getByRole("group", { name: title, exact: true });
-const fill = (locator) => locator.evaluate((node) => getComputedStyle(node).backgroundColor);
-/** The colour an event's block is a tint of. */
+/** The colour of an event's band. */
 const tone = (locator) => locator.evaluate((node) => {
   const probe = document.createElement("i");
-  probe.style.background = "var(--block)";
+  probe.style.background = "var(--tone)";
   node.append(probe);
   const color = getComputedStyle(probe).backgroundColor;
   probe.remove();
@@ -81,7 +83,6 @@ for (const theme of ["kitty", "gruvbox"]) {
     assert.equal(await tone(block(page, "Optics lecture")), "rgb(49, 162, 188)", "Physics’ colour from Study");
     assert.equal(await tone(block(page, "Lunch with Mira")), await resolved(page, "var(--c3)"));
     assert.equal(await tone(block(page, "Club night")), "rgb(18, 58, 188)", "an existing hex calendar colour still renders");
-    assert.notEqual(await fill(block(page, "Optics lecture")), "rgb(49, 162, 188)", "the block should be a tint of its colour, not a solid fill");
     assert.notEqual(await resolved(page, "var(--c3)"), "rgb(109, 93, 252)");
     assert.deepEqual(problems, []);
     await context.close();
@@ -126,8 +127,7 @@ test("an unlinked event picks a palette slot live and saves the slot, or links a
 
 test("a new calendar starts on the next palette slot, never a fixed hex", async () => {
   const { page, problems, context } = await calendar();
-  await page.getByRole("button", { name: "More", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Calendars" }).click();
+  await menu(page, "Calendars");
   await page.getByRole("dialog", { name: "Calendars" }).getByRole("button", { name: "New calendar" }).click();
   const dialog = page.getByRole("dialog", { name: "New calendar" });
   const swatches = dialog.getByRole("radiogroup", { name: "Colour" });
@@ -139,6 +139,22 @@ test("a new calendar starts on the next palette slot, never a fixed hex", async 
   const [saved] = await posted(page, "/calendar/calendars");
   assert.equal(saved.color, "c6");
   assert.equal(saved.subject_id, null);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("an event and a task open in the editor beside the page, with no native selects in it", async () => {
+  const { page, problems, context } = await calendar();
+  for (const [press, name] of [[/^Edit Lunch with Mira,/, "Event"], ["Read chapter 3", "Task"]]) {
+    await page.getByRole("button", { name: press }).first().click();
+    const editor = page.getByRole("dialog", { name, exact: true });
+    await editor.waitFor();
+    assert.notEqual(await editor.getAttribute("aria-modal"), "true", "the page cannot be used beside the editor");
+    await editor.getByText("More", { exact: true }).click();
+    assert.equal(await page.locator("select").count(), 0, `a native select remains in the ${name} editor`);
+    await editor.getByRole("button", { name: `Close ${name.toLowerCase()}` }).click();
+    await editor.waitFor({ state: "detached" });
+  }
   assert.deepEqual(problems, []);
   await context.close();
 });

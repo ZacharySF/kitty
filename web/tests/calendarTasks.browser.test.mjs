@@ -3,6 +3,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { DESKTOP, startApp } from "./app.mjs";
+import { dragTo, menu, show, spot, view } from "./calendarHands.mjs";
 
 let app;
 before(async () => {
@@ -47,7 +48,6 @@ async function calendar(body, options = {}) {
   assert.deepEqual(problems, []);
   await context.close();
 }
-const show = (page, view) => page.getByRole("navigation", { name: "Calendar views" }).getByRole("button", { name: view, exact: true }).click();
 const box = (scope, title) => scope.getByRole("checkbox", { name: new RegExp(`^(Complete|Reopen) ${title}$`) });
 const x = (scope, title) => scope.getByRole("button", { name: `Delete ${title}`, exact: true });
 const opener = (scope, title) => scope.locator("[data-event]").filter({ has: box(scope.page(), title) }).locator("button:not(.event-x)").first();
@@ -69,11 +69,11 @@ async function shaky(page, locator, by = 6) {
 
 /** Where a task stands: how to get there, what holds it, and when it is due. */
 const PLACES = {
-  "Week, on its time": { view: "Week", due: () => at(9), scope: (page) => page.locator(".time-days") },
-  "Week, all day": { view: "Week", due: () => localDay(), scope: (page) => page.locator(".time-header") },
-  "Day, on its time": { view: "Day", due: () => at(9), scope: (page) => page.locator(".time-days") },
-  "Day, all day": { view: "Day", due: () => localDay(), scope: (page) => page.locator(".time-header") },
-  Month: { view: "Month", due: () => localDay(), scope: (page) => page.getByRole("grid", { name: "Month calendar" }) },
+  "Week, on its time": { view: "Week", due: () => at(9), scope: (page) => page.locator(".sheet .part") },
+  "Week, all day": { view: "Week", due: () => localDay(), scope: (page) => page.locator(".sheet") },
+  "Day, on its time": { view: "Day", due: () => at(9), scope: (page) => page.locator(".sheet .part") },
+  "Day, all day": { view: "Day", due: () => localDay(), scope: (page) => page.locator(".sheet") },
+  Month: { view: "Month", due: () => localDay(), scope: (page) => view(page, "Month") },
   Agenda: { view: "Agenda", due: () => at(9), scope: (page) => page.getByRole("region", { name: "Agenda" }) },
   "Plan, on its hour": { view: "Plan", due: () => at(9), scope: (page) => page.locator(".plan .timeline") },
   "Plan, in the list": { view: "Plan", due: () => "", scope: (page) => page.locator(".plan .tasks") },
@@ -86,10 +86,7 @@ for (const [name, place] of Object.entries(PLACES)) {
     await add("Lab report", { due: place.due() });
     await calendar(async (page) => {
       if (place.view) await show(page, place.view);
-      else {
-        await page.locator(".page-head").getByRole("button", { name: "More", exact: true }).click();
-        await page.getByRole("menuitem", { name: "All tasks" }).click();
-      }
+      else await menu(page, "All tasks");
       const scope = place.scope(page);
       const mark = box(scope, "Lab report");
       // All tasks folds what is finished away.
@@ -124,18 +121,20 @@ for (const [name, place] of Object.entries(PLACES)) {
   });
 }
 
-test("a drag that never said it ended leaves every box and title working", async () => {
+test("a drag the system calls off leaves every box and title working", async () => {
   await clear();
   await add("Dragged", { due: at(9) });
   await add("Beside it", { due: at(11) });
   await calendar(async (page) => {
-    const week = page.locator(".time-days");
-    const transfer = await page.evaluateHandle(() => new DataTransfer());
-    await week.getByRole("group", { name: "Dragged", exact: true }).dispatchEvent("dragstart", { dataTransfer: transfer });
+    const week = page.locator(".sheet .part"), task = week.getByRole("group", { name: "Dragged", exact: true });
+    await dragTo(page, task, await spot(page, localDay(), 14), { drop: false });
+    await page.evaluate(() => window.dispatchEvent(new PointerEvent("pointercancel", { pointerId: 1 })));
+    await page.mouse.up();
     await box(week, "Beside it").click();
     await has("Beside it", "done");
     await opener(week, "Dragged").click();
     await page.getByRole("dialog", { name: "Task" }).waitFor();
+    assert.equal(new Date((await stored("Dragged"))[0].due).getHours(), 9);
   });
 });
 
@@ -143,14 +142,8 @@ test("the box of a dragged-in task works right after the drop", async () => {
   await clear();
   await add("Drop me", { due: localDay() });
   await calendar(async (page) => {
-    const [left, top] = await centre(opener(page.locator(".time-header"), "Drop me"));
-    const [toLeft, toTop] = await centre(page.getByRole("button", { name: `Create event ${localDay()} 13:00`, exact: true }));
-    await page.mouse.move(left, top);
-    await page.mouse.down();
-    await page.mouse.move((left + toLeft) / 2, (top + toTop) / 2, { steps: 4 });
-    await page.mouse.move(toLeft, toTop, { steps: 4 });
-    await page.mouse.up();
-    await box(page.locator(".time-days"), "Drop me").click();
+    await dragTo(page, page.locator(".sheet").getByRole("group", { name: "Drop me", exact: true }), await spot(page, localDay(), 13));
+    await box(page.locator(".sheet .part"), "Drop me").click();
     await has("Drop me", "done");
     assert.equal(new Date((await stored("Drop me"))[0].due).getHours(), 13);
   });
@@ -164,10 +157,10 @@ test("presses made while others are still being saved all count", async () => {
       await new Promise((resolve) => setTimeout(resolve, 300));
       await route.continue();
     });
-    const week = page.locator(".time-days");
+    const week = page.locator(".sheet .part");
     for (const title of ["One", "Two", "Three", "Two"]) await box(week, title).click();
     assert.deepEqual(await Promise.all(["One", "Two", "Three"].map((title) => box(week, title).isChecked())), [true, false, true]);
-    await page.getByRole("img", { name: "Saving…" }).waitFor({ state: "detached" });
+    await until(async () => (await Promise.all(["One", "Two", "Three"].map(stored))).map(([task]) => task.status).join() === "done,todo,done", "all are saved");
     assert.deepEqual((await Promise.all(["One", "Two", "Three"].map(stored))).map(([task]) => task.status), ["done", "todo", "done"]);
     assert.deepEqual(await Promise.all(["One", "Two", "Three"].map((title) => box(week, title).isChecked())), [true, false, true]);
   });
@@ -177,10 +170,10 @@ test("a task changed elsewhere since the page read it is still ticked, and keeps
   await clear();
   const task = await add("Essay", { due: at(9) });
   await calendar(async (page) => {
-    await box(page.locator(".time-days"), "Essay").waitFor();
+    await box(page.locator(".sheet .part"), "Essay").waitFor();
     await page.route("**/api/calendar?**", (route) => route.continue());
     await save({ id: task.id, revision: task.revision, description: "From Rika" });
-    await box(page.locator(".time-days"), "Essay").click();
+    await box(page.locator(".sheet .part"), "Essay").click();
     await has("Essay", "done");
     assert.equal((await stored("Essay"))[0].description, "From Rika");
     assert.equal(await page.getByRole("alert").count(), 0);
@@ -191,7 +184,7 @@ test("ticking a task beside its open editor leaves the editor able to save", asy
   await clear();
   await add("Draft", { due: at(9) });
   await calendar(async (page) => {
-    const week = page.locator(".time-days");
+    const week = page.locator(".sheet .part");
     await opener(week, "Draft").click();
     const editor = page.getByRole("dialog", { name: "Task" });
     await editor.getByLabel("Title").fill("Draft two");
@@ -208,7 +201,7 @@ test("Delete removes the clicked or focused task; typing there goes to its title
   await add("Clicked", { due: at(9) });
   await add("Focused", { due: at(11) });
   await calendar(async (page) => {
-    const week = page.locator(".time-days");
+    const week = page.locator(".sheet .part");
     const editor = page.getByRole("dialog", { name: "Task" });
     await opener(week, "Clicked").click();
     await editor.waitFor();
@@ -234,8 +227,9 @@ test("a repeating task is ticked and reopened, and asks which of its days go", a
   await add("Vitamins", { due: localDay(), repeat_frequency: "DAILY" });
   await calendar(async (page) => {
     await show(page, "Month");
-    const month = page.getByRole("grid", { name: "Month calendar" });
-    const today = month.locator(`[data-date="${localDay()}"]`);
+    const month = view(page, "Month");
+    // The next one stands on another day, under the same name: the first in the month is today's.
+    const today = { getByRole: (...what) => month.getByRole(...what).first(), locator: (what) => month.locator(what), page: () => page };
     const dues = async () => (await stored("Vitamins")).map((task) => `${task.due} ${task.status}`).sort();
     await box(today, "Vitamins").click();
     await until(async () => (await stored("Vitamins")).length === 2, "the next one is made");
@@ -263,7 +257,7 @@ test("a pen that slips ticks too, and a finger reaches the x after a tap", async
   await clear();
   await add("By hand", { due: at(9) });
   await calendar(async (page) => {
-    const week = page.locator(".time-days");
+    const week = page.locator(".sheet .part");
     const [left, top] = await centre(box(week, "By hand"));
     const cdp = await page.context().newCDPSession(page);
     const pen = (type, dx, buttons) => cdp.send("Input.dispatchMouseEvent", { type, x: left + dx, y: top, button: type === "mouseMoved" && !buttons ? "none" : "left", buttons, clickCount: 1, pointerType: "pen" });
@@ -281,15 +275,15 @@ test("a pen that slips ticks too, and a finger reaches the x after a tap", async
   }, { touch: true });
 });
 
-test("a long title runs on over the lines its row has", async () => {
+test("a long title runs on over two lines, and its band with it", async () => {
   await clear();
   const title = "Finish the write-up of the second laboratory report";
   await add(title, { due: at(9) });
   await calendar(async (page) => {
-    const row = page.locator(".time-days").getByRole("group", { name: title });
-    const lines = await row.locator("strong").evaluate((node) => new Set([...node.getClientRects()].map((r) => Math.round(r.top))).size);
-    assert.ok(lines >= 2, `the title has ${lines} line`);
-    const [text, whole] = [await row.locator(".flow").boundingBox(), await row.boundingBox()];
-    assert.ok(text.y >= whole.y && text.y + text.height <= whole.y + whole.height + 0.5, "the lines are cut by the row");
+    const row = page.locator(".sheet .part").getByRole("group", { name: title }), lines = row.locator(".words span");
+    await row.waitFor();
+    assert.equal(await lines.count(), 2);
+    const [last, whole] = [await lines.last().boundingBox(), await row.boundingBox()];
+    assert.ok(last.y + last.height <= whole.y + whole.height + 0.5, "the lines are cut by the band");
   });
 });

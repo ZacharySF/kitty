@@ -10,14 +10,20 @@ export function addDays(day: string, count: number) {
   return d.toISOString().slice(0, 10);
 }
 
+/** How many days `to` lies after `from`. */
+export const daysApart = (from: string, to: string) => Math.round((dateAt(to).getTime() - dateAt(from).getTime()) / 864e5);
+
 /** The Monday of `day`'s week. */
 export function weekStart(day: string) {
   return addDays(day, -((dateAt(day).getUTCDay() + 6) % 7));
 }
 
+/** One formatter a zone: making one costs more than all it formats. */
+const walls = new Map<string, Intl.DateTimeFormat>();
 /** The wall date, time, hour and minute of the instant `value` in `zone`. */
 export function wallParts(value: string, zone: string) {
-  const values = new Intl.DateTimeFormat("en-CA", {
+  let format = walls.get(zone);
+  if (!format) walls.set(zone, format = new Intl.DateTimeFormat("en-CA", {
     timeZone: zone,
     year: "numeric",
     month: "2-digit",
@@ -25,7 +31,8 @@ export function wallParts(value: string, zone: string) {
     hour: "2-digit",
     minute: "2-digit",
     hourCycle: "h23",
-  }).formatToParts(new Date(value));
+  }));
+  const values = format.formatToParts(new Date(value));
   const get = (key: string) => values.find((p) => p.type === key)?.value || "";
   return {
     date: `${get("year")}-${get("month")}-${get("day")}`,
@@ -59,36 +66,20 @@ export function span12(start: number, end: number) {
   return `${clock12(start, !sameHalf)} – ${clock12(end)}`;
 }
 
-/** The wall time of half-hour slot `halfHour` counted from `day` (48 slots a day; later slots run into the next days). */
-export function slot(day: string, halfHour: number) {
-  const offset = halfHour % 48;
-  return `${addDays(day, Math.floor(halfHour / 48))}T${String(Math.floor(offset / 2)).padStart(2, "0")}:${offset % 2 ? "30" : "00"}`;
-}
+/** A minute of the day as the calendar's page writes it, whose hours stand in order: "9:35", "12:00". */
+export const clockOf = (minutes: number) => `${Math.floor(minutes / 60 + 11) % 12 + 1}:${String(minutes % 60).padStart(2, "0")}`;
 
 /** A timed item placed on one day: minutes since midnight, and its lane among overlapping items. */
 export type TimedPlacement<T> = { event: T; start: number; end: number; column: number; columns: number };
 
 /**
- * Lays out the timed items shown on `day` (in `zone`) side by side: items that overlap share a
- * group, each takes the first free lane, and every item in a group spans `columns` lanes. Items
- * starting before or ending after `day` are clipped to it; anything shorter than 30 minutes still
- * occupies 30 so a label fits.
+ * Gives each of `placements` its lane, side by side: those that overlap share a group, each takes the first free
+ * lane, and every one of a group spans `columns` lanes. Anything shorter than `least` minutes takes that many, the
+ * room its words need. Sorts them by their start.
  */
-export function placeTimed<T extends { start: string; end: string }>(items: T[], day: string, zone: string): TimedPlacement<T>[] {
-  const placements = items
-    .map((event) => {
-      const start = wallParts(event.start, zone);
-      const end = wallParts(event.end, zone);
-      return {
-        event,
-        start: start.date < day ? 0 : start.hour * 60 + start.minute,
-        end: end.date > day ? 1440 : end.hour * 60 + end.minute,
-        column: 0,
-        columns: 1,
-      };
-    })
-    .sort((a, b) => a.start - b.start || b.end - a.end);
-  let group: TimedPlacement<T>[] = [];
+export function inLanes<P extends { start: number; end: number; column: number; columns: number }>(placements: P[], least: (placement: P) => number): P[] {
+  placements.sort((a, b) => a.start - b.start || b.end - a.end);
+  let group: P[] = [];
   let laneEnds: number[] = [];
   let groupEnd = 0;
   function finishGroup() {
@@ -101,29 +92,24 @@ export function placeTimed<T extends { start: string; end: string }>(items: T[],
     let column = laneEnds.findIndex((end) => end <= placement.start);
     if (column === -1) column = laneEnds.length;
     placement.column = column;
-    const visibleEnd = Math.min(1440, Math.max(placement.end, placement.start + 30));
-    laneEnds[column] = visibleEnd;
-    groupEnd = group.length ? Math.max(groupEnd, visibleEnd) : visibleEnd;
+    laneEnds[column] = Math.max(placement.end, placement.start + least(placement));
+    groupEnd = group.length ? Math.max(groupEnd, laneEnds[column]) : laneEnds[column];
     group.push(placement);
   }
   finishGroup();
   return placements;
 }
 
-/** Booked minutes per local date in `zone`; timed events split across midnight, all-day ones book no time. */
-export function dayLoad(events: { start: string; end: string; all_day: boolean }[], zone: string): Record<string, number> {
-  const result: Record<string, number> = {};
-  const add = (day: string, minutes: number) => { result[day] = (result[day] ?? 0) + minutes; };
-  for (const event of events) {
-    if (event.all_day) continue;
-    const start = wallParts(event.start, zone);
-    const end = wallParts(event.end, zone);
-    const startMinute = start.hour * 60 + start.minute;
-    const endMinute = end.hour * 60 + end.minute;
-    if (start.date === end.date) { add(start.date, endMinute - startMinute); continue; }
-    add(start.date, 1440 - startMinute);
-    for (let day = addDays(start.date, 1); day < end.date; day = addDays(day, 1)) add(day, 1440);
-    if (endMinute) add(end.date, endMinute);
-  }
-  return result;
+/** The timed items shown on `day` (in `zone`) in their lanes; what starts before or ends after the day is clipped to it. */
+export function placeTimed<T extends { start: string; end: string }>(items: T[], day: string, zone: string): TimedPlacement<T>[] {
+  return inLanes(items.map((event) => {
+    const start = wallParts(event.start, zone), end = wallParts(event.end, zone);
+    return {
+      event,
+      start: start.date < day ? 0 : start.hour * 60 + start.minute,
+      end: end.date > day ? 1440 : end.hour * 60 + end.minute,
+      column: 0,
+      columns: 1,
+    };
+  }), () => 30);
 }

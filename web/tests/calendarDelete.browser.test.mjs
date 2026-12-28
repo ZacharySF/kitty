@@ -9,6 +9,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { startApp } from "./app.mjs";
+import { line, show, view as region } from "./calendarHands.mjs";
 
 let app;
 let kitty;
@@ -59,12 +60,11 @@ async function calendar(setup) {
   await week(opened.page).waitFor({ timeout: 60000 });
   return opened;
 }
-const week = (page) => page.getByRole("region", { name: "Week calendar" });
+const week = (page) => region(page, "Week");
 const block = (page, title) => week(page).getByRole("group", { name: title, exact: true });
 const edit = (page, title) => block(page, title).getByRole("button", { name: new RegExp(`^Edit ${title},`) });
 const remove = (scope, title) => scope.getByRole("button", { name: `Delete ${title}`, exact: true });
 const drawer = (page) => page.getByRole("dialog", { name: "Event", exact: true });
-const view = (page, name) => page.getByRole("navigation", { name: "Calendar views" }).getByRole("button", { name, exact: true }).click();
 const shown = (locator) => locator.evaluate((node) => getComputedStyle(node).opacity === "1" && getComputedStyle(node).pointerEvents !== "none");
 /** Whether `inner` lies in the top-right quarter of `outer`, to half a pixel. */
 function inTopRight(inner, outer) {
@@ -172,9 +172,9 @@ test("from the keyboard: a focused event shows its x, and Delete removes it with
   await block(page, "Keyboard only").waitFor({ state: "detached" });
   await until(async () => (await saved("Keyboard only")).length === 0, "the event is gone from GET /api/calendar");
   assert.equal(await drawer(page).count(), 0);
-  // Focus stays in the calendar, so its single keys keep working (M is Month).
-  await page.keyboard.press("m");
-  await page.getByRole("grid", { name: "Month calendar" }).waitFor();
+  // Focus stays in the calendar, so what is typed goes on into its line.
+  await page.keyboard.type("m");
+  assert.equal(await line(page).inputValue(), "m");
   assert.deepEqual(problems, []);
   await context.close();
 });
@@ -185,7 +185,7 @@ test("while typing, Backspace and Delete edit the text and no event", async () =
   await edit(page, "Stays put").click();
   await drawer(page).waitFor();
   // Focus stays on the clicked event, yet typing still lands in the drawer's title, as it did
-  // when a click focused that field: no view key (Y is Year) and no delete.
+  // when a click focused that field: not in the line, and no delete.
   const title = drawer(page).getByRole("textbox", { name: "Title" });
   assert.equal(await edit(page, "Stays put").evaluate((node) => node === document.activeElement), true, "the click did not leave focus on the event");
   await page.keyboard.type("xy");
@@ -197,11 +197,9 @@ test("while typing, Backspace and Delete edit the text and no event", async () =
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("Delete");
   assert.equal(await title.inputValue(), "Stays put");
-  // The quick add, opened from the keyboard so the event stays selected.
-  await page.getByRole("button", { name: "New event", exact: true }).focus();
-  await page.keyboard.press("Enter");
-  const phrase = page.getByRole("dialog", { name: "New event" }).getByRole("textbox", { name: "New event" });
-  await phrase.waitFor();
+  // The line at the foot, reached by key so the event stays selected.
+  const phrase = line(page);
+  await phrase.focus();
   assert.equal(await edit(page, "Stays put").getAttribute("aria-current"), "true", "the event is no longer selected");
   await page.keyboard.type("gym");
   await page.keyboard.press("Backspace");
@@ -320,17 +318,17 @@ test("a repeating event asks which of its days go; Keep and Escape take none", a
   await context.close();
 });
 
-test("month chips, agenda rows and the day plan carry the same x", async () => {
+test("a month's lines, agenda rows and the day plan carry the same x", async () => {
   await clearEvents();
   await addEvent("Everywhere", 9);
   const { page, context, problems } = await calendar();
   const places = [
-    ["Month", page.getByRole("grid", { name: "Month calendar" })],
+    ["Month", region(page, "Month")],
     ["Agenda", page.getByRole("region", { name: "Agenda" })],
     ["Plan", page.getByRole("region", { name: "Day plan" })],
   ];
   for (const [name, place] of places) {
-    await view(page, name);
+    await show(page, name);
     const x = remove(place, "Everywhere");
     await x.waitFor({ state: "attached" });
     const row = place.locator("[data-event]").filter({ has: remove(page, "Everywhere") });
@@ -355,7 +353,7 @@ test("the second press of a double-click does not delete the event that moved un
   await addEvent("First of two", 13);
   await addEvent("Second of two", 14);
   const { page, context, problems } = await calendar();
-  await view(page, "Agenda");
+  await show(page, "Agenda");
   const list = page.getByRole("region", { name: "Agenda" });
   const first = remove(list, "First of two");
   await list.locator("[data-event]").filter({ has: remove(page, "First of two") }).hover();
