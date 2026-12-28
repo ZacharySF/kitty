@@ -321,6 +321,23 @@ describe("full screen", () => {
     await context.close();
   });
 
+  test("in the desktop app the window itself is asked for the screen, in the order of the presses", async () => {
+    const asked = [];
+    const { page, problems, context } = await onList(["Shell beside"], { open: "Shell open", setup: async (context) => {
+      await context.route("**/api/desktop/command", (route) => { asked.push(route.request().postDataJSON().command); return route.fulfill({ json: { ok: true } }); });
+    } });
+    // What the shell marks its windows with (desktop/src/main.rs).
+    await page.evaluate(() => { document.documentElement.dataset.window = "transparent"; });
+    for (let press = 0; press < 3; press += 1) await page.keyboard.press("Control+f");
+    await until(() => asked.length === 3, "the window was asked three times");
+    assert.deepEqual(asked, ["fullscreen-on", "fullscreen-off", "fullscreen-on"]);
+    assert.equal(await page.evaluate(() => document.fullscreenElement), null, "the engine's own full screen was used too");
+    await page.keyboard.press("Escape");
+    await until(() => asked.length === 4, "Escape gave it back");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
   test("an open menu takes Escape first", async () => {
     const { page, problems, context } = await onList(["Menu beside"], { open: "Menu open" });
     await page.keyboard.press("Control+f");
