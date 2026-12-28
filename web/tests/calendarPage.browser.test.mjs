@@ -124,8 +124,10 @@ describe("the page and the sidebar", () => {
       await idle(page);
       await page.locator("main").focus();
       await page.keyboard.press("[");
-      await until(async () => (await rect(page.locator("main"))).left === (await rect(page.locator(".side"))).right + 8, "the page begins beside it");
-      assert.equal((await rect(page.locator("main"))).right, viewport.width);
+      await until(async () => {
+        const [side, main] = [await rect(page.locator(".side")), await rect(page.locator("main"))];
+        return side.left === 8 && main.left === side.right + 8 && main.right === viewport.width;
+      }, "the page stands beside it");
       const [side, first] = [await rect(page.locator(".side")), await rect(page.locator("[data-hour]").first())];
       assert.ok(first.left > side.right, "the sidebar lies over the hours");
     }));

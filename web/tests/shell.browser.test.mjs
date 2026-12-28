@@ -298,7 +298,7 @@ describe("the bar, beside the page", () => {
     await page.keyboard.press("[");
     await gone(page);
     // The calendar goes to the window's edges; the others keep their gap.
-    assert.equal((await rect(page.locator("main"))).left, 0);
+    await page.waitForFunction(() => document.querySelector("main").getBoundingClientRect().left === 0);
     await page.reload();
     await place(page, "Calendar").waitFor();
     assert.equal(await shown(page), false);
