@@ -1,7 +1,7 @@
 // Flashcards in the real app: making decks and cards, finding them, a round of review from the keyboard, the charts.
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { openSearch, PHONE, startApp } from "./app.mjs";
+import { goTo, openSearch, PHONE, startApp } from "./app.mjs";
 
 let app;
 before(async () => { app = await startApp(); });
@@ -186,7 +186,7 @@ describe("decks and cards", () => {
     await cards(page).first().getByRole("button").click();
     assert.equal(asked, 1, "it did not ask before leaving the edit");
     assert.equal(await back.inputValue(), "The Seine, from Burgundy to the Channel");
-    await page.getByRole("link", { name: "Goals", exact: true }).click();
+    await goTo(page, "Goals");
     assert.equal(asked, 2, "leaving the page did not ask");
     await editor.getByRole("button", { name: "Save" }).click();
     await editor.waitFor({ state: "detached" });

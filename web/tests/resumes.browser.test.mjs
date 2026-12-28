@@ -536,7 +536,7 @@ test('resting on a piece of advice shows its place on the page, and a press open
   const row = page.getByRole('region', { name: 'Do these first' }).getByRole('button').first();
   await row.hover();
   await page.locator('.sheet .pointed').waitFor();
-  await page.mouse.move(2, 2);
+  await page.mouse.move(700, 2);
   await page.locator('.sheet .pointed').waitFor({ state: 'detached' });
   await row.click();
   await page.locator('.spot.open').first().waitFor();

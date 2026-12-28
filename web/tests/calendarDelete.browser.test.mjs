@@ -109,7 +109,7 @@ test("clicking an event selects it and still opens its drawer; Delete then remov
   assert.equal(await edit(page, "Press Delete").getAttribute("aria-current"), "true", "the clicked event is not marked selected");
   const ring = await block(page, "Press Delete").evaluate((node) => getComputedStyle(node).outlineStyle);
   assert.notEqual(ring, "none", "the selected event has no visible ring");
-  await page.mouse.move(0, 0);
+  await page.mouse.move(700, 2);
   await until(() => shown(remove(block(page, "Press Delete"), "Press Delete")), "a selected event shows its x away from the pointer (touch has no hover)");
   await page.keyboard.press("Delete");
   await block(page, "Press Delete").waitFor({ state: "detached" });

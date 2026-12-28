@@ -1,7 +1,7 @@
 // Notes in the real app: one list of everything written, pages from making one to restoring it, the canvas, and quick notes.
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { DESKTOP, goTo, PHONE, rect, startApp } from "./app.mjs";
+import { DESKTOP, goTo, openSearch, PHONE, rect, startApp } from "./app.mjs";
 
 let app;
 let open;
@@ -539,8 +539,7 @@ describe("nothing is lost or in the way", () => {
     await page.getByRole("button", { name: "All notes", exact: true }).click();
     await list(page).waitFor();
     // Search finds the one that is open behind the list.
-    await page.keyboard.press("Control+k");
-    await page.getByRole("dialog").getByRole("combobox").fill("Linked on a phone");
+    await (await openSearch(page)).fill("Linked on a phone");
     await page.getByRole("option", { name: /Linked on a phone/ }).first().click();
     await quickText(page).waitFor();
     await page.getByRole("button", { name: "All notes", exact: true }).click();

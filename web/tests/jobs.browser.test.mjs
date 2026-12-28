@@ -242,7 +242,8 @@ test("filters narrow the list, say how many each choice shows, stay after a rest
   await page.getByRole("option", { name: /^1 new job.*Summer 2027, \$30 an hour or more/ }).click();
   await on.getByRole("button", { name: "Remove $30 an hour or more" }).waitFor();
   await rows(page).first().getByText("Verification Intern, Summer 2027", { exact: true }).waitFor();
-  assert.deepEqual(await rows(page).locator("b").allInnerTexts(), ["Verification Intern, Summer 2027", "Chip Intern, Summer 2027"]);
+  // Not innerText: a row out of sight is not drawn.
+  assert.deepEqual(await rows(page).locator("b").allTextContents(), ["Verification Intern, Summer 2027", "Chip Intern, Summer 2027"]);
   await page.clock.fastForward(6 * 60_000);
   await openSearch(page);
   await page.getByRole("option", { name: "Settings", exact: true }).waitFor();
