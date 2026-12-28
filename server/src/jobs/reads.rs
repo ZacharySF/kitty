@@ -7,6 +7,7 @@ use serde_json::{json, Map, Value};
 
 use super::config::JobConfig;
 use super::dates;
+use super::facts::{self, Wants};
 use super::filter::{self, Filter};
 use super::model::{self, Job, Resume};
 use super::{integer, text, Env};
@@ -57,11 +58,12 @@ pub fn choose_resume(conn: &Connection, config: &JobConfig, job: &Job) -> Done<O
     }
 }
 
-/// `GET /api/jobs` and `/api/jobs/selection`.
-fn listing(env: &Env, call: &Call, selection: bool) -> Done<Value> {
+/// The jobs a query asks for, but for what their postings say (`Wants`).
+fn filtered(env: &Env, call: &Call) -> Done<Filter> {
     let (conn, config) = (env.conn, env.config()?);
-    if !call.only(&["view", "search", "track", "tier", "offset", "limit", "saved", "source", "eligibility", "status", "state",
-                    "closed", "order", "company", "age", "favorites"]) {
+    if call.names().any(|name| !facts::PARAMETERS.contains(&name)
+        && !matches!(name, "view" | "search" | "track" | "tier" | "offset" | "limit" | "saved" | "source" | "eligibility" | "status" | "state"
+                     | "closed" | "order" | "company" | "age" | "favorites" | "since")) {
         return Err(fail(400, "Unknown jobs query parameter"));
     }
     let view = call.get("view").unwrap_or("jobs");
@@ -96,6 +98,10 @@ fn listing(env: &Env, call: &Call, selection: bool) -> Done<Value> {
     }
     if let Some(age) = call.get("age") {
         filt.posted_within_days = if age.is_empty() { None } else { Some(json!(integer(age, "Age", 1, 36500)?)) };
+    }
+    if let Some(since) = call.get("since") {
+        let moment = dates::parse(Some(since)).ok_or_else(|| fail(400, "since must be a moment such as 2026-12-27T12:00:00Z"))?;
+        filt.since = Some(dates::to_iso(&moment)?);
     }
     let favorites = call.get("favorites").unwrap_or("");
     if favorites != "" && favorites != "1" {
@@ -141,7 +147,7 @@ fn listing(env: &Env, call: &Call, selection: bool) -> Done<Value> {
     }
     let order = call.get("order").unwrap_or("");
     if !order.is_empty() {
-        if !matches!(order, "best" | "newest" | "company" | "deadline" | "score" | "track") {
+        if !matches!(order, "best" | "newest" | "company" | "deadline" | "score" | "track" | "pay") {
             return Err(fail(400, "Unknown ordering"));
         }
         filt.order = order.to_owned();
@@ -149,6 +155,14 @@ fn listing(env: &Env, call: &Call, selection: bool) -> Done<Value> {
     if view == "apply" {
         filt.include_closed = false;
     }
+    Ok(filt)
+}
+
+/// `GET /api/jobs` and `/api/jobs/selection`.
+fn listing(env: &Env, call: &Call, selection: bool) -> Done<Value> {
+    let conn = env.conn;
+    let mut filt = filtered(env, call)?;
+    facts::narrow(conn, &mut filt, &Wants::of(call)?)?;
     let offset = integer(call.get("offset").unwrap_or("0"), "offset", 0, 100_000)?;
     let limit = integer(call.get("limit").unwrap_or("30"), "limit", 1, 100)?;
     let total = filt.count(conn)?;
@@ -160,7 +174,7 @@ fn listing(env: &Env, call: &Call, selection: bool) -> Done<Value> {
         let ids = filt.list(conn)?.iter().map(|job| job.get("id").cloned()).collect::<Done<Vec<Value>>>()?;
         return Ok(json!({"ids": ids, "total": total}));
     }
-    let page: Vec<Job> = if view == "apply" && (order.is_empty() || order == "best") {
+    let page: Vec<Job> = if call.get("view") == Some("apply") && filt.order == "best" {
         filt.limit = None;
         let mut ranked = Vec::new();
         for job in filt.list(conn)? {
@@ -174,7 +188,12 @@ fn listing(env: &Env, call: &Call, selection: bool) -> Done<Value> {
         filt.limit = Some(offset + limit);
         if offset < total { filt.list(conn)?.into_iter().skip(offset as usize).collect() } else { Vec::new() }
     };
-    let jobs = page.iter().map(|job| job.json().map(Value::Object)).collect::<Done<Vec<Value>>>()?;
+    let mut said = facts::listed(conn, &page.iter().map(Job::id).collect::<Done<Vec<i64>>>()?)?;
+    let jobs = page.iter().map(|job| {
+        let mut out = job.json()?;
+        out.insert("facts".into(), said.remove(&job.id()?).unwrap_or(Value::Null));
+        Ok(Value::Object(out))
+    }).collect::<Done<Vec<Value>>>()?;
     Ok(json!({"jobs": jobs, "total": total}))
 }
 
@@ -389,6 +408,8 @@ fn detail(env: &Env, call: &Call, job_id: i64) -> Done<Value> {
         None => choose_resume(conn, env.config()?, &job)?,
     };
     let mut result = job.json()?;
+    result.insert("last_seen_at".into(), job.get("last_seen_at")?.clone());
+    result.insert("facts".into(), facts::listed(conn, &[job_id])?.remove(&job_id).unwrap_or(Value::Null));
     result.insert("description".into(), job.get("jd_text")?.clone());
     result.insert("my_notes".into(), job.get("my_notes")?.clone());
     result.insert("tier_reason".into(), job.get("tier_reason")?.clone());
@@ -414,6 +435,7 @@ pub fn answer(env: &Env, call: &Call) -> Done<Option<Value>> {
     Ok(Some(match path {
         "/api/jobs" => listing(env, call, false)?,
         "/api/jobs/selection" => listing(env, call, true)?,
+        "/api/jobs/facets" => facts::facets(env.conn, &filtered(env, call)?, &Wants::of(call)?)?,
         "/api/job-options" => options(env, call)?,
         "/api/pipeline" => pipeline(env, call)?,
         "/api/reminders" => reminders(env, call)?,

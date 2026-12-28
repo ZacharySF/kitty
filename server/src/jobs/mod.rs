@@ -14,6 +14,7 @@
 pub mod config;
 mod dates;
 mod edits;
+mod facts;
 mod filter;
 mod likeness;
 mod model;
@@ -75,7 +76,7 @@ fn owns(path: &str, mutation: bool) -> bool {
             || ident(path, "/api/jobs/", "").is_some()
             || reminder_route(path).is_some()
     } else {
-        matches!(path, "/api/jobs" | "/api/jobs/selection" | "/api/job-options" | "/api/pipeline" | "/api/reminders" | "/api/resumes")
+        matches!(path, "/api/jobs" | "/api/jobs/selection" | "/api/jobs/facets" | "/api/job-options" | "/api/pipeline" | "/api/reminders" | "/api/resumes")
             || ident(path, "/api/job-tools/", "").is_some()
             || ident(path, "/api/jobs/", "").is_some()
     }

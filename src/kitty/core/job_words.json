@@ -1,0 +1,5 @@
+{
+  "aero": "aerospace", "ai": "artificial intelligence", "ce": "computer engineering", "cs": "computer science", "dc": "district of columbia", "ds": "data scien", "dv": "verification",
+  "ece": "computer engineering", "ee": "electrical", "fw": "firmware", "hr": "human resources", "hw": "hardware", "ib": "investment bank", "la": "los angeles", "me": "mechanical",
+  "ml": "machine learning", "nyc": "new york", "pm": "product manag", "sde": "software", "sf": "san francisco", "sw": "software", "swe": "software engineer", "ux": "design ux"
+}

@@ -1,7 +1,9 @@
-// Copies the resume score and the reading simulation of github.com/kalebtkim/internships (MIT) into web/src/vendor/internships,
-// under the paths they have there. Then run `node --test web/tests/resumeScore.test.mjs`: it says which numbers an update moves.
+// Copies what rika! uses of github.com/kalebtkim/internships (MIT), under the paths it has there: the resume score and the reading
+// simulation into web/src/vendor/internships, the reader of postings into src/kitty/vendor/internships.
+// Then run `node --test web/tests/resumeScore.test.mjs` and `uv run pytest tests/test_job_facts.py`: they say what an update moves.
 //
-//   node scripts/vendor-resume-score.mjs <commit> [a clone to read it from instead of GitHub]
+//   node scripts/vendor-internships.mjs <commit> [a clone to read it from instead of GitHub]
+// The commit is one of its main, or of a pull request there that waits to be merged.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -10,13 +12,15 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const REPO = "kalebtkim/internships";
 const WEB = join(dirname(fileURLToPath(import.meta.url)), "../web");
 const HOME = join(WEB, "src/vendor/internships");
+const PYTHON = join(WEB, "../src/kitty/vendor/internships");
 const [commit, clone] = process.argv.slice(2);
-if (!/^[0-9a-f]{40}$/.test(commit ?? "")) throw new Error("Name the whole commit: node scripts/vendor-resume-score.mjs <40 characters> [clone]");
+if (!/^[0-9a-f]{40}$/.test(commit ?? "")) throw new Error("Name the whole commit: node scripts/vendor-internships.mjs <40 characters> [clone]");
 
 const HEATMAP = ["heat.ts", "layout.ts", "simulate.ts", "model/reading.json", "model/sections.json", "model/stopwords.json"];
 const REVIEWER = ["advice", "asked", "blend", "calibration", "check", "fields", "majors", "onet", "quality", "relevance", "rolegroups", "score", "skills", "suggest", "target", "words"];
 const FILES = ["LICENSE", "posting.js", ...HEATMAP.map((name) => `packages/resume-heatmap/src/${name}`), ...REVIEWER.map((name) => `site/reviewer/${name}.js`)];
 const NEEDS = "site/reviewer/needs.js";
+const READER = "pipeline/extract.py";
 
 /** What is changed here until it is changed there: [file, before, after]. https://github.com/kalebtkim/internships/issues/2 */
 const FIXES = [
@@ -35,12 +39,12 @@ async function read(path) {
   if (!answer.ok) throw new Error(`${path}: ${answer.status}`);
   return answer.text();
 }
-function write(path, text) {
-  mkdirSync(dirname(join(HOME, path)), { recursive: true });
-  writeFileSync(join(HOME, path), text);
+function write(path, text, home = HOME) {
+  mkdirSync(dirname(join(home, path)), { recursive: true });
+  writeFileSync(join(home, path), text);
 }
 
-const texts = Object.fromEntries(await Promise.all([...FILES, NEEDS].map(async (path) => [path, await read(path)])));
+const texts = Object.fromEntries(await Promise.all([...FILES, NEEDS, READER].map(async (path) => [path, await read(path)])));
 for (const [path, before, after] of FIXES) {
   if (texts[path].includes(after)) console.log(`${path}: a fix has arrived there; take it out of FIXES`);
   else if (texts[path].split(before).length !== 2) throw new Error(`${path}: no longer has the text a fix is for`);
@@ -54,12 +58,19 @@ writeFileSync(join(WEB, "public/licences/internships-MIT.txt"), texts.LICENSE); 
 write(NEEDS, texts[NEEDS]);
 const { NEEDS: roles } = await import(pathToFileURL(join(HOME, NEEDS)).href);
 const names = Object.entries(roles).map(([key, { level, group, name, search }]) => `  ${JSON.stringify(key)}: ${JSON.stringify({ level, group, name, search, videos: 0, needs: null })},\n`);
-write(NEEDS, `// The names of the roles in ${REPO}'s ${NEEDS}, without one recruiter's lists (scripts/vendor-resume-score.mjs).\nexport const NEEDS = {\n${names.join("")}};\n`);
+write(NEEDS, `// The names of the roles in ${REPO}'s ${NEEDS}, without one recruiter's lists (scripts/vendor-internships.mjs).\nexport const NEEDS = {\n${names.join("")}};\n`);
 
 write("SOURCE.txt", `The resume score and the reading simulation of https://github.com/${REPO} (MIT, see LICENSE)
 commit ${commit}
 
-Copied by scripts/vendor-resume-score.mjs, which also names what differs: ${new Set(FIXES.map(([path]) => path)).size} files with a fix proposed there, and
+Copied by scripts/vendor-internships.mjs, which also names what differs: ${new Set(FIXES.map(([path]) => path)).size} files with a fix proposed there, and
 ${NEEDS} with the names of the roles only. index.js and index.d.ts are rika!'s.
 `);
-console.log(`${FILES.length + 2} files from ${REPO} at ${commit.slice(0, 7)}`);
+write("extract.py", texts[READER], PYTHON);
+write("LICENSE", texts.LICENSE, PYTHON);
+write("SOURCE.txt", `extract.py is ${READER} of https://github.com/${REPO} (MIT, see LICENSE)
+commit ${commit}
+
+Copied by scripts/vendor-internships.mjs.
+`, PYTHON);
+console.log(`${FILES.length + 3} files from ${REPO} at ${commit.slice(0, 7)}`);

@@ -28,7 +28,7 @@
     return Number.isNaN(due.getTime()) ? "" : due.toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   };
   /** Clearing a job reminder finishes it; clearing a goal match says it does not matter. */
-  const clears = (notice: Notice) => (notice.source === "job" ? "Done" : notice.target.kind === "rika" && notice.target.goal_id !== null ? "Not relevant" : "Dismiss");
+  const clears = (notice: Notice) => (notice.target.kind === "job" ? "Done" : notice.target.kind === "rika" && notice.target.goal_id !== null ? "Not relevant" : "Dismiss");
 </script>
 
 <svelte:window onpointerdown={outside} onkeydown={key} />
@@ -47,7 +47,7 @@
             {#if notice.body}<span>{notice.body}</span>{/if}
             <small>{SOURCE_LABEL[notice.source]} · {when(notice)}{notifier.ledger.held.includes(notice.key) ? " · held" : ""}</small>
           </button>
-          <button type="button" class="icon-button" onclick={() => notifier.clear(notice)} title={clears(notice)} aria-label={`${clears(notice)}: ${notice.title}`}><Icon name={notice.source === "job" ? "check" : "close"} size={15} /></button>
+          <button type="button" class="icon-button" onclick={() => notifier.clear(notice)} title={clears(notice)} aria-label={`${clears(notice)}: ${notice.title}`}><Icon name={notice.target.kind === "job" ? "check" : "close"} size={15} /></button>
         </li>
       {:else}
         <li class="none">Nothing new.</li>

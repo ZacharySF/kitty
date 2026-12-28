@@ -9,11 +9,11 @@ actions, the tool panel, the options, the pipeline and the reminders itself
 - ``GET /api/pipeline/funnel``: how far applications got (``pipeline.stage_reach``), the
   strip above Track's board.
 - ``GET /api/jobs/fit?ids=1,2,…``: for up to one page of jobs, the posting skills and what
-  covers each (``resume.library.fit``: the best-fitting resume or a fact) and the pay the
-  posting lists (``core.pay``); Find's table asks once per page, the job detail for one job.
+  covers each (``resume.library.fit``: the best-fitting resume or a fact).
 - ``POST /api/jobs/metadata``: a public page fetched in the task runner.
 - ``POST /api/jobs/add``: a posting through ``jobs.upsert_job``, the dedupe and evidence write
-  path discovery shares.
+  path discovery shares; its facts are read at once.
+- At start, what the postings say that no run has read yet (``core.job_facts``), for the filters.
 - ``GET /api/internal/jobs/config`` and ``GET /api/internal/jobs/automation``: what the front's
   job routes read from this process (the validated config, which only this process reloads,
   and the browser controller's state). Pages never reach them: the front refuses every
@@ -22,14 +22,34 @@ actions, the tool panel, the options, the pipeline and the reminders itself
 from __future__ import annotations
 
 import dataclasses
+import sqlite3
+import threading
+from contextlib import closing
 from urllib.parse import urlsplit
 
-from kitty.core import applications, jobs, pay, pipeline, today
+from kitty.core import applications, job_facts, jobs, pipeline, today
 from kitty.dates import parse_user_date
+from kitty.db import connect
 from kitty.db.connection import transaction
 
 CONFIG = '/api/internal/jobs/config'
 AUTOMATION = '/api/internal/jobs/automation'
+#: Seconds after start until the postings are read, and between a few of them and the next.
+READ_AFTER, REST = 20, 0.1
+
+
+def start(app) -> None:
+    threading.Thread(target=_read_postings, args=(app,), name='kitty-job-facts', daemon=True).start()
+
+
+def _read_postings(app) -> None:
+    if app.streams_closed.wait(READ_AFTER):
+        return
+    try:
+        with closing(connect(app.settings.db_path)) as conn:
+            job_facts.read(conn, stop=app.streams_closed.is_set, rest=REST)
+    except sqlite3.OperationalError:
+        pass  # Busy: the next run of a search reads them.
 
 
 def _text(value, name, limit=20000):
@@ -114,9 +134,7 @@ def _fit(app, conn, query):
         raise APIError(400, f'ids must be 1 to {FIT_IDS} job ids separated by commas')
     ids = list(dict.fromkeys(int(part) for part in parts))
     desk = app.resume.studio(conn) if 'resume' in app.modules else None
-    listed = pay.listed(conn, ids)
-    return {'jobs': [{**report, 'pay': listed.get(report['job_id'])}
-                     for report in library.fit(conn, desk, app.config.resume_terms, ids)]}
+    return {'jobs': library.fit(conn, desk, app.config.resume_terms, ids)}
 
 
 def post(app, conn, path, body):
@@ -195,5 +213,6 @@ def post(app, conn, path, body):
                 chosen = choose_resume(conn, app.config, jobs.get_job(conn, job.id))
                 followups.mark_applied(conn, app.config, job.id,
                                        resume_id=chosen.id if chosen else None, track=track or None)
+        job_facts.read(conn, [job.id])
         return {'ok': True, 'id': job.id, 'created': created}
     return None
