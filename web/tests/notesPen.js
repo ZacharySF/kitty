@@ -63,3 +63,5 @@ export async function saved(page, id = 2) {
 }
 /** A pixel of the page's own canvas. */
 export const drawn = (page, x, y) => canvas(page).evaluate((node, [x, y]) => [...node.getContext("2d").getImageData(x, y, 1, 1).data].slice(0, 3), [x, y]);
+/** The pen is taken away: until then the mouse is its double, and the page does not hear it. */
+export const gone = (page) => page.evaluate(() => { dispatchEvent(new CustomEvent("kitty:pen", { detail: { width: innerWidth, samples: [[performance.now()]] } })); });

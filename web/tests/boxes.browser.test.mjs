@@ -3,7 +3,7 @@
 // PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=true node --experimental-strip-types --test tests/boxes.browser.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { along, canvas, drawn, lifted, open, picture, saved, setUp, stage, tool } from "./notesPen.js";
+import { along, canvas, drawn, gone, lifted, open, picture, saved, setUp, stage, tool } from "./notesPen.js";
 import { box, write } from "./handwriting.js";
 
 setUp();
@@ -64,6 +64,7 @@ test("what changes on the page changes on the sheet: written into, moved, erased
   await sheet(page).waitFor();
   assert.ok((await wide()) > before - 1 && (await sheet(page).locator("canvas").count()) === 1);
   // Its line picks it up, and what it holds comes along.
+  await gone(page);
   await page.keyboard.press("Escape");
   await page.keyboard.press("v");
   const at = await canvas(page).boundingBox();
@@ -72,7 +73,7 @@ test("what changes on the page changes on the sheet: written into, moved, erased
   await page.mouse.move(at.x + 480, at.y + 260, { steps: 4 });
   await page.mouse.up();
   const doc = await saved(page);
-  assert.deepEqual([doc.elements[0].x - formula[0].x, doc.elements[0].y - formula[0].y], [30, 50], await page.evaluate(([before, now]) => JSON.stringify({ focus: document.activeElement?.outerHTML.slice(0, 160), tools: [...document.querySelectorAll('[aria-pressed="true"]')].map((n) => n.getAttribute("aria-label")), before, now }), [doc.elements.map((e) => [e.kind, e.x, e.y]), formula.map((e) => [e.x, e.y])]));
+  assert.deepEqual([doc.elements[0].x - formula[0].x, doc.elements[0].y - formula[0].y], [30, 50]);
   // The eraser on its line takes the box and leaves the formula.
   await page.keyboard.press("e");
   await page.mouse.move(at.x + 480, at.y + 240);
