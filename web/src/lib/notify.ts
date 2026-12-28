@@ -1,6 +1,6 @@
 /**
  * Notifications: every reminder source becomes a
- * notice that toasts once, lands in the notification center, and is held during quiet
+ * notice that toasts once, is listed under the search field until it is read, and is held during quiet
  * hours until a morning digest hands it over. Delivery state is remembered per browser
  * profile, so a reload never re-toasts what you have already seen.
  */
@@ -111,7 +111,7 @@ export type Step = {
   toasts: Notice[];
   /** Held notices handed over together when quiet hours end, or null. */
   digest: Notice[] | null;
-  /** Due notices the center lists: everything but what is snoozed. */
+  /** Due notices: everything but what is snoozed. */
   visible: Notice[];
 };
 

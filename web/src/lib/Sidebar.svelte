@@ -1,191 +1,290 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
-  import BrandMark from "./BrandMark.svelte";
+  import { onMount, tick, type Snippet } from "svelte";
   import Icon from "./Icon.svelte";
+  import { FULLSCREEN_ATTRIBUTE } from "./panelFullscreen";
   import { landing, type Place, type PlaceSection } from "./places";
   import type { AnyView } from "./workspace";
 
   /**
-   * The app's one navigation: the logo (Home) with the open tabs, search, notifications and Settings, the next step, then
-   * every place in four short sections. `[` or the row at its foot folds it to icons, which it also does by itself in a
-   * narrow window; on a phone it is a sheet behind the bar at the bottom. `marks` puts a dot on a place that waits
-   * for you, with why.
+   * The app's one navigation: the search field, the next step, then every place in four short groups. The page has the whole
+   * window; a short line at its left edge says where this is. It comes over the page when the pointer reaches that edge (or
+   * leaves the window there), when the line is pressed and when the keyboard comes to it, and goes when nothing holds it any
+   * more. `[` stands it beside the page. A page with a list of its own (usePageList) has it step back while it is open. On a
+   * phone it is a sheet behind the bar at the bottom. `marks` puts a dot on a place that waits for you, with why.
    */
-  let { sections, current, view, marks, unread, onplace, onsearch, onnotices, onsettings, tabs, next, notices }: {
+  let { sections, current, list, held, marks, onplace, find, next }: {
     sections: PlaceSection[];
     /** The place on screen. */
     current: string | null;
-    view: AnyView;
+    /** The list of its own the page has at the left. */
+    list: "none" | "open" | "folded";
+    /** Something of it is open or is being shown: it stays. */
+    held: boolean;
     marks: Record<string, string>;
-    unread: number;
     onplace: (view: AnyView, newTab: boolean) => void;
-    onsearch: () => void;
-    /** Opens the notification centre; absent when nothing sends any. */
-    onnotices?: () => void;
-    onsettings: () => void;
-    /** The open tabs, beside the logo. */
-    tabs: Snippet;
-    next: Snippet<[boolean]>;
-    notices: Snippet;
+    find: Snippet;
+    next: Snippet;
   } = $props();
 
-  const KEY = "rika.sidebar";
-  const saved = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
-  let pick = $state(saved());
-  let width = $state(innerWidth);
-  /** On a phone: the sheet is out. */
-  let sheet = $state(false);
-  const phone = $derived(width <= 760);
-  const folded = $derived(!phone && (pick === "folded" || (pick !== "open" && width <= 1080)));
-  $effect(() => {
-    void view;
-    sheet = false;
-  });
-  /** Puts the phone's sheet away, for what was chosen in it. */
-  export function close() {
-    sheet = false;
-  }
+  const KEY = "rika.bar";
+  /** How long it waits once the pointer has left it. */
+  const LINGER = 300;
+  /** How near the page's left side counts as its edge: 24 px from the window's, 14 where a list stands there. */
+  const REACH = 16, REACH_LIST = 6;
+  /** No edge is this far in, whatever frame a theme draws around the window. */
+  const FAR = 100;
+  /** This long after the pen, what the desktop app's engine calls a mouse is still the pen (ink/nativePen.ts). */
+  const PEN = 500;
 
+  let side: HTMLElement;
+  let width = $state(innerWidth);
+  const phone = $derived(width <= 760);
+  let pinned = $state((() => { try { return localStorage.getItem(KEY) === "beside"; } catch { return false; } })());
+  /** `[` on a page with a list of its own: beside that page too, until it is left. */
+  let here = $state(false);
+  const own = $derived(list !== "none");
+  const beside = $derived(!phone && (own ? here : pinned));
+  /** Out over the page; on a phone, the sheet. */
+  let out = $state(false);
+  /** The pointer is over it, or left the window at its side. */
+  let over = $state(false);
+  /** The keyboard is in it. */
+  let typed = $state(false);
+  let dragging = $state(false);
+  /** The pointer has been away from the edge since the bar was sent off: only going there again brings it back. */
+  let armed = true;
+  let near = false;
+  let pen = -Infinity;
+  /** What had the keyboard before it came here, and where in its words the caret stood. */
+  let from: HTMLElement | null = null;
+  let caret: Range | null = null;
+  /** The pointer is over a frame that reaches the edge: a page in a frame keeps its pointer to itself, so a strip stands before it. */
+  let framed = $state(false);
+
+  $effect.pre(() => {
+    void [current, own];
+    here = false;
+  });
+  $effect.pre(() => { if (beside) out = false; });
+  $effect.pre(() => { if (held && !beside) out = true; });
+  $effect(() => {
+    if (!out || phone || over || typed || held || dragging) return;
+    const timer = setTimeout(() => leave(), LINGER);
+    return () => clearTimeout(timer);
+  });
+
+  function leave(back = false) {
+    out = false;
+    over = false;
+    armed = !near;
+    const words = caret;
+    caret = null;
+    if (!side.contains(document.activeElement)) return;
+    if (!back || !from?.isConnected) return document.getElementById("main-content")?.focus({ preventScroll: true });
+    from.focus({ preventScroll: true });
+    if (words && from.contains(words.startContainer)) document.getSelection()?.setBaseAndExtent(words.startContainer, words.startOffset, words.endContainer, words.endOffset);
+  }
+  /** Puts it away for what was chosen in it; `back` gives the keyboard to what had it before. */
+  export function close(back = false) {
+    if (out || side.contains(document.activeElement)) leave(back);
+  }
+  /** The keyboard is about to come here. */
+  function remember() {
+    const now = document.activeElement as HTMLElement | null, said = document.getSelection();
+    if (side.contains(now)) return;
+    from = now;
+    caret = now?.isContentEditable && said?.rangeCount ? said.getRangeAt(0).cloneRange() : null;
+  }
+  /** Brings it out, for the keyboard to come to it. */
+  export async function show() {
+    remember();
+    if (!beside) out = true;
+    await tick();
+  }
+  /** Stands it beside the page, or takes it away again. */
   export function toggle() {
-    pick = folded ? "open" : "folded";
-    try { localStorage.setItem(KEY, pick); } catch { /* It still folds in this window. */ }
+    if (phone) return;
+    pinned = here = !beside;
+    try { localStorage.setItem(KEY, pinned ? "beside" : "away"); } catch { /* It still does so in this window. */ }
   }
   function press(event: MouseEvent, to: AnyView) {
     event.preventDefault();
     close();
     onplace(to, event.ctrlKey || event.metaKey);
   }
+
+  const dialog = () => document.querySelector("dialog[open]") !== null;
+  const mouse = (event: PointerEvent) => event.pointerType === "mouse" && performance.now() - pen > PEN;
+  const reach = () => side.offsetLeft + (list === "open" ? REACH_LIST : REACH);
+  /** The pointer is at the edge, by itself: the bar comes, unless the page is alone on the screen or a dialog stands before it. */
+  function come() {
+    if (!armed || beside || document.documentElement.hasAttribute(FULLSCREEN_ATTRIBUTE) || dialog()) return;
+    out = over = true;
+  }
+  function moved(event: PointerEvent) {
+    if (event.pointerType === "pen") pen = performance.now();
+    if (phone) return;
+    const frame = event.target instanceof HTMLIFrameElement ? event.target : null;
+    if (out) over = !frame && event.clientX < 2 * side.offsetLeft + side.offsetWidth;
+    if (!mouse(event)) return;
+    if (frame) framed = frame.getBoundingClientRect().left < reach();
+    else if (framed && event.clientX > reach()) framed = false;
+    near = event.clientX < FAR && event.clientX < reach();
+    // A press that goes to the edge draws or marks there; let go, it brings nothing.
+    if (!near) armed = true;
+    else if (event.buttons) armed = false;
+    else if (!out) come();
+  }
+  /** A window need not be flush with the screen's edge: leaving it on the left is reaching for the bar. */
+  function left(event: PointerEvent) {
+    if (phone) return;
+    framed = false;
+    if (event.clientX < reach()) { if (!event.buttons && mouse(event)) { near = true; if (out) over = true; else come(); } }
+    else over = false;
+  }
+  function pressed(event: PointerEvent) {
+    if (out && !phone && !side.contains(event.target as Node) && !dialog()) leave();
+  }
+  function escape(event: KeyboardEvent) {
+    if (event.key !== "Escape" || event.defaultPrevented || held || dialog() || !(out || (event.target as Element).matches?.(".side input"))) return;
+    event.preventDefault();
+    event.stopPropagation();
+    leave(true);
+  }
+  onMount(() => {
+    const drawn = () => { pen = performance.now(); };
+    window.addEventListener("kitty:pen", drawn);
+    document.documentElement.addEventListener("pointerleave", left);
+    return () => {
+      window.removeEventListener("kitty:pen", drawn);
+      document.documentElement.removeEventListener("pointerleave", left);
+    };
+  });
+
   const PHONE = ["home", "calendar", "study", "rika"];
   const onPhone = $derived(sections.flatMap((section) => section.places).filter((place) => PHONE.includes(place.id)));
 </script>
 
-<svelte:window bind:innerWidth={width} onkeydown={(event) => { if (event.key === "Escape" && sheet && !event.defaultPrevented) sheet = false; }} />
+<svelte:window bind:innerWidth={width} onpointermovecapture={moved} onpointerovercapture={moved} onpointerdowncapture={pressed} onkeydowncapture={escape} onblur={() => (over = false)} />
 
-{#snippet row(place: Place)}
-  <a class="place choice" href={`#${landing(place)}`} aria-current={place.id === current ? "page" : undefined} data-place={place.id}
-    aria-label={marks[place.id] ? `${place.label}, ${marks[place.id]}` : undefined} title={marks[place.id] ?? (folded ? place.label : undefined)} onclick={(event) => press(event, landing(place))}>
-    <Icon name={place.icon} size={17} /><span class="label">{place.label}</span>{#if marks[place.id]}<i class="mark" aria-hidden="true"></i>{/if}
-  </a>
-{/snippet}
-
-<aside class="side pane" class:folded class:sheet aria-label="Sidebar">
-  <div class="head">
-    <div class="brand">
-      <a class="wordmark" href="#today" aria-label="rika! home" title="Home" onclick={(event) => press(event, "today")}>
-        <span class="brand-mark"><BrandMark size={24} /></span>
-        {#if !folded}<span class="word" aria-hidden="true">rika<span class="brand-dot">!</span></span>{/if}
-      </a>
-      {@render tabs()}
-    </div>
-    <div class="tools">
-      <button type="button" class="icon-button" aria-label="Search" title="Search · Ctrl K" onclick={() => { close(); onsearch(); }}><Icon name="search" size={17} /></button>
-      {#if onnotices}<button type="button" class="icon-button" data-notification-anchor aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"} title="Notifications" onclick={() => { close(); onnotices(); }}><Icon name="bell" size={17} />{#if unread}<i class="mark" aria-hidden="true"></i>{/if}</button>{/if}
-      <button type="button" class="icon-button" aria-label="Settings" title="Settings" aria-current={view === "settings" ? "page" : undefined} onclick={() => { close(); onsettings(); }}><Icon name="settings" size={17} /></button>
-    </div>
-  </div>
-  <div class="up">{@render next(folded)}</div>
+{#if !phone && !beside}
+  <button type="button" class="line" class:narrow={list === "open"} hidden={out} tabindex="-1" aria-label="Sidebar" onclick={() => { out = over = true; }}></button>
+  {#if framed && !out}<div class="rim" style:width={`${reach()}px`}></div>{/if}
+{/if}
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions (only holds it out while the keyboard or a drag is in it) -->
+<aside bind:this={side} class="side pane" class:beside class:out aria-label="Sidebar"
+  onpointerdowncapture={remember}
+  onfocusin={(event) => {
+    if (event.relatedTarget !== from && !side.contains(event.relatedTarget as Node | null)) from = event.relatedTarget as HTMLElement | null;
+    typed = (event.target as Element).matches(":focus-visible");
+    if (!beside && !phone) out = true;
+  }}
+  onfocusout={(event) => { if (document.hasFocus() && !side.contains(event.relatedTarget as Node | null)) typed = false; }}
+  ondragstart={() => (dragging = true)} ondragend={() => (dragging = false)}>
+  {@render find()}
+  {@render next()}
   <nav class="places" aria-label="Places">
     {#each sections as section (section.label)}
       <div class="group" role={section.label ? "group" : undefined} aria-label={section.label || undefined}>
-        {#if section.label}<span class="group-label" aria-hidden="true">{section.label}</span>{/if}
         {#each section.places as place (place.id)}{@render row(place)}{/each}
       </div>
     {/each}
   </nav>
-  {#if !phone}
-    <button type="button" class="place choice fold" aria-expanded={!folded} aria-label={folded ? "Expand the sidebar" : "Collapse the sidebar"} title={folded ? "Expand · [" : undefined} onclick={toggle}>
-      <Icon name={folded ? "sidebar-open" : "sidebar-close"} size={17} /><span class="label">Collapse</span><kbd>[</kbd>
-    </button>
-  {/if}
-  {#if !phone}{@render notices()}{/if}
 </aside>
 
+{#snippet row(place: Place)}
+  <a class="place choice" href={`#${landing(place)}`} aria-current={place.id === current ? "page" : undefined} data-place={place.id}
+    aria-label={marks[place.id] ? `${place.label}, ${marks[place.id]}` : undefined} title={marks[place.id]} onclick={(event) => press(event, landing(place))}>
+    <Icon name={place.icon} size={17} /><span class="label">{place.label}</span>{#if marks[place.id]}<i class="waits" aria-hidden="true"></i>{/if}
+  </a>
+{/snippet}
+
 {#if phone}
-  {@render notices()}
   <nav class="phone-bar" aria-label="Main">
     {#each onPhone as place (place.id)}
-      <a class="choice" href={`#${landing(place)}`} aria-current={place.id === current && !sheet ? "page" : undefined} onclick={(event) => press(event, landing(place))}><Icon name={place.icon} size={20} />{place.label}</a>
+      <a class="choice" href={`#${landing(place)}`} aria-current={place.id === current && !out ? "page" : undefined} onclick={(event) => press(event, landing(place))}><Icon name={place.icon} size={20} />{place.label}</a>
     {/each}
-    <button type="button" class="choice" aria-expanded={sheet} onclick={() => (sheet = !sheet)}><Icon name="menu" size={20} />More</button>
+    <button type="button" class="choice" aria-expanded={out} onclick={() => (out = !out)}><Icon name="menu" size={20} />More</button>
   </nav>
 {/if}
 
 <style>
+  /* It lies on the page's left part, in the same cell of the window (App.svelte); beside the page, that steps aside. */
   .side {
-    z-index: 3;
+    z-index: 55;
+    grid-area: 1 / 1;
+    justify-self: start;
     display: flex;
     flex-direction: column;
-    gap: 10px;
     width: 236px;
     min-height: 0;
     padding: 10px 8px 8px;
+    translate: calc(-100% - 2 * var(--gap));
+    opacity: 0;
+    pointer-events: none;
+    /* Away it is still there for the Tab key, so it is only out of sight. */
+    transition: translate 140ms ease-in, opacity 0s 140ms;
   }
-  .head,
-  .brand,
-  .tools {
-    display: flex;
-    align-items: center;
-    gap: 2px;
+  .side:is(.beside, .out) {
+    translate: none;
+    opacity: 1;
+    pointer-events: auto;
+    transition: translate 140ms ease-out;
   }
-  .head {
-    justify-content: space-between;
-    min-height: 34px;
+  .side.out {
+    box-shadow: 0 18px 60px color-mix(in srgb, var(--shadow-tint) 40%, transparent);
   }
-  .wordmark {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    height: 34px;
-    padding: 0 8px 0 5px;
-    border-radius: var(--r-control);
-    color: var(--ink);
-    font: 600 20px/1 var(--font-wordmark);
-    text-decoration: none;
+  /* Glass over a page has to hold back more of it than glass over the backdrop. */
+  :global(:root[data-theme-surface="glass"]) .side.out::before {
+    background: linear-gradient(165deg, color-mix(in srgb, var(--ink) 5%, transparent), transparent 46%), color-mix(in srgb, var(--solid-panel) 84%, transparent);
+    backdrop-filter: blur(24px) saturate(140%);
+    -webkit-backdrop-filter: blur(24px) saturate(140%);
   }
-  .wordmark:hover {
-    background: var(--wash);
+  .line,
+  .rim {
+    z-index: 54;
+    grid-area: 1 / 1;
+    justify-self: start;
+    margin-left: calc(-1 * var(--gap));
+    background: none;
   }
-  .brand-mark {
-    display: grid;
-    place-items: center;
-    color: var(--solid-void);
-  }
-  .brand-dot {
-    color: var(--accent);
-  }
-  .icon-button {
+  /* Room for a pen to hit it, but not over the rows of a list. */
+  .line {
     position: relative;
-    width: 30px;
-    height: 30px;
+    align-self: center;
+    width: 20px;
+    height: 120px;
+    padding: 0;
   }
-  .icon-button[aria-current="page"] {
-    background: var(--wash);
-    color: var(--ink);
+  .line.narrow {
+    width: 14px;
   }
-  .up {
-    display: grid;
-    gap: 4px;
+  .line::before {
+    content: "";
+    position: absolute;
+    top: calc(50% - 13px);
+    left: 3px;
+    width: 2px;
+    height: 26px;
+    background: var(--subtle);
+    transition: background-color 140ms;
   }
-  .up:empty {
-    display: none;
+  .line:hover::before {
+    background: var(--ink);
   }
   .places {
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: 14px;
+    gap: 18px;
     min-height: 0;
+    margin-top: 14px;
     overflow: hidden auto;
     scrollbar-width: none;
   }
   .group {
     display: grid;
     gap: 1px;
-  }
-  .group-label {
-    padding: 0 10px 4px;
-    color: var(--subtle);
-    font: 500 var(--fs-chrome) / 1.4 var(--font-ui);
   }
   .place {
     position: relative;
@@ -215,60 +314,6 @@
     line-height: 1.3;
     text-overflow: ellipsis;
   }
-  /* Something here waits for you. */
-  .mark {
-    flex: none;
-    width: 6px;
-    height: 6px;
-    border-radius: min(2px, var(--r-panel));
-    background: var(--accent);
-  }
-  .icon-button .mark {
-    position: absolute;
-    top: 5px;
-    right: 5px;
-  }
-  .fold {
-    flex: none;
-  }
-  .fold kbd {
-    opacity: 0;
-  }
-  .fold:is(:hover, :focus-visible) kbd {
-    opacity: 1;
-  }
-
-  .folded {
-    width: 56px;
-  }
-  .folded :is(.head, .brand, .tools) {
-    flex-direction: column;
-  }
-  .folded .wordmark {
-    padding: 0 5px;
-  }
-  .folded .head {
-    gap: 8px;
-  }
-  .folded .places {
-    gap: 8px;
-  }
-  .folded .group + .group {
-    padding-top: 8px;
-    border-top: 1px solid var(--hairline);
-  }
-  .folded .place {
-    justify-content: center;
-    padding: 0;
-  }
-  .folded .place .mark {
-    position: absolute;
-    top: 6px;
-    right: 8px;
-  }
-  .folded :is(.label, .group-label, .fold kbd) {
-    display: none;
-  }
 
   @media (max-width: 760px) {
     .side {
@@ -276,16 +321,15 @@
       inset: var(--gap) var(--gap) calc(64px + env(safe-area-inset-bottom));
       z-index: 36;
       width: auto;
+      translate: none;
       visibility: hidden;
-      opacity: 0;
       transition: opacity var(--motion-ms, 140ms) ease;
     }
-    .side::before {
+    .side.side::before {
       background: var(--solid-panel);
     }
-    .side.sheet {
+    .side.out {
       visibility: visible;
-      opacity: 1;
     }
     .side .place {
       min-height: 42px;

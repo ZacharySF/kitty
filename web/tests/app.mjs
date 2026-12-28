@@ -68,6 +68,25 @@ export async function startApp() {
   };
 }
 
+/** Brings the sidebar out over the page, as the pointer does at the window's left edge. */
+export async function reachBar(page) {
+  await page.mouse.move(400, 300);
+  await page.mouse.move(4, 300);
+  await page.locator(".side:is(.out, .beside)").waitFor();
+}
+/** Goes to a place (`name`) through the sidebar. */
+export async function goTo(page, name, options) {
+  await reachBar(page);
+  await page.getByRole("navigation", { name: "Places" }).getByRole("link", { name, exact: true }).click(options);
+}
+/** Ctrl + K: the search field, with the keyboard in it. */
+export async function openSearch(page) {
+  await page.keyboard.press("Control+k");
+  const field = page.getByRole("combobox", { name: "Search", exact: true });
+  await page.waitForFunction(() => document.activeElement?.matches(".side .field input"));
+  return field;
+}
+
 export const rect = (locator) => locator.evaluate((node) => node.getBoundingClientRect().toJSON());
 
 /** Polls until `read()` (a preference the page saved into its build layer) equals `value`. */

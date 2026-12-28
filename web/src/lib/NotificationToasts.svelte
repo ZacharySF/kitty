@@ -4,7 +4,8 @@
   import { SOURCE_LABEL, digestLine, type Notice } from "./notify";
   import ToastStack from "./ui/ToastStack.svelte";
 
-  let { onopen }: { onopen: (notice: Notice) => void } = $props();
+  /** `onlist` shows everything that is new, for a digest of many. */
+  let { onopen, onlist }: { onopen: (notice: Notice) => void; onlist: () => void } = $props();
   const TONE = { calendar: "var(--c1, var(--violet))", job: "var(--c4, var(--violet))", rika: "var(--c2, var(--violet))" } as const;
 
   function open(toast: Toast) {
@@ -12,7 +13,7 @@
     if (toast.notice) {
       notifier.read(toast.notice.key);
       onopen(toast.notice);
-    } else notifier.drawer = true;
+    } else onlist();
   }
   const when = (notice: Notice) => {
     const due = new Date(notice.due);
@@ -20,8 +21,8 @@
   };
 </script>
 
-<!-- Rika's reply stack sits closest to the bar, then the calendar's Undo; reminders stack above them. -->
-<ToastStack items={notifier.toasts} total={TOAST_MS} label="New notifications" offset="calc(var(--rika-toasts, 0px) + var(--calendar-toasts, 0px))"
+<!-- Rika's reply stack sits closest to the corner, then the calendar's Undo and the timer; reminders stack above them. -->
+<ToastStack items={notifier.toasts} total={TOAST_MS} label="New notifications" offset="calc(var(--rika-toasts, 0px) + var(--calendar-toasts, 0px) + var(--timer-toasts, 0px))"
   tone={(toast) => (toast.notice ? TONE[toast.notice.source] : "var(--violet)")} ondismiss={(toast) => notifier.dismiss(toast.id)}>
   {#snippet toast(toast)}
     {@const source = toast.notice?.source}

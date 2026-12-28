@@ -12,7 +12,7 @@
    * one, and the offer of the tour. The tour points at one thing of the window at a time (onboarding.ts); Escape leaves
    * it, and a step whose target is not on screen is passed over. Settings → Accounts opens either again.
    */
-  let { workspace, onview }: { workspace: Bootstrap | null; onview: (view: View) => void } = $props();
+  let { workspace, onview, onsidebar }: { workspace: Bootstrap | null; onview: (view: View) => void; onsidebar: (on: boolean) => void } = $props();
   let account = $state<AccountState | null>(null);
   let mode = $state<"welcome" | "tour" | null>(null);
   let step = $state<"account" | "modules" | "restart" | "tour">("account");
@@ -59,6 +59,7 @@
   const PATIENCE = 2500;
   let going = 1;
   let brought = false;
+  $effect(() => onsidebar(mode === "tour" && !!current.sidebar));
   $effect(() => {
     if (mode !== "tour") return;
     const target = current;
@@ -137,6 +138,8 @@
     window.addEventListener("kitty-onboarding", reopen);
     window.addEventListener("resize", aim);
     window.addEventListener("scroll", aim, true);
+    // The sidebar slides out to a step that points at it.
+    window.addEventListener("transitionend", aim, true);
     document.addEventListener("focusin", keepFocus);
     document.addEventListener("focusout", keepFocus);
     return () => {
@@ -147,6 +150,7 @@
       window.removeEventListener("kitty-onboarding", reopen);
       window.removeEventListener("resize", aim);
       window.removeEventListener("scroll", aim, true);
+      window.removeEventListener("transitionend", aim, true);
       document.removeEventListener("focusin", keepFocus);
       document.removeEventListener("focusout", keepFocus);
     };
