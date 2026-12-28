@@ -253,7 +253,7 @@ test("a repeating task is ticked and reopened, and asks which of its days go", a
   });
 });
 
-test("a pen that slips ticks too, and a finger reaches the x after a tap", async () => {
+test("a pen that slips ticks too, and a finger deletes after a tap", async () => {
   await clear();
   await add("By hand", { due: at(9) });
   await calendar(async (page) => {
@@ -268,9 +268,9 @@ test("a pen that slips ticks too, and a finger reaches the x after a tap", async
     await has("By hand", "done");
     await box(week, "By hand").tap();
     await has("By hand", "todo");
+    // A finger has no hover: a tap opens the task, and Delete stands in it.
     await opener(week, "By hand").tap();
-    await until(() => x(week, "By hand").evaluate((node) => getComputedStyle(node).pointerEvents === "auto"), "the x shows on the tapped task");
-    await x(week, "By hand").tap();
+    await card(page, "Task").getByRole("button", { name: "Delete", exact: true }).tap();
     await until(async () => (await stored("By hand")).length === 0, "the task is gone");
   }, { touch: true });
 });

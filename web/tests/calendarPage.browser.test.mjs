@@ -720,7 +720,7 @@ describe("beside the page", () => {
       await until(async () => (await app.kitty.request(`/calendar/events/${event.id}`)).title === "Whole", "it is kept");
       await page.keyboard.press("Control+PageDown");
       await page.getByRole("button", { name: /^Edit Whole,/ }).waitFor();
-      assert.equal(await card(page).count(), 0);
+      await card(page).waitFor({ state: "detached" });
     });
   });
 
