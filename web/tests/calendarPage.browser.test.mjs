@@ -116,7 +116,8 @@ describe("the page and the sidebar", () => {
       const seen = () => page.locator(".side:is(.out, .beside)").count();
       const hour = await rect(page.locator("[data-hour]").first()), monday = await rect(page.locator(".sheet [data-date]").first());
       for (const x of [hour.left + 1, monday.left + 1]) {
-        await page.mouse.move(x, 420, { steps: 6 });
+        // As a hand does it: slower towards the end.
+        for (const left of [300, 120, 40, 12, 3, 0]) await page.mouse.move(x + left, 420);
         await page.waitForTimeout(250);
         assert.equal(await seen(), 0, `the sidebar comes at ${x}`);
       }
