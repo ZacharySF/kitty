@@ -381,29 +381,43 @@ note, Enter saves and Shift + Enter breaks the line.
 
 ## Calendar
 
-**Adding.** **New event** (`N`) takes a phrase such as `gym tue 6pm 1h` or `lunch with Mira
-fri 12:30 at Café Rose every week`, as an event or a task, and reads back what it
-understood. Click an empty slot, or drag over several, to start at that time.
+The page is your days and nothing else: the month's name, 8 to 5 (longer only where something is), and one row at
+the foot with a line to write in and a pill. The short line under the pill folds it away.
 
-**Moving.** Drag an event or a task to another time or day; drag an event's lower edge to
-change its length. Dropped on the all-day row it becomes all-day, and dropped back on an
-hour it gets a time. A task with a time takes half an hour.
+**Adding.** Start typing anywhere, or press an empty time or drag over several, and write a phrase such as
+`physics lab wed 8`, `gym tue 6pm 1h` or `lunch with Mira fri 12:30 at Café Rose every week`. It stands faintly
+where it will land; Enter puts it there, Escape takes it away. With a time, `all day` or several days it is an
+event, else a task.
 
-**Ticking off.** Press a task's box, on any view, and it is done; press again to reopen it.
-A repeating task then makes its next one, and reopening takes that one back unless you have
-changed it.
+**Going somewhere.** The same line takes `day`, `week`, `month`, `year`, `agenda`, `plan`, `today`, `next`, `back`, a
+month (`march`) or a date (`mar 10`). `←` and `→` step, and so does the wheel.
 
-**Deleting.** Delete or Backspace removes the event or task you clicked or focused; so does
-its **x**. A single one goes at once, with **Undo** for eight seconds and Ctrl + Z after
-that. A repeating one asks which of its days go. Events of read-only calendars (Outlook)
-cannot be changed.
+**Zoom.** Pinch, turn the wheel with Ctrl, or press `+` and `-`: the year, the month, the week and the day grow out of
+each other, towards the day under the pointer. In the month every day keeps the shape its week gives it, without names;
+point at a day to read them, press it to open its week. In the year a day that holds something is brighter.
 
-**Views** are Day, Week, Month, Agenda, Year and Plan (`D W M A Y P`), `J`/`K` step and `T`
-goes back to today. In Year, a day's colour deepens with its booked hours. In Plan, **Plan**
-puts a task into the day's next free half hour between 08:00 and 21:00.
+**Changing.** Press an event or a task and it opens where it stands. Write over its name, its days and time
+(`Mon Wed Fri, 12:40 to 1:30`, `Jan 28, 2 to 3:15`, or a day alone for all day), its place or its note. **More** has the
+rest: repeat, calendar, class and colour, reminder, link, people, files, privacy, time zone. Everything is kept as you
+leave it, and **Undo** takes the last change back. Enter, Escape or a press beside it makes it small again. What is not
+understood turns grey and changes nothing. A repeating event asks once which days you mean; writing several weekdays
+makes an event repeat. Events of read-only calendars (Outlook) open the same way and cannot be changed.
 
-The **⋯** menu has search, the side panel (`]`: a small month and the tasks without a time,
-to drag onto the grid), **Calendars** (show, add, rename, colour, and the time zone the page
+**Moving.** Drag an event or a task to another time or day, with the mouse, a pen or a finger; drag an event's lower
+edge to change its length. Dropped over the hours it becomes all-day, and dropped back on an hour it gets a time.
+
+**Ticking off.** Press a task's box and it is done; press again to reopen it. A repeating task then makes its next one,
+and reopening takes that one back unless you have changed it.
+
+**Deleting.** Delete or Backspace removes the event or task you clicked or focused; so do its **x** and the **Delete** in
+it when it is open. A single one goes at once, with **Undo** for eight seconds and Ctrl + Z after that. A repeating one
+asks which of its days go.
+
+**Agenda** lists a month's days one after the other, **Plan** puts a task into the day's next free half hour between 08:00
+and 21:00; write their names in the line, or find them in search.
+
+The **⋯** in the pill has search, the side panel (`]`: a small month and the tasks without a time,
+to drag onto a time), full screen, **Calendars** (show, add, rename, colour, and the time zone the page
 shows), **All tasks** and **Import and sync**.
 
 **Colours.** An event or calendar linked to a class takes the class's colour. Others use

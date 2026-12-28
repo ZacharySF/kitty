@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, type Snippet } from "svelte";
+  import { onMount, tick, untrack, type Snippet } from "svelte";
   import { Tween } from "svelte/motion";
   import { fade } from "../dither";
   import { still } from "../motion";
@@ -39,15 +39,17 @@
   let root = $state<HTMLElement>();
   let inner = $state(0);
   let shut = $state(false);
-  let from = $state.raw(place.home()!);
+  const start = untrack(() => place.home())!;
+  let from = $state.raw(start);
   /** Grown from its own place to the side with room, inside the page and over its foot. */
   const end = $derived.by(() => {
     const { w: across, h: down } = place.page, w = Math.min(WIDE, across - 16), h = Math.min(inner + 8 + DOTS, down - 18);
     return { x: Math.max(8, from.x + w > across - 16 ? from.x + from.w - w : from.x), y: Math.max(8, Math.min(from.y, down - 10 - h)), w, h };
   });
-  const box = new Tween({ ...place.home()!, solid: place.home()!.solid, seen: 0 }, { duration: 160, easing: ease });
+  const box = new Tween({ ...start, seen: 0 }, { duration: 160, easing: ease });
+  let moving: Promise<void> | undefined;
   $effect(() => {
-    void box.set(shut ? { ...from, seen: 0 } : { ...end, solid: end.h - DOTS, seen: 1 }, still() ? { duration: 0 } : undefined);
+    moving = box.set(shut ? { ...from, seen: 0 } : { ...end, solid: end.h - DOTS, seen: 1 }, still() ? { duration: 0 } : undefined);
   });
   // A thing that was changed stands elsewhere: it is there that it grows small again.
   $effect(() => { from = place.home() ?? from; });
@@ -85,7 +87,8 @@
     shut = true;
     if (home) {
       from = home;
-      await box.set({ ...home, seen: 0 }, still() ? { duration: 0 } : undefined);
+      await tick();
+      await moving;
     }
     onclosed();
     if (within) place.focus();

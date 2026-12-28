@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { untrack } from "svelte";
   import Select from "../ui/Select.svelte";
   import { safeUrl } from "../api";
   import ColorField from "./ColorField.svelte";
@@ -166,7 +165,7 @@
     outOfOffice: { outOfOfficeProperties: { autoDeclineMode: "declineNone" } },
     workingLocation: { workingLocationProperties: { type: "homeOffice", homeOffice: {} } },
   };
-  const source = untrack(() => event.source_url) ? safeUrl(event.source_url!) : undefined;
+  const source = $derived(event.source_url ? safeUrl(event.source_url) : undefined);
   const link = $derived(event.url ? safeUrl(event.url) : undefined);
   const bad = $derived(!readWhen(typed.text("when"), span, event.rrule));
 </script>
