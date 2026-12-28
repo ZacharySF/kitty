@@ -91,6 +91,8 @@ pub struct Front {
     pub bootstrap: crate::bootstrap::Bootstrap,
     /// The Content-Security-Policy every answer carries ([`csp`]).
     pub csp: HeaderValue,
+    /// Where Study's door is when that is no longer where the worker thinks (crate::cram).
+    pub study: crate::cram::Moved,
 }
 
 /// A refusal the Python server would also send: status, message and extra headers.
@@ -626,7 +628,7 @@ impl Front {
         for name in HOP_BY_HOP {
             parts.headers.remove(*name);
         }
-        Ok(Response::from_parts(parts, incoming.boxed()))
+        Ok(self.study.told(&target, Response::from_parts(parts, incoming.boxed())).await)
     }
 
     async fn forward_upgrade(&self, request: &mut Request<Incoming>, target: String, peer_port: u16) -> Result<Response<Body>, Refusal> {
