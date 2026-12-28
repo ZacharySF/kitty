@@ -1,7 +1,7 @@
 /**
- * The microphone for Rika's voice input (docs/rika-design.md Q5 A). The page captures
- * with getUserMedia and hands the backend 16 kHz mono little-endian 16-bit PCM over
- * Rika's WebSocket; transcription runs on this computer (kitty.core.rika.voice).
+ * The microphone: for Rika's voice input (docs/rika-design.md Q5 A) and for what is recorded on a drawing page
+ * (ink/hearing.svelte.ts). The page captures with getUserMedia and gives 16 kHz mono little-endian 16-bit PCM. Rika's goes
+ * to the backend over her WebSocket; transcription runs on this computer (kitty.core.rika.voice).
  *
  * Capture uses a ScriptProcessorNode rather than an AudioWorklet: the desktop webview
  * (WebKitGTK) and Chromium both run it, and it needs no worklet module, which the app's
@@ -66,16 +66,17 @@ export class Mic {
   private context: AudioContext | null = null;
   private stopped = false;
 
-  async start(frame: (pcm: ArrayBuffer) => void) {
+  /** `far`: whoever speaks is across a room, and what a headset's filters take for noise is wanted. */
+  async start(frame: (pcm: ArrayBuffer) => void, { far = false } = {}) {
     if (!navigator.mediaDevices?.getUserMedia) throw new MicError("This window cannot use a microphone");
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({
-        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        audio: { channelCount: 1, echoCancellation: !far, noiseSuppression: !far, autoGainControl: true },
       });
     } catch (cause) {
       const name = (cause as DOMException)?.name;
       throw new MicError(
-        name === "NotAllowedError" || name === "SecurityError" ? "Microphone access was denied; allow it to talk to Rika"
+        name === "NotAllowedError" || name === "SecurityError" ? "Microphone access was denied"
           : name === "NotFoundError" ? "No microphone was found" : "The microphone could not be opened",
       );
     }
