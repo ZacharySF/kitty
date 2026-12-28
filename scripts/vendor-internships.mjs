@@ -3,6 +3,7 @@
 // Then run `node --test web/tests/resumeScore.test.mjs` and `uv run pytest tests/test_job_facts.py`: they say what an update moves.
 //
 //   node scripts/vendor-internships.mjs <commit> [a clone to read it from instead of GitHub]
+// The commit is one of its main, or of a pull request there that waits to be merged.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";

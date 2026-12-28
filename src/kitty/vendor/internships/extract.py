@@ -48,7 +48,7 @@ def sentence_at(text, start, end, limit=230):
 
 # ---------------------------------------------------------------- is it an internship?
 
-IS_INTERN = re.compile(r"\b(interns?|internships?|co-?ops?|co op|summer (?:analyst|associate|scholar|fellow)|student (?:engineer|researcher|trainee)|externs?|externships?)\b", re.I)
+IS_INTERN = re.compile(r"\b(interns?|internships?|co-?ops?|co op|summer (?:analyst|associate|scholar|fellow)|student (?:engineer|researcher|trainee)|externs?|externships?|(?:part-time|college) student(?=\s*(?:[-–—(]|$)))\b", re.I)
 NOT_INTERN = re.compile(
     r"\bintern(?:ship)?s?\s*(?:&|and|/)?\s*(?:program|programme|recruit\w*|early careers?|talent)?\s*(?:manager|coordinator|director|recruiter|supervisor|specialist|advisor|lead|instructor|preceptor)\b|"
     r"\b(?:manager|director|coordinator|supervisor|head|recruiter|faculty|professor|instructor|lecturer|advisor)\b\s*(?:of|for|,)\s*(?:\w+\s){0,2}(?:interns|internships|intern(?:ship)? program\w*|co-?op program\w*)\b|"
@@ -255,14 +255,19 @@ def eligibility(title, text):
 # ---------------------------------------------------------------- pay
 
 _NUM = r"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s?([kK])?\b"
-MONEY = re.compile(rf"(?:US)?\$\s?{_NUM}(?:\s*(?:USD|/\s?(?:hr|hour|month|week|year|yr))?\s*(?:-|–|—|to|and|through)\s*(?:US)?\$?\s?{_NUM})?", re.I)
-PERIOD_AFTER = re.compile(r"^[\s.,)*USDusd]{0,8}(?:gross\s+)?(?:(?:/|per|an?|each|-)\s*)?(hour|hr|month|mo\b|week|wk|year|yr|annum|annual|day|pay period|semester|summer|term)", re.I)
+_TO = r"--?|–|—|to|and|through"
+MONEY = re.compile(rf"(?:US)?\$\s?{_NUM}(?:\s*(?:USD|(?:/|per|an)\s?(hr|hour|month|week|year|yr))?\s*({_TO})\s*(?:max(?:imum)?:?\s*)?(?:US)?\$?\s?{_NUM})?", re.I)
+# Dollars without a $: "20 USD - 71 USD", "30.74 - 30.74 USD", "USD 35.00 - 46.00". _dollars writes it in front, where MONEY looks for it.
+USD = re.compile(rf"\bUSD\s?\$?\s?(?=\d)|(?<![\d.,$])(?:(\d[\d,.]*\s?k?)(\s*(?:{_TO})\s*))?(\d[\d,.]*\s?k?)\s?USD\b", re.I)
+SPLIT = re.compile(r"(?<=\$)\s?\d(?: ?\d)* \.(?=\d\d\b)")  # "$2 1 .00": the page's tags cut the number
+PERIOD_AFTER = re.compile(r"^[\s.,)*USDusd]{0,8}(?:gross\s+)?(?:(?:/|per|an?|each|-)\s*)?(hour|hr|month|mo\b|week|wk|year|yr|annum|annual|day|pay period|semester|summer|term|bi-?week)", re.I)
 PERIOD_NEAR = [("hour", re.compile(r"hourly|per hour|/ ?h(?:ou)?r|an hour", re.I)), ("month", re.compile(r"monthly|per month|/ ?mo(?:nth)?\b", re.I)),
-               ("week", re.compile(r"weekly|per week|/ ?w(?:ee)?k", re.I)), ("year", re.compile(r"annual|per year|yearly|/ ?y(?:ea)?r|per annum|salary", re.I))]
+               ("biweek", re.compile(r"\bbi-?weekly (?:base |gross )?(?:pay|salary|rate|range|wage|compensation|stipend)", re.I)), ("week", re.compile(r"(?<!bi)(?<!bi-)weekly|per week|/ ?w(?:ee)?k", re.I)), ("year", re.compile(r"annual|per year|yearly|/ ?y(?:ea)?r|per annum|salary", re.I))]
 PAY_WORD = re.compile(r"\b(pay|paid|compensation|salary|wage|rate|hourly|earn|range|stipend)\b", re.I)
-NOT_PAY = re.compile(r"^\s*\+?\s*(?:million|billion|trillion|[MB]\b|bn\b|MM\b)|^.{0,25}\b(?:revenue|in sales|assets|portfolio|budget|deductible|referral|sign|scholarship|gift|reimburse|toward|401|relocation|housing|bonus|discount|tuition)", re.I)
+NOT_PAY = re.compile(r"^\s*\+?\s*(?:million|billion|trillion|[MB]\b|bn\b|MM\b)|^(?:(?!\bplus\b)[^+,;(\n]){0,25}\b(?:revenue|in sales|assets|portfolio|budget|deductible|referral|sign|scholarship|gift|reimburse|toward|401|relocation|housing|bonus|discount|tuition|meals?\b|commut)", re.I)
+REPAID = re.compile(r"\breimburs\w+[^.;:$]{0,30}$", re.I)
 UNPAID = re.compile(r"\b(?:this (?:is an?|internship is|position is|role is)|an|is)\s+unpaid\b|\bunpaid (?:internship|position|intern\b|role|opportunity|volunteer)|\b(?:for|academic|school|course) credit only|\bnot a paid\b|\bno (?:monetary )?compensation\b|\bnon-?paid\b", re.I)
-BOUNDS = {"hour": (7, 220), "day": (56, 1600), "week": (250, 9000), "month": (900, 30000), "year": (15000, 400000)}
+BOUNDS = {"hour": (7, 220), "day": (56, 1600), "week": (250, 9000), "biweek": (500, 18000), "month": (900, 30000), "year": (15000, 400000)}
 TO_HOUR = {"hour": 1, "day": 8, "week": 40, "month": 173.33, "year": 2080}
 
 
@@ -279,30 +284,46 @@ def _period_for(lo, hint=None):
     return None
 
 
+def _dollars(m):
+    low, to, high = m.groups()
+    return "$" if not high else "$" + low + to + "$" + high if low else "$" + high
+
+
 def pay_from_text(text):
+    text = USD.sub(_dollars, SPLIT.sub(lambda m: m[0].replace(" ", ""), text))
     for m in MONEY.finditer(text):
+        low, low_k, between, to, high, high_k = m.groups()
         after = text[m.end():m.end() + 45]
-        if NOT_PAY.search(after):
-            continue
         before = text[max(0, m.start() - 110):m.start()]
-        lo = _f(m.group(1), m.group(2) or (m.group(4) if m.group(3) and float(m.group(1).replace(",", "")) < 1000 else None))
-        hi = _f(m.group(3), m.group(4)) if m.group(3) else lo
+        if NOT_PAY.search(after) and not between or REPAID.search(before):
+            continue
+        lo = _f(low, low_k or (high_k if high and float(low.replace(",", "")) < 1000 else None))
+        hi = _f(high, high_k) if high else lo
         p = PERIOD_AFTER.search(after)
+        stated = p.group(1) if p else between
+        if between and not p and to.lower() == "and":
+            hi = lo  # "$18 per hour and $100 for ...": two sums, not a range
         period = None
-        if p:
-            w = p.group(1).lower()
+        if stated:
+            w = stated.lower()
             if w in ("semester", "summer", "term", "pay period"):
                 continue
-            period = {"h": "hour", "m": "month", "w": "week", "y": "year", "a": "year", "d": "day"}[w[0]]
-        elif PAY_WORD.search(before) or PAY_WORD.search(after):
+            period = {"h": "hour", "m": "month", "w": "week", "y": "year", "a": "year", "d": "day", "b": "biweek"}[w[0]]
+        elif PAY_WORD.search(before) or PAY_WORD.search(after) or high and re.match(r"\s*USD\b", after):
             near = before[-80:] + " " + after
             hint = next((n for n, rx in PERIOD_NEAR if rx.search(near) and BOUNDS[n][0] <= lo <= BOUNDS[n][1]), None)
-            period = hint or (_period_for(lo) if m.group(3) else None)
-        if not period or not BOUNDS[period][0] <= lo <= BOUNDS[period][1]:
+            period = hint or (_period_for(lo) if high else None)
+        if not period:
             continue
-        if hi < lo or hi > BOUNDS[period][1]:
+        if period == "year" and high and hi <= BOUNDS["hour"][1] and PAY_WORD.search(before):
+            period = "hour"  # "Salary Range: $21.00 - $21.00 /Yr", an hour's pay with the wrong unit
+        least, most = BOUNDS[period]
+        if hi < lo or hi > most:
             hi = lo
-        return lo, hi, period
+        # Pay before tips starts lower: "$5 - $7 per hour" is known by its upper end
+        if not least <= lo <= most and not (stated and period == "hour" and 1 <= lo < least <= hi):
+            continue
+        return (lo / 2, hi / 2, "week") if period == "biweek" else (lo, hi, period)
     return None
 
 
@@ -583,6 +604,15 @@ def states(location):
     return found
 
 
+PLACED = re.compile(r"[^,;]+, [A-Z0-9]{1,3}, ([A-Z]{2})(?:, [\w -]+)?")
+
+
+def place_country(loc):
+    """The country of a place written the SuccessFactors way, 'Ottawa, ON, CA, K2K 3G7' or 'Muscat, MA, OM', or None. Read as states, those are California and Massachusetts."""
+    m = PLACED.fullmatch(loc or "")
+    return m[1] if m else None
+
+
 def in_us(loc, country, text=None):
     """Is a posting in the US? The country the source gives decides. Without one, the place must show it. Nothing in the place says where it is
     (remote, unplaced): then only a text that talks about the US counts. text=None means the text is not read yet, so those might still count."""
@@ -633,12 +663,25 @@ def snippet(text, limit=260):
     return s if len(s) <= limit else s[:limit].rsplit(" ", 1)[0] + "…"
 
 
+def graduate_only(job):
+    """A posting that reads as an internship in the US and is only for graduate students."""
+    title, text = html.unescape(job.get("title") or ""), plain(job.get("description"))
+    rec = facts(job, title, text)
+    return bool(rec) and rec["cc"] == "US" and not keep(rec)
+
+
 def extract(job):
     """Raw job dict -> record dict, or None when it is not an internship."""
     title = re.sub(r"\s+", " ", html.unescape(job.get("title") or "")).strip()
     text = plain(job.get("description"))
     if not title or not is_internship(title, text, job.get("employment_type") == "INTERN" or job.get("engagement_type") == "internship"):
         return None
+    rec = facts(job, title, text)
+    return rec if rec and keep(rec) else None
+
+
+def facts(job, title, text):
+    """What a posting says, whatever kind of job it is (jobs.py reads full-time ones with it), or None when it is not in the US."""
     text = text[:20000]
     posted = None
     if job.get("posted_at"):
@@ -671,7 +714,7 @@ def extract(job):
         rate = TO_HOUR[p["per"]]
         rec["pay"] = [round(p["lo"], 2), round(p["hi"], 2), p["per"], p["cur"]]
         rec["hr"] = round(p["lo"] / rate, 2), round(p["hi"] / rate, 2)
-    return rec if keep(rec) else None
+    return rec
 
 
 def keep(rec):
@@ -679,4 +722,6 @@ def keep(rec):
     One that names only high school or only graduate levels goes; one open to undergraduates and others stays.
     Also applied to saved records, which were built before these limits."""
     lv = rec["lv"]
+    if rec["src"] == "successfactors" and place_country(rec["loc"]) not in (None, "US"):
+        return False
     return rec["cc"] == "US" and (not lv or bool(lv & UNDERGRAD) or bool(rec["ug"]))
