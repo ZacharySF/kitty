@@ -10,6 +10,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 import { chromium } from "playwright-core";
+import { openSearch } from "./app.mjs";
 import { routeBuild } from "./buildRoutes.mjs";
 import { announcement, authorize, exchange } from "./kittyServer.js";
 
@@ -419,13 +420,11 @@ describe("Morning brief", () => {
   test("Ctrl K offers Morning brief and Goals", async () => {
     const { page, problems, context } = await open("#today");
     await page.locator(".home").getByRole("button", { name: /^Morning brief/ }).waitFor({ timeout: 60_000 });
-    await page.keyboard.press("Control+k");
-    await page.getByRole("combobox", { name: /^Search pages/ }).fill("Morning brief");
+    await (await openSearch(page)).fill("Morning brief");
     await page.keyboard.press("Enter");
     const { brief } = await call("/rika/brief");
     await page.getByRole("link", { name: new RegExp(brief.items[0].title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) }).first().waitFor();
-    await page.keyboard.press("Control+k");
-    await page.getByRole("combobox", { name: /^Search pages/ }).fill("Goals");
+    await (await openSearch(page)).fill("Goals");
     await page.keyboard.press("Enter");
     await goalList(page).waitFor();
     assert.deepEqual(problems, []);
