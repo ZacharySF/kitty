@@ -1,5 +1,4 @@
 The resume score and the reading simulation of https://github.com/kalebtkim/internships (MIT, see LICENSE)
-commit 9a263877ae2542ba5171e763c880f6edc72acdf0
+commit cdab2a7afb01ad5f4a9c7d16c321c25d5440d680
 
-Copied by scripts/vendor-internships.mjs, which also names what differs: 2 files with a fix proposed there, and
-site/reviewer/needs.js with the names of the roles only. index.js and index.d.ts are rika!'s.
+Copied by scripts/vendor-internships.mjs. site/reviewer/needs.js has the names of the roles only; index.js and index.d.ts are rika!'s.

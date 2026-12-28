@@ -18,11 +18,15 @@
 //!
 //! The Python side finds and starts Cram (`kitty.web_cram`) and names the door among its frames
 //! (`frame_ports`) while Study may show it; only then is the door served.
+//!
+//! While another program has the usual port, the door is at any free one and waits for the usual.
+//! From the moment it has that too, the page is told that address; a Study that is open keeps the
+//! first one, which is served to the end.
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -37,15 +41,19 @@ use serde::{Deserialize, Serialize};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Mutex;
 
-use crate::front::{Body, HOP_BY_HOP};
+use crate::front::{send_json, Body, HOP_BY_HOP};
 use crate::packs::write_atomic;
 use crate::private::Mode;
 
 /// Where Cram listens unless `$KITTY_CRAM_PORT` says otherwise (`cram_server::DEFAULT_PORT`).
 const CRAM: u16 = 7357;
 /// The same port at every start, so that what a browser allowed this address (the microphone)
-/// stays allowed; a second rika! and a demo take any free one.
+/// stays allowed. `$KITTY_STUDY_PORT` names another; 0 is any free one, as a demo's is.
 const DOOR: u16 = 7358;
+/// How often a door that waits for its usual port tries it.
+const AGAIN: Duration = Duration::from_secs(1);
+/// The routes that say where the door is (`kitty.web_cram`).
+const TOLD: &[&str] = &["/api/cram", "/api/cram/start"];
 const SCRIPT: &str = "/_rika/bridge.js";
 /// Where the script hands over what Cram stored in its page, and its file in the workspace's `.private/`.
 const KEPT: &str = "/_rika/kept";
@@ -62,14 +70,19 @@ const VALIDATORS: &[&str] = &["if-none-match", "if-modified-since"];
 
 pub struct Door {
     listener: TcpListener,
+    /// Where it is from the start, which is what the worker is told.
     pub port: u16,
+    /// The usual port, while another program has it.
+    pub awaited: Option<u16>,
     cram: u16,
 }
 
-/// What each request is answered with: the door's address, Cram's, and the rika! that may frame it.
+/// The usual port, once a door that waited for it is there too.
+#[derive(Clone, Default)]
+pub struct Moved(Arc<OnceLock<u16>>);
+
+/// What each request is answered with: Cram's address, and the rika! that may frame it.
 struct Pass {
-    authority: String,
-    origin: String,
     cram: String,
     script: Vec<u8>,
     app: String,
@@ -89,51 +102,67 @@ struct Kept {
 
 impl Door {
     pub async fn open(demo: bool) -> Option<Self> {
-        Self::beside(std::env::var("KITTY_CRAM_PORT").ok().and_then(|port| port.parse().ok()).unwrap_or(CRAM), demo).await
+        let named = |name: &str| std::env::var(name).ok().and_then(|port| port.parse().ok());
+        let cram = named("KITTY_CRAM_PORT").unwrap_or(CRAM);
+        let usual = named("KITTY_STUDY_PORT").unwrap_or(DOOR);
+        // A Cram that has the usual port keeps it, even while it is not running.
+        Self::beside(cram, if demo || cram == usual { 0 } else { usual }).await
     }
 
-    async fn beside(cram: u16, demo: bool) -> Option<Self> {
-        let usual = if demo || cram == DOOR { None } else { TcpListener::bind(("127.0.0.1", DOOR)).await.ok() };
-        let listener = match usual {
-            Some(listener) => listener,
-            None => TcpListener::bind(("127.0.0.1", 0)).await.ok()?,
+    async fn beside(cram: u16, usual: u16) -> Option<Self> {
+        let (listener, awaited) = match TcpListener::bind(("127.0.0.1", usual)).await {
+            Ok(listener) => (listener, None),
+            Err(_) => (TcpListener::bind(("127.0.0.1", 0)).await.ok()?, Some(usual)),
         };
         let port = listener.local_addr().ok()?.port();
-        Some(Self { listener, port, cram })
+        Some(Self { listener, port, awaited, cram })
     }
 
     /// Serves the door to rika!'s page at `app` for as long as this process runs; `private` is the
     /// workspace's `.private/`.
-    pub fn serve(self, app: &str, private: PathBuf) {
-        let authority = format!("127.0.0.1:{}", self.port);
+    pub fn serve(self, app: &str, private: PathBuf) -> Moved {
         let pass = Arc::new(Pass {
-            origin: format!("http://{authority}"),
-            authority,
             cram: format!("127.0.0.1:{}", self.cram),
             script: include_str!("bridge.js").replace("\"APP_ORIGIN\"", &serde_json::json!(app).to_string()).into_bytes(),
             app: app.to_owned(),
             private,
             newest: Mutex::new(0),
         });
-        tokio::spawn(async move {
-            loop {
-                let Ok((stream, _)) = self.listener.accept().await else { continue };
-                let _ = stream.set_nodelay(true);
-                let pass = pass.clone();
-                tokio::spawn(async move {
-                    let service = service_fn(move |request| {
-                        let pass = pass.clone();
-                        async move { Ok::<_, Infallible>(pass.answer(request).await) }
-                    });
-                    let _ = http1::Builder::new()
-                        .timer(TokioTimer::new())
-                        .header_read_timeout(Duration::from_secs(10))
-                        .serve_connection(TokioIo::new(stream), service)
-                        .with_upgrades()
-                        .await;
-                });
+        let moved = Moved::default();
+        if let Some(usual) = self.awaited {
+            let (pass, moved) = (pass.clone(), moved.clone());
+            tokio::spawn(async move {
+                let listener = loop {
+                    tokio::time::sleep(AGAIN).await;
+                    if let Ok(listener) = TcpListener::bind(("127.0.0.1", usual)).await {
+                        break listener;
+                    }
+                };
+                let _ = moved.0.set(usual);
+                pass.serve(listener, usual).await;
+            });
+        }
+        tokio::spawn(pass.serve(self.listener, self.port));
+        moved
+    }
+}
+
+impl Moved {
+    /// The worker's answer about Cram, naming the usual address once the door is there: the
+    /// worker knows only the one it was started with.
+    pub async fn told(&self, path: &str, response: Response<Body>) -> Response<Body> {
+        let Some(port) = self.0.get().filter(|_| TOLD.contains(&path) && response.status() == StatusCode::OK) else { return response };
+        let (parts, answer) = response.into_parts();
+        let Ok(data) = answer.collect().await.map(|data| data.to_bytes()) else {
+            return plain(StatusCode::BAD_GATEWAY, "text/plain; charset=utf-8", "The answer about Cram did not arrive whole.");
+        };
+        match serde_json::from_slice::<serde_json::Value>(&data) {
+            Ok(mut state) if state["url"].is_string() => {
+                state["url"] = format!("http://127.0.0.1:{port}").into();
+                send_json(StatusCode::OK, &state, false)
             }
-        });
+            _ => Response::from_parts(parts, body(data)),
+        }
     }
 }
 
@@ -164,22 +193,43 @@ fn with_script(page: &[u8], kept: Option<&str>) -> Vec<u8> {
     [&page[..head], format!("<script src=\"{SCRIPT}\"{kept}></script>").as_bytes(), &page[head..]].concat()
 }
 
+/// Cram's own rule for who may ask (`guard.rs`), for the door's address `at`; a request that names
+/// another page's Origin is refused even when it only reads.
+fn allows(at: &str, method: &Method, headers: &HeaderMap) -> bool {
+    let all = |name: &str| headers.get_all(name).iter().map(|value| value.to_str().unwrap_or("")).collect::<Vec<_>>();
+    let from = all("origin");
+    all("host") == [at]
+        && match from.as_slice() {
+            [] => matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS) || matches!(all("sec-fetch-site").as_slice(), ["same-origin" | "none"]),
+            [origin] => origin.strip_prefix("http://") == Some(at),
+            _ => false,
+        }
+}
+
 impl Pass {
-    /// Cram's own rule for who may ask (`guard.rs`), for the door's address; a request that names
-    /// another page's Origin is refused even when it only reads.
-    fn allows(&self, method: &Method, headers: &HeaderMap) -> bool {
-        let all = |name: &str| headers.get_all(name).iter().map(|value| value.to_str().unwrap_or("")).collect::<Vec<_>>();
-        let from = all("origin");
-        all("host") == [self.authority.as_str()]
-            && match from.as_slice() {
-                [] => matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS) || matches!(all("sec-fetch-site").as_slice(), ["same-origin" | "none"]),
-                [origin] => *origin == self.origin,
-                _ => false,
-            }
+    async fn serve(self: Arc<Self>, listener: TcpListener, port: u16) {
+        let at: Arc<str> = format!("127.0.0.1:{port}").into();
+        loop {
+            let Ok((stream, _)) = listener.accept().await else { continue };
+            let _ = stream.set_nodelay(true);
+            let (pass, at) = (self.clone(), at.clone());
+            tokio::spawn(async move {
+                let service = service_fn(move |request| {
+                    let (pass, at) = (pass.clone(), at.clone());
+                    async move { Ok::<_, Infallible>(pass.answer(&at, request).await) }
+                });
+                let _ = http1::Builder::new()
+                    .timer(TokioTimer::new())
+                    .header_read_timeout(Duration::from_secs(10))
+                    .serve_connection(TokioIo::new(stream), service)
+                    .with_upgrades()
+                    .await;
+            });
+        }
     }
 
-    async fn answer(&self, mut request: Request<Incoming>) -> Response<Body> {
-        if !self.allows(request.method(), request.headers()) {
+    async fn answer(&self, at: &str, mut request: Request<Incoming>) -> Response<Body> {
+        if !allows(at, request.method(), request.headers()) {
             return plain(StatusCode::FORBIDDEN, "text/plain; charset=utf-8", "Study answers rika!'s own page only.");
         }
         if request.uri().path() == SCRIPT {
@@ -299,6 +349,8 @@ impl Pass {
 
 #[cfg(test)]
 mod tests {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
     use super::*;
 
     const APP: &str = "http://127.0.0.1:43210";
@@ -314,10 +366,80 @@ mod tests {
         }
     }
 
+    /// A stand-in for Cram: every connection may ask as often as it likes, and is told "CRAM".
+    async fn cram() -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            loop {
+                let (stream, _) = listener.accept().await.unwrap();
+                let service = service_fn(|_| async { Ok::<_, Infallible>(plain(StatusCode::OK, "text/plain", "CRAM")) });
+                tokio::spawn(http1::Builder::new().serve_connection(TokioIo::new(stream), service));
+            }
+        });
+        port
+    }
+
+    /// Asks over a connection that is open already, as a page at `named` would.
+    async fn ask(stream: &mut TcpStream, named: u16) -> String {
+        stream.write_all(format!("GET /api/courses HTTP/1.1\r\nHost: 127.0.0.1:{named}\r\n\r\n").as_bytes()).await.unwrap();
+        let (mut answer, mut part) = (Vec::new(), [0; 4096]);
+        while !answer.ends_with(b"CRAM") && !answer.ends_with(b"only.") {
+            let count = stream.read(&mut part).await.unwrap();
+            assert!(count > 0, "the connection ended: {}", String::from_utf8_lossy(&answer));
+            answer.extend_from_slice(&part[..count]);
+        }
+        String::from_utf8(answer).unwrap().lines().next().unwrap().to_owned()
+    }
+
+    async fn connect(port: u16) -> TcpStream {
+        TcpStream::connect(("127.0.0.1", port)).await.unwrap()
+    }
+
     #[tokio::test]
-    async fn the_usual_port_is_left_to_the_workspace_and_to_a_cram_that_has_it() {
-        let (demo, taken) = (Door::beside(CRAM, true).await.unwrap(), Door::beside(DOOR, false).await.unwrap());
-        assert!(demo.port != DOOR && taken.port != DOOR && demo.port != taken.port);
+    async fn a_free_port_is_taken_at_once_and_any_free_one_waits_for_nothing() {
+        let free = TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().port();
+        let door = Door::beside(1, free).await.unwrap();
+        assert_eq!((door.port, door.awaited), (free, None));
+        let any = Door::beside(1, 0).await.unwrap();
+        assert!(any.port != 0 && any.port != free && any.awaited.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_taken_port_is_taken_over_when_it_is_free_and_an_open_study_stays_where_it_is() {
+        let other = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let usual = other.local_addr().unwrap().port();
+        let door = Door::beside(cram().await, usual).await.unwrap();
+        let first = door.port;
+        assert!(first != usual && door.awaited == Some(usual));
+        let moved = door.serve(APP, PathBuf::new());
+        let mut open = connect(first).await;
+        assert_eq!(ask(&mut open, first).await, "HTTP/1.1 200 OK");
+        let worker = || plain(StatusCode::OK, "application/json", format!(r#"{{"state":"running","url":"http://127.0.0.1:{first}","problem":null}}"#));
+        let told = |path: &'static str, answer: Response<Body>| {
+            let moved = moved.clone();
+            async move { String::from_utf8(moved.told(path, answer).await.collect().await.unwrap().to_bytes().to_vec()).unwrap() }
+        };
+
+        // Still taken after it was tried: the page is told the address that works.
+        tokio::time::sleep(AGAIN + AGAIN / 2).await;
+        assert!(told("/api/cram", worker()).await.contains(&format!("127.0.0.1:{first}\"")));
+
+        drop(other);
+        tokio::time::timeout(AGAIN * 10, async { while moved.0.get().is_none() { tokio::time::sleep(AGAIN / 20).await } }).await.expect("the freed port is taken over");
+        for &path in TOLD {
+            assert_eq!(told(path, worker()).await, format!(r#"{{"state":"running","url":"http://127.0.0.1:{usual}","problem":null}}"#));
+        }
+        // Study may be switched off, and other answers are not about the door.
+        let none = r#"{"state":"missing","url":null,"problem":null}"#;
+        assert_eq!(told("/api/cram", plain(StatusCode::OK, "application/json", none)).await, none);
+        assert!(told("/api/cram/courses", worker()).await.contains(&format!("127.0.0.1:{first}\"")));
+
+        assert_eq!(ask(&mut connect(usual).await, usual).await, "HTTP/1.1 200 OK");
+        // Each address answers to its own name only, and the connection from before goes on.
+        assert_eq!(ask(&mut connect(usual).await, first).await, "HTTP/1.1 403 Forbidden");
+        assert_eq!(ask(&mut open, first).await, "HTTP/1.1 200 OK");
+        assert_eq!(ask(&mut connect(first).await, first).await, "HTTP/1.1 200 OK");
     }
 
     #[test]

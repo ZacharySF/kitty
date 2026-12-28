@@ -584,7 +584,7 @@ _FULL = re.compile(r"\b(" + "|".join(sorted(STATES.values(), key=len, reverse=Tr
 _BY_NAME = {v.lower(): k for k, v in STATES.items()}
 US_HINT = re.compile(r"\bUnited States\b|\bUSA?\b|\bU\.S\.")
 # Big US cities that boards write without a state
-US_CITY = re.compile(r"\b(?:NYC|New York|San Francisco|Bay Area|Silicon Valley|Seattle|Boston|Austin|Chicago|Los Angeles|San Diego|San Jose|Atlanta|Denver|Houston|Dallas|Philadelphia|Pittsburgh|Washington,? D\.?C\.?)\b")
+US_CITY = re.compile(r"\b(?:NYC|SF|New York|San Francisco|Bay Area|Silicon Valley|Seattle|Boston|Austin|Chicago|Los Angeles|San Diego|San Jose|Atlanta|Denver|Houston|Dallas|Philadelphia|Pittsburgh|Washington,? D\.?C\.?)\b")
 NO_PLACE = re.compile(r"(?:remote|virtual|hybrid|anywhere|work from home|multiple locations?|various locations?|flexible|nationwide|[\s,;/()|-])*", re.I)
 
 

@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from kitty.config import ResumeTermsFile
-from kitty.core import applications, jobs, resumes, resume_versions as versions
+from kitty.core import applications, jobs, resume_render, resumes, resume_versions as versions
 from kitty.core.resume_render import freeze_html, render_pdf
 from kitty.core.workspace import sync_config_to_db
 
@@ -309,4 +309,22 @@ def test_browser_that_exits_at_startup_reports_its_exit_status_and_stderr(tmp_pa
     source = tmp_path / 'source.html'
     source.write_text('<!DOCTYPE html><html><body><p>Synthetic</p></body></html>')
     with pytest.raises(RuntimeError, match=r'exited with status 7.*No usable sandbox'):
+        render_pdf(source, tmp_path / 'candidate.pdf')
+
+
+def test_the_port_file_is_waited_for_until_it_is_written(tmp_path, monkeypatch):
+    # Chromium creates the file first and writes the port and the path into it afterwards.
+    browser = tmp_path / 'chromium'
+    browser.write_text('#!/bin/sh\nfor arg; do case "$arg" in --user-data-dir=*) port="${arg#*=}/DevToolsActivePort";; esac; done\n'
+                       ': > "$port"\nsleep 0.5\nprintf "9222\\n/devtools/browser/synthetic" > "$port"\nsleep 30\n')
+    browser.chmod(0o755)
+    monkeypatch.setenv('KITTY_CHROMIUM', str(browser))
+
+    def refuse(url, **_):
+        raise ConnectionRefusedError(url)
+
+    monkeypatch.setattr(resume_render, 'connect', refuse)
+    source = tmp_path / 'source.html'
+    source.write_text('<!DOCTYPE html><html><body><p>Synthetic</p></body></html>')
+    with pytest.raises(ConnectionRefusedError, match='ws://127.0.0.1:9222/devtools/browser/synthetic'):
         render_pdf(source, tmp_path / 'candidate.pdf')
