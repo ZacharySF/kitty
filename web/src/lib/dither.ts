@@ -2,7 +2,7 @@ import { NOISE_SIDE, noise } from "./blueNoise.ts";
 
 /**
  * The dither behind every dotted thing. A card's band and a meter are an ordered 8×8 Bayer matrix; the grain in the
- * ask field is blue noise. The tiles are drawn once at device pixels, so a dot never lands between two, and handed to
+ * ask field is blue noise; the calendar's bands thin out on the same matrix as a card's. The tiles are drawn once at device pixels, so a dot never lands between two, and handed to
  * CSS as ready-made `mask` values on <html> (`--dither-band` and so on, used in styles.css): a theme only ever colours them.
  */
 const SIDE = 8;
@@ -53,6 +53,30 @@ function mask({ pattern, height, density }: Tile, ratio: number): string {
   cells(pattern, rows, density).forEach((row, y) => row.forEach((on, x) => { if (on) pen.fillRect(x * DOT, y * DOT, DOT, DOT); }));
   const size = `${(side * DOT) / ratio}px ${(rows * DOT) / ratio}px`;
   return `url(${canvas.toDataURL()}) left bottom / ${size} ${height ? "repeat-x" : "repeat"}`;
+}
+
+export type Fade = { canvas: HTMLCanvasElement; /** The tile as CSS `background`, beginning at the element's top left corner. */ css: string };
+const fades = new Map<string, Fade>();
+/**
+ * A band `height` px high in `color`: solid for its first `solid` px, then thinning out to nothing at its end. One tile
+ * as wide as the matrix, repeated along the band; kept, so each height and colour is drawn once.
+ */
+export function fade(height: number, solid: number, color: string, ratio = devicePixelRatio || 1): Fade {
+  const rows = Math.max(1, Math.round((height * ratio) / DOT)), firm = Math.min(rows, Math.ceil((solid * ratio) / DOT)), loose = rows - firm;
+  const key = `${rows} ${firm} ${color} ${ratio}`, kept = fades.get(key);
+  if (kept) return kept;
+  const canvas = Object.assign(document.createElement("canvas"), { width: SIDE * DOT, height: rows * DOT }), pen = canvas.getContext("2d");
+  if (pen) {
+    pen.fillStyle = color;
+    pen.fillRect(0, 0, canvas.width, firm * DOT);
+    cells("ordered", loose, (at) => 1 - (at * loose + 0.5) / (loose + 1)).forEach((row, y) =>
+      row.forEach((on, x) => { if (on) pen.fillRect(x * DOT, (firm + y) * DOT, DOT, DOT); }));
+  }
+  const drawn = { canvas, css: `url(${canvas.toDataURL()}) 0 0 / ${(SIDE * DOT) / ratio}px ${(rows * DOT) / ratio}px repeat-x` };
+  // A drag of an event's end asks for many heights: what is no longer in sight is drawn again when it is needed.
+  if (fades.size > 600) fades.clear();
+  fades.set(key, drawn);
+  return drawn;
 }
 
 /** Draws the tiles for this screen, and again when the window moves to one with another pixel ratio. */
