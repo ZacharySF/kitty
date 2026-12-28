@@ -163,8 +163,11 @@ async fn run(options: Options) -> Result<(), String> {
     let environment = [("KITTY_PACKS", packs.worker_env()), ("KITTY_CRAM_DOOR", door.as_ref().map(|door| door.port.to_string()).unwrap_or_default()),
                        ("KITTY_RIKA_SERVER", program)];
     let mut worker = Worker::start(&options.launch, &origin, &flags, &environment).await.map_err(|error| failed(&error))?;
+    let mut moved = cram::Moved::default();
     if let Some(door) = door.filter(|door| worker.frame_ports.contains(&door.port)) {
-        door.serve(&origin, database.paths.root.join(".private"));
+        // A page keeps the policy it was loaded with, so it may frame the usual address before the door is there.
+        worker.frame_ports.extend(door.awaited);
+        moved = door.serve(&origin, database.paths.root.join(".private"));
     }
     let packs = packs.with_worker(std::mem::take(&mut worker.packs.built_in));
     if let Err(message) = database.opened_by_worker(&worker.db_path) {
@@ -188,6 +191,7 @@ async fn run(options: Options) -> Result<(), String> {
         bootstrap: bootstrap::Bootstrap::new(database.paths.db_path.clone(), database.paths.root.clone(),
                                              database.demo.is_some(), worker.digest),
         csp: front::csp(&worker.frame_ports),
+        study: moved,
     });
     keys::start(database.paths.root.clone(), database.demo.is_some());
     effects::start(database.paths.db_path.clone(), worker.ui_session.clone());

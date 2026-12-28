@@ -41,7 +41,7 @@ def native_note(tmp_path):
     env = {key: value for key, value in os.environ.items()
            if not key.startswith(("KITTY_", "XDG_", "DBUS_"))
            and key not in ("WAYLAND_DISPLAY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY")}
-    env.update(HOME=str(home), XDG_RUNTIME_DIR=str(runtime), GDK_BACKEND="x11")
+    env.update(HOME=str(home), XDG_RUNTIME_DIR=str(runtime), GDK_BACKEND="x11", KITTY_STUDY_PORT=os.environ["KITTY_STUDY_PORT"])
     tool_env = {key: value for key, value in env.items() if key != "LD_LIBRARY_PATH"}
     processes = []
     with (tmp_path / "native.log").open("w") as log:

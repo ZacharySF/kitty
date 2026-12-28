@@ -334,7 +334,7 @@ def test_a_later_cram_that_says_a_course_differently_keeps_the_others(tmp_path, 
 def test_a_demo_and_a_workspace_without_study_never_reach_a_cram(tmp_path, monkeypatch, cram):
     with front_site(workspace(tmp_path, modules=())) as site:
         assert site.request("/api/cram")[0] == 403
-        assert "7358" not in page_policy(site)
+        assert "frame-src http://127.0.0.1:3210;" in page_policy(site), "no door"
     from kitty.cram_runtime import CramRuntime
 
     monkeypatch.delenv("KITTY_CRAM_PORT")
@@ -355,6 +355,39 @@ def test_a_door_for_every_running_rika(tmp_path, cram):
             door = site.request("/api/cram")[1]["url"]
             assert ask(door, "/", Accept="text/html")[2]["Content-Security-Policy"].endswith(f"frame-ancestors {site.server.origin}")
     assert all(closed(door) for door in doors)
+
+
+def test_a_server_of_the_tests_leaves_the_owners_study_alone(tmp_path, cram):
+    """`conftest.py` says so for every server a test starts. The page's policy names each port its door is at or waits for."""
+    with front_site(workspace(tmp_path)) as site:
+        door = site.request("/api/cram")[1]["url"]
+        assert door in page_policy(site) and ":7358" not in door + page_policy(site)
+
+
+def test_a_door_that_was_taken_is_at_its_usual_address_once_that_is_free(tmp_path, cram, monkeypatch):
+    with socket.socket() as other:
+        other.bind(("127.0.0.1", 0))
+        other.listen()
+        monkeypatch.setenv("KITTY_STUDY_PORT", str(other.getsockname()[1]))
+        usual = f"http://127.0.0.1:{other.getsockname()[1]}"
+        with front_site(workspace(tmp_path)) as site:
+            first = site.request("/api/cram")[1]["url"]
+            assert first != usual
+            # A page keeps its policy, so one that is open now may show both.
+            assert first in page_policy(site) and usual in page_policy(site)
+            other.close()
+            deadline = time.monotonic() + 20
+            while (told := site.request("/api/cram")[1]) and told["url"] != usual and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert told == {"state": "running", "url": usual, "problem": None}
+            for door in (usual, first):
+                status, body, headers = ask(door, "/", Accept="text/html")
+                assert status == 200 and b"CRAM" in body
+                assert headers["Content-Security-Policy"].endswith(f"frame-ancestors {site.server.origin}")
+            # What Cram keeps in its page is one thing at both, and the older of two still does not win.
+            for door, kept in ((usual, {"at": 2, "entries": {"a": "new"}}), (first, {"at": 1, "entries": {"a": "old"}})):
+                assert ask(door, "/_rika/kept", "PUT", json.dumps(kept).encode(), Origin=door)[0] == 204
+            assert kept_in(ask(first, "/", Accept="text/html")[1])["entries"] == {"a": "new"}
 
 
 def closed(door: str, within: float = 5) -> bool:
