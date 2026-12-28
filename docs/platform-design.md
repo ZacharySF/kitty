@@ -719,8 +719,9 @@ already in the lock through `mcp`).
   (Q16); applicant data (`config/profile.yaml`, `answers.yaml`, resumes, watchlists, tracks,
   sources, the opportunity-monitoring profile: major, track, interests, locations); device
   state (the study timezone, open note tabs, schema drafts, notification permission and the
-  notification ledger, recent ink colours, caches, and window layout: the folded sidebar, whether
-  the Brain's View panel is open, the notes outline, the canvas pill and split widths). The schema has no place for them, export writes only the normalized build
+  notification ledger, recent ink colours, caches, and window layout: whether
+  the sidebar stands beside the page, whether the Brain's View panel is open, the notes outline,
+  the canvas pill and split widths). The schema has no place for them, export writes only the normalized build
   (unknown and `x-` keys are dropped), and `tests/test_builds.py` checks a workspace seeded with
   synthetic secrets, credentials, a paired client, a profile and notes exports none of them.
 - **Format and errors.** `document.check` parses JSON with a position for every value and key
