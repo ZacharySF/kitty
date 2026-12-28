@@ -412,24 +412,49 @@ describe("the days", () => {
     });
   });
 
-  test("a month's day shows what fits and how many more, which open the day; dragged to another day a thing keeps its time", async () => {
+  test("a month is its weeks made small: a day says its names when pointed at, a press opens its week, and a thing carried on keeps its time", async () => {
     await clear();
     const month = localDay().slice(0, 8), on = (day, hour) => new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, day, hour).toISOString();
-    for (const hour of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) await addEvent(`Dot ${hour}`, on(20, hour), on(20, hour + 1));
+    await addEvent("Seminar", on(20, 9), on(20, 10));
+    await addEvent("Away", `${month}20`, `${month}22`, { all_day: true });
     const moved = await addEvent("Moves", on(6, 9), on(6, 10));
     await calendar({}, async (page) => {
       await show(page, "Month");
-      const more = page.getByRole("button", { name: /^\d+ more on / }), shown = await page.locator(".sheet").getByRole("group", { name: /^Dot / }).count();
-      assert.ok(shown >= 2 && shown < 10, `${shown} of ten are drawn`);
-      assert.equal(await more.textContent(), `+${10 - shown}`);
-      const to = await rect(page.locator(`.sheet [data-date="${month}08"]`));
-      await dragTo(page, block(page, "Moves"), [to.left + 40, to.top + 60]);
-      await until(async () => (await app.kitty.request(`/calendar/events/${moved.id}`)).start === new Date(on(8, 9)).toISOString().replace(".000Z", "+00:00") || new Date((await app.kitty.request(`/calendar/events/${moved.id}`)).start).toISOString() === on(8, 9), "it moved two days on");
-      await more.click();
-      await view(page, "Day").waitFor();
-      for (const hour of [1, 10]) await block(page, `Dot ${hour}`).waitFor();
+      const days = view(page, "Month"), day = (n) => days.locator(`[data-date="${month}${n}"]`);
+      assert.equal(await day("20").innerText(), "20\nAway", "words only for what lasts all day");
+      assert.equal(await day("21").innerText(), "21", "and only where it begins");
+      await day("20").hover();
+      const told = page.locator(".tip");
+      await until(async () => (await told.innerText()).replace(/\s+/g, " ").endsWith("20 Away Seminar 9:00 – 10:00"), "it says what stands on the day");
+      await day("21").focus();
+      await page.keyboard.press("Shift+Tab");
+      await until(async () => /Seminar/.test(await told.innerText()), "and so does the keyboard's focus");
+      assert.match(await day("20").getAttribute("aria-label"), /^Open the week of .*: Away, Seminar 9:00 – 10:00$/);
+
+      const [band, to] = [await rect(day("06").locator("[data-event]")), await rect(day("08"))];
+      await page.mouse.move(band.left + 30, band.top + 3);
+      await page.mouse.down();
+      await page.mouse.move(to.left + 40, to.top + 40, { steps: 5 });
+      await page.mouse.up();
+      await until(async () => new Date((await app.kitty.request(`/calendar/events/${moved.id}`)).start).toISOString() === on(8, 9), "it moved two days on");
+      await view(page, "Month").waitFor();
+
+      await day("20").click();
+      await view(page, "Week").waitFor();
+      await block(page, "Seminar").waitFor();
     });
   });
+
+  test("in full screen too, only one of the two pages is seen while it moves", () => calendar({ viewport: DESKTOP }, async (page) => {
+    await page.keyboard.press("Control+f");
+    await page.locator("html[data-panel-fullscreen]").waitFor();
+    // Two fingers that do not let go: the page stays between the two views.
+    await page.evaluate(() => { const main = document.querySelector(".main"); main.dispatchEvent(new WheelEvent("wheel", { deltaY: 20, ctrlKey: true, bubbles: true, cancelable: true, clientX: 600, clientY: 400 })); });
+    await until(() => page.locator(".main canvas").isVisible(), "the canvas draws");
+    assert.equal(await page.locator(".rest").evaluate((node) => getComputedStyle(node).opacity), "0");
+    await atRest(page);
+    assert.equal(await page.locator(".rest").evaluate((node) => getComputedStyle(node).opacity), "1");
+  }));
 
   test("a year's day opens that day, a month's name the month; Plan puts a task into the first free half hour and takes it back", async () => {
     await clear();

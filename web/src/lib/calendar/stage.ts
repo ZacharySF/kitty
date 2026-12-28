@@ -5,17 +5,23 @@
  */
 import { fade } from "../dither.ts";
 import { still } from "../motion.ts";
+import { addDays, daysApart, weekStart } from "./dates.ts";
 import { faded, onBand } from "./palette.ts";
-import { CHECK, CHECK_GAP, insetOf, LINE_INSET, OVER, ROOMY, SMALL_CHECK, type, type Box, type Label, type Sheet, type SheetView } from "./sheet.ts";
-import { ease, LEVELS, mix, NEAREST, passing, settled, zoomed, type Rect } from "./zoom.ts";
+import { CHECK, CHECK_GAP, insetOf, OVER, ROOMY, type, type Box, type Label, type Sheet, type SheetView } from "./sheet.ts";
+import { ease, LEVELS, mix, NEAREST, passing, travelled, zoomed, type Rect } from "./zoom.ts";
 
 /** What the page is written with: its face, and its colours as the browser resolved them. */
 export type Face = { family: string; ink: string; muted: string; subtle: string; large: boolean };
 export const toneOf = (box: Pick<Box, "item">) => (box.item.past ? faded(box.item.color) : box.item.color);
+/** The ink of words that stand on the page itself; the days after a thing's first say its name quieter. */
+export const wordTone = ({ item }: Pick<Box, "item">) => (item.past || item.nth ? "subtle" : "muted") as "subtle" | "muted";
 /** What is not there yet is drawn this faint. */
 export const FAINT = 0.55;
+const rowOf = (start: string, day: string) => Math.floor(daysApart(start, day) / 7);
 /** How long a step in time fades, as in the drawing. */
 const STEP_MS = 280, STEP_EASE = "cubic-bezier(.2, .8, .2, 1)";
+
+const mixed = (a: Rect, b: Rect, share: number): Rect => ({ x: mix(a.x, b.x, share), y: mix(a.y, b.y, share), w: mix(a.w, b.w, share), h: mix(a.h, b.h, share) });
 
 class Brush {
   private pen: CanvasRenderingContext2D;
@@ -42,9 +48,13 @@ class Brush {
     pen.fillStyle = color;
     pen.fillText(text, x, y + high / 2 + base);
   }
-  label({ text, look, tone, day }: Label, x: number, y: number, alpha: number) {
-    const size = look === "day" ? 15 : 13;
-    this.text(text, x, y, size, look === "hour" ? 16 : 20, this.face[tone], alpha, look === "tiny" && tone === "ink" && day ? 700 : 400);
+  label({ name, text, look, tone, day }: Label, x: number, y: number, alpha: number, size = look === "day" ? 15 : 13) {
+    const bold = tone === "ink" && day && (name || look !== "day");
+    if (name) {
+      this.text(name, x, y, size, 20, this.face.subtle, alpha);
+      x += this.wide(name, size);
+    }
+    this.text(text, x, y, size, look === "hour" ? 16 : look === "date" ? size + 4 : 20, this.face[tone], alpha, bold ? 700 : 400);
   }
   more(count: number, x: number, y: number, alpha: number) {
     this.text(`+${count}`, x, y, type(this.face.large).when, type(this.face.large).line, this.face.subtle, alpha);
@@ -71,19 +81,25 @@ class Brush {
     pen.lineWidth = 1.5;
     pen.stroke();
   }
-  /** A band's field, `h` px of it, without its words. */
-  private field(box: Box, x: number, y: number, w: number, h: number, alpha: number) {
-    const { pen, ratio } = this;
+  /** A band without its words: dots over the page, solid for its first `solid` px. */
+  private field(tone: string, { x, y, w, h }: Rect, solid: number, alpha: number) {
+    if (alpha <= 0.004 || w <= 0 || h <= 0) return;
+    const { pen, ratio } = this, tile = fade(h, solid, tone, ratio).canvas;
     pen.save();
     pen.globalAlpha = alpha;
     pen.setTransform(1, 0, 0, 1, Math.round(x * ratio), Math.round(y * ratio));
-    pen.fillStyle = pen.createPattern(fade(box.h, box.solid, toneOf(box), ratio).canvas, "repeat-x")!;
-    pen.fillRect(0, 0, Math.round(w * ratio), Math.round(Math.min(h, box.h) * ratio));
+    pen.fillStyle = pen.createPattern(tile, "repeat-x")!;
+    pen.fillRect(0, 0, Math.round(w * ratio), tile.height);
     pen.restore();
   }
-  private words(box: Box, x: number, y: number, w: number, h: number, alpha: number) {
-    if (alpha <= 0.004) return;
-    const { pen, face } = this, { item, words, look } = box, size = type(face.large), task = item.kind === "task", band = look === "band";
+  private words(box: Box, { x, y, w, h }: Rect, alpha: number, small = false) {
+    if (alpha <= 0.004 || box.look === "dots") return;
+    const { pen, face } = this, { item, words, look } = box, size = type(face.large), task = item.kind === "task";
+    if (look === "word") {
+      const name = small ? size.when : size.name, high = small ? size.line - 1 : size.line;
+      for (const [n, line] of words.name.entries()) this.text(line, x, y + (small ? 0 : OVER) + n * high, name, high, face[wordTone(box)], alpha);
+      return;
+    }
     // While its place is still smaller than it will be, its words are cut there.
     const cut = w < box.w - 1 || h < box.solid - 1;
     if (cut) {
@@ -92,52 +108,46 @@ class Brush {
       pen.rect(x, y, w, h);
       pen.clip();
     }
-    const tone = toneOf(box), color = band ? onBand(tone) : item.past ? face.subtle : face.ink, high = band ? size.line : size.line - 1, name = band ? size.name : size.when;
-    const inset = band ? insetOf(box.w) : 0, check = band ? CHECK : SMALL_CHECK;
-    let left = x + (task ? inset + check + CHECK_GAP : band ? inset : LINE_INSET), top = y + (band ? OVER : 0);
+    const tone = toneOf(box), color = onBand(tone), high = size.line, inset = insetOf(box.w);
+    const left = x + inset + (task ? CHECK + CHECK_GAP : 0), top = y + OVER;
     if (task) {
       pen.globalAlpha = alpha;
-      this.box(x + inset, top + 2, check, item.done, band ? color : item.done ? face.subtle : face.muted, band ? tone : "#000000");
+      this.box(x + inset, top + 2, CHECK, item.done, color, tone);
     }
-    for (const [n, line] of words.name.entries()) this.text(line, left, top + n * high, name, high, color, alpha);
+    for (const [n, line] of words.name.entries()) this.text(line, left, top + n * high, size.name, high, color, alpha);
     if (words.beside) this.text(words.when[0], x + w - inset - (box.w > ROOMY ? 22 : 0) - this.wide(words.when[0], size.when), top, size.when, high, color, alpha);
     else for (const [n, line] of words.when.entries()) this.text(line, left, top + (words.name.length + n) * high, size.when, high, color, alpha);
     if (cut) pen.restore();
   }
-  private wide(text: string, size: number) {
+  wide(text: string, size: number) {
     this.pen.font = `400 ${size}px ${this.face.family}`;
     return this.pen.measureText(text).width;
   }
-  private line(box: Box, x: number, y: number, h: number, alpha: number) {
-    if (box.item.kind === "task" || alpha <= 0.004) return;
-    this.pen.globalAlpha = alpha * (box.item.past ? 0.5 : 1);
-    this.pen.fillStyle = box.item.color;
-    this.pen.fillRect(x, y + 1, 2, h - 2);
-  }
-  thing(box: Box, { x, y, w, h }: Rect, alpha: number) {
-    if (alpha <= 0.004) return;
+  /** `small`: as a month writes. */
+  thing(box: Box, at: Rect, alpha: number, small = false) {
     if (box.item.faint) alpha *= FAINT;
-    if (box.look === "band") this.field(box, x, y, w, h, alpha);
-    else this.line(box, x, y, h, alpha);
-    this.words(box, x, y, w, h, alpha);
+    if (box.look !== "word") this.field(toneOf(box), at, box.solid, alpha);
+    this.words(box, at, alpha, small);
   }
-  /** The same thing on both pages: it goes from its one place to the other, and one look gives way to the other. */
+  /** The same thing on a week and a day goes from its one place to the other, and its words break anew on the way. */
   between(far: Box, near: Box, share: number) {
-    const at: Rect = { x: mix(far.x, near.x, share), y: mix(far.y, near.y, share), w: mix(far.w, near.w, share), h: mix(far.h, near.h, share) };
-    const alpha = near.item.faint ? FAINT : 1;
-    // Two bands trade nothing but the breaks of their words. A line's white words turn black as the band behind them
-    // grows light enough, quickly: in between neither reads.
-    const grown = far.look === "band" ? 1 : ease((share - 0.15) / 0.7), turned = ease((share - 0.4) / 0.2);
-    this.line(far, at.x, at.y, at.h, far.look === "band" ? 0 : alpha * (1 - grown));
-    this.field(near, at.x, at.y, at.w, at.h, alpha * grown);
-    this.words(far, at.x, at.y, at.w, at.h, alpha * (1 - turned));
-    this.words(near, at.x, at.y, at.w, at.h, alpha * turned);
+    const at = mixed(far, near, share), alpha = near.item.faint ? FAINT : 1, turned = ease((share - 0.4) / 0.2);
+    if (near.look !== "word") this.field(toneOf(near), at, mix(far.solid, near.solid, share), alpha);
+    this.words(far, at, alpha * (1 - turned));
+    this.words(near, at, alpha * turned);
+  }
+  /** The same thing in a month and in its week: the band only changes its size, and `names` is how much of its words is seen. */
+  grown(far: Box, near: Box, share: number, names: number) {
+    const at = mixed(far, near, share), alpha = near.item.faint ? FAINT : 1, word = far.look === "word", turned = word ? ease((share - 0.4) / 0.2) : 1;
+    if (near.look !== "word") this.field(toneOf(near), at, word ? near.solid : mix(far.solid, near.solid, share), alpha * (word ? share : 1));
+    this.words(far, at, alpha * (1 - turned), true);
+    this.words(near, at, alpha * turned * (word ? 1 : names));
   }
   /** A page at rest, its hours `scrolled` px down. */
   sheet(sheet: Sheet, scrolled = 0) {
     const lift = (timed?: boolean) => (timed ? scrolled : 0);
     for (const label of sheet.labels) this.label(label, label.x, label.y - lift(label.timed || !sheet.top), 1);
-    for (const box of sheet.boxes) this.thing(box, { ...box, y: box.y - lift(box.timed) }, 1);
+    for (const box of sheet.boxes) this.thing(box, { ...box, y: box.y - lift(box.timed) }, 1, sheet.view === "month");
     for (const { count, x, y } of sheet.more) this.more(count, x, y - lift(!sheet.top), 1);
     if (sheet.now) this.now(sheet.now.x, sheet.now.y - scrolled, sheet.now.w, 1);
   }
@@ -152,6 +162,8 @@ export type Scene = {
   size: () => { w: number; h: number; ratio: number };
   face: () => Face;
   sheet: (view: SheetView, day: string) => Sheet;
+  today: () => string;
+  minute: () => number;
   /** While it moves, `depth` lies between two views. */
   moving: (depth: number | null) => void;
   /** It came to rest on `view`, around `day`; resolves once that page stands. */
@@ -163,10 +175,13 @@ export class Stage {
   private day = "";
   private running = false;
   private frame = 0;
-  private last = 0;
+  /** Where the way to `aim` began, and how long it takes: shorter once a hand has done part of it. */
+  private way = { from: 0, since: 0, ms: 500 };
   private rest: ReturnType<typeof setTimeout> | undefined;
   private brush: Brush | null = null;
   private pass: { low: number; far: Sheet; near: Sheet; pairs: Map<string, Box> } | null = null;
+  /** A month's weeks as the page of a week draws them, each as far under or over the one come from as its row is. */
+  private weeks: { sheet: Sheet; boxes: Map<string, Box> }[] = [];
   private fading: Animation[] = [];
   /** A turn or a pinch goes on: the depth is the hand's until it lets go. */
   private held = false;
@@ -180,7 +195,7 @@ export class Stage {
     ({ depth: this.depth, aim: this.aim } = zoomed(this.depth, by, gripped));
     this.held = true;
     clearTimeout(this.rest);
-    if (!gripped) this.rest = setTimeout(() => this.letGo(), 130);
+    if (!gripped) this.rest = setTimeout(() => this.letGo(), 140);
     this.wake();
   }
   /** The hand let go: the page comes to rest on the next view. */
@@ -188,7 +203,7 @@ export class Stage {
     clearTimeout(this.rest);
     if (!this.running) return;
     this.held = false;
-    this.wake();
+    this.setOut(260);
   }
   /** One view closer or farther, or straight to one, from `from`. */
   to(from: number, day: string, level: number) {
@@ -196,7 +211,13 @@ export class Stage {
     if (!this.running && aim === from) return;
     this.begin(from, day);
     this.aim = aim;
-    this.letGo();
+    this.held = false;
+    clearTimeout(this.rest);
+    this.setOut(500);
+  }
+  private setOut(ms: number) {
+    this.way = { from: this.depth, since: 0, ms };
+    this.wake();
   }
   /** The level it is on its way to; null at rest. */
   get heading() { return this.running ? this.aim : null; }
@@ -250,14 +271,16 @@ export class Stage {
       if (!this.held) { this.depth = this.aim; void this.arrived(); }
       return;
     }
-    this.last = 0;
     this.frame = requestAnimationFrame((now) => this.picture(now));
   }
   private picture(now: number) {
     this.frame = 0;
     if (!this.running) return;
-    if (!this.held) this.depth = settled(this.depth, this.aim, this.last ? Math.min(50, now - this.last) : 1000 / 60);
-    this.last = now;
+    if (!this.held) {
+      const { way, aim } = this;
+      way.since ||= now - 1000 / 60;
+      this.depth = mix(way.from, aim, travelled(now - way.since, Math.abs(aim - way.from), way.ms));
+    }
     this.draw();
     this.scene.canvas.hidden = false;
     this.scene.moving(this.depth);
@@ -281,11 +304,62 @@ export class Stage {
       const [far, near] = [scene.sheet(LEVELS[low], day), scene.sheet(LEVELS[low + 1], day)];
       const inner = new Set(near.boxes.map((box) => box.item.key));
       this.pass = { low, far, near, pairs: new Map(far.boxes.filter((box) => inner.has(box.item.key)).map((box) => [box.item.key, box])) };
+      if (LEVELS[low] === "month") {
+        const start = weekStart(far.cells[0].day), pitch = scene.size().h - 50, here = rowOf(start, day);
+        this.weeks = Array.from({ length: rowOf(start, far.cells.at(-1)!.day) + 1 }, (_, row) => {
+          const sheet = scene.sheet("week", addDays(day, (row - here) * 7));
+          return { sheet, boxes: new Map(sheet.boxes.map((box) => [box.item.key, { ...box, y: box.y + (row - here) * pitch }])) };
+        });
+      }
     }
-    const { w, h } = scene.size(), { far, near, pairs } = this.pass!, brush = this.brush!;
-    const at = passing(low, depth - low, far.rect(day), w, h);
+    this.brush!.clear();
+    if (LEVELS[low] === "month") this.shrink(depth - low);
+    else this.close(low, depth - low);
+    scene.marks().forEach((mark, n) => { mark.style.opacity = String(0.28 + 0.72 * Math.max(0, 1 - Math.abs(depth - n))); });
+  }
+  /** Between a month (0) and one of its weeks (1): the week becomes its row, the others come in over and under it. */
+  private shrink(share: number) {
+    const { far, near } = this.pass!, { day, scene, weeks } = this, brush = this.brush!, { h } = scene.size(), pitch = h - 50;
+    const start = weekStart(far.cells[0].day), here = rowOf(start, day), away = 1 - share;
+    const seen = (y: number, high: number) => y < h && y + high > 0;
+    /** Words that stand on one page only are gone soon after it is left. */
+    const only = Math.max(0, 1 - 3 * away);
+    for (const label of far.labels) {
+      if (!label.day) { brush.label(label, label.x, label.y, 1); continue; }
+      const row = rowOf(start, label.day), y = mix(label.y, 46 + (row - here) * pitch, share);
+      if (!seen(y, 20)) continue;
+      const beside = near.labels.find((one) => one.day === label.day);
+      // The date steps out from beside its day's name.
+      if (beside) brush.label(label, mix(label.x, beside.x + brush.wide(beside.name!, 15), share), y, 1, mix(13, 15, share));
+      else brush.label(label, label.x, y, 1);
+    }
+    for (const label of near.labels) {
+      if (label.look === "hour") {
+        const minute = label.key === "now" ? scene.minute() : Number(label.key.slice(5)) * 60;
+        brush.label(label, label.x, mix(far.at(day, minute) - 8, label.y, share), only);
+      } else if (label.day && !far.cells.some((cell) => cell.day === label.day)) brush.label(label, label.x, label.y, share);
+    }
+    const begun = new Set<string>();
+    for (const box of far.boxes) {
+      const row = rowOf(start, box.item.day), at = weeks[row].boxes.get(box.item.key), y = mix(box.y, at?.y ?? box.y, share);
+      begun.add(box.item.key);
+      if (!seen(y, mix(box.h, at?.h ?? box.h, share))) continue;
+      if (at) brush.grown(box, at, share, row === here ? Math.max(0, 1 - 3.5 * away) : 0);
+      else brush.thing(box, box, away, true);
+    }
+    for (const box of near.boxes) if (!begun.has(box.item.key)) brush.thing(box, box, box.timed ? share : only);
+    for (const { count, x, y } of far.more) brush.more(count, x, y, 1 - ease(share * 3));
+    for (const { count, x, y } of near.more) brush.more(count, x, y, only);
+    if (far.now) {
+      const row = rowOf(start, far.cells.find((cell) => cell.day === scene.today())!.day), week = weeks[row].sheet;
+      if (week.now) brush.now(far.now.x, mix(far.now.y, week.now.y + (row - here) * pitch, share), mix(far.now.w, week.now.w, share), 1);
+    }
+  }
+  /** Between a year and a month, or a week and a day: the page closes in on the place the inner one grows out of. */
+  private close(low: number, share: number) {
+    const { w, h } = this.scene.size(), { far, near, pairs } = this.pass!, brush = this.brush!;
+    const at = passing(low, share, far.rect(this.day), w, h), small = near.view === "month";
     const seen = ([x, y]: [number, number]) => x > -320 && x < w && y > -240 && y < h;
-    brush.clear();
     if (at.out > 0) {
       for (const label of far.labels) {
         const place = at.far(label.x, label.y);
@@ -307,7 +381,7 @@ export class Stage {
       }
       for (const box of near.boxes) if (!pairs.has(box.item.key)) {
         const [x, y] = at.near(box.x, box.y);
-        brush.thing(box, { x, y, w: box.w, h: box.h }, at.into);
+        brush.thing(box, { x, y, w: box.w, h: box.h }, at.into, small);
       }
       for (const { count, x, y } of near.more) brush.more(count, ...at.near(x, y), at.into);
     }
@@ -316,6 +390,5 @@ export class Stage {
       if (from) brush.between(from, box, at.share);
     }
     if (near.now && at.into > 0) brush.now(...at.near(near.now.x, near.now.y), near.now.w * at.nearWide, at.into);
-    scene.marks().forEach((mark, n) => { mark.style.opacity = String(0.28 + 0.72 * Math.max(0, 1 - Math.abs(depth - n))); });
   }
 }

@@ -11,6 +11,8 @@ export type Item = {
   kind: "event" | "task";
   title: string;
   day: string;
+  /** Which of its days this one is, from 0. */
+  nth: number;
   /** Minutes since the day's midnight; null all day. */
   from: number | null;
   /** Null for what has no length: a to-do. */
@@ -39,7 +41,7 @@ type Thing = Pick<Item, "of" | "kind" | "title" | "color" | "done" | "faint"> & 
 /** A thing's pieces, one a day; `now` is the wall time that parts what is over from what is not. */
 function pieces({ start, end, ...thing }: Thing, now: string): Item[] {
   const past = thing.kind === "task" ? thing.done : !thing.faint && (end ?? start) <= (start.length === 10 ? now.slice(0, 10) : now);
-  const piece = (day: string, from: number | null, to: number | null, when: string, n: number): Item => ({ ...thing, key: `${thing.of} ${n}`, day, from, to, when, past });
+  const piece = (day: string, from: number | null, to: number | null, when: string, n: number): Item => ({ ...thing, key: `${thing.of} ${n}`, nth: n, day, from, to, when, past });
   if (end === null) return [piece(start.slice(0, 10), start.length === 10 ? null : minuteOf(start), null, start.length === 10 ? "" : clockOf(minuteOf(start)), 0)];
   const all: Item[] = [];
   if (start.length === 10) {

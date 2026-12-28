@@ -55,7 +55,8 @@ function mask({ pattern, height, density }: Tile, ratio: number): string {
   return `url(${canvas.toDataURL()}) left bottom / ${size} ${height ? "repeat-x" : "repeat"}`;
 }
 
-export type Fade = { canvas: HTMLCanvasElement; /** The tile as CSS `background`, beginning at the element's top left corner. */ css: string };
+/** `css`: the tile as a `background`, beginning at the element's top left corner. */
+export type Fade = { canvas: HTMLCanvasElement; readonly css: string };
 const fades = new Map<string, Fade>();
 /**
  * A band `height` px high in `color`: solid for its first `solid` px, then thinning out to nothing at its end. One tile
@@ -72,8 +73,10 @@ export function fade(height: number, solid: number, color: string, ratio = devic
     cells("ordered", loose, (at) => 1 - (at * loose + 0.5) / (loose + 1)).forEach((row, y) =>
       row.forEach((on, x) => { if (on) pen.fillRect(x * DOT, (firm + y) * DOT, DOT, DOT); }));
   }
-  const drawn = { canvas, css: `url(${canvas.toDataURL()}) 0 0 / ${(SIDE * DOT) / ratio}px ${(rows * DOT) / ratio}px repeat-x` };
-  // A drag of an event's end asks for many heights: what is no longer in sight is drawn again when it is needed.
+  // Only an element needs it written out; a zoom draws hundreds of heights straight from the canvas.
+  let css: string | undefined;
+  const drawn: Fade = { canvas, get css() { return (css ??= `url(${canvas.toDataURL()}) 0 0 / ${(SIDE * DOT) / ratio}px ${(rows * DOT) / ratio}px repeat-x`); } };
+  // A zoom and a drag ask for many heights: what is no longer in sight is drawn again when it is needed.
   if (fades.size > 600) fades.clear();
   fades.set(key, drawn);
   return drawn;

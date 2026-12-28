@@ -11,6 +11,11 @@ export const depthOf = (view: CalendarView) => (view === "agenda" ? 1 : view ===
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 export const ease = (value: number) => { const c = clamp(value, 0, 1); return c * c * (3 - 2 * c); };
 export const mix = (from: number, to: number, share: number) => from + (to - from) * share;
+/** How far a view has come `ms` after it set out for one `levels` away: half a second, a slow start and a slow end. */
+export function travelled(ms: number, levels = 1, whole = 500): number {
+  const u = clamp(ms / (whole + 150 * Math.max(0, levels - 1)), 0, 1);
+  return u < 0.5 ? 4 * u ** 3 : 1 - (2 - 2 * u) ** 3 / 2;
+}
 
 /** What a turn of the wheel (with Ctrl) or a pinch on the touchpad moves the depth by: a notch is coarse, a pinch fine. */
 export const wheelDepth = (delta: number) => -clamp(delta, -60, 60) * (Math.abs(delta) < 30 ? 0.012 : 0.0045);
@@ -26,12 +31,6 @@ export function zoomed(depth: number, by: number, gripped = false): { depth: num
   if (gripped) return { depth: next, aim: clamp(Math.round(next + Math.sign(by) * 0.25), 0, NEAREST) };
   return { depth: next, aim: clamp(by > 0 ? Math.ceil(next - 0.12) : Math.floor(next + 0.12), Math.max(0, was - 1), Math.min(NEAREST, was + 1)) };
 }
-/** One picture nearer to `aim`: a sixth of the way at 60 pictures a second, as much per second at any other rate. */
-export function settled(depth: number, aim: number, ms: number): number {
-  const gap = aim - depth;
-  return Math.abs(gap) < 0.004 ? aim : depth + gap * (1 - 0.84 ** (ms / (1000 / 60)));
-}
-
 /** Where a part of the outer or the inner page lies between them, and how much of each page is seen. */
 export type Pass = {
   far: (x: number, y: number) => [number, number];

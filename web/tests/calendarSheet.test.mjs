@@ -6,7 +6,7 @@ import { hoursInSight, sheet } from "../src/lib/calendar/sheet.ts";
 import { itemsByDay } from "../src/lib/calendar/items.ts";
 import { fitWords, wrap } from "../src/lib/calendar/words.ts";
 import { carried } from "../src/lib/calendar/drag.ts";
-import { depthOf, passing, settled, wheelDepth, zoomed } from "../src/lib/calendar/zoom.ts";
+import { depthOf, passing, travelled, wheelDepth, zoomed } from "../src/lib/calendar/zoom.ts";
 import { contrast, faded, hexOf, onBand } from "../src/lib/calendar/palette.ts";
 import { THEMES } from "../src/lib/themes/catalog.ts";
 
@@ -59,7 +59,7 @@ test("a point names its day and minute, the row over the hours whole days", () =
   assert.deepEqual(week.spot(72 + 1.5 * (1204 / 7), 100 + 636 / 9), { day: "2027-01-26", minute: 540, whole: false });
   assert.equal(week.spot(400, 80).whole, true);
   const month = sheet("month", "2027-01-26", on(days(WEEK)), page());
-  assert.deepEqual(month.spot(32 + 2.5 * ((1292 - 48) / 7), 84 + 4.5 * ((776 - 84) / 5)), { day: "2027-01-27", minute: null, whole: false });
+  assert.deepEqual(month.spot(72 + 2.5 * (1204 / 7), 84 + 4.5 * 136), { day: "2027-01-27", minute: null, whole: false });
   const year = sheet("year", "2027-01-26", on(days(WEEK)), page());
   const label = year.labels.find((l) => l.key === "2027-08-14");
   assert.equal(year.spot(label.x + 5, label.y + 10).day, "2027-08-14");
@@ -74,15 +74,31 @@ test("what overlaps stands side by side, and a low thing takes the room its word
   assert.ok(c.x + c.w <= d.x, "the short one lies over the next");
 });
 
-test("days a month has no room for are counted, all of them", () => {
-  const many = days(Array.from({ length: 12 }, (_, n) => event(`e${n}`, `Thing ${n}`, at(20, "09:00"), at(20, "10:00"))));
-  const month = sheet("month", "2027-01-20", on(many), page());
-  assert.equal(month.boxes.length + month.more[0].count, 12);
-  assert.equal(month.more[0].day, "2027-01-20");
-  const whole = days(Array.from({ length: 30 }, (_, n) => event(`e${n}`, `Thing ${n}`, "2027-01-20", "2027-01-21")));
-  const week = sheet("week", "2027-01-20", on(whole), page());
-  assert.equal(week.boxes.length + week.more[0].count, 30);
-  assert.ok(week.top < 330, `the hours begin at ${week.top}`);
+test("a month is its weeks made small: the same columns and hours, bands without names, words only for whole days", () => {
+  const map = days([...WEEK, event("break", "Spring break", "2027-01-18", "2027-01-23"), event("night", "Night", at(13, "22:00"), at(13, "23:00"))], [task("due", "Due", at(26, "17:00"))]);
+  const month = sheet("month", "2027-01-26", on(map), page()), week = sheet("week", "2027-01-26", on(map), page());
+  const [small, large] = [month, week].map(({ boxes }) => boxes.find((box) => box.item.of.startsWith("lab")));
+  assert.deepEqual([small.x, small.w, small.look, small.words.name], [large.x, large.w, "dots", []]);
+  // Five weeks of 136 px, a row for the date, then 8 to 5 in what is left but 12.
+  assert.equal(month.cells.length, 31);
+  assert.deepEqual([small.y, small.h], [84 + 4 * 136 + 22, Math.round((170 / 60) * (102 / 9))]);
+  const night = month.boxes.find((box) => box.item.of.startsWith("night"));
+  assert.ok(Math.abs(night.y - (84 + 2 * 136 + 22 + 14 * (102 / 15))) <= 0.5, "only the week something late is in is longer");
+  assert.deepEqual(month.boxes.filter((box) => box.item.of.startsWith("break")).map((box) => [box.item.day, box.look, box.words.name]), [["2027-01-18", "word", ["Spring break"]]]);
+  assert.equal(month.boxes.find((box) => box.item.of === "task due").h, 6, "a to-do has no length");
+  const six = sheet("month", "2027-05-10", on(map), page());
+  assert.ok(six.room === six.height && six.cells.at(-1).y + six.cells.at(-1).h <= 765, "six weeks fit too");
+});
+
+test("days with more for the whole day than there is room for are counted, all of them", () => {
+  const whole = days([...Array.from({ length: 30 }, (_, n) => event(`e${n}`, `Thing ${n}`, "2027-01-20", "2027-01-21")), event("c", "Class", at(20, "09:00"), at(20, "10:00"))]);
+  for (const [view, of] of [["month", "word"], ["week", "word"]]) {
+    const drawn = sheet(view, "2027-01-20", on(whole), page());
+    assert.equal(drawn.boxes.filter((box) => box.look === of).length + drawn.more[0].count, 30, view);
+    assert.equal(drawn.more[0].day, "2027-01-20");
+  }
+  const { top } = sheet("week", "2027-01-20", on(whole), page());
+  assert.ok(top < 330, `the hours begin at ${top}`);
 });
 
 test("the time goes beside its name, else under it, and nothing is cut before that", () => {
@@ -144,10 +160,13 @@ test("a notch or a pinch goes one level at a time and always comes to rest on on
   assert.equal(zoomed(0, -1).aim, 0);
   assert.equal(zoomed(3, 0.4).aim, 3);
   assert.deepEqual([zoomed(0.9, -0.06, true).aim, zoomed(1.8, -0.1, true).aim, zoomed(2, -0.1, true).aim], [1, 1, 2], "two fingers rest on the nearest");
-  let [depth, pictures] = [1.4, 0];
-  while (depth !== 1 && pictures < 100) { depth = settled(depth, 1, 16.7); pictures += 1; }
-  assert.ok(pictures < 40, `it takes ${pictures} pictures`);
-  assert.ok(Math.abs(settled(settled(2.5, 2, 8.35), 2, 8.35) - settled(2.5, 2, 16.7)) < 1e-6, "a faster screen settles faster");
+});
+
+test("a zoom takes half a second, begins and ends slowly, and stands exactly where it was going", () => {
+  assert.deepEqual([travelled(0), travelled(250), travelled(500), travelled(900)], [0, 0.5, 1, 1]);
+  assert.ok(travelled(100) < 0.05 && travelled(400) > 0.95);
+  assert.equal(travelled(260, 1, 260), 1, "less once a hand has done part of it");
+  assert.ok(travelled(500, 2) < 1, "a little longer over two views");
 });
 
 test("words on a band read at 4.5:1 in every theme and on any colour, over or not", () => {

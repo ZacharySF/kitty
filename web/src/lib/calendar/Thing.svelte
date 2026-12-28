@@ -5,11 +5,11 @@
   import TaskCheck from "./TaskCheck.svelte";
   import { onBand } from "./palette";
   import { insetOf, ROOMY, type Box } from "./sheet";
-  import { toneOf } from "./stage";
+  import { toneOf, wordTone } from "./stage";
 
   /**
    * One event or to-do. What has a length is a band in its colour: solid under its words, then dots that thin out to
-   * where it ends. In a month it is one line. The whole of it is pressed or dragged; its box ticks, its x deletes.
+   * where it ends. What lasts all day is words. The whole of it is pressed or dragged; its box ticks, its x deletes.
    */
   let { box, acts, shift = 0, ratio }: {
     box: Box;
@@ -22,9 +22,10 @@
   const event = $derived(acts.event(item.of));
   const task = $derived(acts.task(item.of));
   const tone = $derived(toneOf(box));
-  const ground = $derived(box.look === "line" ? "" : box.solid >= box.h ? tone
+  const ground = $derived(box.look === "word" ? "" : box.solid >= box.h ? tone
     : `linear-gradient(${tone} 0 0) 0 0 / 100% ${box.solid}px no-repeat, ${fade(box.h, box.solid, tone, ratio).css}`);
-  const side = $derived(box.look === "band" ? `${insetOf(box.w)}px 0` : undefined);
+  const side = $derived(box.look === "band" ? `${insetOf(box.w)}px` : "0px");
+  const ink = $derived(box.look === "word" ? `var(--${wordTone(box)})` : onBand(tone));
   const free = $derived(!!event && !acts.locked(event));
 </script>
 
@@ -33,14 +34,14 @@
 {/snippet}
 
 {#if item.faint}
-  <div class="thing {box.look === "band" ? "field" : "stroke"} faint" class:task={item.kind === "task"} aria-hidden="true"
-    style:left={`${box.x}px`} style:top={`${box.y - shift}px`} style:width={`${box.w}px`} style:height={`${box.h}px`} style:padding-inline={side} style:--tone={tone} style:--on={onBand(tone)} style:background={ground}>
+  <div class="thing {box.look === "band" ? "field" : "bare"} faint" class:task={item.kind === "task"} aria-hidden="true"
+    style:left={`${box.x}px`} style:top={`${box.y - shift}px`} style:width={`${box.w}px`} style:height={`${box.h}px`} style:--side={side} style:--tone={tone} style:--on={ink} style:background={ground}>
     {#if item.kind === "task"}<i class="box"></i>{/if}<span class="words" class:beside={box.words.beside}>{@render words()}</span>
   </div>
 {:else}
-  <div class="thing {box.look === "band" ? "field" : "stroke"}" class:task={!!task} class:past={item.past} class:done={item.done} class:picked={acts.picked === item.of} class:low={box.w < 56} class:wide={box.w > ROOMY}
+  <div class="thing {box.look === "band" ? "field" : "bare"}" class:task={!!task} class:past={item.past} class:done={item.done} class:picked={acts.picked === item.of} class:low={box.w < 56} class:wide={box.w > ROOMY}
     data-event={item.of} role="group" aria-label={item.title}
-    style:left={`${box.x}px`} style:top={`${box.y - shift}px`} style:width={`${box.w}px`} style:height={`${box.h}px`} style:padding-inline={side} style:--tone={tone} style:--on={onBand(tone)} style:background={ground}>
+    style:left={`${box.x}px`} style:top={`${box.y - shift}px`} style:width={`${box.w}px`} style:height={`${box.h}px`} style:--side={side} style:--tone={tone} style:--on={ink} style:background={ground}>
     {#if task}<TaskCheck {task} ontoggle={() => acts.tick(task)} />{/if}
     <button type="button" class="words" class:beside={box.words.beside} title={item.when ? `${item.title}, ${item.when}` : item.title}
       aria-label={event && !event.all_day ? `Edit ${item.title}, ${acts.times(event)}` : item.title} aria-current={acts.picked === item.of ? "true" : undefined}
@@ -64,7 +65,7 @@
     user-select: none;
   }
   .field {
-    padding-top: 2px;
+    padding: 2px 0 0 var(--side);
   }
   .words {
     display: flex;
@@ -82,10 +83,10 @@
   .words.beside {
     flex-direction: row;
     justify-content: space-between;
-    padding-right: 6px;
+    padding-right: var(--side);
   }
   .wide .beside {
-    padding-right: 28px;
+    padding-right: calc(var(--side) + 22px);
   }
   /* The line of the hour passes behind the words, which stand on their own piece of the band. */
   .field .words span {
@@ -162,29 +163,15 @@
     cursor: ns-resize;
   }
 
-  /* A month's line: a stroke of its colour, its name. */
-  .stroke {
-    --task-box: 12px;
-    padding-left: 9px;
-    color: var(--ink);
-    font-size: var(--thing-when);
-    line-height: calc(var(--thing-line) - 1px);
+  /* What lasts all day: its words on the page. */
+  .bare {
+    padding-top: 2px;
     white-space: pre;
   }
-  .stroke.task {
-    padding-left: 0;
+  .bare:hover {
+    --on: var(--ink) !important;
   }
-  .stroke:not(.task)::before {
-    content: "";
-    position: absolute;
-    inset: 1px auto 1px 0;
-    width: 2px;
-    background: var(--tone);
-  }
-  .stroke.past {
-    color: var(--subtle);
-  }
-  .stroke :global(.event-x span) {
+  .bare :global(.event-x span) {
     background: var(--canvas);
   }
   .faint {

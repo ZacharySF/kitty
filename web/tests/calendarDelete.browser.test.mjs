@@ -318,12 +318,11 @@ test("a repeating event asks which of its days go; Keep and Escape take none", a
   await context.close();
 });
 
-test("a month's lines, agenda rows and the day plan carry the same x", async () => {
+test("agenda rows and the day plan carry the same x", async () => {
   await clearEvents();
   await addEvent("Everywhere", 9);
   const { page, context, problems } = await calendar();
   const places = [
-    ["Month", region(page, "Month")],
     ["Agenda", page.getByRole("region", { name: "Agenda" })],
     ["Plan", page.getByRole("region", { name: "Day plan" })],
   ];
@@ -342,7 +341,7 @@ test("a month's lines, agenda rows and the day plan carry the same x", async () 
     assert.ok(corner.y <= whole.y + 0.5, `${name}: the x is not at the top of its event`);
   }
   // From the plan it deletes as anywhere else.
-  await remove(places[2][1], "Everywhere").click();
+  await remove(places[1][1], "Everywhere").click();
   await until(async () => (await saved("Everywhere")).length === 0, "the event is gone from GET /api/calendar");
   assert.deepEqual(problems, []);
   await context.close();

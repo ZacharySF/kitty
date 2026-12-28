@@ -13,6 +13,7 @@
   import Agenda from "./calendar/Agenda.svelte";
   import CalendarIntegrations from "./calendar/CalendarIntegrations.svelte";
   import CalendarList from "./calendar/CalendarList.svelte";
+  import Cells from "./calendar/Cells.svelte";
   import DayPlan from "./calendar/DayPlan.svelte";
   import Days from "./calendar/Days.svelte";
   import EventEditor from "./calendar/EventEditor.svelte";
@@ -224,6 +225,8 @@
         return face;
       },
       sheet: (one, day) => lay(one, day, itemsOn, paper),
+      today: () => today,
+      minute: () => minute,
       moving: (at) => (depth = at),
       arrive: async (one, day) => {
         anchor = day;
@@ -257,6 +260,8 @@
     if (isSheet(one) && isSheet(view) && stage && width) stage.to(depthOf(view), anchor, depthOf(one));
     else view = one;
   }
+  /** A month's day opens its week; on a phone, which has no room for seven, the day itself. */
+  const openWeek = (day: string) => { slot = null; stage?.to(depthOf(view), day, depthOf(narrow ? "day" : "week")); };
   function openDay(day: string) {
     if (section === "calendar" && isSheet(view) && view !== "day" && stage) { slot = null; stage.to(depthOf(view), day, NEAREST); }
     else { anchor = day; view = "day"; section = "calendar"; }
@@ -375,7 +380,8 @@
       if (!target.closest(".task-check, .event-x")) hold(thing.dataset.event!, event, target.closest(".resize") ? "resize" : "move");
       return;
     }
-    if (target.closest("button, a, input, label") || view === "year") return;
+    // A month's day is one button: pressed it opens, dragged on from it picks days.
+    if (target.closest("button:not(.cell), a, input, label") || view === "year") return;
     const from = spotAt(event.clientX, event.clientY);
     if (from) pressed = { pointer: event.pointerId, x: event.clientX, y: event.clientY, from, drawn: false };
   }
@@ -429,7 +435,9 @@
     if (pressed?.pointer === event.pointerId) {
       const { from, drawn } = pressed;
       pressed = null;
-      if (!drawn) slot = span(from);
+      if (!drawn && view === "month") return;
+      if (drawn) swallowClick();
+      else slot = span(from);
       foot?.focus();
       return;
     }
@@ -438,10 +446,7 @@
     held = null;
     if (!carry.began) return;
     dragging = false;
-    // The press that ends a drag opens nothing.
-    const swallow = (click: MouseEvent) => { click.stopPropagation(); click.preventDefault(); };
-    window.addEventListener("click", swallow, { capture: true, once: true });
-    setTimeout(() => window.removeEventListener("click", swallow, true));
+    swallowClick();
     const item = eventOf.get(carry.of), task = taskOf.get(carry.of);
     if (to && (to.start !== carry.at.start || to.end !== carry.at.end || (task && !task.due))) {
       if (item) await records.moveEvent(item, carry.mode, to);
@@ -449,6 +454,12 @@
     }
     if (!held) moved = null;
     hours = undefined;
+  }
+  /** The press that ends a drag opens nothing. */
+  function swallowClick() {
+    const swallow = (click: MouseEvent) => { click.stopPropagation(); click.preventDefault(); };
+    window.addEventListener("click", swallow, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener("click", swallow, true));
   }
   /** Whatever the pointer held goes back to where it was. */
   function letGo() {
@@ -731,7 +742,9 @@
       {#if sheet}
         <div class="rest" class:away={depth !== null}>
           <Days {sheet} {acts} {ratio} zone={zoneName} empty={next} bind:root={rest} bind:scroller onday={openDay}
-            onmonth={(day) => stage?.to(depthOf(view), day, 1)} />
+            onmonth={(day) => stage?.to(depthOf(view), day, 1)}>
+            {#snippet month()}<Cells {sheet} items={itemsOn} {ratio} {width} {height} quiet={dragging || !!slot} onday={openWeek} />{/snippet}
+          </Days>
         </div>
       {:else if section !== "integrations"}
         <div class="list" class:plan={section === "calendar" && view === "plan"}>
@@ -877,8 +890,10 @@
     inset: 0;
     touch-action: none;
   }
+  /* Not by visibility: a panel in full screen makes all of itself visible. */
   .rest.away {
-    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
   }
   .rest:has(:global(.scrolls)) {
     touch-action: pan-y;

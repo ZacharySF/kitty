@@ -25,19 +25,22 @@ export type Page = {
 };
 export type Box = Rect & {
   item: Item;
-  /** A band that thins out over its length, or a line beside its words (the month). */
-  look: "band" | "line";
+  /** A band that thins out over its length; the same small and without words, in a month; or words alone, for a whole day. */
+  look: "band" | "dots" | "word";
   /** How much of a band is solid: what stands under its words. */
   solid: number;
   words: Words;
   /** Among the hours, which may scroll; else in the rows over them. */
   timed: boolean;
 };
-export type Label = { key: string; text: string; x: number; y: number; look: "day" | "hour" | "tiny"; tone: "ink" | "muted" | "subtle"; day?: string; timed?: boolean };
+/** `name`: the weekday a date stands beside, always as quiet as an hour. */
+export type Label = { key: string; name?: string; text: string; x: number; y: number; look: "day" | "date" | "hour" | "tiny"; tone: "ink" | "muted" | "subtle"; day?: string; timed?: boolean };
 export type Sheet = {
   view: SheetView;
   boxes: Box[];
   labels: Label[];
+  /** A month's days, each pressed as a whole. */
+  cells: (Rect & { day: string })[];
   /** How many of a day's things there was no room for. */
   more: { day: string; count: number; x: number; y: number }[];
   now: { x: number; y: number; w: number } | null;
@@ -49,6 +52,8 @@ export type Sheet = {
   bare: boolean;
   /** What lies at a point, `scrolled` px down. */
   spot: (x: number, y: number, scrolled?: number) => Spot;
+  /** How far down a day's minute stands, where hours are drawn. */
+  at: (day: string, minute: number) => number;
   /** The place a day has, which a closer view grows out of. */
   rect: (day: string) => Rect;
 };
@@ -62,12 +67,12 @@ const format = (day: string, options: Intl.DateTimeFormatOptions, locale?: strin
 export const type = (large: boolean) => (large ? { name: 15, when: 14, line: 19 } : { name: 14, when: 13, line: 18 });
 /** Inside a band: what is free beside its words, above and under them, a to-do's box and the gap after it. */
 export const OVER = 2, CHECK = 14, CHECK_GAP = 6;
-export const insetOf = (room: number) => (room < 80 ? 4 : 6);
 /** From this width on the time stands beside the name, and from this one the x has room beside both. */
 const BESIDE = 184;
 export const ROOMY = 260;
-/** A line's words begin this far in; a month's box and its gap. */
-export const LINE_INSET = 9, SMALL_CHECK = 12;
+export const insetOf = (room: number) => (room < 80 ? 4 : room < BESIDE ? 6 : 9);
+/** How much of a month's band is solid. */
+const SMALL_SOLID = 6;
 
 /** The first and the last hour drawn: at least 8 to 5, longer only where something in sight begins earlier or ends later. */
 export function hoursInSight(items: Item[]): [number, number] {
@@ -80,6 +85,9 @@ export function hoursInSight(items: Item[]): [number, number] {
 }
 /** An hour is never lower than this, one line of words and a hair; where the window is too low for that, the hours scroll. */
 const LOWEST_HOUR = 26;
+/** A day's things with a time, side by side where they overlap; `high` is the least each takes, in px of `hour`. */
+const lanesOf = (items: Item[], hour: number, high: (item: Item) => number) =>
+  inLanes(items.filter((item) => item.from !== null).map((item) => ({ item, start: item.from!, end: item.to ?? item.from!, column: 0, columns: 1 })), ({ item }) => (high(item) / hour) * 60);
 
 /** Days side by side. `hours` keeps the page as long as it was while something is moved. */
 export function columns(view: "day" | "week", days: string[], items: Items, page: Page, hours = hoursInSight(days.flatMap(items))): Sheet {
@@ -99,16 +107,16 @@ export function columns(view: "day" | "week", days: string[], items: Items, page
   let top = least;
   days.forEach((day, n) => {
     const whole = items(day).filter((item) => item.from === null);
-    let y = 69;
+    let y = 67;
     whole.forEach((item, k) => {
-      const said = words(item, wide - gap, 2), h = 2 * OVER + lines(said) * size.line;
+      const bare = item.kind === "event", said = bare ? fitWords(item.title, "", wide - gap, 2, size, measure) : words(item, wide - gap, 2), h = 2 * OVER + lines(said) * size.line;
       if (more.at(-1)?.day === day) return;
       if (y + h + (k < whole.length - 1 ? row : 0) > most) {
         more.push({ day, count: whole.length - k, x: at(n), y });
         y += row;
         return;
       }
-      boxes.push({ item, look: "band", x: snap(at(n)), y: snap(y), w: snap(wide - gap), h, solid: h, words: said, timed: false });
+      boxes.push({ item, look: bare ? "word" : "band", x: snap(at(n)), y: snap(y), w: snap(wide - gap), h, solid: h, words: said, timed: false });
       y += h + 3;
     });
     if (whole.length) top = Math.max(top, y + 6);
@@ -121,49 +129,76 @@ export function columns(view: "day" | "week", days: string[], items: Items, page
   if (shown) labels.push({ key: "now", text: clockOf(minute), x: pad(w), y: y(minute) - 8, look: "hour", tone: "ink", timed: true });
   days.forEach((day, n) => {
     const name = format(day, { weekday: wide < 44 ? "narrow" : "short" }, page.locale);
-    labels.push({ key: day, text: `${name} ${Number(day.slice(8))}`, x: at(n), y: 46, look: "day", tone: day === today ? "ink" : "subtle", day });
+    labels.push({ key: day, name: `${name} `, text: String(Number(day.slice(8))), x: at(n), y: 46, look: "day", tone: day === today ? "ink" : "subtle", day });
     // A to-do has no length: it is as high as its words.
-    const placed = items(day).filter((item) => item.from !== null).map((item) => ({ item, start: item.from!, end: item.to ?? item.from!, column: 0, columns: 1,
-      high: item.to === null ? 2 * OVER + lines(words(item, wide - gap, 2)) * size.line : row }));
-    for (const { item, start, end, column, columns, high } of inLanes(placed, (one) => (one.high / hour) * 60)) {
+    const high = (item: Item) => (item.to === null ? 2 * OVER + lines(words(item, wide - gap, 2)) * size.line : row);
+    for (const { item, start, end, column, columns } of lanesOf(items(day), hour, high)) {
       const share = (wide - gap) / columns, x = snap(at(n) + column * share), room = snap(share - (columns > 1 ? Math.min(4, gap) : 0)), from = snap(y(start));
-      const h = item.to === null ? high : Math.max(row, snap(y(end) - 1) - from), said = words(item, room, Math.max(1, Math.floor((h - 2 * OVER) / size.line)));
+      const h = item.to === null ? high(item) : Math.max(row, snap(y(end) - 1) - from), said = words(item, room, Math.max(1, Math.floor((h - 2 * OVER) / size.line)));
       boxes.push({ item, look: "band", x, y: from, w: room, h, solid: item.to === null ? h : Math.min(h, 2 * OVER + lines(said) * size.line), words: said, timed: true });
     }
   });
   // Room under the last hour for a to-do due then.
   const height = (last - first) * hour + 2 * size.line + 2 * OVER, room = Math.max(LOWEST_HOUR, page.h - page.foot - top + 2 * size.line + 2 * OVER);
   return {
-    view, boxes, labels, more, top, height, room: height <= room + 1 ? height : room,
+    view, boxes, labels, cells: [], more, top, height, room: height <= room + 1 ? height : room,
     now: shown ? { x: at(n), y: y(minute), w: wide - gap } : null,
     bare: !days.some((day) => items(day).length),
     spot: (px, py, scrolled = 0) => ({ day: days[clamp(Math.floor((px - left) / wide), 0, days.length - 1)], minute: clamp((first + (py + scrolled - top) / hour) * 60, 0, 1440), whole: py < top - 6 }),
+    at: (_, minute) => y(minute),
     rect: (day) => ({ x: at(Math.max(0, days.indexOf(day))), y: 40, w: wide, h: bottom - 30 }),
   };
 }
 
-/** The month `day` lies in: its days in weeks, each with its things as one line. */
+/** A small day: its date over its hours, a gap under them; a week is never lower than this. */
+const DATE_ROW = 22, UNDER = 12, LOWEST_WEEK = 70;
+/**
+ * The month `day` lies in: its weeks under each other, each the week's page made small, on the hours that page has.
+ * Its bands carry no names; words are only for what lasts all day, beside the date it begins on.
+ */
 export function month(day: string, items: Items, page: Page): Sheet {
-  const { w, h, measure, today } = page, size = type(page.large), line = size.line - 1;
+  const { w, h, measure, today, minute, ratio } = page, size = type(page.large), line = size.line - 1, small = { name: size.when, when: size.when };
+  const snap = (value: number) => Math.round(value * ratio) / ratio;
   const first = `${day.slice(0, 8)}01`, last = addDays(`${addDays(first, 31).slice(0, 8)}01`, -1), start = weekStart(first);
-  const left = pad(w), top = 84, rows = Math.floor(daysApart(start, last) / 7) + 1, wide = (w - left - (w < NARROW ? 4 : 16)) / 7;
-  const bottom = h - page.foot + 40, tall = clamp((bottom - top) / rows, 26 + 2 * line, 230);
-  const boxes: Box[] = [], labels: Label[] = [], more: Sheet["more"] = [];
+  // The columns are the week's: coming closer, a day only grows downwards.
+  const left = pad(w) + (w < NARROW ? 0 : 40), top = 84, rows = Math.floor(daysApart(start, last) / 7) + 1, wide = (w - left - (w < NARROW ? 4 : 16)) / 7;
+  const bottom = h - page.foot + 28, tall = Math.max(LOWEST_WEEK, (bottom - top) / Math.max(5, rows)), gap = wide < 80 ? 3 : 8;
+  const boxes: Box[] = [], labels: Label[] = [], cells: Sheet["cells"] = [], more: Sheet["more"] = [];
   for (let n = 0; n < 7; n += 1) labels.push({ key: `name ${n}`, text: format(addDays(start, n), { weekday: wide < 44 ? "narrow" : "short" }, page.locale), x: left + n * wide, y: 46, look: "day", tone: "subtle" });
-  const room = Math.max(1, Math.floor((tall - 26) / (line + 1))), gap = wide < 80 ? 2 : 10;
+  const hours = Array.from({ length: rows }, (_, row) => hoursInSight(Array.from({ length: 7 }, (_, n) => items(addDays(start, row * 7 + n))).flat()));
+  const hourIn = (row: number) => (tall - DATE_ROW - UNDER) / (hours[row][1] - hours[row][0]);
+  const at = (one: string, minutes: number) => {
+    const row = clamp(Math.floor(daysApart(start, one) / 7), 0, rows - 1);
+    return top + row * tall + DATE_ROW + (minutes / 60 - hours[row][0]) * hourIn(row);
+  };
   for (let one = first; one <= last; one = addDays(one, 1)) {
-    const n = daysApart(start, one), x = left + (n % 7) * wide, y = top + Math.floor(n / 7) * tall, all = items(one);
-    labels.push({ key: one, text: String(Number(one.slice(8))), x, y, look: "day", tone: one === today ? "ink" : "subtle", day: one });
-    const seen = all.length > room ? room - 1 : all.length;
-    all.slice(0, seen).forEach((item, k) => boxes.push({
-      item, look: "line", x, y: y + 23 + k * (line + 1), w: wide - gap, h: line, solid: 0, timed: true,
-      words: fitWords(item.title, "", wide - gap - (item.kind === "task" ? SMALL_CHECK + CHECK_GAP : LINE_INSET), 1, { name: size.when, when: size.when }, measure),
-    }));
-    if (all.length > seen) more.push({ day: one, count: all.length - seen, x, y: y + 23 + seen * (line + 1) });
+    const n = daysApart(start, one), row = Math.floor(n / 7), hour = hourIn(row), x = snap(left + (n % 7) * wide), y = top + row * tall, all = items(one);
+    cells.push({ day: one, x, y, w: wide, h: tall });
+    labels.push({ key: one, text: String(Number(one.slice(8))), x, y, look: "date", tone: one === today ? "ink" : "subtle", day: one });
+    let highest = tall - 4;
+    for (const { item, start: from, end, column, columns } of lanesOf(all, hour, () => SMALL_SOLID)) {
+      const share = (wide - gap) / columns, head = snap(at(one, from)), h = item.to === null ? SMALL_SOLID : Math.max(4, snap(at(one, end)) - head);
+      boxes.push({ item, look: "dots", x: snap(x + column * share), y: head, w: snap(share - (columns > 1 ? Math.min(2, gap) : 0)), h, solid: Math.min(SMALL_SOLID, h), words: { name: [], when: [], beside: false }, timed: true });
+      highest = Math.min(highest, head - y);
+    }
+    // Words for the day a thing begins on, as many lines as there are over the first band; pointing at the day says the rest.
+    const begun = all.filter((item) => item.from === null && (item.nth === 0 || one === first)), room = wide - gap - 26;
+    let free = Math.max(1, Math.floor((highest - 1) / line)), under = y;
+    begun.forEach((item, k) => {
+      if (!free || room < 24) return;
+      const rest = begun.length - k - 1, said = fitWords(item.title, "", room - (rest && free === 1 ? 22 : 0), rest ? 1 : free, small, measure);
+      boxes.push({ item, look: "word", x: x + 26, y: under, w: room, h: said.name.length * line, solid: 0, words: said, timed: true });
+      free -= said.name.length;
+      if (!free && rest) more.push({ day: one, count: rest, x: x + wide - gap - 18, y: under });
+      under += said.name.length * line;
+    });
+    if (begun.length && room < 24) more.push({ day: one, count: begun.length, x: x + 18, y });
   }
-  const height = top + rows * tall;
+  const height = top + rows * tall, [early, late] = today >= first && today <= last ? hours[Math.floor(daysApart(start, today) / 7)] : [1, 0];
   return {
-    view: "month", boxes, labels, more, now: null, top: 0, height, room: Math.min(height, bottom), bare: false,
+    view: "month", boxes, labels, cells, more, top: 0, height, room: Math.min(height, bottom + 12), bare: false,
+    now: minute >= 60 * early && minute <= 60 * late ? { x: left + (daysApart(start, today) % 7) * wide, y: at(today, minute), w: wide - gap } : null,
+    at,
     spot: (px, py, scrolled = 0) => {
       const n = clamp(Math.floor((py + scrolled - top) / tall), 0, rows - 1) * 7 + clamp(Math.floor((px - left) / wide), 0, 6);
       return { day: addDays(first, clamp(n - daysApart(start, first), 0, daysApart(first, last))), minute: null, whole: false };
@@ -188,7 +223,8 @@ export function year(day: string, items: Items, page: Page): Sheet {
   }
   const height = top + (down - 1) * tall + high;
   return {
-    view: "year", boxes: [], labels, more: [], now: null, top: 0, height, room: Math.min(height, bottom), bare: false,
+    view: "year", boxes: [], labels, cells: [], more: [], now: null, top: 0, height, room: Math.min(height, bottom), bare: false,
+    at: () => 0,
     spot: (px, py, scrolled = 0) => {
       const n = clamp(Math.floor((px - left) / wide), 0, across - 1) + across * clamp(Math.floor((py + scrolled - top) / tall), 0, down - 1);
       const first = start(n), [x, y] = corner(n), before = daysApart(weekStart(first), first);

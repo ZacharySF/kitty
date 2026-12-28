@@ -3,7 +3,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { DESKTOP, startApp } from "./app.mjs";
-import { dragTo, menu, show, spot, view } from "./calendarHands.mjs";
+import { dragTo, menu, show, spot } from "./calendarHands.mjs";
 
 let app;
 before(async () => {
@@ -73,7 +73,6 @@ const PLACES = {
   "Week, all day": { view: "Week", due: () => localDay(), scope: (page) => page.locator(".sheet") },
   "Day, on its time": { view: "Day", due: () => at(9), scope: (page) => page.locator(".sheet .part") },
   "Day, all day": { view: "Day", due: () => localDay(), scope: (page) => page.locator(".sheet") },
-  Month: { view: "Month", due: () => localDay(), scope: (page) => view(page, "Month") },
   Agenda: { view: "Agenda", due: () => at(9), scope: (page) => page.getByRole("region", { name: "Agenda" }) },
   "Plan, on its hour": { view: "Plan", due: () => at(9), scope: (page) => page.locator(".plan .timeline") },
   "Plan, in the list": { view: "Plan", due: () => "", scope: (page) => page.locator(".plan .tasks") },
@@ -226,10 +225,10 @@ test("a repeating task is ticked and reopened, and asks which of its days go", a
   await clear();
   await add("Vitamins", { due: localDay(), repeat_frequency: "DAILY" });
   await calendar(async (page) => {
-    await show(page, "Month");
-    const month = view(page, "Month");
-    // The next one stands on another day, under the same name: the first in the month is today's.
-    const today = { getByRole: (...what) => month.getByRole(...what).first(), locator: (what) => month.locator(what), page: () => page };
+    await show(page, "Agenda");
+    const agenda = page.getByRole("region", { name: "Agenda" });
+    // The next one stands on another day, under the same name: the first in the list is today's.
+    const today = { getByRole: (...what) => agenda.getByRole(...what).first(), locator: (what) => agenda.locator(what), page: () => page };
     const dues = async () => (await stored("Vitamins")).map((task) => `${task.due} ${task.status}`).sort();
     await box(today, "Vitamins").click();
     await until(async () => (await stored("Vitamins")).length === 2, "the next one is made");
