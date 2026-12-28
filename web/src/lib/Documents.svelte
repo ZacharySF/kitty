@@ -9,7 +9,6 @@
   import RichDocumentEditor, { FORMATS } from './RichDocumentEditor.svelte';
   import SidePanel from './SidePanel.svelte';
   import { documentHTML } from './notesDocument';
-  import { togglePanelFullscreen } from './panelFullscreen';
   import { keepUp, perFrame } from './pace';
   import { isConflict } from './quickNotes';
   import Select from './ui/Select.svelte';
@@ -77,7 +76,6 @@
     {label: 'Settings…', onselect: () => (panel = 'settings')},
     {label: 'Make a note page', disabled: busy || !content.trim(), onselect: () => void makeNote()},
     {label: 'Import…', onselect: () => (panel = 'import')},
-    {label: 'Full screen', kbd: 'Ctrl F', onselect: () => root && togglePanelFullscreen(root)},
   ] : [{label: 'Import…', onselect: () => (panel = 'import')}]);
   $effect(() => {
     const status = failed || conflict ? {state: 'failed' as const, detail: error || 'This document changed in another window'}

@@ -610,6 +610,15 @@ kbd {
 .split-page > :first-child {
   border-right: 1px solid var(--hairline);
 }
+/* The list folded away (foldedList.svelte.ts). */
+@media (min-width: 761px) {
+  .split-page[data-folded] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .split-page[data-folded] > :first-child {
+    display: none;
+  }
+}
 @media (max-width: 760px) {
   .page-bar {
     padding-inline: 14px;
@@ -797,7 +806,7 @@ dialog[open],
 }
 
 /* ── Full screen for one panel ────────────────────────────────────────────────
-   Inside the window (panelFullscreen.ts, never the browser's own). Hidden siblings cannot take focus; dialogs stay
+   It fills the window, and the window the screen (panelFullscreen.ts). Hidden siblings cannot take focus; dialogs stay
    usable above it. */
 html[data-panel-fullscreen] {
   overflow: hidden;

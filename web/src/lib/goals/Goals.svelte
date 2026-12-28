@@ -1,12 +1,14 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
   import EmptyState from "../EmptyState.svelte";
+  import { FoldedList } from "../foldedList.svelte";
   import Icon from "../Icon.svelte";
   import Loader from "../Loader.svelte";
   import PageActions from "../PageActions.svelte";
   import { useFocus } from "../rika/focus.svelte";
   import { isView, type View } from "../workspace";
-  import { usePageMenu, useWorkspaceContext } from "../workspaceContext.svelte";
+  import { usePageList, usePageMenu, useWorkspaceContext } from "../workspaceContext.svelte";
   import { listGoals, loadGoal } from "./api";
   import GoalDetail from "./GoalDetail.svelte";
   import GoalForm from "./GoalForm.svelte";
@@ -31,6 +33,9 @@
   useFocus(() => detail ? { kind: "goal", id: detail.id, title: detail.title,
     detail: [statusLabel(detail.status), `${percent(detail.progress)}% done`, daysLeftLabel(detail.days_left), `${detail.links_count} linked`].filter(Boolean).join(" · ") } : null);
   usePageMenu(() => hidden ? [{ label: "Archived", checked: archived, onselect: toggleArchived }] : []);
+
+  const list = new FoldedList("kitty.goals.list"), phone = new MediaQuery("(max-width: 760px)");
+  usePageList(() => phone.current || !shown?.length ? null : { label: "goals", folded: list.folded, open: detail?.title ?? "", toggle: list.toggle });
 
   let listRequest = 0;
   async function loadList() {
@@ -139,7 +144,7 @@
 {/snippet}
 
 {#if shown?.length}
-  <section class="split-page goals" data-fills-window data-open={reading ? "" : undefined} aria-label="Goals">
+  <section class="split-page goals" data-fills-window data-folded={list.folded ? "" : undefined} data-open={reading ? "" : undefined} aria-label="Goals">
     <nav class="list" aria-label="Your goals">
       <ul class="row-list">
         {#each shown as goal (goal.id)}

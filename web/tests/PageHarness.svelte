@@ -9,7 +9,7 @@
   let { view, title, component: Page, props = {}, children }: {
     view: AnyView; title: string; component?: Component<Record<string, unknown>>; props?: Record<string, unknown>; children?: Snippet;
   } = $props();
-  const head = $state<PageHeadParts>({ tabs: null, menu: [], actions: null });
+  const head = $state<PageHeadParts>({ tabs: null, list: null, menu: [], actions: null });
   const trail = $state<WorkspaceTrail>({ section: null, root: null, nodes: [] });
   let status = $state<SaveStatus | null>(null);
   provideWorkspaceContext({

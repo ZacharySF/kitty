@@ -7,7 +7,7 @@
   import { provideWorkspaceContext } from "/src/lib/workspaceContext.svelte.ts";
 
   const trail = $state({ section: null, root: null, nodes: [] });
-  const head = $state({ tabs: null, menu: [], actions: null });
+  const head = $state({ tabs: null, list: null, menu: [], actions: null });
   let at = $state(noteLink(location.hash.slice(1)) ?? { view: "notes", id: null });
   provideWorkspaceContext({
     id: "harness", active: true, head, trail, status: null,

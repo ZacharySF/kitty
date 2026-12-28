@@ -5,7 +5,7 @@
 
   /** The app's header over the resumes and nothing else of rika!: for a window of their own, and for the editor that runs without it. */
   let { children }: { children: Snippet } = $props();
-  const head = $state<PageHeadParts>({ tabs: null, menu: [], actions: null });
+  const head = $state<PageHeadParts>({ tabs: null, list: null, menu: [], actions: null });
   const trail: WorkspaceTrail = { section: null, root: null, nodes: [] };
   const place = { id: "resumes", label: "Resumes", icon: "resumes", tabs: [{ view: "workshop" as const, label: "Resumes" }], more: [], inside: [] };
   provideWorkspaceContext({

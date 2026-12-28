@@ -473,6 +473,9 @@ fn desktop_command(app: &tauri::AppHandle, notices: Option<&notifications::Notic
         owner::Command::NewQuickNote => open_quick_note(app, "quick-note".into()),
         owner::Command::KeepRunning(enabled) => set_background(app, enabled),
         owner::Command::Autostart(enabled) => set_autostart(app, enabled),
+        owner::Command::Fullscreen(on) => {
+            if let Some(window) = app.get_webview_window("main") { let _ = window.set_fullscreen(on); }
+        }
         owner::Command::Quit => request_quit(app),
         owner::Command::Restart => request_stop(app, true),
         owner::Command::OpenSkill(path) => open_skill(&path),

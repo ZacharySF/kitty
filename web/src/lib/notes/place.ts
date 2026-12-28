@@ -52,6 +52,9 @@ export const itemKey = (item: { kind: NoteKind; id: number }) => `${item.kind}/$
 /** The kind a root block (`page`, `sheet`…) is shown as. */
 export const ROOT_KINDS: Record<string, NoteKind> = { page: "notes", quick_note: "quick-notes", sheet: "sheets", document: "documents" };
 
+/** What each kind is among the root blocks, and to Trash. A map is none, and goes there as "map". */
+export const BLOCK_ROOTS: Record<NoteKind, string> = { notes: "page", "quick-notes": "quick_note", sheets: "sheet", schema: "map", documents: "document" };
+
 /** GET /api/notes, /quick-notes, /sheets, /schema and /documents: what the list reads of each. */
 export type PageSummary = { id: number; notebook_id: number; title: string; revision: number; updated_at: string; subject_id?: number | null; favorite?: boolean | number; snippet?: string };
 export type Notebook = { id: number; title: string; subject: string; project: string; folder_id: number | null; revision: number };
