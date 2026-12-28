@@ -60,13 +60,13 @@
   from { transform: scale(0.6) rotate(-40deg); opacity: 0.4; }
 }
 
-/* Cat ears: the place you are in grows two while the sidebar is open. The list of places clips, so its first row
+/* Cat ears: the place you are in grows two. The list of places clips, so its first row
    gets the room above it, taken back from the gap over the list. */
-:root[data-theme="blossom"]:not([data-motif="off"]) .side:not(.folded) .places {
+:root[data-theme="blossom"]:not([data-motif="off"]) .side .places {
   margin-top: -6px;
   padding-top: 6px;
 }
-:root[data-theme="blossom"]:not([data-motif="off"]) .side:not(.folded) .place[aria-current="page"]::after {
+:root[data-theme="blossom"]:not([data-motif="off"]) .side .place[aria-current="page"]::after {
   content: "";
   position: absolute;
   top: -4px;

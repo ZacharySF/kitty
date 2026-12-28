@@ -1,7 +1,7 @@
 // The real app's type system (design Q4/Q5) in a real browser against the disposable
 // synthetic backend (`kitty-web --demo`); no private workspace is read. On every
 // audited screen and on Kitty and Liquid Glass: no italic chrome and at most two faces (the theme's
-// text face for titles and UI, JetBrains Mono inside code only), beside the Fredoka wordmark and the
+// text face for titles and UI, JetBrains Mono inside code only), beside the
 // pixel face of a page's one big number.
 // Run from web/ with Node >=22, uv and a matching Playwright Chromium:
 // PLAYWRIGHT_BROWSERS_PATH=<Nix playwright-driver.browsers store path> \
@@ -119,7 +119,6 @@ const inventory = (page) =>
         tag: node.tagName,
         family: style.fontFamily.split(",")[0].replace(/["']/g, "").trim(),
         italic: style.fontStyle !== "normal",
-        wordmark: Boolean(node.closest(".wordmark")),
         figure: Boolean(node.closest(".figure")),
       });
     }
@@ -129,11 +128,11 @@ const inventory = (page) =>
 const SCREENS = ["notes", "calendar", "settings", "today"];
 
 for (const theme of ["kitty", "liquid-glass"]) {
-  // Mono stays inside code; the pixel face draws a page's one big number (`.figure`), Fredoka the wordmark.
+  // Mono stays inside code; the pixel face draws a page's one big number (`.figure`).
   const FACES = [TEXT_FACE[theme], "JetBrains Mono Variable"];
   describe(`type system on ${theme}`, () => {
     for (const screen of SCREENS) {
-      test(`${screen}: no italic chrome, the theme's text face (and mono in code) plus the wordmark`, async () => {
+      test(`${screen}: no italic chrome, the theme's text face (and mono in code)`, async () => {
         const { page, problems, context } = await open(screen, theme);
         await page.locator("#main-content h1").first().waitFor();
         await page.waitForTimeout(1200);
@@ -141,12 +140,9 @@ for (const theme of ["kitty", "liquid-glass"]) {
         assert.ok(items.length > 10, `only ${items.length} text elements found`);
         const italic = items.filter((item) => item.italic);
         assert.deepEqual(italic, [], "italic chrome");
-        const faces = new Set(items.filter((item) => !item.wordmark && !item.figure).map((item) => item.family));
+        const faces = new Set(items.filter((item) => !item.figure).map((item) => item.family));
         assert.ok(faces.size <= 2, `${faces.size} faces: ${[...faces].join(", ")}`);
-        for (const face of faces) assert.ok(FACES.includes(face), `${face} is not ${theme}'s text face or mono (${items.find((item) => item.family === face && !item.wordmark)?.text})`);
-        const wordmark = items.filter((item) => item.wordmark);
-        for (const item of wordmark) assert.ok(item.family === "Fredoka Variable" || FACES.includes(item.family));
-        assert.ok(items.filter((item) => item.family === "Fredoka Variable").every((item) => item.wordmark), "Fredoka outside the wordmark");
+        for (const face of faces) assert.ok(FACES.includes(face), `${face} is not ${theme}'s text face or mono (${items.find((item) => item.family === face)?.text})`);
         assert.deepEqual(problems, []);
         await context.close();
       });

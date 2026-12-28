@@ -1,7 +1,7 @@
 // The window every page stands in: the sidebar, the page header, the next step, Rika over any page, tabs and keys.
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { DESKTOP, PHONE, rect, startApp } from "./app.mjs";
+import { DESKTOP, goTo, openSearch, PHONE, reachBar, rect, startApp } from "./app.mjs";
 import { patchReply } from "./buildRoutes.mjs";
 
 let app;
@@ -16,6 +16,18 @@ const title = (page) => page.locator(".page-head h1");
 /** Puts focus on the page itself, so keys are the app's. */
 const onPage = (page) => page.evaluate(() => { document.activeElement?.blur?.(); document.getElementById("main-content").focus(); });
 const current = (page) => places(page).locator('[aria-current="page"]').allInnerTexts().then((texts) => texts.map((text) => text.trim()));
+/** The next step's words, which open its list. */
+const nextStep = (page) => page.getByRole("button", { name: "What's next" });
+/** The open tabs' names in order and which is active, read from Ctrl + O. */
+async function tabState(page) {
+  await page.keyboard.press("Control+o");
+  const cards = page.getByRole("dialog", { name: "Open tabs" }).locator("[data-tab-card]");
+  await cards.first().waitFor();
+  const seen = await cards.evaluateAll((nodes) => ({ names: nodes.map((node) => node.querySelector(".name").textContent), active: nodes.findIndex((node) => node.getAttribute("aria-current") === "page") }));
+  await page.keyboard.press("Escape");
+  await cards.first().waitFor({ state: "detached" });
+  return seen;
+}
 const tab = (page) => page.locator('[data-page-tabs] [aria-current="page"]');
 
 test("the first press after something was dragged is a press too, where the engine leaves out that the pointer went down", async () => {
@@ -56,20 +68,288 @@ test("a file let go where nothing takes it does not open in place of the app; Ho
     return [event.defaultPrevented, data.dropEffect];
   }, named);
   for (const named of [true, false]) assert.deepEqual(await over(named), [true, "none"]);
-  await place(page, "Home").click();
+  await goTo(page, "Home");
   await page.locator('[data-card="ask"]').waitFor();
   for (const named of [true, false]) assert.deepEqual(await over(named), [true, "copy"]);
   assert.deepEqual(problems, []);
   await context.close();
 });
 
-describe("sidebar", () => {
-  test("it lists every place in four short sections, marks the one on screen and opens the one pressed; Settings, search and the bell stand at its top", async () => {
+const line = (page) => page.getByRole("button", { name: "Sidebar", exact: true });
+/** On screen, over the page or beside it. */
+const shown = (page) => page.evaluate(() => { const side = document.querySelector(".side"); return side.getBoundingClientRect().left >= 0 && getComputedStyle(side).opacity === "1"; });
+const gone = (page) => page.waitForFunction(() => { const side = document.querySelector(".side"); return side.getBoundingClientRect().right <= 0 && getComputedStyle(side).opacity === "0"; });
+const out = (page) => page.waitForFunction(() => document.querySelector(".side.out")?.getBoundingClientRect().left === 8);
+const beside = (page) => page.waitForFunction(() => document.querySelector(".side.beside")?.getBoundingClientRect().left === 8 && document.querySelector("main").getBoundingClientRect().left === 252);
+/** The pointer comes to rest at `x`, by way of the page. */
+const pointAt = async (page, x, y = 300) => { await page.mouse.move(600, y); await page.mouse.move(x, y, { steps: 4 }); };
+/** Long enough for a bar that wrongly comes to be there. */
+const moment = (page) => page.waitForTimeout(250);
+const PINNED = { "rika.bar": "beside" };
+
+describe("the bar, away", () => {
+  test("nothing is there but the page and one short line at the left edge, whatever was saved before", async () => {
+    const { page, problems, context } = await open("today", { storage: { "rika.sidebar": "open" } });
+    await place(page, "Home").waitFor();
+    assert.equal(await shown(page), false);
+    const main = await rect(page.locator("main"));
+    assert.deepEqual([main.left, main.right], [8, DESKTOP.width - 8]);
+    const drawn = await line(page).evaluate((node) => {
+      const box = node.getBoundingClientRect(), mark = getComputedStyle(node, "::before");
+      return { left: box.left + parseFloat(mark.left), width: mark.width, height: mark.height, middle: box.top + parseFloat(mark.top) + parseFloat(mark.height) / 2, wide: box.width, tall: box.height };
+    });
+    assert.deepEqual({ ...drawn, middle: Math.round(drawn.middle) }, { left: 3, width: "2px", height: "26px", middle: DESKTOP.height / 2, wide: 20, tall: 120 });
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("the pointer at the left edge brings it over the page, which does not move; it goes a moment after the pointer left it", async () => {
+    const { page, problems, context } = await open("today");
+    await place(page, "Home").waitFor();
+    const main = await rect(page.locator("main"));
+    await pointAt(page, 30);
+    await moment(page);
+    assert.equal(await shown(page), false, "30 px in is not the edge");
+    await page.mouse.move(20, 300);
+    await out(page);
+    assert.deepEqual(await rect(page.locator("main")), main, "the page moved");
+    assert.equal((await rect(page.locator(".side"))).width, 236);
+    assert.equal(await line(page).isVisible(), false, "the line stands over the bar");
+    await page.mouse.move(200, 500);
+    await page.waitForTimeout(500);
+    assert.equal(await shown(page), true, "it went from under the pointer");
+    await page.mouse.move(260, 500);
+    await page.waitForTimeout(150);
+    assert.equal(await shown(page), true, "it went at once");
+    await gone(page);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("where a page's own list stands at the edge, the edge is narrower", async () => {
+    const { page, problems, context } = await open("notes");
+    await page.locator('.place button.row[aria-current="page"]').waitFor();
+    await pointAt(page, 18);
+    await moment(page);
+    assert.equal(await shown(page), false);
+    assert.equal((await rect(line(page))).width, 14, "the line's room covers the rows");
+    await page.mouse.move(12, 300);
+    await out(page);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("leaving the window on the left brings it, leaving it anywhere else does not, and another window sends it off", async () => {
+    const { page, problems, context } = await open("today");
+    await place(page, "Home").waitFor();
+    const leave = (at) => page.evaluate((at) => document.documentElement.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "mouse", ...at })), at);
+    await page.mouse.move(600, 300);
+    await leave({ clientX: 700, clientY: -1 });
+    await moment(page);
+    assert.equal(await shown(page), false);
+    await leave({ clientX: -3, clientY: 300 });
+    await out(page);
+    await page.waitForTimeout(500);
+    assert.equal(await shown(page), true, "it went while the pointer is beside the window");
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await gone(page);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("a flick to the left whose next step is out of the window brings it; the same way at a walk does not", async () => {
+    const { page, problems, context } = await open("today");
+    await place(page, "Home").waitFor();
+    await page.mouse.move(600, 300);
+    for (const x of [100, 80, 60, 40]) await page.mouse.move(x, 300);
+    await moment(page);
+    assert.equal(await shown(page), false);
+    await page.mouse.move(600, 300);
+    for (const x of [205, 125, 45]) await page.mouse.move(x, 300);
+    await out(page);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("a press on the line brings it, and a press beside it sends it off at once", async () => {
+    const { page, problems, context } = await open("today", { touch: true });
+    await place(page, "Home").waitFor();
+    await page.touchscreen.tap(12, DESKTOP.height / 2 + 40);
+    await out(page);
+    await page.waitForTimeout(500);
+    assert.equal(await shown(page), true, "it went although nothing left it");
+    await page.touchscreen.tap(700, 60);
+    await page.waitForFunction(() => !document.querySelector(".side.out"), null, { timeout: 200 });
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("the Tab key reaches it; it stays for the keyboard, and Escape gives the keyboard back", async () => {
+    const { page, problems, context } = await open("goals");
+    const opener = page.locator(".page-head").getByRole("button", { name: "Ask Rika" });
+    await opener.focus();
+    // Back past the page's start: the bar's last place, with nothing pointing at it.
+    await page.evaluate(() => document.getElementById("main-content").focus());
+    await page.keyboard.press("Shift+Tab");
+    await out(page);
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.place), "terminal");
+    await page.waitForTimeout(500);
+    assert.equal(await shown(page), true, "it went from under the keyboard");
+    await page.keyboard.press("Escape");
+    await gone(page);
+    assert.equal(await page.evaluate(() => document.activeElement.id), "main-content");
+    await opener.focus();
+    await openSearch(page);
+    await out(page);
+    await page.keyboard.press("Escape");
+    await gone(page);
+    assert.ok(await opener.evaluate((node) => node === document.activeElement), "focus did not return");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("it never comes by accident: with a button held, with the pen near, or in full screen", async () => {
+    const { page, problems, context } = await open("goals");
+    await page.locator(".page-head").waitFor();
+    await page.mouse.move(600, 300);
+    await page.mouse.down();
+    await page.mouse.move(5, 300, { steps: 5 });
+    await moment(page);
+    await page.mouse.up();
+    await page.mouse.move(6, 302);
+    await moment(page);
+    assert.equal(await shown(page), false, "a drag to the edge brought it");
+    // A pen as a browser tells of it, and as the desktop app's engine does: a mouse, with the app's own word that it is the pen.
+    await page.mouse.move(600, 300);
+    await page.evaluate(() => {
+      const move = (more) => document.elementFromPoint(10, 300).dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 10, clientY: 300, ...more }));
+      move({ pointerType: "pen" });
+      window.dispatchEvent(new CustomEvent("kitty:pen", { detail: { width: innerWidth, samples: [[performance.now(), 10, 300, 0, 0, 0, 0]] } }));
+      move({ pointerType: "mouse" });
+    });
+    await moment(page);
+    assert.equal(await shown(page), false, "the pen brought it");
+    await page.waitForTimeout(500);
+    await onPage(page);
+    await page.keyboard.press("Control+f");
+    await page.waitForFunction(() => document.documentElement.hasAttribute("data-panel-fullscreen"));
+    await pointAt(page, 2);
+    await moment(page);
+    assert.equal(await page.locator(".side.out").count(), 0, "it came in full screen");
+    assert.equal(await line(page).isVisible(), false);
+    // Asked for, it comes there too.
+    await openSearch(page);
+    await out(page);
+    assert.equal(await page.locator(".side .field").isVisible(), true);
+    await page.keyboard.press("Escape");
+    await gone(page);
+    assert.equal(await page.evaluate(() => document.documentElement.hasAttribute("data-panel-fullscreen")), true, "Escape left full screen with it");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("sent off with the pointer at the edge, it waits until the pointer has been away", async () => {
+    const { page, problems, context } = await open("today");
+    await place(page, "Home").waitFor();
+    await pointAt(page, 10);
+    await out(page);
+    await page.keyboard.press("Escape");
+    await gone(page);
+    await page.mouse.move(12, 320);
+    await moment(page);
+    assert.equal(await shown(page), false);
+    await pointAt(page, 12);
+    await out(page);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("it stays while something is dragged from it", async () => {
+    const { page, problems, context } = await open("today");
+    await place(page, "Home").waitFor();
+    await reachBar(page);
+    await out(page);
+    const drag = (type) => page.evaluate((type) => document.querySelector('[data-place="goals"]').dispatchEvent(new DragEvent(type, { bubbles: true })), type);
+    await drag("dragstart");
+    await page.mouse.move(700, 400);
+    await page.waitForTimeout(500);
+    assert.equal(await shown(page), true, "it went with what is being dragged");
+    await drag("dragend");
+    await gone(page);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+});
+
+describe("the bar, beside the page", () => {
+  test("[ stands it beside the page and takes it away again, and the choice stays after a reload", async () => {
     const { page, problems, context } = await open("calendar");
+    await place(page, "Calendar").waitFor();
+    await onPage(page);
+    await page.keyboard.press("[");
+    await beside(page);
+    assert.equal(await line(page).count(), 0);
+    await page.mouse.move(700, 400);
+    await page.waitForTimeout(500);
+    await beside(page);
+    await page.reload();
+    await beside(page);
+    await onPage(page);
+    await page.keyboard.press("[");
+    await gone(page);
+    assert.equal((await rect(page.locator("main"))).left, 8);
+    await page.reload();
+    await place(page, "Calendar").waitFor();
+    assert.equal(await shown(page), false);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("it steps back for every page with a list of its own and returns on the others; the edge works there too", async () => {
+    const { page, problems, context } = await open("today", { storage: PINNED });
+    await beside(page);
+    const steps = [["notes", false], ["calendar", true], ["goals", false], ["aspire", true], ["jobs", false], ["queue", true], ["workshop", false], ["rika", true], ["settings", false], ["today", true]];
+    for (const [view, stands] of steps) {
+      await page.evaluate((view) => (location.hash = view), view);
+      await (stands ? beside : gone)(page).catch(() => assert.fail(`${view}: ${stands ? "the bar did not return" : "two bars stand there"}`));
+      if (!stands) assert.equal((await rect(page.locator("main"))).left, 8, `${view} left the bar's room empty`);
+    }
+    await page.evaluate(() => (location.hash = "notes"));
+    await gone(page);
+    await pointAt(page, 10);
+    await out(page);
+    assert.equal((await rect(page.locator("main"))).left, 8);
+    await page.keyboard.press("Escape");
+    await gone(page);
+    // [ there stands it beside the list, until the page is left.
+    await onPage(page);
+    await page.keyboard.press("[");
+    await beside(page);
+    await page.evaluate(() => (location.hash = "goals"));
+    await gone(page);
+    await page.evaluate(() => (location.hash = "today"));
+    await beside(page);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+});
+
+describe("what is in it", () => {
+  test("the field, the next step, then the places in four groups apart by space; each once, and nothing at the foot", async () => {
+    const { page, problems, context } = await open("calendar", { storage: PINNED });
     await place(page, "Calendar").waitFor();
     assert.deepEqual((await places(page).getByRole("link").allInnerTexts()).map((text) => text.trim()),
       ["Home", "Calendar", "Goals", "Study", "Notes", "Flashcards", "Math", "Jobs", "Resumes", "Chat", "Brain", "Terminal"]);
     assert.deepEqual(await places(page).getByRole("group").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label"))), ["Study", "Career", "Rika"]);
+    await page.locator(".next").waitFor();
+    const seen = await page.evaluate(() => {
+      const box = (node) => node.getBoundingClientRect();
+      const groups = [...document.querySelectorAll(".places .group")].map(box);
+      return { parts: [...document.querySelector(".side").children].map((node) => [...node.classList].find((name) => !name.startsWith("svelte-"))),
+        tops: [".field", ".next", '[data-place="home"]', '[data-place="calendar"]'].map((part) => box(document.querySelector(part)).top),
+        apart: groups.slice(1).map((group, index) => group.top - groups[index].bottom), links: document.querySelectorAll('.side a[href="#today"]').length };
+    });
+    assert.deepEqual(seen, { parts: ["find", "next", "places"], tops: [18, 52, 100, 135], apart: [18, 18, 18], links: 1 });
     assert.deepEqual(await current(page), ["Calendar"]);
     await place(page, "Flashcards").click();
     await at(page, "#flashcards");
@@ -78,34 +358,17 @@ describe("sidebar", () => {
     await page.evaluate(() => (location.hash = "schema"));
     await at(page, "#schema");
     await page.waitForFunction(() => document.querySelector('nav[aria-label="Places"] [aria-current="page"]')?.textContent.trim() === "Notes");
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await page.waitForFunction(() => location.hash.startsWith("#settings"));
-    assert.deepEqual(await current(page), []);
-    assert.equal(await page.getByRole("button", { name: "Settings", exact: true }).getAttribute("aria-current"), "page");
-    await page.getByRole("button", { name: "Search", exact: true }).click();
-    await page.getByRole("dialog", { name: "Search rika!" }).waitFor();
     assert.deepEqual(problems, []);
     await context.close();
   });
 
-  test("[ folds it to icons that keep their names, and the choice stays after a reload", async () => {
+  test("choosing a place sends it off at once", async () => {
     const { page, problems, context } = await open("calendar");
     await place(page, "Calendar").waitFor();
-    const side = page.locator(".side");
-    const wide = (await rect(side)).width;
-    const before = (await rect(page.locator("main"))).left;
-    await onPage(page);
-    await page.keyboard.press("[");
-    await page.waitForFunction((wide) => document.querySelector(".side").getBoundingClientRect().width < wide / 3, wide);
-    assert.ok((await rect(page.locator("main"))).left < before - 100, "the page did not take the room");
-    assert.equal(await place(page, "Calendar").count(), 1, "a folded place lost its name");
-    await place(page, "Goals").click();
+    await goTo(page, "Goals");
+    await page.waitForFunction(() => !document.querySelector(".side.out"), null, { timeout: 200 });
     await at(page, "#goals");
-    await page.reload();
-    await place(page, "Goals").waitFor();
-    assert.ok((await rect(side)).width < wide / 3, "the fold was forgotten");
-    await page.getByRole("button", { name: "Expand the sidebar" }).click();
-    await page.waitForFunction((wide) => document.querySelector(".side").getBoundingClientRect().width >= wide - 1, wide);
+    await gone(page);
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -121,9 +384,9 @@ describe("sidebar", () => {
     await onPage(page);
     await page.keyboard.press("Control+ArrowLeft");
     await at(page, "#herdr");
-    await place(page, "Goals").click({ modifiers: ["Control"] });
+    await goTo(page, "Goals", { modifiers: ["Control"] });
     await at(page, "#goals");
-    await page.getByRole("button", { name: "Tabs, 2 open" }).waitFor();
+    assert.deepEqual((await tabState(page)).names, ["herdr", "Goals"]);
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -158,18 +421,20 @@ describe("sidebar", () => {
     await at(page, "#today");
     assert.equal(await page.locator(".demo-notice").count(), 0);
     // What comes next: the demo has cards due and a lesson waiting.
-    await page.getByRole("button", { name: "What's next" }).click();
+    await reachBar(page);
+    await nextStep(page).click();
     await page.locator(".next-list").waitFor();
     // One of the demo's events is about a slide deck.
     assert.doesNotMatch((await page.locator(".next-list").innerText()).replace("Frontend interview deck review", ""), words);
     await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
     // Search: the server leaves their records out (tests/test_flashcards_module.py), the page its own rows.
     await page.route("**/api/search?*", (route) => patchReply(route, (body) => ({ ...body, hits: [] })));
-    await page.keyboard.press("Control+K");
+    const field = await openSearch(page);
     for (const word of ["flash", "card", "math", "lesson", "sprint", "review", "drill"]) {
-      await page.getByRole("dialog", { name: "Search rika!" }).getByRole("combobox").fill(word);
+      await field.fill(word);
       await page.waitForTimeout(250);
-      assert.deepEqual((await page.getByRole("option").allInnerTexts()).filter((text) => words.test(text)), [], word);
+      assert.deepEqual((await page.getByRole("option").allInnerTexts()).filter((text) => words.test(text) && !text.startsWith("Ask Rika")), [], word);
     }
     await page.keyboard.press("Escape");
     await onPage(page);
@@ -181,7 +446,7 @@ describe("sidebar", () => {
     // Ctrl + Space on Home is search, as anywhere.
     await onPage(page);
     await page.keyboard.press("Control+Space");
-    await page.getByRole("dialog", { name: "Search rika!" }).waitFor();
+    await page.waitForFunction(() => document.activeElement?.matches(".side .field input"));
     assert.deepEqual(asked, []);
     assert.deepEqual(problems, []);
     await context.close();
@@ -260,13 +525,13 @@ describe("page header", () => {
     const part = page.locator("main nav").locator('[aria-current="page"]');
     await part.filter({ hasText: "Modules" }).waitFor();
     assert.equal(await page.evaluate(() => location.hash), "#settings/modules");
-    await place(page, "Goals").click();
+    await goTo(page, "Goals");
     await at(page, "#goals");
     for (const [hash, name] of [["settings/keys", "Keys"], ["settings/backup", "Backup"]]) {
       await page.evaluate((hash) => (location.hash = hash), hash);
       await part.filter({ hasText: name }).waitFor();
       assert.equal(await page.evaluate(() => location.hash), `#${hash}`);
-      await place(page, "Goals").click();
+      await goTo(page, "Goals");
       await at(page, "#goals");
     }
     assert.deepEqual(problems, []);
@@ -291,7 +556,7 @@ describe("next step", () => {
   const task = (id, title, due) => ({ id, revision: 1, title, due, status: "todo", notes: "", subject_id: null });
   const calendar = (tasks) => (context) => context.route(/\/api\/calendar(\?|$)/, (route) => patchReply(route, (body) => ({ ...body, events: [], tasks })));
 
-  test("the sidebar names the one next thing; pressing it opens its page, and its list ticks things off", async () => {
+  test("the bar names the one next thing; its button opens that thing's page, its words the list that ticks things off", async () => {
     const tasks = [task("t1", "Return the library books", today()), task("t2", "Email the lab report", today())];
     const { page, problems, context } = await open("goals", { setup: calendar(tasks) });
     const next = page.locator(".next");
@@ -302,12 +567,33 @@ describe("next step", () => {
       tasks.splice(tasks.findIndex((item) => item.id === id), 1);
       return route.fulfill({ json: { ok: true } });
     });
-    await page.getByRole("button", { name: "What's next" }).click();
+    await reachBar(page);
+    await nextStep(page).click();
     const list = page.locator(".next-list");
     await list.getByText("Email the lab report").waitFor();
+    // While its list is open the bar stays, wherever the pointer goes.
+    await page.mouse.move(900, 500);
+    await page.waitForTimeout(500);
+    assert.equal(await list.isVisible(), true, "the list went with the bar");
     await list.getByRole("checkbox", { name: "Done: Email the lab report" }).click();
     await page.waitForFunction(() => !document.querySelector(".next-list")?.textContent.includes("Email the lab report"));
     assert.deepEqual(tasks.map((item) => item.id), ["t1"]);
+    // The first Escape closes the list, the next one sends the bar off.
+    await page.keyboard.press("Escape");
+    await list.waitFor({ state: "detached" });
+    assert.equal(await shown(page), true);
+    await page.keyboard.press("Escape");
+    await gone(page);
+    // A right click on the line opens the list too, and it is there for the keys.
+    await reachBar(page);
+    await next.click({ button: "right" });
+    await list.waitFor();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Shift+Tab");
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Next: Return the library books");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await list.waitFor();
     await page.keyboard.press("Escape");
     await next.getByRole("button", { name: /^Next: Return the library books/ }).click();
     await at(page, "#calendar");
@@ -315,55 +601,31 @@ describe("next step", () => {
     await context.close();
   });
 
-  test("a focus started there becomes the timer on every page, where it pauses and stops", async () => {
-    const { page, problems, context } = await open("goals");
-    const next = page.locator(".next");
-    await next.waitFor();
-    page.on("dialog", (dialog) => void dialog.accept());
-    await page.getByRole("button", { name: "What's next" }).click();
-    await page.locator(".next-list").getByRole("button", { name: "Start focus" }).click();
-    await next.getByText(/^\d\d:\d\d$/).waitFor();
-    await place(page, "Notes").click();
-    await at(page, "#notes");
-    await next.getByText(/^\d\d:\d\d$/).waitFor();
-    await next.getByRole("button", { name: "Pause", exact: true }).click();
-    await next.getByRole("button", { name: "Resume", exact: true }).waitFor();
-    await page.getByRole("button", { name: "What's next" }).click();
-    await page.locator(".next-list").getByRole("button", { name: "Stop", exact: true }).click();
-    await next.getByText(/^\d\d:\d\d$/).waitFor({ state: "detached" });
-    assert.deepEqual(problems, []);
-    await context.close();
-  });
-});
-
-describe("the timer, which has no page of its own", () => {
-  test("pressing it opens its controls where you are; folded, it pauses and goes on", async () => {
+  test("a focus started there becomes the timer on every page, where the button pauses it and its words hold Stop", async () => {
     const { page, problems, context } = await open("goals");
     page.on("dialog", (dialog) => void dialog.accept());
     const next = page.locator(".next"), list = page.locator(".next-list");
-    await page.getByRole("button", { name: "What's next" }).click();
+    await reachBar(page);
+    await nextStep(page).click();
     await list.getByRole("button", { name: "Start focus" }).click();
+    await next.getByText(/^\d\d:\d\d$/).waitFor();
+    await goTo(page, "Calendar");
+    await at(page, "#calendar");
+    await reachBar(page);
+    await next.getByRole("button", { name: "Pause", exact: true }).click();
+    await next.getByRole("button", { name: "Resume", exact: true }).waitFor();
     await next.getByRole("button", { name: /^Focus \d\d:\d\d/ }).click();
-    await list.getByRole("button", { name: "Stop", exact: true }).waitFor();
-    assert.equal(await page.evaluate(() => location.hash), "#goals");
-    await page.keyboard.press("Escape");
-    await onPage(page);
-    await page.keyboard.press("[");
-    await page.waitForFunction(() => document.querySelector(".side").getBoundingClientRect().width < 80);
-    await next.getByRole("button", { name: /^Pause · Focus \d\d:\d\d/ }).click();
-    await next.getByRole("button", { name: /^Resume · Focus \d\d:\d\d/ }).waitFor();
-    await onPage(page);
-    await page.keyboard.press("[");
-    await page.getByRole("button", { name: "What's next" }).click();
     await list.getByRole("button", { name: "Stop", exact: true }).click();
     await next.getByText(/^\d\d:\d\d$/).waitFor({ state: "detached" });
+    assert.equal(await page.evaluate(() => location.hash), "#calendar");
     assert.deepEqual(problems, []);
     await context.close();
   });
 
-  test("its settings stand beside it: how long a focus and a break are, and how each ends", async () => {
+  test("its settings stand in that list: how long a focus and a break are, and how each ends", async () => {
     const { page, problems, context } = await open("goals");
-    await page.getByRole("button", { name: "What's next" }).click();
+    await reachBar(page);
+    await nextStep(page).click();
     const list = page.locator(".next-list");
     await list.getByRole("button", { name: "Timer settings" }).click();
     const saved = () => page.waitForResponse((response) => response.url().endsWith("/api/study/settings") && response.ok()).then((response) => response.json());
@@ -386,19 +648,19 @@ describe("the timer, which has no page of its own", () => {
 });
 
 describe("the timer's trouble", () => {
-  test("a focus that cannot start says why, also beside a folded sidebar", async () => {
+  test("a focus that cannot start says why in the corner, whether the bar is there or not", async () => {
     const { page, problems, context } = await open("goals", { setup: (context) => context.route("**/api/study/timer", (route) =>
       route.request().method() === "POST" ? route.fulfill({ status: 409, json: { error: "The timer changed in another window" } }) : route.continue()) });
-    const said = page.locator(".said").getByText("The timer changed in another window");
-    await page.getByRole("button", { name: "What's next" }).click();
+    const said = page.getByRole("list", { name: "Study timer" });
+    await reachBar(page);
+    await nextStep(page).click();
     await page.locator(".next-list").getByRole("button", { name: "Start focus" }).click();
-    await said.waitFor();
-    await onPage(page);
-    await page.keyboard.press("[");
-    await page.waitForFunction(() => document.querySelector(".side").getBoundingClientRect().width < 80);
-    const [line, side] = [await rect(page.locator(".said")), await rect(page.locator(".side"))];
-    assert.ok(line.left >= side.right && line.width > 120, `the message is hidden by the folded sidebar: ${JSON.stringify(line)}`);
-    await page.locator(".said").getByRole("button", { name: "Dismiss" }).click();
+    await page.mouse.move(700, 400);
+    await said.getByText("The timer changed in another window").waitFor();
+    await gone(page);
+    const box = await rect(said);
+    assert.ok(DESKTOP.width - box.right <= 24 && DESKTOP.height - box.bottom <= 24, JSON.stringify(box));
+    await said.getByRole("button", { name: "Dismiss" }).click();
     await said.waitFor({ state: "detached" });
     assert.deepEqual(problems, []);
     await context.close();
@@ -417,7 +679,7 @@ describe("Rika over a page", () => {
 
   test("Ctrl + R floats her in the bottom right without reloading; docked she stands beside the page; Ctrl + R or Escape closes her and gives focus back", async () => {
     const { page, problems, context } = await open("goals");
-    const opener = page.getByRole("button", { name: "Search", exact: true });
+    const opener = page.locator(".page-head").getByRole("button", { name: "Ask Rika" });
     await opener.waitFor();
     await opener.focus();
     await watchReload(page);
@@ -501,69 +763,40 @@ describe("Rika over a page", () => {
 });
 
 describe("tabs and themes", () => {
-  const logo = (page) => page.getByRole("link", { name: "rika! home" });
-  const count = (page) => page.getByRole("button", { name: /^Tabs, \d+ open$/ });
-  /** The open tabs' names in order and which is active, read from the list their count opens. */
-  async function tabState(page) {
-    await count(page).click();
-    const list = page.getByRole("dialog", { name: "Open tabs" });
-    await list.waitFor();
-    const names = await list.locator(".tab-name").allTextContents();
-    const active = names.indexOf(await list.locator('.tab-row[aria-current="page"] .tab-name').textContent());
-    await page.keyboard.press("Escape");
-    await list.waitFor({ state: "detached" });
-    return { names, active };
-  }
   /** Home, Calendar and Goals, each in a tab. */
   async function threeTabs(page) {
     // The chords wait for the workspace, whose modules bring Calendar in.
     await place(page, "Calendar").waitFor();
     for (const name of ["Calendar", "Goals"]) {
       await page.keyboard.press("Control+t");
-      await place(page, name).click();
+      await goTo(page, name);
+      await at(page, `#${name.toLowerCase()}`);
     }
-    await page.getByRole("button", { name: "Tabs, 3 open" }).waitFor();
   }
 
-  test("the logo goes home from any page, with the sidebar open or folded; with Ctrl in a new tab", async () => {
-    const { page, problems, context } = await open("calendar");
-    await logo(page).click();
-    await at(page, "#today");
-    assert.equal(await count(page).count(), 0, "a count stands beside the logo with one tab open");
-    await place(page, "Goals").click();
-    await at(page, "#goals");
-    await page.getByRole("button", { name: "Collapse the sidebar" }).click();
-    await logo(page).click();
-    await at(page, "#today");
-    await place(page, "Goals").click();
-    await logo(page).click({ modifiers: ["Control"] });
-    await at(page, "#today");
-    assert.deepEqual((await tabState(page)).names, ["Goals", "Home"]);
-    assert.deepEqual(problems, []);
-    await context.close();
-  });
-
-  test("more than one tab has its count beside the logo: it lists them to switch or close, and Escape gives focus back", async () => {
-    const { page, problems, context } = await open("calendar");
-    await place(page, "Calendar").waitFor();
-    await page.keyboard.press("Control+t");
-    await at(page, "#today");
-    await page.getByRole("button", { name: "Tabs, 2 open" }).click();
-    const list = page.getByRole("dialog", { name: "Open tabs" });
-    assert.deepEqual(await list.locator(".tab-name").allTextContents(), ["Calendar", "Home"]);
-    await page.keyboard.press("Escape");
-    await list.waitFor({ state: "detached" });
-    assert.ok(await count(page).evaluate((node) => node === document.activeElement), "focus did not return to the count");
-    await count(page).click();
-    await list.getByRole("button", { name: "Calendar", exact: true }).click();
+  test("the other open tabs are under the field: a press switches, the x or Delete closes one", async () => {
+    const { page, problems, context } = await open("today");
+    await threeTabs(page);
+    await openSearch(page);
+    const others = page.getByRole("group", { name: "Open tabs" });
+    const names = () => others.getByRole("option").evaluateAll((nodes) => nodes.map((node) => node.querySelector(".name").textContent));
+    assert.deepEqual(await names(), ["Home", "Calendar"]);
+    await others.getByRole("option", { name: "Calendar" }).click();
     await at(page, "#calendar");
-    await list.waitFor({ state: "detached" });
-    // The last one closed leaves nothing to switch to: the list and the count go, and the page has the keyboard.
-    await count(page).click();
-    await list.getByRole("button", { name: "Close Home tab" }).click();
-    await list.waitFor({ state: "detached" });
-    assert.equal(await count(page).count(), 0);
-    assert.ok(await page.evaluate(() => document.activeElement?.id === "main-content"), "the keyboard was left nowhere");
+    await gone(page);
+    await openSearch(page);
+    assert.deepEqual(await names(), ["Home", "Goals"]);
+    await others.getByRole("option", { name: "Home" }).hover();
+    await others.locator(".row", { hasText: "Home" }).locator("button").click();
+    await page.waitForFunction(() => document.querySelectorAll('[aria-label="Open tabs"] [role="option"]').length === 1);
+    assert.deepEqual(await names(), ["Goals"]);
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute("role")), "combobox", "closing one took the keyboard away");
+    // The pointer chose the row it stands on; the keys go on from there.
+    await page.mouse.move(700, 600);
+    await page.keyboard.press("Delete");
+    await others.waitFor({ state: "detached" });
+    await page.keyboard.press("Escape");
+    assert.deepEqual((await tabState(page)).names, ["Calendar"]);
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -661,16 +894,6 @@ describe("tabs and themes", () => {
 });
 
 describe("small windows", () => {
-  test("a narrow window folds the sidebar by itself, and unfolds again when it widens", async () => {
-    const { page, problems, context } = await open("calendar", { viewport: { width: 1000, height: 700 } });
-    await place(page, "Calendar").waitFor();
-    assert.ok((await rect(page.locator(".side"))).width < 80);
-    await page.setViewportSize(DESKTOP);
-    await page.waitForFunction(() => document.querySelector(".side").getBoundingClientRect().width > 200);
-    assert.deepEqual(problems, []);
-    await context.close();
-  });
-
   test("a phone has a bar of the main places and a sheet with all of them; no page scrolls sideways", async () => {
     const { page, problems, context } = await open("today", { viewport: PHONE, touch: true });
     const bar = page.getByRole("navigation", { name: "Main" });
@@ -682,14 +905,24 @@ describe("small windows", () => {
     await place(page, "Goals").click();
     await at(page, "#goals");
     await place(page, "Goals").waitFor({ state: "hidden" });
-    // The place already on screen closes the sheet too, and search takes its place.
-    for (const press of [() => place(page, "Goals").click(), () => page.getByRole("button", { name: "Search", exact: true }).click()]) {
+    // The place already on screen closes the sheet too, and so does what its field finds.
+    const field = page.getByRole("combobox", { name: "Search", exact: true });
+    const press = async (run) => {
       await bar.getByRole("button", { name: "More" }).click();
       await place(page, "Goals").waitFor();
-      await press();
+      await run();
       await place(page, "Goals").waitFor({ state: "hidden" });
-    }
-    await page.keyboard.press("Escape");
+    };
+    await press(() => place(page, "Goals").tap());
+    await press(async () => {
+      await field.tap();
+      const list = await rect(page.getByRole("listbox", { name: "Results" }));
+      assert.ok(list.left >= 0 && list.right <= PHONE.width, JSON.stringify(list));
+      await page.getByRole("option", { name: "Settings" }).tap();
+    });
+    await page.waitForFunction(() => location.hash.startsWith("#settings"));
+    await page.evaluate(() => (location.hash = "goals"));
+    await at(page, "#goals");
     await page.locator(".page-head").getByRole("button", { name: "Ask Rika" }).click();
     await page.getByRole("button", { name: "Close Rika" }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Dock to the side" }).count(), 0, "a phone has no side to dock to");

@@ -3,7 +3,7 @@
 // scripted stand-in except where a test says the demo's own, so nothing reaches herdr, an agent or the user's home.
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { startApp } from "./app.mjs";
+import { openSearch, startApp } from "./app.mjs";
 
 let app;
 let open;
@@ -66,8 +66,7 @@ describe("Skills", () => {
   test("search opens it; letting rika! read omp's folders lists the demo's own skills", async () => {
     const { page, problems, context } = await open("settings");
     await page.locator("#main-content").waitFor();
-    await page.keyboard.press("Control+k");
-    const search = page.getByRole("dialog", { name: "Search rika!" }).getByRole("combobox");
+    const search = await openSearch(page);
     await search.fill("Agent skills");
     await search.press("Enter");
     await page.waitForFunction(() => location.hash === "#agent-skills");

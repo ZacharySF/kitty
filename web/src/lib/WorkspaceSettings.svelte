@@ -44,11 +44,12 @@
   import RoutingMemory from "./rika/settings/RoutingMemory.svelte";
   import "./settingsRows.css";
   import TagSettings from "./TagSettings.svelte";
-  import { useWorkspaceContext } from "./workspaceContext.svelte";
+  import { usePageList, useWorkspaceContext } from "./workspaceContext.svelte";
 
   /** Settings: a short list of pages on the left, the one open beside it. Everything but the modules saves as it is changed. */
   let { demo, onchange }: { demo: boolean; onchange: () => Promise<void> } = $props();
   const pane = useWorkspaceContext();
+  usePageList(() => ({ label: "settings" }));
   const applyai = $derived(activeModules.enabled.includes("applyai"));
   const workspace = $derived(activeModules.enabled.includes("workspace"));
   const PAGES: Record<SettingsPage, { label: string; icon: string }> = {

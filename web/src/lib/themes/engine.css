@@ -261,7 +261,7 @@
 :root {
   /* Errors are read in small type on a tinted row: the theme's red, a step toward its ink. */
   --error: color-mix(in srgb, var(--br-danger) 60%, var(--ink));
-  /* The theme's display face: the wordmark is --font-wordmark, page titles --font-title. */
+  /* The theme's display face, for page titles. */
   --font-title: var(--font-ui);
   --title-ink: var(--ink);
   /* The place you are in, in the sidebar. */

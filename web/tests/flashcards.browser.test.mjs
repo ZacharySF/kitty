@@ -1,7 +1,7 @@
 // Flashcards in the real app: making decks and cards, finding them, a round of review from the keyboard, the charts.
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { PHONE, startApp } from "./app.mjs";
+import { openSearch, PHONE, startApp } from "./app.mjs";
 
 let app;
 before(async () => { app = await startApp(); });
@@ -217,8 +217,7 @@ describe("decks and cards", () => {
     assert.equal(await search.inputValue(), "n");
     assert.equal(await newCard(page).count(), 0, "N opened the dialog while typing");
     await page.evaluate(() => { location.hash = "#calendar"; });
-    await page.keyboard.press("Control+k");
-    await page.getByRole("dialog", { name: "Search rika!" }).getByRole("combobox").fill("new card");
+    await (await openSearch(page)).fill("new card");
     await page.getByRole("option", { name: /New card/ }).first().click();
     await newCard(page).getByRole("combobox", { name: "Deck" }).filter({ hasText: "Elsewhere" }).waitFor();
     assert.equal(await page.evaluate(() => location.hash), "#calendar");

@@ -129,7 +129,7 @@ function sampleContrasts(page, backdrops) {
     const lum = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
     const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
     const COLOUR = /(?:rgba?|color|hsla?|oklch|oklab|lab|lch)\([^()]*(?:\([^()]*\)[^()]*)*\)|#[0-9a-f]{3,8}\b|transparent/gi;
-    const named = { "page title": ".page-head h1", "current place": '.place[aria-current="page"] .label', place: ".place:not([aria-current]) .label", "group label": ".group-label", "current tab": '.tab[aria-current="page"]', tab: ".tab:not([aria-current])", "pressed segment": '.select-segments [aria-pressed="true"]' };
+    const named = { "page title": ".page-head h1", "current place": '.place[aria-current="page"] .label', place: ".place:not([aria-current]) .label", "current tab": '.tab[aria-current="page"]', tab: ".tab:not([aria-current])", "pressed segment": '.select-segments [aria-pressed="true"]' };
     const samples = [...document.querySelectorAll("[data-sample]"), ...Object.entries(named).map(([label, selector]) => Object.assign(document.querySelector(selector), { sampleName: label }))];
     probe.remove();
     const results = [];
@@ -172,7 +172,7 @@ describe("every theme keeps text and selections readable and owns its surfaces",
       const { page, problems, context } = await harness(theme.id);
       const grounds = await backdropExtremes(page);
       const results = await sampleContrasts(page, grounds);
-      assert.ok(results.length >= 14, `only ${results.length} samples`);
+      assert.ok(results.length >= 13, `only ${results.length} samples`);
       const failing = results.filter((result) => result.ratio < 4.5);
       assert.deepEqual(failing, [], `${theme.label}: below 4.5:1 over backdrop ${JSON.stringify(grounds)}`);
       assert.deepEqual(problems, []);

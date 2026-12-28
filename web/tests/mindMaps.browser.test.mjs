@@ -1,7 +1,7 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { DESKTOP, PHONE, rect, startApp } from "./app.mjs";
+import { DESKTOP, PHONE, reachBar, rect, startApp } from "./app.mjs";
 import { STRIDE, unpack } from "../src/lib/ink/samples.ts";
 
 let app;
@@ -530,6 +530,7 @@ describe("one mind-map editor", () => {
     await why.waitFor();
     await page.waitForTimeout(2600);
     assert.equal(await why.count(), 1, "the reason went away by itself");
+    await reachBar(page);
     await page.getByRole("button", { name: "What's next" }).click();
     await page.locator(".next-list").getByRole("button", { name: "Stop", exact: true }).click();
     assert.deepEqual(problems, []);
@@ -559,6 +560,7 @@ describe("one mind-map editor", () => {
     await topicAction(page, "Start a session");
     assert.equal((await asked).postDataJSON().subject_id, null);
     await page.locator(".next").getByText(/^\d\d:\d\d$/).waitFor();
+    await reachBar(page);
     await page.getByRole("button", { name: "What's next" }).click();
     await page.locator(".next-list").getByRole("button", { name: "Stop", exact: true }).click();
     assert.deepEqual(problems, []);

@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { startKitty } from "./kittyServer.js";
+import { goTo } from "./app.mjs";
 
 const web = fileURLToPath(new URL("..", import.meta.url));
 const repo = fileURLToPath(new URL("../..", import.meta.url));
@@ -251,7 +252,7 @@ describe("module packs", () => {
     await kitty.stop();
     kitty = await start();
     const { page, context, problems } = await open();
-    await page.getByRole("navigation", { name: "Places" }).getByRole("link", { name: "Brain" }).click();
+    await goTo(page, "Brain");
     await page.waitForFunction(() => location.hash === "#brain");
     // The Brain, drawn: never the card that offers its download.
     await page.locator("[data-brain-stage] canvas").first().waitFor({ timeout: 30_000 });
@@ -297,7 +298,7 @@ describe("module packs", () => {
     await kitty.stop();
     kitty = await start();
     const after = await open("", { desktop: commands });
-    await after.page.getByRole("navigation", { name: "Places" }).getByRole("link", { name: "Brain" }).click();
+    await goTo(after.page, "Brain");
     await after.page.locator("[data-brain-stage] canvas").first().waitFor({ timeout: 30_000 });
     assert.equal(await after.page.locator("[data-pack-missing]").count(), 0);
     assert.equal(await after.page.locator("dialog.module-download[open]").count(), 0);

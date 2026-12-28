@@ -38,9 +38,8 @@ import type { RoleToken } from "../buildCore";
  *    Once loaded, `<html data-theme-motif="<id>">` is set.
  *
  * Hard rules:
- * - **One text face.** A theme may name a display face of its own for the wordmark and page
- *   titles (`--font-wordmark`, `--font-title`) and nothing else; what you read stays in the
- *   app's face. Kitty, the default, alone replaces it (its Helvetica, design labs).
+ * - **One text face.** A theme may name a display face of its own for page titles
+ *   (`--font-title`) and nothing else; what you read stays in the app's face. Kitty, the default, alone replaces it (its Helvetica, design labs).
  * - **The layout stays.** A drawn window frame steps the shell inside it (`--shell-inset`,
  *   not on a phone); nothing else a theme does moves, covers or hides anything, a focus ring
  *   least of all.

@@ -21,14 +21,17 @@ export type PageTabs = {
   current: string;
   select: (id: string) => void;
 };
-/** A list the page has beside what is open in it: the header's first button folds it away and brings it back, as `]` does. */
+/**
+ * A list of the page's own at its left edge: the sidebar steps back for it (Sidebar.svelte). With `toggle` it folds: the
+ * header's first button puts it away and brings it back, as `]` does.
+ */
 export type PageList = {
   /** What it lists ("notes"). */
   label: string;
-  folded: boolean;
+  folded?: boolean;
   /** The name of what is open, which the header says while the list does not. */
-  open: string;
-  toggle: () => void;
+  open?: string;
+  toggle?: () => void;
 };
 /** What the page on screen puts in the header the app draws for it (PageHead.svelte). */
 export type PageHeadParts = { tabs: PageTabs | null; list: PageList | null; menu: OverflowItem[]; actions: Snippet | null };
@@ -77,7 +80,7 @@ function hold<K extends keyof PageHeadParts>(part: K, value: () => PageHeadParts
 export function usePageTabs(tabs: () => PageTabs | null): void {
   hold("tabs", tabs, null);
 }
-/** In a page's script: the list it has beside what is open, unless a phone shows one of the two at a time. */
+/** In a page's script: the list it has at its left, unless a phone shows one thing at a time. A page still loading it says so already. */
 export function usePageList(list: () => PageList | null): void {
   hold("list", list, null);
 }

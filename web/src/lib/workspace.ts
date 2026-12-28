@@ -126,13 +126,13 @@ const shortcutGroups: ShortcutGroup[] = [
   {
     title: "Everywhere",
     shortcuts: [
-      ["Ctrl + K", "Search pages, notes, jobs and commands"],
+      ["Ctrl + K", "Search; what it can't find goes to Rika"],
       ["Ctrl + R", "Rika over the page; again closes her"],
       ["/", "Ask Rika"],
       ["Ctrl + N", "New note"],
       ["Ctrl + Shift + N", "Quick note"],
       ["Ctrl + F", "Full screen; Escape leaves it"],
-      ["[", "Fold the sidebar"],
+      ["[", "The sidebar beside the page, or away"],
       ["]", "Fold the list beside a page"],
       ["Ctrl + ← / →", "Previous / next place in the sidebar"],
       ["← / →", "Previous / next tab of the page"],

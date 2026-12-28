@@ -227,7 +227,13 @@ the backend this way. What is ported and why is in [rust-core-design.md](rust-co
 
 ## The window
 
-The sidebar is the only navigation. Its places, by section:
+A page has the whole window. The sidebar comes over it when you take the pointer to the left edge (or
+out of the window there), press the short grey line, or tab to it, and goes a moment after you leave it;
+Escape and a press beside it send it off at once. A pen brings it only by tapping the line. `[` keeps it
+beside the page. On a page with a list of its own (Notes, Goals, Find, Resumes, Settings, Study) it
+steps back by itself and returns when you leave; `[` there keeps it for that visit.
+
+It is the only navigation. Its places, by group:
 
 | Section | Places and their tabs |
 | --- | --- |
@@ -236,26 +242,30 @@ The sidebar is the only navigation. Its places, by section:
 | Career | **Jobs** (Find, Apply, Track) · **Resumes** |
 | Rika | **Chat** · **Brain** · **Terminal** (herdr, Skills) |
 
-Above them are the logo, which goes home, search, notifications, Settings and the next step. Only places
-whose module is on show, and an old link to one that is off opens Home; an add-on's page is a place of its own. A dot on a place means
+Above them are the search field and the next step. Only places whose module is on show, and an old link to one that is off opens Home; an add-on's page is a place of its own. A dot on a place means
 something there waits for you: an approval in Chat, a due reminder in Jobs.
 
 A page's tabs and controls are in its header; the calendar has a pill at its foot instead. The rarer things are in the header's **⋯**
 menu; the button after it opens Rika. A dot after the page's name means unsaved work, or a
 save that failed.
 
+**The search field** (Ctrl + K) finds pages, notes, jobs, courses, a few actions and everything else in
+the [search index](#search-and-the-search-index). Its last row sends what you typed to Rika, and is chosen when nothing
+was found. Before you type it lists what is new, your other open tabs and Settings. A dot in it means something is
+new. Delete clears the notice, or closes the tab, that is chosen; **Mark all read** is found by typing it.
+
 **The next step** is the one thing to do now, picked in this order: an event that starts
 within the hour; tasks and job reminders due today or at most a week late; flashcards due
 and the next math lesson or review; older overdue things; what comes in the next seven
-days. Its arrow lists what follows, with a box to tick tasks and reminders off, and
-**Start focus**. While the study timer runs, this block is the timer, on every page.
+days. The round button opens it. Its words, or a right click, list what follows, with a
+box to tick tasks and reminders off, and **Start focus**. While the study timer runs, this line is the timer,
+and the button pauses it.
 
-**Tabs.** Ctrl + T or a Ctrl-click on a place opens another tab. Once there is more than one,
-their number stands beside the logo and lists them. A tab in Notes is named after what is open
+**Tabs.** Ctrl + T or a Ctrl-click on a place opens another tab. The search field
+lists the others, and Ctrl + O lays them all out. A tab in Notes is named after what is open
 in it. Closing the last tab opens Home.
 
-**Narrow windows.** Below 1080 px the sidebar folds to icons unless you opened it. On a
-phone there is a bar with Home, Calendar, Study, Chat and **More**.
+**On a phone** there is a bar with Home, Calendar, Study, Chat and **More**, which opens the sidebar.
 
 Links you kept to a page that is now part of another still open the right one: `#inbox`,
 `#favorites` and `#triage` open Find, `#applications`, `#reminders` and `#mail` open Track,
@@ -267,12 +277,12 @@ Links you kept to a page that is now part of another still open the right one: `
 
 | Keys | |
 | --- | --- |
-| Ctrl + K | Search |
+| Ctrl + K | Search, or ask Rika |
 | Ctrl + R | Rika over the page; again closes her (Ctrl + J does the same). It never reloads |
 | / | Ask Rika (in Find it searches the jobs) |
 | Ctrl + N · Ctrl + Shift + N | New note page · quick note |
 | Ctrl + F | Full screen for the page or panel in use; Escape leaves it |
-| [ · ] | Fold the sidebar · the list beside a page |
+| [ · ] | The sidebar beside the page or away · the same for the page's list |
 | Ctrl + ← / → · ← / → | Next place · next tab of the page |
 | Ctrl + Tab · Ctrl + T · Ctrl + W · Ctrl + O | Next tab · new · close · every open tab |
 | Ctrl + Y | Slide through your themes; Enter keeps one, Escape goes back |
@@ -291,7 +301,7 @@ refuses it fills its own window instead.
 
 ## Settings
 
-The gear at the top of the sidebar. Every page has a link, `#settings/<page>`. Everything
+Ctrl + K, then **Settings**. Every page has a link, `#settings/<page>`. Everything
 but the module selection and the model form saves as you change it.
 
 | Page | Link | What is there |
@@ -445,8 +455,8 @@ notify you. In the desktop app they go to your desktop's notification server, so
 Disturb holds them. In a browser tab, or with **System alerts** off (Settings →
 Notifications), they show inside the window.
 
-**In 10 min** (calendar) and **Tomorrow** (jobs) bring one back later. The bell at the top of
-the sidebar lists what came in. Clearing a job reminder there marks it done.
+**In 10 min** (calendar) and **Tomorrow** (jobs) bring one back later. The search field
+lists what came in until you open or clear it. Clearing a job reminder there marks it done.
 
 **Quiet hours** hold everything but, if you like, calendar events; what waited arrives as
 one **Morning digest** when they end.
@@ -501,9 +511,9 @@ new version; rika! never updates it for you.
   in the workspace, in `.private/cram-page.json`, because the desktop app's web view forgets what a
   framed page stores. Your courses, progress and files stay in Cram's own data.
 
-**The focus timer** is rika!'s, in the sidebar on every page. A focus is followed by a break, then
+**The focus timer** is rika!'s, the next step's line in the sidebar. A focus is followed by a break, then
 the next focus. Only a focus you finish counts as study time, and so does what you tell Rika you
-did; stopping early, breaks and pauses do not. Press the running timer for **Pause** and **Stop**.
+did; stopping early, breaks and pauses do not. The line's round button pauses it, its words hold **Stop**.
 The gear beside **Start focus** has both lengths, the sound and notifications; a change applies from
 the next phase. Home, Math and a topic of a mind map start the same timer.
 
@@ -779,8 +789,8 @@ together, `-senior` is left out, and `swe`, `ml` or `nyc` mean their long names.
 how many jobs it would show: type, when it was posted, season, pay, place and state, your year,
 deadline, what to leave out (citizens only, a clearance, no visa sponsorship, a GPA above yours),
 skills, major, field, extras and company. The order is there too. What is on stands under the
-search; press it to take it off. **Tell me about new ones** makes them an alert: the bell says
-when a job comes in that passes. **Alerts**, at the foot, lists them. A job lists what its posting says: season, pay, place, who can
+search; press it to take it off. **Tell me about new ones** makes them an alert: a notification
+says when a job comes in that passes. **Alerts**, at the foot, lists them. A job lists what its posting says: season, pay, place, who can
 apply, limits and length. That is read from the posting's own text by fixed rules, not by a
 model, so check the posting before you rely on it. One that does not say stays in the list,
 unless you ask only for those that do.

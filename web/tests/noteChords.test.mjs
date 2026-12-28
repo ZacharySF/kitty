@@ -7,14 +7,14 @@ import { noteChord } from '../src/lib/noteChords.ts';
 const key = (overrides = {}) => ({ key: ' ', code: 'Space', ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, ...overrides });
 const free = { terminal: false, modal: false };
 
-test('Ctrl+Space goes to Math on home only; the palette everywhere else', () => {
+test('Ctrl+Space goes to Math on home only; search everywhere else', () => {
   assert.equal(noteChord(key(), 'today', free), 'math');
-  for (const view of ['study', 'notes', 'math', 'jobs', 'settings']) assert.equal(noteChord(key(), view, free), 'palette');
+  for (const view of ['study', 'notes', 'math', 'jobs', 'settings']) assert.equal(noteChord(key(), view, free), 'search');
 });
 
 test('Home Ctrl+Space keeps search available when Math is disabled', () => {
   const noMath = { ...free, mathEnabled: false };
-  assert.equal(noteChord(key(), 'today', noMath), 'palette');
+  assert.equal(noteChord(key(), 'today', noMath), 'search');
   assert.equal(noteChord(key({ shiftKey: true }), 'today', noMath), 'edit-home');
   assert.equal(noteChord(key(), 'today', { ...free, mathEnabled: true }), 'math');
 });
@@ -24,9 +24,9 @@ test('Ctrl+Shift+Space edits home from anywhere', () => {
   assert.equal(noteChord(key({ shiftKey: true }), 'notes', free), 'edit-home');
 });
 
-test('Ctrl+K opens the palette everywhere, home included', () => {
-  assert.equal(noteChord(key({ key: 'k', code: 'KeyK' }), 'today', free), 'palette');
-  assert.equal(noteChord(key({ key: 'K', code: 'KeyK', ctrlKey: false, metaKey: true }), 'study', free), 'palette');
+test('Ctrl+K is search everywhere, home included', () => {
+  assert.equal(noteChord(key({ key: 'k', code: 'KeyK' }), 'today', free), 'search');
+  assert.equal(noteChord(key({ key: 'K', code: 'KeyK', ctrlKey: false, metaKey: true }), 'study', free), 'search');
 });
 
 test('Ctrl+N is a new note, Ctrl+Shift+N a quick note, on any view', () => {

@@ -2,7 +2,7 @@
 // topics and problems), so every check sees known states. Flashcards and Study are the real demo's.
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { PHONE, startApp } from "./app.mjs";
+import { openSearch, PHONE, startApp } from "./app.mjs";
 import { installMathFixture, LESSON } from "./mathFixture.mjs";
 
 let app;
@@ -638,17 +638,15 @@ describe("launchers", () => {
   test("Ctrl K 'Mental math sprint' and 'Next math lesson' open Math on that mode", async () => {
     const { page, problems, context } = await open("notes");
     await page.getByRole("heading", { name: "Notes", level: 1 }).waitFor({ timeout: 90_000 });
-    const palette = async (text, label) => {
-      await page.keyboard.press("Control+k");
-      const dialog = page.getByRole("dialog", { name: "Search rika!" });
-      await dialog.getByRole("combobox").fill(text);
-      await dialog.getByRole("option", { name: new RegExp(label) }).first().click();
-      await dialog.waitFor({ state: "detached" });
+    const search = async (text, label) => {
+      await (await openSearch(page)).fill(text);
+      await page.getByRole("option", { name: new RegExp(label) }).first().click();
+      await page.getByRole("listbox", { name: "Results" }).waitFor({ state: "detached" });
     };
-    await palette("mental", "Mental math sprint");
+    await search("mental", "Mental math sprint");
     await page.getByRole("group", { name: "Mental math sprint" }).getByRole("button", { name: "Start sprint" }).waitFor();
     assert.equal(await tabs(page).getByRole("button", { name: "Sprint" }).getAttribute("aria-current"), "page");
-    await palette("next math", "Next math lesson");
+    await search("next math", "Next math lesson");
     await page.getByRole("region", { name: "Lesson" }).getByRole("heading", { name: "Bayes' rule" }).waitFor();
     assert.deepEqual(problems, []);
     await context.close();

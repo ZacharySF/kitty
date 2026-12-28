@@ -19,8 +19,7 @@
   --hb-sun: #ffa31a;
   --hb-green: #5ad23c;
   --hb-sky: #c9dcff;
-  --font-wordmark: "Almendra", Georgia, serif;
-  --font-title: var(--font-wordmark);
+  --font-title: "Almendra", Georgia, serif;
   --title-ink: var(--hb-bone);
   --backdrop: linear-gradient(var(--hb-field), var(--hb-field));
   --surface-border: var(--hb-bone);
@@ -49,9 +48,6 @@
 :root[data-theme="halfblood"] ::selection {
   background: var(--hb-sun);
   color: var(--hb-navy);
-}
-:root[data-theme="halfblood"] .brand-dot {
-  color: var(--hb-sun);
 }
 
 /* ── Motif marks ── */

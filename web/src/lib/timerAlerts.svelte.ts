@@ -8,7 +8,7 @@ const claimed = (key: string, phase: string) => { try { return localStorage.getI
 const claim = (key: string, phase: string) => { try { localStorage.setItem(key, phase); } catch { /* Optional storage. */ } };
 
 /**
- * What happens when a study phase ends: a line under the sidebar's timer, a beep and a system
+ * What happens when a study phase ends: a toast (TimerToasts.svelte), a beep and a system
  * notification, once across every open window. Browsers only play sound after a gesture, so any
  * press readies it; when it still can't play, `silent` says so and `ready` retries.
  */

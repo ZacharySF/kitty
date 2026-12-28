@@ -80,11 +80,10 @@
   --overlay-backdrop: color-mix(in srgb, var(--shadow-tint) 54%, transparent);
 
   /* Type: one face for everything you read. The pixel face is for a page's one big number (a clock, a count), the
-     fixed-width face for code and the terminal, the rounded one for the wordmark. */
+     fixed-width face for code and the terminal. */
   --font-ui: "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-figure: "Geist Pixel", var(--font-ui);
   --font-code: "JetBrains Mono Variable", ui-monospace, monospace;
-  --font-wordmark: "Fredoka Variable", var(--font-ui);
   --fs-title: 17px;
   --fs-heading: 15px;
   --fs-subheading: 13.5px;
@@ -389,6 +388,14 @@ kbd {
 :root .choice:is(.on, [aria-current="page"], [aria-current="true"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]) {
   background-color: var(--chosen);
   color: var(--ink);
+}
+/* Something here waits for you: a place in the sidebar, news in its search field. */
+.waits {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: min(2px, var(--r-panel));
+  background: var(--accent);
 }
 /* A soft card on a pane: no line, a faint fill. */
 .slab {
@@ -831,6 +838,7 @@ html[data-panel-fullscreen] body [data-kitty-panel][data-panel-fullscreen] {
 html[data-panel-fullscreen] body :is(
   [data-kitty-panel][data-panel-fullscreen],
   [data-kitty-panel][data-panel-fullscreen] *,
+  .side.out, .side.out *,
   dialog[open], dialog[open] *,
   [role="dialog"][aria-modal="true"], [role="dialog"][aria-modal="true"] *
 ) {
