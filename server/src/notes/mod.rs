@@ -22,8 +22,8 @@
 //! ```
 //!
 //! Every page write is one block transaction as the person at this device. Stay on Python,
-//! forwarded: `POST /api/notes/attachments` and `POST /api/notes/import`, which decode
-//! images and PDFs with Pillow and PyMuPDF and run as the worker's background tasks.
+//! forwarded: `POST /api/notes/attachments`, `POST /api/notes/import` and all of
+//! `/api/notes/slides`, which decode images and PDFs with Pillow and PyMuPDF.
 
 pub(crate) mod canvas;
 mod files;
@@ -45,8 +45,9 @@ pub(crate) use library::SNIPPET;
 pub static GROUP: Group = Group { owns, module: Some("workspace"), answer };
 
 const PREFIX: &str = "/api/notes";
-/// The writes that stay on the worker (Pillow, PyMuPDF, its task runner).
+/// The writes that stay on the worker (Pillow, PyMuPDF, its task runner), and slides altogether.
 const FORWARDED: [&str; 2] = ["/api/notes/attachments", "/api/notes/import"];
+const SLIDES: &str = "/api/notes/slides";
 const MAX_PAGES: i64 = 500;
 const MAX_BLOCKS: i64 = 2000;
 const MAX_PEN_CHECK: usize = 4 * 1024 * 1024;
@@ -57,7 +58,7 @@ static NOTEBOOK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/api/notes/not
 static CONTEXTS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/api/notes/blocks/([0-9a-f-]{36})/contexts$").expect("valid"));
 
 fn owns(path: &str, mutation: bool) -> bool {
-    (path == PREFIX || path.starts_with("/api/notes/")) && !(mutation && FORWARDED.contains(&path)) && !files::is_download(path, mutation)
+    (path == PREFIX || path.starts_with("/api/notes/")) && path != SLIDES && !path.starts_with("/api/notes/slides/") && !(mutation && FORWARDED.contains(&path)) && !files::is_download(path, mutation)
 }
 
 /// `NotesError(message)`: a 400.

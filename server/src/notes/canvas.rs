@@ -23,12 +23,13 @@ const MAX_ELEMENTS: usize = 10_000;
 const MAX_POINTS: usize = 100_000;
 /// The samples of one stroke.
 const MAX_SAMPLES: usize = 20_000;
-/// What a pen can be; a highlighter has no nib.
-pub const NIBS: [&str; 3] = ["fountain", "ball", "pencil"];
+const MAX_SLIDES: usize = 1000;
+/// What a pen can be; a highlighter's is `band`, or none before there was one.
+pub const NIBS: [&str; 7] = ["even", "broad", "brush", "fresh", "fountain", "ball", "pencil"];
 const KINDS: [&str; 10] = ["pen", "highlighter", "text", "sticky", "rect", "ellipse", "line", "arrow", "connector", "image"];
 const NOTE_TAGS: [&str; 4] = ["todo", "important", "question", "definition"];
-const BACKGROUNDS: [&str; 5] = ["blank", "lined", "grid", "dotted", "cornell"];
-const SETTINGS: [&str; 5] = ["version", "grid", "snap", "background", "layers"];
+const BACKGROUNDS: [&str; 6] = ["blank", "engineering", "lined", "grid", "dotted", "cornell"];
+const SETTINGS: [&str; 6] = ["version", "grid", "snap", "background", "slides", "layers"];
 const ELEMENT_FIELDS: [&str; 21] = ["id", "kind", "layer", "x", "y", "w", "h", "color", "fill", "width", "points", "ink", "nib", "text", "fontSize",
                                     "group", "attachment", "from", "to", "tags", "checked"];
 const INK_STROKES: usize = 64;
@@ -136,10 +137,31 @@ pub fn packed(value: Option<&Value>) -> Option<usize> {
     (place == bytes.len()).then_some(count)
 }
 
+/// `_slide`: one page of a PDF under the page (web/src/lib/ink/slides.ts).
+fn slide(value: &Value, conn: Option<&Connection>) -> Done<Value> {
+    let value = keys(value, &["file", "page", "x", "y", "w", "h", "own"], &["file", "page", "x", "y", "w", "h"])?;
+    let file = identifier(value.get("file"))?;
+    if let Some(conn) = conn {
+        if !db::exists(conn, "SELECT 1 FROM note_attachments WHERE id=?", [file])? {
+            return Err(bad("Slides reference an unregistered local file"));
+        }
+    }
+    let page = value["page"].as_i64().filter(|page| (1..=10_000).contains(page)).ok_or_else(|| bad("Expected a valid integer"))?;
+    let side = |name: &str| number(value.get(name), 1.0, 1_000_000.0, "1 and 1000000");
+    let mut item = json!({"file": file, "page": page, "x": coordinate(value.get("x"))?, "y": coordinate(value.get("y"))?, "w": side("w")?, "h": side("h")?});
+    if let Some(own) = value.get("own") {
+        if !own.is_boolean() {
+            return Err(bad("A slide's own colours are on or off"));
+        }
+        item["own"] = own.clone();
+    }
+    Ok(item)
+}
+
 /// `normalize`: a canvas document as it is stored, or the first refusal; with `conn`, image
 /// elements must name a registered attachment.
 pub fn normalize(value: &Value, conn: Option<&Connection>) -> Done<Map<String, Value>> {
-    let value = keys(value, &["version", "grid", "snap", "background", "layers", "elements"], &["version", "layers", "elements"])?;
+    let value = keys(value, &["version", "grid", "snap", "background", "slides", "layers", "elements"], &["version", "layers", "elements"])?;
     if py::int(&value["version"]) != Some(1) {
         return Err(bad("Unsupported notebook document version"));
     }
@@ -202,7 +224,7 @@ pub fn normalize(value: &Value, conn: Option<&Connection>) -> Done<Map<String, V
             }
             item.insert("ink".into(), element["ink"].clone());
             if let Some(nib) = element.get("nib") {
-                if kind != "pen" || !nib.as_str().is_some_and(|nib| NIBS.contains(&nib)) {
+                if !nib.as_str().is_some_and(|nib| if kind == "pen" { NIBS.contains(&nib) } else { nib == "band" }) {
                     return Err(bad("Unknown pen nib"));
                 }
                 item.insert("nib".into(), nib.clone());
@@ -291,6 +313,10 @@ pub fn normalize(value: &Value, conn: Option<&Connection>) -> Done<Map<String, V
             return Err(bad("Unknown page background"));
         }
         result.insert("background".into(), background.clone());
+    }
+    if let Some(slides) = value.get("slides") {
+        let slides = slides.as_array().filter(|slides| slides.len() <= MAX_SLIDES).ok_or_else(|| bad("A page can have up to 1000 slides"))?;
+        result.insert("slides".into(), slides.iter().map(|item| slide(item, conn)).collect::<Done<Vec<_>>>()?.into());
     }
     if json::dumps_map(&result, PLAIN).len() > MAX_DOCUMENT_BYTES {
         return Err(bad("Canvas document exceeds 8 MiB"));

@@ -1,5 +1,5 @@
 //! Registered references (`kitty.core.notes`): the PNG files under `data/notes-attachments`,
-//! served only when the row, the path and the bytes still agree; a page's portable copy with
+//! and the PDFs whose pages lie under a page (`kitty.core.note_slides`); a PNG is served only when the row, the path and the bytes still agree; a page's portable copy with
 //! its references; and the retention cleanup of unreferenced ones. Registering and importing
 //! rasterize with Pillow and PyMuPDF and stay on Python.
 
@@ -28,8 +28,9 @@ pub fn is_id(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-fn is_png_name(name: &str) -> bool {
-    name.strip_suffix(".png").is_some_and(is_id)
+/// A PNG, or the PDF of slides.
+fn is_kept_name(name: &str) -> bool {
+    name.strip_suffix(".png").or_else(|| name.strip_suffix(".pdf")).is_some_and(is_id)
 }
 
 /// `web_notes.download`'s path: `/api/notes/attachments/<id>`.
@@ -107,6 +108,17 @@ pub fn attachment_bytes(conn: &Connection, data_dir: &Path, id: &str) -> Done<Ve
     Ok(data)
 }
 
+/// `note_slides.path_of`: the PDF of slides, refused unless row and path agree.
+fn slides_bytes(conn: &Connection, data_dir: &Path, id: &str) -> Done<Vec<u8>> {
+    let gone = || fail(404, "These slides are not kept here");
+    let row = db::row(conn, "SELECT filepath FROM note_attachments WHERE id=?", [id])?.ok_or_else(gone)?;
+    let path = PathBuf::from(row.get("filepath").and_then(Value::as_str).ok_or_else(internal)?);
+    if is_symlink(&path) || !stored_in(&path, &attachment_root(data_dir)?, &format!("{id}.pdf")) {
+        return Err(gone());
+    }
+    std::fs::read(&path).map_err(|_| fail(404, "The slides' file is missing"))
+}
+
 /// `notes.export_page`: the portable copy (`kitty-notes` format 1) with its references.
 pub fn export_page(conn: &Connection, data_dir: &Path, number: i64) -> Done<Value> {
     let result = page(conn, number)?;
@@ -120,7 +132,12 @@ pub fn export_page(conn: &Connection, data_dir: &Path, number: i64) -> Done<Valu
         }
     }
     refs.sort();
+    let encoded = |data: &[u8]| base64::engine::general_purpose::STANDARD.encode(data);
     let mut attachments = Vec::new();
+    let files: std::collections::BTreeSet<&str> = result["document"]["slides"].as_array().into_iter().flatten().filter_map(|slide| slide["file"].as_str()).collect();
+    for id in files {
+        attachments.push(json!({"id": id, "data": encoded(&slides_bytes(conn, data_dir, id)?), "name": "Slides.pdf"}));
+    }
     let mut size = 0;
     for id in refs {
         let data = attachment_bytes(conn, data_dir, &id)?;
@@ -128,7 +145,7 @@ pub fn export_page(conn: &Connection, data_dir: &Path, number: i64) -> Done<Valu
         if size > MAX_IMPORT_BYTES {
             return Err(bad("Portable page exceeds 12 MiB of references; export drawings or split references across pages"));
         }
-        attachments.push(json!({"id": id, "data": base64::engine::general_purpose::STANDARD.encode(&data), "name": "Reference.png"}));
+        attachments.push(json!({"id": id, "data": encoded(&data), "name": "Reference.png"}));
     }
     let notebook = db::row(conn, "SELECT title,subject,project FROM note_notebooks WHERE id=?", [db::bind(&result["notebook_id"])?])?.ok_or_else(internal)?;
     let blocks = get_blocks(conn, number)?["blocks"].take();
@@ -157,6 +174,9 @@ fn referenced(conn: &Connection) -> Done<HashSet<String>> {
         let item = properties(&row)?;
         if item.contains_key("attachment") {
             add(item.get("attachment"))?;
+        }
+        for slide in item.get("slides").and_then(Value::as_array).into_iter().flatten() {
+            add(slide.get("file"))?;
         }
         if let Some(Value::Object(raw)) = item.get("raw") {
             if let Some(Value::Array(elements)) = raw.get("elements") {
@@ -196,7 +216,7 @@ pub fn cleanup(conn: &Connection, data_dir: &Path) -> Done<Value> {
                 continue;
             }
             let path = PathBuf::from(row.get("filepath").and_then(Value::as_str).ok_or_else(internal)?);
-            if !is_symlink(&path) && stored_in(&path, &root, &format!("{id}.png")) {
+            if !is_symlink(&path) && ["png", "pdf"].iter().any(|kind| stored_in(&path, &root, &format!("{id}.{kind}"))) {
                 match std::fs::remove_file(&path) {
                     Ok(()) => {}
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -212,7 +232,7 @@ pub fn cleanup(conn: &Connection, data_dir: &Path) -> Done<Value> {
         for entry in std::fs::read_dir(&root).map_err(|_| internal())? {
             let path = entry.map_err(|_| internal())?.path();
             let Some(name) = path.file_name().and_then(|name| name.to_str()) else { continue };
-            if !is_png_name(name) || registered.contains(&name[..32]) || is_symlink(&path) {
+            if !is_kept_name(name) || registered.contains(&name[..32]) || is_symlink(&path) {
                 continue;
             }
             let Ok(meta) = std::fs::metadata(&path) else { continue };

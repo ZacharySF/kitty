@@ -6,7 +6,7 @@ blocks, and a whole-document save becomes the smallest transaction that turns
 the page's current blocks into the saved shape (`sync_tree`).
 
 - **Canvas:** a page's ``canvas`` block holds the document settings (version,
-  grid, snap, background, layers). Its children are the elements in paint order
+  grid, snap, background, slides, layers). Its children are the elements in paint order
   (the order key is the z order). Each element keeps its fields as properties,
   including its ``x``, ``y``, ``w`` and ``h`` geometry; text goes to the block
   text. Consecutive pen/highlighter strokes on one layer form one ``ink`` block
@@ -36,7 +36,7 @@ NAMESPACE = uuid.UUID("5d2b9c1e-4a7f-4e4b-9b39-0c7f0c3b6a11")
 ELEMENT_TYPES = {"pen": "ink", "highlighter": "ink", "text": "text_box", "sticky": "sticky", "rect": "shape",
                  "ellipse": "shape", "line": "shape", "arrow": "shape", "connector": "connector", "image": "image"}
 TEXT_KINDS = frozenset({"text", "sticky"})
-CANVAS_SETTINGS = ("version", "grid", "snap", "background", "layers")
+CANVAS_SETTINGS = ("version", "grid", "snap", "background", "slides", "layers")
 CANVAS_TYPES = frozenset(ELEMENT_TYPES.values())
 #: Text-flow block types: what the block editor writes on a page (Q17), and what
 #: outline readers (backlinks, topics, mentions, search) treat as a page's text.

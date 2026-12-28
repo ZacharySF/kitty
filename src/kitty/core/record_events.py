@@ -128,6 +128,7 @@ ROUTES = (
     _route(r"/api/notes/pages", "page", "create"),
     _route(r"/api/notes/import", "page", "import"),
     _route(r"/api/notes/attachments", "attachment", "upload"),
+    _route(r"/api/notes/slides", "attachment", "upload"),
     _route(r"/api/notes/reorder", lambda match, body: {"notebooks": "notebook", "folders": "folder"}.get(
         body.get("kind"), "page"), "reorder"),
     _route(rf"/api/notes/notebooks/{ID}", "notebook", "save"),

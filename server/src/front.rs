@@ -38,6 +38,9 @@ pub type Body = BoxBody<Bytes, hyper::Error>;
 
 /// `web_server.MAX_BODY`: bounded canvas JSON plus a base64 raster import.
 pub const MAX_BODY: u64 = 20 * 1024 * 1024;
+/// `web_server.MAX_LARGE_BODY`: what brings a whole PDF.
+const MAX_LARGE_BODY: u64 = 90 * 1024 * 1024;
+const LARGE_BODIES: [&str; 3] = ["/api/notes/slides", "/api/notes/slides/export", "/api/notes/import"];
 const INGRESS: &str = "/api/ingress";
 const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data:; font-src 'self'; connect-src 'self'; frame-src http://127.0.0.1:3210; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 /// The worker's own route for its external modules' state (`kitty.web_external_modules`).
@@ -286,6 +289,10 @@ impl Front {
 
 /// `RequestHandler._body`'s framing rules: one Content-Length, no Transfer-Encoding.
 pub(crate) fn content_length(headers: &HeaderMap) -> Result<u64, Refusal> {
+    length_within(headers, MAX_BODY)
+}
+
+fn length_within(headers: &HeaderMap, maximum: u64) -> Result<u64, Refusal> {
     let lengths = all(headers, "content-length");
     if headers.contains_key("transfer-encoding") || lengths.len() != 1 {
         return Err(refuse(400, "A single Content-Length is required"));
@@ -295,8 +302,8 @@ pub(crate) fn content_length(headers: &HeaderMap) -> Result<u64, Refusal> {
         return Err(refuse(400, "Content-Length must be an integer"));
     }
     let length: u64 = value.parse().expect("ten digits fit");
-    if !(1..=MAX_BODY).contains(&length) {
-        return Err(refuse(400, format!("Content-Length must be between 1 and {MAX_BODY}")));
+    if !(1..=maximum).contains(&length) {
+        return Err(refuse(400, format!("Content-Length must be between 1 and {maximum}")));
     }
     Ok(length)
 }
@@ -604,7 +611,7 @@ impl Front {
     async fn forward(&self, request: Request<Incoming>, target: String, kind: Kind, peer_port: u16) -> Result<Response<Body>, Refusal> {
         let has_body = request.method() == Method::POST;
         let (body, length) = if has_body {
-            let length = content_length(request.headers())?;
+            let length = length_within(request.headers(), if LARGE_BODIES.contains(&target.as_str()) { MAX_LARGE_BODY } else { MAX_BODY })?;
             let forwarded = self.backend_request(&request, &target, kind, peer_port, empty())?;
             let data = read_body(request.into_body(), length).await?;
             let (parts, _) = forwarded.into_parts();
