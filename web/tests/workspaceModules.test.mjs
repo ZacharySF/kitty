@@ -32,7 +32,16 @@ test('keyboard help lists only reachable shortcuts',()=>{
   assert.ok(!keys(['workspace']).includes('Ctrl + Space'), 'home\'s way to Math needs Math');
 });
 
-test('Math and LearnHarness are their own modules, and a view whose pack is missing names it',()=>{
+test('with Flashcards and Math off the keyboard help says nothing of cards, reviews or math',()=>{
+  const off=['applyai','resume','workspace','learnharness','terminal','voice','brain'];
+  assert.doesNotMatch(JSON.stringify(shortcutsFor(off)),/flash|\bcards\b|review|math|sprint|lesson/i);
+  assert.ok(shortcutsFor([...off,'flashcards']).some(group=>group.title==='Flashcards'));
+  assert.ok(shortcutsFor([...off,'math']).some(group=>group.title==='Math'));
+});
+
+test('Flashcards, Math and LearnHarness are their own modules, and a view whose pack is missing names it',()=>{
+  assert.equal(viewEnabled('flashcards',['workspace']),false);
+  assert.equal(viewEnabled('flashcards',['flashcards']),true);
   assert.equal(viewEnabled('math',['workspace']),false);
   assert.equal(viewEnabled('math',['math']),true);
   assert.equal(viewEnabled('learnharness',['learnharness']),true);

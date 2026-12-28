@@ -14,18 +14,20 @@ from __future__ import annotations
 import json
 import re
 import uuid
+from collections.abc import Collection
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from kitty.core import calendar, flashcards, note_blocks, notes, schema_maps, study
 from kitty.core.rika.focus import VIEW_LABELS
 from kitty.core.rika.tools import Context, Result, Tool, ToolError, boolean, integer, number, obj, string
+from kitty.modules import MODULE_IDS
 
 #: Views Rika may open (web/src/lib/workspace.ts) and the module that owns each.
 VIEWS: dict[str, str | None] = {
     "today": None, "calendar": "workspace", "goals": None, "aspire": "workspace", "study": "workspace",
     "learnharness": "learnharness", "notes": "workspace", "quick-notes": "workspace", "sheets": "workspace",
-    "schema": "workspace", "documents": "workspace", "flashcards": "workspace", "math": "math", "jobs": "applyai",
+    "schema": "workspace", "documents": "workspace", "flashcards": "flashcards", "math": "math", "jobs": "applyai",
     "queue": "applyai", "pipeline": "applyai", "profile": "applyai", "questions": "applyai", "sources": "applyai",
     "reports": "applyai", "workshop": "resume", "rika": None, "brain": "brain",
     "herdr": "terminal", "agent-skills": "terminal", "settings": None,
@@ -589,9 +591,6 @@ def _search(ctx: Context, args: dict) -> Result:
             " ORDER BY start DESC LIMIT ?", (pattern, SEARCH_LIMIT))]
         results["tasks"] = [{"id": item["id"], "title": item["title"], "due": item.get("due", ""), "status": item["status"]}
                             for item in calendar.tasks(conn, args["query"])[:SEARCH_LIMIT]]
-        results["cards"] = [{"id": row["id"], "front": next(iter(json.loads(row["fields"]).values()), "")[:300]}
-                            for row in conn.execute("SELECT id,fields FROM flash_notes WHERE archived=0 AND fields LIKE ?"
-                                                    " ESCAPE '\\' LIMIT ?", (pattern, SEARCH_LIMIT))]
         query = args["query"].casefold()
         maps = []
         for row in conn.execute("SELECT id,title,graph_json FROM schema_maps ORDER BY updated_at DESC"):
@@ -601,6 +600,10 @@ def _search(ctx: Context, args: dict) -> Result:
         results["maps"] = maps[:SEARCH_LIMIT]
         results["subjects"] = [dict(row) for row in conn.execute(
             "SELECT id,name FROM study_subjects WHERE name LIKE ? ESCAPE '\\' LIMIT ?", (pattern, SEARCH_LIMIT))]
+    if "flashcards" in modules:
+        results["cards"] = [{"id": row["id"], "front": next(iter(json.loads(row["fields"]).values()), "")[:300]}
+                            for row in conn.execute("SELECT id,fields FROM flash_notes WHERE archived=0 AND fields LIKE ?"
+                                                    " ESCAPE '\\' LIMIT ?", (pattern, SEARCH_LIMIT))]
     if "applyai" in modules:
         results["jobs"] = [dict(row) for row in conn.execute(
             "SELECT j.id,j.title,c.display_name AS company FROM jobs j JOIN companies c ON c.id=j.company_id"
@@ -626,10 +629,21 @@ _DATE = r"YYYY-MM-DD"
 _SAID = string("The user's exact words for the date or time, e.g. next Friday at 4", maximum=200)
 _TASK = {"task_id": string("Task id, as search returns it", maximum=64)}
 
+
+def _search_words(modules: Collection[str]) -> dict:
+    return {"description": "Search the whole workspace: note pages and blocks, calendar events and tasks,"
+                           f"{' flashcards,' if 'flashcards' in modules else ''} mind maps, classes and jobs."}
+
+
+def _view_words(modules: Collection[str]) -> dict:
+    """open_view over the views whose module is on."""
+    views = tuple(view for view, module in VIEWS.items() if module is None or module in modules)
+    return {"parameters": obj(("view",), view=string("View id", enum=views))}
+
+
 TOOLS = (
-    Tool("search", "Search the whole workspace: note pages and blocks, calendar events and tasks, flashcards, "
-         "mind maps, classes and jobs.", obj(("query",), query=string("Words to look for", maximum=300)),
-         "read", _search),
+    Tool("search", **_search_words(MODULE_IDS), parameters=obj(("query",), query=string("Words to look for", maximum=300)),
+         effect="read", run=_search, fit=_search_words),
     Tool("find_pages", "List note pages whose title or text matches.", obj(query=string("Words to match", minimum=0, maximum=300)),
          "read", _find_pages, module="workspace"),
     Tool("read_page", "Read one note page: its outline blocks and canvas nodes with their ids.",
@@ -672,7 +686,7 @@ TOOLS = (
     Tool("add_card", "Add a basic flashcard.",
          obj(("front", "back"), front=string("Question", maximum=10000), back=string("Answer", maximum=10000),
              deck=string("Deck name; Parent::Child for subdecks", maximum=200)),
-         "change", _add_card, _undo_add_card, module="workspace"),
+         "change", _add_card, _undo_add_card, module="flashcards"),
     Tool("create_event", "Add a calendar event. Times without an offset are in the calendar's time zone.",
          obj(("title", "start"), title=string("Title", maximum=500),
              start=string(f"ISO start, e.g. 2026-11-03T15:00, or {_DATE} when all_day", maximum=100),
@@ -696,6 +710,6 @@ TOOLS = (
     Tool("create_subject", "Add a class, which notes, sheets and calendars are filed under. Courses to study are Cram's own.",
          obj(("name",), name=string("Class name", maximum=250), color=string("#RRGGBB colour", maximum=7)),
          "change", _create_subject, _undo_create_subject, module="workspace"),
-    Tool("open_view", "Open a view of the app for the user.",
-         obj(("view",), view=string("View id", enum=tuple(VIEWS))), "change", _open_view),
+    Tool("open_view", "Open a view of the app for the user.", **_view_words(MODULE_IDS), effect="change", run=_open_view,
+         fit=_view_words),
 )

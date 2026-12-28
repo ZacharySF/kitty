@@ -56,11 +56,11 @@ def copy_careers(config_dir: Path) -> None:
 
 
 def test_registry_constants_and_metadata():
-    assert MODULE_IDS == ("applyai", "resume", "workspace", "math", "learnharness", "terminal", "voice", "brain")
+    assert MODULE_IDS == ("applyai", "resume", "workspace", "flashcards", "math", "learnharness", "terminal", "voice", "brain")
     # A workspace without a selection keeps every module rika! had before packs; the Brain is new.
-    assert DEFAULT_MODULES == ("applyai", "resume", "workspace", "math", "learnharness", "terminal", "voice")
+    assert DEFAULT_MODULES == ("applyai", "resume", "workspace", "flashcards", "math", "learnharness", "terminal", "voice")
     assert {key: MODULE_PACKS[key] for key in MODULE_IDS} == {
-        "applyai": ("discovery",), "resume": ("typst",), "workspace": (), "math": ("math",), "learnharness": ("learnharness",),
+        "applyai": ("discovery",), "resume": ("typst",), "workspace": (), "flashcards": (), "math": ("math",), "learnharness": ("learnharness",),
         "terminal": ("herdr",), "voice": ("voice",), "brain": ("brain",)}
     assert [pack["id"] for pack in REGISTRY["packs"]] == [
         "discovery", "typst", "math", "learnharness", "herdr", "voice", "brain", "themes", "animations"]
@@ -141,15 +141,16 @@ def test_a_malformed_build_file_is_a_config_error_with_its_line(tmp_path, text, 
 def test_a_legacy_modules_yaml_is_read_until_the_first_open_moves_it_into_the_build(tmp_path):
     root = tmp_path / "root"
     legacy = write_legacy(root / "config", "enabled: [workspace, terminal]\n")
-    assert load_modules(root / "config") == ("workspace", "terminal")
+    # Workspace held Flashcards then.
+    assert load_modules(root / "config") == ("workspace", "flashcards", "terminal")
     assert not (root / "config" / "build.json").exists()
     with open_workspace(settings_for(root)) as opened:
-        assert opened.config.modules == ("workspace", "terminal")
+        assert opened.config.modules == ("workspace", "flashcards", "terminal")
     build = root / "config" / "build.json"
-    assert json.loads(build.read_text(encoding="utf-8"))["modules"] == ["workspace", "terminal"]
+    assert json.loads(build.read_text(encoding="utf-8"))["modules"] == ["workspace", "flashcards", "terminal"]
     assert stat.S_IMODE(build.stat().st_mode) == 0o600
     assert not legacy.exists()
-    assert load_modules(root / "config") == ("workspace", "terminal")
+    assert load_modules(root / "config") == ("workspace", "flashcards", "terminal")
 
 
 def test_require_module_raises_a_readable_error_when_disabled(tmp_path):
@@ -165,7 +166,7 @@ def test_require_module_raises_a_readable_error_when_disabled(tmp_path):
 
 
 def test_normalize_rejects_non_ids_and_duplicates():
-    assert normalize_modules(["voice", "terminal", "learnharness", "math", "workspace", "resume", "applyai"]) == DEFAULT_MODULES
+    assert normalize_modules(["voice", "terminal", "learnharness", "math", "flashcards", "workspace", "resume", "applyai"]) == DEFAULT_MODULES
     assert normalize_modules(["brain", "applyai"]) == ("applyai", "brain")
     for bad in (["Workspace"], ["applyai", "applyai"], [None], [["applyai"]], ["applyai/../x"]):
         with pytest.raises(ValueError):

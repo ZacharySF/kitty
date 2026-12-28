@@ -42,10 +42,12 @@ export function resolveModes(home: Partial<BuildUi["home"]> | undefined): { list
   const list = saved.length ? saved : DEFAULT_BUILD.ui.home.modes;
   return { list, mode: list.find((mode) => mode.id === home?.mode) ?? list[0] };
 }
-/** The ready-made modes not in `list` that have a card to show, while there is room for one more. */
+/** The ready-made modes not in `list`, with the cards whose module is on, while there is room for one more. */
 export function readyModes(list: readonly HomeMode[], enabled: readonly string[]): HomeMode[] {
   if (list.length >= MAX_MODES) return [];
-  return READY.filter((ready) => shownCards(ready.cards, enabled).length && !list.some((mode) => mode.id === ready.id || mode.name === ready.name));
+  return READY.filter((ready) => !list.some((mode) => mode.id === ready.id || mode.name === ready.name))
+    .map((ready) => ({ ...ready, cards: shownCards(ready.cards, enabled).map((card) => card.id) }))
+    .filter((ready) => ready.cards.length);
 }
 
 /** Home's own cards among `ids`: known ones whose module is on. */

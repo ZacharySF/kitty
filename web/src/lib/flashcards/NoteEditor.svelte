@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { api } from "../api";
+  import { activeModules } from "../modules.svelte";
   import Popover from "../ui/Popover.svelte";
   import Select from "../ui/Select.svelte";
   import { deckPath } from "./decks";
@@ -110,10 +111,10 @@
     <button type="button" class="button" onclick={oncancel} disabled={busy}>Cancel</button>
     <button type="submit" class="button primary" disabled={busy || !ready}>Save</button>
   </footer>
-  <details ontoggle={(event) => (asked = event.currentTarget.open)}>
-    <summary>Related</summary>
-    {#if asked}<Related {text} noteId={note?.id} onopen={onreference} {linkable} onlink={link} />{/if}
-  </details>
+  {#if activeModules.enabled.includes("workspace")}<details ontoggle={(event) => (asked = event.currentTarget.open)}>
+      <summary>Related</summary>
+      {#if asked}<Related {text} noteId={note?.id} onopen={onreference} {linkable} onlink={link} />{/if}
+    </details>{/if}
 </form>
 
 <style>

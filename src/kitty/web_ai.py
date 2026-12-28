@@ -240,6 +240,8 @@ def _preview(app, conn, body):
         raise _error(400, 'Select a supported purpose and 1–60000 bytes of text')
     if purpose in {'mind-map-feedback', 'math-explain'}:
         raise _error(400, 'Use the structured preview endpoint for this purpose')
+    if purpose == 'flashcards':
+        app.require_module('flashcards')
     return _review(app, conn, purpose, text)
 
 

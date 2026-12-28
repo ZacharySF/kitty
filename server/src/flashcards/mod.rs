@@ -31,7 +31,7 @@ pub const PREFIX: &str = "/api/flashcards";
 
 const POSTS: &[&str] = &["deck", "type", "note", "action", "review", "reveal", "grade", "undo", "media", "import", "export"];
 
-pub static GROUP: Group = Group { owns, module: Some("workspace"), answer };
+pub static GROUP: Group = Group { owns, module: Some("flashcards"), answer };
 
 /// The shared kit's entry (crate::ported): the module guard, the connection and the content
 /// event are its; the handlers below keep Python's own error answers.

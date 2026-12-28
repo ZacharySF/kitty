@@ -89,7 +89,7 @@ export interface Discovery {
   error: string | null;
   result: string | null;
 }
-export type ModuleId = "applyai" | "resume" | "workspace" | "math" | "learnharness" | "terminal" | "voice" | "brain";
+export type ModuleId = "applyai" | "resume" | "workspace" | "flashcards" | "math" | "learnharness" | "terminal" | "voice" | "brain";
 export interface ModuleInfo {
   id: ModuleId;
   label: string;

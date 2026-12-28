@@ -306,7 +306,9 @@ Stage 1: done.
 - Built-in modules: the core shell, settings, AI-provider/budget controls and local
   storage infrastructure are always available. `applyai` owns career workflows;
   `resume` owns the resumes and their facts (`docs/resume-module-design.md`);
-  `workspace` owns notes/documents/study/planning; `terminal` owns kitty!'s bundled,
+  `workspace` owns notes/documents/study/planning; `flashcards` owns decks, cards and
+  their schedule (in `workspace` before migration 101, whose workspaces keep it on);
+  `terminal` owns kitty!'s bundled,
   pinned herdr session. They do not depend on each
   other. The `modules` list of `config/build.json` (`docs/platform-design.md` Q8;
   a legacy `config/modules.yaml` is migrated into it on first open) stores a
