@@ -33,7 +33,7 @@ In rika!, a paragraph can belong to a project, a question and next Tuesday's stu
     <td width="50%" valign="top"><img src="docs/screenshots/readme/study.jpg" width="100%" alt="Study: a course in Cram as a map of topics joined by lines, the learned ones filled in and the next one marked; beside it the tutor asks a question about a graph."><br><b>Learn it unit by unit.</b> Study is <a href="https://github.com/nunera/cram">Cram</a>: a map of the course, a plan up to the exam, reviews and a tutor, in rika!'s colours.</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="docs/screenshots/readme/calendar.jpg" width="100%" alt="The calendar's week view: Day, Week, Month, Agenda, Year and Plan as tabs in one header row with the range and New event; below it a hairline grid of softly tinted events and a line marking the time now."><br><b>Give it a time.</b> A calendar, tasks and goals, with flashcards beside what you're learning.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/readme/calendar.jpg" width="100%" alt="The calendar's week: black, without a line or a header; each class a band of dots in its colour, solid under its name and thinning out to its end; at the foot a line to write in and a small pill of controls."><br><b>Give it a time.</b> A calendar, tasks and goals, with flashcards beside what you're learning.</td>
     <td width="50%" valign="top"><img src="docs/screenshots/readme/brain.jpg" width="100%" alt="The Brain: a glass brain threaded in red, orange, yellow, green and blue, above a legend that counts notes, applications, jobs, calendar, study, sheets and more."><br><b>See all of it at once.</b> Every record and every edit is a point in the Brain, grouped by where it came from.</td>
   </tr>
   <tr>

@@ -240,7 +240,7 @@ Above them are the logo, which goes home, search, notifications, Settings and th
 whose module is on show, and an old link to one that is off opens Home; an add-on's page is a place of its own. A dot on a place means
 something there waits for you: an approval in Chat, a due reminder in Jobs.
 
-A page's tabs and controls are in its header. The rarer things are in the header's **⋯**
+A page's tabs and controls are in its header; the calendar has a pill at its foot instead. The rarer things are in the header's **⋯**
 menu; the button after it opens Rika. A dot after the page's name means unsaved work, or a
 save that failed.
 
