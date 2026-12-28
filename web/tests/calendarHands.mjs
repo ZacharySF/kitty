@@ -19,6 +19,19 @@ export async function until(check, what) {
 export const view = (page, name) => page.getByRole("region", { name: name === "Year" ? "Year overview" : `${name} calendar`, exact: true });
 /** An event or a to-do on the page. */
 export const block = (page, title) => page.locator(".sheet").getByRole("group", { name: title, exact: true });
+/** What stands open, grown from where it was pressed. */
+export const card = (page, name = "Event") => page.getByRole("dialog", { name, exact: true });
+/** Writes over a line of what stands open, and leaves it. */
+export async function rewrite(page, label, text, name) {
+  await card(page, name).getByLabel(label, { exact: true }).fill(text);
+  await card(page, name).getByLabel(label, { exact: true }).blur();
+}
+/** Presses beside it, in the page's empty corner, and waits until it is small again. */
+export async function away(page, name) {
+  const { x, y, width } = await page.locator(".main").boundingBox();
+  await page.mouse.click(x + width - 6, y + 4);
+  await card(page, name).waitFor({ state: "detached" });
+}
 export const line = (page) => page.getByRole("textbox", { name: "Write what you want" });
 export const pill = (page) => page.getByRole("toolbar", { name: "Calendar tools" });
 export const faint = (page) => page.locator(".thing.faint");

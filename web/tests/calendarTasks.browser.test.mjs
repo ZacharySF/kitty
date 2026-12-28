@@ -3,7 +3,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { DESKTOP, startApp } from "./app.mjs";
-import { dragTo, menu, show, spot } from "./calendarHands.mjs";
+import { card, dragTo, menu, rewrite, show, spot } from "./calendarHands.mjs";
 
 let app;
 before(async () => {
@@ -179,39 +179,40 @@ test("a task changed elsewhere since the page read it is still ticked, and keeps
   });
 });
 
-test("ticking a task beside its open editor leaves the editor able to save", async () => {
+test("an opened task is ticked in its place, and a line changed after that is kept too", async () => {
   await clear();
   await add("Draft", { due: at(9) });
   await calendar(async (page) => {
-    const week = page.locator(".sheet .part");
-    await opener(week, "Draft").click();
-    const editor = page.getByRole("dialog", { name: "Task" });
-    await editor.getByLabel("Title").fill("Draft two");
-    await box(week, "Draft").click();
-    await editor.getByRole("button", { name: "Reopen" }).waitFor();
-    await editor.getByRole("button", { name: "Save" }).click();
-    await editor.waitFor({ state: "detached" });
+    await opener(page.locator(".sheet .part"), "Draft").click();
+    await box(card(page, "Task"), "Draft").click();
+    await has("Draft", "done");
+    await rewrite(page, "Name", "Draft two", "Task");
     await has("Draft two", "done");
+    await rewrite(page, "Due", "", "Task");
+    await until(async () => (await stored("Draft two"))[0]?.due === "", "it has no day");
   });
 });
 
-test("Delete removes the clicked or focused task; typing there goes to its title instead", async () => {
+test("Delete removes the clicked or focused task; typing there goes on in its name instead", async () => {
   await clear();
   await add("Clicked", { due: at(9) });
-  await add("Focused", { due: at(11) });
+  await add("Focused", { due: at(15) });
   await calendar(async (page) => {
     const week = page.locator(".sheet .part");
-    const editor = page.getByRole("dialog", { name: "Task" });
+    const name = card(page, "Task").getByLabel("Name", { exact: true });
     await opener(week, "Clicked").click();
-    await editor.waitFor();
+    await card(page, "Task").waitFor();
     await page.keyboard.type("!");
-    assert.equal(await editor.getByLabel("Title").inputValue(), "Clicked!");
+    assert.equal(await name.inputValue(), "Clicked!");
     await page.keyboard.press("Backspace");
-    assert.equal(await editor.getByLabel("Title").inputValue(), "Clicked");
+    assert.equal(await name.inputValue(), "Clicked");
+    await page.keyboard.press("Escape");
+    await card(page, "Task").waitFor({ state: "detached" });
     await opener(week, "Clicked").click();
+    await card(page, "Task").waitFor();
     await page.keyboard.press("Delete");
     await until(async () => (await stored("Clicked")).length === 0, "the clicked task is gone");
-    await editor.waitFor({ state: "detached" });
+    await card(page, "Task").waitFor({ state: "detached" });
     await opener(week, "Focused").focus();
     await page.keyboard.press("Tab");
     assert.equal(await x(week, "Focused").evaluate((node) => node === document.activeElement), true, "Tab does not reach the x");

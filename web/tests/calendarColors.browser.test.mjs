@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 import { chromium } from "playwright-core";
-import { menu } from "./calendarHands.mjs";
+import { away, card, menu } from "./calendarHands.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 let server;
@@ -63,10 +63,9 @@ const resolved = (page, css) => page.evaluate((value) => {
   return color;
 }, css);
 const open = (page, title) => page.getByRole("button", { name: new RegExp(`^Edit ${title},`) }).click();
-const drawer = (page) => page.getByRole("dialog", { name: "Event", exact: true });
-/** Opens the editor's rarer fields, the colour among them. */
-const more = (page) => drawer(page).getByText("More", { exact: true }).click();
-const colours = (page) => drawer(page).getByRole("radiogroup", { name: "Colour" });
+/** What is rarely needed, the colour among it. */
+const more = (page) => card(page).getByRole("button", { name: "More" }).click();
+const colours = (page) => card(page).getByRole("radiogroup", { name: "Colour" });
 const posted = (page, path) => page.evaluate((p) => window.calendarHarness.posted(p), path);
 async function until(check, what) {
   for (let attempt = 0; attempt < 100; attempt += 1) {
@@ -93,7 +92,7 @@ test("a subject-linked event has the subject's colour and none to pick", async (
   const { page, problems, context } = await calendar();
   await open(page, "Optics lecture");
   await more(page);
-  assert.equal((await drawer(page).getByRole("combobox", { name: "Class" }).textContent()).trim(), "Physics");
+  assert.equal((await card(page).getByRole("combobox", { name: "Class" }).textContent()).trim(), "Physics");
   assert.equal(await colours(page).count(), 0, "a colour can be picked although the subject sets it");
   assert.deepEqual(problems, []);
   await context.close();
@@ -109,7 +108,7 @@ test("an unlinked event takes the palette slot that is picked at once, or a subj
   assert.deepEqual((await posted(page, "/calendar/events/picked"))[0].changes, { color: "c5" });
   const c5 = await resolved(page, "var(--c5)");
   await until(async () => (await tone(block(page, "Lunch with Mira"))) === c5, "the block takes the slot");
-  await drawer(page).getByRole("combobox", { name: "Class" }).click();
+  await card(page).getByRole("combobox", { name: "Class" }).click();
   await page.getByRole("listbox", { name: "Class" }).getByRole("option", { name: "Physics" }).click();
   await until(async () => (await posted(page, "/calendar/events/picked")).length === 2, "the class is kept");
   assert.deepEqual((await posted(page, "/calendar/events/picked"))[1].changes, { subject_id: 7 });

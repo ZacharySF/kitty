@@ -1,5 +1,5 @@
 // The calendar as a person uses it, against a real `kitty-web --demo` (app.mjs): nothing but its page, the line and the
-// pill at its foot, coming closer and going on in time, dragging, the editor, the side panel, tasks, the import page.
+// pill at its foot, coming closer and going on in time, dragging, what opens where it stands, the side panel, tasks, the import page.
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { DESKTOP, PHONE, rect, startApp } from "./app.mjs";
