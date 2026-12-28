@@ -99,28 +99,22 @@ test("a subject-linked event has the subject's colour and none to pick", async (
   await context.close();
 });
 
-test("an unlinked event picks a palette slot live and saves the slot, or links a subject", async () => {
+test("an unlinked event takes the palette slot that is picked at once, or a subject's colour", async () => {
   const { page, problems, context } = await calendar();
   await open(page, "Lunch with Mira");
   await more(page);
   assert.equal(await colours(page).getByRole("radio", { name: "Theme colour 3" }).getAttribute("aria-checked"), "true");
   await colours(page).getByRole("radio", { name: "Theme colour 5" }).click();
+  await until(async () => (await posted(page, "/calendar/events/picked")).length === 1, "the colour is kept");
+  assert.deepEqual((await posted(page, "/calendar/events/picked"))[0].changes, { color: "c5" });
   const c5 = await resolved(page, "var(--c5)");
-  await until(async () => (await tone(block(page, "Lunch with Mira"))) === c5, "the block shows the picked slot live");
-  await drawer(page).getByRole("button", { name: "Save" }).click();
-  await until(async () => (await posted(page, "/calendar/events/picked")).length === 1, "the edit is saved");
-  assert.equal((await posted(page, "/calendar/events/picked"))[0].changes.color, "c5");
-  await until(async () => (await tone(block(page, "Lunch with Mira"))) === c5, "the saved block keeps the slot");
-
-  await open(page, "Lunch with Mira");
-  await more(page);
+  await until(async () => (await tone(block(page, "Lunch with Mira"))) === c5, "the block takes the slot");
   await drawer(page).getByRole("combobox", { name: "Class" }).click();
   await page.getByRole("listbox", { name: "Class" }).getByRole("option", { name: "Physics" }).click();
+  await until(async () => (await posted(page, "/calendar/events/picked")).length === 2, "the class is kept");
+  assert.deepEqual((await posted(page, "/calendar/events/picked"))[1].changes, { subject_id: 7 });
   await colours(page).waitFor({ state: "detached" });
-  await until(async () => (await tone(block(page, "Lunch with Mira"))) === "rgb(49, 162, 188)", "linking recolours live");
-  await drawer(page).getByRole("button", { name: "Save" }).click();
-  await until(async () => (await posted(page, "/calendar/events/picked")).length === 2, "the link is saved");
-  assert.equal((await posted(page, "/calendar/events/picked"))[1].changes.subject_id, 7);
+  await until(async () => (await tone(block(page, "Lunch with Mira"))) === "rgb(49, 162, 188)", "and its colour");
   assert.deepEqual(problems, []);
   await context.close();
 });
@@ -143,17 +137,17 @@ test("a new calendar starts on the next palette slot, never a fixed hex", async 
   await context.close();
 });
 
-test("an event and a task open in the editor beside the page, with no native selects in it", async () => {
+test("an opened event and an opened task leave the page usable, with no native selects in them", async () => {
   const { page, problems, context } = await calendar();
   for (const [press, name] of [[/^Edit Lunch with Mira,/, "Event"], ["Read chapter 3", "Task"]]) {
     await page.getByRole("button", { name: press }).first().click();
-    const editor = page.getByRole("dialog", { name, exact: true });
-    await editor.waitFor();
-    assert.notEqual(await editor.getAttribute("aria-modal"), "true", "the page cannot be used beside the editor");
-    await editor.getByText("More", { exact: true }).click();
-    assert.equal(await page.locator("select").count(), 0, `a native select remains in the ${name} editor`);
-    await editor.getByRole("button", { name: `Close ${name.toLowerCase()}` }).click();
-    await editor.waitFor({ state: "detached" });
+    const opened = card(page, name);
+    await opened.waitFor();
+    assert.notEqual(await opened.getAttribute("aria-modal"), "true", "the page cannot be used beside it");
+    await opened.getByRole("button", { name: "More" }).click();
+    await opened.getByRole("combobox", { name: "Repeats" }).waitFor();
+    assert.equal(await page.locator("select").count(), 0, `a native select remains in the opened ${name}`);
+    await away(page, name);
   }
   assert.deepEqual(problems, []);
   await context.close();

@@ -2,15 +2,18 @@ import { api, ApiError } from "../api";
 import { addDays, dateAt } from "./dates";
 import { EVENT_MINUTES } from "./drag";
 import { deleteBody, lockedCalendars, type DeleteScope } from "./eventDelete";
-import type { Span } from "./items";
+import { spanOf, type Span } from "./items";
 import type { Subject } from "./palette";
 import { wallAt, type QuickPlan } from "./quickAdd";
 import type { Cal, CalendarEvent, CalendarTask } from "./types";
+import { seriesSpan, type When } from "./when";
 
 type Snapshot = { calendars: Cal[]; events: CalendarEvent[]; tasks: CalendarTask[]; subjects: Subject[] };
 type Saved = { undo_id?: number; next_task?: CalendarTask | null };
 /** What the page looks at: the days it reads (the end exclusive), its zone, its search. */
 export type Asked = { from: string; to: string; zone: string; search: string };
+/** One change to an event as it is made: its days and time as read from its line, or any other of its values. */
+export type EventChange = Partial<Omit<CalendarEvent, "id" | "revision" | "occurrence" | "undo_id">> & { when?: When };
 
 /** The calendar's records as the server has them, every change to them, and what the last one left to undo. */
 export class Records {
@@ -31,7 +34,8 @@ export class Records {
   /** How long the Undo toast of something deleted stays. */
   static readonly UNDO_MS = 8000;
   private loads = 0;
-  private taskLine: Promise<unknown> = Promise.resolve();
+  /** Changes wait for each other here: each goes out on the revision the one before it left. */
+  private line: Promise<unknown> = Promise.resolve();
   constructor(private asked: () => Asked) {}
 
   resolveTime = async (value: string, timezone = this.asked().zone, fold = 0) =>
@@ -111,18 +115,12 @@ export class Records {
       changes: all_day === event.all_day ? { start, end } : { all_day, start, end },
     });
   });
-  /** Gives a task another day or time: a day, or a wall time in the page's zone. */
-  moveTask = (task: CalendarTask, to: string) => this.changed(async () =>
-    api<CalendarTask>("/calendar/tasks", { id: task.id, revision: task.revision, due: to.length === 10 ? to : await this.resolveTime(to) }));
-
   /**
-   * Saves one change to a task. Changes wait for each other, so a quick second press is never lost and goes out on the
-   * revision the first one left. A task changed elsewhere meanwhile (by Rika, in another window) is read again and
-   * takes this change all the same: it names one thing, not the whole task.
+   * Saves one change in its turn. What was changed elsewhere meanwhile (by Rika, in another window) is read again and
+   * takes this change all the same: it names one thing, not the whole record.
    */
-  private saveTask(id: string, change: { status: string } | { delete: true; scope?: DeleteScope }) {
-    const send = () => api<CalendarTask>("/calendar/tasks", { id, revision: this.data.tasks.find((task) => task.id === id)?.revision, ...change });
-    const turn = this.taskLine.then(() => this.changed(async () => {
+  private inTurn<T extends Saved>(send: () => Promise<T>): Promise<T | undefined> {
+    const turn = this.line.then(() => this.changed(async () => {
       try {
         return await send();
       } catch (cause) {
@@ -131,9 +129,47 @@ export class Records {
         return await send();
       }
     }));
-    this.taskLine = turn;
+    this.line = turn;
     return turn;
   }
+  /** Resolves once every change made so far is saved, or could not be. */
+  settled = () => this.line;
+  /** `due`, when it changes, is a day, a wall time in the page's zone, or empty. */
+  private saveTask(id: string, { due, ...change }: Partial<CalendarTask> & { delete?: true; scope?: DeleteScope }) {
+    return this.inTurn(async () => api<CalendarTask>("/calendar/tasks", {
+      id, revision: this.data.tasks.find((task) => task.id === id)?.revision, ...change,
+      ...(due === undefined ? {} : { due: due.length > 10 ? await this.resolveTime(due) : due }),
+    }));
+  }
+  changeTask = (task: CalendarTask, change: Partial<CalendarTask>) => this.saveTask(task.id!, change);
+  /**
+   * Changes an event: of a repeating one this one, this and the later, or all of them. Answers with the event that
+   * stands in its place, which may be another: the later part of a series is one of its own.
+   */
+  changeEvent = async (event: CalendarEvent, { when, ...change }: EventChange, scope: DeleteScope) => {
+    const { zone } = this.asked();
+    let start = change.start ?? event.start;
+    const saved = await this.inTurn(async () => {
+      const changes: Partial<CalendarEvent> = { ...change };
+      if (when) {
+        const one = await this.instants(when);
+        start = one.start;
+        const series = scope === "all" && event.rrule ? await api<CalendarEvent>(`/calendar/events/${event.id}`) : null;
+        Object.assign(changes, series ? await this.instants(seriesSpan(spanOf(series, zone), spanOf(event, zone), when)) : one);
+        if (when.rrule !== event.rrule) changes.rrule = when.rrule;
+        const all_day = when.start.length === 10;
+        if (all_day !== event.all_day) changes.all_day = all_day;
+      }
+      return api<CalendarEvent & { future_event?: CalendarEvent | null }>(`/calendar/events/${event.id}`, {
+        revision: this.data.events.find((one) => one.id === event.id)?.revision ?? event.revision,
+        scope: event.rrule ? scope : "all", occurrence: event.occurrence, changes, delete: false,
+      });
+    });
+    if (!saved) return;
+    const id = saved.future_event?.id ?? saved.id, far = (one: CalendarEvent) => Math.abs(Date.parse(one.start) - Date.parse(start));
+    return { undo: saved.undo_id ?? null, event: this.data.events.filter((one) => one.id === id).sort((a, b) => far(a) - far(b))[0] };
+  };
+  private instants = async ({ start, end }: Span) => (start.length === 10 ? { start, end: end! } : { start: await this.resolveTime(start), end: await this.resolveTime(end!) });
   /** Completes or reopens a task: shown at once, taken back with the reason when it could not be saved. */
   tick = async (task: CalendarTask) => {
     const id = task.id!, tick = { status: task.status === "done" ? "todo" : "done" };
@@ -155,7 +191,7 @@ export class Records {
     return !!result;
   };
   removeTask = async (task: CalendarTask, scope?: DeleteScope) => {
-    const result = await this.saveTask(task.id!, scope ? { delete: true, scope } : { delete: true });
+    const result = await this.saveTask(task.id!, { delete: true, scope });
     if (result) this.gone(result, task.title, "Task deleted");
     return !!result;
   };

@@ -3,7 +3,7 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { DESKTOP, PHONE, rect, startApp } from "./app.mjs";
-import { atRest, beside, block, dragTo, faint, line, localDay, menu, pill, say, settled, show, spot, until, view } from "./calendarHands.mjs";
+import { atRest, away, beside, block, card, dragTo, faint, line, localDay, menu, pill, rewrite, say, settled, show, spot, until, view } from "./calendarHands.mjs";
 
 let app;
 let open;
@@ -562,84 +562,180 @@ describe("beside the page", () => {
     });
   });
 
-  test("a press opens a thing's editor beside the page; what is typed there shows at once and is saved by Save alone", async () => {
+  test("a press opens a thing where it stands: it grows, what it would cover steps back, and small again it is as it was", async () => {
     await clear();
-    await addEvent("Lunch with Mira", at(0, 12, 30), at(0, 13, 30), { location: "Café Rose" });
+    const day = beside();
+    await addEvent("Lunch with Mira", at(day, 12, 30), at(day, 13, 20), { location: "Café Rose" });
+    await addEvent("Under it", at(day, 14), at(day, 15));
+    await addEvent("Far from it", at(day, 9), at(day, 10));
     await calendar({ viewport: DESKTOP }, async (page) => {
-      const event = page.locator("[data-event]").filter({ has: page.getByRole("button", { name: /^Edit Lunch with/ }) });
-      await event.getByRole("button", { name: /^Edit Lunch with Mira/ }).click();
-      const editor = page.getByRole("dialog", { name: "Event" });
-      assert.equal(await editor.getByLabel("Title").inputValue(), "Lunch with Mira");
-      assert.equal(await editor.getByLabel("Place").inputValue(), "Café Rose");
-      const [edge, pane] = [await rect(editor), await rect(page.locator("main"))];
-      assert.ok(Math.abs(edge.right - pane.right) <= 3 && (await rect(week(page))).right <= edge.left + 1, "the editor is not beside the page");
-      // A later start keeps the hour's length.
-      await editor.getByRole("combobox", { name: "Start time" }).click();
-      await page.getByRole("option", { name: "1:15 PM", exact: true }).click();
-      await editor.getByRole("combobox", { name: "End time" }).filter({ hasText: "2:15 PM" }).waitFor();
-      await editor.getByLabel("Title").fill("Lunch with everyone");
-      await event.getByRole("button", { name: /^Edit Lunch with everyone, .*1:15/ }).waitFor();
+      const small = await rect(block(page, "Lunch with Mira"));
+      await block(page, "Lunch with Mira").getByRole("button", { name: /^Edit/ }).click();
+      await until(async () => (await rect(card(page))).width === 300, "it is grown");
+      const grown = await rect(card(page));
+      assert.deepEqual([grown.top, grown.height], [small.top, 190], "it did not open where it stands");
+      assert.ok(Math.abs(grown.left - small.left) <= 1 || Math.abs(grown.right - small.right) <= 1);
+      const lines = await card(page).getByRole("textbox").evaluateAll((nodes) => nodes.map((node) => node.value));
+      assert.match(lines[1], /^\w{3} \w{3} \d+, 12:30 to 1:20$/);
+      assert.deepEqual([lines[0], ...lines.slice(2)], ["Lunch with Mira", "Café Rose", ""]);
+      const seen = (name) => block(page, name).evaluate((node) => getComputedStyle(node).opacity);
+      await until(async () => (await seen("Under it")) === "0", "what it covers steps back");
+      assert.equal(await seen("Far from it"), "1");
+      await away(page);
+      assert.deepEqual(await rect(block(page, "Lunch with Mira")), small);
+      assert.equal(await seen("Under it"), "1");
+      assert.equal(await faint(page).count(), 0, "the press beside it picked a time");
+    });
+  });
+
+  test("at the right and at the foot it grows to the side with room, over nothing that writes", async () => {
+    await clear();
+    const sunday = (7 - new Date().getDay()) % 7;
+    await addEvent("Last of the week", at(sunday, 16), at(sunday, 17));
+    await calendar({ viewport: DESKTOP }, async (page) => {
+      const small = await rect(block(page, "Last of the week"));
+      await block(page, "Last of the week").getByRole("button", { name: /^Edit/ }).click();
+      await until(async () => (await rect(card(page))).width === 300, "it is grown");
+      const grown = await rect(card(page)), foot = await rect(line(page));
+      assert.ok(Math.abs(grown.right - small.right) <= 1, "it does not end where the thing does");
+      assert.ok(grown.bottom <= foot.top, "it lies over the line at the foot");
+      // More has what is rarely needed, and still ends over the foot.
+      await card(page).getByRole("button", { name: "More" }).click();
+      await card(page).getByRole("combobox", { name: "Repeats" }).waitFor();
+      await until(async () => (await rect(card(page))).height > 400, "it grew for its lines");
+      const more = await rect(card(page));
+      assert.ok(more.top >= 0 && more.bottom <= foot.top);
+    });
+  });
+
+  test("every line is kept as it is left, every choice at once; Undo takes the last one back", async () => {
+    await clear();
+    const event = await addEvent("Lunch", at(0, 12, 30), at(0, 13, 30));
+    const kept = () => app.kitty.request(`/calendar/events/${event.id}`);
+    await calendar({ viewport: DESKTOP }, async (page) => {
+      await page.getByRole("button", { name: /^Edit Lunch,/ }).click();
+      await rewrite(page, "Name", "Late lunch");
+      await until(async () => (await kept()).title === "Late lunch", "the name is kept");
+      const when = card(page).getByLabel("Days and time", { exact: true });
+      await when.fill("1:15 to 2");
+      await page.keyboard.press("Enter");
+      await card(page).waitFor({ state: "detached" });
+      await until(async () => new Date((await kept()).start).toISOString() === at(0, 13, 15), "Enter keeps the time and closes");
+      await page.getByRole("button", { name: /^Edit Late lunch, .*1:15/ }).click();
+      await when.fill("some day");
+      assert.equal(await when.getAttribute("aria-invalid"), "true");
       await page.keyboard.press("Escape");
-      await editor.waitFor({ state: "detached" });
-      await event.getByRole("button", { name: /^Edit Lunch with Mira, .*12:30/ }).click();
-      await editor.getByLabel("Title").fill("Late lunch");
-      await editor.getByRole("button", { name: "Save" }).click();
-      await editor.waitFor({ state: "detached" });
-      await page.getByRole("button", { name: /^Edit Late lunch,/ }).waitFor();
+      await card(page).waitFor({ state: "detached" });
+      assert.equal(new Date((await kept()).start).toISOString(), at(0, 13, 15), "what is not understood changes nothing");
+
+      await page.getByRole("button", { name: /^Edit Late lunch,/ }).click();
+      await rewrite(page, "Note", "Bring the book");
+      await card(page).getByRole("button", { name: "Undo" }).click();
+      await until(async () => (await kept()).description === "", "Undo takes the note back");
+      await until(async () => (await card(page).getByLabel("Note", { exact: true }).inputValue()) === "", "and the line says so");
+      await card(page).getByRole("button", { name: "More" }).click();
+      await card(page).getByRole("combobox", { name: "All day" }).click();
+      await page.getByRole("option", { name: "Yes" }).click();
+      await until(async () => (await kept()).start === localDay(), "it lasts all day");
+      await until(async () => /^\w{3} \w{3} \d+$/.test(await when.inputValue()), "and says only its day");
     });
   });
 
-  test("an all-day event ends on the day it says, and turning All day off gives it hours", async () => {
-    const trip = await addEvent("Field trip", localDay(), localDay(2), { all_day: true });
+  test("from the keyboard and with a pen: Enter opens it on its name, Tab goes through it, a tap opens and closes it", async () => {
+    await clear();
+    await addEvent("Tutoring", at(0, 9), at(0, 10));
     await calendar({ viewport: DESKTOP }, async (page) => {
-      await block(page, "Field trip").first().getByRole("button", { name: "Field trip", exact: true }).click();
-      const editor = page.getByRole("dialog", { name: "Event" });
-      const long = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" }).format(new Date(at(1, 12)));
-      await editor.getByRole("button", { name: new RegExp(`^${long} ?, Choose end date$`) }).waitFor();
-      await editor.getByRole("checkbox", { name: "All day" }).uncheck();
-      await editor.getByRole("button", { name: "Save" }).click();
-      await editor.waitFor({ state: "detached" });
-      const saved = await app.kitty.request(`/calendar/events/${trip.id}`);
-      assert.deepEqual([saved.all_day, saved.start, saved.end].map((value) => (typeof value === "string" ? new Date(value).toISOString() : value)), [false, at(0, 9), at(1, 10)]);
+      const thing = page.getByRole("button", { name: /^Edit Tutoring,/ });
+      await thing.focus();
+      await page.keyboard.press("Enter");
+      const name = card(page).getByLabel("Name", { exact: true });
+      await until(() => name.evaluate((node) => node === document.activeElement), "it opens on its name");
+      const passed = [];
+      for (let n = 0; n < 5; n += 1) {
+        await page.keyboard.press("Tab");
+        passed.push(await page.evaluate(() => document.activeElement.getAttribute("aria-label") ?? document.activeElement.textContent));
+      }
+      assert.deepEqual(passed, ["Days and time", "Place", "Note", "More", "Delete"]);
+      await page.keyboard.press("Escape");
+      await card(page).waitFor({ state: "detached" });
+      assert.equal(await thing.evaluate((node) => node === document.activeElement), true, "the focus is lost");
+      const pen = await page.context().newCDPSession(page);
+      const tap = async (x, y) => { for (const type of ["mousePressed", "mouseReleased"]) await pen.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1, pointerType: "pen" }); };
+      const box = await rect(thing);
+      await tap(box.left + 20, box.top + 8);
+      await card(page).waitFor();
+      await tap(box.left < 900 ? 1240 : 400, 60);
+      await card(page).waitFor({ state: "detached" });
     });
   });
 
-  test("a repeating event's edit goes to this one, or to all of them", async () => {
-    const series = await addEvent("Seminar", at(0, 6), at(0, 7), { rrule: "FREQ=DAILY;COUNT=2" });
-    const titles = async () => (await app.kitty.request(`/calendar?${new URLSearchParams({ start: at(-1, 0), end: at(3, 0), timezone })}`)).events
-      .filter((event) => event.id === series.id || /Seminar|Colloquium/.test(event.title)).map((event) => event.title).sort();
+  test("a repeating event asks once which days a change is for; several weekdays make a thing repeat", async () => {
+    await clear();
+    const series = await addEvent("Seminar", at(0, 6), at(0, 7), { rrule: "FREQ=DAILY;COUNT=3" });
+    const titles = async () => (await app.kitty.request(`/calendar?${new URLSearchParams({ start: at(-1, 0), end: at(4, 0), timezone })}`)).events.map((event) => event.title).sort();
     await calendar({}, async (page) => {
-      const editor = page.getByRole("dialog", { name: "Event" });
+      const which = card(page).getByRole("group", { name: "Which days are meant" });
       const rename = async (from, to, scope) => {
         await page.getByRole("button", { name: new RegExp(`^Edit ${from},`) }).first().click();
-        if (scope) await choice(editor, scope).click();
-        await editor.getByLabel("Title").fill(to);
-        await editor.getByRole("button", { name: "Save" }).click();
-        await editor.waitFor({ state: "detached" });
+        await card(page).getByLabel("Name", { exact: true }).fill(to);
+        await page.keyboard.press("Enter");
+        await which.getByRole("button", { name: scope, exact: true }).click();
+        // It was left before the question: the answer closes it.
+        await card(page).waitFor({ state: "detached" });
       };
-      await rename("Seminar", "Seminar A");
-      assert.deepEqual(await titles(), ["Seminar", "Seminar A"]);
-      await rename("Seminar A", "Colloquium", "All");
-      assert.deepEqual(await titles(), ["Colloquium", "Seminar A"]);
+      await rename("Seminar", "Seminar A", "This one");
+      await until(async () => (await titles()).join() === "Seminar,Seminar,Seminar A", "only this one changed");
+      await page.getByRole("button", { name: /^Edit Seminar A,/ }).click();
+      await card(page).getByLabel("Name", { exact: true }).fill("Dropped");
+      await page.locator("h1.title").click();
+      await which.waitFor();
+      await away(page);
+      assert.deepEqual(await titles(), ["Seminar", "Seminar", "Seminar A"], "left without an answer nothing changes");
+
+      // Once answered it holds for what follows, and the rule is never one day's.
+      await page.getByRole("button", { name: /^Edit Seminar A,/ }).click();
+      await rewrite(page, "Place", "Room 9");
+      await which.getByRole("button", { name: "All", exact: true }).click();
+      await until(async () => (await app.kitty.request(`/calendar/events/${series.id}`)).location === "Room 9", "the place is all of theirs");
+      await rewrite(page, "Note", "Slides");
+      await until(async () => (await app.kitty.request(`/calendar/events/${series.id}`)).description === "Slides", "it does not ask again");
+      await away(page);
+
+      const lab = await addEvent("Lab", at(0, 9), at(0, 10));
+      await page.reload();
+      await page.getByRole("button", { name: /^Edit Lab,/ }).click();
+      await rewrite(page, "Days and time", "Mon Wed Fri, 9 to 10");
+      await until(async () => (await app.kitty.request(`/calendar/events/${lab.id}`)).rrule === "FREQ=WEEKLY;BYDAY=MO,WE,FR", "it repeats");
     });
   });
 
-  test("what is typed in an editor is still there after a visit to another tab", async () => {
+  test("a visit to another tab keeps what was being written", async () => {
     await clear();
-    await addEvent("Half typed", at(0, 2), at(0, 3));
-    await addTask("Half done", { due: localDay() });
+    const event = await addEvent("Half typed", at(0, 10), at(0, 11));
     await calendar({}, async (page) => {
-      for (const [open, name] of [[page.getByRole("button", { name: /^Edit Half typed,/ }), "Event"], [page.getByRole("button", { name: "Half done", exact: true }), "Task"]]) {
-        await open.click();
-        const title = page.getByRole("dialog", { name, exact: true }).getByLabel("Title");
-        await title.fill("Not saved yet");
-        await page.keyboard.press("Control+t");
-        await week(page).waitFor({ state: "hidden" });
-        await page.keyboard.press("Control+PageDown");
-        await week(page).waitFor();
-        assert.equal(await title.inputValue(), "Not saved yet", `the ${name} editor lost what was typed`);
-        await page.getByRole("dialog", { name, exact: true }).getByRole("button", { name: /^Close/ }).click();
-      }
+      await page.getByRole("button", { name: /^Edit Half typed,/ }).click();
+      await card(page).getByLabel("Name", { exact: true }).fill("Whole");
+      await page.keyboard.press("Control+t");
+      await week(page).waitFor({ state: "hidden" });
+      await until(async () => (await app.kitty.request(`/calendar/events/${event.id}`)).title === "Whole", "it is kept");
+      await page.keyboard.press("Control+PageDown");
+      await page.getByRole("button", { name: /^Edit Whole,/ }).waitFor();
+      assert.equal(await card(page).count(), 0);
+    });
+  });
+
+  test("what could not be saved stays open as it was written, with the reason; left again, it goes back", async () => {
+    await clear();
+    await addEvent("Stubborn", at(0, 10), at(0, 11));
+    await calendar({}, async (page) => {
+      await page.route("**/api/calendar/events/*", (route) => (route.request().method() === "POST" ? route.fulfill({ status: 500, json: { error: "The disk is full." } }) : route.continue()));
+      await page.getByRole("button", { name: /^Edit Stubborn,/ }).click();
+      await card(page).getByLabel("Name", { exact: true }).fill("Gentle");
+      await page.keyboard.press("Enter");
+      await page.getByRole("alert").filter({ hasText: "The disk is full." }).waitFor();
+      assert.equal(await card(page).getByLabel("Name", { exact: true }).inputValue(), "Gentle");
+      await away(page);
+      await page.getByRole("button", { name: /^Edit Stubborn,/ }).waitFor();
     });
   });
 
@@ -670,24 +766,17 @@ describe("beside the page", () => {
   });
 
   test("an event's reminders stay as they are until another is picked", async () => {
-    const event = await addEvent("Two reminders", at(0, 4), at(0, 5), { reminders: [10, 45] });
+    const event = await addEvent("Two reminders", at(0, 14), at(0, 15), { reminders: [10, 45] });
     const reminders = async () => (await app.kitty.request(`/calendar/events/${event.id}`)).reminders;
     await calendar({}, async (page) => {
-      const editor = page.getByRole("dialog", { name: "Event" });
-      const save = async () => {
-        await editor.getByRole("button", { name: "Save" }).click();
-        await editor.waitFor({ state: "detached" });
-      };
       await page.getByRole("button", { name: /^Edit Two reminders,/ }).click();
-      await editor.getByLabel("Title").fill("Still two");
-      await save();
+      await rewrite(page, "Name", "Still two");
+      await until(async () => (await app.kitty.request(`/calendar/events/${event.id}`)).title === "Still two", "the name is kept");
       assert.deepEqual(await reminders(), [10, 45]);
-      await page.getByRole("button", { name: /^Edit Still two,/ }).click();
-      await editor.getByText("More", { exact: true }).click();
-      await editor.getByRole("combobox", { name: "Reminder" }).click();
+      await card(page).getByRole("button", { name: "More" }).click();
+      await card(page).getByRole("combobox", { name: "Reminder" }).click();
       await page.getByRole("option", { name: "1 hour before" }).click();
-      await save();
-      assert.deepEqual(await reminders(), [60]);
+      await until(async () => (await reminders()).join() === "60", "the other one is kept");
     });
   });
 
@@ -710,9 +799,10 @@ describe("beside the page", () => {
       assert.equal(await page.evaluate(() => location.hash), "#calendar/tasks");
       const list = page.getByRole("region", { name: "All tasks" });
       await list.getByRole("button", { name: "Undated errand", exact: true }).click();
-      const editor = page.getByRole("dialog", { name: "Task" });
-      await editor.getByLabel("Title").fill("Errand in town");
-      await editor.getByRole("button", { name: "Save" }).click();
+      await rewrite(page, "Name", "Errand in town", "Task");
+      await rewrite(page, "Due", "sometime", "Task");
+      assert.equal(await card(page, "Task").getByLabel("Due", { exact: true }).getAttribute("aria-invalid"), "true");
+      await away(page, "Task");
       await list.getByRole("button", { name: "Errand in town", exact: true }).waitFor();
       await list.getByRole("checkbox", { name: "Complete Errand in town" }).click();
       await list.getByText("Finished", { exact: true }).click();

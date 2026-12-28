@@ -16,11 +16,11 @@
   import Cells from "./calendar/Cells.svelte";
   import DayPlan from "./calendar/DayPlan.svelte";
   import Days from "./calendar/Days.svelte";
-  import EventEditor from "./calendar/EventEditor.svelte";
+  import EventCard from "./calendar/EventCard.svelte";
   import Foot from "./calendar/Foot.svelte";
   import RepeatDelete from "./calendar/RepeatDelete.svelte";
   import SidePanel from "./calendar/SidePanel.svelte";
-  import TaskEditor from "./calendar/TaskEditor.svelte";
+  import TaskCard from "./calendar/TaskCard.svelte";
   import TaskList from "./calendar/TaskList.svelte";
   import { addDays, clock12, clockOf, dateAt, placeTimed, wallParts } from "./calendar/dates";
   import { carried, EVENT_MINUTES, type Held, type Spot } from "./calendar/drag";
@@ -29,11 +29,12 @@
   import { readLine } from "./calendar/line";
   import { hexOf, itemPaint, subjectOf } from "./calendar/palette";
   import { nextFreeGap, PLAN_END, PLAN_LENGTH, PLAN_START } from "./calendar/plan";
+  import { placeOf } from "./calendar/place";
   import { wallAt, type QuickSlot } from "./calendar/quickAdd";
   import { Records } from "./calendar/records.svelte";
   import { hoursInSight, sheet as lay, type Page, type SheetView } from "./calendar/sheet";
   import { Stage } from "./calendar/stage";
-  import type { CalendarEvent, CalendarTask, EventDraft } from "./calendar/types";
+  import type { CalendarEvent, CalendarTask } from "./calendar/types";
   import { periodLabel, stepDate, viewDays, VIEWS, type CalendarView } from "./calendar/views";
   import { depthOf, LEVELS, NEAREST, pinchDepth, wheelDepth } from "./calendar/zoom";
 
@@ -109,13 +110,7 @@
 
   /* ── The things on it ──────────────────────────────────────────────────── */
   let theme = $state.raw(getTheme(currentTheme()));
-  /** What the open editor has not saved yet. */
-  let draft = $state.raw<EventDraft | null>(null);
-  const events = $derived.by(() => {
-    const open = draft;
-    return open ? records.data.events.map((event) => (event.id === open.id && event.occurrence === open.occurrence ? { ...event, ...open } : event)) : records.data.events;
-  });
-  const eventOf = $derived(new Map(events.map((event) => [eventKey(event), event])));
+  const eventOf = $derived(new Map(records.data.events.map((event) => [eventKey(event), event])));
   const taskOf = $derived(new Map(records.tasks.map((task) => [taskKey(task), task])));
   /** A thing's colour: its class's, else (an event) its own or its calendar's; a to-do without a class is grey. */
   const paint = (event: Pick<CalendarEvent, "calendar_id" | "subject_id" | "color">) => itemPaint(event, records.data.calendars, records.data.subjects).color;
@@ -142,7 +137,7 @@
   });
   /** What is being dragged, and where it would land. */
   let moved = $state.raw<(Span & { of: string }) | null>(null);
-  const byDay = $derived.by(() => itemsByDay({ events, tasks: records.tasks, zone, now: wallNow, color: colorOf, moved, faint }));
+  const byDay = $derived.by(() => itemsByDay({ events: records.data.events, tasks: records.tasks, zone, now: wallNow, color: colorOf, moved, faint }));
   const NONE: Item[] = [];
   const itemsOn = (day: string) => byDay.get(day) ?? NONE;
 
@@ -245,6 +240,7 @@
   /** Changes the page to what `change` makes of it: the one that stood fades to it. */
   function turnTo(change: () => void) {
     slot = null;
+    void card?.close();
     const old = sheet, scrolled = scroller?.scrollTop ?? 0;
     change();
     if (old && depth === null && section === "calendar" && isSheet(view)) stage?.step(old, old.room < old.height ? scrolled : 0);
@@ -255,6 +251,7 @@
     if (section !== "calendar") { showSection("calendar"); view = one; return; }
     if (one === from) return;
     slot = null;
+    void card?.close();
     // Closer to a week or a month today lies in, one comes to today.
     if (depth === null && view !== "year" && depthOf(one) > depthOf(view) && days.includes(today)) anchor = today;
     if (isSheet(one) && isSheet(view) && stage && width) stage.to(depthOf(view), anchor, depthOf(one));
@@ -278,6 +275,7 @@
     if (!isSheet(view)) { view = LEVELS[depthOf(view)]; return; }
     if (by < 0 && depthOf(view) <= 1) farther = true;
     slot = null;
+    void card?.close();
     stage?.by(depthOf(view), by > 0 && depth === null ? dayUnder(x, y) : anchor, by, gripped);
   }
   let slid = 0, slidAt = 0;
@@ -380,6 +378,8 @@
       if (!target.closest(".task-check, .event-x")) hold(thing.dataset.event!, event, target.closest(".resize") ? "resize" : "move");
       return;
     }
+    // Beside an opened thing a press makes it small again, no more.
+    if (opened) return;
     // A month's day is one button: pressed it opens, dragged on from it picks days.
     if (target.closest("button:not(.cell), a, input, label") || view === "year") return;
     const from = spotAt(event.clientX, event.clientY);
@@ -450,7 +450,7 @@
     const item = eventOf.get(carry.of), task = taskOf.get(carry.of);
     if (to && (to.start !== carry.at.start || to.end !== carry.at.end || (task && !task.due))) {
       if (item) await records.moveEvent(item, carry.mode, to);
-      else if (task) await records.moveTask(task, to.start);
+      else if (task) await records.changeTask(task, { due: to.start });
     }
     if (!held) moved = null;
     hours = undefined;
@@ -471,39 +471,47 @@
     slot = null;
   }
 
-  /* ── Selecting, editing, deleting ──────────────────────────────────────── */
-  /** The one editor open in the side column: an event, a task or the list of calendars. */
-  let editor = $state.raw<CalendarEvent | null>(null);
-  let taskEditor = $state.raw<CalendarTask | null>(null);
+  /* ── Selecting, opening, deleting ──────────────────────────────────────── */
+  /** What stands open where it was pressed: by its name now, `nth` apart from what was open before. */
+  let opened = $state.raw<{ nth: number; of: string; pressed: Element | null; focus: boolean } | null>(null);
+  let count = 0;
+  let last: { nth: number; thing: CalendarEvent | CalendarTask } | undefined;
+  /** The opened event or task; as it was last read, while a change puts another in its place. */
+  const openThing = $derived.by(() => {
+    if (!opened) return;
+    const thing = eventOf.get(opened.of) ?? taskOf.get(opened.of);
+    if (thing) last = { nth: opened.nth, thing };
+    return last?.nth === opened.nth ? last.thing : undefined;
+  });
+  const gone = $derived(!!opened && !eventOf.has(opened.of) && !taskOf.has(opened.of) && !records.pending);
+  let card = $state<EventCard | TaskCard>();
+  let frame = $state<HTMLElement>();
+  const placed = (of: string, pressed: Element | null) => placeOf(of, frame!, pressed, () => ({ w: across, h: height - paper.foot + 36 }), () => [byDay, sheet, view, section, sideShown]);
+  const place = $derived(opened && placed(opened.of, opened.pressed));
   let calendarsOpen = $state(false);
   /** The event or task a click selected: Delete or Backspace removes it; Escape or a click elsewhere lets go. */
   let picked = $state<string | null>(null);
-  /** Whether the editor takes focus when it opens: not after a pointer click, which leaves it on what was clicked. */
-  let editorFocus = $state(true);
-  let eventEditor = $state<EventEditor>();
-  let taskForm = $state<TaskEditor>();
   /** The repeating event or task whose deletion waits for which of its days go. */
   let deleting = $state.raw<{ title: string; choose: (scope: DeleteScope) => void } | null>(null);
-  function closeEditors() {
-    editor = null;
-    taskEditor = null;
-    calendarsOpen = false;
-  }
-  function open(of: string, click: MouseEvent) {
-    if (!isActive) return;
+  async function open(of: string, click: MouseEvent) {
+    const pressed = (click.currentTarget as Element).closest("[data-event]");
+    // One at a time: the one that stands open is saved and small again first, or stays for its answer.
+    if (!isActive || (card && !(await card.close())) || !placed(of, pressed).home()) return;
     picked = of;
-    closeEditors();
-    // Only a press of a key moves the focus into the editor.
-    editorFocus = click.detail === 0;
-    editor = eventOf.get(of) ?? null;
-    taskEditor = editor ? null : taskOf.get(of) ?? null;
-    if (click.detail) (click.currentTarget as HTMLElement).focus({ preventScroll: true });
+    opened = { nth: count += 1, of, pressed, focus: click.detail === 0 };
   }
-  /** Saves an editor's changes and closes it; a failure stays open with its error. */
-  const saveEditor = (work: () => Promise<unknown>) => void records.changed(async () => {
-    const result = await work() as { undo_id?: number; next_task?: CalendarTask | null };
-    closeEditors();
-    return result;
+  function closed() {
+    opened = picked = null;
+  }
+  /** A change left another in its place: it goes on under that one's name. */
+  function became(event: CalendarEvent) {
+    if (opened) opened = { ...opened, of: picked = eventKey(event) };
+  }
+  // Taken away elsewhere. A change that puts another in its place says so at once.
+  $effect(() => {
+    if (!gone) return;
+    const timer = setTimeout(closed, 100);
+    return () => clearTimeout(timer);
   });
   /** Tasks ticked in the list on screen: it keeps them, struck through, so a second press can reopen them. */
   const justTicked = new SvelteSet<string>();
@@ -511,11 +519,9 @@
     void [section, view, sideShown, isActive];
     untrack(() => justTicked.clear());
   });
-  async function toggle(task: CalendarTask) {
+  function toggle(task: CalendarTask) {
     justTicked.add(task.id!);
-    const saved = await records.tick(task);
-    // Its open editor goes on from what was just saved.
-    if (saved && taskEditor?.id === task.id) taskEditor = saved;
+    void records.tick(task);
   }
   /** Deletes an event or a task: a single one at once, with an Undo toast; a repeating one asks which of its days go. */
   async function remove(of: string, scope?: DeleteScope) {
@@ -527,8 +533,7 @@
     }
     deleting = null;
     if (!(event ? await records.removeEvent(event, scope) : task && await records.removeTask(task, scope))) return;
-    if (event && editor?.id === event.id) editor = null;
-    if (task && taskEditor?.id === task.id) taskEditor = null;
+    if (opened?.of === of) closed();
     if (picked === of) picked = null;
   }
   const acts: Acts = {
@@ -537,8 +542,8 @@
     task: (of) => taskOf.get(of),
     times: (event) => `${records.words(event.start)} – ${records.words(event.end)}`,
     locked: (event) => records.locked.has(event.calendar_id),
-    open,
-    tick: (task) => void toggle(task),
+    open: (of, click) => void open(of, click),
+    tick: toggle,
     remove: (of) => void remove(of),
   };
 
@@ -552,7 +557,7 @@
       return here ? [{ task, at: at && at.hour * 60 + at.minute }] : [];
     });
   });
-  const planEvents = $derived(view === "plan" ? placeTimed(events.filter((event) => {
+  const planEvents = $derived(view === "plan" ? placeTimed(records.data.events.filter((event) => {
     if (event.all_day) return false;
     const { start, end } = spanOf(event, zone);
     return start.slice(0, 10) <= anchor && end! > `${anchor}T00:00`;
@@ -564,7 +569,7 @@
       ...planTasks.filter((item) => item.at !== null).map((item): [number, number] => [item.at!, item.at! + PLAN_LENGTH])];
     const start = nextFreeGap(busy, Math.max(PLAN_START, anchor === today ? minute : 0), PLAN_LENGTH);
     if (start === null) records.notice = `No free half hour left before ${clock12(PLAN_END)}.`;
-    else await records.moveTask(entry.task, wallAt(anchor, start));
+    else await records.changeTask(entry.task, { due: wallAt(anchor, start) });
   }
 
   /* ── The side panel, ⋯, search ─────────────────────────────────────────── */
@@ -580,7 +585,7 @@
   const small = $derived(across > 0 && across < 900);
   const sideShown = $derived(small ? sideOver : sideOpen);
   function toggleSide() {
-    closeEditors();
+    calendarsOpen = false;
     if (small) sideOver = !sideOver;
     else {
       sideOpen = !sideOpen;
@@ -596,7 +601,7 @@
       { label: sideShown ? "Hide side panel" : "Show side panel", kbd: "]", onselect: toggleSide },
       { label: "Full screen", kbd: "Ctrl F", onselect: () => page && togglePanelFullscreen(page) },
       { separator: true as const },
-      { label: "Calendars", onselect: () => { closeEditors(); calendarsOpen = true; } },
+      { label: "Calendars", onselect: () => (calendarsOpen = true) },
     ] : []),
     ...(section === "tasks" ? [] : [{ label: "All tasks", onselect: () => openSection("tasks") }]),
     ...(section === "integrations" ? [] : [{ label: "Import and sync", onselect: () => openSection("integrations") }]),
@@ -616,25 +621,16 @@
     searching = false;
     search = "";
   }
-  useFocus(() => editor?.id
-    ? { kind: "calendar_event", id: editor.id, title: editor.title || "Untitled event",
-        detail: [editor.all_day ? `${editor.start.slice(0, 10)} all day` : `${editor.start} to ${editor.end}`, editor.location].filter(Boolean).join(" · ") }
+  useFocus(() => openThing && "start" in openThing
+    ? { kind: "calendar_event", id: openThing.id, title: openThing.title || "Untitled event",
+        detail: [openThing.all_day ? `${openThing.start.slice(0, 10)} all day` : `${openThing.start} to ${openThing.end}`, openThing.location].filter(Boolean).join(" · ") }
     : section === "calendar" ? { kind: "calendar_range", title: periodLabel(view, anchor, days), detail: `${view} view, ${days[0]} to ${days.at(-1)}` } : null);
 
   /* ── Keys ──────────────────────────────────────────────────────────────── */
-  /** A key on the page itself, not in a field, a dialog, a menu or another part of the window. */
+  /** A key on the page itself, not in a field, a dialog, a menu or another part of the window. What stands open is of the page until one writes in it. */
   const onPage = (target: HTMLElement) =>
     (target === document.body || !!page?.closest("[data-kitty-panel]")?.contains(target)) && !target.isContentEditable &&
-    !target.closest("input:not([type=checkbox]), textarea, select, dialog, [role=dialog], [role=menu], [popover]");
-  /** A clicked event or task keeps focus while its editor is open, so Delete reaches it. Typing (or Enter) there goes to the editor's title. */
-  function typeInEditor(event: KeyboardEvent, target: HTMLElement) {
-    const open = editor ? eventKey(editor) : taskEditor && taskKey(taskEditor);
-    if (!open || (event.key.length !== 1 && event.key !== "Enter") || !target.matches("[data-event] > button:not(.event-x)") || target.parentElement?.dataset.event !== open) return false;
-    // Enter would press it again and reopen the editor over what was typed.
-    if (event.key === "Enter") event.preventDefault();
-    (editor ? eventEditor : taskForm)?.focusField();
-    return true;
-  }
+    (target.matches(".grown") || !target.closest("input:not([type=checkbox]), textarea, select, dialog, [role=dialog], [role=menu], [popover]"));
   function key(event: KeyboardEvent) {
     if (!isActive) return;
     const target = event.target as HTMLElement, undoing = records.undoId;
@@ -646,13 +642,20 @@
     if (event.defaultPrevented) return;
     // Escape on the question about a repeating one closes only that.
     if (event.key === "Escape" && !deleting) {
-      closeEditors();
+      calendarsOpen = false;
       letGo();
       text = "";
-      picked = null;
+      if (card) void card.close();
+      else picked = null;
       sideOver = false;
     }
-    if (event.ctrlKey || event.metaKey || event.altKey || !onPage(target) || typeInEditor(event, target)) return;
+    if (event.ctrlKey || event.metaKey || event.altKey || !onPage(target)) return;
+    // Typing at an opened thing goes on in its name, this letter first.
+    if (target.matches(".grown") && (event.key === "Enter" || (event.key.length === 1 && event.key !== " "))) {
+      if (event.key === "Enter") event.preventDefault();
+      card?.focusField();
+      return;
+    }
     if (event.key === "Delete" || event.key === "Backspace") return deleteKey(event, target);
     // These are the window's: Rika, the sidebar, the list of keys.
     if (["/", "[", "?"].includes(event.key)) return;
@@ -682,7 +685,7 @@
     if (taskOf.has(of) || deleteTarget(records.data.events, records.locked, focused, picked)) void remove(of);
   }
 
-  $effect(() => { if (!isActive) untrack(letGo); });
+  $effect(() => { if (!isActive) untrack(() => { letGo(); void card?.close(); }); });
   onMount(() => {
     followAddress();
     if (pane.active && slugIn(location.hash) === "") history.replaceState({ ...history.state, calendarSection: section }, "");
@@ -717,12 +720,12 @@
 
 <svelte:window onpointermove={move} onpointerup={release} onpointercancel={(event) => { fingers.delete(event.pointerId); if (held || pressed) letGo(); }} onkeydown={key}
   onpointerdown={(event) => {
-    // A press anywhere but an event, a task or an open editor or popover lets the selected one go.
+    // A press anywhere but an event, a task, what stands open or a popover lets the selected one go.
     if (picked && !(event.target as Element).closest?.("[data-event], [role=dialog]")) picked = null;
   }} />
 
 <section class="calendar" class:dragging bind:this={page} data-fills-window data-writes aria-label="Calendar workspace">
-  <div class="columns" bind:clientWidth={across}>
+  <div class="columns" bind:this={frame} bind:clientWidth={across}>
     <!-- svelte-ignore a11y_no_static_element_interactions (the line at the foot does by key what a press on an empty time does) -->
     <div class="main" bind:this={main} bind:clientWidth={width} bind:clientHeight={height} onpointerdown={press} onwheel={wheel} style:--pad={width < 560 ? "14px" : "32px"}
       style:--thing={large ? "15px" : "14px"} style:--thing-when={large ? "14px" : "13px"} style:--thing-line={large ? "19px" : "18px"}>
@@ -733,7 +736,7 @@
             onkeydown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeSearch(); } }} />
           <button type="button" class="icon-button" aria-label="Close search" title="Close search (Esc)" onclick={closeSearch}><Icon name="close" size={15} /></button>
         {/if}
-        {#if records.error && !editor && !taskEditor && !calendarsOpen}
+        {#if records.error && !calendarsOpen}
           <p role="alert">{records.error}<button type="button" class="icon-button" aria-label="Dismiss" onclick={() => (records.error = "")}><Icon name="close" size={14} /></button></p>
         {:else if records.notice}
           <p role="status">{records.notice}<button type="button" class="icon-button" aria-label="Dismiss" onclick={() => (records.notice = "")}><Icon name="close" size={14} /></button></p>
@@ -749,7 +752,7 @@
       {:else if section !== "integrations"}
         <div class="list" class:plan={section === "calendar" && view === "plan"}>
           {#if section === "tasks"}
-            <TaskList tasks={records.tasks} subjects={records.data.subjects} {today} {picked} when={records.words} onopen={(task, click) => open(taskKey(task), click)} ontoggle={(task) => void toggle(task)} ondelete={(task) => void remove(taskKey(task))} />
+            <TaskList tasks={records.tasks} subjects={records.data.subjects} {today} {picked} when={records.words} onopen={(task, click) => open(taskKey(task), click)} ontoggle={(task) => toggle(task)} ondelete={(task) => void remove(taskKey(task))} />
           {:else if section === "calendar" && view === "agenda"}
             <Agenda {days} {today} items={itemsOn} {acts} onday={openDay} />
           {:else if section === "calendar" && view === "plan"}
@@ -761,9 +764,9 @@
                 style: `--block:${paint(p.event)}`, picked: picked === eventKey(p.event), open: (click: MouseEvent) => open(eventKey(p.event), click),
                 ondelete: records.locked.has(p.event.calendar_id) ? undefined : () => void remove(eventKey(p.event)) }))}
               tasks={planTasks.map(({ task, at }) => ({ task, at, key: taskKey(task), color: subjectOf(task, records.data.subjects)?.color, picked: picked === taskKey(task),
-                open: (click: MouseEvent) => open(taskKey(task), click), ontoggle: () => void toggle(task), ondelete: () => void remove(taskKey(task)) }))}
+                open: (click: MouseEvent) => open(taskKey(task), click), ontoggle: () => toggle(task), ondelete: () => void remove(taskKey(task)) }))}
               onplan={(id) => void planTask(id)}
-              onunplan={(id) => { const entry = planTasks.find((item) => item.task.id === id); if (entry) void records.moveTask(entry.task, anchor); }} />
+              onunplan={(id) => { const entry = planTasks.find((item) => item.task.id === id); if (entry) void records.changeTask(entry.task, { due: anchor }); }} />
           {/if}
         </div>
       {/if}
@@ -777,22 +780,15 @@
       <Foot bind:this={foot} id={`${pane.id}-calendar-tools`} bind:text active={isActive} {reading} view={section !== "calendar" ? null : depth === null ? view : LEVELS[Math.round(depth)]} {height} {menu}
         onsay={() => void say()} onleave={leaveLine} onview={setView} onstep={step} ontoday={goToday} />
     </div>
-    <!-- The editors stay, with what is typed in them, while another tab hides this one. -->
-    {#if editor}
-      {@const event = editor}
-      {#key eventKey(event)}
-        <div class="side editor" class:over={small}><EventEditor bind:this={eventEditor} {event} calendars={records.data.calendars} subjects={records.data.subjects} locked={records.locked.has(event.calendar_id)} autofocus={editorFocus}
-          pending={records.pending > 0} error={records.error} resolveTime={records.resolveTime} run={records.run} save={saveEditor}
-          ondelete={records.locked.has(event.calendar_id) ? undefined : () => void remove(eventKey(event))} onclose={() => { closeEditors(); picked = null; }} bind:draft /></div>
+    {#if opened && place && openThing}
+      {@const { nth, of, focus } = opened}{@const thing = openThing}
+      {#key nth}
+        {#if "start" in thing}<EventCard bind:this={card} event={thing} {records} {zone} {today} color={colorOf(thing)} {place} {focus} onbecame={became} ondelete={() => void remove(of)} onclosed={closed} />
+        {:else}<TaskCard bind:this={card} task={thing} {records} {zone} {today} color={colorOf(thing)} {place} {focus} ontick={() => toggle(thing)} ondelete={() => void remove(of)} onclosed={closed} />{/if}
       {/key}
-    {:else if taskEditor}
-      {@const task = taskEditor}
-      {#key task.id}
-        <div class="side editor" class:over={small}><TaskEditor bind:this={taskForm} {task} autofocus={editorFocus} calendars={records.data.calendars} subjects={records.data.subjects} pending={records.pending > 0} error={records.error}
-          resolveTime={records.resolveTime} save={saveEditor} ondelete={() => void remove(taskKey(task))} onclose={() => { closeEditors(); picked = null; }} /></div>
-      {/key}
-    {:else if calendarsOpen}
-      <div class="side editor" class:over={small}><CalendarList calendars={records.data.calendars} subjects={records.data.subjects} bind:tz={zone} pending={records.pending > 0} error={records.error} onclose={closeEditors}
+    {/if}
+    {#if calendarsOpen}
+      <div class="side editor" class:over={small}><CalendarList calendars={records.data.calendars} subjects={records.data.subjects} bind:tz={zone} pending={records.pending > 0} error={records.error} onclose={() => (calendarsOpen = false)}
         save={async (work) => (await records.run(async () => { await work(); await records.load(); return true; })) === true} /></div>
     {:else if sideShown && section === "calendar"}
       <div class="side" class:over={small}><SidePanel selected={anchor} {today} tasks={view === "plan" ? null : trayTasks} {acts} onpick={(day) => { turnTo(() => (anchor = day)); sideOver = false; }}
@@ -974,6 +970,11 @@
   }
   .dragging :global(.event-x) {
     opacity: 0 !important;
+  }
+  /* What an opened thing would cover, it itself among them. */
+  .columns :global([data-behind]) {
+    opacity: 0;
+    transition: opacity 0.08s;
   }
 
   /* The one column beside the page: the side panel, or whatever is being edited. */
