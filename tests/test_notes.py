@@ -188,8 +188,8 @@ def test_a_class_has_one_formula_sheet_read_off_its_pages(workspace, front):
     book = call("/api/notes/notebooks", {"title": "Notes"})["id"]
     first, second, loose = (call("/api/notes/pages", {"notebook_id": book, "title": title, "subject_id": subject})["id"]
                             for title, subject in (("Forces", physics), ("Energy", physics), ("Loose", None)))
-    stroke = lambda name, x, **more: element(name, x=x, y=20, w=10, h=10, **more)
-    box = lambda name, at, **more: {**element(name, "box", x=0, y=0, w=100, h=50, at=at, **more)}
+    stroke = lambda name, x, **more: element(eid=name, x=x, y=20, w=10, h=10, **more)
+    box = lambda name, at, **more: {**element("box", name, x=0, y=0, w=100, h=50, at=at, **more)}
     call(f"/api/notes/pages/{first}", {"revision": 1, "title": "Forces", "document": document(stroke("in", 20), stroke("out", 400), box("b1", 2000))})
     hidden = document(stroke("e", 30), box("b2", 1000), box("b3", 500, layer="away"))
     hidden["layers"].append({"id": "away", "name": "Away", "visible": False, "locked": False})
