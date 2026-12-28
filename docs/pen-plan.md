@@ -15,6 +15,21 @@
   once a second, only its own part of the page, and not while the pen is down.
 - **What lies under it.** `ink/slides.ts` asks for the slides in sight at the size they are shown; `core/note_slides.py` draws
   them with PyMuPDF.
+- **When it was written.** A stroke has `at`, ms since 1970; its samples count from there (`beganAt`). Strokes from before have none
+  and get none.
+- **Boxes** (`ink/boxes.ts`). An element of its own kind, `box`; what it holds is worked out from what lies in it. A rectangle is one
+  when the strokes that draw it run along four sides, everything in it was there before, no line ends at it or divides it, its
+  signs fill it, and it shows what only a formula has: an equals sign, a fraction, a root, a plus between two signs. The sheet asks
+  the workspace for the boxes of the class (`server/src/notes/formulas.rs`) and is laid on letter paper by `ink/letter.ts`.
+- **Neater** (`ink/neater.ts`). Signs → pieces that stay whole (fraction, root, matrix) → lines → each line turned level by where most
+  feet stand, evened along its length, its signs brought to the height of their kind. Every stroke gets one affine way, so half
+  the way is a pull of the handle; it is worked out until a second time changes nothing.
+- **What plays over a page** (`ink/shows.svelte.ts`): neater, played back, listened to. The scene is told how strongly to draw each
+  stroke and draws again only those that changed; the stroke under way is on the wet canvas.
+- **Sound** (`ink/hearing.svelte.ts`). WebKitGTK 2.54 as the app runs it has no MediaRecorder: it says it can write webm and then
+  refuses, because GStreamer's transcoder is in gst-plugins-bad, which is not shipped. Its Opus encoder (WebCodecs) works at the
+  16 kHz of Rika's microphone (`rika/mic.ts`), so that is used, and `ink/ogg.ts` writes the file: Ogg grows by whole pages and is
+  found by time wherever it breaks off. A lost buffer becomes silence, so words and strokes stay together.
 - The eraser end and the upper button erase, the lower button picks up with a loop, on the canvas and in maps.
 
 ## Measuring
@@ -23,8 +38,7 @@
 - ⋯ → Pen check… on a canvas writes what the real pen delivers to `data/pen-check.json`.
 
 ## Next
-1. Tools: hold at the end of a stroke for a clean shape, whole and precise eraser, a lasso that moves, scales, recolours, copies,
-   a ruler, insert space, pan with a pen button, scribble out.
+1. What needs reading: finding handwriting, asking about a loop, a date under a line, a curve beside a formula, a clean copy.
 2. Ink everywhere: over notes, PDFs, slides and pictures, anchored to its words; cells, quick notes, text fields.
 3. Handwriting understood on this computer: measured models first.
 

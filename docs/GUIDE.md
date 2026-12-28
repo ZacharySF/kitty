@@ -91,7 +91,7 @@ uv run kitty-web --demo           # the website, in a disposable workspace
 | Math (`math`) | Math | the Math engine (SymPy) |
 | LearnHarness (`learnharness`) | The LearnHarness app, found with Ctrl + K | the app and its Node.js runtime |
 | Terminal (`terminal`) | herdr and Skills | herdr |
-| Voice (`voice`) | Talking to Rika | the speech engine; the Whisper model downloads on first use |
+| Voice (`voice`) | Talking to Rika, recording on a drawing page | the speech engine; the Whisper model downloads on first use |
 | Brain (`brain`) | The Brain page | its views and three.js |
 
 Home, Goals, Settings and Rika's text chat are always there.
@@ -622,6 +622,31 @@ zoom brings the whole drawing into sight, never larger than it was drawn.
 - **Move the page** with the pen's upper button, or Space and a drag; with Ctrl held too it zooms.
 - **Ruler** (`U`): ink that begins at its edge runs along it. Turn it by an end or with the wheel.
 - **Insert space** (`S`): drag down, and everything below makes room.
+- **Everything** on the page is picked with Ctrl + A.
+
+What you write can do more, and nothing of it reads your words or leaves this computer:
+
+- **Box it.** Draw a box around a formula. It snaps straight, and a copy lands on the formula sheet of the
+  page's class, in your own hand. Pages without a class share one sheet. It waits as a short grey line at the
+  right edge: point at it, press it or press `F`. Press a formula to go to its page. The sheet is drawn from the
+  boxes on the pages, so what you change there changes here; × on the sheet and the eraser on the box's line
+  both take it off, with Undo. Its ⋯ prints it or saves it as a PDF, on one letter page, dark on white. A block
+  with an m in it, a frame in a circuit, a table or a boxed word is left alone. Was it wrong? One Ctrl + Z
+  takes back only the collecting. Was it missed? Loop the formula, ⋯ → **Box it**.
+- **Neater**, in the pill's ⋯ for the page and in the loop's ⋯ for what it holds: your lines run level, letters
+  of a kind get one height and the tremble goes. Fractions, exponents, roots, matrices and drawings stay as
+  they stand. Pull the short line at the right between as written and neater. Write on, and it stays; one Undo
+  has it back.
+- **Play it back**, in the pill's ⋯: the page writes itself again in the order and at the pace of your hand,
+  with the waits cut short; a full page takes a minute and a half. Pull the line at the foot to any moment;
+  Space pauses, ↑ and ↓ change the speed. Escape or the pen ends it. What you erased is not shown.
+- **Record what is said** with the small ring in the pill. It turns into a red dot for as long as it runs, also
+  on another page; where the pill is not on screen a mark at the bottom right says so and stops it. Later touch
+  a word with the pen, and you hear what was said when you wrote it; the words light up in their order. The line
+  at the foot is the sound, ⋯ → **Listen** plays it from the start, and writing ends it. It needs the Voice
+  module, as every use of the microphone. The sound is written to the disk every four seconds, about 10 MB an
+  hour, under `data/notes-sounds/`. It is in a backup you make, in no export and no sync, and goes with its page
+  when that leaves Trash for good.
 
 **Pen check…** in the page's ⋯ takes twenty seconds of scribbling and keeps what your pen delivers
 (rate, pressure, tilt, buttons) in `data/pen-check.json`, so the ink can be tuned to it.
