@@ -123,6 +123,7 @@
   });
   import {
     bounds,
+    boxLines,
     CANVAS_INK,
     clone,
     downloadBlob,
@@ -139,6 +140,7 @@
     inkElement,
     isStroke,
     lassoSelection,
+    letterOf,
     noteTabSwipe,
     noteTabEdge,
     SQUARE,
@@ -159,9 +161,11 @@
     type CanvasDocument,
     type CanvasElement,
     lightPaper,
+    markBox,
     sixDigits,
     type ElementKind,
     type PageItem,
+    type Sheet,
     type Point,
     type Viewport,
   } from "./notesCanvas";
@@ -180,6 +184,16 @@
   import { prefersReducedMotion } from "./appearance";
   import { SlideShow, TOP, laidOut, middleSlide, pictureOf, type Slide } from "./ink/slides";
   import NibMenu from "./ink/NibMenu.svelte";
+  import BoxFlight from "./ink/BoxFlight.svelte";
+  import Foot from "./ink/Foot.svelte";
+  import NeatHandle from "./ink/NeatHandle.svelte";
+  import { Listening, Neatening, Replaying, type Host, type Show } from "./ink/shows.svelte";
+  import { hearing } from "./ink/hearing.svelte";
+  import { listensFrom, soundOf, type Sound } from "./ink/sound";
+  import FormulaSheet, { type Formula } from "./ink/FormulaSheet.svelte";
+  import { boxed, held, verdict } from "./ink/boxes";
+  import { loadClasses } from "./noteClasses";
+  import { talkClock } from "./rika/rika";
   import { chosen, type Sized } from "./ink/chosen.svelte";
   let {
     open, fresh = false, onopened, onchanged,
@@ -240,6 +254,8 @@
     before: CanvasDocument;
     view: Viewport;
     selected: string[];
+    /** What moves or grows: what is picked, and what its boxes hold. */
+    moves?: string[];
     box?: Bounds;
     id?: string;
     distance?: number;
@@ -282,6 +298,7 @@
       return false;
     }
     finishActiveGesture();
+    endShow();
     noteMode = mode;
     if (mode !== "map") mapStatus = null;
     return true;
@@ -499,6 +516,7 @@
     }
   }
   function commit(next: CanvasDocument, before = doc) {
+    endShow();
     doc = next;
     remember(before);
     scheduleContent();
@@ -601,6 +619,7 @@
     }
     if (loading) return;
     finishActiveGesture();
+    endShow();
     await saveContent();
     await saveView();
     await noteOutline?.flush();
@@ -725,6 +744,7 @@
   }
   function applyUndo(redo = false) {
     if (gesture) cancelGesture();
+    endShow();
     const source = redo ? redoStack : undoStack;
     if (!source.length) return;
     const next = source[source.length - 1];
@@ -746,7 +766,7 @@
     if (chosen.eraser === "precise") {
       let changed = false;
       const elements = doc.elements.flatMap((e) => {
-        const left = isStroke(e) && editable(e, doc) ? cutStroke(e, p, reach) : null;
+        const left = !editable(e, doc) ? null : isStroke(e) ? cutStroke(e, p, reach) : e.kind === "box" && hit(e, p, reach, doc.elements) ? [] : null;
         changed ||= !!left;
         // What is left of a stroke is as old as it.
         if (left && born.has(e.id)) for (const piece of left) born.set(piece.id, born.get(e.id)!);
@@ -779,6 +799,10 @@
     }
     hover = null;
     const press = pressOf(event, pen.near, penOnly);
+    sheetOpen = false;
+    endFlight();
+    // He goes on writing: what played is over, and he writes where he looks.
+    if (press !== "ignore" && press !== "pan") { heard = !!listening; endShow(true); }
     pen.note(event);
     const input = press === "erase" ? "eraser" : press === "tool" ? tool : press;
     event.preventDefault();
@@ -847,11 +871,11 @@
     if (picked && press === "tool" && ["select", "lasso", "pen", "highlighter"].includes(mode)) {
       const slack = 6 / view.zoom;
       if (Math.hypot(p[0] - picked.x - picked.w - 4 / view.zoom, p[1] - picked.y - picked.h - 4 / view.zoom) < 12 / view.zoom) {
-        gesture = { ...base, mode: "resize", box: picked };
+        gesture = { ...base, mode: "resize", box: picked, moves: carried(selected) };
         return;
       }
       if (mode !== "select" && p[0] > picked.x - slack && p[0] < picked.x + picked.w + slack && p[1] > picked.y - slack && p[1] < picked.y + picked.h + slack) {
-        gesture = { ...base, mode: "move" };
+        gesture = { ...base, mode: "move", moves: carried(selected) };
         return;
       }
     }
@@ -866,7 +890,7 @@
               ? selected
               : [found.id],
         );
-        gesture = { ...base, mode: "move", selected: [...selected] };
+        gesture = { ...base, mode: "move", selected: [...selected], moves: carried(selected) };
       } else {
         if (!event.shiftKey) selected = [];
         gesture = { ...base, mode: "rect-select" };
@@ -985,7 +1009,9 @@
     live = null;
     requestPaint(false);
     if (tap && letsGo) return;
-    const struck = scribbled ? doc.elements.filter((e) => isStroke(e) && editable(e, doc) && strikes(samples, pointsOf(e), e.x - x, e.y - y)) : [];
+    if (tap && touchWord([x, y, 1])) return;
+    if (!tap) wrote = performance.now();
+    const struck = scribbled ? doc.elements.filter((e) => editable(e, doc) && (isStroke(e) ? strikes(samples, pointsOf(e), e.x - x, e.y - y) : e.kind === "box" && boxLines(e).some((side) => strikes(samples, side, -x, -y)))) : [];
     if (struck.length) { doc = removeElements(doc, new Set(struck.map((e) => e.id))); return; }
     const line = nib === "band" && !cleaned ? straightened(samples, fine) : null;
     const e = inkElement({ id: uid(), kind: nib === "band" ? "highlighter" : "pen", nib, layer: layerId, color, fill: "none", width, at }, [x, y, 1], line ?? samples, 1 / fine);
@@ -997,14 +1023,13 @@
   const born = new Map<string, number>();
   const ageOf = (e: CanvasElement) => { const at = born.get(e.id); return at === undefined ? 1 : Math.min(1, (performance.now() - at) / SETTLES); };
   /** Fresh ink is drawn again once a second, which is as often as its shade changes by what can be seen; never while the pen is down for less than four. */
-  let settling: ReturnType<typeof setTimeout> | undefined, settledAt = 0, again: CanvasElement[] | undefined;
+  let settling: ReturnType<typeof setTimeout> | undefined, settledAt = 0;
   function settle() {
     settling ??= setTimeout(() => {
       settling = undefined;
       if (live && performance.now() - settledAt < 4000) return settle();
       settledAt = performance.now();
-      again = doc.elements.filter((e) => born.has(e.id));
-      requestPaint();
+      repaint(doc.elements.filter((e) => born.has(e.id)));
       for (const [id, at] of born) if (settledAt - at >= SETTLES) born.delete(id);
       if (born.size) settle();
     }, live ? 250 : 1000);
@@ -1108,7 +1133,7 @@
       doc = {
         ...doc,
         elements: gesture.before.elements.map((e) =>
-          gesture!.selected.includes(e.id)
+          gesture!.moves!.includes(e.id)
             ? { ...e, x: e.x + mx, y: e.y + my }
             : e,
         ),
@@ -1129,7 +1154,7 @@
       doc = {
         ...doc,
         elements: gesture.before.elements.map((e) =>
-          gesture!.selected.includes(e.id) && editable(e, gesture!.before)
+          gesture!.moves!.includes(e.id) && editable(e, gesture!.before)
             ? resizeElement(e, b, next)
             : e,
         ),
@@ -1247,6 +1272,7 @@
     if (g.before !== doc) {
       remember(g.before);
       scheduleContent();
+      if (g.mode === "draw") collect();
     }
     overlay = [];
     resumeAutosave();
@@ -1318,9 +1344,9 @@
     if (selectedElements.some((e) => editable(e, doc))) commit({ ...doc, elements: doc.elements.map((e) => (selected.includes(e.id) && editable(e, doc) ? { ...e, color: next } : e)) });
   }
   function copySelected() {
-    const ids = new Set(selected);
+    const ids = new Set(carried(selected));
     // A connector goes along only with both of its ends.
-    if (ids.size) copied = { elements: selectedElements.filter((e) => e.kind !== "connector" || (ids.has(e.from!) && ids.has(e.to!))), times: 0 };
+    if (ids.size) copied = { elements: doc.elements.filter((e) => ids.has(e.id)).filter((e) => e.kind !== "connector" || (ids.has(e.from!) && ids.has(e.to!))), times: 0 };
   }
   /** Beside what was copied where that is in sight, or else in the middle. */
   function paste() {
@@ -1427,6 +1453,7 @@
       return;
     }
     if (event.key === "Escape") {
+      endShow();
       cancelGesture();
       selected = [];
       event.stopPropagation();
@@ -1446,6 +1473,12 @@
         event.stopPropagation();
         groupSelection(event.shiftKey);
       } else {
+        if (event.key.toLowerCase() === "a") {
+          event.preventDefault();
+          event.stopPropagation();
+          selected = doc.elements.filter((e) => editable(e, doc)).map((e) => e.id);
+          return;
+        }
         const act = { c: copySelected, x: () => { copySelected(); deleteSelected(); }, d: () => { copySelected(); paste(); }, v: paste }[event.key.toLowerCase()];
         if (act && (selected.length || (event.key.toLowerCase() === "v" && copied))) {
           event.preventDefault();
@@ -1459,6 +1492,12 @@
       event.preventDefault();
       event.stopPropagation();
       deleteSelected();
+      return;
+    }
+    if (event.key.toLowerCase() === "f") {
+      formulaSheet?.toggle();
+      event.preventDefault();
+      event.stopPropagation();
       return;
     }
     if (event.key.toLowerCase() === "u") {
@@ -1550,8 +1589,9 @@
     return base64(await response.blob());
   }
   /** The page's slides with what is written on and beside them, as a PDF. */
-  async function exportPDF(): Promise<Blob> {
-    const pages = await sheetsOf(doc, paper, slides.shown), { id } = await awaitImport<{ id: string }>(await api("/notes/slides/export", { paper: sixDigits(paper), pages }));
+  const exportPDF = async () => pdfOf(sixDigits(paper), await sheetsOf(doc, paper, slides.shown));
+  async function pdfOf(paper: string, pages: Sheet[]): Promise<Blob> {
+    const { id } = await awaitImport<{ id: string }>(await api("/notes/slides/export", { paper, pages }));
     const response = await apiFetch(`/notes/slides/export/${id}`);
     if (!response.ok) throw new Error("The export was lost; try again");
     return response.blob();
@@ -1682,10 +1722,275 @@
   usePageMenu(() => menu);
   let penCheck = $state(false);
   const toggleRuler = () => { ruler = ruler ? null : { x: width / 2, y: height / 2, turn: 0 }; };
+  // ── Neater, and the page as it was written ──────────────────────────────
+  let show = $state.raw<Show | null>(null);
+  const neatening = $derived(show instanceof Neatening ? show : null), replaying = $derived(show instanceof Replaying ? show : null), listening = $derived(show instanceof Listening ? show : null);
+  let neatHandle = $state<ReturnType<typeof NeatHandle>>(), foot = $state<ReturnType<typeof Foot>>();
+  /** The line at the foot stays a moment when what it showed is over; `bars`: it was a sound. */
+  let stays = $state.raw<{ bars?: readonly number[]; going: boolean } | null>(null), fading: ReturnType<typeof setTimeout> | undefined;
+  /** Where he looked before the page began to follow what plays. */
+  let looked: Viewport | null = null;
+  const host: Host = {
+    over: () => wetCanvas!, paper: () => paper, colour: (e) => strokeColor(e, paper),
+    again: (what) => { if (what) repaint(what); else requestPaint(false); },
+    follow: (e) => {
+      const { x, y, w, h } = markBox(e), left = x * view.zoom + view.x, top = y * view.zoom + view.y, right = left + w * view.zoom, bottom = top + h * view.zoom;
+      if ((left >= 0 && right <= width && top >= 0 && bottom <= height - 60) || (glide && performance.now() - glide.began < GLIDES)) return;
+      const to = { ...view, x: left >= 0 && right <= width ? view.x : view.x + width * 0.15 - left, y: top >= 0 && bottom <= height - 60 ? view.y : view.y + height * 0.3 - top };
+      if (prefersReducedMotion()) view = to; else glide = { from: view, to, began: performance.now() };
+    },
+  };
+  const GLIDES = 280;
+  let glide: { from: Viewport; to: Viewport; began: number } | null = null;
+  function glideOn() {
+    const { from, to, began } = glide!, u = Math.min(1, (performance.now() - began) / GLIDES), part = 1 - (1 - u) ** 3;
+    view = { ...view, x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part };
+    if (u === 1) glide = null;
+  }
+  function startShow(next: Show) {
+    finishActiveGesture();
+    endPull();
+    selected = [];
+    sheetOpen = false;
+    show = next;
+    looked = view;
+    wetCanvas!.style.mixBlendMode = "";
+    repaint("all");
+  }
+  /** The page as it is again. `here`: it stays where he looks now. */
+  function endShow(here = false) {
+    if (!show) return;
+    show.end?.();
+    show = null;
+    glide = null;
+    const over = wetCanvas?.getContext("2d");
+    over?.setTransform(1, 0, 0, 1, 0, 0);
+    over?.clearRect(0, 0, wetCanvas!.width, wetCanvas!.height);
+    if (looked && looked !== view) { if (!here) view = looked; scheduleView(); }
+    looked = null;
+    repaint("all");
+  }
+  /** Makes what is picked neater, or all of the page, and leaves the handle to pull it back by. */
+  function makeNeater(ids: string[] | null) {
+    const before = doc, next = new Neatening(doc, ids, host, (made) => {
+      // However often it is pulled, it is one step to undo.
+      if (doc === before && made !== before) remember(before);
+      else if (made === before && undoStack[undoStack.length - 1] === before) undoStack = undoStack.slice(0, -1);
+      doc = made;
+      scheduleContent();
+    });
+    if (next.empty) return;
+    startShow(next);
+    next.enter();
+    requestAnimationFrame(() => neatHandle?.focus());
+  }
+  function lingers(bars?: readonly number[]) {
+    clearTimeout(fading);
+    stays = { bars, going: false };
+    fading = setTimeout(() => { stays = { bars, going: true }; fading = setTimeout(() => (stays = null), 300); }, 1600);
+  }
+  function playBack() {
+    endShow();
+    const seen = new Set(doc.layers.flatMap((layer) => (layer.visible ? [layer.id] : [])));
+    clearTimeout(fading);
+    stays = null;
+    const next = new Replaying(doc.elements.filter((e) => seen.has(e.layer)), host, () => { endShow(); lingers(); });
+    if (!next.plan.steps.length) return;
+    startShow(next);
+    requestAnimationFrame(() => foot?.focus());
+  }
+  function footKey(event: KeyboardEvent) {
+    const plays = replaying ?? listening;
+    if (!plays) return;
+    // Five seconds of what was said, or a little of the page.
+    const at = replaying ? replaying.now / replaying.plan.total : plays.now / listening!.sound.long, little = replaying ? 0.02 : 5000 / listening!.sound.long;
+    const step = { ArrowRight: little, ArrowLeft: -little, PageUp: 0.1, PageDown: -0.1 }[event.key];
+    if (step) plays.seek(Math.max(0, Math.min(1, at + step)));
+    else if (event.key === " ") plays.toggle();
+    else if (event.key === "ArrowUp" && replaying) replaying.faster(1.5);
+    else if (event.key === "ArrowDown" && replaying) replaying.faster(1 / 1.5);
+    else if (event.key === "Escape") { endShow(); canvas?.focus({ preventScroll: true }); }
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  // ── What was said meanwhile ─────────────────────────────────────────────
+  /** What was recorded on this page, or on another one while this one was written on. */
+  let sounds = $state.raw<Sound[]>([]);
+  let recordDot = $state<HTMLButtonElement>();
+  /** When the last stroke was written, and whether something was being listened to when the pen came down. */
+  let wrote = 0, heard = false;
+  $effect(() => { hearing.seen = pane.active && noteMode === "canvas" && !!recordDot; return () => { hearing.seen = false; }; });
+  $effect(() => {
+    void hearing.ended;
+    const page = pageId;
+    if (!page || noteMode !== "canvas") { sounds = []; return; }
+    untrack(() => {
+      const times = doc.elements.flatMap((e) => (isStroke(e) && e.at !== undefined ? [e.at] : [])), from = times.reduce((a, b) => Math.min(a, b), Infinity), to = times.reduce((a, b) => Math.max(a, b), 0);
+      api<{ sounds: Sound[] }>(`/notes/sounds?page=${page}&from=${times.length ? from : 0}&to=${to}`).then((found) => { if (page === pageId) sounds = found.sounds; }, () => { /* The page is written on without them. */ });
+    });
+  });
+  $effect(() => { if (hearing.problem) untrack(() => { error = hearing.problem; hearing.problem = ""; }); });
+  function record() {
+    if (hearing.page !== null) { lingers(hearing.bars); void hearing.stop(); return; }
+    endShow();
+    void hearing.start(pageId);
+  }
+  const barsOf = (sound: Sound) => sound.bars.map((loud) => loud / 255);
+  /** The sounds that were fetched, as the player takes them. */
+  const players = new Map<string, HTMLAudioElement>();
+  async function playerOf({ id }: Sound): Promise<HTMLAudioElement> {
+    let player = players.get(id);
+    if (!player) {
+      player = new Audio(await apiObjectUrl(`/notes/sounds/${id}`));
+      players.set(id, player);
+    }
+    return player;
+  }
+  async function listen(sound: Sound, from: number, focus = false) {
+    const page = pageId;
+    try {
+      const player = await playerOf(sound);
+      if (page !== pageId || gesture) return;
+      endShow(true);
+      startShow(new Listening(sound, player, from, doc.elements, sounds, host, () => {
+        const next = sounds[sounds.indexOf(sound) + 1];
+        endShow();
+        if (next) void listen(next, 0); else lingers(barsOf(sound));
+      }));
+      if (focus) requestAnimationFrame(() => foot?.focus());
+    } catch (cause) { error = (cause as Error).message; }
+  }
+  /** A touch on a word that was written while it was recorded plays what was said then. One right after a stroke is a dot. */
+  function touchWord(p: Point): boolean {
+    if (!sounds.length || hearing.page !== null || (!heard && performance.now() - wrote < 1200)) return false;
+    const word = [...doc.elements].reverse().find((e) => isStroke(e) && soundOf(e, sounds) && hit(e, p, 6 / view.zoom, doc.elements)), sound = word && soundOf(word, sounds);
+    if (!sound) return false;
+    void listen(sound, listensFrom(word, sound));
+    return true;
+  }
+
+  // ── The formula sheet of the page's class ────────────────────────────────
+  /** What the app adds to a page is in the canvas's lavender, as in its palette. */
+  const LAVENDER = "#beafea";
+  let formulaSheet = $state<ReturnType<typeof FormulaSheet>>();
+  let sheetOpen = $state(false), className = $state("");
+  /** The boxes of the class's other pages, as they were when they were last asked for. */
+  let elsewhere = $state.raw<Formula[]>([]);
+  const roomOf = (box: Bounds, elements: CanvasElement[]) => bounds(elements) ?? box;
+  /** Of this page as it is now, saved or not. */
+  const here = $derived.by((): Formula[] => {
+    const shown = new Set(doc.layers.flatMap((layer) => (layer.visible ? [layer.id] : []))), seen = doc.elements.filter((e) => shown.has(e.layer));
+    return seen.filter((e) => e.kind === "box").map((box) => { const elements = held(box, seen); return { page: pageId, title: shownTitle(title), box, elements, at: roomOf(box, elements) }; });
+  });
+  const formulas = $derived([...elsewhere.filter((one) => one.page !== pageId), ...here].filter((one) => one.elements.length).sort((a, b) => (a.box.at ?? 0) - (b.box.at ?? 0)));
+  async function loadFormulas(subject: number | null) {
+    const page = pageId;
+    try {
+      const [{ boxes }, classes] = await Promise.all([api<{ boxes: Omit<Formula, "at">[] }>(`/notes/formulas?subject_id=${subject ?? "none"}`), loadClasses()]);
+      if (page !== pageId || subject !== pageSubject) return;
+      className = classes.find((one) => one.id === subject)?.name ?? "Formulas";
+      elsewhere = boxes.map(({ box, elements, ...rest }) => { const own = held(box, elements); return { ...rest, title: shownTitle(rest.title), box, elements: own, at: roomOf(box, own) }; });
+    } catch { /* The sheet has this page's own; it asks again when it is opened. */ }
+  }
+  let asked = "";
+  $effect(() => {
+    const subject = pageSubject, of = `${pageId} ${subject}`, opened = sheetOpen;
+    if (!pane.active || !pageId || noteMode !== "canvas" || (of === asked && !opened)) return;
+    asked = of;
+    untrack(() => void loadFormulas(subject));
+  });
+  /** What a box is picked up with: all that it holds. */
+  function carried(ids: string[]): string[] {
+    const boxes = doc.elements.filter((e) => e.kind === "box" && ids.includes(e.id));
+    return boxes.length ? [...new Set([...ids, ...boxes.flatMap((box) => held(box, doc.elements).filter((e) => editable(e, doc)).map((e) => e.id))])] : ids;
+  }
+  /** A box on its way to the sheet, for as long as that is seen. */
+  let flight = $state.raw<{ lines: [number, number][][]; colour: string; formula: Formula; view: Viewport } | null>(null);
+  function endFlight() {
+    if (!flight) return;
+    const { box } = flight.formula;
+    flight = null;
+    repaint([box]);
+  }
+  /** The last stroke may have closed a box around a formula: it is collected, as a step of its own, so one Undo takes only that back. */
+  function collect() {
+    const seen = doc.elements.filter((e) => doc.layers.find((layer) => layer.id === e.layer)?.visible), last = seen[seen.length - 1];
+    if (!last) return;
+    const rest = seen.slice(0, -1);
+    // Drawn with the rectangle tool it is straight already.
+    const found = last.kind !== "rect" ? boxed(seen, 1 / view.zoom)
+      : last.fill === "none" && last.w > 0 && verdict(last, held(last, rest), rest.filter((e) => !held(last, [e]).length)) === "formula" ? { box: last as Bounds, drawn: [last] } : null;
+    if (found) boxUp(found.box, found.drawn);
+  }
+  function boxUp({ x, y, w, h }: Bounds, drawn: CanvasElement[]) {
+    const short = (value: number) => Math.round(value * 100) / 100;
+    const box: CanvasElement = { id: uid(), kind: "box", layer: layerId, x: short(x), y: short(y), w: short(w), h: short(h), color: LAVENDER, fill: "none", width: 2.2, at: drawn[0]?.at ?? Date.now() };
+    commit({ ...doc, elements: [...doc.elements.filter((e) => !drawn.includes(e)), box] });
+    selected = [];
+    if (prefersReducedMotion()) { sheetOpen = true; return; }
+    const formula = here.find((one) => one.box.id === box.id), lines = drawn.map((e) => (isStroke(e) ? pointsOf(e).map(([px, py]): [number, number] => [px + e.x, py + e.y]) : []));
+    if (formula) flight = { lines: lines.filter((line) => line.length), colour: drawn[0] ? strokeColor(drawn[0], paper) : LAVENDER, formula, view: onPixels(view, window.devicePixelRatio || 1) };
+  }
+  let untaken: ReturnType<typeof setTimeout> | undefined;
+  let taken = $state.raw<{ formula: Formula; index: number } | null>(null);
+  const keepBox = (formula: Formula, kept: boolean) => api(`/notes/pages/${formula.page}/box`, { id: formula.box.id, kept });
+  /** Takes a box off its page, which takes it off the sheet; for a while one press puts it back. */
+  async function takeOff(formula: Formula, index: number) {
+    try {
+      if (formula.page === pageId) commit(removeElements(doc, new Set([formula.box.id])));
+      else { await keepBox(formula, false); elsewhere = elsewhere.filter((one) => one.box.id !== formula.box.id); }
+      taken = { formula, index };
+      clearTimeout(untaken);
+      untaken = setTimeout(() => (taken = null), 10_000);
+    } catch (cause) { error = (cause as Error).message; }
+  }
+  async function putBack() {
+    const last = taken;
+    if (!last) return;
+    taken = null;
+    try {
+      if (last.formula.page === pageId) { if (!doc.elements.some((e) => e.id === last.formula.box.id)) commit({ ...doc, elements: [...doc.elements, last.formula.box] }); }
+      else { await keepBox(last.formula, true); elsewhere = [...elsewhere, last.formula]; }
+    } catch (cause) { error = (cause as Error).message; }
+  }
+  /** To where a formula stands: its page, and there the middle of the screen. */
+  async function goTo({ page, box }: Formula) {
+    if (page !== pageId) {
+      if (!(await beforeSwitch())) return;
+      await openPage(page, false, true);
+      if (pageId !== page) return;
+      await setMode("canvas");
+    }
+    sheetOpen = false;
+    view = { ...view, x: width / 2 - (box.x + box.w / 2) * view.zoom, y: height / 2 - (box.y + box.h / 2) * view.zoom };
+    scheduleView();
+    canvas?.focus({ preventScroll: true });
+  }
+  async function saveFormulas() {
+    busy = true;
+    try { downloadBlob(await pdfOf("#ffffff", [await letterOf(className, formulas)]), `${className.replace(/[^a-zA-Z0-9 _-]/g, "") || "Formulas"}.pdf`); }
+    catch (cause) { error = (cause as Error).message; }
+    finally { busy = false; }
+  }
+  /** Prints the letter page alone: everything else of the window stays off the paper. */
+  async function printFormulas() {
+    const { ink: page } = await letterOf(className, formulas), sheet = document.createElement("div"), style = document.createElement("style");
+    sheet.className = "kitty-print";
+    sheet.innerHTML = page;
+    style.textContent = ".kitty-print { display: none } @page { size: letter; margin: 0 } @media print { html, body { background: #fff !important } body > :not(.kitty-print) { display: none !important } .kitty-print { display: block; position: absolute; inset: 0 } .kitty-print svg { display: block; width: 8.5in; height: 11in } }";
+    document.body.append(style, sheet);
+    window.addEventListener("afterprint", () => { sheet.remove(); style.remove(); }, { once: true });
+    window.print();
+  }
+
   /** What can be done with the canvas selection besides deleting it. */
   const selectionMenu = $derived<OverflowItem[]>([
     { label: "Duplicate", kbd: "Ctrl D", onselect: () => { copySelected(); paste(); } },
     { label: "Copy", kbd: "Ctrl C", onselect: copySelected },
+    ...(selectedElements.some(isStroke) && !selectedElements.some((e) => e.kind === "box") ? [{ label: "Box it", onselect: () => { const { x, y, w, h } = bounds(selectedElements)!; boxUp({ x: x - 16, y: y - 16, w: w + 32, h: h + 32 }, []); } }] : []),
+    ...(selectedElements.some(isStroke) ? [{ label: "Neater", onselect: () => makeNeater([...selected]) }] : []),
     { label: "Group", disabled: selected.length < 2, onselect: () => groupSelection() },
     { label: "Ungroup", disabled: !selectedElements.some((e) => e.group), onselect: () => groupSelection(true) },
     { label: "Bring to front", onselect: () => reorderSelection(true) },
@@ -1751,6 +2056,10 @@
       density?.removeEventListener("change", densityChanged);
       cancelAnimationFrame(frame);
       clearTimeout(settling);
+      clearTimeout(untaken);
+      clearTimeout(fading);
+      endShow();
+      for (const player of players.values()) URL.revokeObjectURL(player.src);
       scene?.stop();
       slides.stop();
       finishActiveGesture();
@@ -1807,12 +2116,20 @@
   let pull: Pull<CanvasElement> | null = null;
   function endPull() {
     if (!pull) return;
+    const { element } = pull;
     pull.clear();
     pull = null;
-    requestPaint();
+    repaint([element]);
   }
   /** The stroke that just joined the page, on the wet canvas until the page shows it. */
   let drying: Writing | null = null;
+  /** What looks different than when it was last drawn, though it is the same; and how often all of it did. */
+  let again: CanvasElement[] | undefined, turn = 0;
+  function repaint(what: readonly CanvasElement[] | "all") {
+    if (what === "all") turn++; else again = [...(again ?? []), ...what];
+    requestPaint();
+  }
+  const shadeOf = (e: CanvasElement) => (e === pull?.element || e === flight?.formula.box ? 0 : (show?.shade(e) ?? 1));
   function requestPaint(stale = true) {
     pageStale ||= stale;
     frame ||= requestAnimationFrame(paint);
@@ -1820,6 +2137,8 @@
   function paint() {
     frame = 0;
     if (!pane.active || !canvas || !wetCanvas || !pageId || noteMode !== "canvas") return;
+    const goesOn = show?.step?.() ?? false;
+    if (glide) glideOn();
     const ratio = window.devicePixelRatio || 1, shown = onPixels(view, ratio);
     if (pull?.done) endPull();
     if (pageStale) {
@@ -1827,13 +2146,15 @@
       scene ??= new Scene(canvas, requestPaint);
       slides.take(doc.slides ?? NO_SLIDES, !lightPaper(paper));
       slides.look(shown, width, height, ratio);
-      scene.paint(pagePainter(doc, images, ink, paper, imageEpoch, { slides: slides.shown, without: pull?.element, age: ageOf, again }), shown, width, height, ratio);
+      scene.paint(pagePainter(show?.doc ?? doc, images, ink, paper, imageEpoch, { slides: slides.shown, shade: shadeOf, turn, age: ageOf, again }), shown, width, height, ratio);
       again = undefined;
       if (wetCanvas.width !== canvas.width || wetCanvas.height !== canvas.height) { wetCanvas.width = canvas.width; wetCanvas.height = canvas.height; }
     }
     if (drying) { drying.clear(); drying = null; }
+    show?.paint?.(shown, ratio);
     live?.paint(shown, ratio);
-    if (pull) { pull.paint(shown, ratio); requestPaint(false); }
+    if (pull) pull.paint(shown, ratio);
+    if (pull || goesOn || glide) requestPaint(false);
   }
   $effect(() => {
     // Every change to the page is another `doc`; the wet stroke asks for pictures itself.
@@ -1942,6 +2263,19 @@
             {#if ruler}<RulerEdge bind:ruler />{/if}
             {#if hover}<div class="ink-cursor" class:nib={!hover.eraser} aria-hidden="true" style:transform={`translate(${hover.x}px, ${hover.y}px)`}
               style:width={`${Math.max(3, hover.size)}px`} style:height={`${Math.max(3, hover.size)}px`} style:--nib={inkColor({ kind: tool, color }, paper)}></div>{/if}
+            {#if noteMode === "canvas"}
+              <FormulaSheet bind:this={formulaSheet} bind:open={sheetOpen} name={className} {formulas} {paper} landing={flight?.formula.box.id} removed={taken} onpick={(one) => void goTo(one)} onremove={(one, index) => void takeOff(one, index)} onundo={() => void putBack()}
+                onprint={() => void printFormulas()} onsave={() => void saveFormulas()} onleave={() => canvas?.focus({ preventScroll: true })} />
+            {/if}
+            {#if flight}{#key flight}<BoxFlight lines={flight.lines} colour={flight.colour} box={flight.formula.box} elements={flight.formula.elements} at={flight.formula.at} view={flight.view} {paper}
+              open={() => (sheetOpen = true)} land={() => formulaSheet?.placeOf(flight!.formula.box.id)} onend={endFlight} />{/key}{/if}
+            {#if show instanceof Neatening}<NeatHandle bind:this={neatHandle} much={show.much} onpull={(much) => neatening!.pull(much)} onhold={(held) => neatening!.hold(held)} onend={() => { endShow(); canvas?.focus({ preventScroll: true }); }} />{/if}
+            {#if listening}<Foot bind:this={foot} label="Sound" on at={listening.now / listening.sound.long} bars={barsOf(listening.sound)} light={lightPaper(paper)} text={talkClock(listening.now / 1000)}
+              onseek={(at) => listening?.seek(at)} onhold={(held) => listening?.hold(held)} onkey={footKey} />
+            {:else if hearing.page !== null}<Foot label="Recording" on live at={1} bars={hearing.bars} light={lightPaper(paper)} text="" onseek={() => {}} onkey={() => {}} />
+            {:else if stays?.bars}<Foot label="Sound" on={!stays.going} live at={1} bars={stays.bars} light={lightPaper(paper)} text="" onseek={() => {}} onkey={() => {}} />
+            {:else if replaying || stays}<Foot bind:this={foot} label="Time" on={!stays?.going} at={replaying ? replaying.now / Math.max(1, replaying.plan.total) : 1} light={lightPaper(paper)} text={replaying?.playing ? "Playing" : "Paused"}
+              onseek={(at) => { if (!replaying) playBack(); replaying?.seek(at); }} onhold={(held) => replaying?.hold(held)} onkey={footKey} />{/if}
             <div class="zoom-stack" role="group" aria-label="Zoom">
               <button class="icon-button" aria-label="Zoom in" aria-keyshortcuts="+" title="Zoom in · +" onclick={() => zoomBy(1.25)}><Icon name="plus" size={15}/></button>
               <button class="icon-button" aria-label="Zoom out" aria-keyshortcuts="-" title="Zoom out · −" onclick={() => zoomBy(0.8)}><Icon name="minus" size={15}/></button>
@@ -1966,6 +2300,7 @@
               <span class="pill-rule" aria-hidden="true"></span>
               <button class="pill-btn" aria-label={`Stroke size ${lineWidth}`} title="Stroke size" onclick={() => chosen.resize(sized, strokeSizes.find(size => size > lineWidth) ?? strokeSizes[0])}><span class="stroke-dot" style:width={`${Math.min(lineWidth, 14) + 2}px`} style:height={`${Math.min(lineWidth, 14) + 2}px`}></span></button>
               <button class="pill-btn" aria-label="Pen only" aria-pressed={penOnly} title="Pen only: fingers pan and zoom" onclick={() => void setPreferences({ ui: { notes: { pen_only: !penOnly } } })}><Icon name="pen-only" size={17}/></button>
+              <button class="pill-btn record" bind:this={recordDot} aria-label="Record" aria-pressed={hearing.page !== null} title={hearing.page !== null ? "Stop recording" : "Record what is said"} disabled={hearing.starting} onclick={record}><span></span></button>
               <span class="pill-rule" aria-hidden="true"></span>
               <button class="pill-btn" aria-label="Undo" aria-keyshortcuts="Control+Z" title="Undo · Ctrl Z" disabled={!undoStack.length} onclick={() => applyUndo()}><Icon name="undo" size={16}/></button>
               <button class="pill-btn" aria-label="Redo" aria-keyshortcuts="Control+Y" title="Redo · Ctrl Y" disabled={!redoStack.length} onclick={() => applyUndo(true)}><Icon name="redo" size={16}/></button>
@@ -1992,6 +2327,12 @@
                 {#if copied}<button class="pill-menu-item" onclick={() => { close(); paste(); }}>Paste</button>{/if}
                 <button class="pill-menu-item" onclick={() => { close(); layersOpen = true; }}>Layers…</button>
                 <button class="pill-menu-item" aria-pressed={outline} onclick={() => { close(); outline = !outline; }}>Text outline</button>
+                {#if doc.elements.some(isStroke)}
+                  <hr />
+                  <button class="pill-menu-item" onclick={() => { close(); makeNeater(null); }}>Neater</button>
+                  <button class="pill-menu-item" onclick={() => { close(); playBack(); }}>Play it back</button>
+                  {#if sounds.length}<button class="pill-menu-item" onclick={() => { close(); void listen(sounds[0], 0, true); }}>Listen</button>{/if}
+                {/if}
               {/snippet}
             </CanvasPill>
           </div>
@@ -2109,7 +2450,7 @@
   /* The pane's edge is drawn under the page, so what is filled stops short of it. */
   /* Canvas: one infinite surface to every edge; its controls stand on it, hairlined. */
   .canvas-panel { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
-  .canvas-stage { position: relative; isolation: isolate; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: var(--solid-void); }
+  .canvas-stage { container: stage / inline-size; position: relative; isolation: isolate; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: var(--solid-void); }
   .canvas-stage > :global(canvas) { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; outline-offset: -3px; }
   .canvas-stage.hovering > :global(canvas) { cursor: none; }
   .canvas-stage :is(.wet, .marks) { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -2121,6 +2462,10 @@
   /* What the pen comes down with: the nib in its ink, or a ring the size of the eraser. */
   .ink-cursor { position: absolute; top: 0; left: 0; translate: -50% -50%; border: 1px solid color-mix(in srgb, var(--ink) 75%, transparent); border-radius: 50%; pointer-events: none; }
   .ink-cursor.nib { border: 0; background: var(--nib); }
+  /* The microphone: a ring, and a red dot for as long as it runs. */
+  .record span { width: 9px; height: 9px; border: 1.5px solid currentColor; border-radius: 50%; }
+  .canvas-stage :global(.canvas-pill) .record[aria-pressed="true"] { background: none; color: var(--error); }
+  .record[aria-pressed="true"] span { background: currentColor; }
   .stroke-dot { display: block; border-radius: 50%; background: currentColor; }
   .file-button { position: relative; overflow: hidden; }
   .file-button input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
