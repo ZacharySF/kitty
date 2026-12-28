@@ -19,7 +19,7 @@ from kitty.db.connection import transaction
 from kitty.vendor.internships import extract
 
 #: Another number reads every posting again: for a change here or in extract.py.
-VERSION = 1
+VERSION = 2
 AT_ONCE = 40
 
 _LISTS = ("seasons", "states", "years", "skills", "majors", "flags")
@@ -51,14 +51,16 @@ def _reported(raws: Iterable[str]) -> dict:
 
 
 def _money(amount: float) -> str:
-    return f"${amount:,.0f}" if amount == int(amount) or amount >= 1000 else f"${amount:,.2f}"
+    """Cents only where they count: in a rate by the hour."""
+    return f"${amount:,.0f}" if amount == int(amount) or amount >= 250 else f"${amount:,.2f}"
 
 
 def _facts(job: sqlite3.Row, raws: Iterable[str]) -> dict:
     title, location, text = job["title"], job["location"] or "", extract.plain(job["jd_text"])[:20000]
     country = job["country"]
     iso = None if not country else "US" if _US.fullmatch(country) else "CA" if country.strip().lower() in ("ca", "canada") else "other"
-    pay = extract.pay({**_reported(raws), "country_iso": iso}, text)
+    # Its own words first: a list can give every job of a company the same average.
+    pay = extract.pay({"country_iso": iso}, text) or extract.pay({**_reported(raws), "country_iso": iso}, "")
     who = extract.eligibility(title, text)
     posted = parse(job["posted_at"]) or parse(job["first_seen_at"])
     deadline = extract.deadline(None, posted.date() if posted else None, text)
