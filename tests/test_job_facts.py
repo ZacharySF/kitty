@@ -61,12 +61,15 @@ def test_it_is_read_once_and_again_when_the_posting_changes(workspace):
 
 @pytest.mark.parametrize("raw, text, wanted", [
     ({"salary": "$45/hr"}, "", ("$45 an hour", 45, 45)),
-    ({"comp": {"hourly_min": 20, "hourly_max": 24.5}}, "Pay: $10 per hour", ("$20 to $24.50 an hour", 20, 24.5)),
+    ({"comp": {"hourly_min": 20, "hourly_max": 24.5}}, "Join us.", ("$20 to $24.50 an hour", 20, 24.5)),
+    # A list can give every job of a company the same average.
+    ({"salary": "$62/hr"}, "The hourly rate for our interns is 20 USD - 71 USD.", ("$20 to $71 an hour", 20, 71)),
+    ({"salary": "$41 - $80/hr"}, "The range for this position is $1,635.00 - $3,185.00 biweekly.", ("$818 to $1,592 a week", 20.44, 39.81)),
     ({}, "Pay: $15.25 - $17.31 per hour, weekends.", ("$15.25 to $17.31 an hour", 15.25, 17.31)),
     ({}, "The salary range is $70,000 - $85,000 per year plus benefits.", ("$70,000 to $85,000 a year", 33.65, 40.87)),
     ({}, "A $1,000 signing bonus.", ("", None, None)),
 ])
-def test_pay_is_what_the_source_reports_else_what_the_text_says(workspace, raw, text, wanted):
+def test_pay_is_what_the_text_says_else_what_the_source_reports(workspace, raw, text, wanted):
     made = job(workspace.conn, jd_text=text, raw_json=json.dumps(raw))
     job_facts.read(workspace.conn)
     found = facts(workspace.conn, made)

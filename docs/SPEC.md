@@ -689,9 +689,9 @@ Stage 1: done.
   `web/tests/resumeScore.test.mjs`, `web/tests/resumes.browser.test.mjs`, `web/tests/resumeEditor.browser.test.mjs`.
 - 2026-12-27: Jobs has the filters of kalebtkim/internships. `core/job_facts.py` reads each open posting's
   own text with his `pipeline/extract.py` (MIT, copied to `src/kitty/vendor/internships` by
-  `scripts/vendor-internships.mjs`) into `job_facts` (migration 103): pay by the hour, deadline, seasons, place,
-  states, class years, field, skills, majors, GPA, weeks, flags. `read` takes what is new or changed (a digest of
-  title, place, text and `VERSION`), newest first, and saves a few at a time; `kitty discover`, `kitty refresh`
+  `scripts/vendor-internships.mjs`) into `job_facts` (migration 103): pay by the hour (its own
+  words, else what a list says), deadline, seasons, place, states, class years, field, skills, majors, GPA, weeks,
+  flags. `read` takes what is new or changed (a digest of title, place, text and `VERSION`), newest first, and saves a few at a time; `kitty discover`, `kitty refresh`
   and `POST /api/jobs/add` read what they brought, the worker the rest 20 seconds after it starts. `core/pay.py`
   is gone and `/api/jobs/fit` has no pay. `server/src/jobs/facts.rs` filters: `GET /api/jobs` and
   `/api/jobs/selection` take `field season place in skill major at year` (values joined by `|`), `named pay paid due
