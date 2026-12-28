@@ -24,6 +24,11 @@ TEST = "test_resume_editor.mjs"
 IGNORED = ".venv/\n.typst/\n"
 
 
+def public(root: Path) -> bool:
+    """Whether the commit checked out in `root` is in the public main. A private branch keeps files of its own beside the engine's."""
+    return subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", "HEAD", "origin/main"], capture_output=True).returncode == 0
+
+
 def write(checkout: Path, page: Path, commit: str) -> Path:
     """The folder as it is in `commit`, instead of the one that is there."""
     folder = checkout / PACKAGE
@@ -60,6 +65,8 @@ def main() -> None:
     said = lambda *args: subprocess.run(["git", "-C", str(ROOT), *args], check=True, capture_output=True, text=True).stdout.strip()
     if said("status", "--porcelain", "--", "editor", "src/kitty/core/resume", "web/src", "LICENSE"):
         raise SystemExit("Commit first: SOURCE.txt names the commit this is made from.")
+    if not public(ROOT):
+        raise SystemExit("Merge first: only what is in the public main goes out.")
     print(write(given.checkout.resolve(), page, said("rev-parse", "HEAD")))
 
 
