@@ -6,6 +6,7 @@ import dataclasses
 import io
 import json
 import os
+import sqlite3
 import stat
 import zipfile
 from datetime import timedelta
@@ -275,6 +276,80 @@ def test_a_search_ranks_the_title_then_the_question_and_blanks_keys(use, home):
     assert use("search_agent_chats", query=KEY[:20])["chats"] == [] and use("search_agent_chats", query="private thought")["chats"] == []
 
 
+def _chats(home, *chats):
+    """Made-up chats, each a day older than the one before it: a title and what a builder adds to it."""
+    for number, (title, fill) in enumerate(chats):
+        fill(Chat(home, f"0199ffff-0000-7000-8000-{number:012}", title, "projects/planner", YESTERDAY - timedelta(days=number))).save()
+
+
+UGLY = "make me deseign labs vor calander too because this is ugly"
+
+
+def test_a_search_finds_what_the_user_mistyped_after_what_stands_there_as_asked(use, home):
+    _chats(home,
+           ("Mistyped", lambda chat: chat.user(UGLY).agent("Here are three.")),
+           ("A calander for the wall", lambda chat: chat.user("Draw it").agent("Drawn.")),
+           ("Printed", lambda chat: chat.user("Run it").output("src/calendar.py")),
+           ("Said", lambda chat: chat.user("What next?").agent("The calendar.")),
+           ("Asked", lambda chat: chat.user("Is the calendar done?").agent("Yes.")),
+           ("The calendar", lambda chat: chat.user("Go on").agent("Done.")),
+           ("The agent's own slip", lambda chat: chat.user("Go on").agent("The calander.").output("calander")))
+    found = use("search_agent_chats", query="calendar")
+    assert [(chat["title"], chat["found_in"]) for chat in found["chats"]] == [
+        ("The calendar", "title"), ("Asked", "prompts"), ("Said", "conversation"), ("Printed", "tool output"),
+        ("A calander for the wall", "title"), ("Mistyped", "prompts")]
+    assert found["matched"] == 6 and found["complete"]
+    assert [chat.get("typed_as") for chat in found["chats"]] == [None] * 4 + [{"calendar": "calander"}] * 2
+    assert not any("missing" in chat for chat in found["chats"]) and "typed_as" in found["note"] and "not sure" not in found["note"]
+    [chat] = use("search_agent_chats", query="design calendar")["chats"]
+    assert chat["typed_as"] == {"design": "deseign", "calendar": "calander"} and [line["text"] for line in chat["lines"]] == [UGLY]
+    # They mistype what they ask, too, and a phrase is meant as it is.
+    assert use("search_agent_chats", query="calander ugyl")["chats"][0]["missing"] == ["ugyl"]
+    assert [chat["title"] for chat in use("search_agent_chats", query="clanedar")["chats"]][:1] == ["The calendar"]
+    assert use("search_agent_chats", query='"labs for calendar"')["chats"] == []
+
+
+@pytest.mark.parametrize(("asked", "typed"), [("calendar", "calander"), ("design", "deseign"), ("the", "teh"), ("first", "fisrt"), ("because", "becuase"), ("receive", "recieve")])
+def test_a_slip_is_found_and_another_word_is_not(use, home, asked, typed):
+    _chats(home, ("Untitled", lambda chat: chat.user(f"ok {typed} one")))
+    assert use("search_agent_chats", query=asked)["chats"][0]["typed_as"] == {asked: typed}
+
+
+@pytest.mark.parametrize(("asked", "other"), [("form", "from"), ("from", "form"), ("class", "glass"), ("glass", "class"), ("note", "not")])
+def test_a_word_of_its_own_is_no_slip(use, home, asked, other):
+    _chats(home, ("Untitled", lambda chat: chat.user(f"ok {other} one")))
+    assert use("search_agent_chats", query=asked)["chats"] == []
+
+
+def test_when_no_chat_has_all_the_words_the_nearest_come_and_say_what_they_lack(use, home):
+    _chats(home,
+           ("Reviews", lambda chat: chat.user("Make them faster").output("calendar")),
+           ("Mistyped", lambda chat: chat.user(UGLY).agent("Here are three.")),
+           ("Guitar", lambda chat: chat.user("Which one?").agent("A classical one.")))
+    found = use("search_agent_chats", query="redesign calendar ugly")
+    assert [(chat["title"], chat["missing"]) for chat in found["chats"]] == [("Mistyped", ["redesign"]), ("Reviews", ["redesign", "ugly"])]
+    assert "not sure" in found["note"] and use.result.summary == "Searched agent chats for redesign calendar ugly: 2 chats with only some of the words"
+    # One that has them all is the answer alone.
+    whole = use("search_agent_chats", query="calendar ugly")
+    assert [chat["title"] for chat in whole["chats"]] == ["Mistyped"] and "missing" not in whole["chats"][0] and "not sure" not in whole["note"]
+
+
+def test_a_word_found_everywhere_leaves_room_for_the_chat_it_was_mistyped_in(use, home):
+    _chats(home, *((f"Printed {number}", lambda chat: chat.user("Run it").output("calendar")) for number in range(25)),
+           ("Mistyped", lambda chat: chat.user(UGLY)))
+    found = use("search_agent_chats", query="calendar")
+    assert len(found["chats"]) == 20 and found["chats"][-1]["title"] == "Mistyped" and found["matched"] == 26 and not found["complete"]
+
+
+def test_a_slip_inside_a_key_is_not_told(use, home):
+    said = f"use {KEY.replace('Zx9', 'calander-', 1)} as it stays"
+    _chats(home, ("Settings", lambda chat: chat.user(said).agent("Yes.")), ("More settings", lambda chat: chat.user(said).agent("The calendar.")))
+    found = use("search_agent_chats", query="calendar")
+    assert [chat["title"] for chat in found["chats"]] == ["More settings"] and "calander" not in json.dumps(found)
+    nearest = use("search_agent_chats", query="stays calendar zebra")
+    assert len(nearest["chats"]) == 2 and "calander" not in json.dumps(nearest)
+
+
 def test_a_chat_reads_as_a_conversation_with_its_tools_files_and_subagents(use, home):
     omp(home)
     read = use("read_agent_chat", id=f"omp/{CRAM}")
@@ -307,6 +382,8 @@ def test_prompts_files_and_spending(use, home):
     prompts = use("list_agent_prompts")["prompts"]
     assert [prompt["text"] for prompt in prompts] == ["The calendar shows the wrong week, fix it", "use [blanked] for this"]
     assert len(use("list_agent_prompts", query="calendar", project="planner")["prompts"]) == 1
+    day = f"{YESTERDAY:%Y-%m-%d}"
+    assert len(use("list_agent_prompts", first_day=day, last_day=day)["prompts"]) == 2 and use("list_agent_prompts", last_day="2001-01-01")["prompts"] == []
     listed = {kind: [entry["path"] for entry in use("list_agent_files", kind=kind)["files"]] for kind in ("memories", "skills", "rules", "settings")}
     assert listed == {"memories": ["~/.omp/agent/memories/planner/MEMORY.md"], "skills": ["~/.omp/agent/skills/school/SKILL.md"],
                       "rules": ["~/.omp/agent/AGENTS.md"], "settings": ["~/.omp/agent/config.yml"]}
@@ -316,20 +393,41 @@ def test_prompts_files_and_spending(use, home):
     assert spent["total"]["requests"] == 5 and spent["total"]["cost_usd"] == 1.25 and spent["by_folder"][0]["folder"] == "~/projects/cram"
 
 
+def test_prompts_forgive_typos_and_say_when_they_are_only_near(use, home):
+    omp(home)
+    with sqlite3.connect(home / ".omp/agent/history.db") as conn:
+        conn.executemany("INSERT INTO history(prompt, created_at, cwd) VALUES(?,?,?)", [
+            (UGLY, int(YESTERDAY.timestamp()) + 60, str(home)), ("100% of the from_date", int(YESTERDAY.timestamp()) + 90, None)])
+    conn.close()
+    found = use("list_agent_prompts", query="calendar")
+    assert [(prompt["text"], prompt.get("typed_as")) for prompt in found["prompts"]] == [
+        ("The calendar shows the wrong week, fix it", None), (UGLY, {"calendar": "calander"})] and found["complete"]
+    nearest = use("list_agent_prompts", query="redesign ugly calendar")
+    assert [prompt["missing"] for prompt in nearest["prompts"]] == [["redesign"], ["redesign", "ugly"]] and "not sure" in nearest["note"]
+    assert use.result.summary == "Read prompts typed to omp about redesign ugly calendar: 2 found with only some of the words"
+    assert [prompt["text"] for prompt in use("list_agent_prompts", query="100% from_")["prompts"]] == ["100% of the from_date"]
+    assert use("list_agent_prompts", query="zebra")["prompts"] == []
+
+
 def test_claude_code_and_codex_chats_come_from_the_same_tools(use, home):
     at = f"{YESTERDAY:%Y-%m-%dT%H:%M:%S}.000Z"
     put(home / ".claude/projects/-home-ann-site/11111111-2222-3333-4444-555555555555.jsonl", "\n".join(json.dumps(line) for line in (
         {"type": "user", "cwd": "/home/ann/site", "timestamp": at, "message": {"role": "user", "content": "Add a footer"}},
+        {"type": "user", "cwd": "/home/ann/site", "timestamp": at, "message": {"role": "user", "content": "and chnage the logo"}},
+        {"type": "user", "cwd": "/home/ann/site", "timestamp": at, "message": {"role": "user", "content": [{"type": "tool_result", "content": "a pciture"}]}},
         {"type": "assistant", "cwd": "/home/ann/site", "timestamp": at, "message": {"role": "assistant", "content": [
             {"type": "text", "text": "Adding it."}, {"type": "tool_use", "name": "Edit", "input": {"file_path": "/home/ann/site/footer.html"}}]}})) + "\n")
     put(home / ".codex/sessions/2026/12/24/rollout-2026-12-24T10-00-00-66666666-2222-3333-4444-555555555555.jsonl", "\n".join(json.dumps(line) for line in (
         {"type": "session_meta", "timestamp": at, "payload": {"id": "6", "cwd": "/home/ann/api"}},
-        {"type": "event_msg", "timestamp": at, "payload": {"type": "user_message", "message": "Add a footer to the API"}},
+        {"type": "event_msg", "timestamp": at, "payload": {"type": "user_message", "message": "Add a footer to the API, chagne its name"}},
         {"type": "response_item", "timestamp": at, "payload": {"type": "function_call", "name": "shell", "arguments": '{"command": ["ls", "-l"]}'}})) + "\n")
     found = {chat["id"].split("/")[0]: chat for chat in use("search_agent_chats", query="footer")["chats"]}
     assert set(found) == {"claude", "codex"} and found["claude"]["title"] == "Add a footer"
     assert use("read_agent_chat", id=found["claude"]["id"])["changed"] == ["/home/ann/site/footer.html"]
     assert use("read_agent_chat", id=found["codex"]["id"])["turns"][1]["text"] == "shell ls -l"
+    slips = {chat["id"].split("/")[0]: chat["typed_as"] for chat in use("search_agent_chats", query="change")["chats"]}
+    assert slips == {"claude": {"change": "chnage"}, "codex": {"change": "chagne"}}
+    assert use("search_agent_chats", query="picture")["chats"] == []
 
 
 # The loop -------------------------------------------------------------------------
