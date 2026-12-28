@@ -240,7 +240,7 @@
   /** Changes the page to what `change` makes of it: the one that stood fades to it. */
   function turnTo(change: () => void) {
     slot = null;
-    void card?.close();
+    void card?.close(acted);
     const old = sheet, scrolled = scroller?.scrollTop ?? 0;
     change();
     if (old && depth === null && section === "calendar" && isSheet(view)) stage?.step(old, old.room < old.height ? scrolled : 0);
@@ -251,7 +251,7 @@
     if (section !== "calendar") { showSection("calendar"); view = one; return; }
     if (one === from) return;
     slot = null;
-    void card?.close();
+    void card?.close(acted);
     // Closer to a week or a month today lies in, one comes to today.
     if (depth === null && view !== "year" && depthOf(one) > depthOf(view) && days.includes(today)) anchor = today;
     if (isSheet(one) && isSheet(view) && stage && width) stage.to(depthOf(view), anchor, depthOf(one));
@@ -275,7 +275,7 @@
     if (!isSheet(view)) { view = LEVELS[depthOf(view)]; return; }
     if (by < 0 && depthOf(view) <= 1) farther = true;
     slot = null;
-    void card?.close();
+    void card?.close(acted);
     stage?.by(depthOf(view), by > 0 && depth === null ? dayUnder(x, y) : anchor, by, gripped);
   }
   let slid = 0, slidAt = 0;
@@ -485,6 +485,8 @@
   });
   const gone = $derived(!!opened && !eventOf.has(opened.of) && !taskOf.has(opened.of) && !records.pending);
   let card = $state<EventCard | TaskCard>();
+  /** When the last press or key came. */
+  let acted = 0;
   let frame = $state<HTMLElement>();
   const placed = (of: string, pressed: Element | null) => placeOf(of, frame!, pressed, () => ({ w: across, h: height - paper.foot + 36 }), () => [byDay, sheet, view, section, sideShown]);
   const place = $derived(opened && placed(opened.of, opened.pressed));
@@ -496,7 +498,7 @@
   async function open(of: string, click: MouseEvent) {
     const pressed = (click.currentTarget as Element).closest("[data-event]");
     // One at a time: the one that stands open is saved and small again first, or stays for its answer.
-    if (!isActive || (card && !(await card.close())) || !placed(of, pressed).home()) return;
+    if (!isActive || (card && !(await card.close(acted))) || !placed(of, pressed).home()) return;
     picked = of;
     opened = { nth: count += 1, of, pressed, focus: click.detail === 0 };
   }
@@ -637,6 +639,7 @@
     (target === document.body || !!page?.closest("[data-kitty-panel]")?.contains(target)) && !target.isContentEditable &&
     (target.matches(".grown") || !target.closest("input:not([type=checkbox]), textarea, select, dialog, [role=dialog], [role=menu], [popover]"));
   function key(event: KeyboardEvent) {
+    acted = event.timeStamp;
     if (!isActive) return;
     const target = event.target as HTMLElement, undoing = records.undoId;
     if ((event.ctrlKey || event.metaKey) && event.key === "z" && undoing && !(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) {
@@ -650,7 +653,7 @@
       calendarsOpen = false;
       letGo();
       text = "";
-      if (card) void card.close();
+      if (card) void card.close(acted);
       else picked = null;
       sideOver = false;
     }
@@ -690,7 +693,7 @@
     if (taskOf.has(of) || deleteTarget(records.data.events, records.locked, focused, picked)) void remove(of);
   }
 
-  $effect(() => { if (!isActive) untrack(() => { letGo(); void card?.close(); }); });
+  $effect(() => { if (!isActive) untrack(() => { letGo(); void card?.close(acted); }); });
   onMount(() => {
     followAddress();
     if (pane.active && slugIn(location.hash) === "") history.replaceState({ ...history.state, calendarSection: section }, "");
@@ -725,6 +728,7 @@
 
 <svelte:window onpointermove={move} onpointerup={release} onpointercancel={(event) => { fingers.delete(event.pointerId); if (held || pressed) letGo(); }} onkeydown={key}
   onpointerdown={(event) => {
+    acted = event.timeStamp;
     // A press anywhere but an event, a task, what stands open or a popover lets the selected one go.
     if (picked && !(event.target as Element).closest?.("[data-event], [role=dialog]")) picked = null;
   }} />

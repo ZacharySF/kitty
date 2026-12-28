@@ -27,7 +27,7 @@
     onclosed: () => void;
   } = $props();
   let card = $state<Grown>();
-  export const close = () => card!.close();
+  export const close = (since: number) => card!.close(since);
   export const focusField = () => card!.focusField();
 
   const { calendars, subjects } = $derived(records.data);

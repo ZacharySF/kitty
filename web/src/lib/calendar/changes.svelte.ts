@@ -2,7 +2,7 @@ import type { DeleteScope } from "./eventDelete";
 
 /** How an opened thing may be left: all is kept, it waits for an answer, or something could not be saved. */
 export type Left = "kept" | "asked" | "failed";
-type Asked<Name> = { scopes: DeleteScope[]; answer: (scope: DeleteScope) => void; line?: Name };
+type Asked<Name> = { at: number; scopes: DeleteScope[]; answer: (scope: DeleteScope) => void; line?: Name };
 
 /** Everything that is under way in an opened thing: lines typed and not kept yet, the question which days are meant, saving. */
 export class Changes<Name extends string> {
@@ -40,7 +40,7 @@ export class Changes<Name extends string> {
   ask = (scopes: DeleteScope[], then: (scope: DeleteScope) => void, line?: Name) => {
     if (scopes.length === 1) return then(scopes[0]);
     if (this.meant && scopes.includes(this.meant)) return then(this.meant);
-    this.asked = { scopes, line, answer: (scope) => { this.meant = scope; this.asked = null; then(scope); } };
+    this.asked = { at: performance.now(), scopes, line, answer: (scope) => { this.meant = scope; this.asked = null; then(scope); } };
   };
   /** Saves; `save` answers false when it could not. A line written on meanwhile stays. */
   keep = (save: () => Promise<boolean>, line?: Name) => {
@@ -51,12 +51,15 @@ export class Changes<Name extends string> {
     });
     this.work = Promise.all([this.work, saved]);
   };
-  /** Before it closes: a question left without an answer takes its change back, every line is given, everything is saved. */
-  finish = async (): Promise<Left> => {
-    if (this.asked) {
+  /**
+   * Before it closes: a question left without an answer takes its change back, every line is given, everything is saved.
+   * `since` is when the press or key came that leaves it: a question that same press brought up has not been seen yet.
+   */
+  finish = async (since: number): Promise<Left> => {
+    if (this.asked && this.asked.at < since) {
       if (this.asked.line) this.drop(this.asked.line);
       this.asked = null;
-    } else for (const name of Object.keys(this.lines) as Name[]) this.leave(name);
+    } else if (!this.asked) for (const name of Object.keys(this.lines) as Name[]) this.leave(name);
     if (this.asked) return "asked";
     await this.work;
     if (!this.failed) return "kept";

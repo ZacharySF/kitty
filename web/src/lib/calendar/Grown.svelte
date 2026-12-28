@@ -24,7 +24,7 @@
     /** Otherwise it can only be read. */
     deletable: boolean;
     /** What is under way in it. While that asks something, the question stands in `words`. */
-    changes: { readonly asked: object | null; finish: () => Promise<Left> };
+    changes: { readonly asked: object | null; finish: (since: number) => Promise<Left> };
     children: Snippet;
     rest: Snippet;
     /** What stands at its foot between More and Delete. */
@@ -67,18 +67,15 @@
   $effect(() => { if (shut && box.current.seen === 0) small?.(); });
   $effect(() => {
     if (changes.asked) root!.querySelector<HTMLElement>(".words button")?.focus({ preventScroll: true });
-    else if (leaving) untrack(() => void close());
+    else if (leaving) untrack(() => void close(performance.now()));
   });
-  /** Keeps what is still being written and grows small. False when it stays, for an answer or for what could not be saved. */
-  export const close = () => (closing ??= leave().finally(() => (closing = null)));
+  /** Keeps what is still being written and grows small, on a press or a key at `since`. False when it stays, for an answer or for what could not be saved. */
+  export const close = (since: number) => (closing ??= leave(since).finally(() => (closing = null)));
   const within = () => !!root?.contains(document.activeElement);
-  async function leave(): Promise<boolean> {
+  async function leave(since: number): Promise<boolean> {
     leaving = false;
-    // First it is given what is written, then the focus leaves the line: the other way round, the line's own question
-    // would be taken for one that was left without an answer.
-    const finished = changes.finish();
-    if (within() && !changes.asked) root!.focus({ preventScroll: true });
-    const left = await finished;
+    if (within()) root!.focus({ preventScroll: true });
+    const left = await changes.finish(since);
     // Deleted meanwhile.
     if (!root) return true;
     leaving = left === "asked";
@@ -99,7 +96,7 @@
     if (event.key === "Escape" || (event.key === "Enter" && !event.shiftKey && target.matches("input:not([type=checkbox]), textarea:not([data-list])"))) {
       event.preventDefault();
       event.stopPropagation();
-      void close();
+      void close(event.timeStamp);
     }
   }
   const shown = $derived(box.current);
@@ -108,7 +105,7 @@
 <svelte:window onpointerdown={(event) => {
   const target = event.target as Element;
   // Its lists open over the page, and an answer or an Undo is no press beside it.
-  if (!root?.contains(target) && !target.closest("dialog, .toasts")) void close();
+  if (!root?.contains(target) && !target.closest("dialog, .toasts")) void close(event.timeStamp);
 }} />
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions (its lines take the keys; it only closes) -->
