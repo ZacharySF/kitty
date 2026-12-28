@@ -9,10 +9,12 @@ use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
 use memchr::{memchr, memchr_iter, memrchr};
+use regex::bytes::Regex;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
 use super::logs::{self, Agent, Event, Who};
+use super::typos::{best, Fit, Typos};
 use super::{passage, threads, Deadline, Words};
 
 const CHUNK: usize = 1024 * 1024;
@@ -174,8 +176,8 @@ fn find(sources: &[Source], subs: bool) -> Vec<Log> {
     all
 }
 
-/// Call `line(number, bytes)` for the lines of a log, all or only those a word is in, until it says stop.
-fn read(path: &Path, only: Option<&Words>, deadline: &Deadline, mut line: impl FnMut(usize, &[u8]) -> bool) {
+/// Call `line(number, bytes)` for the lines of a log, all or only those `only` is in, until it says stop.
+fn read(path: &Path, only: Option<&Regex>, deadline: &Deadline, mut line: impl FnMut(usize, &[u8]) -> bool) {
     let Ok(mut file) = File::open(path) else { return };
     let (mut buffer, mut held, mut number, mut ended) = (vec![0; CHUNK], 0, 1, false);
     while !ended && !deadline.over() {
@@ -194,8 +196,8 @@ fn read(path: &Path, only: Option<&Words>, deadline: &Deadline, mut line: impl F
         let mut at = 0;
         while at < whole {
             let (start, end);
-            if let Some(words) = only {
-                let Some(hit) = words.any.find_at(text, at) else { break };
+            if let Some(only) = only {
+                let Some(hit) = only.find_at(text, at) else { break };
                 start = memrchr(b'\n', &text[at..hit.start()]).map_or(at, |index| at + index + 1);
                 end = memchr(b'\n', &text[hit.start()..]).map_or(whole, |index| hit.start() + index);
                 number += memchr_iter(b'\n', &text[at..start]).count();
@@ -356,6 +358,18 @@ fn list(request: &Request) -> Result<Value, String> {
     Ok(json!({ "chats": shown.into_iter().map(|(_, chat)| chat).collect::<Vec<_>>(), "all": chats.len(), "more": more, "stopped": deadline.cut() }))
 }
 
+/// A line of a chat with some of the words in it.
+struct Hit {
+    who: Who,
+    bits: u32,
+    /// The words that are there only mistyped, as they were typed.
+    typed: Vec<(usize, String)>,
+    at: i64,
+    line: usize,
+    sub: String,
+    text: String,
+}
+
 /// What a search found in one chat: the words by who said them, and the lines to show.
 #[derive(Default)]
 struct Match {
@@ -363,8 +377,14 @@ struct Match {
     you: u32,
     talk: u32,
     output: u32,
-    hits: Vec<(Who, u32, i64, usize, String, String)>,
-    last: i64,
+    /// The words mistyped in a title, and by the user.
+    title_typos: Vec<(usize, String)>,
+    you_typos: u32,
+    hits: Vec<Hit>,
+}
+
+fn bits(typos: &[(usize, String)]) -> u32 {
+    typos.iter().fold(0, |bits, (word, _)| bits | 1u32 << word)
 }
 
 impl Match {
@@ -373,32 +393,64 @@ impl Match {
         self.you |= other.you;
         self.talk |= other.talk;
         self.output |= other.output;
-        self.last = self.last.max(other.last);
+        self.title_typos.append(&mut other.title_typos);
+        self.you_typos |= other.you_typos;
         self.hits.append(&mut other.hits);
     }
 
-    /// How much it is about the words: 0 its title says them all, 1 what was asked, 2 what was said, 3 only a tool's output.
-    fn rank(&self, all: u32) -> Option<u8> {
-        let (talk, any) = (self.title | self.you | self.talk, self.title | self.you | self.talk | self.output);
-        if self.title == all { Some(0) } else if (self.title | self.you) == all { Some(1) } else if talk == all { Some(2) } else if any == all { Some(3) } else { None }
+    fn exact(&self) -> u32 {
+        self.title | self.you | self.talk | self.output
+    }
+
+    /// The words that are in this chat only mistyped.
+    fn mistyped(&self) -> u32 {
+        (bits(&self.title_typos) | self.you_typos) & !self.exact()
+    }
+
+    /// Whether the words it has are in 0 its title, 1 what was asked too, 2 what was said, or 3 only a tool's output.
+    fn place(&self) -> u8 {
+        let mistyped = self.mistyped();
+        let title = self.title | (bits(&self.title_typos) & mistyped);
+        let you = title | self.you | (self.you_typos & mistyped);
+        let has = self.exact() | mistyped;
+        [title, you, you | self.talk].iter().position(|part| *part == has).unwrap_or(3) as u8
+    }
+
+    /// The lines to show of it. A mistyped word is shown only where the chat has it no other way, and then first.
+    fn lines(&mut self) -> Vec<Hit> {
+        let mistyped = self.mistyped();
+        self.hits.iter_mut().for_each(|hit| hit.typed.retain(|(word, _)| mistyped & 1u32 << word != 0));
+        self.hits.retain(|hit| hit.bits != 0 || !hit.typed.is_empty());
+        self.hits.sort_by_key(|hit| (hit.typed.is_empty(), hit.who, std::cmp::Reverse(hit.bits.count_ones()), hit.at));
+        self.hits.truncate(HITS);
+        self.hits.sort_by_key(|hit| hit.at);
+        std::mem::take(&mut self.hits)
     }
 }
 
-fn look(log: &Log, words: &Words, request: &Request, deadline: &Deadline) -> Option<Match> {
+fn look(log: &Log, words: &Words, typos: &Typos, request: &Request, deadline: &Deadline) -> Option<Match> {
     let (mut found, sub, span) = (Match::default(), !log.sub.is_empty(), Span(request.from, request.to));
     if !request.project.is_empty() && !of_project(log, &head_of(log), &request.project) {
         return None;
     }
-    read(&log.path, Some(words), deadline, |number, line| {
+    // A subagent's log has nothing the user typed.
+    let forgiving = !sub && !typos.is_empty();
+    let slips = |text: &str, exact: u32| typos.found(text, exact).into_iter().map(|typo| (typo.at, (typo.word, typo.typed.to_owned()))).unzip::<_, _, Vec<_>, Vec<_>>();
+    read(&log.path, Some(if forgiving { &words.any_or_typed } else { &words.any }), deadline, |number, line| {
         let output = logs::is_output(line);
         if !logs::speaks(log.agent, line) || (output && (found.talk == words.all() || found.output == words.all())) {
+            return true;
+        }
+        if forgiving && !words.any.is_match(line) && (output || !logs::is_typed(log.agent, line)) {
             return true;
         }
         for event in logs::events(log.agent, line, sub) {
             let (who, at, text) = match event {
                 Event::Title(title) | Event::Head { title, .. } => {
                     if !sub {
-                        found.title |= words.found(title.as_bytes());
+                        let exact = words.found(title.as_bytes());
+                        found.title |= exact;
+                        found.title_typos.extend(slips(&title, exact).1);
                     }
                     continue;
                 }
@@ -406,32 +458,35 @@ fn look(log: &Log, words: &Words, request: &Request, deadline: &Deadline) -> Opt
                 Event::Tool { at, name, target, note } => (Who::Agent, at, format!("{name} {target} {note}")),
                 Event::Changed { .. } => continue,
             };
-            let bits = words.found(text.as_bytes());
-            if bits == 0 || !span.holds(at) {
+            if !span.holds(at) {
+                continue;
+            }
+            let exact = words.found(text.as_bytes());
+            let (places, typed) = if who == Who::You { slips(&text, exact) } else { Default::default() };
+            if exact == 0 && typed.is_empty() {
                 continue;
             }
             match who {
-                Who::You => found.you |= bits,
-                Who::Output => found.output |= bits,
-                _ => found.talk |= bits,
+                Who::You => found.you |= exact,
+                Who::Output => found.output |= exact,
+                _ => found.talk |= exact,
             }
-            found.last = found.last.max(at);
-            if found.hits.iter().filter(|hit| hit.0 == who).count() < HITS {
-                let start = words.any.find(text.as_bytes()).map_or(0, |hit| hit.start());
-                found.hits.push((who, bits, at, number, log.sub.clone(), passage(&text, start, 8000, 2000).to_owned()));
+            let new = bits(&typed) & !found.you_typos;
+            found.you_typos |= new;
+            // The first line with a word mistyped is kept beside the exact ones: the chat may have the word no other way.
+            if new != 0 || found.hits.iter().filter(|hit| hit.who == who && (hit.bits == 0) == (exact == 0)).count() < HITS {
+                let start = words.any.find(text.as_bytes()).map(|hit| hit.start()).into_iter().chain(places).min().unwrap_or(0);
+                found.hits.push(Hit { who, bits: exact, typed, at, line: number, sub: log.sub.clone(), text: passage(&text, start, 8000, 2000).to_owned() });
             }
         }
         // Asked about it, with enough lines to show: the rest of this log adds nothing.
         !(found.you == words.all() && found.hits.len() >= HITS)
     });
-    (found.title | found.you | found.talk | found.output != 0).then_some(found)
+    (found.exact() | found.mistyped() != 0).then_some(found)
 }
 
 fn search(request: &Request) -> Result<Value, String> {
-    if request.words.len() > 16 {
-        return Err("use at most 16 words".into());
-    }
-    let (deadline, words) = (Deadline::new(request.deadline_ms), Words::new(&request.words)?);
+    let (deadline, words, typos) = (Deadline::new(request.deadline_ms), Words::new(&request.words)?, Typos::new(&request.words));
     let logs = find(&request.sources, true);
     let (next, matches) = (AtomicUsize::new(0), Mutex::new(HashMap::<(u8, &str), Match>::new()));
     std::thread::scope(|scope| {
@@ -442,7 +497,7 @@ fn search(request: &Request) -> Result<Value, String> {
                     if request.from.is_some_and(|from| log.changed < from) {
                         continue;
                     }
-                    if let Some(found) = look(log, &words, request, &deadline) {
+                    if let Some(found) = look(log, &words, &typos, request, &deadline) {
                         matches.lock().expect("no reader panics").entry((log.agent as u8, &log.id)).or_default().join(found);
                     }
                 }
@@ -450,25 +505,28 @@ fn search(request: &Request) -> Result<Value, String> {
         }
     });
     let read = next.into_inner().min(logs.len());
-    let mut ranked: Vec<(u8, &Log, Match)> = Vec::new();
     let mut matches = matches.into_inner().expect("no reader panics");
-    for log in logs.iter().filter(|log| log.sub.is_empty()) {
-        if let Some((rank, found)) = matches.remove(&(log.agent as u8, log.id.as_str())).and_then(|found| Some((found.rank(words.all())?, found))) {
-            ranked.push((rank, log, found));
-        }
-    }
-    ranked.sort_by_key(|(rank, log, _)| (*rank, std::cmp::Reverse(log.changed)));
-    let matched = ranked.len();
-    let shown: Vec<Value> = ranked.into_iter().take(request.limit).map(|(rank, log, mut found)| {
+    let ranked = logs.iter().filter(|log| log.sub.is_empty()).filter_map(|log| {
+        let found = matches.remove(&(log.agent as u8, log.id.as_str()))?;
+        let (mistyped, newest) = (found.mistyped(), std::cmp::Reverse(log.changed));
+        let missing = (words.all() & !(found.exact() | mistyped)).count_ones();
+        Some((Fit { missing, mistyped: mistyped != 0, place: found.place(), newest }, (log, found)))
+    }).collect();
+    let (ranked, matched) = best(ranked, request.limit);
+    let as_typed = |typed: &[(usize, String)]| typed.iter().map(|(word, typed)| (request.words[*word].clone(), json!(typed))).collect::<Map<_, _>>();
+    let shown: Vec<Value> = ranked.into_iter().map(|(fit, (log, mut found))| {
         let head = head_of(log);
         let mut chat = base(log, &head);
-        found.hits.sort_by_key(|(who, bits, at, ..)| (*who, std::cmp::Reverse(bits.count_ones()), *at));
-        found.hits.truncate(HITS);
-        found.hits.sort_by_key(|hit| hit.2);
+        let (exact, mistyped) = (found.exact(), found.mistyped());
+        found.title_typos.retain(|(word, _)| mistyped & 1u32 << word != 0);
+        let missing: Vec<&String> = request.words.iter().enumerate().filter(|(word, _)| (exact | mistyped) & 1u32 << word == 0).map(|(_, word)| word).collect();
         chat.extend([
             ("to".into(), json!(log.changed)),
-            ("found_in".into(), json!(["title", "prompts", "conversation", "tool output"][rank as usize])),
-            ("hits".into(), found.hits.into_iter().map(|(who, _, at, line, sub, text)| json!({ "line": line, "at": at, "who": who.name(), "subagent": sub, "text": text })).collect()),
+            ("found_in".into(), json!(["title", "prompts", "conversation", "tool output"][fit.place as usize])),
+            ("missing".into(), json!(missing)),
+            ("title_typed".into(), json!(as_typed(&found.title_typos))),
+            ("hits".into(), found.lines().iter().map(|hit| json!({ "line": hit.line, "at": hit.at, "who": hit.who.name(), "subagent": hit.sub, "text": hit.text,
+                "typed": as_typed(&hit.typed) })).collect()),
             ("continues".into(), if head.replaced { json!(head.parent) } else { Value::Null }),
         ]);
         Value::Object(chat)
