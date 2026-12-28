@@ -6,7 +6,7 @@ import { INKS, LEVELS, type Nib } from "./ink/inks.ts";
 import { svgPath } from "./ink/nibs.ts";
 import { fillShape, fillsOf, middleOf, type Shape } from "./ink/paint.ts";
 import { cut } from "./ink/cut.ts";
-import { STRIDE, boundsOf, moved, pack, scaleFor, type Samples } from "./ink/samples.ts";
+import { STRIDE, TIME, boundsOf, moved, pack, scaleFor, type Samples } from "./ink/samples.ts";
 import type { Box, Painter } from "./ink/scene.ts";
 import { drawSlide, slideAt, type Shown, type Slide } from "./ink/slides.ts";
 
@@ -45,6 +45,8 @@ export type CanvasElement = {
   /** A stroke's samples, packed (ink/samples.ts), from its own top left. */
   ink?: string;
   nib?: Nib;
+  /** When a stroke was begun, in ms since 1970; one from before has none. */
+  at?: number;
   text?: string;
   fontSize?: number;
   group?: string;
@@ -237,6 +239,8 @@ export const isStroke = (e: Pick<CanvasElement, "kind">) => e.kind === "pen" || 
 const nibOf = (e: Pick<CanvasElement, "kind" | "nib">): Nib => e.nib ?? (e.kind === "highlighter" ? "marker" : "fountain");
 /** The points a stroke or a line goes through, from its own top left. */
 export const pointsOf = (e: CanvasElement): Point[] => (e.ink ? lineOf(e.ink) : (e.points ?? []));
+/** When the first sample of a stroke was written: what is left of a cut one may begin later than it. */
+export const beganAt = (e: CanvasElement) => (e.at === undefined ? undefined : e.at + (e.ink ? hold(e.ink).samples[TIME] : 0));
 /** The element of a stroke that was just written at `zoom`; its samples are counted from `start`. */
 export function inkElement(e: Omit<CanvasElement, "x" | "y" | "w" | "h" | "ink">, start: Point, samples: Samples, zoom: number): CanvasElement {
   const { x, y, w, h } = boundsOf(samples), scale = scaleFor(zoom), [left, top] = [Math.round(x * scale) / scale, Math.round(y * scale) / scale];

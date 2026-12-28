@@ -138,6 +138,17 @@ def test_a_packed_stroke_is_kept_as_it_is_and_nothing_else_is_taken_for_one(work
             notes.normalize(document({**stroke, **changes}))
 
 
+def test_a_stroke_keeps_when_it_was_written(workspace, page):
+    stroke = element(at=1_798_438_155_263)
+    notes.save_page(workspace.conn, page["id"], 1, document(stroke), "Written")
+    assert notes.page(workspace.conn, page["id"])["document"]["elements"] == [stroke]
+    for at in (0, -1, 1.5, True, "1798438155263", None, 2**53):
+        with pytest.raises(notes.NotesError):
+            notes.normalize(document(element(at=at)))
+    with pytest.raises(notes.NotesError):
+        notes.normalize(document(element(kind="rect", at=1_798_438_155_263)))
+
+
 def test_a_pen_check_is_kept_as_one_file_of_the_workspace(workspace, front):
     kept = workspace.settings.root / "data" / "pen-check.json"
     for rate in (133, 240):

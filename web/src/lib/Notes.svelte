@@ -980,7 +980,7 @@
   }
   /** The stroke joins the page; the wet one goes in the same picture. One that let go of what was picked, or struck something out, does not. */
   function dryInk(event?: PointerEvent) {
-    const wet = live!, { start: [x, y], stroke, fine, cleaned } = wet, { nib, width } = stroke, { samples, scribbled, tap } = wet.end(event);
+    const wet = live!, { start: [x, y], stroke, fine, at, cleaned } = wet, { nib, width } = stroke, { samples, scribbled, tap } = wet.end(event);
     drying = wet;
     live = null;
     requestPaint(false);
@@ -988,7 +988,7 @@
     const struck = scribbled ? doc.elements.filter((e) => isStroke(e) && editable(e, doc) && strikes(samples, pointsOf(e), e.x - x, e.y - y)) : [];
     if (struck.length) { doc = removeElements(doc, new Set(struck.map((e) => e.id))); return; }
     const line = nib === "band" && !cleaned ? straightened(samples, fine) : null;
-    const e = inkElement({ id: uid(), kind: nib === "band" ? "highlighter" : "pen", nib, layer: layerId, color, fill: "none", width }, [x, y, 1], line ?? samples, 1 / fine);
+    const e = inkElement({ id: uid(), kind: nib === "band" ? "highlighter" : "pen", nib, layer: layerId, color, fill: "none", width, at }, [x, y, 1], line ?? samples, 1 / fine);
     doc = { ...doc, elements: [...doc.elements, e] };
     if (line && !prefersReducedMotion()) pull = new Pull(wetCanvas!, e, stroke, fine, [x, y], samples, line);
     if (INKS[nib].settles) { born.set(e.id, performance.now()); settle(); }

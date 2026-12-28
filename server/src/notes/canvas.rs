@@ -12,7 +12,7 @@ use rusqlite::Connection;
 use serde_json::{json, Map, Value};
 use sha1::{Digest, Sha1};
 
-use super::{bad, keys, text};
+use super::{bad, integer, keys, text, MAX_INTEGER};
 use crate::blocks::doc::{is_tag_key, Block, PageDoc};
 use crate::blocks::json::{self, PLAIN};
 use crate::blocks::order;
@@ -30,7 +30,7 @@ const KINDS: [&str; 10] = ["pen", "highlighter", "text", "sticky", "rect", "elli
 const NOTE_TAGS: [&str; 4] = ["todo", "important", "question", "definition"];
 const BACKGROUNDS: [&str; 6] = ["blank", "engineering", "lined", "grid", "dotted", "cornell"];
 const SETTINGS: [&str; 6] = ["version", "grid", "snap", "background", "slides", "layers"];
-const ELEMENT_FIELDS: [&str; 21] = ["id", "kind", "layer", "x", "y", "w", "h", "color", "fill", "width", "points", "ink", "nib", "text", "fontSize",
+const ELEMENT_FIELDS: [&str; 22] = ["id", "kind", "layer", "x", "y", "w", "h", "color", "fill", "width", "points", "ink", "nib", "at", "text", "fontSize",
                                     "group", "attachment", "from", "to", "tags", "checked"];
 const INK_STROKES: usize = 64;
 const INK_POINTS: usize = 20_000;
@@ -239,6 +239,12 @@ pub fn normalize(value: &Value, conn: Option<&Connection>) -> Done<Map<String, V
             }
             let clean = points.iter().map(|item| point(item, "Stroke point must be x, y, pressure")).collect::<Done<Vec<_>>>()?;
             item.insert("points".into(), Value::Array(clean));
+        }
+        if let Some(at) = element.get("at") {
+            if !matches!(kind, "pen" | "highlighter") {
+                return Err(bad("Only a stroke knows when it was written"));
+            }
+            item.insert("at".into(), integer(at, 1, MAX_INTEGER)?.into());
         }
         if matches!(kind, "text" | "sticky") {
             let empty = Value::String(String::new());

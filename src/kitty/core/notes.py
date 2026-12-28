@@ -145,7 +145,7 @@ def normalize(value: Any, conn: sqlite3.Connection | None = None) -> dict:
     if len(layer_ids) != len(layers):
         raise NotesError("Duplicate layer identifier")
     output, ids, points_total = [], set(), 0
-    allowed = {"id", "kind", "layer", "x", "y", "w", "h", "color", "fill", "width", "points", "ink", "nib", "text", "fontSize", "group", "attachment", "from", "to", "tags", "checked"}
+    allowed = {"id", "kind", "layer", "x", "y", "w", "h", "color", "fill", "width", "points", "ink", "nib", "at", "text", "fontSize", "group", "attachment", "from", "to", "tags", "checked"}
     for element in elements:
         keys(element, allowed, {"id", "kind", "layer", "x", "y", "w", "h", "color", "width"})
         eid = identifier(element["id"])
@@ -182,6 +182,10 @@ def normalize(value: Any, conn: sqlite3.Connection | None = None) -> dict:
                 if not isinstance(point, list) or len(point) != 3:
                     raise NotesError("Stroke point must be x, y, pressure")
                 item["points"].append([number(point[0]), number(point[1]), number(point[2], 0, 1)])
+        if "at" in element:
+            if kind not in {"pen", "highlighter"}:
+                raise NotesError("Only a stroke knows when it was written")
+            item["at"] = integer(element["at"])
         if kind in {"text", "sticky"}:
             item["text"] = text(element.get("text", ""), 20_000)
             item["fontSize"] = number(element.get("fontSize", 20), 8, 120)

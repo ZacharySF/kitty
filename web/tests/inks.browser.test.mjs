@@ -156,7 +156,7 @@ test("fresh ink settles into grey over a minute without drawing the page again, 
   await page.waitForTimeout(1300);
   assert.equal(await page.evaluate(() => window.cleared.length), cleared.length, "settled ink is still drawn again");
   const [e] = (await saved(page)).elements;
-  assert.deepEqual(Object.keys(e).filter((key) => /at|age|born/.test(key)), [], "its age was saved");
+  assert.deepEqual(Object.keys(e).filter((key) => /age|born/.test(key)), [], "its age was saved");
   // Written again and left at once: it comes back settled.
   await write(page, [300, 400], [600, 400], 30, 0.9);
   assert.ok((await drawn(page, 450, 400))[0] > 245);

@@ -19,6 +19,8 @@ export class Writing {
   readonly start: XY;
   /** A screen pixel in the page's units. */
   readonly fine: number;
+  /** When it began, in ms since 1970. */
+  readonly at = Date.now();
   #canvas: HTMLCanvasElement;
   #wet: Wet;
   #began: number;
