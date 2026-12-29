@@ -575,7 +575,8 @@ Shift + ↑/↓ moves it. Drag a block onto another page in the list to move it 
   and can undo a whole agent session ([Notes tools](#notes-tools)).
 - ⋯ → **Browser mirror** shows the browser tab the rika! extension mirrors, to quote from.
 
-A page can also be drawn on (the pen button) and have a mind map (⋯ → **Mind map**).
+A page can also be drawn on (the pen button) and have a mind map (⋯ → **Mind map**). A page that
+is only drawn, or has only slides, opens as the drawing, and one with only words as text.
 
 **Import…** turns PDF, Markdown and text files into pages. The original stays downloadable
 under Connections. Scanned PDFs are not read (no OCR), nor are other apps' notebook files.
