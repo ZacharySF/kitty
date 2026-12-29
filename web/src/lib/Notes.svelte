@@ -204,6 +204,10 @@
   import { loadClasses } from "./noteClasses";
   import { talkClock } from "./rika/rika";
   import { chosen, type Sized } from "./ink/chosen.svelte";
+  import { Buttons, type Hands } from "./ink/buttons.svelte";
+  import PenButtons from "./ink/PenButtons.svelte";
+  import { otherPen, type Pen } from "./ink/otherPen";
+  import { Unwriting } from "./ink/unwrite";
   let {
     open, fresh = false, onopened, onchanged,
     revision = 0, demo = false, notebook = 0, pages = [], notebooks = [], allowAi = false, full = false, onedge,
@@ -815,16 +819,15 @@
     if (consumedPointers.size && event.pointerType === "touch") {
       event.preventDefault(); consumedPointers.add(event.pointerId); capture(event.pointerId); return;
     }
-    hover = null;
+    hover = freed = null;
     hand.point(null);
     hand.unlight();
     hand.asked = null;
-    const press = pressOf(event, pen.near, penOnly);
+    const press = event.pointerType === "pen" ? buttons.press : pressOf(event, pen.near, penOnly);
     sheetOpen = false;
     endFlight();
     // He goes on writing: what played is over, and he writes where he looks.
     if (press !== "ignore" && press !== "pan") { heard = !!listening; endShow(true); }
-    pen.note(event);
     const input = press === "erase" ? "eraser" : press === "tool" ? tool : press;
     event.preventDefault();
     if (
@@ -1014,6 +1017,8 @@
   /** Ink stays out of the document until the pen lifts: it is wet, and drawn over the page. */
   function startInk(event: PointerEvent) {
     endPull();
+    freed = null;
+    if (!own) otherPen.wrote();
     const rect = canvas!.getBoundingClientRect(), now = view, half = (lineWidth * now.zoom) / 2, edge = ruler && edgeAt(ruler, event.clientX - rect.left, event.clientY - rect.top);
     const nib = tool === "highlighter" ? "band" : chosen.nib, [px, py] = world(event.clientX - rect.left, event.clientY - rect.top, now);
     // The words under the marker keep their colour while it goes over them, too.
@@ -1057,7 +1062,6 @@
   }
   function pointerMove(event: PointerEvent) {
     if (consumedPointers.has(event.pointerId)) { event.preventDefault(); return; }
-    pen.note(event);
     if (!pointers.has(event.pointerId) || !canvas) { followHover(event); return; }
     const screen = localPoint(event);
     pointers.set(event.pointerId, screen);
@@ -1106,6 +1110,7 @@
     p[2] = screen[2];
     const dx = p[0] - gesture.start[0],
       dy = p[1] - gesture.start[1];
+    if (freed && Math.hypot(screen[0] - freed[0], screen[1] - freed[1]) > 6) startInk(event);
     if (gesture.mode === "draw" && live) {
       live.move(event);
       if (live.full) { dryInk(); startInk(event); }
@@ -1351,7 +1356,7 @@
   /** A hovering pen (or a mouse with the eraser) shows the nib or the eraser it will come down with. */
   function followHover(event: PointerEvent) {
     if (canvas && !pointers.size && pageId && event.pointerType !== "touch" && !show) { const [x, y] = localPoint(event); hand.point(world(x, y, view)); }
-    const press = event.pointerType === "pen" ? pressOf(event, false) : "tool", eraser = press === "erase" || (press === "tool" && tool === "eraser");
+    const press = event.pointerType === "pen" ? buttons.press : "tool", eraser = press === "erase" || (press === "tool" && tool === "eraser");
     const shows = canvas && !pointers.size && pageId && (event.pointerType === "pen" || (eraser && event.pointerType === "mouse"))
       && (eraser || (press === "tool" && (tool === "pen" || tool === "highlighter")));
     if (!shows) { if (hover) hover = null; return; }
@@ -1749,6 +1754,58 @@
   usePageMenu(() => menu);
   let penCheck = $state(false);
   const toggleRuler = () => { ruler = ruler ? null : { x: width / 2, y: height / 2, turn: 0 }; };
+  // ── The two buttons of the pen (ink/buttons.svelte.ts) ───────────────────
+  /** Where the ruler let go of the line: the hand's own begins once it has gone on from there. */
+  let freed: Point | null = null;
+  /** His own pen, while he writes with the other one. */
+  let own: { tool: Tool; nib: Pen["nib"]; color: string } | null = null;
+  /** The page on its way back in time. */
+  let back: Unwriting | null = null;
+  const hands: Hands = {
+    down: pointerDown, move: pointerMove, up: pointerUp, at: (event) => localPoint(event), capture,
+    quiet() { hover = null; hand.point(null); },
+    take(what) {
+      if ("nib" in what) { chosen.nib = what.nib; chooseTool("pen"); }
+      else if ("tool" in what) chooseTool(what.tool);
+      else { pickColor(what.colour); if (!selected.length && tool !== "pen" && tool !== "highlighter") chooseTool("pen"); }
+    },
+    ask([x, y]) { const [px, py] = world(x, y, view); canvas?.dispatchEvent(new CustomEvent("kitty:ask", { bubbles: true, detail: { x: px, y: py } })); },
+    other(on) {
+      if (on) own = { tool, nib: chosen.nib, color };
+      const next = on ? otherPen.of(tool) : own!;
+      tool = next.tool; chosen.nib = next.nib; color = next.color;
+      if (!on) own = null;
+    },
+    rule(on, event) {
+      if (!live || gesture?.mode !== "draw") return;
+      if (on) return live.rule(event);
+      dryInk();
+      freed = localPoint(event);
+    },
+    back(px) {
+      if (!back) {
+        if (px < 2 || gesture || !pageId) return;
+        const next = new Unwriting(doc.elements.filter((e) => editable(e, doc)), host);
+        if (next.empty) return;
+        endShow(true);
+        startShow((back = next));
+      }
+      if (show === back) back.pull(px);
+    },
+    rest() {
+      const past = back;
+      back = null;
+      if (!past || show !== past) return;
+      endShow(true);
+      const before = doc, { taken } = past;
+      if (!taken.size) return;
+      commit(removeElements(doc, taken));
+      hand.turned(before, doc);
+      hand.wrote();
+    },
+  };
+  const buttons = new Buttons(hands);
+  $effect(() => { const now = { tool, nib: chosen.nib, color }; if (pane.active && !own && (now.tool === "pen" || now.tool === "highlighter")) otherPen.holds(now as Pen); });
   // ── Neater, and the page as it was written ──────────────────────────────
   let show = $state.raw<Show | null>(null);
   const neatening = $derived(show instanceof Neatening ? show : null), replaying = $derived(show instanceof Replaying ? show : null), listening = $derived(show instanceof Listening ? show : null);
@@ -2321,24 +2378,26 @@
               onblur={() => {
                 space = false;
               }}
-              onpointerdown={pointerDown}
-              onpointermove={pointerMove}
-              onpointerup={pointerUp}
+              onpointerdown={(e) => { pen.note(e); buttons.hear(e); }}
+              onpointermove={(e) => { pen.note(e); buttons.hear(e); }}
+              onpointerup={(e) => buttons.hear(e)}
               onpointercancel={(e) => {
                 pen.note(e);
                 consumedPointers.delete(e.pointerId);
                 // A finger called off was a palm; what a pen wrote until then stays.
                 if (pointers.has(e.pointerId)) { if (live && e.pointerType === "pen") finishPointer(e.pointerId); else cancelGesture(); }
+                if (e.pointerType === "pen") buttons.gone();
               }}
               onlostpointercapture={(e) => {
                 consumedPointers.delete(e.pointerId);
                 if (gesture?.pointer === e.pointerId && pointers.has(e.pointerId)) { if (live && e.pointerType === "pen") finishPointer(e.pointerId); else cancelGesture(); }
               }}
-              onpointerleave={(e) => { pen.note(e); hover = null; hand.point(null); }}
+              onpointerleave={(e) => { pen.note(e); if (e.pointerType === "pen") buttons.gone(); hover = null; hand.point(null); }}
               onwheel={wheel}
               oncontextmenu={contextDeleteDrawing}
             ></canvas>
             <canvas class="wet" bind:this={wetCanvas} aria-hidden="true"></canvas>
+            <PenButtons {buttons} {tool} {color} {paper} />
             {#if picked || overlay.length}
               <svg class="marks" aria-hidden="true">
                 {#if picked}

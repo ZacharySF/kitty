@@ -6,7 +6,7 @@
   import { chosen } from "./chosen.svelte";
   import { fillShape, fillsOf } from "./paint";
   import { report, type Heard, type Report } from "./penCheck";
-  import { pressureOf, samplesOf } from "./press";
+  import { heldOf, pressureOf, samplesOf } from "./press";
   import { Wet } from "./wet";
 
   /** Twenty seconds of scribbling, from which the workspace keeps what the pen on this computer delivers. */
@@ -30,7 +30,7 @@
     const all = samplesOf(event), now = performance.now();
     batches.push(all.length);
     for (const s of all) {
-      heard.push([Math.round(s.timeStamp * 10) / 10, Math.round(now * 10) / 10, Math.round(s.clientX * 100) / 100, Math.round(s.clientY * 100) / 100, Math.round(s.pressure * 10000) / 10000, s.tiltX, s.tiltY, s.buttons]);
+      heard.push([Math.round(s.timeStamp * 10) / 10, Math.round(now * 10) / 10, Math.round(s.clientX * 100) / 100, Math.round(s.clientY * 100) / 100, Math.round(s.pressure * 10000) / 10000, s.tiltX, s.tiltY, heldOf(s)]);
       down.push(!!writing);
       writing?.wet.recording.push(s.clientX - writing.x, s.clientY - writing.y, pressureOf(s), s.tiltX, s.tiltY, s.timeStamp - writing.began);
     }
