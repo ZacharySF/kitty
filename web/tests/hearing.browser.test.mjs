@@ -83,6 +83,7 @@ test("it runs on another page and in the writing view, says so there, and a dot 
   await page.waitForTimeout(500);
   await page.evaluate(() => { location.hash = "#notes/3"; });
   await page.waitForFunction(() => window.notesHarness.shown?.id === 3);
+  await page.getByRole("group", { name: "Page mode" }).getByRole("button", { name: "Canvas" }).click();
   await write(give, 200);
   await page.getByRole("group", { name: "Page mode" }).getByRole("button", { name: "Text" }).click();
   const mark = page.getByRole("group", { name: "Recording" });
