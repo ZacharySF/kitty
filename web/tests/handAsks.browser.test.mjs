@@ -98,6 +98,7 @@ describe("a loop that is held still", () => {
     await gone(page);
     await page.mouse.click(stage.x + 1100, stage.y + 560);
     await until(async () => (await answer.count()) === 0, "a press beside it lets it go");
+    assert.equal((await elements()).length, formula.length + other.length, "and leaves no dot");
   });
 
   test("an ordinary circle stays ink and asks nothing; one that goes on after a rest is ink again; one around nothing is drawn clean", async (t) => {

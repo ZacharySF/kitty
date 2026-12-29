@@ -400,7 +400,7 @@
     imageEpoch = $state(0);
   /** The stroke under the pen, on the canvas over the page; it joins the document when the pen lifts. */
   let live: Writing | null = null;
-  /** Something was picked when it began: a tap only lets go of that. */
+  /** Something was picked, or an answer stood there, when it began: a tap only lets go of that. */
   let letsGo = false;
   /** What was copied from a canvas of this tab, and how often it was put down again. */
   let copied = $state.raw<{ elements: CanvasElement[]; times: number } | null>(null);
@@ -833,6 +833,7 @@
     sheetOpen = false;
     endFlight();
     // He goes on writing: what played is over, and he writes where he looks.
+    const answered = !!asking.now;
     if (press !== "ignore" && press !== "pan") { heard = !!listening; endShow(true); }
     pen.note(event);
     const input = press === "erase" ? "eraser" : press === "tool" ? tool : press;
@@ -985,8 +986,8 @@
     if (mode === "pen" || mode === "highlighter") {
       gesture = { ...base, mode: "draw" };
       startInk(event);
-      letsGo = selected.length > 0;
-      if (letsGo) selected = [];
+      letsGo = selected.length > 0 || answered;
+      if (selected.length) selected = [];
       return;
     }
     const [x, y] = snapped(p);
