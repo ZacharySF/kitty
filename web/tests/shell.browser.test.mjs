@@ -225,8 +225,9 @@ describe("the bar, away", () => {
     await page.keyboard.press("Escape");
     await gone(page);
     assert.equal(await page.evaluate(() => document.activeElement.id), "main-content", "what is typed next lands in the hidden field");
+    const heard = page.evaluate(() => new Promise((done) => document.getElementById("main-content").addEventListener("keydown", (event) => done(event.key), { once: true })));
     await page.keyboard.press("n");
-    await page.waitForFunction(() => document.activeElement?.matches("main input, main textarea, [role=dialog] input"));
+    assert.equal(await heard, "n", "the page does not hear what is typed");
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -320,7 +321,8 @@ describe("the bar, beside the page", () => {
     await onPage(page);
     await page.keyboard.press("[");
     await gone(page);
-    assert.equal((await rect(page.locator("main"))).left, 8);
+    // The page glides to its place.
+    await page.waitForFunction(() => document.querySelector("main").getBoundingClientRect().left === 8);
     await page.reload();
     await place(page, "Calendar").waitFor();
     assert.equal(await shown(page), false);

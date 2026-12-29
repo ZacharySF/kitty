@@ -317,7 +317,7 @@ describe("notes canvas background", () => {
     // 200px minimum; sample once it has been resized to fill the shown stage.
     await page.waitForFunction(() => {
       const node = document.querySelector("canvas[aria-label^='Infinite drawing canvas']");
-      return node?.width > 0 && node.getBoundingClientRect().width > 0 && Math.abs(node.getBoundingClientRect().width - node.closest(".canvas-stage").clientWidth) < 1;
+      return node?.width >= node?.getBoundingClientRect().width && node.getBoundingClientRect().width > 0 && Math.abs(node.getBoundingClientRect().width - node.closest(".canvas-stage").clientWidth) < 1;
     });
     const kitty = await sample();
     assert.deepEqual(kitty.colours, [kitty.void], "the empty canvas is not one flat void colour (grid, dots or nebula showed)");

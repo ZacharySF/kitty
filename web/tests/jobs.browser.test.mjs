@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 import { chromium } from "playwright-core";
 import { openSearch } from "./app.mjs";
-import { routeBuild } from "./buildRoutes.mjs";
+import { patchReply, routeBuild } from "./buildRoutes.mjs";
 import { announcement, authorize, exchange } from "./kittyServer.js";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -286,8 +286,7 @@ test("Rank with AI asks how many and the most it can cost, and never spends more
   const { page, problems, context } = await open("jobs", { setup: async (context) => {
     const task = (result) => ({ task: { id: "b".repeat(32), kind: "triage", status: "completed", started_at: "", finished_at: "", result, error: null } });
     await context.route("**/api/bootstrap", async (route) => {
-      const response = await route.fetch();
-      await route.fulfill({ response, json: { ...await response.json(), demo: false } });
+      await patchReply(route, (body) => ({ ...body, demo: false }));
     });
     await context.route("**/api/triage", (route) => route.fulfill({ json: { model: "claude-x", cap_usd: 5, first_pass: null, batches: true, tracks: [], pending: [] } }));
     await context.route("**/api/triage/*", (route) => {
@@ -313,8 +312,7 @@ async function openApply(state) {
   const calls = [];
   const opened = await open("queue", { setup: async (context) => {
     await context.route("**/api/bootstrap", async (route) => {
-      const response = await route.fetch();
-      await route.fulfill({ response, json: { ...await response.json(), demo: false } });
+      await patchReply(route, (body) => ({ ...body, demo: false }));
     });
     await context.route(/\/api\/jobs\?/, (route) => {
       const params = new URL(route.request().url()).searchParams;
