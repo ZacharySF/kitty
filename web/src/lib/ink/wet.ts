@@ -75,7 +75,8 @@ export class Wet {
     const box = boxOf(tail, 0, rows(tail) - 1), old = this.#tail;
     this.#tail = box;
     const scale = ratio * view.zoom, [ox, oy] = [ratio * view.x, ratio * view.y];
-    const dirty = old ? both(old, box) : box;
+    // Nothing of it is on the canvas yet: a line that is drawn anew in another colour comes whole.
+    const dirty = old ? both(old, box) : this.#blocks.reduce((all, block) => both(all, block.box), box);
     // Whole pixels, so the edge of what is cleared leaves no seam.
     const past = 2 + Math.ceil((glow / 2) * scale), left = Math.floor(dirty[0] * scale + ox) - past, top = Math.floor(dirty[1] * scale + oy) - past;
     const right = Math.ceil(dirty[2] * scale + ox) + past, bottom = Math.ceil(dirty[3] * scale + oy) + past;

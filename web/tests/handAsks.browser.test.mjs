@@ -106,8 +106,16 @@ describe("a loop that is held still", () => {
     await draw(around(formula));
     assert.equal((await elements()).length, formula.length + 1);
     const loop = around(formula, 34).map(([x, y], i) => [i * 8, x, y, 0.5 + (i % 2) * 0.002, 0, 0, 1]), [, x, y] = loop.at(-1);
-    await give(loop);
+    // A hand that rests trembles, so a loop has far more samples at its end than around it.
+    await give([...loop, ...Array.from({ length: 120 }, (_, i) => [(loop.length + i) * 8, x + 0.4 * (i % 2), y, 0.5, 0, 0, 1])]);
     await page.waitForTimeout(REST);
+    const wet = await page.locator("canvas.wet").evaluate((node) => {
+      const { data, width } = node.getContext("2d").getImageData(0, 0, node.width, node.height);
+      let from = Infinity, to = 0;
+      for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 240 && Math.abs(data[i] - 190) < 6 && Math.abs(data[i + 2] - 234) < 6) { const at = (i / 4) % width; from = Math.min(from, at); to = Math.max(to, at); }
+      return ((to - from) * node.clientWidth) / width;
+    });
+    assert.ok(Math.abs(wet - (bounds(formula).w + 68)) < 12, `all of the loop is lavender under the pen: ${wet}`);
     await give(lifted(Array.from({ length: 20 }, (_, i) => [i * 8, x + 4 + i * 4, y - i * 3, 0.5, 0, 0, 1])));
     const now = await elements();
     assert.equal(now.length, formula.length + 2);
