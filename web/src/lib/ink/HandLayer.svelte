@@ -49,7 +49,7 @@
     style:left={`${((of.room.l + of.room.r) / 2) * view.zoom + view.x}px`} style:top={`${((of.room.t + of.room.b) / 2) * view.zoom + view.y}px`} style:font-size={`${size}px`}>{@html print(of.line.latex!)}</div>
 {/each}
 {#each open as { shown, doubt, l, r, b } (doubt.strokes.join(" "))}
-  <button type="button" class="unsure" aria-label="Which sign is this?" aria-expanded={hand.asked === doubt} style:left={`${l - 4}px`} style:top={`${b + 9}px`} style:width={`${r - l + 8}px`} onclick={() => ask(doubt)}></button>
+  <button type="button" class="unsure" aria-label="Which sign is this?" aria-expanded={hand.asked === doubt} style:left={`${l - 4}px`} style:top={`${b + 9}px`} style:width={`${r - l + 8}px`} onkeydown={(event) => { if (hand.asked === doubt) keydown(event); }} onclick={() => ask(doubt)}></button>
   {#if hand.asked === doubt}
     <div class="choice" role="group" aria-label="Which sign is this?" bind:this={choices} style:left={`${(l + r) / 2}px`} style:top={`${b + 18}px`}>
       {#each doubt.choices as choice (choice)}<button type="button" aria-label={spoken(parsed(choice).parts)} onkeydown={keydown} onclick={() => void hand.choose(shown, doubt, choice)}>{@html print(choice)}</button>{/each}

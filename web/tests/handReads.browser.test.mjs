@@ -160,6 +160,7 @@ describe("how it shows what it read", () => {
     const choices = page.getByRole("group", { name: "Which sign is this?" }).getByRole("button");
     assert.deepEqual(await choices.evaluateAll((all) => all.map((node) => [node.getAttribute("aria-label"), getComputedStyle(node).fontSize])), [["9", "26px"], ["q", "26px"]]);
     // Escape lets go of the question, not of the page.
+    await unsure(page).first().focus();
     await page.keyboard.press("Escape");
     await until(async () => (await choices.count()) === 0, "Escape let go of the question");
     await unsure(page).first().click();
