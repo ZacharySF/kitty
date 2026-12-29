@@ -7,7 +7,7 @@
 //! POST /api/notes/pages/<n>/hand         {lines: [{strokes, text, latex, unsure}], revision}: keeps readings; `revision`, up to
 //!                                        which nothing is left to read, or null
 //! POST /api/notes/pages/<n>/hand/settle  {id, latex, text, unsure, sign: {shape, choices, chosen}}: he chose
-//! POST /api/notes/pages/<n>/hand/date    {stroke, kind, item, day}: a line under a date made an entry; {stroke}: it is taken back
+//! POST /api/notes/pages/<n>/hand/date    {stroke, kind, item}: a line under a date made an entry; {stroke}: it is taken back
 //! GET  /api/notes/hand/next              {page}: the newest page with something left to read, or null
 //! GET  /api/notes/hand/spot?line=<id>    {strokes, text, latex, elements}: the ink around a line, for a small picture
 //! ```
@@ -98,11 +98,11 @@ fn lines(conn: &Connection, page: &str) -> Done<Vec<Value>> {
         .map(|row| Ok(json!({"id": row["id"], "strokes": parsed(&row["strokes"])?, "text": row["text"], "latex": row["latex"], "unsure": parsed(&row["unsure"])?}))).collect()
 }
 
-/// The entries made by lines under dates that still stand in the calendar, each on the day it is on now.
+/// The entries made by lines under dates that still stand in the calendar, each with its time now: a day, or an instant.
 fn dates(conn: &Connection, page: &str) -> Done<Vec<Value>> {
-    db::rows(conn, "SELECT d.stroke,d.kind,d.item,d.day FROM hand_dates d WHERE d.page_id=? \
-                    AND CASE d.kind WHEN 'event' THEN EXISTS(SELECT 1 FROM calendar_events e WHERE e.id=d.item AND e.deleted=0) \
-                                    ELSE EXISTS(SELECT 1 FROM calendar_tasks t WHERE t.id=d.item AND t.deleted=0) END", [page])
+    db::rows(conn, "SELECT d.stroke,d.kind,d.item,COALESCE(e.start,json_extract(t.data,'$.due')) AS start FROM hand_dates d \
+                    LEFT JOIN calendar_events e ON d.kind='event' AND e.id=d.item AND e.deleted=0 LEFT JOIN calendar_tasks t ON d.kind='task' AND t.id=d.item AND t.deleted=0 \
+                    WHERE d.page_id=? AND (e.id IS NOT NULL OR t.id IS NOT NULL)", [page])
         .map(|rows| rows.into_iter().map(Value::Object).collect())
 }
 
@@ -198,7 +198,7 @@ pub fn settle(conn: &Connection, root: &Path, number: i64, body: &Item) -> Done<
 
 /// `POST /api/notes/pages/<n>/hand/date`: the entry a line under a date made, or with the stroke alone that it was taken back.
 pub fn date(conn: &Connection, root: &Path, number: i64, body: &Item) -> Done<Value> {
-    body_keys(body, &["stroke", "kind", "item", "day"], &["stroke"])?;
+    body_keys(body, &["stroke", "kind", "item"], &["stroke"])?;
     on(root)?;
     let stroke = short(&body["stroke"], "a stroke")?;
     within(conn, true, || {
@@ -207,8 +207,7 @@ pub fn date(conn: &Connection, root: &Path, number: i64, body: &Item) -> Done<Va
         conn.execute("DELETE FROM hand_dates WHERE page_id=? AND stroke=?", [page, stroke])?;
         if let Some(item) = body.get("item") {
             let kind = body.get("kind").and_then(Value::as_str).filter(|kind| matches!(*kind, "event" | "task")).ok_or_else(|| bad("An entry is an event or a task"))?;
-            let day = body.get("day").and_then(Value::as_str).filter(|day| day.len() == 10).ok_or_else(|| bad("Expected the day"))?;
-            conn.execute("INSERT INTO hand_dates(page_id,stroke,kind,item,day) VALUES(?,?,?,?,?)", [page, stroke, kind, short(item, "an entry")?, day])?;
+            conn.execute("INSERT INTO hand_dates(page_id,stroke,kind,item) VALUES(?,?,?,?)", [page, stroke, kind, short(item, "an entry")?])?;
         }
         Ok(json!({"dates": dates(conn, page)?}))
     })

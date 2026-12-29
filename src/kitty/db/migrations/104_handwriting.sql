@@ -1,7 +1,7 @@
 -- What was read of the handwriting on drawing pages (server/src/notes/hand.rs; kitty.core.rika.hand asks the model).
 -- A page is named by its block, a stroke by its id on the page. Nothing here is a copy of what was written.
 CREATE TABLE hand_lines (
-    id      INTEGER PRIMARY KEY,
+    id      INTEGER PRIMARY KEY AUTOINCREMENT, -- never a number again: a window may still show the old line
     page_id TEXT NOT NULL,
     strokes TEXT NOT NULL,               -- the ids of its strokes, a JSON list
     ink     TEXT NOT NULL,               -- a hash of those strokes' ink: another ink has not been read
@@ -33,6 +33,5 @@ CREATE TABLE hand_dates (
     stroke  TEXT NOT NULL,
     kind    TEXT NOT NULL CHECK (kind IN ('event', 'task')),
     item    TEXT NOT NULL,
-    day     TEXT NOT NULL,               -- YYYY-MM-DD, as it was written
     PRIMARY KEY (page_id, stroke)
 );

@@ -2,9 +2,9 @@
 
 GET  /api/rika/hand                   ->  {handwriting: bool}
 POST /api/rika/hand {handwriting: bool}  ->  the same; ``kitty rika handwriting on`` does it too
-POST /api/rika/hand/read {picture: <base64 PNG>, lines: [{n, formula}]}  ->  {task}
-    The task's result is {lines: [{n, text, readings: [<LaTeX>, …]}]}. One runs at a time; another is refused with 409, and
-    the page asks again later. 403 while the switch is off; the demo sends nothing (409).
+POST /api/rika/hand/read {picture: <base64 PNG>, lines: [{n, formula}], quiet: bool}  ->  {task}
+    The task's result is {lines: [{n, text, readings: [<LaTeX>, …]}]}. One runs at a time, and beside it a `quiet` one, for an
+    old page; another is refused with 409, and the page asks again later. 403 while the switch is off; the demo sends nothing (409).
 """
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ def post(app, conn, path, body):
         return _state(app)
     if path != PREFIX + "/read":
         return None
-    if set(body) != {"picture", "lines"} or not isinstance(body["picture"], str):
+    if set(body) != {"picture", "lines", "quiet"} or not isinstance(body["picture"], str) or type(body["quiet"]) is not bool:
         raise _error(400, "Expected a picture and its lines")
     if app.settings.demo:
         raise _error(409, "The demo never calls a model")
@@ -73,4 +73,4 @@ def post(app, conn, path, body):
                 log.info("Handwriting was not read: %s", exc)
                 raise _error(503, "Handwriting was not read") from None
 
-    return {"task": app.tasks.start("handwriting", work)}
+    return {"task": app.tasks.start("handwriting-quiet" if body["quiet"] else "handwriting", work)}
