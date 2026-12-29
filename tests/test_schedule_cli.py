@@ -34,9 +34,11 @@ def test_crontab_quotes_working_directory(monkeypatch):
 
 
 @pytest.mark.parametrize("build", [schedule.home_manager, schedule.systemd_units, schedule.crontab])
-def test_every_format_also_reads_the_quick_list_each_hour(monkeypatch, build):
+def test_every_format_reads_the_quick_list_each_hour_when_asked(monkeypatch, build):
     monkeypatch.setattr(schedule.shutil, "which", lambda _: "/usr/bin/uv")
-    text = build(Path("/tmp/public"), times=("07:00",))
+    plain = build(Path("/tmp/public"), times=("07:00",))
+    assert "kaleb_index" not in plain and "hour" not in plain, "without the list's address it would fail every hour"
+    text = build(Path("/tmp/public"), times=("07:00",), hourly=True)
     quick = text.split("kitty discover --quick --source kaleb_index", 1)
     assert len(quick) == 2 and "kitty discover" in quick[0], "the full run comes first"
     assert "kitty refresh --missing-text --limit 25" in quick[1] and "triage" not in text

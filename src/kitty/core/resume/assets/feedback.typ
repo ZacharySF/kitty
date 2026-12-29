@@ -6,7 +6,7 @@
 
 #set document(title: data.title)
 #set page(paper: "us-letter", margin: (x: 0.7in, top: 0.7in, bottom: 0.8in), footer: text(8pt, quiet)[
-  A judgement with a range, not a measurement: nothing links it to interviews. The score is Kaleb Kim's (github.com/kalebtkim/internships).
+  A judgement with a range, not a measurement: nothing links it to interviews. The score is Kaleb Kim's (khobu.com).
   #h(1fr) #context counter(page).display("1 / 1", both: true)
 ])
 #set text(font: "Source Sans 3", size: 9.5pt)
