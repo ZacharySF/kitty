@@ -174,6 +174,8 @@ describe("the bar, away", () => {
     assert.equal(await shown(page), false, "it came for a pointer that stopped on the page");
     await page.mouse.move(600, 300);
     for (const x of [205, 125, 45]) await page.mouse.move(x, 300);
+    // The desktop app's engine tells the last place once more as the pointer leaves.
+    await page.evaluate(() => document.elementFromPoint(45, 300).dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse", clientX: 45, clientY: 300 })));
     await out(page);
     assert.deepEqual(problems, []);
     await context.close();

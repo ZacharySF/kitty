@@ -57,7 +57,7 @@
   let armed = true;
   let near = false;
   /** Where the mouse was at its last move, and how far that went to the left. */
-  let was = 0;
+  let was = 0, wasY = 0;
   let pace = 0;
   /** It flies to the left and may be out of the window by now. */
   let flown: ReturnType<typeof setTimeout> | undefined;
@@ -140,12 +140,16 @@
     else if (framed && event.clientX > reach()) framed = false;
     // Two steps, each long enough to be out of the window with one more, and then none: the desktop app's engine does not
     // tell that the pointer has left.
-    clearTimeout(flown);
-    const step = was - event.clientX, flies = step > event.clientX && pace > event.clientX;
-    was = event.clientX;
-    pace = step;
-    near = was < FAR && was < reach();
-    if (flies && was < FAR && !near && !event.buttons && !out) flown = setTimeout(() => { near = true; come(); }, FLOWN);
+    // As it leaves, the last place is told once more: that is no move.
+    if (event.clientX !== was || event.clientY !== wasY) {
+      clearTimeout(flown);
+      const step = was - event.clientX, flies = step > event.clientX && pace > event.clientX;
+      was = event.clientX;
+      wasY = event.clientY;
+      pace = step;
+      near = was < FAR && was < reach();
+      if (flies && was < FAR && !near && !event.buttons && !out) flown = setTimeout(() => { near = true; come(); }, FLOWN);
+    }
     // A press that goes to the edge draws or marks there; let go, it brings nothing.
     if (!near) armed = true;
     else if (event.buttons) armed = false;
