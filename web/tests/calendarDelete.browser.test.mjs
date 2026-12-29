@@ -100,6 +100,78 @@ test("hovering an event shows Delete in its top-right corner; pressing it remove
   await context.close();
 });
 
+/** A thing's x, its name and what is to be read of its time: the words, and the box around their letters. */
+const words = (thing) => thing.evaluate((node) => {
+  const box = ({ left, top, right, bottom }) => ({ left, top, right, bottom });
+  const lettered = (spans) => {
+    const all = spans.flatMap((span) => [...span.childNodes].filter((child) => child.nodeType === Node.TEXT_NODE && child.data.trim()));
+    return { text: all.map((child) => child.data).join(" ").replace(/\s+/g, " ").trim(), boxes: all.map((child) => { const range = document.createRange(); range.selectNodeContents(child); return box(range.getBoundingClientRect()); }) };
+  };
+  const seen = [...node.querySelectorAll(".when, .end")].filter((span) => getComputedStyle(span).opacity === "1");
+  return { whole: box(node.getBoundingClientRect()), wide: node.offsetWidth, x: box(node.querySelector(".event-x").getBoundingClientRect()),
+    name: lettered([...node.querySelectorAll(".words > span:not(.when)")]), time: lettered(seen) };
+});
+const still = (thing) => thing.evaluate((node) => Promise.all(node.getAnimations({ subtree: true }).map((animation) => animation.finished)));
+
+test("the x never covers the time: it steps aside whole, or only its start stands, and the name stays", async () => {
+  await clearEvents();
+  await kitty.request("/calendar/tasks", { title: "Pre-lab", due: at(15), timezone: zone });
+  await addEvent("Gym", 9, { end: at(9, 30) });
+  await addEvent("PHYS 206", 12, { start: at(12, 40), end: at(13, 10) });
+  await addEvent("Algebra", 10, { end: at(11, 30) });
+  await addEvent("Biology", 10, { end: at(11, 30) });
+  const { page, context, problems } = await calendar();
+  const check = async (title, wide, rest, pointed) => {
+    const thing = block(page, title), x = remove(thing, title), before = await words(thing);
+    assert.equal(before.wide, wide, `${title} is ${before.wide} px wide`);
+    assert.equal(before.time.text, rest, title);
+    for (const [how, reach, leave] of [
+      ["pointed at", () => thing.hover({ position: { x: 12, y: 12 } }), () => idle(page)],
+      ["by keyboard", () => thing.locator("button.words").focus(), () => page.evaluate(() => document.activeElement.blur())],
+    ]) {
+      await reach();
+      await until(() => shown(x), `${title}: the x shows`);
+      await still(thing);
+      const now = await words(thing);
+      assert.equal(now.time.text, pointed, `${title}, ${how}`);
+      assert.deepEqual(now.name, before.name, `${title}, ${how}: the name moved`);
+      for (const letters of now.time.boxes) {
+        assert.ok(letters.right <= now.x.left || letters.top >= now.x.bottom, `${title}, ${how}: the x ${JSON.stringify(now.x)} lies on the time ${JSON.stringify(letters)}`);
+        assert.ok(letters.left >= now.whole.left && letters.right <= now.whole.right && letters.bottom <= now.whole.bottom, `${title}, ${how}: the time is cut`);
+        assert.ok(letters.top >= now.name.boxes.at(-1).bottom - 4 || letters.left >= now.name.boxes[0].right + 4, `${title}, ${how}: the time lies on the name`);
+      }
+      await leave();
+      await until(async () => !(await shown(x)), `${title}: the x goes`);
+      await still(thing);
+      assert.deepEqual(await words(thing), before, `${title}, ${how}: the time does not come back`);
+    }
+  };
+  // Seven columns of 164 px, and one half as wide where two stand side by side.
+  await page.setViewportSize({ width: 1292, height: 850 });
+  await until(async () => (await block(page, "Gym").evaluate((node) => node.offsetWidth)) === 164, "the columns are 164 px wide");
+  await check("Gym", 164, "9:00 – 9:30", "9:00 – 9:30");
+  await check("PHYS 206", 164, "12:40 – 1:10", "12:40");
+  await check("Biology", 78, "10:00 – 11:30", "10:00 – 11:30");
+  await check("Pre-lab", 164, "", "");
+  // Room for the x beside both.
+  await page.setViewportSize({ width: 1537, height: 850 });
+  await until(async () => (await block(page, "Gym").evaluate((node) => node.offsetWidth)) === 199, "the columns are 199 px wide");
+  await check("PHYS 206", 199, "12:40 – 1:10", "12:40 – 1:10");
+  // Dragged it has no x, and says all of its time.
+  await page.setViewportSize({ width: 1292, height: 850 });
+  await until(async () => (await block(page, "PHYS 206").evaluate((node) => node.offsetWidth)) === 164, "the columns are 164 px wide");
+  const { x, y } = await block(page, "PHYS 206").boundingBox();
+  await page.mouse.move(x + 12, y + 12);
+  await page.mouse.down();
+  await page.mouse.move(x + 12, y + 60, { steps: 4 });
+  await still(block(page, "PHYS 206"));
+  assert.match((await words(block(page, "PHYS 206"))).time.text, /–/, "a dragged class hides its end");
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
 test("clicking an event opens it; Delete then removes it", async () => {
   await addEvent("Press Delete", 3);
   const { page, context, problems } = await calendar();

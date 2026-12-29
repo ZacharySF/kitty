@@ -5,7 +5,7 @@
 import { addDays, clockOf, dateAt, daysApart, inLanes, weekStart } from "./dates.ts";
 import type { Spot } from "./drag.ts";
 import type { Item } from "./items.ts";
-import { fitWords, type Measure, type Words } from "./words.ts";
+import { ASIDE, fitWords, type Measure, type Words } from "./words.ts";
 import type { CalendarView } from "./views.ts";
 import type { Rect } from "./zoom.ts";
 
@@ -99,7 +99,7 @@ export function columns(view: "day" | "week", days: string[], items: Items, page
   const boxes: Box[] = [], labels: Label[] = [], more: Sheet["more"] = [];
   /** The words of a thing in a band `room` wide, in at most `most` lines: up to its right edge before they break. */
   const words = (item: Item, room: number, most: number) =>
-    fitWords(item.title, item.kind === "event" ? item.when : "", room - insetOf(room) - (item.kind === "task" ? CHECK + CHECK_GAP : 0), most, size, measure, insetOf(room) + (room > ROOMY ? 22 : 0), room >= BESIDE);
+    fitWords(item.title, item.kind === "event" ? item.when : "", room - insetOf(room) - (item.kind === "task" ? CHECK + CHECK_GAP : 0), most, size, measure, insetOf(room) + (room > ROOMY ? ASIDE : 0), room >= BESIDE);
   const lines = (said: Words) => Math.max(1, said.name.length + (said.beside ? 0 : said.when.length));
 
   // What lasts all day stands under the days' names, at most a third of the page of it.

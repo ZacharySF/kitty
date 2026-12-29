@@ -104,7 +104,7 @@ test("days with more for the whole day than there is room for are counted, all o
 test("the time goes beside its name, else under it, and nothing is cut before that", () => {
   const size = { name: 14, when: 14 };
   const fit = (name, width, most, spare) => fitWords(name, "9:35 – 10:50", width, most, size, (text) => text.length * 7, spare);
-  assert.deepEqual(fit("CSCE 222", 160, 3), { name: ["CSCE 222"], when: ["9:35 – 10:50"], beside: true });
+  assert.deepEqual(fit("CSCE 222", 160, 3), { name: ["CSCE 222"], when: ["9:35 – 10:50"], beside: true, start: "9:35" });
   assert.deepEqual(fit("CSCE 222", 160, 3, 30), { name: ["CSCE 222"], when: ["9:35 – 10:50"], beside: false }, "the x has no room");
   assert.deepEqual(fitWords("CSCE 222", "9:35 – 10:50", 160, 3, size, (text) => text.length * 7, 0, false).beside, false, "in a narrow column it stands under it");
   assert.deepEqual(fitWords("CSCE 222", "9:35 – 10:50", 160, 1, size, (text) => text.length * 7, 0, false).beside, true, "but beside it where there is one line");
@@ -112,6 +112,16 @@ test("the time goes beside its name, else under it, and nothing is cut before th
   assert.deepEqual(fit("ENGR 216 lab", 63, 2), { name: ["ENGR 216", "lab"], when: [], beside: false }, "the name goes before the time");
   assert.deepEqual(wrap("Finish the write-up", 49, 2, (t) => t.length * 7), { lines: ["Finish", "the wr…"], cut: true });
   assert.deepEqual(wrap("Thermodynamics", 49, 3, (t) => t.length * 7).lines, ["Thermod", "ynamics"]);
+});
+
+test("where the x has no room beside the whole time, its start does", () => {
+  const size = { name: 14, when: 14 };
+  const fit = (name, when, width, most = 1, spare = 0) => fitWords(name, when, width, most, size, (text) => text.length * 7, spare);
+  // 20 letters are 140 px. The time steps 22 aside and may then come as near its name as 6.
+  assert.equal(fit("CSCE 222", "9:35 – 10:50", 168).start, undefined);
+  assert.deepEqual(fit("CSCE 222", "9:35 – 10:50", 167), { name: ["CSCE 222"], when: ["9:35 – 10:50"], beside: true, start: "9:35" });
+  assert.equal(fit("CSCE 222", "9:35 – 10:50", 176, 1, 9).start, "9:35", "the edge's own room is none for the x");
+  assert.equal(fit("CSCE 222", "9:35 – 10:50", 174, 3, 22).start, undefined, "in a wide one the x has its own room");
 });
 
 test("a drag keeps the length and stands on five minutes; it trades hours for whole days and back", () => {
