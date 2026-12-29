@@ -2,15 +2,15 @@
  * What of a page is given to be read, and what a reading of it says about its strokes: which lines there are, which of them
  * nobody has read yet, which strokes a word is, and what a line drawn under words lies under. Strokes only; nothing is read.
  */
-import { isStroke, type CanvasElement } from "../notesCanvas.ts";
+import type { CanvasElement } from "../notesCanvas.ts";
 import { fractionAt, heightOf, isLevel, lineOnPage, markOf, median, type Mark, type Room } from "./marks.ts";
 import { writtenLines, type Stroke } from "./neater.ts";
 
 /** A line of writing: its strokes from left to right, and the room they take. */
 export type WrittenLine = Mark & { of: Stroke[] };
 const lineOf = (of: Stroke[]): WrittenLine => ({ ...markOf(of.flatMap((mark) => mark.line)), of });
-/** The pen's strokes as marks; a marker's band is no writing. */
-export const marksOf = (elements: readonly CanvasElement[]): Stroke[] => elements.filter((e) => e.kind === "pen" && isStroke(e)).map((e) => ({ ...markOf(lineOnPage(e)), id: e.id }));
+/** The pen's strokes as marks; a marker's band is no writing, and what Rika put there is not his. */
+export const marksOf = (elements: readonly CanvasElement[]): Stroke[] => elements.filter((e) => e.kind === "pen" && !e.by).map((e) => ({ ...markOf(lineOnPage(e)), id: e.id }));
 
 /** Whether two parts stand in one line: at one height and near, or the smaller hangs on the larger as an index does. */
 function together(a: WrittenLine, b: WrittenLine, tall: number): boolean {

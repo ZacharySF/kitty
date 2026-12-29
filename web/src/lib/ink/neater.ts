@@ -198,7 +198,7 @@ const TIMES = 4;
 /** Where every stroke goes, by its id. `elements` in the order they were written; what stays as it is, is not among them. */
 export function neaten(elements: readonly CanvasElement[]): Map<string, Matrix> {
   const out = new Map<string, Matrix>();
-  let marks = elements.filter((e) => e.kind === "pen").map((e): Stroke => ({ ...markOf(lineOnPage(e)), id: e.id }));
+  let marks = elements.filter((e) => e.kind === "pen" && !e.by).map((e): Stroke => ({ ...markOf(lineOnPage(e)), id: e.id }));
   const before = new Map(marks.map((mark) => [mark.id, mark]));
   for (let time = 0; time < TIMES && marks.length; time++) {
     const ways = once(marks);
