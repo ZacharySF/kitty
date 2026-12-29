@@ -29,9 +29,9 @@ export type QuickPlan = {
 
 const minutesOf = (wall: string) => Number(wall.slice(11, 13)) * 60 + Number(wall.slice(14, 16));
 
-/** The typed phrase wins; the slot fills whatever it leaves out (an hour when only a start is known). */
-export function planQuick(text: string, today: string, slot: QuickSlot): QuickPlan {
-  const parsed = parseQuickEvent(text, today);
+/** The typed phrase wins, its weekdays counted from the day `from` on; the slot fills whatever it leaves out (an hour when only a start is known). */
+export function planQuick(text: string, today: string, slot: QuickSlot, from: string): QuickPlan {
+  const parsed = parseQuickEvent(text, today, from);
   const timedSlot = slot.start.length > 10;
   const slotLength = timedSlot && slot.end && slot.end.length > 10
     ? (Date.parse(`${slot.end}:00Z`) - Date.parse(`${slot.start}:00Z`)) / 60000

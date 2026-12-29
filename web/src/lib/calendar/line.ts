@@ -14,8 +14,11 @@ export type Said =
 
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 
-/** `text` read on `today`; what it leaves out comes from `at`, the day in view or the time pressed on. */
-export function readLine(text: string, today: string, at: QuickSlot): Said | null {
+/**
+ * `text` read on `today`; what it leaves out comes from `at`, the day in view or the time pressed on. A bare weekday is
+ * the first one from the day `from` on (`weekdaysFrom`).
+ */
+export function readLine(text: string, today: string, at: QuickSlot, from: string): Said | null {
   const said = text.trim().toLowerCase();
   if (!said) return null;
   const view = VIEWS.find((one) => one.id === said);
@@ -28,9 +31,9 @@ export function readLine(text: string, today: string, at: QuickSlot): Said | nul
     const [thisYear, thisMonth] = [Number(today.slice(0, 4)), Number(today.slice(5, 7))];
     return { does: "go", day: `${year ?? thisYear + (month < thisMonth ? 1 : 0)}-${String(month).padStart(2, "0")}-01`, to: "month" };
   }
-  const plan = planQuick(text, today, at);
+  const plan = planQuick(text, today, at, from);
   if (!plan.title) {
-    const { date, start } = parseQuickEvent(text, today);
+    const { date, start } = parseQuickEvent(text, today, from);
     return date && start === null ? { does: "go", day: date, to: "day" } : null;
   }
   return { does: "add", plan, event: plan.start !== null || plan.whole || plan.endDay > addDays(plan.day, 1) };

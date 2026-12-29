@@ -1,5 +1,5 @@
 /** Natural-language event text: "lunch with Mira fri 12:30 at Café Rose". */
-import { addDays } from "./dates.ts";
+import { addDays, weekStart } from "./dates.ts";
 
 export type QuickEvent = {
   /** Text left once recognised pieces are removed, first letter capitalised. */
@@ -50,8 +50,8 @@ function clock(h: string | undefined, m: string | undefined, ampm: string | unde
 const real = (iso: string) => { const d = new Date(`${iso}T12:00:00Z`); return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(iso); };
 const weekday = (word: string) => WEEKDAYS.findIndex((w) => w.startsWith(word.slice(0, 3)));
 
-/** Parses `text` relative to `today` (`YYYY-MM-DD`). */
-export function parseQuickEvent(text: string, today: string): QuickEvent {
+/** Parses `text` relative to `today` (`YYYY-MM-DD`); a bare weekday is the first one from the day `from` on. */
+export function parseQuickEvent(text: string, today: string, from = addDays(today, 1)): QuickEvent {
   const thisYear = Number(today.slice(0, 4));
   /** The day a "mar 8" names: with its year, else the next one. */
   const dated = (m: RegExpExecArray) => {
@@ -69,7 +69,8 @@ export function parseQuickEvent(text: string, today: string): QuickEvent {
   }
   found.sort((a, b) => a.start - b.start);
 
-  const todayIndex = (new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7;
+  /** The first `target` (0 is Monday) from `day` on. */
+  const first = (target: number, day: string) => { const found = addDays(weekStart(day), target); return found < day ? addDays(found, 7) : found; };
   const result: QuickEvent = { title: "", date: null, start: null, end: null, minutes: null, whole: false, where: "", rrule: "", repeat: "" };
   for (const { m, rule } of found) {
     if (rule === "repeat") {
@@ -89,8 +90,8 @@ export function parseQuickEvent(text: string, today: string): QuickEvent {
       if (word === "tomorrow" || word === "tmr") result.date = addDays(today, 1);
       else if (word === "today" || word === "tonight") result.date = today;
       else {
-        const target = weekday(word.replace(/^next\s+/, ""));
-        result.date = addDays(today, ((target - todayIndex + 7) % 7 || 7) + (word.startsWith("next") ? 7 : 0));
+        const next = /^next\s+/, target = weekday(word.replace(next, ""));
+        result.date = next.test(word) ? first(target, addDays(today, 8)) : first(target, from);
       }
     } else if (rule === "range") {
       result.start = clock(m[1], m[2], m[3] ?? m[6]);

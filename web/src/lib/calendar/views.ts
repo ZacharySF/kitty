@@ -25,6 +25,14 @@ export function viewDays(view: CalendarView, anchor: string): string[] {
   return Array.from({ length: count }, (_, i) => addDays(first, i));
 }
 
+/** Whether `day` is on screen; a month's shows no day of the months around it. */
+export const onScreen = (view: CalendarView, anchor: string, day: string) =>
+  view === "month" ? day.slice(0, 7) === anchor.slice(0, 7) : viewDays(view, anchor).includes(day);
+
+/** The day a weekday said alone counts from: tomorrow while today is on screen, else the first day there. */
+export const weekdaysFrom = (view: CalendarView, anchor: string, today: string) =>
+  onScreen(view, anchor, today) ? addDays(today, 1) : view === "month" ? `${anchor.slice(0, 8)}01` : viewDays(view, anchor)[0];
+
 /** `anchor` moved one period on (`step` 1) or back (-1). */
 export function stepDate(view: CalendarView, anchor: string, step: number): string {
   if (view !== "month" && view !== "year") return addDays(anchor, step * (view === "week" ? 7 : view === "agenda" ? 31 : 1));

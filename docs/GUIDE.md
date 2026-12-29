@@ -396,7 +396,8 @@ the foot with a line to write in and a pill. The short line under the pill folds
 
 **Adding.** Start typing anywhere, or press an empty time or drag over several, and write a phrase such as
 `physics lab wed 8`, `gym tue 6pm 1h` or `lunch with Mira fri 12:30 at Café Rose every week`. It stands faintly
-where it will land; Enter puts it there, Escape takes it away. With a time, `all day` or several days it is an
+where it will land; Enter puts it there, Escape takes it away. A weekday is the one on the days you look at, or the
+next one when today is among them; `next tue` and `tomorrow` always count from today. With a time, `all day` or several days it is an
 event, else a task.
 
 **Going somewhere.** The same line takes `day`, `week`, `month`, `year`, `agenda`, `plan`, `today`, `next`, `back`, a
