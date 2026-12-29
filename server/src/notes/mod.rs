@@ -20,6 +20,7 @@
 //! GET  /api/notes/sounds/<block>/<ms>           a sound (crate::notes::route)
 //! GET  /api/notes/attachments/<32 hex>          the registered PNG (crate::notes::route)
 //! POST /api/notes/{daily, resolve, reorder, folders, notebooks, pages, preferences, cleanup}
+//! POST /api/notes/sheet                         what was written over the screen, as a page (crate::notes::sheet)
 //! POST /api/notes/trash[/restore]               several things of any kind, at once (crate::notes::trash)
 //! POST /api/notes/folders/<n>[/delete], /api/notes/notebooks/<n>
 //! POST /api/notes/pages/<n>[/viewport|/delete|/organize|/box|/sound]
@@ -35,6 +36,7 @@ mod formulas;
 pub(crate) mod hand;
 mod library;
 mod outline;
+mod sheet;
 mod sounds;
 mod trash;
 
@@ -323,6 +325,7 @@ fn post(ctx: &Ctx, path: &str, body: &Map<String, Value>) -> Done<Option<Value>>
             crate::packs::write_atomic(&ctx.root.join("data"), "pen-check.json", &bytes).map_err(|_| internal())?;
             json!({"file": "data/pen-check.json"})
         }
+        "/api/notes/sheet" => sheet::add(conn, &ctx.root.join("data"), body)?,
         "/api/notes/trash" => trash::delete(conn, body)?,
         "/api/notes/trash/restore" => trash::restore(conn, body)?,
         "/api/notes/cleanup" => {

@@ -212,6 +212,38 @@ def test_a_class_has_one_formula_sheet_read_off_its_pages(workspace, front):
             call(path, body)
 
 
+def test_what_was_written_over_the_screen_becomes_one_page_with_its_picture(workspace, front):
+    # A stroke as desktop/src/sheet/keep.rs hands it over.
+    ink = "AWQJAKwCAAAAAAAAAKAftSAAAAAAAAAAAACABIAE/gMABAAFGAABOwAHAAAQAQIBAgECAQ=="
+    stroke = lambda at, **more: {"id": f"sheet-{at}", "kind": "pen", "nib": "even", "layer": "default", "x": 300.5, "y": 220, "w": 12, "h": 6, "color": "#ff6b5e", "fill": "none", "width": 3, "at": at, "ink": ink, **more}
+    at = 1798000000000
+    sheet = {"at": at, "title": " Lecture 4.pdf ", "width": 1536, "height": 960, "strokes": [stroke(at), stroke(at + 900)], "picture": image_data()}
+    page = front("/api/notes/sheet", sheet)
+    when = datetime.fromtimestamp(at / 1000)
+    assert page["title"] == f"Lecture 4.pdf, {when:%B} {when.day} at {when.hour % 12 or 12}:{when:%M} {when:%p}"
+    screen, *strokes = page["document"]["elements"]
+    assert (screen["kind"], screen["layer"], screen["w"], screen["h"]) == ("image", "screen", 1536, 960)
+    # Nothing he writes, moves or rubs out there touches the picture.
+    assert [(layer["id"], layer["locked"]) for layer in page["document"]["layers"]] == [("screen", True), ("default", False)]
+    assert [(item["at"], item["ink"], item["nib"]) for item in strokes] == [(at, ink, "even"), (at + 900, ink, "even")]
+    kept = workspace.settings.root / "data" / "notes-attachments" / f"{screen['attachment']}.png"
+    assert kept.read_bytes() == base64.b64decode(sheet["picture"]) and kept.stat().st_mode & 0o777 == 0o600
+    assert notes.attachment_bytes(workspace.conn, workspace.settings.root / "data", screen["attachment"]) == kept.read_bytes()
+    # Handed over again it is the page there is; the next one goes into the same notebook, and without a picture it is only the strokes.
+    assert front("/api/notes/sheet", sheet)["id"] == page["id"]
+    for refused in (None, base64.b64encode(b"no picture").decode()):
+        at += 60_000
+        other = front("/api/notes/sheet", {**sheet, "at": at, "title": "", "strokes": [stroke(at)], "picture": refused})
+        assert other["notebook_id"] == page["notebook_id"] and [item["kind"] for item in other["document"]["elements"]] == ["pen"]
+        assert ", " not in other["title"]
+    assert len(list(kept.parent.iterdir())) == 1
+    for bad in ({"strokes": []}, {"at": 0}, {"picture": 7}, {"width": 0}, {"strokes": [stroke(at, ink="?")], "at": at + 5}, {"more": 1}):
+        with pytest.raises(APIError) as refused:
+            front("/api/notes/sheet", {**sheet, **bad})
+        assert refused.value.status == 400
+    assert len(list(kept.parent.iterdir())) == 1, "a refused sheet leaves no picture behind"
+
+
 def test_a_pen_check_is_kept_as_one_file_of_the_workspace(workspace, front):
     kept = workspace.settings.root / "data" / "pen-check.json"
     for rate in (133, 240):
@@ -279,7 +311,7 @@ def test_script_svg_and_oversize_storage_cannot_register(workspace, monkeypatch)
     with pytest.raises(notes.NotesError):
         notes.register(workspace.conn, workspace.settings.data_dir, base64.b64encode(b"<svg onload='alert(1)'/>").decode(), "bad.svg")
     monkeypatch.setattr(notes, "MAX_STORAGE_BYTES", 1)
-    with pytest.raises(notes.NotesError, match="128 MiB"):
+    with pytest.raises(notes.NotesError, match="1 GiB"):
         notes.register(workspace.conn, workspace.settings.data_dir, image_data(), "too-big.png")
     assert workspace.conn.execute("SELECT COUNT(*) FROM note_attachments").fetchone()[0] == 0
     assert list((workspace.settings.data_dir / "notes-attachments").iterdir()) == []

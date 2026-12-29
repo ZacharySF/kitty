@@ -29,7 +29,7 @@ MAX_SAMPLES = 20_000
 NIBS = frozenset({"even", "broad", "brush", "fresh", "fountain", "ball", "pencil"})
 MAX_SLIDES = 1000
 MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024
-MAX_STORAGE_BYTES = 128 * 1024 * 1024
+MAX_STORAGE_BYTES = 1024 * 1024 * 1024
 MAX_IMPORT_BYTES = 12 * 1024 * 1024
 MAX_PAGES = 500
 MAX_PIXELS = 16_000_000
@@ -770,7 +770,7 @@ def register(conn: sqlite3.Connection, data_dir: Path, data: Any, name: Any) -> 
         with transaction(conn):
             used, count = _storage_usage(conn, root)
             if used + sum(len(data) for data, _, _ in rasters) > MAX_STORAGE_BYTES or count + len(rasters) > 1000:
-                raise NotesError("Local references exceed 128 MiB or 1000 images; remove unused references first")
+                raise NotesError("Local references exceed 1 GiB or 1000 images; remove unused references first")
             result = []
             for index, (pixels, width, height) in enumerate(rasters):
                 aid = uuid.uuid4().hex
