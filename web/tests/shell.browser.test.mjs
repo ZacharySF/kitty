@@ -216,6 +216,21 @@ describe("the bar, away", () => {
     await context.close();
   });
 
+  test("Escape in the field gives the keyboard to the page when nothing had it before", async () => {
+    const { page, problems, context } = await open("calendar");
+    await place(page, "Calendar").waitFor();
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press("Control+k");
+    await page.waitForFunction(() => document.activeElement?.matches(".side .field input"));
+    await page.keyboard.press("Escape");
+    await gone(page);
+    assert.equal(await page.evaluate(() => document.activeElement.id), "main-content", "what is typed next lands in the hidden field");
+    await page.keyboard.press("n");
+    await page.waitForFunction(() => document.activeElement?.matches("main input, main textarea, [role=dialog] input"));
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
   test("it never comes by accident: with a button held, with the pen near, or in full screen", async () => {
     const { page, problems, context } = await open("goals");
     await page.locator(".page-head").waitFor();
