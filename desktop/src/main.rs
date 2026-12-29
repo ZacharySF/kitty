@@ -9,8 +9,12 @@ mod pen;
 #[cfg(target_os = "linux")]
 mod pointer;
 mod resumes;
+#[cfg(target_os = "linux")]
+mod sheet;
 mod update_lifecycle;
 mod updates;
+#[cfg(target_os = "linux")]
+mod wall;
 mod workspace_path;
 
 use std::{
@@ -94,6 +98,9 @@ struct Desktop {
     /// Hands this launch's UI secret to every rika! window (`owner::window_script`).
     window_script: String,
     next_note: AtomicU64,
+    /// The clear sheet over every program.
+    #[cfg(target_os = "linux")]
+    sheet: Option<sheet::Sheet>,
 }
 
 fn workspace() -> Result<PathBuf, String> {
@@ -184,6 +191,18 @@ fn wants_background(args: &[String]) -> bool {
 
 fn wants_quick_note(args: &[String]) -> bool {
     args.iter().skip(1).any(|arg| arg == "--quick-note")
+}
+
+/// `--sheet`: brings the clear sheet over the screen or puts it away, in the rika! that runs. Where none runs one starts
+/// hidden, as at login.
+fn wants_sheet(args: &[String]) -> bool {
+    args.iter().skip(1).any(|arg| arg == "--sheet")
+}
+
+fn toggle_sheet(app: &tauri::AppHandle) {
+    #[cfg(target_os = "linux")]
+    if let Some(sheet) = app.try_state::<Desktop>().as_ref().and_then(|state| state.sheet.as_ref()) { sheet.toggle(); }
+    let _ = app;
 }
 
 /// `--safe`: every window opens without the build's custom CSS and theme overrides
@@ -479,6 +498,11 @@ fn desktop_command(app: &tauri::AppHandle, notices: Option<&notifications::Notic
         owner::Command::Quit => request_quit(app),
         owner::Command::Restart => request_stop(app, true),
         owner::Command::OpenSkill(path) => open_skill(&path),
+        owner::Command::Wall(on) => {
+            #[cfg(target_os = "linux")]
+            wall::show(app, on);
+            let _ = on;
+        }
         // Applied by the backend reader thread itself (start_backend); never queued here.
         owner::Command::AllowFrame(_) => {}
     }
@@ -516,7 +540,7 @@ fn main() {
     if resumes::wanted(std::env::args()) { return resumes::run(context); }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            if wants_quick_note(&args) { open_quick_note(app, "quick-note".into()) } else { show(app) }
+            if wants_sheet(&args) { toggle_sheet(app) } else if wants_quick_note(&args) { open_quick_note(app, "quick-note".into()) } else { show(app) }
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -525,7 +549,9 @@ fn main() {
             {
                 neutral_xft_dpi();
                 app.handle().plugin(pointer::every_move())?;
-                app.handle().plugin(pen::every_sample())?;
+                app.handle().plugin(pen::every_sample(|app, over, first| {
+                    if let Some(sheet) = app.try_state::<Desktop>().as_ref().and_then(|state| state.sheet.as_ref()) { sheet.over_rika(over, first); }
+                }))?;
             }
             let root = workspace().map_err(std::io::Error::other)?;
             fs::create_dir_all(root.join(".private"))?;
@@ -560,7 +586,8 @@ fn main() {
             let autostart_dir = autostart::unit_dir(std::env::var_os("XDG_CONFIG_HOME"), std::env::var_os("HOME"))
                 .filter(|dir| background_available && autostart::available(Some(dir)));
             let autostart_on = autostart_dir.as_deref().is_some_and(autostart::enabled);
-            let hidden = background_available && wants_background(&std::env::args().collect::<Vec<_>>());
+            let arguments = std::env::args().collect::<Vec<_>>();
+            let hidden = background_available && (wants_background(&arguments) || wants_sheet(&arguments));
             app.manage(Desktop {
                 backend: Mutex::new(backend),
                 background: AtomicBool::new(background && background_available),
@@ -570,6 +597,8 @@ fn main() {
                 lifecycle: Mutex::new(update_lifecycle::Lifecycle::default()), preferences,
                 root: root.clone(), origin: origin.clone(), frames: frames.clone(), window_script: window_script.clone(),
                 next_note: AtomicU64::new(1),
+                #[cfg(target_os = "linux")]
+                sheet: sheet::Sheet::start(&root, sheet::Server { origin: origin.clone(), secret }).ok(),
             });
             report_desktop(app.handle());
             let navigation_origin = origin.clone();
@@ -598,6 +627,10 @@ fn main() {
                     PermissionKind::Microphone => PermissionResponse::Allow,
                     _ => PermissionResponse::Default,
                 })
+                .on_page_load(|_window, _load| {
+                    #[cfg(target_os = "linux")]
+                    if _load.event() == tauri::webview::PageLoadEvent::Finished { wall::tell(_window.app_handle()); }
+                })
                 .on_new_window(move |url, _features| {
                     match quick_note_target(&url, &note_origin) {
                         Some(fragment) => open_quick_note(&note_app, fragment),
@@ -607,10 +640,14 @@ fn main() {
                 }).build()?;
             #[cfg(target_os = "linux")]
             dropped::watch(&window)?;
+            #[cfg(target_os = "linux")]
+            wall::watch(app.handle());
             let handle = app.handle().clone();
             window.on_window_event(move |event| {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
+                    #[cfg(target_os = "linux")]
+                    wall::show(&handle, false);
                     if handle.state::<Desktop>().background.load(Ordering::SeqCst) {
                         if let Some(window) = handle.get_webview_window("main") { let _ = window.hide(); }
                     } else { request_quit(&handle); }
@@ -639,9 +676,10 @@ fn main() {
                     desktop_command(&handle, notices.as_ref(), command);
                 }
             });
-            if wants_quick_note(&std::env::args().collect::<Vec<_>>()) {
+            if wants_quick_note(&arguments) {
                 open_quick_note(app.handle(), "quick-note".into());
             }
+            if wants_sheet(&arguments) { toggle_sheet(app.handle()); }
             Ok(())
         })
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -797,5 +835,7 @@ mod tests {
         assert!(wants_safe_mode(&args(&["kitty-workspace", "--safe"])));
         assert!(!wants_safe_mode(&args(&["kitty-workspace"])));
         assert!(!wants_safe_mode(&args(&["--safe"])));
+        assert!(wants_sheet(&args(&["kitty-workspace", "--workspace", "/w", "--sheet"])));
+        assert!(!wants_sheet(&args(&["--sheet"])) && !wants_sheet(&args(&["kitty-workspace", "--sheets"])));
     }
 }

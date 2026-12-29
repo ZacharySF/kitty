@@ -30,6 +30,11 @@ gtk = "0.18"
 webkit2gtk = "=2.0.2"
 # Files dropped on the window are handed to the page in it.
 base64 = "0.22"
+# The sheet over every program (sheet/): its own connection to the compositor, in Rust alone, and the picture of the screen.
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+png = "0.18"
 # System notifications over D-Bus (already linked through tauri-plugin-single-instance).
 zbus = "5"
 
