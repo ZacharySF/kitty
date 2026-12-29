@@ -89,6 +89,8 @@
     if (!side.contains(document.activeElement)) return;
     if (!back || !from?.isConnected) return document.getElementById("main-content")?.focus({ preventScroll: true });
     from.focus({ preventScroll: true });
+    // Nothing had it: the body takes no focus, and what is typed next would land in the hidden field.
+    if (side.contains(document.activeElement)) return document.getElementById("main-content")?.focus({ preventScroll: true });
     if (words && from.contains(words.startContainer)) document.getSelection()?.setBaseAndExtent(words.startContainer, words.startOffset, words.endContainer, words.endOffset);
   }
   /** Puts it away for what was chosen in it; `back` gives the keyboard to what had it before. */

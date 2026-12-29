@@ -540,7 +540,8 @@ describe("nothing is lost or in the way", () => {
     await list(page).waitFor();
     // Search finds the one that is open behind the list.
     await (await openSearch(page)).fill("Linked on a phone");
-    await page.getByRole("option", { name: /Linked on a phone/ }).first().click();
+    // By its start: Rika's row has the words too, and is there before the index has answered.
+    await page.getByRole("option", { name: /^Linked on a phone/ }).first().click();
     await quickText(page).waitFor();
     await page.getByRole("button", { name: "All notes", exact: true }).click();
     await page.route("**/api/notes", (route) => route.fulfill({ status: 500, json: { error: "Synthetic loading failure" } }));

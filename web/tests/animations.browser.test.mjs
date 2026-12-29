@@ -16,7 +16,7 @@ async function open(appearance = {}) {
   // Everything that starts moving from here on, by what it is and what moves.
   await opened.page.evaluate(() => {
     window.__moved = [];
-    document.addEventListener("animationstart", (event) => window.__moved.push([event.animationName, event.target.matches(".page-body > *")]), true);
+    document.addEventListener("animationstart", (event) => window.__moved.push([event.animationName, event.target.matches(".page-body > *"), `${event.target.className} ${event.target.getAttribute("aria-label")}`]), true);
   });
   return opened;
 }
@@ -32,7 +32,7 @@ test("a page rises into place once, and then nothing on it moves", async () => {
   await page.waitForFunction(() => window.__moved.some(([name, isPage]) => isPage && name === "anim-rise"));
   await page.waitForTimeout(900);
   const rises = (await page.evaluate(() => window.__moved)).filter(([name, isPage]) => isPage && name === "anim-rise");
-  assert.equal(rises.length, 1, `the page arrived ${rises.length} times`);
+  assert.equal(rises.length, 1, `the page arrived ${rises.length} times: ${rises.map(([, , what]) => what).join(", ")}`);
   assert.equal(await moving(page), 0, "something is still moving after the page arrived");
   assert.deepEqual(problems, []);
   await context.close();

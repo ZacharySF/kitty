@@ -63,7 +63,7 @@
 /* Cat ears: the place you are in grows two. The list of places clips, so its first row
    gets the room above it, taken back from the gap over the list. */
 :root[data-theme="blossom"]:not([data-motif="off"]) .side .places {
-  margin-top: -6px;
+  margin-top: 8px;
   padding-top: 6px;
 }
 :root[data-theme="blossom"]:not([data-motif="off"]) .side .place[aria-current="page"]::after {
