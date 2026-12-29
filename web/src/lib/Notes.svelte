@@ -1950,6 +1950,7 @@
         return;
       }
       const hit = typed?.hits.find((one) => one.page === pageId);
+      if (hit && (show instanceof Winking || show instanceof Turning)) endShow(true);
       const lit = hit && !show ? hand.light(hit, typed!.words, true) : null;
       if (!lit) hand.unlight(true);
       sought.here = lit && inSight(lit) ? hit!.line : 0;

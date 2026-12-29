@@ -150,8 +150,8 @@ describe("how it shows what it read", () => {
 
   test("where two readers differ stands a dotted line under that sign alone; pressed and chosen it is settled, and his next 9 is not asked about", async (t) => {
     await allow(true);
-    const four = write("x=9", 200, 200, 50), id = await note("Nine", four);
-    const { page, give, canvas, asked, elements } = await open(t, id, formula("x=9", "x=q"));
+    const four = write("x=9", 200, 200, 50), said = write("some words", 200, 620, 40), id = await note("Nine", [...four, ...said]);
+    const { page, give, canvas, asked, elements } = await open(t, id, (lines, i) => (i ? formula("x=9", "x=q")(lines) : lines.map(({ n }) => (n < lines.length ? { n, text: n === 1 ? "" : "some words", readings: [] } : { n, text: "x=9", readings: ["x=9", "x=q"] }))));
     await give(lifted(along([900, 600], [960, 600])));
     await unsure(page).first().waitFor();
     const nine = four.at(-1), box = await canvas.boundingBox(), mark = await unsure(page).first().boundingBox();
@@ -166,12 +166,20 @@ describe("how it shows what it read", () => {
     await choices.nth(1).click();
     await until(async () => (await unsure(page).count()) === 0, "the question went");
     await until(async () => (await call(`/notes/pages/${id}/hand`)).lines.some((one) => one.latex === "x=q" && !one.unsure.length), "it was kept");
+    // The words beside it are still those: only the one that is looked for is bright.
+    const lit = () => canvas.evaluate((node, [x, y, w, h]) => { const { data } = node.getContext("2d").getImageData(x, y, w, h); return data.some((value, i) => i % 4 === 0 && value > 225); }, [195, 575, 90, 50]);
+    assert.equal(await lit(), true);
+    await (await openSearch(page)).fill("words");
+    await until(async () => !(await lit()), "the word beside it is dim");
+    await page.keyboard.press("Escape");
+    await until(lit, "the page is as it was");
+    await canvas.focus();
     const count = asked.length;
     await give(...pen(write("x=9", 200, 420, 60, { seed: 11 })));
     await until(() => asked.length > count, "the next one was read");
     await until(async () => (await call(`/notes/pages/${id}/hand`)).lines.filter((one) => one.latex === "x=q").length === 2, "the second was known");
     assert.equal(await unsure(page).count(), 0);
-    assert.equal((await elements()).filter((e) => e.color !== "#f4f1fa").length, (await elements()).length - four.length, "what he wrote was changed");
+    assert.equal((await elements()).filter((e) => e.color !== "#f4f1fa").length, (await elements()).length - four.length - said.length, "what he wrote was changed");
   });
 
   test("when he stops writing the formula turns into print for a moment and back; if he goes on writing it does not", async (t) => {

@@ -74,7 +74,7 @@ export function agreed(readings: readonly string[], line: readonly Stroke[], sig
   const placed = placesOf(one.parts, [...line]);
   // A sign that stands nowhere on the page cannot be asked about.
   const unsure = open.map((doubt): Unsure => ({ ...doubt, strokes: strokesAt(placed, doubt.at, doubt.to).map((stroke) => stroke.id) })).filter((doubt) => doubt.strokes.length);
-  return known({ strokes, text: "", latex: one.tex, unsure }, new Map(line.map((stroke) => [stroke.id, stroke])), signs);
+  return known({ strokes, text: spoken(one.parts), latex: one.tex, unsure }, new Map(line.map((stroke) => [stroke.id, stroke])), signs);
 }
 /** The line with every sign settled that he settled one like before. */
 export function known<T extends Said>(said: T, strokes: ReadonlyMap<string, Stroke>, signs: readonly Settled[]): T {
@@ -83,7 +83,7 @@ export function known<T extends Said>(said: T, strokes: ReadonlyMap<string, Stro
     const chosen = knownAs(shapeOf(doubt.strokes.flatMap((id) => strokes.get(id) ?? [])), doubt.choices, signs), at = now.unsure.find((one) => one.strokes === doubt.strokes);
     if (chosen !== null && at) now = choose(now, at, chosen);
   }
-  return { ...now, text: spoken(parsed(now.latex ?? "").parts) };
+  return now;
 }
 /** The line with `doubt` settled for good. */
 export function choose<T extends Said>(said: T, doubt: Unsure, chosen: string): T {

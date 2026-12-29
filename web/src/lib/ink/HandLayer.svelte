@@ -2,7 +2,7 @@
   import { setTex } from "../math/tex";
   import { still } from "../motion";
   import DayPeek from "./DayPeek.svelte";
-  import { parsed, printed } from "./formula";
+  import { parsed, printed, spoken } from "./formula";
   import type { Hand, Shown } from "./hand.svelte";
   import { marksOf } from "./lines";
   import { markOf } from "./marks";
@@ -52,7 +52,7 @@
   <button type="button" class="unsure" aria-label="Which sign is this?" aria-expanded={hand.asked === doubt} style:left={`${l - 4}px`} style:top={`${b + 9}px`} style:width={`${r - l + 8}px`} onclick={() => ask(doubt)}></button>
   {#if hand.asked === doubt}
     <div class="choice" role="group" aria-label="Which sign is this?" bind:this={choices} style:left={`${(l + r) / 2}px`} style:top={`${b + 18}px`}>
-      {#each doubt.choices as choice (choice)}<button type="button" aria-label={choice} onkeydown={keydown} onclick={() => void hand.choose(shown, doubt, choice)}>{@html print(choice)}</button>{/each}
+      {#each doubt.choices as choice (choice)}<button type="button" aria-label={spoken(parsed(choice).parts)} onkeydown={keydown} onclick={() => void hand.choose(shown, doubt, choice)}>{@html print(choice)}</button>{/each}
     </div>
   {/if}
 {/each}
