@@ -636,7 +636,7 @@
   /* ── Keys ──────────────────────────────────────────────────────────────── */
   /** A key on the page itself, not in a field, a dialog, a menu or another part of the window. What stands open is of the page until one writes in it. */
   const onPage = (target: HTMLElement) =>
-    (target === document.body || !!page?.closest("[data-kitty-panel]")?.contains(target)) && !target.isContentEditable &&
+    (target.contains(page ?? null) || !!page?.closest("[data-kitty-panel]")?.contains(target)) && !target.isContentEditable &&
     (target.matches(".grown") || !target.closest("input:not([type=checkbox]), textarea, select, dialog, [role=dialog], [role=menu], [popover]"));
   function key(event: KeyboardEvent) {
     acted = event.timeStamp;

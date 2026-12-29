@@ -135,6 +135,16 @@ describe("the page and the sidebar", () => {
 });
 
 describe("the line", () => {
+  test("it takes what is typed wherever the keyboard rests: on nothing, on the window's page, on the calendar", () => calendar({}, async (page) => {
+    for (const rest of [() => document.activeElement?.blur(), () => document.getElementById("main-content").focus(), () => document.querySelector(".calendar .columns").focus()]) {
+      await page.evaluate(rest);
+      await page.keyboard.type("january 25");
+      assert.equal(await line(page).inputValue(), "january 25");
+      await page.keyboard.press("Escape");
+      await until(async () => (await line(page).inputValue()) === "", "Escape empties it");
+    }
+  }));
+
   test("typing anywhere writes into it: a view, a month, a date and today go there", () => calendar({}, async (page) => {
     for (const name of ["Year", "Month", "Agenda", "Plan", "Day", "Week"]) await show(page, name);
     const year = Number(localDay().slice(0, 4)), month = Number(localDay().slice(5, 7));
