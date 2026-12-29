@@ -161,7 +161,7 @@ describe("how it shows what it read", () => {
     assert.deepEqual(await choices.evaluateAll((all) => all.map((node) => [node.getAttribute("aria-label"), getComputedStyle(node).fontSize])), [["9", "26px"], ["q", "26px"]]);
     // Escape lets go of the question, not of the page.
     await page.keyboard.press("Escape");
-    assert.equal(await choices.count(), 0);
+    await until(async () => (await choices.count()) === 0, "Escape let go of the question");
     await unsure(page).first().click();
     await choices.nth(1).click();
     await until(async () => (await unsure(page).count()) === 0, "the question went");

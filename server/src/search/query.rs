@@ -172,9 +172,9 @@ pub fn synced(conn: &Connection) -> Result<()> {
 
 /// `search.search`: ranked records for a typed query, one hit per record, with highlighted snippets.
 ///
-/// `once` is for a list of `limit` lines (Rust only): of records that would look the same in it, one hit. They do when
-/// their kind and title are the same and the title holds the words; without them in the title, the snippet counts too.
-/// Of events it is the one that comes next (`next_event`).
+/// `once` is for a list of `limit` lines (Rust only): events of one name, as a class's weekly series and its odd day are,
+/// are one hit where the name holds the words, the one that comes next (`next_event`); found by their text, they are
+/// where that is the same. Two notes of one name stay two.
 pub fn search(conn: &Connection, text: &str, limit: i64, kinds: Option<&[String]>, modules: &[String], once: bool) -> std::result::Result<Value, Error> {
     check_text(text)?;
     check_limit(limit)?;
@@ -257,11 +257,11 @@ pub fn search(conn: &Connection, text: &str, limit: i64, kinds: Option<&[String]
                     vec![json!([title, false])]
                 };
                 let mut ident = ident;
-                if once {
-                    if !looks.insert(json!([kind, title, if named { Value::Null } else { json!(snippet) }]).to_string()) {
+                if once && kind == "calendar_event" {
+                    if !looks.insert(json!([title, if named { Value::Null } else { json!(snippet) }]).to_string()) {
                         continue;
                     }
-                    if named && kind == "calendar_event" {
+                    if named {
                         if let Some((rowid, reference)) = next_event(conn, plan, &title, &allowed, modules)? {
                             ident = Value::String(reference);
                             snippet = marks(conn, plan.table, &plan.query, rowid, plan.tokens)?.1;

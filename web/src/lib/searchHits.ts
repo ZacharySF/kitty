@@ -32,7 +32,7 @@ const KINDS: Record<string, { label: string; icon: string }> = {
   job: { label: "Job", icon: "jobs" },
 };
 
-/** `limit` hits that differ in the list: what would look the same there comes once. */
+/** `limit` hits; events of one name come once, as the next of them. */
 export function searchPath(text: string, limit: number): string {
   return `/search?q=${encodeURIComponent(text)}&limit=${limit}&once=1`;
 }
