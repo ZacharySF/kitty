@@ -58,7 +58,7 @@
   const changes = new Changes<Name>(() => said, leaveLine);
   const lines = (text: string) => text.split("\n").map((line) => line.trim()).filter(Boolean);
   function leaveLine(name: Name, text: string) {
-    if (name === "title") return text ? change({ title: text }, name) : changes.drop(name);
+    if (name === "title") return text ? change({ title: text.replace(/\s+/g, " ") }, name) : changes.drop(name);
     if (name === "when") return changeWhen(text);
     if (name === "exdates") return change({ exdates: lines(text) }, name);
     if (name === "attendees") return change({ attendees: lines(text).map((line) => {
@@ -150,7 +150,7 @@
 </script>
 
 <Grown bind:this={card} label="Event" {color} {place} {focus} bind:open deletable={!locked} {changes} {ondelete} {onclosed}>
-  <Line {changes} name="title" label="Name" big {locked} />
+  <Line {changes} name="title" label="Name" big long {locked} />
   <Line {changes} name="when" label="Days and time" {bad} {locked} />
   <Line {changes} name="location" label="Place" placeholder="Place" {locked} />
   <Line {changes} name="description" label="Note" placeholder="Note" long {locked} />

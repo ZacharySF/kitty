@@ -29,10 +29,10 @@
 <label class="line" class:captioned={!!caption}>
   {#if caption}<span>{caption}</span>{/if}
   {#if long || list}
-    <textarea rows="1" use:fit={text} value={text} aria-label={label} {placeholder} readonly={locked} spellcheck="false" data-list={list ? "" : undefined}
+    <textarea rows="1" class:big use:fit={text} value={text} aria-label={label} {placeholder} readonly={locked} spellcheck="false" data-list={list ? "" : undefined}
       oninput={(event) => changes.write(name, event.currentTarget.value)} onfocus={() => changes.enter(name)} onblur={() => changes.leave(name)}></textarea>
   {:else}
-    <input class:big class:bad value={text} aria-label={label} aria-invalid={bad ? "true" : undefined} {placeholder} readonly={locked} spellcheck="false" autocomplete="off"
+    <input class:bad value={text} aria-label={label} aria-invalid={bad ? "true" : undefined} {placeholder} readonly={locked} spellcheck="false" autocomplete="off"
       oninput={(event) => changes.write(name, event.currentTarget.value)} onfocus={() => changes.enter(name)} onblur={() => changes.leave(name)} />
   {/if}
 </label>
@@ -71,7 +71,6 @@
     box-shadow: 0 1px 0 var(--quiet);
   }
   :global(:root:root:root body) .line .big {
-    height: 30px;
     margin-bottom: 6px;
     font-size: 22px;
     line-height: 30px;

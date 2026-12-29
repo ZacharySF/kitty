@@ -49,7 +49,7 @@
   const changes = new Changes<Name>(() => said, leaveLine);
   /** What a line says as the task's value; undefined when it is not understood. */
   function read(name: Name, text: string): string | number | string[] | undefined {
-    if (name === "title") return text || undefined;
+    if (name === "title") return text.replace(/\s+/g, " ") || undefined;
     if (name === "due" || name === "repeat_until") return text && readWhen(text, span.start ? span : { start: today, end: null }, "")?.start.slice(0, name === "due" ? undefined : 10);
     if (name === "repeat_interval") return Number(text) >= 1 && Number.isInteger(Number(text)) ? Number(text) : undefined;
     return name === "tags" ? text.split(",").map((tag) => tag.trim()).filter(Boolean) : text;
@@ -73,7 +73,7 @@
 </script>
 
 <Grown bind:this={card} label="Task" {color} {place} {focus} deletable {changes} {ondelete} {onclosed}>
-  <div class="name"><TaskCheck {task} ontoggle={ontick} /><Line {changes} name="title" label="Name" big /></div>
+  <div class="name"><TaskCheck {task} ontoggle={ontick} /><Line {changes} name="title" label="Name" big long /></div>
   <Line {changes} name="due" label="Due" placeholder="No day" bad={read("due", changes.text("due")) === undefined} />
   <Line {changes} name="description" label="Note" placeholder="Note" long />
   {#snippet words()}

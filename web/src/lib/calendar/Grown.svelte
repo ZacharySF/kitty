@@ -55,7 +55,7 @@
     else root!.focus({ preventScroll: true });
   });
   export function focusField() {
-    const name = root!.querySelector("input:not([type=checkbox])") as HTMLInputElement;
+    const name = root!.querySelector(".big") as HTMLTextAreaElement;
     name.focus({ preventScroll: true });
     name.setSelectionRange(name.value.length, name.value.length);
   }
@@ -130,13 +130,18 @@
 </div>
 
 <style>
-  .grown {
+  /* Over what the app gives every dialog: this is a band of dots, not a card. */
+  :global(:root:root:root:root body) .grown {
     /* What is empty, what names a line, what can be done: the words' ink, thinner. */
     --quiet: color-mix(in srgb, var(--on) 66%, var(--tone));
     --caption: 84px;
     position: absolute;
     z-index: 9;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
     overflow: hidden;
+    backdrop-filter: none;
     /* Nothing touches it. */
     box-shadow: 0 0 0 4px var(--canvas);
     color: var(--on);

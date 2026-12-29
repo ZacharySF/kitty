@@ -600,6 +600,11 @@ describe("beside the page", () => {
       const grown = await rect(card(page));
       assert.deepEqual([grown.top, grown.height], [small.top, 190], "it did not open where it stands");
       assert.ok(Math.abs(grown.left - small.left) <= 1 || Math.abs(grown.right - small.right) <= 1);
+      // It stays the band of dots it was: square, without a frame, its words in the band's own ink.
+      const look = (node) => { const style = getComputedStyle(node); return [style.borderRadius, style.borderTopWidth, style.color]; };
+      const ink = await block(page, "Far from it").evaluate((node) => getComputedStyle(node).color);
+      assert.deepEqual(await card(page).evaluate(look), ["0px", "0px", ink]);
+      assert.equal(await card(page).getByLabel("Name", { exact: true }).evaluate((node) => getComputedStyle(node).color), ink);
       const lines = await card(page).getByRole("textbox").evaluateAll((nodes) => nodes.map((node) => node.value));
       assert.match(lines[1], /^\w{3} \w{3} \d+, 12:30 to 1:20$/);
       assert.deepEqual([lines[0], ...lines.slice(2)], ["Lunch with Mira", "Café Rose", ""]);
