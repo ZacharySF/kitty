@@ -16,6 +16,7 @@ import type { CanvasElement } from "../notesCanvas";
 type Glyph = { part: Part | null; box: Room; paint: (pen: CanvasRenderingContext2D) => void };
 export type Print = { glyphs: Glyph[] };
 
+const fontOf = (node: Element) => { const { fontStyle, fontWeight, fontSize, fontFamily } = getComputedStyle(node); return `${fontStyle} ${fontWeight} ${fontSize} ${fontFamily}`; };
 /** How large the print stands in the room of the handwriting. */
 const FILLS = 0.9;
 /** Sets `parts` in the middle of `room`; null when they cannot be set. */
@@ -28,8 +29,10 @@ export async function setOver(parts: Part[], room: Room): Promise<Print | null> 
   try {
     const set = probe.firstElementChild as HTMLElement | null;
     if (!set || set.classList.contains("katex-error")) return null;
-    // The first formula of all waits for its letters.
-    await document.fonts.ready;
+    // The first formula of all waits for its letters; `fonts.ready` is not enough in WebKit, which begins to load them later.
+    const texts = document.createTreeWalker(probe, NodeFilter.SHOW_TEXT), fonts = new Set<string>();
+    while (texts.nextNode()) fonts.add(fontOf(texts.currentNode.parentElement!));
+    await Promise.all([...fonts].map((font) => document.fonts.load(font)));
     set.style.fontSize = "40px";
     const first = probe.getBoundingClientRect();
     if (!first.width || !first.height) return null;
@@ -45,7 +48,7 @@ export async function setOver(parts: Part[], room: Room): Promise<Print | null> 
       const foot = document.createElement("span");
       foot.style.cssText = "display: inline-block; width: 0; height: 0";
       parent.insertBefore(foot, node);
-      const y = foot.getBoundingClientRect().bottom + oy, style = getComputedStyle(parent), font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`, part = partOf(parent);
+      const y = foot.getBoundingClientRect().bottom + oy, font = fontOf(parent), part = partOf(parent);
       foot.remove();
       for (let i = 0; i < node.length; ) {
         const sign = String.fromCodePoint(node.data.codePointAt(i)!), range = document.createRange();
