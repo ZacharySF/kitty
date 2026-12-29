@@ -135,7 +135,7 @@ fn post(server: &Server, body: &str) -> io::Result<u16> {
     let mut stream = TcpStream::connect((host, port))?;
     stream.set_read_timeout(Some(Duration::from_secs(60)))?;
     let origin = server.origin.origin().ascii_serialization();
-    write!(stream, "POST /api/notes/sheet HTTP/1.1\r\nHost: {host}:{port}\r\nOrigin: {origin}\r\nX-Kitty-Secret: {}\r\nContent-Type: application/json\r\n\
+    write!(stream, "POST /api/notes/sheet HTTP/1.1\r\nHost: {host}:{port}\r\nOrigin: {origin}\r\nX-Kitty-Request: 1\r\nX-Kitty-Secret: {}\r\nContent-Type: application/json\r\n\
                     Content-Length: {}\r\nConnection: close\r\n\r\n", server.secret, body.len())?;
     stream.write_all(body.as_bytes())?;
     let mut head = [0u8; 12];
@@ -270,7 +270,9 @@ mod tests {
         });
         let _keep = start(folder.clone(), server(&origin));
         let (head, body) = answers.join().unwrap();
-        assert!(head.starts_with("POST /api/notes/sheet ") && head.contains("\r\nX-Kitty-Secret: 0123\r\n"));
+        assert!(head.starts_with("POST /api/notes/sheet "));
+        // What rika-server asks of every write (server/src/front.rs).
+        for line in ["X-Kitty-Secret: 0123", "X-Kitty-Request: 1", "Content-Type: application/json"] { assert!(head.lines().any(|own| own == line), "{line}"); }
         let page: Value = serde_json::from_str(&body).unwrap();
         assert_eq!((page["at"].as_u64(), page["strokes"].as_array().unwrap().len()), (Some(1_798_000_000_000), 1));
         let picture = STANDARD.decode(page["picture"].as_str().unwrap()).unwrap();
