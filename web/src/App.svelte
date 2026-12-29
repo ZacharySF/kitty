@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
   import { api, type Bootstrap } from "./lib/api";
-  import { BARE, isView, moduleOf, navItem, navigation, noteLink, viewEnabled, viewFromHash, type AnyView, type NoteLink, type View } from "./lib/workspace";
+  import { ALONE, BARE, isView, moduleOf, navItem, navigation, noteLink, viewEnabled, viewFromHash, type AnyView, type NoteLink, type View } from "./lib/workspace";
   import { isNoteKind, type NoteKind } from "./lib/notes/place";
   import { placeOf, placeSections, stepPlace } from "./lib/places";
   import { activeModules, setActiveModules } from "./lib/modules.svelte";
@@ -463,7 +463,7 @@
     {/snippet}
     {#snippet next()}{#if workspace}<NextUp bind:open={nextOpen} study={studyTools} {revision} onview={navigate} />{/if}{/snippet}
   </Sidebar>
-  <main id="main-content" tabindex="-1" class:pane={!BARE.includes(view)}>
+  <main id="main-content" tabindex="-1" class:pane={!BARE.includes(view)} class:alone={ALONE.includes(view)}>
     {#if workspace && view !== "settings"}<PairingPrompt />{/if}
     {#if workspace}<EffectsPrompt />{/if}
     {#if workspace?.modules.restart_required && view !== "settings"}<div class="demo-notice" role="status">
@@ -551,6 +551,10 @@
   }
   main:focus {
     outline: none;
+  }
+  /* A page alone goes over the gap around it, to the edges of the window. */
+  main.alone {
+    margin: calc(-1 * var(--gap));
   }
   @media (min-width: 761px) {
     :global(.side.beside) + main {

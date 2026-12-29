@@ -1,4 +1,4 @@
-// Browser fixture for tests/calendarColors and calendarQuickAdd. Mounts the real Calendar
+// Browser fixture for tests/calendarColors. Mounts the real Calendar
 // view with an in-memory stand-in for rika!'s calendar API; every record is synthetic.
 import { mount } from "svelte";
 import "/src/styles.css";

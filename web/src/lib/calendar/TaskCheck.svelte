@@ -3,8 +3,7 @@
 
   /**
    * A task's box: ticks it off, or reopens it. The press counts anywhere in the strip around the box, as high as its
-   * row. A row can be dragged, and a hand that moves a few pixels while pressing would drag it instead: holding the
-   * press back keeps the drag from starting.
+   * row. It is held back from taking the focus, so Delete after a tick still means what was selected.
    */
   let { task, color, ontoggle }: {
     task: Pick<CalendarTask, "title" | "status">;

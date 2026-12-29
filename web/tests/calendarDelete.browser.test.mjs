@@ -1,7 +1,7 @@
 // Deleting calendar events in a real browser against a real rika! server (`kitty-web --demo`:
 // a disposable synthetic workspace; tests/app.mjs). An x in an event's top-right corner
-// on hover or keyboard focus; a click selects the event (and still opens its drawer) so Delete
-// or Backspace removes it; the keys are the text field's while typing; a read-only calendar's
+// on hover or keyboard focus; a click opens the event where it stands, and Delete
+// or Backspace still removes it; the keys are the text field's while typing; a read-only calendar's
 // events offer neither; a single event goes at once with an Undo toast, a repeating one asks which.
 // Run from web/ with Node >=22, uv and a matching Playwright Chromium:
 // PLAYWRIGHT_BROWSERS_PATH=<Nix playwright-driver.browsers store path> \
@@ -9,6 +9,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { startApp } from "./app.mjs";
+import { card, idle, line, show, view as region } from "./calendarHands.mjs";
 
 let app;
 let kitty;
@@ -56,15 +57,14 @@ async function until(check, what) {
 async function calendar(setup) {
   const opened = await app.open("calendar", { setup });
   opened.page.setDefaultTimeout(8000);
+  await idle(opened.page);
   await week(opened.page).waitFor({ timeout: 60000 });
   return opened;
 }
-const week = (page) => page.getByRole("region", { name: "Week calendar" });
+const week = (page) => region(page, "Week");
 const block = (page, title) => week(page).getByRole("group", { name: title, exact: true });
 const edit = (page, title) => block(page, title).getByRole("button", { name: new RegExp(`^Edit ${title},`) });
 const remove = (scope, title) => scope.getByRole("button", { name: `Delete ${title}`, exact: true });
-const drawer = (page) => page.getByRole("dialog", { name: "Event", exact: true });
-const view = (page, name) => page.getByRole("navigation", { name: "Calendar views" }).getByRole("button", { name, exact: true }).click();
 const shown = (locator) => locator.evaluate((node) => getComputedStyle(node).opacity === "1" && getComputedStyle(node).pointerEvents !== "none");
 /** Whether `inner` lies in the top-right quarter of `outer`, to half a pixel. */
 function inTopRight(inner, outer) {
@@ -72,7 +72,7 @@ function inTopRight(inner, outer) {
     && inner.y >= outer.y - 0.5 && inner.y + inner.height <= outer.y + outer.height / 2 + 0.5;
 }
 
-test("hovering an event shows Delete in its top-right corner; pressing it removes the event without opening the drawer", async () => {
+test("hovering an event shows Delete in its top-right corner; pressing it removes the event without opening it", async () => {
   await addEvent("Hover target", 1, { end: at(3) });
   const { page, context, problems } = await calendar();
   const event = block(page, "Hover target");
@@ -86,34 +86,28 @@ test("hovering an event shows Delete in its top-right corner; pressing it remove
   assert.ok(inTopRight(corner, whole), `the x ${JSON.stringify(corner)} is not in the top-right quarter of ${JSON.stringify(whole)}`);
   assert.ok(await x.locator("svg").count(), "the x is the app's close icon");
 
-  // The drawer must never open, not even for a moment.
+  // The event must never open, not even for a moment.
   await page.evaluate(() => {
-    window.drawerSeen = false;
-    new MutationObserver(() => { window.drawerSeen ||= !!document.querySelector(".edit-drawer"); }).observe(document.body, { childList: true, subtree: true });
+    window.openSeen = false;
+    new MutationObserver(() => { window.openSeen ||= !!document.querySelector(".grown"); }).observe(document.body, { childList: true, subtree: true });
   });
   await x.click();
   await event.waitFor({ state: "detached" });
   await until(async () => (await saved("Hover target")).length === 0, "the event is gone from GET /api/calendar");
-  assert.equal(await page.evaluate(() => window.drawerSeen), false, "the x opened the event drawer");
-  assert.equal(await drawer(page).count(), 0);
+  assert.equal(await page.evaluate(() => window.openSeen), false, "the x opened the event");
+  assert.equal(await card(page).count(), 0);
   assert.deepEqual(problems, []);
   await context.close();
 });
 
-test("clicking an event selects it and still opens its drawer; Delete then removes it", async () => {
+test("clicking an event opens it; Delete then removes it", async () => {
   await addEvent("Press Delete", 3);
   const { page, context, problems } = await calendar();
   await edit(page, "Press Delete").click();
-  await drawer(page).waitFor();
-  assert.equal(await drawer(page).getByRole("textbox", { name: "Title" }).inputValue(), "Press Delete");
-  assert.equal(await edit(page, "Press Delete").getAttribute("aria-current"), "true", "the clicked event is not marked selected");
-  const ring = await block(page, "Press Delete").evaluate((node) => getComputedStyle(node).outlineStyle);
-  assert.notEqual(ring, "none", "the selected event has no visible ring");
-  await page.mouse.move(700, 2);
-  await until(() => shown(remove(block(page, "Press Delete"), "Press Delete")), "a selected event shows its x away from the pointer (touch has no hover)");
+  assert.equal(await card(page).getByLabel("Name", { exact: true }).inputValue(), "Press Delete");
   await page.keyboard.press("Delete");
   await block(page, "Press Delete").waitFor({ state: "detached" });
-  await drawer(page).waitFor({ state: "detached" });
+  await card(page).waitFor({ state: "detached" });
   await until(async () => (await saved("Press Delete")).length === 0, "the event is gone from GET /api/calendar");
   assert.deepEqual(problems, []);
   await context.close();
@@ -122,14 +116,13 @@ test("clicking an event selects it and still opens its drawer; Delete then remov
 test("clicking one event after another leaves the keys to the second: typing edits it, Delete removes it", async () => {
   await clearEvents();
   await addEvent("First click", 2);
-  await addEvent("Second click", 4);
+  await addEvent("Second click", 14);
   const { page, context, problems } = await calendar();
   const both = async () => {
     await edit(page, "First click").click();
-    await drawer(page).waitFor();
+    await card(page).waitFor();
     await edit(page, "Second click").click();
-    // The first event's editor has slid away by then.
-    await page.waitForTimeout(300);
+    await until(async () => (await card(page).count()) === 1 && (await card(page).getByLabel("Name", { exact: true }).inputValue()) === "Second click", "the second is open, alone");
   };
   await both();
   await page.keyboard.press("Delete");
@@ -140,7 +133,7 @@ test("clicking one event after another leaves the keys to the second: typing edi
   await both();
   await page.keyboard.type("y");
   await week(page).waitFor();
-  assert.equal(await drawer(page).getByRole("textbox", { name: "Title" }).inputValue(), "Second clicky");
+  assert.equal(await card(page).getByLabel("Name", { exact: true }).inputValue(), "Second clicky");
   assert.deepEqual(problems, []);
   await context.close();
 });
@@ -150,7 +143,7 @@ test("Backspace removes the clicked event too, and the page stays where it is", 
   const { page, context, problems } = await calendar();
   const address = page.url();
   await edit(page, "Press Backspace").click();
-  await drawer(page).waitFor();
+  await card(page).waitFor();
   await page.keyboard.press("Backspace");
   await block(page, "Press Backspace").waitFor({ state: "detached" });
   await until(async () => (await saved("Press Backspace")).length === 0, "the event is gone from GET /api/calendar");
@@ -171,10 +164,10 @@ test("from the keyboard: a focused event shows its x, and Delete removes it with
   await page.keyboard.press("Delete");
   await block(page, "Keyboard only").waitFor({ state: "detached" });
   await until(async () => (await saved("Keyboard only")).length === 0, "the event is gone from GET /api/calendar");
-  assert.equal(await drawer(page).count(), 0);
-  // Focus stays in the calendar, so its single keys keep working (M is Month).
-  await page.keyboard.press("m");
-  await page.getByRole("grid", { name: "Month calendar" }).waitFor();
+  assert.equal(await card(page).count(), 0);
+  // Focus stays in the calendar, so what is typed goes on into its line.
+  await page.keyboard.type("m");
+  assert.equal(await line(page).inputValue(), "m");
   assert.deepEqual(problems, []);
   await context.close();
 });
@@ -183,11 +176,10 @@ test("while typing, Backspace and Delete edit the text and no event", async () =
   await addEvent("Stays put", 6);
   const { page, context, problems } = await calendar();
   await edit(page, "Stays put").click();
-  await drawer(page).waitFor();
-  // Focus stays on the clicked event, yet typing still lands in the drawer's title, as it did
-  // when a click focused that field: no view key (Y is Year) and no delete.
-  const title = drawer(page).getByRole("textbox", { name: "Title" });
-  assert.equal(await edit(page, "Stays put").evaluate((node) => node === document.activeElement), true, "the click did not leave focus on the event");
+  await card(page).waitFor();
+  // A click leaves the focus on the opened event itself, and typing goes on in its name: not in the line, and no delete.
+  const title = card(page).getByLabel("Name", { exact: true });
+  assert.equal(await card(page).evaluate((node) => node === document.activeElement), true, "the click did not leave focus on the event");
   await page.keyboard.type("xy");
   assert.equal(await title.evaluate((node) => node === document.activeElement), true, "typing did not move to the title");
   await week(page).waitFor();
@@ -197,12 +189,10 @@ test("while typing, Backspace and Delete edit the text and no event", async () =
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("Delete");
   assert.equal(await title.inputValue(), "Stays put");
-  // The quick add, opened from the keyboard so the event stays selected.
-  await page.getByRole("button", { name: "New event", exact: true }).focus();
-  await page.keyboard.press("Enter");
-  const phrase = page.getByRole("dialog", { name: "New event" }).getByRole("textbox", { name: "New event" });
-  await phrase.waitFor();
-  assert.equal(await edit(page, "Stays put").getAttribute("aria-current"), "true", "the event is no longer selected");
+  // The line at the foot, reached by key so the event stays open.
+  const phrase = line(page);
+  await phrase.focus();
+  assert.equal(await card(page).count(), 1, "the event closed");
   await page.keyboard.type("gym");
   await page.keyboard.press("Backspace");
   assert.equal(await phrase.inputValue(), "gy");
@@ -217,9 +207,9 @@ test("Escape clears the selection, so Delete then removes nothing", async () => 
   await addEvent("Let go", 7);
   const { page, context, problems } = await calendar();
   await edit(page, "Let go").click();
-  await drawer(page).waitFor();
+  await card(page).waitFor();
   await page.keyboard.press("Escape");
-  await drawer(page).waitFor({ state: "detached" });
+  await card(page).waitFor({ state: "detached" });
   assert.equal(await edit(page, "Let go").getAttribute("aria-current"), null, "Escape left the event selected");
   await page.evaluate(() => document.activeElement?.blur());
   await page.keyboard.press("Delete");
@@ -248,9 +238,13 @@ test("an event of a read-only calendar has no x and survives the keys", async ()
   assert.equal(await remove(page, "Design review").count(), 0, "a read-only event offers Delete");
   assert.equal(await remove(block(page, "Mine nearby"), "Mine nearby").count(), 1, "an ordinary event beside it lost its x");
   await edit(page, "Design review").click();
-  await drawer(page).waitFor();
+  await card(page).getByText("Read only", { exact: true }).waitFor();
+  assert.equal(await card(page).getByRole("button", { name: "Delete" }).count(), 0);
+  assert.deepEqual(await card(page).getByRole("textbox").evaluateAll((nodes) => nodes.map((node) => node.readOnly)), [true, true, true, true]);
   await page.keyboard.press("Delete");
   await page.keyboard.press("Backspace");
+  await page.keyboard.press("Escape");
+  await card(page).waitFor({ state: "detached" });
   await edit(page, "Design review").focus();
   await page.keyboard.press("Delete");
   await page.keyboard.press("Backspace");
@@ -304,33 +298,30 @@ test("a repeating event asks which of its days go; Keep and Escape take none", a
   await page.getByRole("list", { name: "Calendar changes" }).getByRole("button", { name: "Undo" }).click();
   await until(async () => (await saved("Standup")).length === 3, "Undo brings it back");
   await block(page, "Standup").first().getByRole("button", { name: /^Edit Standup,/ }).click();
-  const title = drawer(page).getByRole("textbox", { name: "Title" });
-  await title.fill("Standup moved");
-  await drawer(page).getByRole("button", { name: "Delete", exact: true }).click();
+  await card(page).getByRole("button", { name: "Delete", exact: true }).click();
   await asked.waitFor();
   await page.keyboard.press("Escape");
   await asked.waitFor({ state: "detached" });
   await page.waitForTimeout(300);
-  assert.equal(await title.inputValue(), "Standup moved", "Escape on the question also closed the editor");
-  await drawer(page).getByRole("button", { name: "Delete", exact: true }).click();
+  assert.equal(await card(page).count(), 1, "Escape on the question also closed the event");
+  await card(page).getByRole("button", { name: "Delete", exact: true }).click();
   await asked.getByRole("button", { name: "All of them" }).click();
   await until(async () => (await saved("Standup")).length === 0, "the series is gone");
-  await drawer(page).waitFor({ state: "detached" });
+  await card(page).waitFor({ state: "detached" });
   assert.deepEqual(problems, []);
   await context.close();
 });
 
-test("month chips, agenda rows and the day plan carry the same x", async () => {
+test("agenda rows and the day plan carry the same x", async () => {
   await clearEvents();
   await addEvent("Everywhere", 9);
   const { page, context, problems } = await calendar();
   const places = [
-    ["Month", page.getByRole("grid", { name: "Month calendar" })],
     ["Agenda", page.getByRole("region", { name: "Agenda" })],
     ["Plan", page.getByRole("region", { name: "Day plan" })],
   ];
   for (const [name, place] of places) {
-    await view(page, name);
+    await show(page, name);
     const x = remove(place, "Everywhere");
     await x.waitFor({ state: "attached" });
     const row = place.locator("[data-event]").filter({ has: remove(page, "Everywhere") });
@@ -344,7 +335,7 @@ test("month chips, agenda rows and the day plan carry the same x", async () => {
     assert.ok(corner.y <= whole.y + 0.5, `${name}: the x is not at the top of its event`);
   }
   // From the plan it deletes as anywhere else.
-  await remove(places[2][1], "Everywhere").click();
+  await remove(places[1][1], "Everywhere").click();
   await until(async () => (await saved("Everywhere")).length === 0, "the event is gone from GET /api/calendar");
   assert.deepEqual(problems, []);
   await context.close();
@@ -355,7 +346,7 @@ test("the second press of a double-click does not delete the event that moved un
   await addEvent("First of two", 13);
   await addEvent("Second of two", 14);
   const { page, context, problems } = await calendar();
-  await view(page, "Agenda");
+  await show(page, "Agenda");
   const list = page.getByRole("region", { name: "Agenda" });
   const first = remove(list, "First of two");
   await list.locator("[data-event]").filter({ has: remove(page, "First of two") }).hover();

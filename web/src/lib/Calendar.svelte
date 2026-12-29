@@ -1,40 +1,52 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
-  import EmptyState from "./EmptyState.svelte";
   import Icon from "./Icon.svelte";
-  import PageActions from "./PageActions.svelte";
-  import { api, ApiError } from "./api";
-  import { usePageMenu, usePageTabs, useWorkspaceContext } from "./workspaceContext.svelte";
+  import { currentTheme, THEME_EVENT } from "./themes";
+  import { getTheme } from "./themes/catalog";
+  import { useWorkspaceContext } from "./workspaceContext.svelte";
   import { togglePanelFullscreen } from "./panelFullscreen";
-  import { itemPaint, subjectOf, type Subject } from "./calendar/palette";
-  import { periodLabel, stepDate, viewDays, VIEWS, type CalendarView } from "./calendar/views";
-  import YearHeatmap from "./calendar/YearHeatmap.svelte";
-  import MiniMonth from "./calendar/MiniMonth.svelte";
-  import DayPlan from "./calendar/DayPlan.svelte";
-  import TaskList from "./calendar/TaskList.svelte";
-  import CalendarList from "./calendar/CalendarList.svelte";
-  import EventEditor from "./calendar/EventEditor.svelte";
-  import TaskEditor from "./calendar/TaskEditor.svelte";
-  import RepeatDelete from "./calendar/RepeatDelete.svelte";
-  import { nextFreeGap, PLAN_END, PLAN_LENGTH, PLAN_START } from "./calendar/plan";
-  import { addDays, clock12, dateAt, dayLoad, placeTimed, shiftWall, slot, span12, wallParts, type TimedPlacement } from "./calendar/dates";
+  import type { OverflowItem } from "./ui/OverflowMenu.svelte";
   import ToastStack from "./ui/ToastStack.svelte";
-  import CalendarQuickAdd from "./calendar/CalendarQuickAdd.svelte";
-  import { wallAt, type QuickKind, type QuickPlan, type QuickSlot } from "./calendar/quickAdd";
   import { useFocus } from "./rika/focus.svelte";
+  import type { Acts } from "./calendar/acts";
+  import Agenda from "./calendar/Agenda.svelte";
   import CalendarIntegrations from "./calendar/CalendarIntegrations.svelte";
-  import EventDelete from "./calendar/EventDelete.svelte";
-  import TaskCheck from "./calendar/TaskCheck.svelte";
-  import { deleteBody, deleteTarget, eventKey, lockedCalendars, taskKey, type DeleteScope } from "./calendar/eventDelete";
-  import type { Cal, CalendarEvent as Event, CalendarTask as Task, EventDraft } from "./calendar/types";
-  let { revision = 0, demo = false, active = true }: {
-    revision?: number; demo?: boolean; active?: boolean;
-  } = $props();
+  import CalendarList from "./calendar/CalendarList.svelte";
+  import Cells from "./calendar/Cells.svelte";
+  import DayPlan from "./calendar/DayPlan.svelte";
+  import Days from "./calendar/Days.svelte";
+  import EventCard from "./calendar/EventCard.svelte";
+  import Foot from "./calendar/Foot.svelte";
+  import RepeatDelete from "./calendar/RepeatDelete.svelte";
+  import SidePanel from "./calendar/SidePanel.svelte";
+  import TaskCard from "./calendar/TaskCard.svelte";
+  import TaskList from "./calendar/TaskList.svelte";
+  import { addDays, clock12, clockOf, dateAt, placeTimed, wallParts } from "./calendar/dates";
+  import { carried, EVENT_MINUTES, type Held, type Spot } from "./calendar/drag";
+  import { deleteTarget, eventKey, taskKey, type DeleteScope } from "./calendar/eventDelete";
+  import { itemsByDay, spanOf, type Faint, type Item, type Span } from "./calendar/items";
+  import { readLine } from "./calendar/line";
+  import { hexOf, itemPaint, subjectOf } from "./calendar/palette";
+  import { nextFreeGap, PLAN_END, PLAN_LENGTH, PLAN_START } from "./calendar/plan";
+  import { placeOf } from "./calendar/place";
+  import { wallAt, type QuickSlot } from "./calendar/quickAdd";
+  import { Records } from "./calendar/records.svelte";
+  import { hoursInSight, sheet as lay, type Page, type SheetView } from "./calendar/sheet";
+  import { Stage } from "./calendar/stage";
+  import type { CalendarEvent, CalendarTask } from "./calendar/types";
+  import { periodLabel, stepDate, viewDays, VIEWS, type CalendarView } from "./calendar/views";
+  import { depthOf, LEVELS, NEAREST, pinchDepth, wheelDepth } from "./calendar/zoom";
+
+  /**
+   * The calendar, alone on its page: the month's name, the days, and one row at the foot with the line to write in and
+   * the pill. Day, week, month and year are one page at four distances (sheet.ts); Agenda and Plan are lists over it.
+   */
+  let { revision = 0, demo = false, active = true }: { revision?: number; demo?: boolean; active?: boolean } = $props();
   const pane = useWorkspaceContext();
   const isActive = $derived(active && pane.active);
-  type Snapshot = { calendars: Cal[]; events: Event[]; tasks: Task[]; subjects: Subject[] };
-  let data = $state<Snapshot>({ calendars: [], events: [], tasks: [], subjects: [] });
+
+  /* ── What is looked at ─────────────────────────────────────────────────── */
   /** Seven columns cannot be read on a phone: it opens on the day. */
   let view = $state<CalendarView>(matchMedia("(max-width: 760px)").matches ? "day" : "week");
   /** The calendar and its two quiet pages, opened from ⋯; each has an address, `#calendar/<slug>`. */
@@ -44,185 +56,568 @@
     { id: "integrations", label: "Import and sync", slug: "imports" },
   ] as const;
   type Section = (typeof SECTIONS)[number]["id"];
-  const isSection = (value: unknown): value is Section => SECTIONS.some((s) => s.id === value);
-  /** The page a hash names: `undefined` when it is another view, `null` for bare `#calendar`. */
-  function sectionIn(hash: string): Section | null | undefined {
-    const [name, slug] = hash.slice(1).split("/");
-    if (name !== "calendar") return undefined;
-    return SECTIONS.find((s) => s.slug && s.slug === slug)?.id ?? null;
-  }
-  let section = $state<Section>(untrack(() => (pane.active && sectionIn(location.hash)) || "calendar"));
+  const isSection = (value: unknown): value is Section => SECTIONS.some((one) => one.id === value);
+  const slugIn = (hash: string) => { const [name, slug = ""] = hash.slice(1).split("/"); return name === "calendar" ? slug : null; };
+  let section = $state<Section>("calendar");
   /** Opens a page and records it, so Back returns to the previous one. */
   function showSection(next: Section) {
-    const slug = SECTIONS.find((s) => s.id === next)?.slug;
-    const hash = slug ? `#calendar/${slug}` : "#calendar";
+    const { slug } = SECTIONS.find((one) => one.id === next)!, hash = slug ? `#calendar/${slug}` : "#calendar";
     if (pane.active && location.hash !== hash) history.pushState({ ...history.state, calendarSection: next }, "", hash);
     section = next;
   }
-  /** Back, Forward or a typed address; a bare `#calendar` keeps the page unless its history entry names one. */
-  function followSection() {
-    if (!pane.active) return;
-    const named = sectionIn(location.hash);
-    if (named === undefined) return;
-    const remembered = history.state?.calendarSection;
-    section = named ?? (isSection(remembered) ? remembered : section);
+  /** Back, Forward or an address; a bare `#calendar` keeps the page unless its history entry names one. */
+  function followAddress() {
+    const slug = pane.active ? slugIn(location.hash) : null;
+    if (slug === null) return;
+    const named = slug && SECTIONS.find((one) => one.slug === slug), seen = VIEWS.find((one) => one.id === slug), kept = history.state?.calendarSection;
+    if (named) section = named.id;
+    else if (seen) {
+      // A view has no page of its own: its address is done once it shows, so it can be asked for again.
+      history.replaceState({ ...history.state, calendarSection: "calendar" }, "", "#calendar");
+      section = "calendar";
+      setView(seen.id);
+    } else if (isSection(kept)) section = kept;
   }
-  $effect(() => {
-    if (section === "calendar") return;
-    // The other pages have no search field to show what it hides.
-    closeSearch();
-    pane.setTrail("calendar", [{ label: SECTIONS.find((s) => s.id === section)!.label }], () => showSection("calendar"));
-    return () => pane.clearTrail("calendar");
-  });
-  const initialDate = new Date();
-  const initialDay = `${initialDate.getFullYear()}-${String(initialDate.getMonth() + 1).padStart(2, "0")}-${String(initialDate.getDate()).padStart(2, "0")}`;
-  /** The day the period on screen is built around, and the day an add without a date lands on. */
-  let anchor = $state(initialDay);
-  let selectedDate = $state(initialDay);
-  let tz = $state(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
-  const deviceZone = untrack(() => tz);
+  const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  let zone = $state(deviceZone);
+  let clock = $state(new Date().toISOString());
+  /** The page's zone, named beside the days when it is not this computer's ("GMT-6"). */
+  const zoneName = $derived(zone === deviceZone ? "" : new Intl.DateTimeFormat("en", { timeZone: zone, timeZoneName: "shortOffset" })
+    .formatToParts(new Date(clock)).find((part) => part.type === "timeZoneName")?.value ?? zone);
+  const wallNow = $derived.by(() => { const { date, time } = wallParts(clock, zone); return `${date}T${time}`; });
+  const today = $derived(wallNow.slice(0, 10));
+  const minute = $derived(Number(wallNow.slice(11, 13)) * 60 + Number(wallNow.slice(14)));
+  /** The day everything is built around: the period on screen holds it, and what is written without a day lands on it. */
+  let anchor = $state(untrack(() => today));
   let search = $state("");
   let searching = $state(false);
-  let error = $state("");
-  let notice = $state("");
-  let pending = $state(0);
-  let undoId = $state<number | null>(null);
-  /** The one editor open in the side column: an event, a task or the list of calendars. */
-  let editor = $state.raw<Event | null>(null);
-  let taskEditor = $state.raw<Task | null>(null);
-  let calendarsOpen = $state(false);
-  let draft = $state.raw<EventDraft | null>(null);
-  /** The event or task a click selected (`eventKey`, `taskKey`): Delete or Backspace removes it; Escape or a click elsewhere lets go. */
-  let picked = $state<string | null>(null);
-  /** Whether the editor takes focus when it opens: not after a pointer click, which leaves it on what was clicked. */
-  let editorFocus = $state(true);
-  /** The repeating event or task whose deletion waits for which of its days go. */
-  let deleting = $state.raw<{ title: string; choose: (scope: DeleteScope) => void } | null>(null);
-  const locked = $derived(lockedCalendars(data.calendars));
-  /** How long the Undo toast of something deleted stays. */
-  const UNDO_MS = 8000;
-  let removed = $state<{ id: number; left: number; title: string; what: string }[]>([]);
-  let rangeStart = $state<string | null>(null);
-  let rangeEnd = $state<string | null>(null);
-  let rangeAllDay = $state(false);
-  let dragEvent: Event | null = null;
-  let dragMode = "move";
-  let dragTarget = $state("");
-  let invalidDropTarget = $state("");
-  /** Why what is dragged cannot land here. */
-  let dragMessage = $state("");
-  /**
-   * The side panel (mini month, tasks to schedule): ] folds or opens it. Beside a wide grid the choice is
-   * remembered; on a narrow one it opens over the grid for the moment.
-   */
-  const SIDE_KEY = "kitty.calendar.side";
-  const stored = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
-  const remember = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* The state still applies in this session. */ } };
-  let sideOpen = $state(stored(SIDE_KEY) === "1");
-  let sideOver = $state(false);
-  let width = $state(0);
-  const narrow = $derived(width > 0 && width < 900);
-  const sideShown = $derived(narrow ? sideOver : sideOpen);
-  function toggleSide() {
-    closeEditors();
-    if (narrow) sideOver = !sideOver;
-    else {
-      sideOpen = !sideOpen;
-      remember(SIDE_KEY, sideOpen ? "1" : "0");
-    }
-  }
-  function closeEditors() {
-    editor = null;
-    taskEditor = null;
-    calendarsOpen = false;
-  }
-  function openTask(task: Task, focus = true) {
-    closeEditors();
-    editorFocus = focus;
-    taskEditor = task;
-  }
-  /** The quick add; a clicked slot or range fills in its time, else the selected day. */
-  let quickOpen = $state(false);
-  let quickKind = $state<QuickKind>("event");
-  let quickPick = $state<QuickSlot | null>(null);
-  const quickSlot = $derived(quickPick ?? { start: selectedDate });
+  const days = $derived(viewDays(view, anchor));
+  /** What is read: the month around the day with a week on both sides, so a step or a zoom finds its days there already. */
+  let farther = $state(false);
+  const from = $derived(view === "agenda" ? days[0] : addDays(viewDays(view === "year" || farther ? "year" : "month", anchor)[0], -7));
+  const to = $derived(addDays(view === "agenda" ? days.at(-1)! : viewDays(view === "year" || farther ? "year" : "month", anchor).at(-1)!, 8));
+  const records = new Records(() => ({ from, to, zone, search }));
   $effect(() => {
-    if (quickOpen) return;
-    quickPick = null;
-    quickKind = section === "tasks" ? "task" : "event";
+    void [revision, from, to, zone, search];
+    untrack(() => void records.load());
   });
-  /** Saving reports to the header's status dot. */
+  /** Saving reports to the tab's status dot. */
   $effect(() => {
     if (!active) return;
-    pane.setStatus(error ? { state: "failed", detail: error } : pending > 0 ? { state: "unsaved", detail: "Saving…" } : { state: "saved" });
+    pane.setStatus(records.error ? { state: "failed", detail: records.error } : records.pending > 0 ? { state: "unsaved", detail: "Saving…" } : { state: "saved" });
     return () => pane.setStatus(null);
   });
-  /** Ticks on their way to the server: the status each task is about to have, so its box answers at once. */
-  let ticks = $state.raw<Record<string, { status: string }>>({});
-  const tasks = $derived(data.tasks.map((task) => (ticks[task.id!] ? { ...task, status: ticks[task.id!].status } : task)));
+
+  /* ── The things on it ──────────────────────────────────────────────────── */
+  let theme = $state.raw(getTheme(currentTheme()));
+  const eventOf = $derived(new Map(records.data.events.map((event) => [eventKey(event), event])));
+  const taskOf = $derived(new Map(records.tasks.map((task) => [taskKey(task), task])));
+  /** A thing's colour: its class's, else (an event) its own or its calendar's; a to-do without a class is grey. */
+  const paint = (event: Pick<CalendarEvent, "calendar_id" | "subject_id" | "color">) => itemPaint(event, records.data.calendars, records.data.subjects).color;
+  const grey = $derived(theme.roles.dim);
+  const colorOf = (thing: CalendarEvent | CalendarTask) => "start" in thing ? hexOf(paint(thing), theme.graph) : subjectOf(thing, records.data.subjects)?.color ?? grey;
+  /** What is written in the line at the foot. */
+  let text = $state("");
+  /** The time or the days pressed on the page: what is written without its own lands there. */
+  let slot = $state.raw<QuickSlot | null>(null);
+  const said = $derived(readLine(text, today, slot ?? { start: anchor }));
+  /** What would be put in, already standing where it will land. A single word may still become a month's name. */
+  const faint = $derived.by<Faint | null>(() => {
+    const color = records.home ? hexOf(paint({ calendar_id: records.home.id, subject_id: null, color: null }), theme.graph) : grey;
+    if (said?.does === "add") {
+      const { plan } = said, event = said.event && section !== "tasks";
+      if (plan.start === null && !slot && !/\s/.test(text.trim())) return null;
+      if (!event) return { kind: "task", title: plan.title, color: grey, start: plan.day, end: null };
+      return { kind: "event", title: plan.title, color, ...(plan.start === null ? { start: plan.day, end: plan.endDay } : { start: wallAt(plan.day, plan.start), end: wallAt(plan.day, plan.end!) }) };
+    }
+    if (!slot || text) return null;
+    const { start, end } = slot;
+    if (start.length === 10) return { kind: end && end > addDays(start, 1) ? "event" : "task", title: "", color: end && end > addDays(start, 1) ? color : grey, start, end: end && end > addDays(start, 1) ? end : null };
+    return { kind: "event", title: "", color, start, end: end ?? wallAt(start.slice(0, 10), Number(start.slice(11, 13)) * 60 + Number(start.slice(14)) + EVENT_MINUTES) };
+  });
+  /** What is being dragged, and where it would land. */
+  let moved = $state.raw<(Span & { of: string }) | null>(null);
+  const byDay = $derived.by(() => itemsByDay({ events: records.data.events, tasks: records.tasks, zone, now: wallNow, color: colorOf, moved, faint }));
+  const NONE: Item[] = [];
+  const itemsOn = (day: string) => byDay.get(day) ?? NONE;
+
+  /* ── The page ──────────────────────────────────────────────────────────── */
+  let page = $state<HTMLElement>();
+  let main = $state<HTMLElement>();
+  let rest = $state<HTMLElement>();
+  let scroller = $state<HTMLElement>();
+  let canvas = $state<HTMLCanvasElement>();
+  let marks = $state<HTMLElement>();
+  let width = $state(0);
+  let height = $state(0);
+  let ratio = $state(devicePixelRatio || 1);
+  let large = $state(false);
+  let family = $state("sans-serif");
+  /** Words are measured in the page's face, which arrives after the page: what was measured before it is measured again. */
+  let faces = $state(0);
+  const measure = $derived.by(() => {
+    void faces;
+    const pen = document.createElement("canvas").getContext("2d")!, face = family, known = new Map<string, number>();
+    return (text: string, size: number) => {
+      const key = `${size} ${text}`;
+      let wide = known.get(key);
+      if (wide === undefined) {
+        pen.font = `400 ${size}px ${face}`;
+        known.set(key, wide = pen.measureText(text).width);
+      }
+      return wide;
+    };
+  });
+  const narrow = $derived(width > 0 && width <= 620);
+  const paper = $derived<Page>({ w: width, h: height, foot: narrow ? 134 : 94, ratio, large, measure, today, minute });
+  const isSheet = (one: CalendarView): one is SheetView => (LEVELS as readonly string[]).includes(one);
+  /** While something is moved the page stays as long as it was. */
+  let hours = $state.raw<[number, number] | undefined>();
+  const sheet = $derived(section === "calendar" && isSheet(view) && width ? lay(view, anchor, itemsOn, paper, hours) : null);
+  const known = $derived(!!records.loaded && records.loaded.from <= days[0] && records.loaded.to > days.at(-1)!);
+  /** In a window too low for its hours, the page opens on now, or on its first thing. */
+  $effect(() => {
+    if (!sheet || !scroller || !(sheet.room < sheet.height)) return;
+    void [view, anchor, known];
+    untrack(() => { scroller!.scrollTop = Math.max(0, Math.min(sheet!.now?.y ?? Infinity, ...sheet!.boxes.filter((box) => box.timed).map((box) => box.y)) - sheet!.top - 60); });
+  });
+  /** Days with nothing on them say the next date there is. */
+  let next = $state("");
+  const bare = $derived(!!sheet?.bare && known && !search && !faint);
+  const ahead = $derived(days[0] > today ? days[0] : today);
+  $effect(() => {
+    void records.data;
+    const start = ahead;
+    if (!bare) { next = ""; return; }
+    let gone = false;
+    records.next(start).then((found) => {
+      if (gone) return;
+      const { date, time } = found ? (found.at.length === 10 ? { date: found.at, time: "" } : wallParts(found.at, zone)) : { date: "", time: "" };
+      next = found ? [dayWords(date), time && clock12(Number(time.slice(0, 2)) * 60 + Number(time.slice(3))), found.title].filter(Boolean).join(", ") : "";
+    }, () => { /* The days stand without it. */ });
+    return () => (gone = true);
+  });
+  const words = (day: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(undefined, { ...options, timeZone: "UTC" }).format(dateAt(day));
+  const dayWords = (day: string) => `${words(day, { weekday: "short" })} ${words(day, { month: "short", day: "numeric" })}`;
+
+  /* ── Coming closer, and on in time ─────────────────────────────────────── */
+  /** How close one is while the page moves; null at rest. */
+  let depth = $state<number | null>(null);
+  const title = $derived((depth === null ? view : LEVELS[Math.round(depth)]) === "year" ? anchor.slice(0, 4) : words(anchor, { month: "long" }));
+  let stage: Stage | undefined;
+  $effect(() => {
+    if (!canvas) return;
+    stage = untrack(() => new Stage({
+      canvas: canvas!,
+      rest: () => rest,
+      marks: () => [...(marks?.children ?? [])] as HTMLElement[],
+      size: () => ({ w: width, h: height, ratio }),
+      face: () => {
+        const probe = main!.appendChild(document.createElement("i"));
+        const of = (name: string) => { probe.style.color = `var(--${name})`; return getComputedStyle(probe).color; };
+        const face = { family, large, ink: of("ink"), muted: of("muted"), subtle: of("subtle") };
+        probe.remove();
+        return face;
+      },
+      sheet: (one, day) => lay(one, day, itemsOn, paper),
+      today: () => today,
+      minute: () => minute,
+      moving: (at) => (depth = at),
+      arrive: async (one, day) => {
+        anchor = day;
+        view = one;
+        farther = false;
+        await tick();
+        // The page is painted under the canvas before the canvas goes.
+        await new Promise(requestAnimationFrame);
+      },
+    }));
+    return () => stage?.destroy();
+  });
+  $effect(() => { void byDay; stage?.refresh(); });
+  /** The day the pointer lies on, to come closer to. */
+  const dayUnder = (x: number, y: number) => spotAt(x, y)?.day ?? anchor;
+  /** Changes the page to what `change` makes of it: the one that stood fades to it. */
+  function turnTo(change: () => void) {
+    slot = null;
+    void card?.close(acted);
+    const old = sheet, scrolled = scroller?.scrollTop ?? 0;
+    change();
+    if (old && depth === null && section === "calendar" && isSheet(view)) stage?.step(old, old.room < old.height ? scrolled : 0);
+  }
+  /** Another view: the four distances grow out of each other, the lists take the page's place. */
+  function setView(one: CalendarView) {
+    const from = depth === null ? view : LEVELS[stage?.heading ?? depthOf(view)];
+    if (section !== "calendar") { showSection("calendar"); view = one; return; }
+    if (one === from) return;
+    slot = null;
+    void card?.close(acted);
+    // Closer to a week or a month today lies in, one comes to today.
+    if (depth === null && view !== "year" && depthOf(one) > depthOf(view) && (view === "month" ? today.slice(0, 7) === anchor.slice(0, 7) : days.includes(today))) anchor = today;
+    if (isSheet(one) && isSheet(view) && stage && width) stage.to(depthOf(view), anchor, depthOf(one));
+    else view = one;
+  }
+  /** A month's day opens its week; on a phone, which has no room for seven, the day itself. */
+  const openWeek = (day: string) => { slot = null; stage?.to(depthOf(view), day, depthOf(narrow ? "day" : "week")); };
+  function openDay(day: string) {
+    if (section === "calendar" && isSheet(view) && view !== "day" && stage) { slot = null; stage.to(depthOf(view), day, NEAREST); }
+    else { anchor = day; view = "day"; section = "calendar"; }
+  }
+  const step = (by: number) => { if (section === "calendar" && depth === null) turnTo(() => (anchor = stepDate(view, anchor, by))); };
+  const goToday = () => {
+    if (section !== "calendar") showSection("calendar");
+    if (anchor !== today) turnTo(() => (anchor = today));
+  };
+  /** Zooms by `by` around a point of the window. */
+  function zoomBy(by: number, x: number, y: number, gripped = false) {
+    if (section !== "calendar" || !by) return;
+    // Agenda and Plan are lists: one leaves them for the page they lie over.
+    if (!isSheet(view)) { view = LEVELS[depthOf(view)]; return; }
+    if (by < 0 && depthOf(view) <= 1) farther = true;
+    slot = null;
+    void card?.close(acted);
+    stage?.by(depthOf(view), by > 0 && depth === null ? dayUnder(x, y) : anchor, by, gripped);
+  }
+  let slid = 0, slidAt = 0;
+  function wheel(event: WheelEvent) {
+    if (section !== "calendar") return;
+    const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1;
+    if (event.ctrlKey || event.metaKey) {
+      event.preventDefault();
+      zoomBy(wheelDepth(event.deltaY * scale), event.clientX, event.clientY);
+      return;
+    }
+    if (!sheet || held?.began) return;
+    const by = (Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY) * scale;
+    // In a low window the wheel first goes through the hours.
+    if (sheet.room < sheet.height && scroller && by === event.deltaY * scale && (by > 0 ? scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 1 : scroller.scrollTop > 0)) return;
+    event.preventDefault();
+    if (event.timeStamp - slidAt > 300 || by * slid < 0) slid = 0;
+    slidAt = event.timeStamp;
+    slid += by;
+    if (Math.abs(slid) > 90) { step(Math.sign(slid)); slid = 0; }
+  }
+
+  /* ── The line at the foot ──────────────────────────────────────────────── */
+  let foot = $state<Foot>();
+  let adding = $state(false);
+  /** Where it lands, in words, while that day is not on screen. */
+  const reading = $derived.by(() => {
+    if (!faint || (section === "calendar" && isSheet(view) && view !== "year" && days.includes(faint.start.slice(0, 10)))) return "";
+    const at = faint.start.length > 10 ? clockOf(Number(faint.start.slice(11, 13)) * 60 + Number(faint.start.slice(14))) : "";
+    return [dayWords(faint.start.slice(0, 10)), at].filter(Boolean).join(", ");
+  });
+  function leaveLine() { slot = null; }
+  async function say() {
+    if (!said || adding) return;
+    if (said.does === "add") {
+      const { plan } = said;
+      adding = true;
+      const saved = await records.add(plan, said.event && section !== "tasks");
+      adding = false;
+      if (!saved) return;
+      done();
+      if (section === "calendar" && !viewDays(view, anchor).includes(plan.day)) turnTo(() => (anchor = plan.day));
+      return;
+    }
+    const order = said;
+    done();
+    if (order.does === "view") setView(order.view);
+    else if (order.does === "step") step(order.by);
+    else if (order.to === "today") goToday();
+    else if (order.to === "day") { if (view === "day" || !isSheet(view) || section !== "calendar") { anchor = order.day; if (isSheet(view)) view = "day"; if (section !== "calendar") showSection("calendar"); } else openDay(order.day); }
+    else {
+      if (section !== "calendar") showSection("calendar");
+      // A week that begins in the month, not the one that ends the month before.
+      const first = dateAt(order.day).getUTCDay();
+      turnTo(() => (anchor = view === "week" ? addDays(order.day, (8 - first) % 7) : order.day));
+    }
+  }
+  /** What was written is done with; the keys are the page's again. */
+  function done() {
+    text = "";
+    slot = null;
+    foot?.blur();
+  }
+
+  /* ── Pressing, dragging, pinching ──────────────────────────────────────── */
+  type Carry = Held & { of: string; pointer: number; x: number; y: number; began: boolean };
+  let held: Carry | null = null;
+  let dragging = $state(false);
+  /** A press on an empty place, and where it began. */
+  let pressed: { pointer: number; x: number; y: number; from: Spot; drawn: boolean } | null = null;
+  const fingers = new Map<number, [number, number]>();
+  let apart = 0;
+  /** What lies under a point of the window: null outside the page or where no day is. */
+  function spotAt(x: number, y: number): Spot | null {
+    if (!sheet || !main) return null;
+    const box = main.getBoundingClientRect();
+    if (x < box.left || x > box.right || y < box.top || y > box.bottom) return null;
+    return sheet.spot(x - box.left, y - box.top, sheet.room < sheet.height ? scroller?.scrollTop : 0);
+  }
+  function hold(of: string, event: PointerEvent, mode: Held["mode"] = "move", tray = false) {
+    if (!isActive || event.button || records.pending) return;
+    const item = eventOf.get(of), task = taskOf.get(of);
+    if ((item && records.locked.has(item.calendar_id)) || (!item && !task)) return;
+    const at: Span = item ? spanOf(item, zone) : { start: task!.due ? spanOf({ start: task!.due, end: task!.due }, zone).start : today, end: null };
+    held = { of, mode, at, grab: tray ? null : spotAt(event.clientX, event.clientY), pointer: event.pointerId, x: event.clientX, y: event.clientY, began: false };
+  }
+  function press(event: PointerEvent) {
+    if (!isActive || event.button || !sheet || depth !== null) return;
+    const target = event.target as Element;
+    if (event.pointerType === "touch") {
+      fingers.set(event.pointerId, [event.clientX, event.clientY]);
+      if (fingers.size === 2) {
+        letGo();
+        apart = distance();
+        return;
+      }
+    }
+    const thing = target.closest<HTMLElement>("[data-event]");
+    if (thing) {
+      if (!target.closest(".task-check, .event-x")) hold(thing.dataset.event!, event, target.closest(".resize") ? "resize" : "move");
+      return;
+    }
+    // Beside an opened thing a press makes it small again, no more.
+    if (opened) return;
+    // A month's day is one button: pressed it opens, dragged on from it picks days.
+    if (target.closest("button:not(.cell), a, input, label") || view === "year") return;
+    const from = spotAt(event.clientX, event.clientY);
+    if (from) pressed = { pointer: event.pointerId, x: event.clientX, y: event.clientY, from, drawn: false };
+  }
+  const distance = () => { const [[ax, ay], [bx, by]] = [...fingers.values()]; return Math.max(1, Math.hypot(ax - bx, ay - by)); };
+  /** What a drag over empty time picks: half hours of a day, or whole days. A press alone takes the hour that begins there. */
+  function span(a: Spot, b?: Spot): QuickSlot {
+    if (a.minute === null || a.whole) {
+      const [first, last] = [a.day, b?.day ?? a.day].sort();
+      return { start: first, end: addDays(last, 1) };
+    }
+    if (!b) return { start: wallAt(a.day, Math.min(1410, Math.floor(a.minute / 30) * 30)) };
+    const other = b.minute ?? a.minute, low = Math.floor(Math.min(a.minute, other) / 30) * 30, high = Math.ceil(Math.max(a.minute, other) / 30) * 30;
+    return { start: wallAt(a.day, Math.min(low, 1410)), end: wallAt(a.day, Math.min(1440, Math.max(high, low + 30))) };
+  }
+  function move(event: PointerEvent) {
+    if (fingers.has(event.pointerId)) {
+      fingers.set(event.pointerId, [event.clientX, event.clientY]);
+      if (fingers.size === 2) {
+        const now = distance(), [[ax, ay], [bx, by]] = [...fingers.values()];
+        zoomBy(pinchDepth(now / apart), (ax + bx) / 2, (ay + by) / 2, true);
+        apart = now;
+        return;
+      }
+    }
+    if (held?.pointer === event.pointerId) {
+      if (!held.began) {
+        if (Math.hypot(event.clientX - held.x, event.clientY - held.y) < 5) return;
+        held.began = dragging = true;
+        slot = null;
+        if (view === "day" || view === "week") hours = hoursInSight(viewDays(view, anchor).flatMap(itemsOn));
+        // Over a narrow page the side panel makes way for where its task goes.
+        if (!held.grab) sideOver = false;
+      }
+      const spot = spotAt(event.clientX, event.clientY);
+      const to = spot && carried(held, spot);
+      if (to?.start !== moved?.start || to?.end !== moved?.end) moved = to && { of: held.of, ...to };
+      // Hours that scroll follow a drag to their edge.
+      if (scroller && sheet && sheet.room < sheet.height) {
+        const { top, bottom } = scroller.getBoundingClientRect();
+        scroller.scrollTop += event.clientY > bottom - 30 ? 12 : event.clientY < top + 30 ? -12 : 0;
+      }
+    } else if (pressed?.pointer === event.pointerId && (pressed.drawn || Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) >= 5)) {
+      pressed.drawn = true;
+      const spot = spotAt(event.clientX, event.clientY);
+      if (spot) slot = span(pressed.from, spot);
+    }
+  }
+  async function release(event: PointerEvent) {
+    fingers.delete(event.pointerId);
+    if (fingers.size) stage?.letGo();
+    if (pressed?.pointer === event.pointerId) {
+      const { from, drawn } = pressed;
+      pressed = null;
+      if (!drawn && view === "month") return;
+      if (drawn) swallowClick();
+      else slot = span(from);
+      foot?.focus();
+      return;
+    }
+    if (held?.pointer !== event.pointerId) return;
+    const carry = held, to = moved;
+    held = null;
+    if (!carry.began) return;
+    dragging = false;
+    swallowClick();
+    const item = eventOf.get(carry.of), task = taskOf.get(carry.of);
+    if (to && (to.start !== carry.at.start || to.end !== carry.at.end || (task && !task.due))) {
+      if (item) await records.moveEvent(item, carry.mode, to);
+      else if (task) await records.changeTask(task, { due: to.start });
+    }
+    if (!held) moved = null;
+    hours = undefined;
+  }
+  /** The press that ends a drag opens nothing. */
+  function swallowClick() {
+    const swallow = (click: MouseEvent) => { click.stopPropagation(); click.preventDefault(); };
+    window.addEventListener("click", swallow, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener("click", swallow, true));
+  }
+  /** Whatever the pointer held goes back to where it was. */
+  function letGo() {
+    held = null;
+    pressed = null;
+    dragging = false;
+    moved = null;
+    hours = undefined;
+    slot = null;
+  }
+
+  /* ── Selecting, opening, deleting ──────────────────────────────────────── */
+  /** What stands open where it was pressed: by its name now, `nth` apart from what was open before. */
+  let opened = $state.raw<{ nth: number; of: string; pressed: Element | null; focus: boolean } | null>(null);
+  let count = 0;
+  let last: { nth: number; thing: CalendarEvent | CalendarTask } | undefined;
+  /** The opened event or task; as it was last read, while a change puts another in its place. */
+  const openThing = $derived.by(() => {
+    if (!opened) return;
+    const thing = eventOf.get(opened.of) ?? taskOf.get(opened.of);
+    if (thing) last = { nth: opened.nth, thing };
+    return last?.nth === opened.nth ? last.thing : undefined;
+  });
+  const gone = $derived(!!opened && !eventOf.has(opened.of) && !taskOf.has(opened.of) && !records.pending);
+  let card = $state<EventCard | TaskCard>();
+  /** When the last press or key came. */
+  let acted = 0;
+  let frame = $state<HTMLElement>();
+  const placed = (of: string, pressed: Element | null) => placeOf(of, frame!, pressed, () => ({ w: across, h: height - paper.foot + 36 }), () => [byDay, sheet, view, section, sideShown]);
+  const place = $derived(opened && placed(opened.of, opened.pressed));
+  let calendarsOpen = $state(false);
+  /** The event or task a click selected: Delete or Backspace removes it; Escape or a click elsewhere lets go. */
+  let picked = $state<string | null>(null);
+  /** The repeating event or task whose deletion waits for which of its days go. */
+  let deleting = $state.raw<{ title: string; choose: (scope: DeleteScope) => void } | null>(null);
+  async function open(of: string, click: MouseEvent) {
+    const pressed = (click.currentTarget as Element).closest("[data-event]");
+    // One at a time: the one that stands open is saved and small again first, or stays for its answer.
+    if (!isActive || (card && !(await card.close(acted))) || !placed(of, pressed).home()) return;
+    picked = of;
+    opened = { nth: count += 1, of, pressed, focus: click.detail === 0 };
+  }
+  function closed() {
+    opened = picked = null;
+  }
+  /** A change left another in its place: it goes on under that one's name. */
+  function became(event: CalendarEvent) {
+    if (opened) opened = { ...opened, of: picked = eventKey(event) };
+  }
+  // Taken away elsewhere. A change that puts another in its place says so at once.
+  $effect(() => {
+    if (!gone) return;
+    const timer = setTimeout(closed, 100);
+    return () => clearTimeout(timer);
+  });
   /** Tasks ticked in the list on screen: it keeps them, struck through, so a second press can reopen them. */
   const justTicked = new SvelteSet<string>();
   $effect(() => {
     void [section, view, sideShown, isActive];
     untrack(() => justTicked.clear());
   });
-  /** Open tasks without a time yet (undated or dated only); a task with a time is on the grid, so scheduled. */
-  const trayTasks = $derived(tasks.filter((task) =>
-    (task.status !== "done" || justTicked.has(task.id!)) && task.status !== "cancelled" && task.due.length <= 10,
-  ));
-  const hours = Array.from({ length: 48 }, (_, i) => i);
-  let focusedSlot = $state(18);
-  let clock = $state(new Date().toISOString());
-  /** Height of a half-hour row in px: an hour is 72px. */
-  const SLOT = 36;
-  /** The working day: the time grid opens with 8 AM near its top. */
-  const WORK_START = 8 * 60;
-  let scroller = $state<HTMLDivElement>();
+  function toggle(task: CalendarTask) {
+    justTicked.add(task.id!);
+    void records.tick(task);
+  }
+  /** Deletes an event or a task: a single one at once, with an Undo toast; a repeating one asks which of its days go. */
+  async function remove(of: string, scope?: DeleteScope) {
+    const event = eventOf.get(of), task = taskOf.get(of);
+    if (!isActive || (event && (records.pending || records.locked.has(event.calendar_id)))) return;
+    if ((event?.rrule || task?.repeat_frequency) && !scope) {
+      deleting = { title: (event ?? task)!.title, choose: (chosen) => void remove(of, chosen) };
+      return;
+    }
+    deleting = null;
+    if (!(event ? await records.removeEvent(event, scope) : task && await records.removeTask(task, scope))) return;
+    if (opened?.of === of) {
+      closed();
+      // The field that had the focus is gone with it.
+      await tick();
+      if (document.activeElement === document.body) frame?.focus({ preventScroll: true });
+    }
+    if (picked === of) picked = null;
+  }
+  const acts: Acts = {
+    get picked() { return picked; },
+    event: (of) => eventOf.get(of),
+    task: (of) => taskOf.get(of),
+    times: (event) => `${records.words(event.start)} – ${records.words(event.end)}`,
+    locked: (event) => records.locked.has(event.calendar_id),
+    open: (of, click) => void open(of, click),
+    tick: toggle,
+    remove: (of) => void remove(of),
+  };
+
+  /* ── Plan ──────────────────────────────────────────────────────────────── */
+  /** Open tasks on the plan day (undated, dated that day, or timed that day), with planned start minute. */
+  const planTasks = $derived.by(() => {
+    if (view !== "plan") return [];
+    return records.tasks.flatMap((task) => {
+      const at = task.due.length > 10 ? wallParts(task.due, zone) : null;
+      const here = task.id && task.status !== "cancelled" && (!task.due || (at?.date ?? task.due) === anchor) && (task.status !== "done" || !!task.due || justTicked.has(task.id));
+      return here ? [{ task, at: at && at.hour * 60 + at.minute }] : [];
+    });
+  });
+  const planEvents = $derived(view === "plan" ? placeTimed(records.data.events.filter((event) => {
+    if (event.all_day) return false;
+    const { start, end } = spanOf(event, zone);
+    return start.slice(0, 10) <= anchor && end! > `${anchor}T00:00`;
+  }), anchor, zone) : []);
+  async function planTask(id: string) {
+    const entry = planTasks.find((item) => item.task.id === id);
+    if (!entry) return;
+    const busy = [...planEvents.map((p): [number, number] => [p.start, p.end]),
+      ...planTasks.filter((item) => item.at !== null).map((item): [number, number] => [item.at!, item.at! + PLAN_LENGTH])];
+    const start = nextFreeGap(busy, Math.max(PLAN_START, anchor === today ? minute : 0), PLAN_LENGTH);
+    if (start === null) records.notice = `No free half hour left before ${clock12(PLAN_END)}.`;
+    else await records.changeTask(entry.task, { due: wallAt(anchor, start) });
+  }
+
+  /* ── The side panel, ⋯, search ─────────────────────────────────────────── */
   /**
-   * The time grid opens on the working day (half an hour above 8 AM), not midnight. Once today is
-   * under way past what that shows, it opens on now instead, with an hour and a half above it.
+   * The side panel (mini month, tasks to schedule): ] folds or opens it. Beside a wide page the choice is
+   * remembered; on a narrow one it opens over the page for the moment.
    */
-  function scrollToNow() {
-    if (!scroller) return;
-    const shown = (scroller.clientHeight / SLOT) * 30;
-    const start = WORK_START - 30;
-    const minute = days.includes(today) && currentMinute > start + shown - 60 ? currentMinute - 90 : start;
-    scroller.scrollTop = Math.round((Math.max(0, minute) / 30) * SLOT);
+  const SIDE_KEY = "kitty.calendar.side";
+  const stored = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
+  let sideOpen = $state(stored(SIDE_KEY) === "1");
+  let sideOver = $state(false);
+  let across = $state(0);
+  const small = $derived(across > 0 && across < 900);
+  const sideShown = $derived(small ? sideOver : sideOpen);
+  function toggleSide() {
+    calendarsOpen = false;
+    if (small) sideOver = !sideOver;
+    else {
+      sideOpen = !sideOpen;
+      try { localStorage.setItem(SIDE_KEY, sideOpen ? "1" : "0"); } catch { /* It still applies in this session. */ }
+    }
   }
-  function openAtNow(_node: HTMLDivElement) {
-    const frame = requestAnimationFrame(scrollToNow);
-    return { destroy: () => cancelAnimationFrame(frame) };
-  }
-  let loadCounter = 0;
-  const days = $derived(viewDays(view, anchor));
-  /** The page's zone, named in the grid's corner when it is not this computer's ("GMT-6"). */
-  const zoneShort = $derived(new Intl.DateTimeFormat("en", { timeZone: tz, timeZoneName: "shortOffset" })
-    .formatToParts(new Date(clock)).find((part) => part.type === "timeZoneName")?.value ?? tz);
-  const dateTitle = (day: string, options: Intl.DateTimeFormatOptions) =>
-    new Intl.DateTimeFormat(undefined, { ...options, timeZone: "UTC" }).format(dateAt(day));
-  const period = $derived(periodLabel(view, anchor, days));
-  const unit = $derived(view === "plan" ? "day" : view === "agenda" ? "month" : view);
-  const today = $derived(parts(clock).date);
-  const currentMinute = $derived(parts(clock).hour * 60 + parts(clock).minute);
-  const showsToday = $derived(view === "month" ? anchor.slice(0, 7) === today.slice(0, 7) : days.includes(today));
-  useFocus(() => editor?.id
-    ? { kind: "calendar_event", id: editor.id, title: editor.title || "Untitled event",
-        detail: [editor.all_day ? `${editor.start.slice(0, 10)} all day` : `${editor.start} to ${editor.end}`, editor.location].filter(Boolean).join(" · ") }
-    : section === "calendar" ? { kind: "calendar_range", title: period, detail: `${view} view, ${days[0]} to ${days[days.length - 1]}` } : null);
-  usePageTabs(() => ({ label: "Calendar views", items: VIEWS, current: view, select: (id) => setView(id as CalendarView) }));
-  usePageMenu(() => [
-    ...(undoId ? [{ label: "Undo last change", kbd: "Ctrl Z", onselect: () => undoId && void undo(undoId) }] : []),
+  /** Open tasks without a time yet (undated or dated only); a task with a time stands on the page, so scheduled. */
+  const trayTasks = $derived(records.tasks.filter((task) => (task.status !== "done" || justTicked.has(task.id!)) && task.status !== "cancelled" && task.due.length <= 10));
+  const menu = $derived<OverflowItem[]>([
+    ...(records.undoId ? [{ label: "Undo last change", kbd: "Ctrl Z", onselect: () => records.undoId && void records.undo(records.undoId) }] : []),
     ...(section === "calendar" ? [
       { label: "Search", onselect: openSearch },
       { label: sideShown ? "Hide side panel" : "Show side panel", kbd: "]", onselect: toggleSide },
       { label: "Full screen", kbd: "Ctrl F", onselect: () => page && togglePanelFullscreen(page) },
       { separator: true as const },
-      { label: "Calendars", onselect: () => { closeEditors(); calendarsOpen = true; } },
-      { label: "All tasks", onselect: () => showSection("tasks") },
+      { label: "Calendars", onselect: () => (calendarsOpen = true) },
     ] : []),
-    ...(section === "integrations" ? [] : [{ label: "Import and sync", onselect: () => showSection("integrations") }]),
+    ...(section === "tasks" ? [] : [{ label: "All tasks", onselect: () => openSection("tasks") }]),
+    ...(section === "integrations" ? [] : [{ label: "Import and sync", onselect: () => openSection("integrations") }]),
   ]);
-  let page = $state<HTMLElement>();
+  function openSection(next: Section) {
+    // The other pages have no search field to show what it hides.
+    closeSearch();
+    showSection(next);
+  }
   let searchField = $state<HTMLInputElement>();
   async function openSearch() {
     searching = true;
@@ -233,851 +628,180 @@
     searching = false;
     search = "";
   }
-  function chooseDate(day: string) {
-    anchor = day;
-    selectedDate = day;
-  }
-  /** Today, at the hour the grid opens on. */
-  async function goToday() {
-    chooseDate(today);
-    await tick();
-    scrollToNow();
-  }
-  function openDay(day: string) {
-    chooseDate(day);
-    view = "day";
-  }
-  /** Wall parts in the display timezone unless another zone is given. */
-  function parts(value: string, zoneName = tz) {
-    return wallParts(value, zoneName);
-  }
-  async function resolveTime(value: string, zoneName = tz, fold = 0) {
-    return (await api<{ value: string }>("/calendar/time", { value, timezone: zoneName, fold })).value;
-  }
-  function label(value: string, allDay = false) {
-    return allDay
-      ? dateTitle(value, { weekday: "short", month: "short", day: "numeric" })
-      : new Intl.DateTimeFormat(undefined, { timeZone: tz, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(value));
-  }
-  function eventsOn(day: string) {
-    return shownEvents.filter((e) =>
-      e.all_day
-        ? e.start <= day && e.end > day
-        : parts(e.start).date <= day &&
-          parts(e.end).date >= day &&
-          !(parts(e.end).date === day && parts(e.end).time === "00:00"),
-    );
-  }
-  /** Events as drawn: the one open in the editor shows what is typed there, saved or not. */
-  const shownEvents = $derived.by(() => {
-    const open = draft;
-    return open ? data.events.map((e) => (e.id === open.id && e.occurrence === open.occurrence ? { ...e, ...open } : e)) : data.events;
-  });
-  function tasksOn(day: string) {
-    return tasks.filter(
-      (t) =>
-        t.due &&
-        t.status !== "cancelled" &&
-        (t.due.length === 10 ? t.due : parts(t.due).date) === day,
-    );
-  }
-  function timedEvents(day: string): TimedPlacement<Event>[] {
-    return placeTimed(eventsOn(day).filter((event) => !event.all_day), day, tz);
-  }
-  /** What the time grid lays out: timed events, and timed tasks as blocks of PLAN_LENGTH minutes in the same lanes. */
-  type GridItem = { kind: "event"; item: Event; start: string; end: string } | { kind: "task"; item: Task; start: string; end: string };
-  const weekItems = $derived.by(() =>
-    Object.fromEntries(
-      view === "week" || view === "day"
-        ? days.map((day) => [day, placeTimed<GridItem>([
-            ...eventsOn(day).filter((e) => !e.all_day).map((e) => ({ kind: "event" as const, item: e, start: e.start, end: e.end })),
-            ...tasks.filter((t) => t.due.length > 10 && t.status !== "cancelled" && parts(t.due).date === day)
-              .map((t) => ({ kind: "task" as const, item: t, start: t.due, end: new Date(Date.parse(t.due) + PLAN_LENGTH * 60000).toISOString() })),
-          ], day, tz)])
-        : [],
-    ) as Record<string, TimedPlacement<GridItem>[]>,
-  );
-  /** An instant's wall time in the display zone on the 12-hour clock ("9:30 AM"). */
-  const at12 = (value: string) => clock12(parts(value).hour * 60 + parts(value).minute);
-  /** The minute of the day of a wall time "YYYY-MM-DDTHH:MM". */
-  const wallMinute = (wall: string) => Number(wall.slice(11, 13)) * 60 + Number(wall.slice(14, 16));
-  /** An event's times on the 12-hour clock ("11 AM – 12 PM"); all-day ones read "All day". */
-  const when12 = (e: Event) => e.all_day ? "All day"
-    : span12(parts(e.start).hour * 60 + parts(e.start).minute, parts(e.end).hour * 60 + parts(e.end).minute);
-  /** A block's place in its day column: its lane, a hair inside the column's edges, a 2px gap under it. */
-  const lane = (p: TimedPlacement<GridItem>) => {
-    const minutes = Math.min(1440 - p.start, Math.max(30, p.end - p.start));
-    return `top:${p.start / 1440 * 100}%;height:calc(${minutes / 1440 * 100}% - 2px);` +
-      `left:calc(${p.column / p.columns * 100}% + 3px);width:calc(${100 / p.columns}% - 7px)`;
-  };
-  /** An event's colour: its (or its calendar's) study subject's, else its palette slot, else its calendar's. */
-  const paint = (e: Pick<Event, "calendar_id" | "subject_id" | "color">) => itemPaint(e, data.calendars, data.subjects).color;
-  /** A task's colour when it is linked to a study subject; unlinked tasks stay muted. */
-  const taskColor = (t: Task) => subjectOf(t, data.subjects)?.color;
-  /** An event's colour, which tints its fill. */
-  const blockStyle = (e: Event) => `--block:${paint(e)}`;
-  /** The next load supersedes one still running. */
-  async function load() {
-    const serial = ++loadCounter;
-    try {
-      const [start, end] = await Promise.all([resolveTime(`${days[0]}T00:00`), resolveTime(`${addDays(days[days.length - 1], 1)}T00:00`)]);
-      const result = await api<Snapshot>(
-        `/calendar?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}&timezone=${encodeURIComponent(tz)}&search=${encodeURIComponent(search)}`,
-      );
-      if (serial === loadCounter) data = result;
-    } catch (e) {
-      if (serial === loadCounter) error = e instanceof Error ? e.message : String(e);
-    }
-  }
-  const yearMinutes = $derived(view === "year" ? dayLoad(data.events, tz) : {});
-  /** Open tasks on the plan day (undated, dated that day, or timed that day), with planned start minute. */
-  const planTasks = $derived(view === "plan"
-    ? tasks
-        .filter((t) => t.id && t.status !== "cancelled" &&
-          (!t.due || (t.due.length === 10 ? t.due : parts(t.due).date) === anchor) &&
-          (t.status !== "done" || !!t.due || justTicked.has(t.id)))
-        .map((t) => ({ task: t, at: t.due.length > 10 ? parts(t.due).hour * 60 + parts(t.due).minute : null }))
-    : []);
-  async function planTask(id: string) {
-    const entry = planTasks.find((item) => item.task.id === id);
-    if (!entry) return;
-    const busy: [number, number][] = [
-      ...timedEvents(anchor).map((p): [number, number] => [p.start, p.end]),
-      ...planTasks.filter((item) => item.at !== null).map((item): [number, number] => [item.at!, item.at! + PLAN_LENGTH]),
-    ];
-    const from = Math.max(PLAN_START, anchor === today ? currentMinute : 0);
-    const start = nextFreeGap(busy, from, PLAN_LENGTH);
-    if (start === null) {
-      notice = `No free half hour left before ${clock12(PLAN_END)}.`;
+  useFocus(() => openThing && "start" in openThing
+    ? { kind: "calendar_event", id: openThing.id, title: openThing.title || "Untitled event",
+        detail: [openThing.all_day ? `${openThing.start.slice(0, 10)} all day` : `${openThing.start} to ${openThing.end}`, openThing.location].filter(Boolean).join(" · ") }
+    : section === "calendar" ? { kind: "calendar_range", title: periodLabel(view, anchor, days), detail: `${view} view, ${days[0]} to ${days.at(-1)}` } : null);
+
+  /* ── Keys ──────────────────────────────────────────────────────────────── */
+  /** A key on the page itself, not in a field, a dialog, a menu or another part of the window. What stands open is of the page until one writes in it. */
+  const onPage = (target: HTMLElement) =>
+    (target.contains(page ?? null) || !!page?.closest("[data-kitty-panel]")?.contains(target)) && !target.isContentEditable &&
+    (target.matches(".grown") || !target.closest("input:not([type=checkbox]), textarea, select, dialog, [role=dialog], [role=menu], [popover]"));
+  function key(event: KeyboardEvent) {
+    acted = event.timeStamp;
+    if (!isActive) return;
+    const target = event.target as HTMLElement, undoing = records.undoId;
+    if ((event.ctrlKey || event.metaKey) && event.key === "z" && undoing && !(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) {
+      event.preventDefault();
+      void records.undo(undoing);
       return;
     }
-    const wall = `${anchor}T${String(Math.floor(start / 60)).padStart(2, "0")}:${String(start % 60).padStart(2, "0")}`;
-    await changed(async () =>
-      api<Task>("/calendar/tasks", { id, revision: entry.task.revision, due: await resolveTime(wall, tz) }));
-  }
-  async function unplanTask(id: string) {
-    const entry = planTasks.find((item) => item.task.id === id);
-    if (entry) await changed(() => api<Task>("/calendar/tasks", { id, revision: entry.task.revision, due: anchor }));
-  }
-  async function run(work: () => Promise<unknown>) {
-    error = "";
-    notice = "";
-    pending += 1;
-    try {
-      return await work();
-    } catch (e) {
-      error = e instanceof Error ? e.message : String(e);
-    } finally {
-      pending -= 1;
+    if (event.defaultPrevented) return;
+    // Escape on the question about a repeating one closes only that.
+    if (event.key === "Escape" && !deleting) {
+      calendarsOpen = false;
+      letGo();
+      text = "";
+      if (card) void card.close(acted);
+      else picked = null;
+      sideOver = false;
     }
-  }
-  async function changed(work: () => Promise<{ undo_id?: number; next_task?: Task | null }>) {
-    return run(async () => {
-      const result = await work();
-      undoId = result.undo_id || null;
-      await load();
-      if (result.next_task) notice = `Next one: ${label(result.next_task.due, result.next_task.due.length === 10)}`;
-      return result;
-    });
-  }
-  function navigate(step: number) {
-    chooseDate(stepDate(view, anchor, step));
-  }
-  function setView(next: CalendarView) {
-    view = next;
-    anchor = selectedDate;
-  }
-  let eventEditor = $state<EventEditor>();
-  let taskForm = $state<TaskEditor>();
-  /**
-   * A clicked event or task keeps focus while its editor is open, so Delete reaches it. Typing (or Enter) there
-   * goes to the editor's title.
-   */
-  function typeInEditor(event: KeyboardEvent, target: HTMLElement) {
-    const open = editor ? eventKey(editor) : taskEditor && taskKey(taskEditor);
-    if (!open || event.ctrlKey || event.metaKey || event.altKey || (event.key.length !== 1 && event.key !== "Enter") ||
-        !target.matches("[data-event] > button:not(.event-x, .resize)") || target.parentElement?.dataset.event !== open) return false;
-    // Enter would press it again and reopen the editor over what was typed.
-    if (event.key === "Enter") event.preventDefault();
-    (editor ? eventEditor : taskForm)?.focusField();
-    return true;
-  }
-  /** A key on the page itself (its header included), not in a field, a dialog, a menu or another part of the window. */
-  const onPage = (target: HTMLElement) =>
-    (target === document.body || !!page?.closest("[data-kitty-panel]")?.contains(target) || !!page?.contains(target)) && !target.isContentEditable &&
-    !target.closest("input:not([type=checkbox]), textarea, select, dialog, [role=dialog], [role=menu], [popover]");
-  /** Single keys: N adds; on the calendar itself D/W/M/A/Y/P views, J/K step, T today, ] side panel. */
-  function calendarKey(event: KeyboardEvent) {
-    const target = event.target as HTMLElement;
-    if (section === "integrations" || typeInEditor(event, target)) return;
-    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.defaultPrevented || !onPage(target)) return;
-    const key = event.key.toLowerCase();
-    const hit = VIEWS.find((v) => v.id[0] === key);
-    if (key === "n") openQuick(selectedDate);
-    else if (section === "tasks") return;
-    else if (hit) setView(hit.id);
-    else if (key === "j") navigate(-1);
-    else if (key === "k") navigate(1);
-    else if (key === "t") void goToday();
-    else if (key === "]") toggleSide();
+    if (event.ctrlKey || event.metaKey || event.altKey || !onPage(target)) return;
+    // Typing at an opened thing goes on in its name, this letter first.
+    if (target.matches(".grown") && (event.key === "Enter" || (event.key.length === 1 && event.key !== " "))) {
+      if (event.key === "Enter") event.preventDefault();
+      card?.focusField();
+      return;
+    }
+    if (event.key === "Delete" || event.key === "Backspace") return deleteKey(event, target);
+    // These are the window's: Rika, the sidebar, the list of keys.
+    if (["/", "[", "?"].includes(event.key)) return;
+    const { left, top, width: w, height: h } = (main ?? target).getBoundingClientRect();
+    if (event.key === "]") { if (section === "calendar") toggleSide(); }
+    else if (["ArrowLeft", "ArrowRight"].includes(event.key) && !event.shiftKey) step(event.key === "ArrowLeft" ? -1 : 1);
+    else if (section === "calendar" && ["+", "=", "-"].includes(event.key)) zoomKey(event.key === "-" ? -1 : 1, left + w / 2, top + h / 2);
+    // Whatever is typed on the page goes into the line, this letter first.
+    else if (event.key.length === 1 && event.key !== " ") return foot?.focus();
     else return;
     event.preventDefault();
   }
-  /** Opens the quick add at `start` (a day or a wall time), ending at `end` when a range was picked. */
-  function openQuick(start: string, end?: string) {
-    if (!isActive) return;
-    error = "";
-    selectedDate = start.slice(0, 10);
-    quickPick = { start, end };
-    quickOpen = true;
+  function zoomKey(by: 1 | -1, x: number, y: number) {
+    if (!isSheet(view)) return zoomBy(by, x, y);
+    if (by < 0) farther = true;
+    slot = null;
+    stage?.to(depthOf(view), anchor, (stage.heading ?? depthOf(view)) + by);
   }
-  /** A new timed event's length: a quick add without an end, or an all-day event dropped on a time. */
-  const EVENT_MINUTES = 60;
-  /** Creates the typed event or task; `more` then opens it in the drawer. */
-  async function quickSave(plan: QuickPlan, kind: QuickKind, more: boolean) {
-    const calendar_id = (data.calendars.find((c) => c.visible) || data.calendars[0])?.id || "personal";
-    const at = (minutes: number) => resolveTime(wallAt(plan.day, minutes), tz);
-    const result = await changed(async () => kind === "task"
-      ? api<Task>("/calendar/tasks", {
-          title: plan.title, description: "", due: plan.start === null ? plan.day : await at(plan.start), timezone: tz,
-          priority: "normal", status: "todo", tags: [], project: "", subject_id: null, calendar_id,
-          repeat_frequency: /^FREQ=(\w+)/.exec(plan.rrule)?.[1] ?? "", repeat_interval: 1, repeat_until: "",
-        })
-      : api<Event>("/calendar/events", {
-          title: plan.title, calendar_id, timezone: tz, all_day: plan.start === null,
-          start: plan.start === null ? plan.day : await at(plan.start),
-          end: plan.start === null ? plan.endDay : await at(plan.end ?? plan.start + EVENT_MINUTES),
-          description: "", location: plan.where, url: "", rrule: plan.rrule, exdates: [], privacy: "default", busy: true,
-          reminders: [10], attendees: [], attachments: [], event_type: "default", google_options: {}, subject_id: null, color: null,
-        }));
-    if (!result) return false;
-    if (more && kind === "task") openTask(result as Task);
-    else if (more) openEvent(data.events.find((e) => e.id === (result as Event).id) ?? (result as Event));
-    return true;
-  }
-  function openEvent(e: Event, focus = true) {
-    if (!isActive) return;
-    closeEditors();
-    editorFocus = focus;
-    editor = e;
-  }
-  /** A click selects the event or task for Delete and Backspace and opens its editor; only a keyboard press moves focus there. */
-  function pick(key: string, click: MouseEvent, open: (focus: boolean) => void) {
-    if (!isActive) return;
-    picked = key;
-    open(click.detail === 0);
-    if (click.detail) (click.currentTarget as HTMLElement).focus({ preventScroll: true });
-  }
-  const pickEvent = (e: Event, click: MouseEvent) => pick(eventKey(e), click, (focus) => openEvent(e, focus));
-  const pickTask = (t: Task, click: MouseEvent) => pick(taskKey(t), click, (focus) => openTask(t, focus));
-  /** Saves an editor's changes and closes it; a failure stays open with its error. */
-  const saveEditor = (work: () => Promise<unknown>) => void changed(async () => {
-    const result = await work() as { undo_id?: number; next_task?: Task | null };
-    closeEditors();
-    return result;
-  });
-  function deleted(result: { undo_id?: number }, title: string, what: string) {
-    if (result.undo_id) removed = [...removed, { id: result.undo_id, left: UNDO_MS, title, what }].slice(-3);
-  }
-  /**
-   * Deletes an event (its x, Delete or Backspace, its editor): a single one at once, with an Undo toast; a
-   * repeating one asks which of its days go. Read-only calendars are left alone.
-   */
-  async function removeEvent(item: Event, scope?: DeleteScope) {
-    if (!isActive || pending || locked.has(item.calendar_id)) return;
-    if (item.rrule && !scope) {
-      deleting = { title: item.title, choose: (chosen) => void removeEvent(item, chosen) };
-      return;
-    }
-    deleting = null;
-    const result = (await changed(() => api<Event>(`/calendar/events/${item.id}`, deleteBody(item, scope)))) as Event | undefined;
-    if (!result) return;
-    if (editor?.id === item.id) editor = null;
-    if (picked === eventKey(item)) picked = null;
-    deleted(result, item.title, "Event deleted");
-  }
-  /** Deletes a task as an event is deleted: at once with an Undo toast, a repeating one after asking which of its days go. */
-  async function removeTask(item: Task, scope?: DeleteScope) {
-    if (!isActive) return;
-    if (item.repeat_frequency && !scope) {
-      deleting = { title: item.title, choose: (chosen) => void removeTask(item, chosen) };
-      return;
-    }
-    deleting = null;
-    const result = await saveTask(item.id!, scope ? { delete: true, scope } : { delete: true });
-    if (!result) return;
-    if (taskEditor?.id === item.id) taskEditor = null;
-    if (picked === taskKey(item)) picked = null;
-    deleted(result, item.title, "Task deleted");
-  }
-  async function undo(id: number) {
-    removed = removed.filter((item) => item.id !== id);
-    await run(async () => {
-      await api("/calendar/undo", { id });
-      if (undoId === id) undoId = null;
-      await load();
-    });
-  }
-  /** Delete or Backspace removes the focused event or task, else the selected one; never while typing or inside a dialog. */
-  function deleteKey(event: KeyboardEvent) {
-    if ((event.key !== "Delete" && event.key !== "Backspace") || event.defaultPrevented || event.repeat ||
-        event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || !onPage(event.target as HTMLElement)) return;
-    const focused = (event.target as HTMLElement).closest<HTMLElement>("[data-event]")?.dataset.event;
+  /** Delete or Backspace removes the focused event or task, else the selected one. */
+  function deleteKey(event: KeyboardEvent, target: HTMLElement) {
+    if (event.repeat || event.shiftKey) return;
+    const focused = target.closest<HTMLElement>("[data-event]")?.dataset.event;
     if (!focused && !picked) return;
     // Taken even when nothing is deleted (a read-only event), so Backspace never turns into Back.
     event.preventDefault();
-    const task = tasks.find((one) => taskKey(one) === (focused ?? picked));
-    if (task) return void removeTask(task);
-    const item = deleteTarget(data.events, locked, focused, picked);
-    if (item) void removeEvent(item);
+    const of = focused ?? picked!;
+    if (taskOf.has(of) || deleteTarget(records.data.events, records.locked, focused, picked)) void remove(of);
   }
-  function beginRange(value: string, allDay: boolean, event: PointerEvent) {
-    if (!isActive) return;
-    if (event.button !== 0) return;
-    selectedDate = value.slice(0, 10);
-    rangeStart = value;
-    rangeEnd = value;
-    rangeAllDay = allDay;
-  }
-  function extendRange(value: string) {
-    if (rangeStart) rangeEnd = value;
-  }
-  function finishRange() {
-    if (!isActive) { rangeStart = null; rangeEnd = null; return; }
-    if (!rangeStart || !rangeEnd) return;
-    const [a, b] = [rangeStart, rangeEnd].sort();
-    if (rangeAllDay) {
-      openQuick(a, addDays(b, 1));
-    } else openQuick(a, a === b ? undefined : shiftWall(b, 30));
-    rangeStart = null;
-    rangeEnd = null;
-  }
-  function slotKey(day: string, halfHour: number, event: KeyboardEvent) {
-    const shifts: Record<string, number> = {
-      ArrowUp: -1,
-      ArrowDown: 1,
-      ArrowLeft: -48,
-      ArrowRight: 48,
-      Home: -halfHour,
-      End: 47 - halfHour,
-    };
-    if (event.key in shifts) {
-      event.preventDefault();
-      const index = days.indexOf(day) * 48 + halfHour + shifts[event.key];
-      if (index < 0 || index >= days.length * 48) return;
-      const nextDay = days[Math.floor(index / 48)];
-      focusedSlot = index % 48;
-      selectedDate = nextDay;
-      const grid = (event.currentTarget as HTMLElement).closest(".time-grid");
-      const target = grid?.querySelector<HTMLButtonElement>(
-        `[data-day="${nextDay}"][data-slot="${focusedSlot}"]`,
-      );
-      target?.focus({ preventScroll: true });
-      target?.scrollIntoView({ block: "nearest", inline: "nearest" });
-      if (event.shiftKey && rangeStart) extendRange(slot(nextDay, focusedSlot));
-      return;
-    }
-    keyboardRange(slot(day, halfHour), false, event);
-  }
-  /** The arrows walk the month's days, into the next month at its edge. */
-  async function monthKey(day: string, event: KeyboardEvent) {
-    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[event.key];
-    if (step === undefined) return keyboardRange(day, true, event);
-    event.preventDefault();
-    const next = addDays(day, step);
-    if (event.shiftKey && rangeStart) extendRange(next);
-    if (!days.includes(next)) anchor = next;
-    selectedDate = next;
-    await tick();
-    page?.querySelector<HTMLElement>(`[data-date="${next}"]`)?.focus();
-  }
-  function keyboardRange(value: string, allDay: boolean, event: KeyboardEvent) {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      if (event.shiftKey && rangeStart) {
-        rangeEnd = value;
-        finishRange();
-      } else if (event.shiftKey) {
-        rangeStart = value;
-        rangeEnd = value;
-        rangeAllDay = allDay;
-      } else {
-        rangeStart = value;
-        rangeEnd = value;
-        rangeAllDay = allDay;
-        finishRange();
-      }
-    }
-  }
-  /** Whether the dragged event may land here: anywhere, except a resize leaving its own row or grid. */
-  const eventFits = (selected: Event | null, mode: string, allDay: boolean) =>
-    !!selected && (mode !== "resize" || selected.all_day === allDay);
-  /** Calendar days a timed event touches in the display zone: an end at midnight ends the day before. */
-  function daysTouched(e: Event) {
-    const end = parts(e.end);
-    const last = end.time === "00:00" ? addDays(end.date, -1) : end.date;
-    return Math.max(1, Math.round((dateAt(last).getTime() - dateAt(parts(e.start).date).getTime()) / 86400000) + 1);
-  }
-  async function dropOn(value: string, allDay: boolean, event: DragEvent) {
-    event.preventDefault();
-    event.stopPropagation();
-    const selected = dragEvent;
-    const mode = dragMode;
-    const taskId = event.dataTransfer?.getData("application/kitty-task");
-    const task = taskId && data.tasks.find((item) => item.id === taskId);
-    const valid = isActive && !pending && (!!task || eventFits(selected, mode, allDay));
-    finishDrag();
-    if (!valid) return;
-    selectedDate = value.slice(0, 10);
-    if (task) {
-      await changed(async () => {
-        const due = allDay ? value : await resolveTime(value, tz);
-        const result = await api<Task>("/calendar/tasks", {
-          id: task.id, revision: task.revision, due,
-        });
-        return result;
-      });
-      return;
-    }
-    if (!selected) return;
-    await changed(async () => {
-      let start = selected.start;
-      let end: string;
-      if (allDay && !selected.all_day) {
-        // A timed event dropped on the all-day row becomes all-day over the days it touched.
-        start = value;
-        end = addDays(value, daysTouched(selected));
-      } else if (allDay) {
-        const duration = Math.round((dateAt(selected.end).getTime() - dateAt(selected.start).getTime()) / 86400000);
-        if (mode === "resize") end = addDays(value, 1);
-        else { start = value; end = addDays(value, duration); }
-      } else if (selected.all_day) {
-        // An all-day event dropped on a time becomes a timed event of the default length there.
-        start = await resolveTime(value, tz);
-        end = await resolveTime(shiftWall(value, EVENT_MINUTES), tz);
-      } else {
-        // Slots are wall-clock times in the displayed timezone, not the event's timezone.
-        const target = await resolveTime(value, tz);
-        if (mode === "resize") end = target;
-        else {
-          start = target;
-          end = new Date(new Date(start).getTime() +
-            new Date(selected.end).getTime() - new Date(selected.start).getTime()).toISOString();
-        }
-      }
-      if (end <= start) throw new Error("Drop the end after the event's start.");
-      const result = await api<Event>(`/calendar/events/${selected.id}`, {
-        revision: selected.revision,
-        scope: selected.rrule ? "this" : "all",
-        occurrence: selected.occurrence,
-        changes: allDay === selected.all_day ? { start, end } : { all_day: allDay, start, end },
-      });
-      return result;
-    });
-  }
-  function drag(e: Event, event: DragEvent, mode = "move") {
-    if (!isActive || pending) { event.preventDefault(); return; }
-    rangeStart = null;
-    rangeEnd = null;
-    dragEvent = e;
-    dragMode = mode;
-    event.dataTransfer?.setData("application/kitty-event", e.id);
-    if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
-  }
-  function allowDrop(value: string, allDay: boolean, event: DragEvent) {
-    event.stopPropagation();
-    const task = event.dataTransfer?.types.includes("application/kitty-task");
-    if (!dragEvent && !task) return;
-    const valid = isActive && !pending && (task || eventFits(dragEvent, dragMode, allDay));
-    event.preventDefault();
-    if (event.dataTransfer) event.dataTransfer.dropEffect = valid ? "move" : "none";
-    const target = `${allDay ? "day" : "time"}:${value}`;
-    dragTarget = valid ? target : "";
-    invalidDropTarget = valid ? "" : target;
-    dragMessage = valid ? "" : pending ? "Wait for the last change to save." : "Resize within the same row.";
-  }
-  /** A month cell is a date: a timed event dropped there keeps its time of day; anything else lands all-day. */
-  const monthDrop = (day: string): [string, boolean] =>
-    dragEvent && !dragEvent.all_day ? [`${day}T${parts(dragEvent.start).time}`, false] : [day, true];
-  const onDay = (target: string, day: string) => target === `day:${day}` || target.startsWith(`time:${day}T`);
-  function leaveDrop(event: DragEvent) {
-    if (event.relatedTarget instanceof Node && (event.currentTarget as HTMLElement).contains(event.relatedTarget)) return;
-    dragTarget = "";
-    invalidDropTarget = "";
-    dragMessage = "";
-  }
-  function finishDrag() {
-    dragTarget = "";
-    invalidDropTarget = "";
-    dragMessage = "";
-    dragEvent = null;
-  }
-  function dragTask(task: Task, event: DragEvent) {
-    if (!isActive || pending || !task.id) { event.preventDefault(); return; }
-    rangeStart = null;
-    rangeEnd = null;
-    dragEvent = null;
-    dragMode = "move";
-    event.dataTransfer?.setData("application/kitty-task", task.id);
-    if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
-  }
-  function dayDropSlot(day: string, event: DragEvent) {
-    const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    return slot(day, Math.max(0, Math.min(47, Math.floor((event.clientY - bounds.top) / bounds.height * 48))));
-  }
-  let taskLine: Promise<unknown> = Promise.resolve();
-  /**
-   * Saves one change to a task. Changes wait for each other, so a quick second press is never lost and goes out on the
-   * revision the first one left. A task changed elsewhere meanwhile (by Rika, in another window) is read again and
-   * takes this change all the same: it names one thing, not the whole task.
-   */
-  function saveTask(id: string, change: { status: string } | { delete: true; scope?: DeleteScope }) {
-    const send = () => api<Task>("/calendar/tasks", { id, revision: data.tasks.find((task) => task.id === id)?.revision, ...change });
-    const turn = taskLine.then(() => changed(async () => {
-      try {
-        return await send();
-      } catch (e) {
-        if (!(e instanceof ApiError) || e.status !== 409) throw e;
-        await load();
-        return await send();
-      }
-    }) as Promise<Task | undefined>);
-    taskLine = turn;
-    return turn;
-  }
-  /** Completes or reopens a task: shown at once, taken back with the reason when it could not be saved. */
-  async function toggleTask(task: Task) {
-    const id = task.id!;
-    const tick = { status: task.status === "done" ? "todo" : "done" };
-    ticks = { ...ticks, [id]: tick };
-    justTicked.add(id);
-    const saved = await saveTask(id, tick);
-    // Its open editor goes on from what was just saved.
-    if (saved && taskEditor?.id === id) taskEditor = saved;
-    // A later press has its own.
-    if (ticks[id] !== tick) return;
-    const { [id]: _, ...rest } = ticks;
-    ticks = rest;
-  }
-  $effect(() => {
-    revision;
-    anchor;
-    view;
-    tz;
-    search;
-    void load();
-  });
-  $effect(() => {
-    if (!isActive) {
-      rangeStart = null;
-      rangeEnd = null;
-      finishDrag();
-    }
-  });
+
+  $effect(() => { if (!isActive) untrack(() => { letGo(); void card?.close(acted); }); });
   onMount(() => {
-    if (pane.active && sectionIn(location.hash) === null) history.replaceState({ ...history.state, calendarSection: section }, "");
-    window.addEventListener("popstate", followSection);
-    window.addEventListener("hashchange", followSection);
-    const clockTimer = setInterval(() => (clock = new Date().toISOString()), 60000);
+    followAddress();
+    if (pane.active && slugIn(location.hash) === "") history.replaceState({ ...history.state, calendarSection: section }, "");
+    const look = () => {
+      theme = getTheme(currentTheme());
+      large = document.documentElement.dataset.density === "comfortable";
+      family = getComputedStyle(page!).fontFamily;
+    };
+    const face = () => (faces += 1);
+    const resolution = () => (ratio = devicePixelRatio || 1);
+    look();
+    // A theme's own face and the text size come a moment after its colours.
+    const watch = new MutationObserver(look);
+    watch.observe(document.documentElement, { attributeFilter: ["data-theme", "data-density", "data-theme-motif"] });
+    window.addEventListener("popstate", followAddress);
+    window.addEventListener("hashchange", followAddress);
+    window.addEventListener(THEME_EVENT, look);
+    window.addEventListener("resize", resolution);
+    document.fonts.addEventListener("loadingdone", face);
+    const timer = setInterval(() => (clock = new Date().toISOString()), 15_000);
     return () => {
-      window.removeEventListener("popstate", followSection);
-      window.removeEventListener("hashchange", followSection);
-      clearInterval(clockTimer);
+      watch.disconnect();
+      window.removeEventListener("popstate", followAddress);
+      window.removeEventListener("hashchange", followAddress);
+      window.removeEventListener(THEME_EVENT, look);
+      window.removeEventListener("resize", resolution);
+      document.fonts.removeEventListener("loadingdone", face);
+      clearInterval(timer);
     };
   });
-  /** How many lines a month's day holds, from the height its weeks share. */
-  let monthHeight = $state(0);
-  const weeks = $derived(days.length / 7);
-  const dayLines = $derived(Math.max(1, Math.floor((Math.max(76, (monthHeight - 30) / weeks) - 34) / 24)));
 </script>
 
-<svelte:window
-  onpointerup={finishRange}
-  onpointercancel={() => { rangeStart = null; rangeEnd = null; }}
-  onpointerdowncapture={finishDrag}
-  onpointerdown={(e) => {
-    // A press anywhere but an event, a task or an open editor or popover lets the selected one go.
-    if (picked && !(e.target as Element).closest?.("[data-event], [role=dialog]")) picked = null;
-  }}
-  onkeydown={(e) => {
-    if (!isActive) return;
-    // Escape on the question about a repeating one closes only that.
-    if (e.key === "Escape" && !e.defaultPrevented && !deleting) {
-      closeEditors();
-      rangeStart = null;
-      picked = null;
-      sideOver = false;
-    }
-    calendarKey(e);
-    deleteKey(e);
-    if ((e.ctrlKey || e.metaKey) && e.key === "z" && undoId && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) {
-      e.preventDefault();
-      void undo(undoId);
-    }
-  }}
-/>
+<svelte:window onpointermove={move} onpointerup={release} onpointercancel={(event) => { fingers.delete(event.pointerId); if (held || pressed) letGo(); }} onkeydown={key}
+  onpointerdown={(event) => {
+    acted = event.timeStamp;
+    // A press anywhere but an event, a task, what stands open or a popover lets the selected one go.
+    if (picked && !(event.target as Element).closest?.("[data-event], [role=dialog]")) picked = null;
+  }} />
 
-{#if section !== "integrations"}
-  <PageActions>
-    {#if section === "calendar"}
-      <div class="range" role="group" aria-label="Period">
-        <button type="button" class="step back" aria-label={`Previous ${unit}`} title={`Previous ${unit} (J)`} aria-keyshortcuts="J" onclick={() => navigate(-1)}><Icon name="chevron-right" size={15} /></button>
-        <button type="button" class="period" class:away={!showsToday} aria-label={`${period}, back to today`} title="Back to today (T)" aria-keyshortcuts="T" onclick={() => void goToday()}
-          ><span class="long">{period}</span><span class="short">{periodLabel(view, anchor, days, true)}</span></button>
-        <button type="button" class="step" aria-label={`Next ${unit}`} title={`Next ${unit} (K)`} aria-keyshortcuts="K" onclick={() => navigate(1)}><Icon name="chevron-right" size={15} /></button>
+<section class="calendar" class:dragging bind:this={page} data-fills-window data-writes aria-label="Calendar workspace">
+  <div class="columns" tabindex="-1" bind:this={frame} bind:clientWidth={across}>
+    <!-- svelte-ignore a11y_no_static_element_interactions (the line at the foot does by key what a press on an empty time does) -->
+    <div class="main" bind:this={main} bind:clientWidth={width} bind:clientHeight={height} onpointerdown={press} onwheel={wheel} style:--pad={width < 560 ? "14px" : "32px"}
+      style:--thing={large ? "15px" : "14px"} style:--thing-when={large ? "14px" : "13px"} style:--thing-line={large ? "19px" : "18px"}>
+      <h1 class="title">{#if section === "calendar"}{title}{:else}<button type="button" onclick={() => showSection("calendar")}>Calendar</button> / {SECTIONS.find((one) => one.id === section)!.label}{/if}</h1>
+      <div class="said">
+        {#if searching && section === "calendar"}
+          <input type="search" bind:this={searchField} bind:value={search} aria-label="Search the calendar" placeholder="Search"
+            onkeydown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeSearch(); } }} />
+          <button type="button" class="icon-button" aria-label="Close search" title="Close search (Esc)" onclick={closeSearch}><Icon name="close" size={15} /></button>
+        {/if}
+        {#if records.error && !calendarsOpen}
+          <p role="alert">{records.error}<button type="button" class="icon-button" aria-label="Dismiss" onclick={() => (records.error = "")}><Icon name="close" size={14} /></button></p>
+        {:else if records.notice}
+          <p role="status">{records.notice}<button type="button" class="icon-button" aria-label="Dismiss" onclick={() => (records.notice = "")}><Icon name="close" size={14} /></button></p>
+        {/if}
       </div>
-    {/if}
-    <CalendarQuickAdd label={section === "tasks" ? "New task" : "New event"} {today} at={quickSlot} bind:kind={quickKind} bind:open={quickOpen} onsave={quickSave} />
-  </PageActions>
-{/if}
-
-<!-- An event's x; a read-only calendar's events have none. -->
-{#snippet eventX(e: Event)}
-  {#if !locked.has(e.calendar_id)}<EventDelete title={e.title} ondelete={() => void removeEvent(e)} />{/if}
-{/snippet}
-{#snippet taskCheck(t: Task)}<TaskCheck task={t} color={taskColor(t)} ontoggle={() => void toggleTask(t)} />{/snippet}
-{#snippet taskX(t: Task)}<EventDelete title={t.title} ondelete={() => void removeTask(t)} />{/snippet}
-<!-- A task on one line, in a month's day or the all-day row: its box, then the rest, which opens it. -->
-{#snippet taskChip(t: Task, day: string)}
-  <div class="event-row task" class:done={t.status === "done"} class:picked={picked === taskKey(t)} data-event={taskKey(t)}
-    draggable="true" role="group" aria-label={t.title} ondragstart={(event) => dragTask(t, event)} ondragend={finishDrag}>
-    {@render taskCheck(t)}
-    <button type="button" class="chip" title={t.title} aria-current={picked === taskKey(t) ? "true" : undefined}
-      onclick={(click) => { selectedDate = day; pickTask(t, click); }}><span class="what">{t.title}</span>{#if t.due.length > 10}<span class="when">{at12(t.due)}</span>{/if}</button>
-    {@render taskX(t)}
-  </div>
-{/snippet}
-{#snippet repeats()}<span class="mark" role="img" aria-label="Repeats" title="Repeats"><Icon name="refresh" size={12} /></span>{/snippet}
-
-<section class="calendar" bind:this={page} data-fills-window aria-label="Calendar workspace">
-  {#if searching && section === "calendar"}
-    <div class="page-bar">
-      <label class="search-field"><Icon name="search" size={14} /><input type="search" bind:this={searchField} bind:value={search} aria-label="Search the calendar" placeholder="Search"
-        onkeydown={(e) => { if (e.key === "Escape") { e.preventDefault(); closeSearch(); } }} /></label>
-      <button type="button" class="icon-button" aria-label="Close search" title="Close search (Esc)" onclick={closeSearch}><Icon name="close" size={15} /></button>
-    </div>
-  {/if}
-  {#if error && !editor && !taskEditor && !calendarsOpen}
-    <div role="alert" class="strip error">{error}<button type="button" class="icon-button" aria-label="Dismiss" onclick={() => (error = "")}><Icon name="close" size={14} /></button></div>
-  {/if}
-  {#if notice}
-    <div role="status" class="strip">{notice}<button type="button" class="icon-button" aria-label="Dismiss" onclick={() => (notice = "")}><Icon name="close" size={14} /></button></div>
-  {/if}
-  {#if dragMessage}<p class="drop-status" role="status">{dragMessage}</p>{/if}
-  <div class="columns" class:narrow bind:clientWidth={width}>
-    <div class="main" class:scrolls={section !== "calendar" || view === "agenda" || view === "year"}>
-      {#if section === "tasks"}
-        <TaskList {tasks} subjects={data.subjects} {today} {picked} when={(due) => label(due, due.length === 10)} onopen={pickTask} ontoggle={(task) => void toggleTask(task)} ondelete={(task) => void removeTask(task)} />
-      {:else if section === "integrations"}
-        <!-- CalendarIntegrations, below: it stays mounted so a running sync keeps going. -->
-      {:else if view === "month"}
-        <div class="month" role="grid" aria-label="Month calendar" bind:clientHeight={monthHeight} style:--weeks={weeks}>
-          {#each days.slice(0, 7) as day}<div class="weekday" role="columnheader">{dateTitle(day, { weekday: "short" })}</div>{/each}
-          {#each days as day (day)}
-            {@const dayEvents = eventsOn(day)}
-            {@const dayTasks = tasksOn(day)}
-            {@const total = dayEvents.length + dayTasks.length}
-            {@const lines = total > dayLines ? dayLines - 1 : total}
-            <div class="day-cell" class:today={day === today} class:outside={day.slice(0, 7) !== anchor.slice(0, 7)} role="gridcell"
-              aria-label={`${dateTitle(day, { weekday: "long", month: "long", day: "numeric" })}, ${dayEvents.length === 1 ? "1 event" : `${dayEvents.length} events`}`}
-              aria-selected={day === selectedDate} data-date={day} tabindex={day === selectedDate ? 0 : -1}
-              class:selecting={!!rangeStart && rangeAllDay && day >= [rangeStart, rangeEnd || rangeStart].sort()[0] && day <= [rangeStart, rangeEnd || rangeStart].sort()[1]}
-              class:drop-target={onDay(dragTarget, day)} class:invalid-drop={onDay(invalidDropTarget, day)}
-              onkeydown={(e) => { if (e.target === e.currentTarget) void monthKey(day, e); }}
-              onpointerdown={(e) => { if (e.target === e.currentTarget) beginRange(day, true, e); }}
-              onpointerenter={() => extendRange(day)}
-              ondragleave={leaveDrop} ondragover={(e) => allowDrop(...monthDrop(day), e)} ondrop={(e) => dropOn(...monthDrop(day), e)}>
-              <button type="button" class="day-number" aria-label={`Open ${dateTitle(day, { weekday: "long", month: "long", day: "numeric" })}`} onclick={() => openDay(day)}>{Number(day.slice(8))}</button>
-              {#each dayEvents.slice(0, lines) as e (e.id + e.occurrence)}
-                <div class="event-row" class:picked={picked === eventKey(e)} data-event={eventKey(e)}>
-                  <button type="button" class="chip event" style={blockStyle(e)} title={e.title} draggable="true" ondragstart={(event) => drag(e, event)} ondragend={finishDrag}
-                    aria-current={picked === eventKey(e) ? "true" : undefined} onclick={(click) => { selectedDate = day; pickEvent(e, click); }}>
-                    <span class="what">{e.title}</span>{#if !e.all_day}<span class="when">{at12(e.start)}</span>{/if}
-                  </button>
-                  {@render eventX(e)}
-                </div>
-              {/each}
-              {#each dayTasks.slice(0, Math.max(0, lines - dayEvents.length)) as t (t.id)}
-                {@render taskChip(t, day)}
-              {/each}
-              {#if total > lines}<button type="button" class="more" onclick={() => openDay(day)}>+{total - lines}<span class="long">&nbsp;more</span></button>{/if}
-            </div>
-          {/each}
+      {#if sheet}
+        <div class="rest" class:away={depth !== null}>
+          <Days {sheet} {acts} {ratio} zone={zoneName} empty={next} bind:root={rest} bind:scroller onday={openDay}
+            onmonth={(day) => stage?.to(depthOf(view), day, 1)}>
+            {#snippet month()}<Cells {sheet} items={itemsOn} {ratio} {width} {height} quiet={dragging || !!slot} onday={openWeek} />{/snippet}
+          </Days>
         </div>
-      {:else if view === "week" || view === "day"}
-        <div class="time" class:week={days.length > 1} role="region" aria-label={view === "week" ? "Week calendar" : "Day calendar"} style={`--days:${days.length};--slot-height:${SLOT}px`}>
-          <div class="time-header">
-            {#if days.length > 1}
-              <div class="gutter" title={tz}>{tz === deviceZone ? "" : zoneShort}</div>
-              {#each days as day}
-                <button type="button" class="day-head" class:today={day === today} aria-current={day === today ? "date" : undefined}
-                  aria-label={`Open ${dateTitle(day, { weekday: "long", month: "long", day: "numeric" })}`} onclick={() => openDay(day)}
-                  ><span class="long">{dateTitle(day, { weekday: "short" })}</span><span class="short">{dateTitle(day, { weekday: "narrow" })}</span><strong>{Number(day.slice(8))}</strong></button>
-              {/each}
-            {/if}
-            <div class="gutter all-day-label">All day</div>
-            {#each days as day}
-              <div class="all-day" class:drop-target={dragTarget === `day:${day}`} class:invalid-drop={invalidDropTarget === `day:${day}`}
-                role="group" aria-label={`All-day events and tasks on ${day}`}
-                ondragleave={leaveDrop} ondragover={(event) => allowDrop(day, true, event)} ondrop={(event) => dropOn(day, true, event)}>
-                <button type="button" class="slot" aria-label={`Create all-day event on ${day}`} onclick={() => openQuick(day, addDays(day, 1))}></button>
-                {#each eventsOn(day).filter((e) => e.all_day) as e (eventKey(e))}
-                  <div class="event-row" class:picked={picked === eventKey(e)} data-event={eventKey(e)}>
-                    <button type="button" class="chip event" style={blockStyle(e)} draggable="true" ondragstart={(event) => drag(e, event)} ondragend={finishDrag}
-                      aria-current={picked === eventKey(e) ? "true" : undefined} onclick={(click) => { selectedDate = day; pickEvent(e, click); }} title={e.title}><span class="what">{e.title}</span></button>
-                    {@render eventX(e)}
-                  </div>
-                {/each}
-                {#each tasksOn(day).filter((task) => task.due.length === 10) as t (t.id)}
-                  {@render taskChip(t, day)}
-                {/each}
-              </div>
-            {/each}
-          </div>
-          <div class="time-scroll" bind:this={scroller} use:openAtNow>
-            <div class="time-grid">
-              <div class="time-axis" aria-hidden="true">
-                {#each Array(24) as _, hour}
-                  <div class="time-label" class:hidden={days.includes(today) && Math.abs(hour * 60 - currentMinute) < 20}>{clock12(hour * 60)}</div>
-                {/each}
-                {#if days.includes(today)}<div class="now-time" style={`top:${currentMinute / 1440 * 100}%`}>{clock12(currentMinute)}</div>{/if}
-              </div>
-              <!-- The days share one layer that draws every hour line across all of them at once. -->
-              <div class="time-days">
-                {#each days as day}
-                  <div class="time-day" aria-label={dateTitle(day, { weekday: "long", month: "long", day: "numeric" })} role="group"
-                    ondragover={(event) => allowDrop(dayDropSlot(day, event), false, event)} ondragleave={leaveDrop} ondrop={(event) => dropOn(dayDropSlot(day, event), false, event)}>
-                    {#each hours as halfHour}
-                      {@const at = slot(day, halfHour)}
-                      <div class="time-cell" role="group" aria-label={`${day} ${at.slice(-5)}`}
-                        class:drop-target={dragTarget === `time:${at}`} class:invalid-drop={invalidDropTarget === `time:${at}`}
-                        ondragleave={leaveDrop} ondragover={(e) => allowDrop(at, false, e)} ondrop={(e) => dropOn(at, false, e)}>
-                        <button type="button" class="slot" data-day={day} data-slot={halfHour} tabindex={day === selectedDate && halfHour === focusedSlot ? 0 : -1}
-                          class:selecting={!!rangeStart && !rangeAllDay && at >= [rangeStart, rangeEnd || rangeStart].sort()[0] && at <= [rangeStart, rangeEnd || rangeStart].sort()[1]}
-                          aria-label={`Create event ${day} ${at.slice(-5)}`}
-                          onfocus={() => { selectedDate = day; focusedSlot = halfHour; }}
-                          onpointerdown={(e) => beginRange(at, false, e)}
-                          onpointerenter={() => extendRange(at)}
-                          onkeydown={(e) => slotKey(day, halfHour, e)}
-                          onclick={(e) => { if (e.detail === 0 && !editor) openQuick(at); }}></button>
-                      </div>
-                    {/each}
-                    {#if day === today}<div class="now-line" style={`top:${currentMinute / 1440 * 100}%`} role="img" aria-label={`Now ${clock12(currentMinute)}`}></div>{/if}
-                    {#each weekItems[day] as placement (placement.event.kind === "event" ? eventKey(placement.event.item) : `task:${placement.event.item.id}`)}
-                      {@const minutes = placement.end - placement.start}
-                      {#if placement.event.kind === "event"}
-                        {@const lines = Math.max(1, Math.min(3, Math.floor(((Math.max(30, minutes) / 30) * SLOT - 28) / 18)))}
-                        {@const e = placement.event.item}
-                        <div class="timed event" class:brief={minutes < 45} class:picked={picked === eventKey(e)} draggable="true" role="group" aria-label={e.title} data-event={eventKey(e)}
-                          style={`${blockStyle(e)};--lines:${lines};${lane(placement)}`} ondragstart={(event) => drag(e, event)} ondragend={finishDrag}>
-                          <button type="button" class="words" title={`${e.title}, ${when12(e)}`} aria-label={`Edit ${e.title}, ${label(e.start)} – ${label(e.end)}`}
-                            aria-current={picked === eventKey(e) ? "true" : undefined} onclick={(click) => { selectedDate = day; pickEvent(e, click); }}>
-                            <strong>{e.title}</strong>
-                            <span class="when">{minutes < 45 ? at12(e.start) : when12(e)}{#if e.rrule}{@render repeats()}{/if}</span>
-                          </button>
-                          {@render eventX(e)}
-                          <button type="button" class="resize" draggable="true" ondragstart={(event) => { event.stopPropagation(); drag(e, event, "resize"); }} aria-label={`Resize ${e.title}`}></button>
-                        </div>
-                      {:else}
-                        {@const t = placement.event.item}
-                        <!-- A task: its box completes it (or reopens it), the rest opens it; it drags like one in the side panel. -->
-                        <div class="timed brief task" class:done={t.status === "done"} class:picked={picked === taskKey(t)} data-event={taskKey(t)}
-                          draggable="true" role="group" aria-label={t.title} style={lane(placement)} ondragstart={(event) => dragTask(t, event)} ondragend={finishDrag}>
-                          {@render taskCheck(t)}
-                          <button type="button" class="words" title={`${t.title}, ${at12(t.due)}`} aria-current={picked === taskKey(t) ? "true" : undefined}
-                            onclick={(click) => { selectedDate = day; pickTask(t, click); }}>
-                            <span class="flow"><span><strong>{t.title}</strong> <span class="when">{at12(t.due)}{#if t.repeat_frequency}{@render repeats()}{/if}</span></span></span>
-                          </button>
-                          {@render taskX(t)}
-                        </div>
-                      {/if}
-                    {/each}
-                  </div>
-                {/each}
-              </div>
-            </div>
-          </div>
-        </div>
-      {:else if view === "year"}
-        <YearHeatmap year={anchor.slice(0, 4)} busy={yearMinutes} {today} onday={openDay} onmonth={(day) => { chooseDate(day); view = "month"; }} />
-      {:else if view === "plan"}
-        <DayPlan
-          now={anchor === today ? currentMinute : null}
-          busy={pending > 0}
-          events={timedEvents(anchor).map((p) => ({ key: eventKey(p.event), title: p.event.title,
-            start: p.start, end: p.end, column: p.column, columns: p.columns, style: blockStyle(p.event),
-            picked: picked === eventKey(p.event), open: (click: MouseEvent) => pickEvent(p.event, click),
-            ondelete: locked.has(p.event.calendar_id) ? undefined : () => void removeEvent(p.event) }))}
-          tasks={planTasks.map(({ task, at }) => ({ task, at, key: taskKey(task), color: taskColor(task), picked: picked === taskKey(task),
-            open: (click: MouseEvent) => pickTask(task, click), ontoggle: () => void toggleTask(task), ondelete: () => void removeTask(task) }))}
-          onplan={(id) => void planTask(id)}
-          onunplan={(id) => void unplanTask(id)} />
-      {:else}
-        <div class="agenda" role="region" aria-label="Agenda">
-          {#each days as day}{#if eventsOn(day).length || tasksOn(day).length}
-            <section class:today={day === today}>
-              <h2><button type="button" onclick={() => openDay(day)} aria-label={`Open ${dateTitle(day, { weekday: "long", month: "long", day: "numeric" })}`}
-                >{dateTitle(day, { weekday: "short" })} <strong>{dateTitle(day, { month: "short", day: "numeric" })}</strong></button></h2>
-              <div class="rows">
-                {#each eventsOn(day) as e (eventKey(e))}
-                  <div class="event-row row" class:picked={picked === eventKey(e)} data-event={eventKey(e)}>
-                    <button type="button" style={blockStyle(e)} aria-current={picked === eventKey(e) ? "true" : undefined} onclick={(click) => pickEvent(e, click)}>
-                      <i></i><strong>{e.title}{#if e.rrule}{@render repeats()}{/if}</strong>
-                      <span class="where">{e.location}</span><span class="when">{when12(e)}</span>
-                    </button>
-                    {@render eventX(e)}
-                  </div>
-                {/each}
-                {#each tasksOn(day) as t (t.id)}
-                  <div class="event-row row" class:done={t.status === "done"} class:picked={picked === taskKey(t)} data-event={taskKey(t)}>
-                    {@render taskCheck(t)}
-                    <button type="button" aria-current={picked === taskKey(t) ? "true" : undefined} onclick={(click) => pickTask(t, click)}><strong>{t.title}</strong><span class="when">{t.due.length > 10 ? at12(t.due) : ""}</span></button>
-                    {@render taskX(t)}
-                  </div>
-                {/each}
-              </div>
-            </section>
-          {/if}{/each}
-          {#if days.every((day) => !eventsOn(day).length && !tasksOn(day).length)}<EmptyState title="Nothing scheduled" />{/if}
+      {:else if section !== "integrations"}
+        <div class="list" class:plan={section === "calendar" && view === "plan"}>
+          {#if section === "tasks"}
+            <TaskList tasks={records.tasks} subjects={records.data.subjects} {today} {picked} when={records.words} onopen={(task, click) => open(taskKey(task), click)} ontoggle={(task) => toggle(task)} ondelete={(task) => void remove(taskKey(task))} />
+          {:else if section === "calendar" && view === "agenda"}
+            <Agenda {days} {today} items={itemsOn} {acts} onday={openDay} />
+          {:else if section === "calendar" && view === "plan"}
+            <span class="planned" class:today={anchor === today}>{words(anchor, { weekday: "short" })} {Number(anchor.slice(8))}</span>
+            <DayPlan
+              now={anchor === today ? minute : null}
+              busy={records.pending > 0}
+              events={planEvents.map((p) => ({ key: eventKey(p.event), title: p.event.title, start: p.start, end: p.end, column: p.column, columns: p.columns,
+                style: `--block:${paint(p.event)}`, picked: picked === eventKey(p.event), open: (click: MouseEvent) => open(eventKey(p.event), click),
+                ondelete: records.locked.has(p.event.calendar_id) ? undefined : () => void remove(eventKey(p.event)) }))}
+              tasks={planTasks.map(({ task, at }) => ({ task, at, key: taskKey(task), color: subjectOf(task, records.data.subjects)?.color, picked: picked === taskKey(task),
+                open: (click: MouseEvent) => open(taskKey(task), click), ontoggle: () => toggle(task), ondelete: () => void remove(taskKey(task)) }))}
+              onplan={(id) => void planTask(id)}
+              onunplan={(id) => { const entry = planTasks.find((item) => item.task.id === id); if (entry) void records.changeTask(entry.task, { due: anchor }); }} />
+          {/if}
         </div>
       {/if}
-      <CalendarIntegrations visible={section === "integrations"} active={isActive} {demo} {tz} {anchor} {paint}
-        {run} {load} onerror={(message) => (error = message)} onnotice={(message) => (notice = message)} onundo={(id) => (undoId = id)} />
+      <!-- It stays mounted, so a running sync keeps going. -->
+      <div class="list" hidden={section !== "integrations"}>
+        <CalendarIntegrations visible={section === "integrations"} active={isActive} {demo} tz={zone} {anchor} {paint} run={records.run} load={records.load}
+          onerror={(message) => (records.error = message)} onnotice={(message) => (records.notice = message)} onundo={(id) => (records.undoId = id)} />
+      </div>
+      <canvas bind:this={canvas} hidden aria-hidden="true"></canvas>
+      <div class="depth" class:on={depth !== null} bind:this={marks} aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <Foot bind:this={foot} id={`${pane.id}-calendar-tools`} bind:text active={isActive} {reading} view={section !== "calendar" ? null : depth === null ? view : LEVELS[Math.round(depth)]} {height} {menu}
+        onsay={() => void say()} onleave={leaveLine} onview={setView} onstep={step} ontoday={goToday} />
     </div>
-    <!-- The editors stay, with what is typed in them, while another tab hides this one. -->
-    {#if editor}
-      {@const event = editor}
-      {#key eventKey(event)}
-        <div class="side editor"><EventEditor bind:this={eventEditor} {event} calendars={data.calendars} subjects={data.subjects} locked={locked.has(event.calendar_id)} autofocus={editorFocus} pending={pending > 0} {error} {resolveTime} {run} save={saveEditor}
-          ondelete={locked.has(event.calendar_id) ? undefined : () => void removeEvent(event)} onclose={() => { closeEditors(); picked = null; }} bind:draft /></div>
+    {#if opened && place && openThing}
+      {@const { nth, of, focus } = opened}{@const thing = openThing}
+      {#key nth}
+        {#if "start" in thing}<EventCard bind:this={card} event={thing} {records} {zone} {today} color={colorOf(thing)} {place} {focus} onbecame={became} ondelete={() => void remove(of)} onclosed={closed} />
+        {:else}<TaskCard bind:this={card} task={thing} {records} {zone} {today} color={colorOf(thing)} {place} {focus} ontick={() => toggle(thing)} ondelete={() => void remove(of)} onclosed={closed} />{/if}
       {/key}
-    {:else if taskEditor}
-      {@const task = taskEditor}
-      {#key task.id}
-        <div class="side editor"><TaskEditor bind:this={taskForm} {task} autofocus={editorFocus} calendars={data.calendars} subjects={data.subjects} pending={pending > 0} {error} {resolveTime} save={saveEditor}
-          ondelete={() => void removeTask(task)} onclose={() => { closeEditors(); picked = null; }} /></div>
-      {/key}
-    {:else if calendarsOpen}
-      <div class="side editor"><CalendarList calendars={data.calendars} subjects={data.subjects} bind:tz pending={pending > 0} {error} onclose={closeEditors}
-        save={async (work) => (await run(async () => { await work(); await load(); return true; })) === true} /></div>
+    {/if}
+    {#if calendarsOpen}
+      <div class="side editor" class:over={small}><CalendarList calendars={records.data.calendars} subjects={records.data.subjects} bind:tz={zone} pending={records.pending > 0} error={records.error} onclose={() => (calendarsOpen = false)}
+        save={async (work) => (await records.run(async () => { await work(); await records.load(); return true; })) === true} /></div>
     {:else if sideShown && section === "calendar"}
-      <aside class="side" aria-label="Side panel">
-        {#if narrow}<button type="button" class="icon-button close" aria-label="Close side panel" onclick={() => (sideOver = false)}><Icon name="close" size={15} /></button>{/if}
-        <MiniMonth selected={selectedDate} {today} onpick={(day) => { chooseDate(day); sideOver = false; }} />
-        {#if view !== "plan"}
-          <section aria-label="Tasks to schedule">
-            <h3>Tasks to schedule</h3>
-            {#each trayTasks as task (task.id)}
-              <div class="tray" class:done={task.status === "done"} class:picked={picked === taskKey(task)} data-event={taskKey(task)}
-                draggable="true" role="group" aria-label={task.title} title="Drag onto a time" ondragstart={(event) => dragTask(task, event)} ondragend={finishDrag}>
-                {@render taskCheck(task)}
-                <button type="button" onclick={(click) => pickTask(task, click)}><span class="what">{task.title}</span>{#if task.due}<small class:late={task.due < today}>{dateTitle(task.due, { month: "short", day: "numeric" })}</small>{/if}</button>
-                {@render taskX(task)}
-              </div>
-            {:else}<p>None</p>{/each}
-          </section>
-        {/if}
-      </aside>
+      <div class="side" class:over={small}><SidePanel selected={anchor} {today} tasks={view === "plan" ? null : trayTasks} {acts} onpick={(day) => { turnTo(() => (anchor = day)); sideOver = false; }}
+        onhold={(of, press) => hold(of, press, "move", true)} onclose={small ? () => (sideOver = false) : undefined} /></div>
     {/if}
   </div>
 </section>
@@ -1087,832 +811,209 @@
 {/if}
 
 {#if isActive}
-  <ToastStack items={removed} total={UNDO_MS} label="Calendar changes" offset="var(--rika-toasts, 0px)" publish="--calendar-toasts"
-    ondismiss={(item) => (removed = removed.filter((other) => other.id !== item.id))}>
+  <ToastStack items={records.removed} total={Records.UNDO_MS} label="Calendar changes" offset="var(--rika-toasts, 0px)" publish="--calendar-toasts"
+    ondismiss={(item) => (records.removed = records.removed.filter((other) => other.id !== item.id))}>
     {#snippet toast(item)}
       <div class="top">
         <span>{item.what}</span>
-        <button class="x" aria-label="Dismiss" onclick={() => (removed = removed.filter((other) => other.id !== item.id))}><Icon name="close" size={13} /></button>
+        <button class="x" aria-label="Dismiss" onclick={() => (records.removed = records.removed.filter((other) => other.id !== item.id))}><Icon name="close" size={13} /></button>
       </div>
       <strong>{item.title}</strong>
-      <div class="acts"><button class="button" onclick={() => undo(item.id)}>Undo</button></div>
+      <div class="acts"><button class="button" onclick={() => records.undo(item.id)}>Undo</button></div>
     {/snippet}
   </ToastStack>
 {/if}
 
 <style>
-  /* One sheet over the pane, clipped to its rounded foot and a pixel inside its border; only hairlines divide it. */
   .calendar {
-    /* An event's fill: this much of its colour over the pane; under the pointer, a little more. */
+    /* An event's fill in Plan: this much of its colour over the page; under the pointer, a little more. */
     --tint: 24%;
     --tint-hot: 28%;
-    --r-event: min(5px, var(--r-panel));
-    /* The columns' lines sit back further than the hours'. */
-    --grid-line: color-mix(in srgb, var(--hairline) 62%, transparent);
-    --gutter: 68px;
-    /* The accent as text: deepened toward ink, 4.5:1 on every theme's pane. */
+    --r-event: 0px;
+    --gutter: 72px;
+    /* The accent as text: deepened toward ink, 4.5:1 on every theme's page. */
     --today-ink: color-mix(in srgb, var(--accent) 75%, var(--ink));
-    display: flex;
-    flex-direction: column;
-    margin: 0 1px 1px;
-    overflow: hidden;
-    border-end-start-radius: max(0px, var(--r-panel) - 1px);
-    border-end-end-radius: max(0px, var(--r-panel) - 1px);
-  }
-  h2,
-  h3,
-  p {
-    margin: 0;
-  }
-  button {
-    border-radius: 0;
-  }
-
-  /* In the header: ‹ December 2026 ›, one control. The period goes back to today, in the accent while today is elsewhere. */
-  .range {
-    display: flex;
-    align-items: center;
-    height: var(--control-h);
-    border: 1px solid var(--hairline);
-    border-radius: var(--r-control);
-  }
-  .range button {
-    height: 100%;
-    padding: 0;
-    border-radius: inherit;
-    background: none;
-  }
-  .range .step {
     display: grid;
-    place-items: center;
-    width: calc(var(--control-h) - 2px);
-    color: var(--muted);
-  }
-  .back :global(svg) {
-    transform: scaleX(-1);
-  }
-  .range button:hover {
-    background: var(--wash);
+    background: var(--canvas);
     color: var(--ink);
   }
-  .range .period {
-    min-width: 116px;
-    padding: 0 4px;
-    font-size: var(--fs-control);
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-  .range .away {
-    color: color-mix(in srgb, var(--accent) 75%, var(--ink));
-  }
-  .short {
-    display: none;
-  }
-
-  .strip {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex: none;
-    gap: 12px;
-    padding: 5px 10px 5px var(--page-x);
-    border-bottom: 1px solid var(--hairline);
-    font-size: var(--fs-control);
-    overflow-wrap: anywhere;
-  }
-  .strip.error {
-    background: color-mix(in srgb, var(--error) 10%, transparent);
-  }
-  .drop-status {
-    position: absolute;
-    bottom: 16px;
-    left: 50%;
-    z-index: 40;
-    padding: 7px 12px;
-    border: 1px solid var(--hairline);
-    border-radius: var(--r-control);
-    background: var(--solid-raised);
-    font-size: var(--fs-control);
-    pointer-events: none;
-    transform: translateX(-50%);
-  }
-
   .columns {
     position: relative;
     display: flex;
-    flex: 1;
-    min-height: 0;
-  }
-  .main {
-    container: calendar / inline-size;
-    display: flex;
-    flex: 1;
-    flex-direction: column;
     min-width: 0;
     min-height: 0;
   }
-  .main.scrolls {
-    display: block;
+  .columns:focus {
+    outline: none;
+  }
+  .main {
+    /* What a list begins at, as the days do. */
+    --page-x: var(--pad);
+    container: calendar / inline-size;
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .title {
+    position: absolute;
+    top: 14px;
+    left: var(--pad);
+    z-index: 6;
+    margin: 0;
+  }
+  .title button {
+    padding: 0;
+    background: none;
+    color: var(--subtle);
+    font: inherit;
+    letter-spacing: inherit;
+  }
+  .title button:hover {
+    color: var(--ink);
+  }
+  /* What the page has to say, and its search: at the right of its name. */
+  .said {
+    position: absolute;
+    top: 8px;
+    right: 12px;
+    z-index: 7;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 60%;
+  }
+  .said p {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    background: var(--canvas);
+    color: var(--ink);
+    font-size: var(--fs-control);
+    overflow-wrap: anywhere;
+  }
+  .rest {
+    position: absolute;
+    inset: 0;
+    touch-action: none;
+  }
+  /* Not by visibility: a panel in full screen makes all of itself visible. */
+  .rest.away {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .rest:has(:global(.scrolls)) {
+    touch-action: pan-y;
+  }
+  canvas {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  /* How close one is, at the right edge while it changes: the pill says the rest. */
+  .depth {
+    position: absolute;
+    top: 50%;
+    right: 0;
+    z-index: 6;
+    display: grid;
+    justify-items: end;
+    gap: 9px;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(-50%);
+    transition: opacity 0.3s 0.25s;
+  }
+  .depth.on {
+    opacity: 1;
+    transition: opacity 0.1s;
+  }
+  .depth i {
+    width: 26px;
+    height: 2px;
+    background: var(--ink);
+  }
+  .depth i:nth-child(2) {
+    width: 20px;
+  }
+  .depth i:nth-child(3) {
+    width: 14px;
+  }
+  .depth i:nth-child(4) {
+    width: 8px;
+  }
+  /* A list scrolls between the page's name and its foot. */
+  .list {
+    position: absolute;
+    inset: 46px 0 54px;
     overflow: auto;
     overscroll-behavior: contain;
   }
-  /* The one column beside the grid: the side panel, or whatever is being edited. */
+  .list[hidden] {
+    display: none;
+  }
+  .plan {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .planned {
+    flex: none;
+    padding-left: 72px;
+    color: var(--subtle);
+    font-size: 15px;
+    line-height: 20px;
+  }
+  .planned.today {
+    color: var(--ink);
+  }
+  @container calendar (max-width: 620px) {
+    .list {
+      bottom: 94px;
+    }
+  }
+  .dragging,
+  .dragging :global(*) {
+    cursor: grabbing !important;
+  }
+  .dragging :global(.event-x) {
+    opacity: 0 !important;
+  }
+  /* What an opened thing would cover, it itself among them. */
+  .columns :global([data-behind]) {
+    opacity: 0;
+    transition: opacity 0.08s;
+  }
+
+  /* The one column beside the page: the side panel, or whatever is being edited. */
   .side {
     flex: none;
     width: 288px;
     overflow: auto;
     overscroll-behavior: contain;
     padding: 14px 18px 24px;
-    border-left: 1px solid var(--hairline);
   }
   .side.editor {
-    position: relative;
     width: 380px;
     padding: 0;
     overflow: hidden;
   }
-  /* Beside a narrow grid it opens over the grid's right side instead. */
-  .narrow .side {
+  /* Beside a narrow page it opens over the page's right side instead. */
+  .side.over {
     position: absolute;
     inset: 0 0 0 auto;
     z-index: 8;
     max-width: 100%;
     background: var(--solid-panel);
   }
-  .side .close {
-    display: grid;
-    margin: 0 0 6px auto;
-  }
-  .side section {
-    margin-top: 22px;
-  }
-  .side h3 {
-    margin-bottom: 6px;
-  }
-  .side p {
-    color: var(--muted);
-  }
-  .tray {
-    --task-box: 12px;
-    position: relative;
-    display: flex;
-    align-items: center;
-    min-height: 34px;
-    border-bottom: 1px solid var(--hairline);
-  }
-  .tray:hover {
-    background: var(--wash);
-  }
-  .tray > button:not(:global(.event-x)) {
-    display: flex;
-    flex: 1;
-    align-items: center;
-    align-self: stretch;
-    gap: 9px;
-    min-width: 0;
-    padding: 0 0 0 9px;
-    background: none;
-    text-align: left;
-  }
-  .tray .what {
-    font-weight: inherit;
-  }
-  .tray small {
-    color: var(--muted);
-    font-size: var(--fs-label);
-  }
-  .tray .late {
-    color: var(--warning);
-  }
-
-  .done :is(strong, .what) {
-    color: var(--muted);
-    text-decoration: line-through;
-  }
-  [draggable="true"] {
-    cursor: grab;
-  }
-  [draggable="true"]:active {
-    cursor: grabbing;
-  }
-
-  /* An event: a flat tint of its colour. Its time reads in a deeper shade of that colour, not grey, for contrast. */
-  .event {
-    background: color-mix(in srgb, var(--block) var(--tint), var(--solid-panel));
-    color: var(--ink);
-  }
-  .event:hover {
-    background: color-mix(in srgb, var(--block) var(--tint-hot), var(--solid-panel));
-  }
-  .when {
-    flex: none;
-    color: var(--muted);
-    font-size: var(--fs-label);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-  .event .when {
-    color: color-mix(in srgb, var(--ink) 70%, var(--block));
-  }
-  .mark {
-    display: inline-grid;
-    margin-left: 6px;
-    vertical-align: -2px;
-  }
-  /* An event or a task with its x (calendar/EventDelete.svelte). Selected, it carries a ring until Escape or a press elsewhere. */
-  .event-row {
-    position: relative;
-    flex: none;
-    min-width: 0;
-    border-radius: var(--r-event);
-  }
-  .picked {
-    outline: 2px solid var(--ink);
-    outline-offset: -2px;
-  }
-  /* One line: a month's day, the all-day row. */
-  .chip {
-    position: relative;
-    display: flex;
-    align-items: center;
-    flex: none;
-    gap: 6px;
-    width: 100%;
-    min-width: 0;
-    height: 22px;
-    padding: 0 7px;
-    border-radius: var(--r-event);
-    font-size: var(--fs-label);
-    text-align: left;
-  }
-  .event-row.task {
-    --task-box: 12px;
-    display: flex;
-  }
-  .event-row.task:hover {
-    background: var(--wash);
-  }
-  .task > .chip {
-    flex: 1;
-    padding-left: 6px;
-    background: none;
-  }
-  .event-row.task > :global(.task-check) {
-    margin-left: -1px;
-  }
-  .what {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    font-weight: 500;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .selecting {
-    background: color-mix(in srgb, var(--accent) 16%, transparent) !important;
-  }
-  .drop-target {
-    background: color-mix(in srgb, var(--accent) 24%, transparent);
-  }
-  .invalid-drop {
-    background: color-mix(in srgb, var(--error) 18%, transparent);
-  }
-
-  /* Month: seven columns and the month's weeks share the whole surface. */
-  .month {
-    display: grid;
-    flex: 1;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-    grid-template-rows: 30px repeat(var(--weeks), minmax(76px, 1fr));
-    min-height: 0;
-    overflow: auto;
-  }
-  .weekday {
-    align-content: center;
-    padding: 0 10px;
-    color: var(--muted);
-    font-size: var(--fs-label);
-  }
-  .day-cell {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-    min-height: 0;
-    padding: 3px 3px 2px;
-    overflow: hidden;
-    border-top: 1px solid var(--hairline);
-    border-left: 1px solid var(--grid-line);
-  }
-  .day-cell:nth-child(7n + 1) {
-    border-left: 0;
-  }
-  .day-cell:focus-visible {
-    outline-offset: -2px;
-  }
-  .day-number {
-    align-self: start;
-    flex: none;
-    min-width: 28px;
-    height: 24px;
-    padding: 0 7px;
-    border-radius: var(--r-control);
-    background: none;
-    font-size: var(--fs-control);
-    font-variant-numeric: tabular-nums;
-    text-align: left;
-  }
-  .day-number:hover {
-    background: var(--wash);
-  }
-  .outside .day-number {
-    color: var(--subtle);
-  }
-  .outside .event-row {
-    opacity: 0.55;
-  }
-  .today .day-number {
-    color: var(--today-ink);
-    font-weight: 700;
-  }
-  .more {
-    flex: none;
-    height: 20px;
-    padding: 0 7px;
-    background: none;
-    color: var(--muted);
-    font-size: var(--fs-label);
-    text-align: left;
-    white-space: nowrap;
-  }
-  .more:hover {
-    color: var(--ink);
-  }
-
-  /* The time grid: its days' names and all-day row stand still, the hours scroll under them. The hour labels show where
-     it is, so neither draws a scrollbar and their columns line up. */
-  .time {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-height: 0;
-  }
-  .time-header,
-  .time-grid {
-    display: grid;
-    grid-template-columns: var(--gutter) repeat(var(--days), minmax(0, 1fr));
-  }
-  .time-header {
-    flex: none;
-    max-height: 40%;
-    overflow: hidden auto;
-    scrollbar-width: none;
-    border-bottom: 1px solid var(--hairline);
-  }
-  .time-scroll {
-    flex: 1;
-    min-height: 0;
-    overflow: hidden auto;
-    overscroll-behavior: contain;
-    scrollbar-width: none;
-  }
-  .gutter {
-    align-content: center;
-    padding-right: 10px;
-    color: var(--muted);
-    font-size: var(--fs-label);
-    text-align: right;
-    white-space: nowrap;
-  }
-  .day-head {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-    height: 38px;
-    padding: 0 10px;
-    border-left: 1px solid var(--grid-line);
-    background: none;
-    font-size: var(--fs-control);
-  }
-  .day-head:hover {
-    background: var(--wash);
-  }
-  .day-head:focus-visible {
-    outline-offset: -2px;
-  }
-  .day-head span {
-    color: var(--muted);
-  }
-  .day-head strong {
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-  }
-  .day-head.today strong {
-    color: var(--today-ink);
-    font-weight: 700;
-  }
-  .all-day {
-    position: relative;
-    display: grid;
-    align-content: start;
-    gap: 2px;
-    min-width: 0;
-    min-height: 30px;
-    padding: 4px 3px;
-    border-left: 1px solid var(--grid-line);
-  }
-  .all-day > .slot:hover {
-    background: var(--wash);
-  }
-  .time-axis {
-    position: relative;
-  }
-  .time-label,
-  .now-time {
-    padding-right: 10px;
-    color: var(--muted);
-    font-size: var(--fs-label);
-    line-height: 1;
-    text-align: right;
-    white-space: nowrap;
-    font-variant-numeric: tabular-nums;
-  }
-  .time-label {
-    height: calc(2 * var(--slot-height));
-    transform: translateY(-0.5em);
-  }
-  /* The day's first line is the header's edge: 12 AM sits just under it instead of across it. */
-  .time-label:first-child {
-    padding-top: 5px;
-    transform: none;
-  }
-  .time-label.hidden {
-    visibility: hidden;
-  }
-  .now-time {
-    position: absolute;
-    right: 0;
-    color: var(--today-ink);
-    font-weight: 600;
-    transform: translateY(-50%);
-  }
-  .time-day {
-    position: relative;
-    height: calc(48 * var(--slot-height));
-    min-width: 0;
-    border-left: 1px solid var(--grid-line);
-  }
-  /* One layer under all the days paints the hour lines, so each runs unbroken across the week
-     (lines drawn per cell came out in some columns and not others at fractional screen scales). */
-  .time-days {
-    display: grid;
-    grid-column: 2 / -1;
-    grid-template-columns: subgrid;
-    background: linear-gradient(to bottom, var(--hairline) 1px, transparent 1px) 0 0 / 100% calc(2 * var(--slot-height));
-  }
-  .time-cell {
-    position: relative;
-    height: var(--slot-height);
-  }
-  /* What an empty time or day is pressed on; it shows nothing under a resting pointer, a wash for the keyboard. */
-  .slot {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    background: none;
-  }
-  .time-cell .slot {
-    touch-action: none;
-  }
-  .slot:focus-visible {
-    z-index: 2;
-    background: var(--wash);
-    outline-offset: -2px;
-  }
-  .now-line {
-    position: absolute;
-    inset-inline: 0;
-    z-index: 3;
-    height: 1px;
-    background: var(--accent);
-    pointer-events: none;
-  }
-  .timed {
-    position: absolute;
-    z-index: 1;
-    display: flex;
-    min-width: 0;
-    overflow: hidden;
-    border-radius: var(--r-event);
-    /* A lane's own width decides how its title wraps. */
-    container: block / inline-size;
-  }
-  /* A task with a time: the pane itself inside a hairline, its box first. */
-  .timed.task {
-    border: 1px solid var(--hairline);
-    background: var(--solid-panel);
-  }
-  .timed.task:hover {
-    background: color-mix(in srgb, var(--ink) 4%, var(--solid-panel));
-  }
-  .timed > :global(.task-check) {
-    margin-left: -1px;
-  }
-  .words {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    align-items: flex-start;
-    align-self: stretch;
-    gap: 1px;
-    min-width: 0;
-    padding: 5px 8px;
-    overflow: hidden;
-    background: none;
-    line-height: 1.3;
-    text-align: left;
-  }
-  .words strong {
-    display: -webkit-box;
-    max-width: 100%;
-    overflow: hidden;
-    font-size: var(--fs-control);
-    font-weight: 500;
-    overflow-wrap: break-word;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: var(--lines, 1);
-    line-clamp: var(--lines, 1);
-  }
-  .words .when {
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  /* The block clips what lies outside it, the focus ring included: draw it inside. */
-  .words:focus-visible {
-    outline-offset: -2px;
-  }
-  /* Under 45 minutes there is one line: the title, then the time. */
-  .brief > .words {
-    flex-direction: row;
-    align-items: center;
-    gap: 6px;
-    padding-block: 0;
-  }
-  .brief .words strong {
-    flex: 0 1 auto;
-    min-width: 0;
-    -webkit-line-clamp: 1;
-    line-clamp: 1;
-    word-break: break-all;
-  }
-  .brief .words .when {
-    flex: none;
-  }
-  /* A task's title runs on over its second line, with the time after it while there is room. */
-  .flow {
-    display: -webkit-box;
-    max-width: 100%;
-    overflow: hidden;
-    font-size: var(--fs-control);
-    line-height: 1.15;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-  }
-  .brief .flow strong {
-    display: inline;
-    word-break: normal;
-  }
-  /* In a lane too narrow for a word, the title is one line ending in an ellipsis instead of broken letters. */
-  @container block (max-width: 76px) {
-    .words strong,
-    .brief .flow strong {
-      display: block;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      word-break: normal;
-    }
-    .brief .words .when {
-      display: none;
-    }
-  }
-  /* Narrower than the box and the x together, a task keeps its box; Delete and its editor delete it. */
-  @container block (max-width: 56px) {
-    .task > :global(.event-x) {
-      display: none;
-    }
-  }
-  /* The bottom edge resizes. */
-  .resize {
-    position: absolute;
-    inset: auto 0 0;
-    height: 6px;
-    padding: 0;
-    background: none;
-    cursor: ns-resize;
-  }
-
-  /* Agenda: a day beside its rows, a hairline under each. */
-  .agenda section {
-    display: grid;
-    grid-template-columns: 148px minmax(0, 1fr);
-    border-bottom: 1px solid var(--hairline);
-  }
-  .agenda h2 {
-    font-size: var(--fs-control);
-    font-weight: 400;
-  }
-  .agenda h2 button {
-    min-height: 44px;
-    padding: 0 0 0 var(--page-x);
-    background: none;
-    color: var(--muted);
-    text-align: left;
-  }
-  .agenda h2 strong {
-    color: var(--ink);
-    font-weight: 600;
-  }
-  .agenda h2 button:hover strong {
-    text-decoration: underline;
-    text-underline-offset: 3px;
-  }
-  .agenda .today h2 strong {
-    color: var(--today-ink);
-  }
-  .row {
-    display: flex;
-    align-items: center;
-    min-height: 44px;
-    border-radius: 0;
-  }
-  .row + .row {
-    border-top: 1px solid var(--hairline);
-  }
-  .row:hover {
-    background: var(--wash);
-  }
-  .row > button:not(:global(.event-x)) {
-    display: grid;
-    flex: 1;
-    align-self: stretch;
-    align-items: center;
-    grid-template-columns: 17px minmax(0, 1fr) auto 148px;
-    gap: 12px;
-    min-width: 0;
-    padding: 0 var(--page-x) 0 12px;
-    background: none;
-    text-align: left;
-  }
-  .row > :global(.task-check) {
-    margin-left: 4px;
-  }
-  /* The window draws its scrollbar over the right edge. */
-  .row > :global(.event-x) {
-    right: 14px;
-  }
-  .row > :global(.task-check + button) {
-    grid-template-columns: minmax(0, 1fr) 148px;
-  }
-  .row i {
-    justify-self: center;
-    width: 8px;
-    height: 8px;
-    border-radius: min(2px, var(--r-panel));
-    background: var(--block);
-  }
-  .row strong {
-    overflow: hidden;
-    font-weight: 500;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .where {
-    color: var(--muted);
-    font-size: var(--fs-label);
-  }
-
-  /* A month's day beside an open editor has room for the title or the time: the title. */
-  @container calendar (max-width: 900px) {
-    .month .when {
-      display: none;
-    }
-  }
-  /* On a phone, and in a window split small, the columns are too narrow for times: a block is its title alone. */
-  @container calendar (max-width: 560px) {
-    .time-header,
-    .time-grid {
-      grid-template-columns: 60px repeat(var(--days), minmax(0, 1fr));
-    }
-    .gutter,
-    .time-label,
-    .now-time {
-      padding-right: 4px;
-      font-size: var(--fs-chrome);
-    }
-    .day-head {
-      justify-content: center;
-      gap: 4px;
-      padding: 0;
-      font-size: var(--fs-label);
-    }
-    /* The x would cover half of a block this narrow; its editor deletes it. */
-    .week .when,
-    .week :global(.task-check),
-    .month :global(.task-check),
-    :is(.month, .week) :global(.event-x) {
-      display: none;
-    }
-    .week .words {
-      padding: 3px;
-    }
-    .week .words strong {
-      display: block;
-      font-size: var(--fs-chrome);
-      line-height: 1.25;
-      hyphens: auto;
-      text-overflow: clip;
-      white-space: normal;
-    }
-    .week .brief .words strong {
-      white-space: nowrap;
-    }
-    .what {
-      text-overflow: clip;
-    }
-    .day-head .long,
-    .more .long {
-      display: none;
-    }
-    .day-head .short {
-      display: inline;
-    }
-    .weekday {
-      padding: 0 6px;
-    }
-    .day-cell {
-      padding-inline: 1px;
-    }
-    .chip {
-      padding: 0 4px;
-      font-size: var(--fs-chrome);
-    }
-    .more {
-      padding: 0 4px;
-      font-size: var(--fs-chrome);
-    }
-    .agenda section {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .agenda h2 button {
-      min-height: 36px;
-      padding: 8px 14px 0;
-    }
-    .where {
-      display: none;
-    }
-    .row > button:not(:global(.event-x)) {
-      grid-template-columns: 17px minmax(0, 1fr) auto;
-      padding-inline: 14px;
-    }
-    .row > :global(.task-check) {
-      margin-left: 6px;
-    }
-    .row > :global(.task-check + button) {
-      grid-template-columns: minmax(0, 1fr) auto;
-      padding-left: 12px;
-    }
-  }
-  @container block (max-width: 32px) {
-    .week .words strong {
-      white-space: nowrap;
-    }
-  }
   @media (max-width: 760px) {
     .side,
     .side.editor {
       width: 100%;
-    }
-    .range .step {
-      width: 26px;
-    }
-    .range .period {
-      min-width: 76px;
-      padding: 0;
-      font-size: var(--fs-label);
-    }
-    .range .long {
-      display: none;
-    }
-    .range .short {
-      display: inline;
-    }
-    .strip {
-      padding-left: 14px;
     }
   }
 </style>

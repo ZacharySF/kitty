@@ -31,8 +31,6 @@ await shot(page, "notes");
 await go(page, "study/c/math251?fixture=1", 15_000);
 await shot(page, "study");
 await go(page, "calendar", 3000);
-await page.keyboard.press("w");
-await page.waitForTimeout(1500);
 await shot(page, "calendar");
 await go(page, "jobs");
 await page.locator("[data-job-id]").nth(1).click();

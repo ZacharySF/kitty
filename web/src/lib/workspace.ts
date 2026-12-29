@@ -44,7 +44,9 @@ export type ExternalViewId = `m/${string}/${string}`;
 export type AnyView = View | ExternalViewId;
 export type Externals = readonly ExternalView[];
 /** Pages that bring their own panes: rika! draws no header and no pane around them. */
-export const BARE: readonly AnyView[] = ["today", "study"];
+export const BARE: readonly AnyView[] = ["today", "study", "calendar"];
+/** Pages that are nothing but themselves: black to the edges of the window. */
+export const ALONE: readonly AnyView[] = ["calendar"];
 /** One navigable page, built-in or add-on. */
 export type NavItem = { id: AnyView; label: string; icon: string };
 
@@ -165,10 +167,9 @@ const shortcutGroups: ShortcutGroup[] = [
     title: "Calendar",
     module: "workspace",
     shortcuts: [
-      ["D W M A Y P", "Day, week, month, agenda, year, plan"],
-      ["J / K", "Back / forward"],
-      ["T", "Today"],
-      ["N", "New event"],
+      ["Just type", "“gym tue 6pm”, “march”, “today”, “month”, “agenda”, “plan”"],
+      ["← / →", "Back / on in time"],
+      ["+ / −", "Closer / farther, as Ctrl + wheel"],
       ["]", "Side panel"],
       ["Delete", "Delete the event or task in focus"],
       ["Ctrl + Z", "Undo the last change"],

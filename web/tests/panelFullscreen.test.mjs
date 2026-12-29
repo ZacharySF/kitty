@@ -17,7 +17,7 @@ function element(tagName, { parent = null, type, editable = false, attributes = 
   };
 }
 /** `page`: the panel the page on screen is as a whole, if it is one. */
-function setup({ page = () => null } = {}) {
+function setup({ page = () => null, writes } = {}) {
   const root = element('html');
   const view = element('section', { attributes: { [PANEL_ATTRIBUTE]: 'view' } });
   const graph = element('div', { parent: view, attributes: { [PANEL_ATTRIBUTE]: 'graph' } });
@@ -25,7 +25,7 @@ function setup({ page = () => null } = {}) {
   const terminalInput = element('textarea', { parent: terminal });
   const state = { blocked: false };
   const panels = createPanelFullscreen({
-    root, view: () => view, pagePanel: () => page(graph), blocked: () => state.blocked, activeElement: () => null,
+    root, view: () => view, pagePanel: () => page(graph), writes, blocked: () => state.blocked, activeElement: () => null,
   });
   function press(key, target = view, extra = {}) {
     const event = { key, target, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false,
@@ -90,6 +90,16 @@ test('typing keeps bare F and Escape; Ctrl+Shift+F toggles from inside an editor
   assert.equal(panels.active(), view, 'the chord fullscreens the editor’s panel');
   assert.equal(press('F', span, chord).defaultPrevented, true);
   assert.equal(panels.active(), null, 'the chord exits from inside the editor too');
+});
+
+test('on a page that writes every letter into its line, F is a letter; the chords and Escape stay', () => {
+  const { view, panels, press } = setup({ writes: () => true });
+  assert.equal(press('f').defaultPrevented, false);
+  assert.equal(panels.active(), null);
+  press('f', view, { ctrlKey: true });
+  assert.equal(panels.active(), view);
+  press('Escape');
+  assert.equal(panels.active(), null);
 });
 
 test('the visible button toggles its own panel and reports each change', () => {
