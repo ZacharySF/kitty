@@ -23,7 +23,7 @@
     onhold?: (held: boolean) => void;
     onkey: (event: KeyboardEvent) => void;
   } = $props();
-  const WIDE = 360, HIGH = 34;
+  const WIDE = 360, HIGH = 34, COLUMNS = 120;
   let canvas = $state<HTMLCanvasElement>(), node = $state<HTMLElement>(), held = $state(false), wide = $state(WIDE);
   export const focus = () => node?.focus({ preventScroll: true });
   $effect(() => {
@@ -42,12 +42,13 @@
       ctx.fillRect(Math.min(wide - 2, wide * at), 10, 2, 14);
       return;
     }
-    const step = wide / (live ? 120 : bars.length);
-    bars.forEach((loud, i) => {
-      const high = Math.max(1, Math.round(loud * 22));
-      ctx.fillStyle = live ? tone("--foot-live") : i / bars.length < at ? past : rest;
+    // A short sound has few of them: they are spread, never wider than a stroke.
+    const count = live ? bars.length : COLUMNS, step = wide / COLUMNS;
+    for (let i = 0; i < count; i++) {
+      const high = Math.max(1, Math.round((live ? bars[i] : (bars[Math.floor((i / COLUMNS) * bars.length)] ?? 0)) * 22));
+      ctx.fillStyle = live ? tone("--foot-live") : i / COLUMNS < at ? past : rest;
       ctx.fillRect(i * step, 17 - high / 2, Math.max(1, step - 1), high);
-    });
+    }
   });
   const seek = perFrame((x: number) => { const box = node!.getBoundingClientRect(); onseek(Math.max(0, Math.min(1, (x - box.left) / box.width))); });
   function press(event: PointerEvent) {
