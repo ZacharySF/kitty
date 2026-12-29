@@ -81,8 +81,8 @@ const shown = (page) => page.evaluate(() => { const side = document.querySelecto
 const gone = (page) => page.waitForFunction(() => { const side = document.querySelector(".side"); return side.getBoundingClientRect().right <= 0 && getComputedStyle(side).opacity === "0"; });
 const out = (page) => page.waitForFunction(() => document.querySelector(".side.out")?.getBoundingClientRect().left === 8);
 const beside = (page) => page.waitForFunction(() => document.querySelector(".side.beside")?.getBoundingClientRect().left === 8 && document.querySelector("main").getBoundingClientRect().left === 252);
-/** The pointer comes to rest at `x`, by way of the page. */
-const pointAt = async (page, x, y = 300) => { await page.mouse.move(600, y); await page.mouse.move(x, y, { steps: 4 }); };
+/** The pointer comes to rest at `x`, by way of the page. It slows down first, as a hand does: one that stops dead has left. */
+const pointAt = async (page, x, y = 300) => { await page.mouse.move(600, y); await page.mouse.move(x + 4, y, { steps: 4 }); await page.mouse.move(x, y); };
 /** Long enough for a bar that wrongly comes to be there. */
 const moment = (page) => page.waitForTimeout(250);
 const PINNED = { "rika.bar": "beside" };
