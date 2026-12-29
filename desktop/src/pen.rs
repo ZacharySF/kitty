@@ -14,7 +14,7 @@ const UPPER: u8 = 4;
 const ERASER: u8 = 32;
 
 /// So near the lower right corner of the main window (px) the pen is on its way to the sheet it brings from there.
-const CORNER: f64 = 120.0;
+const CORNER: f64 = 150.0;
 
 /// For every window the app opens. `corner`: whether the pen, wherever it goes next, is over the main window's own corner,
 /// and whether it just came.

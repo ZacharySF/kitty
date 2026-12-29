@@ -220,7 +220,7 @@ def test_what_was_written_over_the_screen_becomes_one_page_with_its_picture(work
     sheet = {"at": at, "title": " Lecture 4.pdf ", "width": 1536, "height": 960, "strokes": [stroke(at), stroke(at + 900)], "picture": image_data()}
     page = front("/api/notes/sheet", sheet)
     when = datetime.fromtimestamp(at / 1000)
-    assert page["title"] == f"Lecture 4.pdf, {when:%B} {when.day} at {when.hour % 12 or 12}:{when:%M} {when:%p}"
+    assert page["title"] == f"Lecture 4.pdf, {when:%b} {when.day}, {when.hour % 12 or 12}:{when:%M} {when:%p}"
     screen, *strokes = page["document"]["elements"]
     assert (screen["kind"], screen["layer"], screen["w"], screen["h"]) == ("image", "screen", 1536, 960)
     # Nothing he writes, moves or rubs out there touches the picture.
@@ -235,7 +235,7 @@ def test_what_was_written_over_the_screen_becomes_one_page_with_its_picture(work
         at += 60_000
         other = front("/api/notes/sheet", {**sheet, "at": at, "title": "", "strokes": [stroke(at)], "picture": refused})
         assert other["notebook_id"] == page["notebook_id"] and [item["kind"] for item in other["document"]["elements"]] == ["pen"]
-        assert ", " not in other["title"]
+        assert other["title"].count(",") == 1
     assert len(list(kept.parent.iterdir())) == 1
     for bad in ({"strokes": []}, {"at": 0}, {"picture": 7}, {"width": 0}, {"strokes": [stroke(at, ink="?")], "at": at + 5}, {"more": 1}):
         with pytest.raises(APIError) as refused:

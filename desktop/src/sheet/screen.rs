@@ -74,10 +74,13 @@ fn pens_screen<'a>(names: impl Iterator<Item = &'a str>) -> Option<usize> {
     names.enumerate().min_by_key(|(_, name)| (outside(name), *name)).map(|(i, _)| i)
 }
 
-/// One of the two pictures that take turns; `stale` is where it is older than the sheet.
+/// The pictures that take turns. niri keeps each of them for up to two frames of the screen, and his pen brings a new one
+/// 133 times a second: with fewer the newest ink waits for a picture to come back, and is a frame late.
+const TURNS: usize = 6;
+/// `stale` is where it is older than the sheet.
 struct Buffer { buffer: wl_buffer::WlBuffer, free: bool, stale: Area }
-struct Buffers { memory: Memory, two: [Buffer; 2] }
-impl Drop for Buffers { fn drop(&mut self) { for one in &self.two { one.buffer.destroy(); } } }
+struct Buffers { memory: Memory, all: Vec<Buffer> }
+impl Drop for Buffers { fn drop(&mut self) { for one in &self.all { one.buffer.destroy(); } } }
 
 struct Surface {
     surface: wl_surface::WlSurface,
@@ -417,17 +420,17 @@ impl Sheet {
             shown.changed = Area::NONE;
         } else if !shown.changed.is_empty() && !(self.copy.is_some() && !lies.edge) {
             // While the screen is being copied the first ink waits, so it isn't in the picture.
-            if shown.buffers.is_none() { shown.buffers = pair(&self.shm, &self.queue, shown.fine).ok(); }
-            if let Some(Buffers { memory, two }) = &mut shown.buffers {
-                if let Some(i) = two.iter().position(|one| one.free) {
-                    for one in two.iter_mut() { one.stale = one.stale.and(shown.changed); }
+            if shown.buffers.is_none() { shown.buffers = pictures(&self.shm, &self.queue, shown.fine).ok(); }
+            if let Some(Buffers { memory, all }) = &mut shown.buffers {
+                if let Some(i) = all.iter().position(|one| one.free) {
+                    for one in all.iter_mut() { one.stale = one.stale.and(shown.changed); }
                     let pixels = (shown.fine.0 * shown.fine.1) as usize;
                     let mut paper = Paper { pixels: &mut memory.pixels()[i * pixels..(i + 1) * pixels], wide: shown.fine.0, high: shown.fine.1, scale: shown.fine.0 as f32 / size.0 };
                     let live = if let Doing::Writes { stroke, .. } = &self.doing { Some(stroke) } else { None };
-                    paper.draw(two[i].stale, &self.ink, live, lies, size);
+                    paper.draw(all[i].stale, &self.ink, live, lies, size);
                     let (left, top, right, bottom) = paper.pixels_of(shown.changed);
-                    (two[i].stale, two[i].free, shown.changed) = (Area::NONE, false, Area::NONE);
-                    shown.surface.attach(Some(&two[i].buffer), 0, 0);
+                    (all[i].stale, all[i].free, shown.changed) = (Area::NONE, false, Area::NONE);
+                    shown.surface.attach(Some(&all[i].buffer), 0, 0);
                     shown.surface.damage_buffer(left, top, right - left, bottom - top);
                     commits = true;
                 }
@@ -457,11 +460,10 @@ fn buffer_of(shm: &wl_shm::WlShm, queue: &QueueHandle<Sheet>, memory: &Memory, f
     pool.destroy();
     buffers
 }
-fn pair(shm: &wl_shm::WlShm, queue: &QueueHandle<Sheet>, size: (i32, i32)) -> std::io::Result<Buffers> {
-    let memory = Memory::new((size.0 * size.1 * 8) as usize)?;
-    let mut made = buffer_of(shm, queue, &memory, wl_shm::Format::Argb8888, size, 2).into_iter().map(|buffer| Buffer { buffer, free: true, stale: Area::NONE });
-    let two = [made.next(), made.next()].map(|one| one.expect("two were made"));
-    Ok(Buffers { memory, two })
+fn pictures(shm: &wl_shm::WlShm, queue: &QueueHandle<Sheet>, size: (i32, i32)) -> std::io::Result<Buffers> {
+    let memory = Memory::new(TURNS * (size.0 * size.1 * 4) as usize)?;
+    let all = buffer_of(shm, queue, &memory, wl_shm::Format::Argb8888, size, TURNS as i32).into_iter().map(|buffer| Buffer { buffer, free: true, stale: Area::NONE }).collect();
+    Ok(Buffers { memory, all })
 }
 /// A small square picture that never changes; the compositor keeps what it needs of the memory.
 fn still(shm: &wl_shm::WlShm, queue: &QueueHandle<Sheet>, pixels: &[u32], wide: i32) -> std::io::Result<wl_buffer::WlBuffer> {
@@ -563,8 +565,10 @@ impl Dispatch<ZwlrLayerSurfaceV1, ()> for Sheet {
         match event {
             zwlr_layer_surface_v1::Event::Configure { serial, width, height } => {
                 layer.ack_configure(serial);
-                if width == 0 || height == 0 { return; }
-                if let Some(screen) = state.screens.iter().find(|one| one.name == shown.screen) { shown.fine = screen.size; }
+                let fine = state.screens.iter().find(|one| one.name == shown.screen).map_or(shown.fine, |screen| screen.size);
+                // Some compositors say it again after every change.
+                if width == 0 || height == 0 || (shown.size, shown.fine) == (Some((width, height)), fine) { return; }
+                shown.fine = fine;
                 shown.viewport.set_destination(width as i32, height as i32);
                 (shown.size, shown.lies, shown.buffers, shown.takes) = (Some((width, height)), None, None, Takes::Nothing);
                 state.lying.resize((width as f32, height as f32));
@@ -588,7 +592,7 @@ impl Dispatch<wl_callback::WlCallback, ()> for Sheet {
 }
 impl Dispatch<wl_buffer::WlBuffer, ()> for Sheet {
     fn event(state: &mut Self, buffer: &wl_buffer::WlBuffer, _: wl_buffer::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
-        for one in state.surface.iter_mut().flat_map(|shown| &mut shown.buffers).flat_map(|buffers| &mut buffers.two) { if one.buffer == *buffer { one.free = true; } }
+        for one in state.surface.iter_mut().flat_map(|shown| &mut shown.buffers).flat_map(|buffers| &mut buffers.all) { if one.buffer == *buffer { one.free = true; } }
     }
 }
 impl Dispatch<ZwlrScreencopyFrameV1, ()> for Sheet {

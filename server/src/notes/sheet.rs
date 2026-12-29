@@ -50,10 +50,10 @@ pub fn add(conn: &Connection, data_dir: &Path, body: &Map<String, Value>) -> Don
     page(conn, made?.as_i64().ok_or_else(internal)?)
 }
 
-/// `December 29 at 2:05 PM`, where this computer is.
+/// `Dec 29, 2:05 PM`, where this computer is, as the small sheet inside rika! is named (web/src/lib/ink/slip.svelte.ts).
 fn when(at: i64) -> Done<String> {
     let stamp = jiff::Timestamp::from_millisecond(at).map_err(|_| bad("Expected a valid integer"))?;
-    Ok(stamp.to_zoned(jiff::tz::TimeZone::system()).strftime("%B %-d at %-I:%M %p").to_string())
+    Ok(stamp.to_zoned(jiff::tz::TimeZone::system()).strftime("%b %-d, %-I:%M %p").to_string())
 }
 
 /// The program's title and the time, as long as a title may be.
@@ -70,8 +70,8 @@ mod tests {
 
     #[test]
     fn a_sheet_is_named_after_the_program_and_the_time() {
-        let when = "December 29 at 2:05 PM";
-        assert_eq!(named("  Lecture 4.pdf\n— Okular ", when), "Lecture 4.pdf — Okular, December 29 at 2:05 PM");
+        let when = "Dec 29, 2:05 PM";
+        assert_eq!(named("  Lecture 4.pdf\n— Okular ", when), "Lecture 4.pdf — Okular, Dec 29, 2:05 PM");
         assert_eq!(named("", when), when);
         for long in ["wörter ".repeat(60), "x".repeat(500), "語".repeat(200)] {
             let title = named(&long, when);
