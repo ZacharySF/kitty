@@ -204,6 +204,7 @@
   import { Buttons, type Hands } from "./ink/buttons.svelte";
   import PenButtons from "./ink/PenButtons.svelte";
   import { otherPen, type Pen } from "./ink/otherPen";
+  import { PLAIN } from "./ink/ring";
   import { Unwriting } from "./ink/unwrite";
   let {
     open, fresh = false, onopened, onchanged,
@@ -2374,7 +2375,7 @@
               oncontextmenu={contextDeleteDrawing}
             ></canvas>
             <canvas class="wet" bind:this={wetCanvas} aria-hidden="true"></canvas>
-            <PenButtons {buttons} {tool} {color} {paper} />
+            <PenButtons {buttons} {tool} color={color === ink ? PLAIN : color} {paper} />
             {#if picked || overlay.length}
               <svg class="marks" aria-hidden="true">
                 {#if picked}

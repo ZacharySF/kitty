@@ -325,6 +325,9 @@
     overflow: visible;
     background: var(--solid-void);
   }
+  .rika-field.drawing:focus-within:not(.working) {
+    border-color: var(--hairline);
+  }
   /* A little wider than her page's column. */
   .rika-compose:not(.large, .narrow) .drawing {
     margin-inline: calc((100% - 760px) / 2);

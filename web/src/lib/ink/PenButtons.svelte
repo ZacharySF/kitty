@@ -16,7 +16,7 @@
   const at = (angle: number, r: number) => { const a = (angle * Math.PI) / 180; return `${(Math.cos(a) * r).toFixed(2)} ${(Math.sin(a) * r).toFixed(2)}`; };
   const wedge = ({ from, to }: Place) => `M${at(from, OUT - 0.5)}A${OUT - 0.5} ${OUT - 0.5} 0 0 1 ${at(to, OUT - 0.5)}L${at(to, IN + 0.5)}A${IN + 0.5} ${IN + 0.5} 0 0 0 ${at(from, IN + 0.5)}Z`;
   /** The same small stroke with every pen, pressed as each shows best. */
-  const line = (nib: Nib) => svgPath(new Trace(nib, 2.4, 1).update(Float32Array.from({ length: 33 * STRIDE }, (_, i) => {
+  const line = (nib: Nib) => svgPath(new Trace(nib, 3, 1).update(Float32Array.from({ length: 33 * STRIDE }, (_, i) => {
     const n = Math.floor(i / STRIDE), u = n / 32;
     return [-13 + 26 * u, 4.2 * Math.sin(u * 6.4 - 0.2), nib === "brush" ? 0.16 + 0.62 * Math.sin(u * Math.PI) ** 1.5 : 0.5, 0, 0, n * 15][i % STRIDE];
   }), true).dabs);

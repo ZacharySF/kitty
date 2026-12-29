@@ -15,6 +15,7 @@
   import PenButtons from "./PenButtons.svelte";
   import { PenNear, pressOf, pressureOf, samplesOf } from "./press";
   import { Pull } from "./pull";
+  import { PLAIN } from "./ring";
   import { Scene } from "./scene";
   import { straightened } from "./shapes";
   import type { Host } from "./shows.svelte";
@@ -277,7 +278,7 @@
       {#if loop.length}<polyline points={loop.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ")} />{/if}
     </svg>{/if}
   {#if hover}{@const size = Math.max(3, hover.eraser ? chosen.size("eraser") * 2 : chosen.size(sized))}<i class="nib" class:eraser={hover.eraser} aria-hidden="true" style:transform={`translate(${hover.at[0]}px, ${hover.at[1]}px)`} style:width={`${size}px`} style:height={`${size}px`} style:--nib={inkColor({ kind: hand.tool, color }, theme.paper)}></i>{/if}
-  <PenButtons {buttons} tool={hand.tool} {color} paper={theme.paper} />
+  <PenButtons {buttons} tool={hand.tool} color={hand.color || PLAIN} paper={theme.paper} />
 </div>
 
 <style>

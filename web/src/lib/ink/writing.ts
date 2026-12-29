@@ -13,6 +13,8 @@ const REST = 480;
 const STILL = 3.5;
 /** The most samples of a stroke; a longer one goes on as another, so no line ends under the hand. */
 const MOST = 19_000;
+/** An arrow along the ruler has at least this long a head, in px. */
+const HEAD = 17;
 
 export class Writing {
   readonly stroke: Stroke;
@@ -66,7 +68,7 @@ export class Writing {
     if (this.#ruler) {
       const { line, press } = this.#ruler;
       for (const sample of samplesOf(event)) { const [x, y] = this.#from(sample); line.follow([x / this.fine, y / this.fine]); }
-      this.#draw(line.shape(this.fine), press);
+      this.#draw(line.shape(this.fine), press, HEAD);
       return;
     }
     if (Math.hypot(event.clientX - this.#rest.x, event.clientY - this.#rest.y) > STILL) {
@@ -110,10 +112,10 @@ export class Writing {
   /** How hard it was pressed in the middle of it. */
   #pressed() { const { samples } = this.#wet.recording; return samples[Math.floor(samples.length / 12) * 6 + 2]; }
   #catch = (shape: Clean) => (this.#squares ? caught(shape, this.start, this.#squares) : shape);
-  #draw(shape: Clean, press: number) {
+  #draw(shape: Clean, press: number, head?: number) {
     this.#wet.clear();
     this.#wet = new Wet(this.#canvas, this.stroke, this.fine);
-    this.#wet.recording.take(drawn(shape, press, this.stroke.width, this.fine));
+    this.#wet.recording.take(drawn(shape, press, this.stroke.width, this.fine, head));
     this.#ahead = null;
     this.#again();
   }

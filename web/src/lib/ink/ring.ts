@@ -5,7 +5,9 @@ export type Take = { nib: Nib } | { colour: string } | { tool: "eraser" | "lasso
 /** From where to where it reaches and where its sign stands, in degrees clockwise from the right. */
 export type Place = { from: number; to: number; at: number; take: Take };
 const NIBS: readonly Nib[] = ["even", "broad", "brush", "fresh"];
-const COLOURS = ["#f4f1fa", "#beafea", "#88b8ef", "#80c5c0", "#e99eb4"];
+/** The white of the ring, which stands for the ink of the theme, too. */
+export const PLAIN = "#f4f1fa";
+const COLOURS = [PLAIN, "#beafea", "#88b8ef", "#80c5c0", "#e99eb4"];
 const place = (at: number, half: number, take: Take): Place => ({ from: at - half, to: at + half, at, take });
 export const PLACES: readonly Place[] = [
   ...NIBS.map((nib, i) => place(-135 + i * 30, 15, { nib })),
