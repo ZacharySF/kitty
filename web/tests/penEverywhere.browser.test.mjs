@@ -225,10 +225,10 @@ for (const [name, take] of Object.entries(PENS)) {
     await wait(page, 260);
     await line(pen, [at.x + 100, at.y + 60], [at.x + 300, at.y + 60]);
     if (name.startsWith("the browser")) {
-      const send = await page.getByRole("button", { name: "Send" }).boundingBox();
+      const send = await page.getByRole("button", { name: "Send", exact: true }).boundingBox();
       await pen.to(send.x + 10, send.y + 10, 1);
       await pen.to(send.x + 10, send.y + 10);
-    } else await page.getByRole("button", { name: "Send" }).click();
+    } else await page.getByRole("button", { name: "Send", exact: true }).click();
     await until(() => sent.length === 2, "the second message");
     assert.deepEqual([sent[1].text, sent[1].images.length], ["", 1]);
     await wait(page, 400);

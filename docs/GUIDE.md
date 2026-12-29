@@ -644,13 +644,22 @@ zoom brings the whole drawing into sight, never larger than it was drawn.
   is drawn clean. While it is still down, pull it to size.
 - **Erase** with the pen's other end, or with the eraser: pressed again it offers whole strokes or
   only what it touches. A quick scribble over a word strikes it out.
-- **Pick up.** Hold the pen's lower button and draw a loop. What is inside moves under the pen,
+- **Pick up** (`L`, or the ring below): draw a loop. What is inside moves under the pen,
   grows by its corner, takes the colour you press, and Ctrl + C, X, V and D work on it. A tap beside
   it lets go.
 - **Move the page** with the pen's upper button, or Space and a drag; with Ctrl held too it zooms.
 - **Ruler** (`U`): ink that begins at its edge runs along it. Turn it by an end or with the wheel.
 - **Insert space** (`S`): drag down, and everything below makes room.
 - **Everything** on the page is picked with Ctrl + A.
+
+The two buttons on the pen:
+
+| | Lower button | Upper button |
+| --- | --- | --- |
+| Tip in the air, a short tap | **What is this?** | |
+| Tip in the air, held | **The ring**: pens above, colours below, eraser left, loop right. Flick toward one and let go; each is always in the same direction | **Back in time**: move left and the page unwrites itself, right and it comes back. Let go, and one Ctrl + Z has it all back |
+| Pressed, then the tip comes down | **The other pen**: the one you had before, until you let go | Moves the page |
+| Pressed while you draw a line | **A ruler**: straight, in steps of 15 degrees. Turn back at its end for an arrow. Let go, and your hand is free | the same |
 
 What you write can do more. These four read no word, and nothing of them leaves this computer:
 
@@ -695,6 +704,11 @@ you wrote is never changed, and the page shows nothing but this:
 
 **Summarize…** on selected text sends it to AI, after you see the request and its cost, and
 only while **Let AI read selected text** is on in Storage and privacy.
+
+**From the corner.** On every other page bring the pen to the lower right corner of the window: it lifts. Pull it up, and
+a small black sheet lies there, with your pens and both buttons. Push it back to put it away. What you wrote is a page in
+Notes, named after where you were and when, with a picture of what was open under it (in the desktop app). For ten minutes
+the corner brings the same sheet back, then a new one. An empty one leaves nothing.
 
 ### Quick notes
 
@@ -1008,6 +1022,10 @@ see it large, **×** leaves it out. A text file comes as its words. Pictures are
 shrunk to 1568 pixels, kept in `data/rika-pictures/` and sent to her model with the message and with
 the next questions about it; **Auto** takes a model that reads pictures, and one you chose that
 cannot says so before anything is sent.
+
+**Draw it.** Bring the pen over her field, and it opens to a strip to draw on. Enter or the send button sends the drawing, with
+what you typed if there is anything; she gets it dark on white, and in the conversation it stands as you drew it. An empty strip
+closes when the pen goes away or you type.
 
 **What she sees.** Each request says which page is open and, if something is open there, its
 kind, id, title and a short detail such as "3 cards due", nothing else from the page.
