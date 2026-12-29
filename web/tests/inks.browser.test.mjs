@@ -165,7 +165,7 @@ test("fresh ink settles into grey over a minute without drawing the page again, 
   await page.waitForFunction(() => window.notesHarness.shown?.id === 3);
   await page.evaluate(() => { location.hash = "#notes/2"; });
   await page.waitForFunction(() => window.notesHarness.shown?.id === 2);
-  await picture(page);
+  await draws(page);
   assert.ok((await drawn(page, 450, 400))[0] < 160, "it is fresh again after reopening");
 });
 

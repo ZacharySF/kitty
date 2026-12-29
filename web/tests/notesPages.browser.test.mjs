@@ -255,7 +255,7 @@ describe("notes canvas tools", () => {
     const drawn = await kept("Only drawn", { ink: true }), words = await kept("Only words", { text: "Synthetic words" });
     const both = await kept("Drawn and written", { ink: true, text: "Synthetic words" }), neither = await kept("Nothing yet", {});
     const { page, problems, context } = await open(`notes/${drawn}`, { viewport: DESKTOP });
-    const mode = () => page.locator('[role="group"][aria-label="Page mode"] button[aria-pressed="true"]').getAttribute("aria-label");
+    const mode = () => page.locator('[role="group"][aria-label="Page mode"] button[aria-pressed="true"]').first().getAttribute("aria-label");
     const at = async (name, want) => { await until(async () => (await page.getByLabel("Page title").first().inputValue()) === name && (await mode()) === want, `${name} is open in ${want}`); };
     const go = (id) => page.evaluate((id) => { location.hash = `#notes/${id}`; }, id);
     await at("Only drawn", "Canvas");
@@ -275,12 +275,12 @@ describe("notes canvas tools", () => {
     await page.getByRole("group", { name: "Page mode" }).getByRole("button", { name: "Text", exact: true }).click();
     await page.waitForTimeout(300);
     await at("Only drawn", "Text");
-    // The whole screen stays when the next page is a drawing.
+    // The whole screen stays when the page chosen at its top edge is a drawing.
     await go(words); await at("Only words", "Text");
     const wide = async () => (await rect(page.locator('[data-kitty-panel="page"]'))).width;
     await page.locator(".page-head").getByRole("button", { name: "Full screen", exact: true }).click();
     await until(async () => (await wide()) >= DESKTOP.width - 2, "the page fills the window");
-    await go(drawn); await at("Only drawn", "Canvas");
+    await page.locator("nav.beside").getByRole("button", { name: "Only drawn" }).dispatchEvent("click"); await at("Only drawn", "Canvas");
     assert.ok((await wide()) >= DESKTOP.width - 2, "full screen ended");
     assert.deepEqual(problems, []);
     await context.close();
@@ -359,11 +359,11 @@ describe("notes canvas background", () => {
       for (let i = 0; i < data.length; i += 4) seen.add(`#${[data[i], data[i + 1], data[i + 2]].map((c) => c.toString(16).padStart(2, "0")).join("")}`);
       return { colours: [...seen], void: getComputedStyle(document.documentElement).getPropertyValue("--solid-void").trim().toLowerCase() };
     });
-    // While the page was in text mode the hidden stage measured nothing and the canvas kept its
-    // 200px minimum; sample once it has been resized to fill the shown stage.
+    // While the page was in text mode the hidden stage measured nothing and the canvas was one pixel
+    // wide; sample once its pixels fill the shown stage.
     await page.waitForFunction(() => {
       const node = document.querySelector("canvas[aria-label^='Infinite drawing canvas']");
-      return node?.width > 0 && node.getBoundingClientRect().width > 0 && Math.abs(node.getBoundingClientRect().width - node.closest(".canvas-stage").clientWidth) < 1;
+      return node?.width > 1 && Math.abs(node.width / devicePixelRatio - node.getBoundingClientRect().width) < 1 && Math.abs(node.getBoundingClientRect().width - node.closest(".canvas-stage").clientWidth) < 1;
     });
     const kitty = await sample();
     assert.deepEqual(kitty.colours, [kitty.void], "the empty canvas is not one flat void colour (grid, dots or nebula showed)");
