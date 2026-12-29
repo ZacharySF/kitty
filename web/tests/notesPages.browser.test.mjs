@@ -240,6 +240,52 @@ describe("notes canvas tools", () => {
     await context.close();
   });
 
+  test("a page that is only drawn opens on the canvas, one with only words as text, and any other in the mode there is", async () => {
+    const book = (await app.kitty.request("/notes/notebooks", { title: "Synthetic drawings" })).id;
+    const kept = async (name, { ink, text }) => {
+      const made = await app.kitty.request("/notes/pages", { notebook_id: book, title: name });
+      if (ink) {
+        const { document, revision } = await app.kitty.request(`/notes/pages/${made.id}`);
+        document.elements = [{ id: "line", kind: "pen", layer: "default", x: 100, y: 100, w: 200, h: 0, color: "#ffffff", fill: "none", width: 3, points: [[0, 0, 0.5], [200, 0, 0.5]] }];
+        await app.kitty.request(`/notes/pages/${made.id}`, { revision, title: name, document });
+      }
+      if (text) await app.kitty.request("/blocks/insert", { page: (await app.kitty.request(`/blocks/page?type=page&number=${made.id}`)).page_id, blocks: [{ type: "text", text }] });
+      return made.id;
+    };
+    const drawn = await kept("Only drawn", { ink: true }), words = await kept("Only words", { text: "Synthetic words" });
+    const both = await kept("Drawn and written", { ink: true, text: "Synthetic words" }), neither = await kept("Nothing yet", {});
+    const { page, problems, context } = await open(`notes/${drawn}`, { viewport: DESKTOP });
+    const mode = () => page.locator('[role="group"][aria-label="Page mode"] button[aria-pressed="true"]').getAttribute("aria-label");
+    const at = async (name, want) => { await until(async () => (await page.getByLabel("Page title").first().inputValue()) === name && (await mode()) === want, `${name} is open in ${want}`); };
+    const go = (id) => page.evaluate((id) => { location.hash = `#notes/${id}`; }, id);
+    await at("Only drawn", "Canvas");
+    await page.getByLabel(/^Infinite drawing canvas/).waitFor();
+    await page.reload();
+    await at("Only drawn", "Canvas");
+    await go(neither); await at("Nothing yet", "Canvas");
+    await go(both); await at("Drawn and written", "Canvas");
+    await go(words); await at("Only words", "Text");
+    await go(both); await at("Drawn and written", "Text");
+    await go(neither); await at("Nothing yet", "Text");
+    // Back and forward go the same way, and the mode chosen on a page is not taken back while it is open.
+    await page.goBack(); await at("Drawn and written", "Text");
+    await go(drawn); await at("Only drawn", "Canvas");
+    await page.goBack(); await at("Drawn and written", "Canvas");
+    await page.goForward(); await at("Only drawn", "Canvas");
+    await page.getByRole("group", { name: "Page mode" }).getByRole("button", { name: "Text", exact: true }).click();
+    await page.waitForTimeout(300);
+    await at("Only drawn", "Text");
+    // The whole screen stays when the next page is a drawing.
+    await go(words); await at("Only words", "Text");
+    const wide = async () => (await rect(page.locator('[data-kitty-panel="page"]'))).width;
+    await page.locator(".page-head").getByRole("button", { name: "Full screen", exact: true }).click();
+    await until(async () => (await wide()) >= DESKTOP.width - 2, "the page fills the window");
+    await go(drawn); await at("Only drawn", "Canvas");
+    assert.ok((await wide()) >= DESKTOP.width - 2, "full screen ended");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
   test("canvas fullscreen keeps the same bottom pill instead of a second toolbar", async () => {
     const { page, problems, context } = await onPage({ viewport: { width: 1280, height: 850 } });
     await openCanvas(page);
