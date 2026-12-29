@@ -2,7 +2,7 @@
 shown as print and put into the calendar.
 
 Off until the person turns it on, since ink then leaves this computer; for this computer only, kept owner-only in
-``.private/rika/hand.json``. The page (web/src/lib/ink/reader.svelte.ts) cuts what is new into lines and sends one picture of
+``.private/rika/hand.json``. The page (web/src/lib/ink/read.ts) cuts what is new into lines and sends one picture of
 them, white on black with their numbers, and nothing else of the page. What was read is kept by rika-server
 (server/src/notes/hand.rs).
 

@@ -652,7 +652,7 @@ zoom brings the whole drawing into sight, never larger than it was drawn.
 - **Insert space** (`S`): drag down, and everything below makes room.
 - **Everything** on the page is picked with Ctrl + A.
 
-What you write can do more, and nothing of it reads your words or leaves this computer:
+What you write can do more. These four read no word, and nothing of them leaves this computer:
 
 - **Box it.** Draw a box around a formula. It snaps straight, and a copy lands on the formula sheet of the
   page's class, in your own hand. Pages without a class share one sheet. It waits as a short grey line at the
@@ -675,6 +675,20 @@ What you write can do more, and nothing of it reads your words or leaves this co
   module, as every use of the microphone. The sound is written to the disk every four seconds, about 10 MB an
   hour, under `data/notes-sounds/`. It is in a backup you make, in no export and no sync, and goes with its page
   when that leaves Trash for good.
+
+With **Settings → Rika → Handwriting** on, what you write is read. It starts when the pen has rested for a second. What
+you wrote is never changed, and the page shows nothing but this:
+
+- **You find it.** Type a word in the search field (Ctrl + K): pages where you wrote it by hand come up as small
+  pictures of the spot. Open one, and the word is bright until you touch the page or press Escape. Pages from
+  before are read little by little while you do nothing else.
+- **A date is a date.** Underline `review wed 5`: the line turns lavender, that day comes in at the right for two
+  seconds, and the entry is in your calendar, by the same words as the line there takes. One Ctrl + Z takes both
+  back; press the line, and that day opens. Words without a day do nothing.
+- **Point at a formula**, and it stands there in print for as long as you point. The last formula you wrote turns
+  into print for half a second by itself when you stop.
+- **A dotted line under a sign** means that two readers saw two different signs. Press it and press the right one.
+  It is settled for good, and the next one you write like that is known.
 
 **Pen check…** in the page's ⋯ takes twenty seconds of scribbling and keeps what your pen delivers
 (rate, pressure, tilt, buttons) in `data/pen-check.json`, so the ink can be tuned to it.
@@ -1076,6 +1090,17 @@ Note text goes to a model only while **Let AI read selected text** is on (Notes 
 **Storage and privacy…**); otherwise she gets titles and ids. **How she answers** in Settings sets
 length and tone.
 
+### Handwriting
+
+**Settings → Rika → What she can read → Handwriting** lets the [drawing pages](#drawing) read what you write. It is off
+until you turn it on (there or with `uv run kitty rika handwriting on`), and it counts for this computer only
+(`.private/rika/hand.json`). Off, nothing is sent and nothing on a page shows it.
+
+What goes out is one picture of the lines that are new, with no name, title or class, to the models of the provider
+Rika talks through: a small fast one reads the words, two strong ones read each formula without knowing of each
+other. It counts toward today's budget as everything she asks does. What was read is kept in the workspace beside
+the page and belongs to the ink it was read from: moved ink stays read, changed ink is read again.
+
 ### Files and omp
 
 **Settings → Rika → What she can read → Files and omp** lets Rika read this computer: your files, and
@@ -1178,6 +1203,7 @@ Header-protected like the rest of the site; none is open to paired apps.
 - `GET /api/rika/agents`, `POST /api/rika/agents/<id>/open`
 - `GET|POST /api/rika/reach {files_and_omp}`, `POST /api/rika/reach/open {link}`,
   `GET /api/rika/reach/chat?id=&subagent=&line=`
+- `GET|POST /api/rika/hand {handwriting}`, `POST /api/rika/hand/read {picture, lines, quiet}` (a task)
 - `GET|POST /api/rika/voice`, `POST /api/rika/voice/model`, `GET /api/rika/speech/<reply id>`
 - `GET /api/rika/routes`, `POST /api/rika/routes/forget {signature}`
 - `GET /api/rika/memory?q=`, `POST /api/rika/memory/rebuild`, `POST /api/rika/preferences {text}`,
@@ -1310,7 +1336,8 @@ kitty index rebuild               # replace every document from the current data
 `GET /api/search?q=<text>[&limit=1-200][&kinds=note_page,job,…][&once=1]` returns `{query, hits, total,
 truncated}`; each hit has `kind`, `id`, `title`, `title_marks` and `snippet` (`[[text, is_hit], …]`
 runs), `view` and `match` (`word` or `substring`). With `once=1`, as the search field asks, records that would look the
-same in a list are one hit: of events the next one. `GET
+same in a list are one hit: of events the next one; while handwriting is read, `hand` lists the lines written by hand
+that have the words (`{line, page, title, text}`). `GET
 /api/atlas/sections/<notes|study|flashcards|jobs>?search=<text>` returns matching records as graph
 nodes with their hubs, titles only.
 

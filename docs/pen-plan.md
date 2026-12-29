@@ -30,6 +30,12 @@
   refuses, because GStreamer's transcoder is in gst-plugins-bad, which is not shipped. Its Opus encoder (WebCodecs) works at the
   16 kHz of Rika's microphone (`rika/mic.ts`), so that is used, and `ink/ogg.ts` writes the file: Ogg grows by whole pages and is
   found by time wherever it breaks off. A lost buffer becomes silence, so words and strokes stay together.
+- **Reading** (only with the switch on). `ink/lines.ts` cuts what is written into lines, and `ink/read.ts` sends one picture of
+  the new ones when the pen rested for a second; `kitty.core.rika.hand` asks one small model for the words and two strong ones
+  for each formula. `ink/formula.ts` sets the two readings against each other; where they differ is the sign that gets the dotted
+  line. A model is never asked how sure it is. `ink/places.ts` works out here which strokes each sign of the formula is.
+- **What was read is kept** (`server/src/notes/hand.rs`) by the ids of its strokes and a hash of their ink, not of their place: moved,
+  it stays; neater or erased, it is gone, and an Undo within a day has it back. A settled sign is kept with its shape (`ink/shape.ts`).
 - The eraser end and the upper button erase, the lower button picks up with a loop, on the canvas and in maps.
 
 ## Measuring
@@ -38,7 +44,7 @@
 - ⋯ → Pen check… on a canvas writes what the real pen delivers to `data/pen-check.json`.
 
 ## Next
-1. What needs reading: finding handwriting, asking about a loop, a date under a line, a curve beside a formula, a clean copy.
+1. What needs reading and is not there yet: asking about a loop, a curve beside a formula, a clean copy.
 2. Ink everywhere: over notes, PDFs, slides and pictures, anchored to its words; cells, quick notes, text fields.
 3. Handwriting understood on this computer: measured models first.
 
