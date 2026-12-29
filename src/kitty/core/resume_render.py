@@ -323,7 +323,8 @@ def render_pdf(snapshot: Path, pdf: Path) -> dict:
             portfile = Path(profile) / 'DevToolsActivePort'
             # A first launch on a fresh machine can spend many seconds building caches.
             deadline = time.monotonic() + 60
-            while not portfile.exists():
+            # Chromium creates the file before it writes the port and the path into it.
+            while len(address := portfile.read_text().splitlines() if portfile.exists() else []) < 2:
                 status = process.poll()
                 if status is not None or time.monotonic() > deadline:
                     reason = (f'exited with status {status}' if status is not None
@@ -332,7 +333,7 @@ def render_pdf(snapshot: Path, pdf: Path) -> dict:
                     raise RuntimeError(f'Offline Chromium {reason}; check KITTY_CHROMIUM'
                                        + (f'. Chromium stderr: {detail}' if detail else ''))
                 time.sleep(0.05)
-            port, browser_path = portfile.read_text().splitlines()[:2]
+            port, browser_path = address[:2]
             browser_ws = browser_connections.enter_context(
                 connect(f'ws://127.0.0.1:{port}{browser_path}', max_size=32*1024*1024)
             )

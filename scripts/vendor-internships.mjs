@@ -22,17 +22,6 @@ const FILES = ["LICENSE", "posting.js", ...HEATMAP.map((name) => `packages/resum
 const NEEDS = "site/reviewer/needs.js";
 const READER = "pipeline/extract.py";
 
-/** What is changed here until it is changed there: [file, before, after]. https://github.com/kalebtkim/internships/issues/2 */
-const FIXES = [
-  ["site/reviewer/skills.js", "Go|Perl|MATLAB|assembly|Verilog)\\b|\\b(?:Python", "Go|Perl|MATLAB|assembly|Verilog)(?!\\w)|\\b(?:Python"],
-  ["site/reviewer/skills.js", '"Machine learning": /machine learning|\\bML\\b/', '"Machine learning": /[Mm]achine [Ll]earning|\\bML\\b/'],
-  ["site/reviewer/check.js", "  const out = new Set();\n  for (const m of text.matchAll(", `  const out = new Set();
-  // The end of a line ends a list too: "Python, Rust" is read as if a comma followed, not the next line's first word.
-  const one = new RegExp(pattern.source, pattern.flags.replace("g", ""));
-  starts.forEach(([from, id], i) => { if (one.test(text.slice(from, (starts[i + 1]?.[0] ?? text.length) - 1) + ",")) out.add(id); });
-  for (const m of text.matchAll(`],
-];
-
 async function read(path) {
   if (clone) return execFileSync("git", ["-C", clone, "show", `${commit}:${path}`], { encoding: "utf8", maxBuffer: 1 << 26 });
   const answer = await fetch(`https://raw.githubusercontent.com/${REPO}/${commit}/${path}`);
@@ -45,11 +34,6 @@ function write(path, text, home = HOME) {
 }
 
 const texts = Object.fromEntries(await Promise.all([...FILES, NEEDS, READER].map(async (path) => [path, await read(path)])));
-for (const [path, before, after] of FIXES) {
-  if (texts[path].includes(after)) console.log(`${path}: a fix has arrived there; take it out of FIXES`);
-  else if (texts[path].split(before).length !== 2) throw new Error(`${path}: no longer has the text a fix is for`);
-  else texts[path] = texts[path].replace(before, () => after);
-}
 for (const folder of ["packages", "site"]) rmSync(join(HOME, folder), { recursive: true, force: true });
 for (const path of FILES) write(path, texts[path]);
 writeFileSync(join(WEB, "public/licences/internships-MIT.txt"), texts.LICENSE); // it goes with the built app
@@ -63,8 +47,7 @@ write(NEEDS, `// The names of the roles in ${REPO}'s ${NEEDS}, without one recru
 write("SOURCE.txt", `The resume score and the reading simulation of https://github.com/${REPO} (MIT, see LICENSE)
 commit ${commit}
 
-Copied by scripts/vendor-internships.mjs, which also names what differs: ${new Set(FIXES.map(([path]) => path)).size} files with a fix proposed there, and
-${NEEDS} with the names of the roles only. index.js and index.d.ts are rika!'s.
+Copied by scripts/vendor-internships.mjs. ${NEEDS} has the names of the roles only; index.js and index.d.ts are rika!'s.
 `);
 write("extract.py", texts[READER], PYTHON);
 write("LICENSE", texts.LICENSE, PYTHON);

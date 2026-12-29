@@ -1,4 +1,4 @@
 extract.py is pipeline/extract.py of https://github.com/kalebtkim/internships (MIT, see LICENSE)
-commit 9a263877ae2542ba5171e763c880f6edc72acdf0
+commit cdab2a7afb01ad5f4a9c7d16c321c25d5440d680
 
 Copied by scripts/vendor-internships.mjs.
