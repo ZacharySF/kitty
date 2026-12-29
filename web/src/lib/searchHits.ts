@@ -31,8 +31,9 @@ const KINDS: Record<string, { label: string; icon: string }> = {
   job: { label: "Job", icon: "jobs" },
 };
 
+/** `limit` hits that differ in the list: what would look the same there comes once. */
 export function searchPath(text: string, limit: number): string {
-  return `/search?q=${encodeURIComponent(text)}&limit=${limit}`;
+  return `/search?q=${encodeURIComponent(text)}&limit=${limit}&once=1`;
 }
 
 export function hitLabel(hit: SearchHit): string {
