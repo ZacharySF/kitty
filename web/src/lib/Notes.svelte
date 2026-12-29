@@ -633,7 +633,7 @@
     error = "";
     try {
       const page = await api<Page>(`/notes/pages/${id}`);
-      const blockData = await api<BlocksResult>(`/notes/pages/${id}/blocks`);
+      const blockData = await api<BlocksResult>(`/notes/pages/${id}/blocks`), other = id !== pageId;
       // Another one was asked for meanwhile: that one opens next.
       if (open !== asked) return;
       refused = 0;
@@ -689,6 +689,9 @@
         error =
           "Could not restore browser recovery data; the server copy is loaded.";
       }
+      // What is on the page is what shows: a page that is only drawn never looks empty. One with both, or neither, keeps the mode.
+      const drawn = doc.elements.length > 0 || !!doc.slides?.length, written = !!outlineText.trim();
+      if (other && noteMode !== "map" && drawn !== written) noteMode = drawn ? "canvas" : "text";
     } catch (cause) {
       if (open !== asked) return;
       error = (cause as Error).message;
