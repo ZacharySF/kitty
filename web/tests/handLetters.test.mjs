@@ -11,8 +11,8 @@ const words = (text, size = 30, options = {}) => ({ text, latex: null, elements:
 const formula = (latex, text = latex) => ({ text, latex, elements: write(text, 100, 200, 40, { seed: (seed += 5) }) });
 const has = (script) => [...script.signs.keys()].sort().join("");
 
-test("a letter is his once he wrote it twice alike, in words of any size", () => {
-  const script = scriptOf([words("late case"), words("tea stall", 48), words("some mail", 22)]);
+test("a letter is his once he wrote it twice alike, in words of any size", async () => {
+  const script = await scriptOf([words("late case"), words("tea stall", 48), words("some mail", 22)]);
   assert.equal(has(script), "aelmst", "o, i and c stand there once");
   for (const [tex, all] of script.signs) for (const { strokes, w } of all) {
     const room = strokes.map(boundsOf), top = Math.min(...room.map(({ y }) => y)), foot = Math.max(...room.map(({ y, h }) => y + h));
@@ -22,23 +22,23 @@ test("a letter is his once he wrote it twice alike, in words of any size", () =>
   assert.ok(script.gap > 0.1 && script.gap < 0.5, `${script.gap}`);
 });
 
-test("what was read wrongly gives no letter: its strokes do not look alike", () => {
+test("what was read wrongly gives no letter: its strokes do not look alike", async () => {
   // The same strokes, read as other words.
   const wrong = (written, read) => ({ ...words(written), text: read });
-  const script = scriptOf([wrong("some", "cats"), wrong("tell", "caps"), wrong("mail", "path")]);
+  const script = await scriptOf([wrong("some", "cats"), wrong("tell", "caps"), wrong("mail", "path")]);
   assert.equal(script.signs.size, 0, has(script));
   assert.equal(inHand(script, [{ text: "cat" }], 17), null);
 });
 
-test("a formula gives its signs as they stand in the line, and what Rika wrote gives none", () => {
-  const script = scriptOf([formula("F=2x"), formula("x+2=F")]);
+test("a formula gives its signs as they stand in the line, and what Rika wrote gives none", async () => {
+  const script = await scriptOf([formula("F=2x"), formula("x+2=F")]);
   assert.equal(has(script), "2=Fx");
   const hers = [formula("F=2x"), formula("x+2=F")].map((one) => ({ ...one, elements: one.elements.map((e) => ({ ...e, by: "rika" })) }));
-  assert.equal(scriptOf(hers).signs.size, 0);
+  assert.equal((await scriptOf(hers)).signs.size, 0);
 });
 
-test("a line is written with his letters, no two of a kind quite alike, on his spacing, one stroke after the other", () => {
-  const script = scriptOf([words("late case"), words("tea stall"), words("some mail case")]), line = inHand(script, [{ text: "tall steel" }], 17);
+test("a line is written with his letters, no two of a kind quite alike, on his spacing, one stroke after the other", async () => {
+  const script = await scriptOf([words("late case"), words("tea stall"), words("some mail case")]), line = inHand(script, [{ text: "tall steel" }], 17);
   const starts = line.strokes.map(({ samples }) => samples[0]);
   assert.ok(line.strokes.length >= 9 && line.w > 60 && line.w < 200, `${line.w}`);
   assert.ok(starts.at(-1) > starts[0]);
@@ -49,8 +49,8 @@ test("a line is written with his letters, no two of a kind quite alike, on his s
   assert.ok(line.top > 24 && line.bottom < 12, JSON.stringify([line.top, line.bottom]));
 });
 
-test("where one sign is missing nothing is written, and no other letter stands in for it", () => {
-  const script = scriptOf([words("late case"), words("tea stall"), words("some mail case"), formula("F=2x"), formula("x+2=F")]);
+test("where one sign is missing nothing is written, and no other letter stands in for it", async () => {
+  const script = await scriptOf([words("late case"), words("tea stall"), words("some mail case"), formula("F=2x"), formula("x+2=F")]);
   assert.ok(inHand(script, [{ text: "late" }], 17));
   for (const text of ["late b", "late.", "late 7", "\u00e9tat"]) assert.equal(inHand(script, [{ text }], 17), null, text);
   assert.ok(inHand(script, [{ text: "Seal" }], 17), "the first letter of a sentence may be small");
@@ -59,8 +59,8 @@ test("where one sign is missing nothing is written, and no other letter stands i
   assert.equal(inHand(script, [{ tex: "\\sqrt{2}" }], 17), null);
 });
 
-test("a fraction has his bar, as long as what stands over and under it", () => {
-  const minus = (latex) => ({ ...formula(latex.replace("-", "-")), latex }), script = scriptOf([minus("2-x"), minus("x-2"), minus("2-x")]);
+test("a fraction has his bar, as long as what stands over and under it", async () => {
+  const minus = (latex) => ({ ...formula(latex.replace("-", "-")), latex }), script = await scriptOf([minus("2-x"), minus("x-2"), minus("2-x")]);
   assert.equal(has(script), "-2x");
   const over = inHand(script, [{ tex: "\\frac{22x}{2}" }], 30), bars = over.strokes.filter(({ samples }) => { const { w, h } = boundsOf(samples); return w > 5 * h; });
   assert.equal(bars.length, 1);

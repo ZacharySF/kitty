@@ -22,7 +22,7 @@ export type Letter = { strokes: Samples[]; w: number };
 export type Script = { signs: Map<string, Letter[]>; gap: number; space: number };
 
 /** Two signs written alike are this near (shape.ts) or nearer; how many of each are kept, and looked at. */
-const ALIKE = 0.09, KEPT = 4, LOOKED = 14;
+const ALIKE = 0.09, KEPT = 4, LOOKED = 10;
 const SMALL = /^[aceimnorsuvwxz]$/, TAILS = /^[gjpqy,;()[\]|/]$|^\\(?:int|sum|beta|mu|rho|phi|psi|xi|zeta|eta|chi|gamma)$/, TALL = /^[bdfhklA-Z0-9]$/;
 const sign = (tex: string, at: number): Part => ({ kind: "sign", tex, at, to: at + 1 });
 
@@ -40,10 +40,14 @@ function rowOf(placed: readonly { tex: string; of: Stroke[] }[]): Found[] {
 
 const samplesOf = (e: CanvasElement): Samples => (e.ink ? hold(e.ink).samples : Float32Array.from((e.points ?? []).flatMap(([x, y, press], i) => [x, y, press, 0, 0, i * 8])));
 
-/** His script, from what was read of his pages, the newest first. */
-export function scriptOf(lines: readonly Sure[]): Script {
+/** His script, from what was read of his pages, the newest first. He may be writing on meanwhile: it never holds up the pen for longer than a frame. */
+export async function scriptOf(lines: readonly Sure[]): Promise<Script> {
+  let since = performance.now();
+  const breathe = async () => { if (performance.now() - since > 6) { await new Promise((go) => setTimeout(go)); since = performance.now(); } };
   const found = new Map<string, (Found & { by: Map<string, CanvasElement> })[]>(), gaps: number[] = [], spaces: number[] = [];
   for (const { text, latex, elements } of lines) {
+    await breathe();
+    if (latex === null && [...text].every((letter) => letter === " " || (found.get(letter)?.length ?? 0) >= LOOKED)) continue;
     const own = elements.filter((e) => isStroke(e) && e.by === undefined), marks = marksOf(own), by = new Map(own.map((e) => [e.id, e]));
     const rows: Found[][] = [];
     if (latex !== null) {
@@ -72,7 +76,10 @@ export function scriptOf(lines: readonly Sure[]): Script {
   }
   const signs = new Map<string, Letter[]>();
   for (const [tex, all] of found) {
-    const shapes = all.map(({ of }) => shapeOf(of)), near = shapes.map((a, i) => shapes.map((b, j) => (i === j ? 0 : apart(a, b)))), friends = near.map((row) => row.filter((far) => far < ALIKE).length);
+    await breathe();
+    const shapes = all.map(({ of }) => shapeOf(of)), near = shapes.map(() => shapes.map(() => 0));
+    for (let i = 1; i < shapes.length; i++) for (let j = 0; j < i; j++) near[i][j] = near[j][i] = apart(shapes[i], shapes[j]);
+    const friends = near.map((row) => row.filter((far) => far < ALIKE).length);
     const middle = friends.indexOf(Math.max(...friends));
     if (friends[middle] < 2) continue;
     const alike = all.map((one, i) => ({ one, far: near[middle][i] })).filter(({ far }) => far < ALIKE).sort((a, b) => a.far - b.far).slice(0, KEPT);
