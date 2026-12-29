@@ -125,3 +125,25 @@ export function takePen(root: Window & typeof globalThis = window): () => void {
     for (const type of doubled) root.removeEventListener(type, double, true);
   };
 }
+
+/** Where the pen is, whatever is under it; `down`: its tip is on the glass. A mouse is never told. */
+export type PenAt = { x: number; y: number; down: boolean };
+/** Tells every move of the pen over the window, and null once it has left: a browser's by its events, the desktop app's by its samples. */
+export function watchPen(tell: (at: PenAt | null) => void): () => void {
+  const given = (event: Event) => {
+    const { width, samples } = (event as CustomEvent<Given>).detail, last = samples[samples.length - 1], scale = width ? innerWidth / width : 1;
+    tell(last.length === 1 ? null : { x: last[1] * scale, y: last[2] * scale, down: !!(last[6] & CONTACT) });
+  };
+  // What `takePen` made of those samples was told already.
+  const own = (event: PointerEvent) => event.pointerType === "pen" && event.pointerId !== PEN_ID;
+  const moved = (event: PointerEvent) => { if (own(event)) tell({ x: event.clientX, y: event.clientY, down: !!(event.buttons & CONTACT) }); };
+  const left = (event: PointerEvent) => { if (own(event) && !event.relatedTarget) tell(null); };
+  window.addEventListener("kitty:pen", given);
+  for (const type of ["pointermove", "pointerdown", "pointerup"] as const) window.addEventListener(type, moved, true);
+  for (const type of ["pointerout", "pointercancel"] as const) window.addEventListener(type, left, true);
+  return () => {
+    window.removeEventListener("kitty:pen", given);
+    for (const type of ["pointermove", "pointerdown", "pointerup"] as const) window.removeEventListener(type, moved, true);
+    for (const type of ["pointerout", "pointercancel"] as const) window.removeEventListener(type, left, true);
+  };
+}

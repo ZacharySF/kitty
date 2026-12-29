@@ -66,13 +66,15 @@ def in_messages(messages: list[dict]) -> list[str]:
             for part in message["content"] if part["type"] == "image_url"]
 
 
-def check(given: Any) -> list[tuple[bytes, int, int]]:
-    """A message's pictures ``[{data, width, height}]`` as sent by the page, decoded; PictureError otherwise."""
+def check(given: Any) -> list[tuple[bytes, dict]]:
+    """A message's pictures ``[{data, width, height, drawn?}]`` as sent by the page: their bytes, and what the message says of
+    them; PictureError otherwise. ``drawn``: he drew it in her field (dark on white; the page shows it as he saw it)."""
     if not isinstance(given, list) or len(given) > MOST:
         raise PictureError(f"Send at most {MOST} pictures at once")
     found = []
     for item in given:
-        if not isinstance(item, dict) or set(item) != {"data", "width", "height"} or not isinstance(item["data"], str) \
+        if not isinstance(item, dict) or set(item) - {"drawn"} != {"data", "width", "height"} or not isinstance(item["data"], str) \
+                or item.get("drawn", True) is not True \
                 or any(type(item[side]) is not int or not 1 <= item[side] <= SIDE for side in ("width", "height")):
             raise PictureError(f"A picture is its data and a size of at most {SIDE} pixels a side")
         try:
@@ -80,7 +82,7 @@ def check(given: Any) -> list[tuple[bytes, int, int]]:
         except (ValueError, binascii.Error):
             raise PictureError("A picture must be base64") from None
         _kind(data)
-        found.append((data, item["width"], item["height"]))
+        found.append((data, {key: value for key, value in item.items() if key != "data"}))
     return found
 
 
@@ -91,15 +93,15 @@ def _folder(data_dir: Path) -> Path:
     return folder
 
 
-def keep(data_dir: Path, checked: list[tuple[bytes, int, int]]) -> list[dict]:
+def keep(data_dir: Path, checked: list[tuple[bytes, dict]]) -> list[dict]:
     """Stores the pictures, all or none, and returns them as a message names them."""
     folder, kept = _folder(data_dir), []
     try:
-        for data, width, height in checked:
+        for data, said in checked:
             folder.mkdir(parents=True, exist_ok=True, mode=0o700)
             name = f"{secrets.token_hex(16)}.{'png' if _kind(data) == 'png' else 'jpg'}"
             with os.fdopen(os.open(folder / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
-                kept.append({"name": name, "width": width, "height": height})
+                kept.append({"name": name, **said})
                 stream.write(data)
     except OSError:
         drop(data_dir, kept)

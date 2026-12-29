@@ -7,7 +7,7 @@ POST /api/rika/messages {text, images?, tier?, conversation_id?, spoken?, contex
     (it routes to the fast tier and its reply may be spoken back). ``context``
     ``{view, item?: {kind, id?, title, detail?}}`` is what the user has open as they ask
     (kitty.core.rika.focus): a built-in view and one item, checked strictly (400 otherwise).
-    ``images`` ``[{data, width, height}]`` are pictures the page has shrunk, base64 PNG or JPEG
+    ``images`` ``[{data, width, height, drawn?}]`` are pictures the page has shrunk, base64 PNG or JPEG
     (kitty.core.rika.pictures); ``text`` may then be empty. 409 when her model reads none.
     The answer names them, and rika-server shows them: GET /api/rika/pictures/<name>.
 POST /api/rika/dumps {transcript, segments: [{start, end, text}], duration, conversation_id?}

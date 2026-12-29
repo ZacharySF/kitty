@@ -2,7 +2,7 @@ import { openPicture, shrunk } from "../home/picture";
 import { base64 } from "../notes/importFile";
 
 /** A picture that goes along with the next message, as she gets it (kitty.core.rika.pictures), and where to show it from. */
-export type Picture = { url: string; data: string; width: number; height: number };
+export type Picture = { url: string; data: string; width: number; height: number; /** He drew it in her field (drawing.ts). */ drawn?: true };
 
 /** Pictures in one message. */
 export const MOST = 8;

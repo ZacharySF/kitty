@@ -2049,6 +2049,7 @@ dependencies = [
  "libc",
  "open",
  "parking_lot",
+ "png",
  "reqwest",
  "rustls",
  "serde_json",

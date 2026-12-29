@@ -123,12 +123,10 @@
   });
   import {
     bounds,
-    boxLines,
     CANVAS_INK,
     clone,
     downloadBlob,
     editable,
-    cutStroke,
     emptyDocument,
     expandGroups,
     exportSVG,
@@ -137,7 +135,6 @@
     hit,
     hitTop,
     inkColor,
-    inkElement,
     isStroke,
     lassoSelection,
     letterOf,
@@ -170,7 +167,7 @@
     type Viewport,
   } from "./notesCanvas";
   import { onFiles } from "./dragged";
-  import { strikes } from "./ink/cut";
+  import { erased, inkOf, struckBy } from "./ink/written";
   import { PenNear, pressOf, pressureOf, samplesOf } from "./ink/press";
   import { along, edgeAt, type Ruler } from "./ink/ruler";
   import RulerEdge from "./ink/Ruler.svelte";
@@ -784,28 +781,8 @@
   /** The eraser's radius in screen px: its own size, also for the pen's eraser end. */
   const eraserRadius = () => chosen.size("eraser");
   function eraseAt(p: Point) {
-    const reach = eraserRadius() / view.zoom;
-    if (chosen.eraser === "precise") {
-      let changed = false;
-      const elements = doc.elements.flatMap((e) => {
-        const left = !editable(e, doc) ? null : isStroke(e) ? cutStroke(e, p, reach) : e.kind === "box" && hit(e, p, reach, doc.elements) ? [] : null;
-        changed ||= !!left;
-        // What is left of a stroke is as old as it.
-        if (left && born.has(e.id)) for (const piece of left) born.set(piece.id, born.get(e.id)!);
-        return left ?? [e];
-      });
-      if (changed) doc = { ...doc, elements };
-      return;
-    }
-    const ids = new Set(
-      doc.elements
-        .filter(
-          (e) =>
-            editable(e, doc) && hit(e, p, reach, doc.elements),
-        )
-        .map((e) => e.id),
-    );
-    if (ids.size) doc = removeElements(doc, ids);
+    // What is left of a stroke is as old as it.
+    doc = erased(doc, p, eraserRadius() / view.zoom, chosen.eraser === "precise", (e, left) => { if (born.has(e.id)) for (const piece of left) born.set(piece.id, born.get(e.id)!); });
   }
   function localPoint(event: PointerEvent, rect = canvas!.getBoundingClientRect()): Point {
     return [event.clientX - rect.left, event.clientY - rect.top, pressureOf(event)];
@@ -1030,17 +1007,17 @@
   }
   /** The stroke joins the page; the wet one goes in the same picture. One that let go of what was picked, or struck something out, does not. */
   function dryInk(event?: PointerEvent) {
-    const wet = live!, { start: [x, y], stroke, fine, at, cleaned } = wet, { nib, width } = stroke, { samples, scribbled, tap } = wet.end(event);
+    const wet = live!, { start: [x, y], stroke, fine, cleaned } = wet, { nib } = stroke, { samples, scribbled, tap } = wet.end(event);
     drying = wet;
     live = null;
     requestPaint(false);
     if (tap && letsGo) return;
     if (tap && (hand.press([x, y]) || touchWord([x, y, 1]))) return;
     if (!tap) wrote = performance.now();
-    const struck = scribbled ? doc.elements.filter((e) => editable(e, doc) && (isStroke(e) ? strikes(samples, pointsOf(e), e.x - x, e.y - y) : e.kind === "box" && boxLines(e).some((side) => strikes(samples, side, -x, -y)))) : [];
-    if (struck.length) { doc = removeElements(doc, new Set(struck.map((e) => e.id))); return; }
+    const struck = scribbled ? struckBy(doc, wet, samples) : null;
+    if (struck?.size) { doc = removeElements(doc, struck); return; }
     const line = nib === "band" && !cleaned ? straightened(samples, fine) : null;
-    const e = inkElement({ id: uid(), kind: nib === "band" ? "highlighter" : "pen", nib, layer: layerId, color, fill: "none", width, at }, [x, y, 1], line ?? samples, 1 / fine);
+    const e = inkOf(wet, line ?? samples, layerId, color);
     doc = { ...doc, elements: [...doc.elements, e] };
     if (line && !prefersReducedMotion()) pull = new Pull(wetCanvas!, e, stroke, fine, [x, y], samples, line);
     if (INKS[nib].settles) { born.set(e.id, performance.now()); settle(); }

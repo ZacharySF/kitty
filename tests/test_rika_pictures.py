@@ -139,10 +139,21 @@ def test_when_no_model_of_hers_reads_pictures_that_is_said(build, workspace, ope
     assert refused.value.status == 409 and "Settings → Rika" in str(refused.value)
 
 
+def test_what_he_drew_in_her_field_is_a_picture_that_says_so(build, workspace, sighted):  # noqa: F811
+    sighted.replies = [_text("A low-pass filter.")]
+    app, events = build()
+    sent = app.rika.submit(workspace.conn, "", images=[{**given(), "drawn": True}, given()])
+    until(events, finished)
+    assert [image.get("drawn") for image in sent["images"]] == [True, None]
+    assert asked(sighted)["messages"][-1]["content"] == [{"type": "image_url", "image_url": {"url": url(png())}}] * 2
+    [first, _reply] = [item for item in store.history(workspace.conn)["items"] if item["kind"] == "message"]
+    assert first["images"] == sent["images"]
+
+
 @pytest.mark.parametrize("images", [
     "x", [{"data": "!!", "width": 2, "height": 2}], [given(b"GIF89a...")], [{"data": given()["data"]}],
     [given(width=0)], [given(width=pictures.SIDE + 1)], [given(width=True)], [given()] * (pictures.MOST + 1),
-    [given(png() + b"\0" * pictures.BYTES_MAX)], [{**given(), "name": "../x"}]])
+    [given(png() + b"\0" * pictures.BYTES_MAX)], [{**given(), "name": "../x"}], [{**given(), "drawn": "yes"}]])
 def test_what_is_no_shrunk_picture_is_refused_and_nothing_is_kept(build, workspace, sighted, images):  # noqa: F811
     app, _events = build()
     with pytest.raises(RikaError) as refused:

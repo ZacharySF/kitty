@@ -28,8 +28,10 @@ libc = "0.2"
 gtk = "0.18"
 # The web view Tauri already links, at its version: the pen's samples are handed to the page in it.
 webkit2gtk = "=2.0.2"
-# Files dropped on the window are handed to the page in it.
+# Files dropped on the window, and a picture of it, are handed to the page in it.
 base64 = "0.22"
+# That picture is packed as a PNG (already built for the tray's icon).
+png = "0.18"
 # System notifications over D-Bus (already linked through tauri-plugin-single-instance).
 zbus = "5"
 

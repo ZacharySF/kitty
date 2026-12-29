@@ -27,6 +27,7 @@
   import { isCloseTabShortcut } from "./lib/tabShortcut";
   import Onboarding from "./lib/Onboarding.svelte";
   import ModuleDownload from "./lib/ModuleDownload.svelte";
+  import CornerSheet from "./lib/ink/CornerSheet.svelte";
   import { moduleStore } from "./lib/modulePicker.svelte";
   import PairingPrompt from "./lib/PairingPrompt.svelte";
   import EffectsPrompt from "./lib/EffectsPrompt.svelte";
@@ -522,6 +523,7 @@
 {#if buildStore.editorOpen}<BuildEditor onclose={() => (buildStore.editorOpen = false)} />{/if}
 {#if workspace}<Onboarding {workspace} onview={next => { if (next !== view) navigate(next); }} onsidebar={(on) => (shown = on)} />{/if}
 <QuickCapture bind:this={quickCapture} />
+{#if workspace && viewEnabled("notes", enabled, external)}<CornerSheet place={tabLabels.find(tab => tab.id === activeId)?.label ?? "rika!"} />{/if}
 {#if help}<KeyboardHelp {enabled} onclose={() => (help = false)} />{/if}
 {#if quickCard && cards}<QuickCard deck={quickCard.deck} onclose={() => (quickCard = null)} />{/if}
 {#if addJob && applyai}<AddJob

@@ -9,7 +9,8 @@ export type Id = number | string;
 export type Tier = "fast" | "standard" | "deep";
 export type AgentStatus = "working" | "blocked" | "idle" | "done";
 
-export type SentPicture = { name: string; width: number; height: number };
+/** `drawn`: he drew it in her field; it is kept dark on white, twice as fine as he saw it (drawing.ts). */
+export type SentPicture = { name: string; width: number; height: number; drawn?: boolean };
 export type RikaMessage = {
   id: Id;
   conversation_id?: Id;
