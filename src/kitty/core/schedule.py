@@ -11,8 +11,9 @@ every run still stops at max_cost_usd_per_run in config/triage.yaml.
 Every run ends with `kitty today --notify`: the digest goes to my phone when
 .env sets up ntfy or Telegram, and is just printed to the log otherwise.
 
-Between those runs a small one reads only kaleb_index each hour: that list learns
-of a posting within minutes, and one download is enough to see what is new.
+With `hourly`, a small run in between reads only kaleb_index: that list learns of a
+posting within minutes, and one download is enough to see what is new. It needs the
+list's address in config/sources.yaml.
 """
 
 from __future__ import annotations
@@ -47,12 +48,11 @@ def hourly_commands() -> list[str]:
 
 
 def home_manager(root: Path, times: tuple[str, ...] = DEFAULT_TIMES, *, with_triage: bool = False,
-                 provider: str = "anthropic") -> str:
+                 provider: str = "anthropic", hourly: bool = False) -> str:
     """A home-manager block: a oneshot user service plus a timer, for the full and the hourly run."""
     calendars = " ".join(f'"*-*-* {time}:00"' for time in times)
     starts = " ".join(f'"{step}"' for step in commands(with_triage=with_triage, provider=provider))
-    hourly = " ".join(f'"{step}"' for step in hourly_commands())
-    return f"""# Paste into your home-manager config, then `home-manager switch`.
+    full = f"""# Paste into your home-manager config, then `home-manager switch`.
 systemd.user.services.kitty-discover = {{
   Unit.Description = "kitty: find new postings";
   Service = {{
@@ -70,12 +70,16 @@ systemd.user.timers.kitty-discover = {{
   }};
   Install.WantedBy = [ "timers.target" ];
 }};
-systemd.user.services.kitty-hourly = {{
+"""
+    if not hourly:
+        return full
+    quick = " ".join(f'"{step}"' for step in hourly_commands())
+    return f"""{full}systemd.user.services.kitty-hourly = {{
   Unit.Description = "kitty: postings of the last hour";
   Service = {{
     Type = "oneshot";
     WorkingDirectory = "{root}";
-    ExecStart = [ {hourly} ];
+    ExecStart = [ {quick} ];
   }};
 }};
 systemd.user.timers.kitty-hourly = {{
@@ -87,12 +91,11 @@ systemd.user.timers.kitty-hourly = {{
 
 
 def systemd_units(root: Path, times: tuple[str, ...] = DEFAULT_TIMES, *, with_triage: bool = False,
-                  provider: str = "anthropic") -> str:
+                  provider: str = "anthropic", hourly: bool = False) -> str:
     """Plain systemd user units for ~/.config/systemd/user/."""
     calendars = "\n".join(f"OnCalendar=*-*-* {time}:00" for time in times)
     starts = "\n".join(f"ExecStart={step}" for step in commands(with_triage=with_triage, provider=provider))
-    hourly = "\n".join(f"ExecStart={step}" for step in hourly_commands())
-    return f"""# ~/.config/systemd/user/kitty-discover.service
+    units, timers = f"""# ~/.config/systemd/user/kitty-discover.service
 [Unit]
 Description=kitty: find new postings
 
@@ -112,7 +115,11 @@ RandomizedDelaySec=10m
 
 [Install]
 WantedBy=timers.target
-
+""", "kitty-discover.timer"
+    if hourly:
+        quick = "\n".join(f"ExecStart={step}" for step in hourly_commands())
+        timers += " kitty-hourly.timer"
+        units += f"""
 # ~/.config/systemd/user/kitty-hourly.service
 [Unit]
 Description=kitty: postings of the last hour
@@ -120,7 +127,7 @@ Description=kitty: postings of the last hour
 [Service]
 Type=oneshot
 WorkingDirectory={root}
-{hourly}
+{quick}
 
 # ~/.config/systemd/user/kitty-hourly.timer
 [Unit]
@@ -131,14 +138,13 @@ OnCalendar=*-*-* *:40:00
 
 [Install]
 WantedBy=timers.target
-
-# then: systemctl --user daemon-reload && systemctl --user enable --now kitty-discover.timer kitty-hourly.timer
 """
+    return f"{units}\n# then: systemctl --user daemon-reload && systemctl --user enable --now {timers}\n"
 
 
 def crontab(root: Path, times: tuple[str, ...] = DEFAULT_TIMES, *, with_triage: bool = False,
-            provider: str = "anthropic") -> str:
-    """One crontab line per run time and one for each hour; every step's output goes to data/discover.log."""
+            provider: str = "anthropic", hourly: bool = False) -> str:
+    """One crontab line per run time and, if asked, one for each hour; every step's output goes to data/discover.log."""
     directory = shlex.quote(str(root)).replace("%", r"\%")
 
     def line(when: str, steps: list[str]) -> str:
@@ -146,4 +152,5 @@ def crontab(root: Path, times: tuple[str, ...] = DEFAULT_TIMES, *, with_triage: 
 
     clock = [time.split(":") for time in times]
     full = commands(with_triage=with_triage, provider=provider)
-    return "".join(line(f"{int(minute)} {int(hour)}", full) for hour, minute in clock) + line("40 *", hourly_commands())
+    lines = "".join(line(f"{int(minute)} {int(hour)}", full) for hour, minute in clock)
+    return lines + line("40 *", hourly_commands()) if hourly else lines

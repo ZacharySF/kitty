@@ -22,6 +22,9 @@ def schedule_print(
     with_triage: Annotated[bool, typer.Option(
         "--with-triage", help="Also run paid triage using the configured provider (spends up to the cap).",
     )] = False,
+    hourly: Annotated[bool, typer.Option(
+        "--hourly", help="Also read kaleb_index every hour (needs its address in config/sources.yaml).",
+    )] = False,
 ) -> None:
     """Print the config that runs `kitty discover` twice a day. Nothing is installed."""
     from kitty.core import schedule
@@ -34,9 +37,9 @@ def schedule_print(
         workspace = _open()
         try:
             text = builders[style](workspace.settings.root, with_triage=True,
-                                   provider=workspace.config.triage.provider)
+                                   provider=workspace.config.triage.provider, hourly=hourly)
         finally:
             workspace.close()
     else:
-        text = builders[style](_settings().root)
+        text = builders[style](_settings().root, hourly=hourly)
     print(text, end="")
