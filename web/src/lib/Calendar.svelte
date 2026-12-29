@@ -35,7 +35,7 @@
   import { hoursInSight, sheet as lay, type Page, type SheetView } from "./calendar/sheet";
   import { Stage } from "./calendar/stage";
   import type { CalendarEvent, CalendarTask } from "./calendar/types";
-  import { periodLabel, stepDate, viewDays, VIEWS, type CalendarView } from "./calendar/views";
+  import { onScreen, periodLabel, stepDate, viewDays, VIEWS, weekdaysFrom, type CalendarView } from "./calendar/views";
   import { depthOf, LEVELS, NEAREST, pinchDepth, wheelDepth } from "./calendar/zoom";
 
   /**
@@ -120,7 +120,7 @@
   let text = $state("");
   /** The time or the days pressed on the page: what is written without its own lands there. */
   let slot = $state.raw<QuickSlot | null>(null);
-  const said = $derived(readLine(text, today, slot ?? { start: anchor }));
+  const said = $derived(readLine(text, today, slot ?? { start: anchor }, section === "calendar" ? weekdaysFrom(view, anchor, today) : addDays(today, 1)));
   /** What would be put in, already standing where it will land. A single word may still become a month's name. */
   const faint = $derived.by<Faint | null>(() => {
     const color = records.home ? hexOf(paint({ calendar_id: records.home.id, subject_id: null, color: null }), theme.graph) : grey;
@@ -303,7 +303,7 @@
   let adding = $state(false);
   /** Where it lands, in words, while that day is not on screen. */
   const reading = $derived.by(() => {
-    if (!faint || (section === "calendar" && isSheet(view) && view !== "year" && days.includes(faint.start.slice(0, 10)))) return "";
+    if (!faint || (section === "calendar" && isSheet(view) && view !== "year" && onScreen(view, anchor, faint.start.slice(0, 10)))) return "";
     const at = faint.start.length > 10 ? clockOf(Number(faint.start.slice(11, 13)) * 60 + Number(faint.start.slice(14))) : "";
     return [dayWords(faint.start.slice(0, 10)), at].filter(Boolean).join(", ");
   });
@@ -317,7 +317,7 @@
       adding = false;
       if (!saved) return;
       done();
-      if (section === "calendar" && !viewDays(view, anchor).includes(plan.day)) turnTo(() => (anchor = plan.day));
+      if (section === "calendar" && !onScreen(view, anchor, plan.day)) turnTo(() => (anchor = plan.day));
       return;
     }
     const order = said;

@@ -8,6 +8,7 @@ import { still } from "../motion.ts";
 import { addDays, daysApart, weekStart } from "./dates.ts";
 import { faded, onBand } from "./palette.ts";
 import { CHECK, CHECK_GAP, insetOf, OVER, ROOMY, type, type Box, type Label, type Sheet, type SheetView } from "./sheet.ts";
+import { ASIDE } from "./words.ts";
 import { ease, LEVELS, mix, NEAREST, passing, travelled, zoomed, type Rect } from "./zoom.ts";
 
 /** What the page is written with: its face, and its colours as the browser resolved them. */
@@ -115,7 +116,7 @@ class Brush {
       this.box(x + inset, top + 2, CHECK, item.done, color, tone);
     }
     for (const [n, line] of words.name.entries()) this.text(line, left, top + n * high, size.name, high, color, alpha);
-    if (words.beside) this.text(words.when[0], x + w - inset - (box.w > ROOMY ? 22 : 0) - this.wide(words.when[0], size.when), top, size.when, high, color, alpha);
+    if (words.beside) this.text(words.when[0], x + w - inset - (box.w > ROOMY ? ASIDE : 0) - this.wide(words.when[0], size.when), top, size.when, high, color, alpha);
     else for (const [n, line] of words.when.entries()) this.text(line, left, top + (words.name.length + n) * high, size.when, high, color, alpha);
     if (cut) pen.restore();
   }

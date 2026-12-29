@@ -27,10 +27,11 @@
   const side = $derived(box.look === "band" ? `${insetOf(box.w)}px` : "0px");
   const ink = $derived(box.look === "word" ? `var(--${wordTone(box)})` : onBand(tone));
   const free = $derived(!!event && !acts.locked(event));
+  const deletable = $derived(!!task || free);
 </script>
 
 {#snippet words()}
-  {#each box.words.name as line, n (n)}<span>{line}</span>{/each}{#each box.words.when as line, n (n)}<span class="when">{line}</span>{/each}
+  {#each box.words.name as line, n (n)}<span>{line}</span>{/each}{#each box.words.when as line, n (n)}<span class="when">{#if box.words.start}{box.words.start}<span class="end">{line.slice(box.words.start.length)}</span>{:else}{line}{/if}</span>{/each}
 {/snippet}
 
 {#if item.faint}
@@ -39,14 +40,14 @@
     {#if item.kind === "task"}<i class="box"></i>{/if}<span class="words" class:beside={box.words.beside}>{@render words()}</span>
   </div>
 {:else}
-  <div class="thing {box.look === "band" ? "field" : "bare"}" class:task={!!task} class:past={item.past} class:done={item.done} class:picked={acts.picked === item.of} class:low={box.w < 56} class:wide={box.w > ROOMY}
+  <div class="thing {box.look === "band" ? "field" : "bare"}" class:task={!!task} class:past={item.past} class:done={item.done} class:picked={acts.picked === item.of} class:low={box.w < 56} class:wide={box.w > ROOMY} class:deletable
     data-event={item.of} role="group" aria-label={item.title}
     style:left={`${box.x}px`} style:top={`${box.y - shift}px`} style:width={`${box.w}px`} style:height={`${box.h}px`} style:--side={side} style:--tone={tone} style:--on={ink} style:background={ground}>
     {#if task}<TaskCheck {task} ontoggle={() => acts.tick(task)} />{/if}
-    <button type="button" class="words" class:beside={box.words.beside} title={item.when ? `${item.title}, ${item.when}` : item.title}
+    <button type="button" class="words" class:beside={box.words.beside} class:aside={box.words.beside && !box.words.start && box.w <= ROOMY} title={item.when ? `${item.title}, ${item.when}` : item.title}
       aria-label={event && !event.all_day ? `Edit ${item.title}, ${acts.times(event)}` : item.title} aria-current={acts.picked === item.of ? "true" : undefined}
       onclick={(click) => acts.open(item.of, click)}>{@render words()}</button>
-    {#if task || free}<EventDelete title={item.title} ondelete={() => acts.remove(item.of)} />{/if}
+    {#if deletable}<EventDelete title={item.title} ondelete={() => acts.remove(item.of)} />{/if}
     {#if free && item.to !== null}<span class="resize" aria-hidden="true"></span>{/if}
   </div>
 {/if}
@@ -100,6 +101,19 @@
   }
   .when {
     font-size: var(--thing-when);
+  }
+  /* While the x is there (EventDelete), a time beside the name steps aside for it (words.ts, ASIDE), or says only when it starts. */
+  .aside .when {
+    transition: translate var(--motion-ms) var(--motion-ease);
+  }
+  .end {
+    transition: opacity var(--motion-ms) var(--motion-ease);
+  }
+  .deletable:is(:hover, :focus-within, .picked):global(:not(.dragging *)) .aside .when {
+    translate: -22px;
+  }
+  .deletable:is(:hover, :focus-within, .picked):global(:not(.dragging *)) .end {
+    opacity: 0;
   }
   /* All of a thing opens it. */
   button.words::after {

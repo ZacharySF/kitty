@@ -256,11 +256,13 @@
   .side.out {
     box-shadow: 0 18px 60px color-mix(in srgb, var(--shadow-tint) 40%, transparent);
   }
-  /* Glass over a page has to hold back more of it than glass over the backdrop. */
+  /* Glass over a page has to hold back more of it than glass over the backdrop. In a see-through window (styles.css) the
+     blurred page is see-through too and lies over the sharp one: its own shadow, twice, closes it. */
   :global(:root[data-theme-surface="glass"]) .side.out::before {
     background: linear-gradient(165deg, color-mix(in srgb, var(--ink) 5%, transparent), transparent 46%), color-mix(in srgb, var(--solid-panel) 84%, transparent);
-    backdrop-filter: blur(24px) saturate(140%);
-    -webkit-backdrop-filter: blur(24px) saturate(140%);
+    --closed: drop-shadow(0 0 var(--solid-void));
+    backdrop-filter: blur(24px) saturate(140%) var(--closed) var(--closed);
+    -webkit-backdrop-filter: blur(24px) saturate(140%) var(--closed) var(--closed);
   }
   .line,
   .rim {
