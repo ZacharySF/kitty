@@ -44,6 +44,14 @@ test("a box around a formula puts it on the class's sheet, and one Undo takes on
   assert.equal(kinds(await saved(page)).at(-1), "box");
 });
 
+test("with reduced motion the formula is on the sheet at once, and nothing flies", async (t) => {
+  const { page, give } = await open(t, { fill: { 2: formula }, still: true });
+  await give(boxing(280, 210, 600, 320));
+  assert.equal(await page.locator(".flight").count(), 0);
+  assert.equal(await sheet(page).locator("canvas").count(), 1);
+  assert.equal(await sheet(page).evaluate((node) => node.getAnimations().length), 0);
+});
+
 test("a rectangle around something else stays a rectangle", async (t) => {
   const { page, give } = await open(t, { fill: { 2: write("m", 400, 300, 30) } });
   await give(boxing(340, 220, 520, 340));

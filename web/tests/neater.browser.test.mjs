@@ -42,6 +42,12 @@ test("the page's lines run level, the handle pulls between as written and neater
   assert.ok(await undo(page).isDisabled(), "it was more than one step");
 });
 
+test("with reduced motion the page is neater at once", async (t) => {
+  const { page } = await open(t, { fill: { 2: words }, still: true }), handle = await neater(page);
+  assert.equal(await handle.getAttribute("aria-valuenow"), "100");
+  assert.ok(spread(await saved(page)) < 5);
+});
+
 test("writing on keeps it and puts the handle away; only what the loop holds is made neater", async (t) => {
   const { page, give } = await open(t, { fill: { 2: [...words, ...write("and more", 260, 600, 40, { tilt: -0.1 })] } });
   await canvas(page).focus();
