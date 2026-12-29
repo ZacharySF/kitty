@@ -3,7 +3,7 @@
  * nobody has read yet, which strokes a word is, and what a line drawn under words lies under. Strokes only; nothing is read.
  */
 import { isStroke, type CanvasElement } from "../notesCanvas.ts";
-import { fractionAt, heightOf, isLevel, lineOnPage, markOf, median, type Mark } from "./marks.ts";
+import { fractionAt, heightOf, isLevel, lineOnPage, markOf, median, type Mark, type Room } from "./marks.ts";
 import { writtenLines, type Stroke } from "./neater.ts";
 
 /** A line of writing: its strokes from left to right, and the room they take. */
@@ -15,7 +15,7 @@ export const marksOf = (elements: readonly CanvasElement[]): Stroke[] => element
 /** Whether two parts stand in one line: at one height and near, or the smaller hangs on the larger as an index does. */
 function together(a: WrittenLine, b: WrittenLine, tall: number): boolean {
   const beside = Math.max(0, a.l - b.r, b.l - a.r), shared = Math.min(a.b, b.b) - Math.max(a.t, b.t);
-  if (beside < 2.5 * tall && shared > 0.45 * Math.min(a.h, b.h)) return true;
+  if (beside < 2 * tall && shared > 0.45 * Math.min(a.h, b.h)) return true;
   const small = a.h < b.h ? a : b;
   return small.h < 0.9 * tall && small.w < 2.5 * tall && beside < 0.6 * tall && shared > -0.35 * tall;
 }
@@ -46,16 +46,34 @@ export function underlined(line: Stroke, all: readonly Stroke[]): Stroke[] | nul
 }
 
 export type Read = { strokes: string[] };
+/** New strokes that are looked at together: more than one picture holds, and few enough that the pen never waits for it. */
+const AT_ONCE = 400;
+/** What stands no further than `far` over or under these. */
+function around(some: readonly Stroke[], all: readonly Stroke[], far: number): Stroke[] {
+  const bands: [number, number][] = [];
+  for (const { t, b } of [...some].sort((one, other) => one.t - other.t)) {
+    const last = bands.at(-1);
+    if (last && t - far <= last[1]) last[1] = Math.max(last[1], b + far); else bands.push([t - far, b + far]);
+  }
+  return all.filter(({ cy }) => bands.some(([t, b]) => cy > t && cy < b));
+}
 /**
- * The lines nobody has read yet: each that holds a stroke without a reading, whole. A line under words is no part of them.
- * `known`: the readings that still hold for the ink as it is.
+ * The lines nobody has read yet: each that holds a stroke without a reading, whole; on a page full of them the upper ones first.
+ * A line under words is no part of them. `known`: the readings that still hold for the ink as it is; `sight`: only what is
+ * seen; `none`: strokes that were found to be no writing, which are not looked at again and grow by those found now.
  */
-export function unread(elements: readonly CanvasElement[], known: readonly Read[]): WrittenLine[] {
-  const marks = marksOf(elements), has = new Set(known.flatMap(({ strokes }) => strokes)), fresh = marks.filter((mark) => !has.has(mark.id));
-  if (!fresh.length) return [];
-  const under = new Set(marks.filter((mark) => isLevel(mark) && underlined(mark, marks)));
-  if (fresh.every((mark) => under.has(mark))) return [];
-  return readingLines(marks.filter((mark) => !under.has(mark))).filter((line) => line.of.some((mark) => !has.has(mark.id)));
+export function unread(elements: readonly CanvasElement[], known: readonly Read[], { sight, none = new Set() }: { sight?: Room; none?: Set<string> } = {}): WrittenLine[] {
+  const written = marksOf(elements), has = new Set(known.flatMap(({ strokes }) => strokes)), far = 5 * heightOf(written);
+  const fresh = written.filter((mark) => !has.has(mark.id) && !none.has(mark.id) && (!sight || (mark.l < sight.r && mark.r > sight.l && mark.t < sight.b && mark.b > sight.t)));
+  if (fresh.length > AT_ONCE) fresh.sort((a, b) => a.cy - b.cy);
+  for (let from = 0; from < fresh.length; from += AT_ONCE) {
+    const wanted = new Set(fresh.slice(from, from + AT_ONCE)), marks = around([...wanted], written, far), under = new Set(marks.filter((mark) => isLevel(mark) && underlined(mark, marks)));
+    const lines = [...wanted].every((mark) => under.has(mark)) ? [] : readingLines(marks.filter((mark) => !under.has(mark))).filter((line) => line.of.some((mark) => wanted.has(mark)));
+    const used = new Set(lines.flatMap(({ of }) => of));
+    for (const mark of wanted) if (!used.has(mark)) none.add(mark.id);
+    if (lines.length) return lines;
+  }
+  return [];
 }
 
 /** The strokes of each word of a line that says `text`: cut where the gaps are and where each word has about the room its letters need. */

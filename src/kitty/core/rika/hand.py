@@ -30,7 +30,8 @@ Answer with these lines only."""
 FORMULAS = """The picture shows formulas written by hand, each with its number in blue at its left. For every number answer with one line:
 the number, then the formula as LaTeX, without $ and without line breaks. Give each sign as it stands there, also where the
 formula is wrong or unfinished; never complete or correct it. Answer with these lines only."""
-_LINE = re.compile(r"^\W{0,3}(\d{1,3})\W{0,3}\s+(.+?)\s*$")
+#: A formula may begin with a sign of its own, as ``= J`` does: only what sets a number off goes with it.
+_LINE = re.compile(r"^[*\-\s]{0,3}(\d{1,3})[*.):]{0,3}\s+(.+?)\s*$")
 
 
 class NotRead(RuntimeError):

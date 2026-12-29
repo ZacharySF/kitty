@@ -67,6 +67,8 @@ export class Hand {
   lit = $state.raw<{ strokes: Set<string>; typed: boolean } | null>(null);
   peek = $state.raw<Peek | null>(null);
   #signs: Settled[] = [];
+  /** Strokes that are no writing. */
+  #none = new Set<string>();
   /** The ink each stroke had when it was read. */
   #inks = new Map<string, unknown>();
   readonly #page: Page;
@@ -113,6 +115,7 @@ export class Hand {
     this.prints = [];
     this.#fades.clear();
     this.#inks.clear();
+    this.#none.clear();
     this.#made.clear();
     this.asked = this.lit = this.peek = this.#under = null;
     this.#over = null;
@@ -149,8 +152,8 @@ export class Hand {
     clearTimeout(this.#timer);
     if (!this.on || this.#reading || document.hidden) return;
     if (this.#page.busy()) { this.#timer = setTimeout(() => void this.#read(all), RESTS); return; }
-    const page = this.#page.id(), turn = this.#turn, sight = this.#page.sight(), found = unread(this.#visible(), this.shown.map(({ line }) => line)), when = this.#times();
-    const lines = found.filter(({ l, t, r, b }) => all || (l < sight.r && r > sight.l && t < sight.b && b > sight.t));
+    const page = this.#page.id(), turn = this.#turn, when = this.#times();
+    const lines = unread(this.#visible(), this.shown.map(({ line }) => line), { sight: all ? undefined : this.#page.sight(), none: this.#none });
     if (!lines.length) {
       if (all) void this.#keep(page, [], true); else this.#later();
       return;
@@ -285,16 +288,18 @@ export class Hand {
   #made = new Map<string, { entry: Entry; undo: number | null }>();
   #acts: Promise<unknown> = Promise.resolve();
   #leaving: ReturnType<typeof setTimeout> | undefined;
+  /** What stands around a line that may lie under words. */
+  #around = ({ x, y, w }: CanvasElement) => marksOf(this.#visible().filter((e) => e.x < x + w + 200 && e.x + e.w > x - 200 && e.y < y + 300 && e.y + e.h > y - 300));
   #mayDate(stroke: CanvasElement): boolean {
     if (stroke.w < 30 || stroke.w < 3 * stroke.h) return false;
-    const marks = marksOf(this.#visible()), own = marks.find(({ id }) => id === stroke.id);
+    const marks = this.#around(stroke), own = marks.find(({ id }) => id === stroke.id);
     return !!own && !!underlined(own, marks);
   }
   /** Once the words over the line are read: if they name a day, they are an entry. */
   async #date() {
     const id = this.#under;
     if (!id) return;
-    const marks = marksOf(this.#visible()), own = marks.find((mark) => mark.id === id), over = own && underlined(own, marks);
+    const stroke = this.#visible().find((e) => e.id === id), marks = stroke ? this.#around(stroke) : [], own = marks.find((mark) => mark.id === id), over = own && underlined(own, marks);
     if (!own || !over) { this.#under = null; return; }
     const above = new Set(over.map((mark) => mark.id)), held = this.shown.filter(({ line }) => line.strokes.some((stroke) => above.has(stroke)));
     // Some of it is not read yet.

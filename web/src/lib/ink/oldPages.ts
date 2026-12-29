@@ -13,11 +13,12 @@ let touched = Date.now(), reading: Promise<unknown> = Promise.resolve();
 
 /** Reads what is left to read of a page as it is saved. False when nobody could read now. */
 async function whole(page: number, goesOn: () => boolean): Promise<boolean> {
+  const none = new Set<string>();
   // A page of slides may hold many pictures' worth.
   for (let round = 0; round < 40; round++) {
     const [{ document: doc, revision }, kept] = await Promise.all([api<{ document: CanvasDocument; revision: number }>(`/notes/pages/${page}`), api<Kept>(`/notes/pages/${page}/hand`)]);
     if (!kept.on || kept.done) return true;
-    const seen = new Set(doc.layers.flatMap((layer) => (layer.visible ? [layer.id] : []))), lines = unread(doc.elements.filter((e) => seen.has(e.layer)), kept.lines);
+    const seen = new Set(doc.layers.flatMap((layer) => (layer.visible ? [layer.id] : []))), lines = unread(doc.elements.filter((e) => seen.has(e.layer)), kept.lines, { none });
     if (!lines.length) { await api(`/notes/pages/${page}/hand`, { lines: [], revision }); return true; }
     if (!goesOn()) return false;
     const answers = await readLines(lines, () => kept.signs, true);

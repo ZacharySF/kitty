@@ -77,6 +77,11 @@ def test_words_are_read_once_and_a_formula_by_two_strong_models_that_know_nothin
     assert states == ["completed"] * 3
 
 
+def test_a_line_keeps_the_sign_it_begins_with(workspace, app, models):
+    models.answers = {HAIKU: "**1.** formula = J\n2) formula - a", OPUS: "1 = J\n2 -a", FABLE: "1: = J\n2 - a"}
+    assert [line["readings"] for line in hand.read(app, workspace.conn, png(), lines(True, True))] == [["= J", "= J"], ["-a", "- a"]]
+
+
 def test_a_formula_the_page_took_for_words_is_looked_at_once_more(workspace, app, models):
     models.answers = {HAIKU: "1 formula \\Omega(n)", OPUS: "1 \\Omega(n)", FABLE: "1 \\Omega(h)"}
     assert hand.read(app, workspace.conn, png(), lines(False))[0]["readings"] == ["\\Omega(n)", "\\Omega(h)"]

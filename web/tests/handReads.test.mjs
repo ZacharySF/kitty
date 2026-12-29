@@ -40,6 +40,24 @@ test("only a line with a stroke nobody has read is read, all of it; moved ink st
   assert.ok(tilted.every((e) => made.get(e.id).id === e.id && made.get(e.id).ink !== e.ink));
 });
 
+test("on a page full of new lines the upper ones come first, all of them in the end; one out of sight waits; a drawing is not looked at twice", () => {
+  const rows = Array.from({ length: 40 }, (_, i) => write("some more words and more", 100, 100 + i * 90, 28, { seed: i }).map((e) => ({ ...e, id: `${i}-${e.id}` }))), all = rows.flat(), known = [];
+  assert.ok(all.length > 700, `${all.length}`);
+  let first = null;
+  for (let round = 0; round < 10; round++) {
+    const found = unread(all, known);
+    first ??= found.length;
+    if (!found.length) break;
+    known.push(...found.map(({ of }) => ({ strokes: ids(of) })));
+  }
+  assert.ok(first < 40, "a page of them was cut at once");
+  assert.deepEqual(known.map(({ strokes }) => strokes.join()).sort(), rows.map((row) => ids(row).join()).sort());
+  assert.deepEqual(unread(all, [], { sight: { l: 0, r: 2000, t: 1040, b: 1100 } }).map(({ of }) => ids(of)), [ids(rows[11])]);
+  const none = new Set();
+  assert.deepEqual(unread([...rows[0], line([90, 122], [900, 124])], [{ strokes: ids(rows[0]) }], { none }), []);
+  assert.equal(none.size, 1);
+});
+
 test("each word has its strokes, and what was looked for lights up the words that have it", () => {
   const text = "late cases on Thu", parts = ["late", "cases", "on", "Thu"], own = [];
   let x = 100;
