@@ -68,7 +68,7 @@ test("what changes on the page changes on the sheet: written into, moved, erased
   await give(lifted(along([560, 240], [600, 300])));
   await sheet(page).waitFor({ state: "hidden" });
   await canvas(page).focus();
-  await page.keyboard.press("f");
+  await page.keyboard.press("m");
   await sheet(page).waitFor();
   assert.ok((await wide()) > before - 1 && (await sheet(page).locator("canvas").count()) === 1);
   // Its line picks it up, and what it holds comes along.
@@ -96,7 +96,7 @@ test("the sheet holds the class's other pages, goes to them, and takes a box off
   const boxOf = (id, at) => ({ id, kind: "box", layer: "default", x: 280, y: 210, w: 330, h: 110, color: "#beafea", fill: "none", width: 2.2, at });
   const { page } = await open(t, { fill: { 2: [...write("x=2", 300, 300, 40), boxOf("late", 9)], 3: [...formula, boxOf("early", 3)] }, file: { 2: 7, 3: 7 } });
   await canvas(page).focus();
-  await page.keyboard.press("f");
+  await page.keyboard.press("m");
   const all = sheet(page).locator(".formula");
   await page.waitForFunction(() => document.querySelectorAll(".sheet .formula").length === 2);
   assert.deepEqual(await all.evaluateAll((nodes) => nodes.map((node) => node.title)), ["Designing data-intensive applications", "Raft notes"]);

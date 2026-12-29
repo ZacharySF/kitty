@@ -11,7 +11,7 @@
 
   /**
    * The formulas of a class in his own hand, on a narrow sheet at the right edge. It holds nothing itself: it is drawn from
-   * the boxes on the class's pages. At rest it is a short grey line, which is pointed at, pressed or reached with F.
+   * the boxes on the class's pages. At rest it is a short grey line, which is pointed at, pressed or reached with M.
    */
   let { name, formulas, paper, open = $bindable(), landing = null, removed, onpick, onremove, onundo, onprint, onsave, onleave }: {
     name: string;
@@ -87,7 +87,7 @@
 </script>
 
 {#if formulas.length || removed}
-  <button type="button" class="edge" class:open bind:this={edge} aria-label="Formula sheet" aria-keyshortcuts="F" title="Formula sheet · F" aria-expanded={open} inert={open} onpointermove={() => (open = true)} onclick={toggle}></button>
+  <button type="button" class="edge" class:open bind:this={edge} aria-label="Formula sheet" aria-keyshortcuts="M" title="Formula sheet · M" aria-expanded={open} inert={open} onpointermove={() => (open = true)} onclick={toggle}></button>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions (keys move between its formulas) -->
   <section class="sheet" class:open bind:this={sheet} aria-label="Formula sheet" tabindex="-1" inert={!open} onkeydown={keydown}
     onpointerleave={leave}>

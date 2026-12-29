@@ -193,7 +193,7 @@ const shortcutGroups: ShortcutGroup[] = [
       ["P B E", "Pen, highlighter, eraser"],
       ["T N", "Text, sticky note"],
       ["R O I A C", "Rectangle, ellipse, line, arrow, connector"],
-      ["S U F", "Insert space, ruler, formula sheet"],
+      ["S U M", "Insert space, ruler, formula sheet"],
       ["+ / − · 0 · Shift + 1", "Zoom · 100% · fit the drawing"],
       ["Ctrl + Z / Ctrl + Y", "Undo / redo"],
       ["Ctrl + A / Ctrl + D", "Select everything / duplicate"],

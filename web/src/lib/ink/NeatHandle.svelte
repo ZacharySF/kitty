@@ -11,6 +11,7 @@
     event.preventDefault();
     event.stopPropagation();
     try { node!.setPointerCapture(event.pointerId); } catch { /* Moves outside of it are missed. */ }
+    focus();
     from = { x: event.clientX, much };
     onhold(true);
   }

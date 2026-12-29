@@ -2,7 +2,7 @@
 // node --experimental-strip-types --test tests/panelFullscreen.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FULLSCREEN_ATTRIBUTE, PANEL_ATTRIBUTE, TERMINAL_ATTRIBUTE, createPanelFullscreen, focusContext } from '../src/lib/panelFullscreen.ts';
+import { ESCAPE_ATTRIBUTE, FULLSCREEN_ATTRIBUTE, PANEL_ATTRIBUTE, TERMINAL_ATTRIBUTE, createPanelFullscreen, focusContext } from '../src/lib/panelFullscreen.ts';
 
 function element(tagName, { parent = null, type, editable = false, attributes = {} } = {}) {
   const attrs = new Map(Object.entries(attributes));
@@ -90,6 +90,18 @@ test('typing keeps bare F and Escape; Ctrl+Shift+F toggles from inside an editor
   assert.equal(panels.active(), view, 'the chord fullscreens the editor’s panel');
   assert.equal(press('F', span, chord).defaultPrevented, true);
   assert.equal(panels.active(), null, 'the chord exits from inside the editor too');
+});
+
+test('Escape ends what plays in a view before it leaves full screen', () => {
+  const { view, panels, press } = setup();
+  const page = element('div', { parent: view }), canvas = element('canvas', { parent: page });
+  press('f', canvas);
+  page.setAttribute(ESCAPE_ATTRIBUTE, '');
+  assert.equal(press('Escape', canvas).defaultPrevented, false);
+  assert.equal(panels.active(), view);
+  page.removeAttribute(ESCAPE_ATTRIBUTE);
+  press('Escape', canvas);
+  assert.equal(panels.active(), null);
 });
 
 test('the visible button toggles its own panel and reports each change', () => {

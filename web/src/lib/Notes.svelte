@@ -1457,6 +1457,7 @@
     }
     if (event.key === "Escape") {
       endShow();
+      sheetOpen = false;
       cancelGesture();
       selected = [];
       event.stopPropagation();
@@ -1497,7 +1498,7 @@
       deleteSelected();
       return;
     }
-    if (event.key.toLowerCase() === "f") {
+    if (event.key.toLowerCase() === "m") {
       formulaSheet?.toggle();
       event.preventDefault();
       event.stopPropagation();
@@ -2225,7 +2226,7 @@
         {/if}
         <div class="canvas-panel" hidden={noteMode !== "canvas"}>
           <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div class="canvas-stage" class:hovering={hover} bind:this={stage} data-takes-files ondragover={(event) => { if (event.dataTransfer?.types.includes("Files")) { event.preventDefault(); event.stopPropagation(); } }}
+          <div class="canvas-stage" data-kitty-escape={show || sheetOpen ? "" : undefined} class:hovering={hover} bind:this={stage} data-takes-files ondragover={(event) => { if (event.dataTransfer?.types.includes("Files")) { event.preventDefault(); event.stopPropagation(); } }}
             ondrop={(event) => { const file = event.dataTransfer?.files[0]; if (!file) return; event.preventDefault(); event.stopPropagation(); void addFile(file); }} onpointerdowncapture={event=>{if(event.pointerType==="touch")onedge?.();}}>
             <canvas
               bind:this={canvas}

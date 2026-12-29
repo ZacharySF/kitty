@@ -39,9 +39,11 @@ export function focusContext(target: unknown): FocusContext {
   return "other";
 }
 
-/** Whether the focus is in an open popover (ui/Popover.svelte). */
-function inMenu(target: unknown): boolean {
-  for (let node = isElement(target) ? target : null; node; node = node.parentElement) if (node.hasAttribute("popover")) return true;
+/** On a view while something small is open in it that Escape ends (what plays on a drawing page): that goes first. */
+export const ESCAPE_ATTRIBUTE = "data-kitty-escape";
+/** Whether Escape has something nearer to close: an open popover (ui/Popover.svelte), or what a view says. */
+function escapesFirst(target: unknown): boolean {
+  for (let node = isElement(target) ? target : null; node; node = node.parentElement) if (node.hasAttribute("popover") || node.hasAttribute(ESCAPE_ATTRIBUTE)) return true;
   return false;
 }
 
@@ -105,7 +107,7 @@ export function createPanelFullscreen(env: PanelEnvironment): PanelFullscreen {
     const ctrlF = event.ctrlKey && !event.shiftKey && context !== "terminal";
     const switching = f && (chord || ctrlF || (context === "other" && !event.ctrlKey && !event.shiftKey));
     // An open menu closes first. While typing, the field sees Escape first too: what it leaves, the app hands to `exit`.
-    const escape = event.key === "Escape" && !event.ctrlKey && !event.shiftKey && current !== null && context !== "text" && !inMenu(event.target);
+    const escape = event.key === "Escape" && !event.ctrlKey && !event.shiftKey && current !== null && context !== "text" && !escapesFirst(event.target);
     if (!switching && !escape) return;
     if (!(current ?? panelFor(event.target))?.isConnected) return;
     // Own these keys before any view can reinterpret F as a page action.

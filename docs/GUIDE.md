@@ -631,7 +631,7 @@ What you write can do more, and nothing of it reads your words or leaves this co
 
 - **Box it.** Draw a box around a formula. It snaps straight, and a copy lands on the formula sheet of the
   page's class, in your own hand. Pages without a class share one sheet. It waits as a short grey line at the
-  right edge: point at it, press it or press `F`. Press a formula to go to its page. The sheet is drawn from the
+  right edge: point at it, press it or press `M`. Press a formula to go to its page. The sheet is drawn from the
   boxes on the pages, so what you change there changes here; × on the sheet and the eraser on the box's line
   both take it off, with Undo. Its ⋯ prints it or saves it as a PDF, on one letter page, dark on white. A block
   with an m in it, a frame in a circuit, a table or a boxed word is left alone. Was it wrong? One Ctrl + Z
