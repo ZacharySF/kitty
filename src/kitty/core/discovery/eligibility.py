@@ -31,18 +31,34 @@ _TITLE_GRAD = re.compile(
 )
 _UNDERGRAD = re.compile(r"\b(bachelor['’]?s?|undergrad(uate)?s?|b\.?s\.? (degree|in)|bs/ms)\b", re.I)
 _UNDERCLASS = re.compile(r"\b(freshm[ae]n|sophomores?|first[- ]years?|second[- ]years?)\b", re.I)
+#: A graduation and what follows it; never a graduate student, degree or program.
 _GRAD_WINDOW = re.compile(
-    r"\b(graduat\w*|class of|degree completion|complet\w* (your |their |a |the )?(degree|program)|"
-    r"expected to graduate)[^.\n;]{0,80}",
+    r"\b(?:graduating|graduations?|graduated|graduate dates?|"
+    r"graduates?(?= (?:in|by|between|during|no|on|after|before|not)\b)|(?:to|will|who|must|should) graduate"
+    r"(?! (?:students?|degrees?|programs?|level|school|studies|interns?|coursework|work|research|assistants?)\b)|"
+    r"class of|degree completion|complet\w* (?:your |their |a |the )?(?:degree|program))\b[^.\n;]{0,80}",
     re.I,
 )
 _YEAR = re.compile(r"\b(20[2-3]\d)\b")
-#: "graduating in December 2026 or later" is a floor, not a requirement.
-_OPEN_ENDED = re.compile(r"\b(or later|or after|and later|and beyond|or beyond|onwards?|or more recently)\b|\+", re.I)
+#: "graduating in December 2026 or later" is a floor, not a requirement ("or l ater" as Siemens' page has it).
+_OPEN_ENDED = re.compile(r"\b(or l ?ater|or after|and l ?ater|and beyond|or beyond|onwards?|or more recently)\b|\+", re.I)
+#: And so is "graduating after Fall 2027", unless the window has an end as well.
+_FLOOR = re.compile(r"\b(?:after|beyond|(?:no|not|be) (?:earlier|sooner) than|not before)\b", re.I)
+_CEILING = re.compile(r"\b(?:(?:no|not) later th[ae]n|before|prior to|by)\b", re.I)
 #: "if you are graduating prior to May 2027, apply to entry level" turns away
 #: earlier graduates; a year after "before" is not something regex can call a
 #: requirement, so it passes through instead of dropping the posting.
 _BEFORE = re.compile(r"\b(prior to|before)\b", re.I)
+#: Beside a graduation, these say that it is no requirement: a wish, a condition, an example, a pay table, others who may come
+#: or may not. What such a posting means is for the reading before an application (apply.understand.turned_away).
+_ASIDE_AHEAD = re.compile(
+    r"(?:\b(?:prior to|before|until|upon|after)(?: your| their| the)?|"
+    r"\bif you(?:['’]re| are| will be| plan(?: to be| on)?)?(?: currently)?|\b(?:e\.g\.?|ex|example|such as)[,:]?|"
+    r"\bprefer(?:red|ably|ence)?(?: \w+){0,2}|\bdesired?(?: \w+)?|\bideal(?:ly)?(?: \w+){0,4})[^\S\n]*[:(]?[^\S\n]*\Z", re.I)
+_ASIDE_WITHIN = re.compile(r"\bprefer\w*|\bideal(?:ly)?\b|\b(?:e\.g\.?|ex:|example)", re.I)
+_ASIDE_BEHIND = re.compile(
+    r"^[^\n]{0,14}?\b(?:preferred|desired|ideal|a plus)\b|"
+    r"^[^.\n]{0,45}?(?:\$ ?\d|\bpay\b|\b(?:also|welcome to apply|not (?:be )?eligible|unless)\b)", re.I)
 #: Boost phrases that are too common in descriptions to trust outside the title.
 TITLE_ONLY_BOOSTS = {"explore", "discovery program"}
 _RATE = r"(\d{1,3}(?:\.\d{1,2})?)"
@@ -364,16 +380,18 @@ def _grad_year_verdict(text: str, years: list[int]) -> Verdict | None:
         return None
     blocked = set(years)
     for match in _GRAD_WINDOW.finditer(text):
-        window = match.group(0)
-        found = {int(y) for y in _YEAR.findall(window)}
-        if _OPEN_ENDED.search(window):
+        window, named = match.group(0), list(_YEAR.finditer(match.group(0)))
+        found = {int(year.group()) for year in named}
+        if not found or not found <= blocked or _OPEN_ENDED.search(window):
             continue
-        first_year = _YEAR.search(window)
-        if first_year and _BEFORE.search(window[:first_year.start()]):
+        lead, behind = window[:named[0].start()], match.start() + named[-1].end()
+        if _BEFORE.search(lead) or _FLOOR.search(lead) and len(named) == 1 and not _CEILING.search(window):
             continue
-        if found and found <= blocked:
-            listed = ", ".join(str(y) for y in sorted(found))
-            return Verdict("ineligible", f"graduation in {listed} required — {_snippet(text, match.start(), match.end(), 10)}")
+        if (_ASIDE_AHEAD.search(text[max(0, match.start() - 60):match.start()]) or _ASIDE_WITHIN.search(lead)
+                or _ASIDE_BEHIND.search(text[behind:behind + 60])):
+            continue
+        listed = ", ".join(str(y) for y in sorted(found))
+        return Verdict("ineligible", f"graduation in {listed} required — {_snippet(text, match.start(), match.end(), 10)}")
     return None
 
 
