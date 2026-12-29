@@ -37,7 +37,7 @@ export function apart(one: string, other: string): number {
 /** A sign he settled: how it was written, between which two it was open, and which it is. */
 export type Settled = { shape: string; choices: string[]; chosen: string };
 /** Closer than this it is the same sign of the same hand. */
-export const NEAR = 0.075;
+export const NEAR = 0.065;
 /** Which of the two a sign is, if he settled one like it before; null where nothing he settled is clearly near. */
 export function knownAs(shape: string, choices: readonly string[], settled: readonly Settled[]): string | null {
   const open = [...choices].sort().join("\n"), near = settled.filter((one) => [...one.choices].sort().join("\n") === open).map((one) => ({ chosen: one.chosen, far: apart(shape, one.shape) })).sort((a, b) => a.far - b.far);

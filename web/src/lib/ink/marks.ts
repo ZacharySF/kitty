@@ -51,5 +51,7 @@ export function fractionAt<M extends Mark>(bar: M, marks: readonly M[], tall: nu
     const all = markOf(signs.flatMap((mark) => mark.line));
     return all.w < 1.15 * bar.w + 0.3 * tall && Math.abs(all.cx - bar.cx) < 0.38 * bar.w + 0.1 * tall;
   };
-  return centred(over) && centred(under) ? [...over, ...under] : null;
+  // What stands well away from it on either side belongs to another line: the bar is the top of an F.
+  const near = Math.min(...over.map((mark) => bar.cy - mark.b)) < 1.3 * tall && Math.min(...under.map((mark) => mark.t - bar.cy)) < 1.3 * tall;
+  return near && centred(over) && centred(under) ? [...over, ...under] : null;
 }

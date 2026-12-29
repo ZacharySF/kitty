@@ -7,9 +7,14 @@ import { heightOf, lineOnPage, markOf } from "./marks";
 import { neaten, neatened, partly, type Matrix } from "./neater";
 import { doneAt, planOf, reached, type Plan } from "./replay";
 import { hold } from "./held";
+import { INKS } from "./inks";
+import { ROW } from "./nibs";
+import { fillShape, fillsOf } from "./paint";
+import type { Bend, Print } from "./print";
 import { STRIDE } from "./samples";
 import { soundOf, type Sound } from "./sound";
 import { Wet, type View } from "./wet";
+import { still } from "../motion";
 
 export interface Show {
   /** How strongly an element is drawn on the page, 0…1. */
@@ -34,7 +39,6 @@ export type Host = {
   /** Brings an element into sight. */
   follow: (e: CanvasElement) => void;
 };
-const still = () => document.documentElement.dataset.motion === "reduced" || matchMedia("(prefers-reduced-motion: reduce)").matches;
 const inOut = (u: number) => (u < 0.5 ? 4 * u ** 3 : 1 - (-2 * u + 2) ** 3 / 2);
 function clear(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
   const ctx = canvas.getContext("2d")!;
@@ -232,4 +236,77 @@ export class Listening implements Show {
     return true;
   }
   end() { this.playing = false; this.#audio.pause(); }
+}
+
+/** The strokes of a formula bend into its print, stay for half a second, and bend back. */
+export class Winking implements Show {
+  static readonly #BENDS = 420;
+  static readonly #STAYS = 500;
+  readonly #began = performance.now();
+  readonly #own: Set<string>;
+  readonly #bends: { of: Bend; now: number[] }[];
+  readonly #print: Print;
+  readonly #colour: string;
+  readonly #host: Host;
+  readonly #ended: () => void;
+  constructor(bends: readonly Bend[], print: Print, colour: string, host: Host, ended: () => void) {
+    this.#bends = bends.map((of) => ({ of, now: of.dabs.slice() }));
+    this.#own = new Set(bends.map(({ e }) => e.id));
+    this.#print = print;
+    this.#colour = colour;
+    this.#host = host;
+    this.#ended = ended;
+  }
+  shade = (e: CanvasElement) => (this.#own.has(e.id) ? 0 : 1);
+  /** How far it is bent: 0 his hand, 1 print. */
+  #much = 0;
+  step() {
+    const at = performance.now() - this.#began, bends = Winking.#BENDS, back = at - bends - Winking.#STAYS;
+    this.#much = back > 0 ? 1 - inOut(Math.min(1, back / bends)) : inOut(Math.min(1, at / bends));
+    if (back < bends) return true;
+    this.#ended();
+    return false;
+  }
+  paint({ x, y, zoom }: View, ratio: number) {
+    const canvas = this.#host.over(), pen = clear(canvas), much = this.#much, scale = zoom * ratio;
+    // The print takes over while the strokes come to lie on it.
+    const ink = much < 0.72 ? 1 : Math.max(0, 1 - (much - 0.72) / 0.22), print = Math.max(0, (much - 0.6) / 0.4);
+    pen.setTransform(scale, 0, 0, scale, ratio * x, ratio * y);
+    if (ink) for (const { of: { e, dabs, to }, now } of this.#bends) {
+      for (let i = 0, k = 0; i < dabs.length; i += ROW, k += 2) { now[i] = dabs[i] + (to[k] - dabs[i]) * much; now[i + 1] = dabs[i + 1] + (to[k + 1] - dabs[i + 1]) * much; }
+      const nib = e.nib ?? "fountain";
+      pen.globalAlpha = ink;
+      fillShape(pen, { fills: fillsOf(now, INKS[nib].flat && { start: true, end: true }), middle: null }, this.#host.colour(e), nib, zoom, { x: 0, y: 0 });
+    }
+    if (print) {
+      pen.globalAlpha = print;
+      pen.fillStyle = this.#colour;
+      for (const glyph of this.#print.glyphs) glyph.paint(pen);
+    }
+    pen.globalAlpha = 1;
+  }
+}
+
+/** A stroke that has another colour now takes it on: what it was lies over it and goes. */
+export class Turning implements Show {
+  static readonly #LONG = 300;
+  readonly #began = performance.now();
+  readonly #was: CanvasElement;
+  readonly #host: Host;
+  readonly #ended: () => void;
+  constructor(was: CanvasElement, host: Host, ended: () => void) { this.#was = was; this.#host = host; this.#ended = ended; }
+  shade = () => 1;
+  #left = 1;
+  step() {
+    this.#left = 1 - Math.min(1, (performance.now() - this.#began) / Turning.#LONG);
+    if (!this.#left) this.#ended();
+    return this.#left > 0;
+  }
+  paint({ x, y, zoom }: View, ratio: number) {
+    const pen = clear(this.#host.over()), scale = zoom * ratio;
+    pen.setTransform(scale, 0, 0, scale, ratio * x, ratio * y);
+    pen.globalAlpha = this.#left;
+    drawInk(pen, this.#was, this.#host.paper(), zoom);
+    pen.globalAlpha = 1;
+  }
 }

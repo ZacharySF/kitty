@@ -91,9 +91,13 @@ export function verdict(box: Bounds, inside: readonly CanvasElement[], around: r
   if (sketched(marks, all, level, upright, tall)) return "drawing";
   const others = (own: Mark[]) => marks.filter((mark) => !own.includes(mark));
   if (columned(marks, all, tall)) return "table";
-  if (equals(marks, tall, others) || level.some((bar) => fractionAt(bar, marks, tall)) || roots(marks, tall) || pluses(level, upright, marks, tall)) return "formula";
-  return "words";
+  return signed(marks, tall, others, level, upright) ? "formula" : "words";
 }
+/** The marks only a formula has. */
+const signed = (marks: Mark[], tall: number, others: (own: Mark[]) => Mark[], level = marks.filter(isLevel), upright = marks.filter(isUpright)) =>
+  equals(marks, tall, others) || level.some((bar) => fractionAt(bar, marks, tall)) || roots(marks, tall) || pluses(level, upright, marks, tall);
+/** Whether a line looks like a formula. */
+export const isFormula = (marks: Mark[]) => !!signed(marks, heightOf(marks), (own) => marks.filter((mark) => !own.includes(mark)));
 
 /** Whether a straight line of at least `least` ends at the box from outside, or leads into it. */
 function meets(box: Bounds, mark: Mark, least: number, slack: number): boolean {
