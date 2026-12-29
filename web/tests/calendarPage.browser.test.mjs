@@ -145,6 +145,18 @@ describe("the line", () => {
     }
   }));
 
+  test("a month that only borders on today stays where it is when one comes closer", async () => {
+    const { page, problems, context } = await open("calendar", { viewport: DESKTOP });
+    await page.clock.install({ time: new Date(2026, 11, 28, 10) });
+    await page.reload();
+    await idle(page);
+    await week(page).waitFor();
+    for (const said of ["january 25", "month", "week"]) { await say(page, said); await atRest(page); }
+    await page.locator('.sheet [data-date="2027-01-25"]').waitFor();
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
   test("typing anywhere writes into it: a view, a month, a date and today go there", () => calendar({}, async (page) => {
     for (const name of ["Year", "Month", "Agenda", "Plan", "Day", "Week"]) await show(page, name);
     const year = Number(localDay().slice(0, 4)), month = Number(localDay().slice(5, 7));

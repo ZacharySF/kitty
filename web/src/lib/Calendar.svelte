@@ -253,7 +253,7 @@
     slot = null;
     void card?.close(acted);
     // Closer to a week or a month today lies in, one comes to today.
-    if (depth === null && view !== "year" && depthOf(one) > depthOf(view) && days.includes(today)) anchor = today;
+    if (depth === null && view !== "year" && depthOf(one) > depthOf(view) && (view === "month" ? today.slice(0, 7) === anchor.slice(0, 7) : days.includes(today))) anchor = today;
     if (isSheet(one) && isSheet(view) && stage && width) stage.to(depthOf(view), anchor, depthOf(one));
     else view = one;
   }
