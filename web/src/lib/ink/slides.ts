@@ -72,6 +72,8 @@ export class SlideShow {
   #jobs: Job[] = [];
   #busy = new Set<string>();
   #failed = new Set<string>();
+  /** Pixels of the screen to one of the page. */
+  #scale = 0;
   #zoom = 0; #turn = 0;
   #rest: ReturnType<typeof setTimeout> | undefined;
   #again: () => void;
@@ -101,7 +103,7 @@ export class SlideShow {
     }
     this.#zoom = view.zoom;
     this.#turn++;
-    const scale = view.zoom * ratio, jobs: Job[] = [], near: Job[] = [];
+    const scale = (this.#scale = view.zoom * ratio), jobs: Job[] = [], near: Job[] = [];
     for (const slide of this.#slides) {
       const left = slide.x * view.zoom + view.x, top = slide.y * view.zoom + view.y, right = left + slide.w * view.zoom, bottom = top + slide.h * view.zoom;
       if (right < 0 || left > width || bottom < -height || top > 2 * height) continue;
@@ -133,7 +135,7 @@ export class SlideShow {
       void this.#load(url, job).catch(() => { this.#failed.add(url); this.#lost(); }).finally(() => { this.#busy.delete(url); this.#next(); });
     }
   }
-  async #load(url: string, { of, wide, dark, part }: Job) {
+  async #load(url: string, { of, slide, wide, dark, part }: Job) {
     const answer = await apiFetch(url, { cache: "no-store" });
     if (!answer.ok) throw new Error(`Slide ${answer.status}`);
     const image = await createImageBitmap(await answer.blob());
@@ -145,7 +147,8 @@ export class SlideShow {
     } else {
       if (!kept.whole) kept.light = !dark && lightGround(image);
       kept.whole = { image, wide, left: 0, top: 0 };
-      kept.parts = [];
+      // Two are asked for at once: the parts of this zoom may be here already.
+      kept.parts = kept.parts.filter((other) => other.wide === Math.round(slide.w * this.#scale));
     }
     this.#forget();
     this.shown = this.shown.map((shown) => (this.#name(shown.slide) === of ? this.#show(shown.slide) : shown));

@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { SQUARE, bounds, emptyDocument, exportSVG, fit, gridStep, inkElement, ordered, pagePainter, paperPattern, sheetsOf, wetBlend } from "../src/lib/notesCanvas.ts";
-import { drawSlide, laidOut, middleSlide } from "../src/lib/ink/slides.ts";
+import { SlideShow, drawSlide, laidOut, middleSlide } from "../src/lib/ink/slides.ts";
 
 const VOID = "#000000", file = "a".repeat(32);
 const stroke = (id, x, y, long, more = {}) => inkElement({ id, kind: "pen", nib: "even", layer: "default", color: "#ffffff", fill: "none", width: 3, ...more }, [x, y, 1], Float32Array.from([0, 0, 0.5, 0, 0, 0, long, 0, 0.5, 0, 0, 200]), 1);
@@ -85,6 +85,25 @@ test("a picture made for its size is laid on whole pixels and not stretched", ()
   assert.deepEqual(draw(piece(wide, 0, 0), piece(wide, 1024, 0)), [[86, 111, 100, 80], [1110, 111, 100, 80]]);
   assert.deepEqual(draw(piece(wide / 2, 0, 0)), [[86, 111, 200, 160]]);
   assert.deepEqual(draw(), []);
+});
+
+test("the sharp parts that came before the whole slide stay when it comes", async (t) => {
+  const asked = [], waiting = [];
+  t.mock.method(globalThis, "fetch", (path) => { asked.push(path); return new Promise((done) => waiting.push(() => done(new Response("picture")))); });
+  globalThis.createImageBitmap = async () => ({ width: 100, height: 100, close() {} });
+  globalThis.document ??= { createElement: () => ({ getContext: () => ({ drawImage() {}, getImageData: () => ({ data: new Uint8ClampedArray(1024) }) }) }) };
+  const until = async (is) => { while (!is()) await new Promise((r) => setTimeout(r)); };
+  const slide = { file, page: 1, x: 0, y: 0, w: 934, h: 525 }, look = () => show.look({ x: 0, y: 0, zoom: 4 }, 800, 600, 1), show = new SlideShow(look, () => assert.fail("a picture was lost"));
+  show.take([slide], true);
+  look();
+  await until(() => waiting.length === 2);
+  waiting[1]();
+  await until(() => show.shown[0].pieces.length === 1);
+  waiting[0]();
+  await until(() => show.shown[0].pieces.some((piece) => piece.wide !== 3736));
+  assert.deepEqual(show.shown[0].pieces.map((piece) => piece.wide === 3736), [false, true]);
+  assert.equal(asked.length, new Set(asked).size, `${asked}`);
+  show.stop();
 });
 
 test("an export has a sheet for each slide, and all that is written is on one of them", async () => {
