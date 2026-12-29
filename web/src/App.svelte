@@ -226,6 +226,14 @@
     else if (target.job_id !== null && applyai) openJob(target.job_id);
     else navigate("pipeline");
   }
+  // What he writes by hand on drawing pages is read while the app is left alone (Settings → Rika → Handwriting).
+  const reads = $derived(!!workspace && !workspace.demo && viewEnabled("notes", enabled, external));
+  $effect(() => {
+    if (!reads) return;
+    let stop: (() => void) | undefined, gone = false;
+    void import("./lib/ink/oldPages").then(({ readOldPages }) => { if (!gone) stop = readOldPages(); });
+    return () => { gone = true; stop?.(); };
+  });
   // Reminder sources the active modules provide, plus Rika's urgent goal matches (always on);
   // polling restarts only when they change.
   const notifySources = $derived(workspace ? `${studyTools}:${applyai}` : "");

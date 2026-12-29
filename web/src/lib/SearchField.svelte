@@ -10,6 +10,9 @@
   import { notifier } from "./notifications.svelte";
   import { SOURCE_LABEL, type Notice } from "./notify";
   import { searchPages } from "./places";
+  import { sought, type HandHit } from "./ink/sought.svelte";
+  import Spot from "./ink/Spot.svelte";
+  import { shownTitle } from "./notes/place";
   import { voiceEnabled } from "./rika/rika";
   import { rika } from "./rika/session.svelte";
   import { hitIcon, hitLabel, hitTarget, markName, nameRank, oneLine, plain, searchGroups, searchPath, type Row, type SearchHit, type SearchResult, type Segment } from "./searchHits";
@@ -55,6 +58,8 @@
   let active = $state(false);
   let query = $state("");
   let found = $state<SearchHit[]>([]);
+  /** The pages it was written on by hand. */
+  let written = $state.raw<HandHit[]>([]);
   /** The index is still being asked for what is typed. */
   let asking = $state(false);
   let picked = $state(-1);
@@ -111,7 +116,7 @@
   ], LIMIT));
 
   /** One line of the list. `off` takes away what it stands for: a tab closes, a notice is done with. */
-  type Line = Pick<Row, "label" | "meta" | "icon" | "marks" | "run" | "snippet"> & { id?: string; fresh?: boolean; status?: SaveStatus | null; off?: { label: string; icon: string; run: () => void } };
+  type Line = Pick<Row, "label" | "meta" | "icon" | "marks" | "run" | "snippet"> & { id?: string; fresh?: boolean; status?: SaveStatus | null; spot?: HandHit; off?: { label: string; icon: string; run: () => void } };
   const when = (notice: Notice) => {
     const due = new Date(notice.due);
     return Number.isNaN(due.getTime()) ? "" : due.toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -135,8 +140,13 @@
     const words = query.trim(), label = words ? `Ask Rika “${words}”` : "Settings";
     return { label, meta: "", marks: [[label, false]], icon: words ? "actor-rika" : "settings", run: () => (words ? ask(words) : onview("settings")) };
   });
+  /** The page in sight shows it itself. */
+  const byHand = $derived(written.filter((hit) => hit.line !== sought.here).map((hit): Line => {
+    const label = shownTitle(hit.title), words = query.trim();
+    return { id: `hand ${hit.line}`, label, meta: `By hand: ${hit.text}`, icon: "tool-pen", marks: [[label, false]], spot: hit, run: () => sought.open(words, hit) };
+  }));
   const groups = $derived<{ label: string; rows: Line[] }[]>(!active ? [] : text
-    ? [...hits, { label: "Rika", rows: [last] }]
+    ? [...hits, ...(byHand.length ? [{ label: "By hand", rows: byHand }] : []), { label: "Rika", rows: [last] }]
     : [{ label: "New", rows: news }, { label: "Open tabs", rows: others }, { label: "Settings", rows: [last] }].filter((group) => group.rows.length));
   const rows = $derived(groups.flatMap((group) => group.rows));
   /** Nothing is chosen for you before you type. */
@@ -171,12 +181,14 @@
     asking = !!wanted;
     if (!wanted) {
       found = [];
+      written = [];
+      sought.typed = null;
       return;
     }
     let cancelled = false;
     const timer = setTimeout(() => {
       void api<SearchResult>(searchPath(wanted, LIMIT))
-        .then((result) => { if (!cancelled) found = result.hits; })
+        .then((result) => { if (!cancelled) { found = result.hits; written = result.hand ?? []; sought.typed = { words: wanted, hits: written }; } })
         .catch((cause) => { if (!cancelled) error = (cause as Error).message; })
         .finally(() => { if (!cancelled) asking = false; });
     }, 160);
@@ -226,13 +238,13 @@
     <!-- svelte-ignore a11y_interactive_supports_focus (the field keeps the keyboard) -->
     <div class="hits" id="search-results" role="listbox" aria-label="Results" onpointerdown={(event) => event.preventDefault()} onmousedown={(event) => event.preventDefault()}>
       {#each groups as group (group.label)}
-        <div role="group" aria-label={group.label}>
+        <div role="group" aria-label={group.label} class:spots={group.label === "By hand"}>
           {#each group.rows as row, at (`${row.id ?? ""}${row.meta}:${row.label}:${row.id ? "" : at}`)}
             {@const index = rows.indexOf(row)}
             <div class="row" class:fresh={row.fresh}>
               <!-- svelte-ignore a11y_click_events_have_key_events (keys are handled on the field) -->
               <div id={`search-${index}`} role="option" tabindex="-1" aria-selected={chosen === index} title={row.meta || undefined} onpointermove={() => (picked = index)} onclick={() => run(row)}>
-                {#if row.fresh}<span class="new"><i class="waits"></i></span>{:else}<Icon name={row.icon} size={17} />{/if}
+                {#if row.spot}<Spot hit={row.spot} words={query} />{:else if row.fresh}<span class="new"><i class="waits"></i></span>{:else}<Icon name={row.icon} size={17} />{/if}
                 <span class="name" class:cut={group.label === "Rika"}><span>{@render marked(row.marks)}</span>{#if row.snippet?.length}<small>{@render marked(row.snippet)}</small>{/if}</span>
                 {#if row.status}<StatusDot state={row.status.state} detail={row.status.detail} />{/if}
                 {#if row.meta}<span class="sr-only">, {row.meta}</span>{/if}
@@ -328,6 +340,20 @@
     background: var(--chosen);
     box-shadow: none;
     color: var(--ink);
+  }
+  /* Written by hand: the spot itself, and under it the page. */
+  .hits > .spots {
+    grid-template-columns: repeat(auto-fill, 202px);
+    width: 420px;
+    max-width: 100%;
+    gap: 2px;
+  }
+  .spots [role="option"] {
+    display: grid;
+    gap: 5px;
+    padding: 6px 4px 5px;
+    font-size: 12px;
+    line-height: 15px;
   }
   .fresh [role="option"] {
     color: var(--ink);

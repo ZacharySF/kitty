@@ -15,7 +15,8 @@ export type SearchHit = {
   view: View;
   match: "word" | "substring";
 };
-export type SearchResult = { query: string; hits: SearchHit[]; total: number; truncated: boolean };
+/** `hand`: the pages it was written on by hand, while Settings → Rika → Handwriting is on (server/src/notes/hand.rs). */
+export type SearchResult = { query: string; hits: SearchHit[]; total: number; truncated: boolean; hand?: { line: number; page: number; title: string; text: string }[] };
 
 const KINDS: Record<string, { label: string; icon: string }> = {
   note_page: { label: "Note", icon: "notes" },

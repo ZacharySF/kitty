@@ -72,6 +72,11 @@ export function renderTex(source: string, display = false): string {
   return katex.renderToString(source, { displayMode: display, throwOnError: false, output: "htmlAndMathml", strict: "ignore" });
 }
 
+/** A formula as it is set over his handwriting: with the classes that name its signs (ink/formula.ts `printed`), for the eye alone. */
+export function setTex(source: string): string {
+  return katex.renderToString(source, { throwOnError: false, output: "html", strict: "ignore", trust: ({ command }) => command === "\\htmlClass" });
+}
+
 const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Escaped text with `**bold**`, `*italic*`/`_italic_` and `` `code` ``. */

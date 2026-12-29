@@ -136,6 +136,7 @@ async function fakeBackend(context, { routes = ROUTES, mailbox = MAILBOX, drafts
       if (body) state.reach = body.files_and_omp;
       return json({ files_and_omp: state.reach ?? false });
     }
+    if (path === "/api/rika/hand") return json({ handwriting: false });
     if (path === "/api/rika/memory") return json({ preferences: state.prefs });
     if (path === "/api/rika/preferences") {
       const preference = { id: state.nextPref++, text: body.text, source: "added", created_at: iso(), updated_at: iso() };

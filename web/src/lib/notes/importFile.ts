@@ -10,11 +10,11 @@ export function base64(file: Blob): Promise<string> {
   });
 }
 
-/** Waits for a local import the server runs as a task, and gives its result. */
-export async function awaitImport<T>(started: { task: TaskRecord }): Promise<T> {
+/** Waits for something the server runs as a task, asking every so many ms, and gives its result. */
+export async function awaitImport<T>(started: { task: TaskRecord }, every = 500): Promise<T> {
   let task = started.task;
   while (task.status === "running") {
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await new Promise((resolve) => setTimeout(resolve, every));
     task = await api<TaskRecord>(`/tasks/${task.id}`);
   }
   if (task.status !== "completed") throw new Error(task.error ?? "Local import failed");

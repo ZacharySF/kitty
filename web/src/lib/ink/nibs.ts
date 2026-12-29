@@ -8,7 +8,7 @@ import { PRESSURE, STRIDE, TILT_X, TILT_Y, TIME, countOf, type Samples } from ".
 
 /** x, y, radius, level. */
 export type Dabs = number[];
-const ROW = 4;
+export const ROW = 4;
 
 /** Neighbours looked at on each side; a dab with this many after it no longer changes, and the curve needs two more. */
 const REACH = 12;

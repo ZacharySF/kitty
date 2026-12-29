@@ -187,7 +187,16 @@
   import BoxFlight from "./ink/BoxFlight.svelte";
   import Foot from "./ink/Foot.svelte";
   import NeatHandle from "./ink/NeatHandle.svelte";
-  import { Listening, Neatening, Replaying, type Host, type Show } from "./ink/shows.svelte";
+  import { Listening, Neatening, Replaying, Turning, Winking, type Host, type Show } from "./ink/shows.svelte";
+  import { Hand, LAVENDER, type Shown } from "./ink/hand.svelte";
+  import HandLayer from "./ink/HandLayer.svelte";
+  import { readPage } from "./ink/oldPages";
+  import { parsed } from "./ink/formula";
+  import { marksOf } from "./ink/lines";
+  import { placesOf } from "./ink/places";
+  import { bendsOf, setOver } from "./ink/print";
+  import { sought } from "./ink/sought.svelte";
+  import type { Room } from "./ink/marks";
   import { hearing } from "./ink/hearing.svelte";
   import { listensFrom, soundOf, type Sound } from "./ink/sound";
   import FormulaSheet, { type Formula } from "./ink/FormulaSheet.svelte";
@@ -624,6 +633,8 @@
     await saveView();
     await noteOutline?.flush();
     if (dirty) { error ||= "Save or export these local edits before switching pages."; return; }
+    // What was still to be read of the page he leaves.
+    if (hand.on && pageId && id !== pageId) void readPage(pageId);
     opening = load(id);
     await opening;
   }
@@ -692,6 +703,7 @@
       // What is on the page is what shows: a page that is only drawn never looks empty. One with both, or neither, keeps the mode.
       const drawn = doc.elements.length > 0 || !!doc.slides?.length, written = !!outlineText.trim();
       if (other && noteMode !== "map" && drawn !== written) noteMode = drawn ? "canvas" : "text";
+      void hand.open();
     } catch (cause) {
       if (open !== asked) return;
       error = (cause as Error).message;
@@ -758,7 +770,10 @@
       undoStack = source.slice(0, -1);
       redoStack = [...redoStack, doc];
     }
+    const before = doc;
     doc = next;
+    hand.turned(before, next);
+    hand.wrote();
     selected = selected.filter((id) => doc.elements.some((e) => e.id === id));
     scheduleContent();
   }
@@ -801,6 +816,9 @@
       event.preventDefault(); consumedPointers.add(event.pointerId); capture(event.pointerId); return;
     }
     hover = null;
+    hand.point(null);
+    hand.unlight();
+    hand.asked = null;
     const press = pressOf(event, pen.near, penOnly);
     sheetOpen = false;
     endFlight();
@@ -1012,7 +1030,7 @@
     live = null;
     requestPaint(false);
     if (tap && letsGo) return;
-    if (tap && touchWord([x, y, 1])) return;
+    if (tap && (hand.press([x, y]) || touchWord([x, y, 1]))) return;
     if (!tap) wrote = performance.now();
     const struck = scribbled ? doc.elements.filter((e) => editable(e, doc) && (isStroke(e) ? strikes(samples, pointsOf(e), e.x - x, e.y - y) : e.kind === "box" && boxLines(e).some((side) => strikes(samples, side, -x, -y)))) : [];
     if (struck.length) { doc = removeElements(doc, new Set(struck.map((e) => e.id))); return; }
@@ -1276,6 +1294,8 @@
       remember(g.before);
       scheduleContent();
       if (g.mode === "draw") collect();
+      const added = doc.elements[doc.elements.length - 1];
+      hand.wrote(g.mode === "draw" && doc.elements.length > g.before.elements.length ? added : undefined);
     }
     overlay = [];
     resumeAutosave();
@@ -1330,6 +1350,7 @@
   }
   /** A hovering pen (or a mouse with the eraser) shows the nib or the eraser it will come down with. */
   function followHover(event: PointerEvent) {
+    if (canvas && !pointers.size && pageId && event.pointerType !== "touch" && !show) { const [x, y] = localPoint(event); hand.point(world(x, y, view)); }
     const press = event.pointerType === "pen" ? pressOf(event, false) : "tool", eraser = press === "erase" || (press === "tool" && tool === "eraser");
     const shows = canvas && !pointers.size && pageId && (event.pointerType === "pen" || (eraser && event.pointerType === "mouse"))
       && (eraser || (press === "tool" && (tool === "pen" || tool === "highlighter")));
@@ -1457,6 +1478,8 @@
     }
     if (event.key === "Escape") {
       endShow();
+      hand.unlight();
+      hand.asked = null;
       sheetOpen = false;
       cancelGesture();
       selected = [];
@@ -1875,9 +1898,66 @@
     return true;
   }
 
+  // ── What is read of the handwriting ──────────────────────────────────────
+  const hand = new Hand({
+    id: () => (noteMode === "canvas" ? pageId : 0), doc: () => doc, busy: () => !!gesture, revision: () => pageRevision, save: saveContent, again: repaint,
+    sight: () => { const [l, t] = world(0, 0, view), [r, b] = world(width, height, view); return { l, t, r, b }; },
+    // Every page an Undo leads back to has it in that colour, too: it is no step of its own.
+    colour(stroke, to) {
+      const was = doc.elements.find((e) => e.id === stroke);
+      const inColour = (page: CanvasDocument) => (page.elements.some((e) => e.id === stroke) ? { ...page, elements: page.elements.map((e) => (e.id === stroke ? { ...e, color: to } : e)) } : page);
+      undoStack = undoStack.map(inColour);
+      redoStack = redoStack.map(inColour);
+      doc = inColour(doc);
+      scheduleContent();
+      if (was && !show && !gesture && !prefersReducedMotion()) { show = new Turning(was, host, () => endShow(true)); looked = null; }
+    },
+    wink: (shown) => void wink(shown),
+  });
+  /** The last formula turns into print for a moment, as long as he does nothing else. */
+  async function wink({ line, strokes, room }: Shown) {
+    const page = pageId, before = doc, at = view, idle = () => pane.active && noteMode === "canvas" && page === pageId && doc === before && view === at && !show && !gesture && !selected.length && !hand.prints.length && !hand.lit && !sheetOpen && !flight;
+    const [l, t] = world(0, 0, view), [r, b] = world(width, height, view);
+    if (!idle() || room.l < l || room.r > r || room.t < t || room.b > b) return;
+    const { parts } = parsed(line.latex!), print = await setOver(parts, room);
+    if (!print || !idle()) return;
+    const bends = bendsOf(strokes, placesOf(parts, marksOf(strokes)), print);
+    if (!idle()) return;
+    show = new Winking(bends, print, LAVENDER, host, () => endShow(true));
+    looked = null;
+    repaint(strokes);
+  }
+  /** Whether this place can be seen: it is on the screen, and the list of the field does not lie over it. */
+  function inSight(room: Room): boolean {
+    const l = room.l * view.zoom + view.x, t = room.t * view.zoom + view.y, r = room.r * view.zoom + view.x, b = room.b * view.zoom + view.y, own = canvas!.getBoundingClientRect(), list = document.getElementById("search-results")?.getBoundingClientRect();
+    return l > 0 && r < width && t > 0 && b < height && !(list && own.left + l < list.right && own.left + r > list.left && own.top + t < list.bottom && own.top + b > list.top);
+  }
+  $effect(() => { if (hand.of !== pageId && pageId && noteMode === "canvas" && !loading) untrack(() => void hand.open()); });
+  // What the bar's field found on this page: while it is typed it lights up, and once it is opened the page goes to the spot.
+  $effect(() => {
+    const { opened, typed } = sought, here = hand.of === pageId && !!pageId && !loading && pane.active && hand.shown.length > 0;
+    untrack(() => {
+      if (!here) { if (pane.active) sought.here = 0; return; }
+      if (opened?.hit.page === pageId) {
+        sought.opened = null;
+        endShow(true);
+        const room = hand.light(opened.hit, opened.words, false);
+        if (!room) return;
+        const zoom = Math.min(view.zoom, (width * 0.8) / Math.max(1, room.r - room.l)), to = { zoom, x: width / 2 - ((room.l + room.r) / 2) * zoom, y: height * 0.42 - ((room.t + room.b) / 2) * zoom };
+        // Already in sight, the page stays where it is.
+        if (room.l * view.zoom + view.x < 20 || room.r * view.zoom + view.x > width - 20 || room.t * view.zoom + view.y < 20 || room.b * view.zoom + view.y > height - 80) { view = to; scheduleView(); }
+        canvas?.focus({ preventScroll: true });
+        return;
+      }
+      const hit = typed?.hits.find((one) => one.page === pageId);
+      if (hit && (show instanceof Winking || show instanceof Turning)) endShow(true);
+      const lit = hit && !show ? hand.light(hit, typed!.words, true) : null;
+      if (!lit) hand.unlight(true);
+      sought.here = lit && inSight(lit) ? hit!.line : 0;
+    });
+  });
+
   // ── The formula sheet of the page's class ────────────────────────────────
-  /** What the app adds to a page is in the canvas's lavender, as in its palette. */
-  const LAVENDER = "#beafea";
   let formulaSheet = $state<ReturnType<typeof FormulaSheet>>();
   let sheetOpen = $state(false), className = $state("");
   /** The boxes of the class's other pages, as they were when they were last asked for. */
@@ -2011,6 +2091,9 @@
       if(!change||change.root?.number===pageId)void refreshReferences();
     });
     window.addEventListener("focus",refreshReferences);
+    // Settings turned the reading on or off.
+    const rereadHand=()=>void hand.open();
+    window.addEventListener("kitty:handwriting",rereadHand);
     const syncColors=()=>{
       const previous=ink,style=getComputedStyle(document.documentElement);
       ink=style.getPropertyValue("--ink").trim()||CANVAS_INK;
@@ -2055,6 +2138,8 @@
     return () => {
       observer.disconnect();
       stopLive();
+      window.removeEventListener("kitty:handwriting",rereadHand);
+      hand.close();
       window.removeEventListener("focus",refreshReferences);
       window.removeEventListener("kitty:theme",syncColors);
       density?.removeEventListener("change", densityChanged);
@@ -2133,7 +2218,7 @@
     if (what === "all") turn++; else again = [...(again ?? []), ...what];
     requestPaint();
   }
-  const shadeOf = (e: CanvasElement) => (e === pull?.element || e === flight?.formula.box ? 0 : (show?.shade(e) ?? 1));
+  const shadeOf = (e: CanvasElement) => (e === pull?.element || e === flight?.formula.box ? 0 : (show?.shade(e) ?? hand.shade(e)));
   function requestPaint(stale = true) {
     pageStale ||= stale;
     frame ||= requestAnimationFrame(paint);
@@ -2226,7 +2311,7 @@
         {/if}
         <div class="canvas-panel" hidden={noteMode !== "canvas"}>
           <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div class="canvas-stage" data-kitty-escape={show || sheetOpen ? "" : undefined} class:hovering={hover} bind:this={stage} data-takes-files ondragover={(event) => { if (event.dataTransfer?.types.includes("Files")) { event.preventDefault(); event.stopPropagation(); } }}
+          <div class="canvas-stage" data-kitty-escape={show || sheetOpen || hand.asked || (hand.lit && !hand.lit.typed) ? "" : undefined} class:hovering={hover} bind:this={stage} data-takes-files ondragover={(event) => { if (event.dataTransfer?.types.includes("Files")) { event.preventDefault(); event.stopPropagation(); } }}
             ondrop={(event) => { const file = event.dataTransfer?.files[0]; if (!file) return; event.preventDefault(); event.stopPropagation(); void addFile(file); }} onpointerdowncapture={event=>{if(event.pointerType==="touch")onedge?.();}}>
             <canvas
               bind:this={canvas}
@@ -2249,7 +2334,7 @@
                 consumedPointers.delete(e.pointerId);
                 if (gesture?.pointer === e.pointerId && pointers.has(e.pointerId)) { if (live && e.pointerType === "pen") finishPointer(e.pointerId); else cancelGesture(); }
               }}
-              onpointerleave={(e) => { pen.note(e); hover = null; }}
+              onpointerleave={(e) => { pen.note(e); hover = null; hand.point(null); }}
               onwheel={wheel}
               oncontextmenu={contextDeleteDrawing}
             ></canvas>
@@ -2271,6 +2356,7 @@
               <FormulaSheet bind:this={formulaSheet} bind:open={sheetOpen} name={className} {formulas} {paper} landing={flight?.formula.box.id} removed={taken} onpick={(one) => void goTo(one)} onremove={(one, index) => void takeOff(one, index)} onundo={() => void putBack()}
                 onprint={() => void printFormulas()} onsave={() => void saveFormulas()} onleave={() => canvas?.focus({ preventScroll: true })} />
             {/if}
+            {#if hand.on && noteMode === "canvas"}<div class="read" style:--read={LAVENDER}><HandLayer {hand} {view} {height} quiet={!!show} /></div>{/if}
             {#if flight}{#key flight}<BoxFlight lines={flight.lines} colour={flight.colour} box={flight.formula.box} elements={flight.formula.elements} at={flight.formula.at} view={flight.view} {paper}
               open={() => (sheetOpen = true)} land={() => formulaSheet?.placeOf(flight!.formula.box.id)} onend={endFlight} />{/key}{/if}
             {#if show instanceof Neatening}<NeatHandle bind:this={neatHandle} much={show.much} onpull={(much) => neatening!.pull(much)} onhold={(held) => neatening!.hold(held)} onend={() => { endShow(); canvas?.focus({ preventScroll: true }); }} />{/if}
@@ -2458,6 +2544,7 @@
   .canvas-stage > :global(canvas) { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; outline-offset: -3px; }
   .canvas-stage.hovering > :global(canvas) { cursor: none; }
   .canvas-stage :is(.wet, .marks) { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .read { display: contents; }
   .marks { fill: none; stroke: var(--accent); }
   .marks rect { stroke-width: 1.5; }
   /* The resize handle: an accent dot ringed in the paper's colour. */

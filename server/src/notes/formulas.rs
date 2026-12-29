@@ -14,20 +14,18 @@ use crate::study::classes;
 type Item = Map<String, Value>;
 
 /// Left, top, right and bottom of an element.
-fn sides(item: &Item) -> Option<[f64; 4]> {
+pub(super) fn sides(item: &Item) -> Option<[f64; 4]> {
     let side = |name: &str| item.get(name).and_then(Value::as_f64);
     let (x, y) = (side("x")?, side("y")?);
     Some([x, y, x + side("w")?, y + side("h")?])
 }
 
-fn touch(a: [f64; 4], b: [f64; 4]) -> bool {
+pub(super) fn touch(a: [f64; 4], b: [f64; 4]) -> bool {
     a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]
 }
 
-/// The elements of a canvas that can be seen, in paint order, as its page has them.
-fn visible(conn: &Connection, canvas: &Value, settings: &Item) -> Done<Vec<Item>> {
-    let hidden: Vec<&str> = settings.get("layers").and_then(Value::as_array).into_iter().flatten()
-        .filter(|layer| layer["visible"] == false).filter_map(|layer| layer["id"].as_str()).collect();
+/// Everything on a canvas in paint order, as its page has it.
+pub(super) fn elements(conn: &Connection, canvas: &Value) -> Done<Vec<Item>> {
     let mut found = Vec::new();
     for row in db::rows(conn, "SELECT type,text,properties FROM blocks WHERE parent_id=? AND deleted_at IS NULL ORDER BY order_key,id", [db::bind(canvas)?])? {
         let mut props = properties(&row)?;
@@ -43,6 +41,14 @@ fn visible(conn: &Connection, canvas: &Value, settings: &Item) -> Done<Vec<Item>
         }
         found.push(props);
     }
+    Ok(found)
+}
+
+/// Those of them that can be seen.
+fn visible(conn: &Connection, canvas: &Value, settings: &Item) -> Done<Vec<Item>> {
+    let hidden: Vec<&str> = settings.get("layers").and_then(Value::as_array).into_iter().flatten()
+        .filter(|layer| layer["visible"] == false).filter_map(|layer| layer["id"].as_str()).collect();
+    let mut found = elements(conn, canvas)?;
     found.retain(|item| item.get("layer").and_then(Value::as_str).is_none_or(|layer| !hidden.contains(&layer)));
     Ok(found)
 }

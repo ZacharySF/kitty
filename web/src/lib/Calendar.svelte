@@ -70,7 +70,13 @@
     const slug = pane.active ? slugIn(location.hash) : null;
     if (slug === null) return;
     const named = slug && SECTIONS.find((one) => one.slug === slug), seen = VIEWS.find((one) => one.id === slug), kept = history.state?.calendarSection;
-    if (named) section = named.id;
+    if (/^\d{4}-\d\d-\d\d$/.test(slug)) {
+      // A day: as a view's address it is done once it shows.
+      history.replaceState({ ...history.state, calendarSection: "calendar" }, "", "#calendar");
+      section = "calendar";
+      anchor = slug;
+      setView("day");
+    } else if (named) section = named.id;
     else if (seen) {
       // A view has no page of its own: its address is done once it shows, so it can be asked for again.
       history.replaceState({ ...history.state, calendarSection: "calendar" }, "", "#calendar");

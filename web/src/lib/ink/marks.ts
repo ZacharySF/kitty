@@ -18,8 +18,8 @@ export function markOf(line: XY[]): Mark {
 /** How high a sign of this hand is: bars, dots and brackets do not count. */
 export function heightOf(marks: readonly Pick<Mark, "w" | "h" | "t" | "b">[]): number {
   if (!marks.length) return 0;
-  const all = Math.max(...marks.map((mark) => mark.b)) - Math.min(...marks.map((mark) => mark.t));
-  return median(marks.filter((mark) => mark.h > 0.35 * mark.w && mark.h > 0.12 * Math.min(all, 400)).map((mark) => mark.h), 0.4) || all;
+  const signs = marks.filter((mark) => mark.h > 0.35 * mark.w).map((mark) => mark.h), dot = 0.25 * median(signs, 0.8);
+  return median(signs.filter((high) => high > dot), 0.4) || Math.max(...marks.map((mark) => mark.b)) - Math.min(...marks.map((mark) => mark.t));
 }
 
 const straight = (mark: Mark) => far(mark.line[0], mark.line[mark.line.length - 1]) > 0.93 * lengthOf(mark.line);
@@ -51,5 +51,7 @@ export function fractionAt<M extends Mark>(bar: M, marks: readonly M[], tall: nu
     const all = markOf(signs.flatMap((mark) => mark.line));
     return all.w < 1.15 * bar.w + 0.3 * tall && Math.abs(all.cx - bar.cx) < 0.38 * bar.w + 0.1 * tall;
   };
-  return centred(over) && centred(under) ? [...over, ...under] : null;
+  // What stands well away from it on either side belongs to another line: the bar is the top of an F.
+  const near = Math.min(...over.map((mark) => bar.cy - mark.b)) < 1.3 * tall && Math.min(...under.map((mark) => mark.t - bar.cy)) < 1.3 * tall;
+  return near && centred(over) && centred(under) ? [...over, ...under] : null;
 }
