@@ -16,6 +16,7 @@ import sqlite3
 import threading
 from contextlib import closing
 
+from kitty.core import notes
 from kitty.core.blocks import history
 from kitty.db import connect
 
@@ -35,6 +36,7 @@ def _compact_forever(app) -> None:
         try:
             with app.mutation_lock, closing(connect(app.settings.db_path)) as conn:
                 history.compact(conn)
+                notes.sweep_sounds(conn, app.settings.data_dir)
             app.live.nudge()
         except sqlite3.OperationalError:
             pass  # Busy or locked: the next run retries.

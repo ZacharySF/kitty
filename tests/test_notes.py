@@ -138,6 +138,80 @@ def test_a_packed_stroke_is_kept_as_it_is_and_nothing_else_is_taken_for_one(work
             notes.normalize(document({**stroke, **changes}))
 
 
+def test_a_stroke_keeps_when_it_was_written(workspace, page):
+    stroke = element(at=1_798_438_155_263)
+    notes.save_page(workspace.conn, page["id"], 1, document(stroke), "Written")
+    assert notes.page(workspace.conn, page["id"])["document"]["elements"] == [stroke]
+    for at in (0, -1, 1.5, True, "1798438155263", None, 2**53):
+        with pytest.raises(notes.NotesError):
+            notes.normalize(document(element(at=at)))
+    with pytest.raises(notes.NotesError):
+        notes.normalize(document(element(kind="rect", at=1_798_438_155_263)))
+
+
+def test_a_recording_grows_by_whole_pages_and_goes_with_its_page(workspace, front):
+    call, root = front, workspace.settings.data_dir / "notes-sounds"
+    book = call("/api/notes/notebooks", {"title": "Notes"})["id"]
+    first, second = (call("/api/notes/pages", {"notebook_id": book, "title": title})["id"] for title in ("Lecture", "Its second page"))
+    part = lambda text: base64.b64encode(b"OggS" + text).decode()
+    add = lambda offset, at, text, bars: call(f"/api/notes/pages/{first}/sound", {"started": 10_000, "offset": offset, "data": part(text), "at": at, "bars": bars})
+    listed = lambda page, start, end: [(sound["started"], sound["long"], sound["bars"]) for sound in call(f"/api/notes/sounds?page={page}&from={start}&to={end}")["sounds"]]
+    assert add(0, 0, b"one", [3, 200]) == {"size": 7}
+    assert add(7, 2, b"two", [9]) == {"size": 14}
+    # Its answer got lost: the same again is not written twice.
+    assert add(7, 2, b"two", [9]) == {"size": 14}
+    with pytest.raises(APIError) as refused:
+        add(3, 1, b"other", [1])
+    assert refused.value.status == 409
+    assert listed(first, 0, 0) == [(10_000, 750, [3, 200, 9])]
+    # What was written on another page while it ran hears it, too; what was written later does not.
+    assert listed(second, 10_500, 99_000) == [(10_000, 750, [3, 200, 9])]
+    assert listed(second, 11_000, 99_000) == []
+    file, = root.glob("*/*.ogg")
+    assert file.read_bytes() == b"OggSoneOggStwo" and file.stat().st_mode & 0o777 == 0o600
+    for body in ({"started": 0, "offset": 0, "data": part(b"x"), "at": 0, "bars": []}, {"started": 5, "offset": 0, "data": base64.b64encode(b"RIFF").decode(), "at": 0, "bars": []},
+                 {"started": 5, "offset": 0, "data": part(b"x"), "at": 0, "bars": [256]}, {"started": 5, "offset": 0, "data": part(b"x")}):
+        with pytest.raises(APIError):
+            call(f"/api/notes/pages/{first}/sound", body)
+    # In Trash it waits with its page; it goes when the page is gone for good.
+    call("/api/notes/trash", {"items": [{"kind": "page", "id": first}]})
+    assert notes.sweep_sounds(workspace.conn, workspace.settings.data_dir) == 0 and file.exists()
+    assert listed(second, 10_500, 99_000) == []
+    from kitty.core.blocks import history
+    history.compact(workspace.conn, days=-1)
+    assert notes.sweep_sounds(workspace.conn, workspace.settings.data_dir) == 1 and list(root.iterdir()) == []
+
+
+def test_a_class_has_one_formula_sheet_read_off_its_pages(workspace, front):
+    call = front
+    physics = call("/api/study/subjects", {"action": "save", "name": "PHYS 206", "color": "#4c9be8"})["item"]["id"]
+    book = call("/api/notes/notebooks", {"title": "Notes"})["id"]
+    first, second, loose = (call("/api/notes/pages", {"notebook_id": book, "title": title, "subject_id": subject})["id"]
+                            for title, subject in (("Forces", physics), ("Energy", physics), ("Loose", None)))
+    stroke = lambda name, x, **more: element(eid=name, x=x, y=20, w=10, h=10, **more)
+    box = lambda name, at, **more: {**element("box", name, x=0, y=0, w=100, h=50, at=at, **more)}
+    call(f"/api/notes/pages/{first}", {"revision": 1, "title": "Forces", "document": document(stroke("in", 20), stroke("out", 400), box("b1", 2000))})
+    hidden = document(stroke("e", 30), box("b2", 1000), box("b3", 500, layer="away"))
+    hidden["layers"].append({"id": "away", "name": "Away", "visible": False, "locked": False})
+    call(f"/api/notes/pages/{second}", {"revision": 1, "title": "Energy", "document": hidden})
+    call(f"/api/notes/pages/{loose}", {"revision": 1, "title": "Loose", "document": document(box("b4", 100))})
+    seen = lambda subject: [(item["page"], item["box"]["id"], [held["id"] for held in item["elements"]]) for item in call(f"/api/notes/formulas?subject_id={subject}")["boxes"]]
+    assert seen(physics) == [(second, "b2", ["e"]), (first, "b1", ["in"])]
+    assert seen("none") == [(loose, "b4", [])]
+    # Taken off from the sheet and put back; the page counts on, so a window that has it open reads it again.
+    assert call(f"/api/notes/pages/{first}/box", {"id": "b1", "kept": False}) == {"ok": True}
+    assert seen(physics) == [(second, "b2", ["e"])]
+    page = call(f"/api/notes/pages/{first}")
+    assert page["revision"] == 3 and [item["id"] for item in page["document"]["elements"]] == ["in", "out"]
+    call(f"/api/notes/pages/{first}/box", {"id": "b1", "kept": True})
+    assert seen(physics) == [(second, "b2", ["e"]), (first, "b1", ["in"])]
+    call("/api/notes/trash", {"items": [{"kind": "page", "id": second}]})
+    assert seen(physics) == [(first, "b1", ["in"])]
+    for path, body in ((f"/api/notes/pages/{first}/box", {"id": "in", "kept": False}), (f"/api/notes/pages/{first}/box", {"id": "b1"}), ("/api/notes/formulas", None), ("/api/notes/formulas?subject_id=x", None)):
+        with pytest.raises(APIError):
+            call(path, body)
+
+
 def test_a_pen_check_is_kept_as_one_file_of_the_workspace(workspace, front):
     kept = workspace.settings.root / "data" / "pen-check.json"
     for rate in (133, 240):

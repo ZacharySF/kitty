@@ -91,7 +91,7 @@ uv run kitty-web --demo           # the website, in a disposable workspace
 | Math (`math`) | Math | the Math engine (SymPy) |
 | LearnHarness (`learnharness`) | The LearnHarness app, found with Ctrl + K | the app and its Node.js runtime |
 | Terminal (`terminal`) | herdr and Skills | herdr |
-| Voice (`voice`) | Talking to Rika | the speech engine; the Whisper model downloads on first use |
+| Voice (`voice`) | Talking to Rika, recording on a drawing page | the speech engine; the Whisper model downloads on first use |
 | Brain (`brain`) | The Brain page | its views and three.js |
 
 Home, Goals, Settings and Rika's text chat are always there.
@@ -601,7 +601,8 @@ Shift + ↑/↓ moves it. Drag a block onto another page in the list to move it 
   and can undo a whole agent session ([Notes tools](#notes-tools)).
 - ⋯ → **Browser mirror** shows the browser tab the rika! extension mirrors, to quote from.
 
-A page can also be drawn on (the pen button) and have a mind map (⋯ → **Mind map**).
+A page can also be drawn on (the pen button) and have a mind map (⋯ → **Mind map**). A page that
+is only drawn, or has only slides, opens as the drawing, and one with only words as text.
 
 **Import…** turns PDF, Markdown and text files into pages. The original stays downloadable
 under Connections. Scanned PDFs are not read (no OCR), nor are other apps' notebook files.
@@ -611,12 +612,30 @@ under Connections. Scanned PDFs are not read (no OCR), nor are other apps' noteb
 
 The canvas has no edges. The wheel pans, Ctrl + wheel or a pinch zooms, Space with a drag
 pans. Tools have single keys (`?` lists them). The pill's ⋯ has the shapes, sizes, paper,
-snapping, images and PDFs, layers and a **Text outline**: every text on the canvas as a list,
+snapping, images, layers and a **Text outline**: every text on the canvas as a list,
 for the keyboard and screen readers.
 
-A line's width follows the pen's pressure, or the speed when there is none. Press the pen button
-again to choose a fountain pen, a ballpoint or a pencil, which shades when you tilt it. A palm that
-rests while the pen is near is ignored; **Pen only** keeps fingers from drawing at any time. In full
+Press the pen button again to choose the pen; each remembers its size:
+
+- **Even line** has one width, however hard you press.
+- **Fountain pen** has a broad nib: thin one way, full the other. It turns with the way you hold the pen.
+- **Brush** goes from a hair to a finger by how hard you press, and every stroke ends in a point.
+- **Fresh ink** is the brightest thing on the page and settles into a soft grey over a minute.
+
+The highlighter is a broad band behind your words. It pulls itself straight along a nearly straight
+line. What you wrote with the pens there were before looks as it did.
+
+A page is plain. ⋯ → **Paper** has two others:
+
+- **Engineering pad**: faint green squares of 5 mm, every fifth line a little stronger. A clean shape
+  (below) catches on them.
+- **Slides…** lays the pages of a PDF (up to 64 MB) under your pen, one below the other, turned dark,
+  with room beside them. Dropping a PDF on the page does the same, and another one goes below. The
+  eraser and the loop leave slides alone. ⋯ turns the slide in the middle back to its own colours;
+  another paper takes them all away, and Undo brings them back. The PDF stays on this computer. The
+  page's ⋯ → **Export as PDF** gives you the slides with your ink on and beside them.
+
+A palm that rests while the pen is near is ignored; **Pen only** keeps fingers from drawing at any time. In full
 screen two taps at the middle of the left or right edge turn the page. The round target under the
 zoom brings the whole drawing into sight, never larger than it was drawn.
 
@@ -630,6 +649,31 @@ zoom brings the whole drawing into sight, never larger than it was drawn.
 - **Move the page** with the pen's upper button, or Space and a drag; with Ctrl held too it zooms.
 - **Ruler** (`U`): ink that begins at its edge runs along it. Turn it by an end or with the wheel.
 - **Insert space** (`S`): drag down, and everything below makes room.
+- **Everything** on the page is picked with Ctrl + A.
+
+What you write can do more, and nothing of it reads your words or leaves this computer:
+
+- **Box it.** Draw a box around a formula. It snaps straight, and a copy lands on the formula sheet of the
+  page's class, in your own hand. Pages without a class share one sheet. It waits as a short grey line at the
+  right edge: point at it, press it or press `M`. Press a formula to go to its page. The sheet is drawn from the
+  boxes on the pages, so what you change there changes here; × on the sheet and the eraser on the box's line
+  both take it off, with Undo. Its ⋯ prints it or saves it as a PDF, on one letter page, dark on white. A block
+  with an m in it, a frame in a circuit, a table or a boxed word is left alone. Was it wrong? One Ctrl + Z
+  takes back only the collecting. Was it missed? Loop the formula, ⋯ → **Box it**.
+- **Neater**, in the pill's ⋯ for the page and in the loop's ⋯ for what it holds: your lines run level, letters
+  of a kind get one height and the tremble goes. Fractions, exponents, roots, matrices and drawings stay as
+  they stand. Pull the short line at the right between as written and neater. Write on, and it stays; one Undo
+  has it back.
+- **Play it back**, in the pill's ⋯: the page writes itself again in the order and at the pace of your hand,
+  with the waits cut short; a full page takes a minute and a half. Pull the line at the foot to any moment;
+  Space pauses, ↑ and ↓ change the speed. Escape or the pen ends it. What you erased is not shown.
+- **Record what is said** with the small ring in the pill. It turns into a red dot for as long as it runs, also
+  on another page; where the pill is not on screen a mark at the bottom right says so and stops it. Later touch
+  a word with the pen, and you hear what was said when you wrote it; the words light up in their order. The line
+  at the foot is the sound, ⋯ → **Listen** plays it from the start, and writing ends it. It needs the Voice
+  module, as every use of the microphone. The sound is written to the disk every four seconds, about 10 MB an
+  hour, under `data/notes-sounds/`. It is in a backup you make, in no export and no sync, and goes with its page
+  when that leaves Trash for good.
 
 **Pen check…** in the page's ⋯ takes twenty seconds of scribbling and keeps what your pen delivers
 (rate, pressure, tilt, buttons) in `data/pen-check.json`, so the ink can be tuned to it.

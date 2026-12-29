@@ -12,7 +12,7 @@ use rusqlite::Connection;
 use serde_json::{json, Map, Value};
 use sha1::{Digest, Sha1};
 
-use super::{bad, keys, text};
+use super::{bad, integer, keys, text, MAX_INTEGER};
 use crate::blocks::doc::{is_tag_key, Block, PageDoc};
 use crate::blocks::json::{self, PLAIN};
 use crate::blocks::order;
@@ -23,13 +23,14 @@ const MAX_ELEMENTS: usize = 10_000;
 const MAX_POINTS: usize = 100_000;
 /// The samples of one stroke.
 const MAX_SAMPLES: usize = 20_000;
-/// What a pen can be; a highlighter has no nib.
-pub const NIBS: [&str; 3] = ["fountain", "ball", "pencil"];
-const KINDS: [&str; 10] = ["pen", "highlighter", "text", "sticky", "rect", "ellipse", "line", "arrow", "connector", "image"];
+const MAX_SLIDES: usize = 1000;
+/// What a pen can be; a highlighter's is `band`, or none before there was one.
+pub const NIBS: [&str; 7] = ["even", "broad", "brush", "fresh", "fountain", "ball", "pencil"];
+const KINDS: [&str; 11] = ["pen", "highlighter", "text", "sticky", "rect", "ellipse", "line", "arrow", "connector", "image", "box"];
 const NOTE_TAGS: [&str; 4] = ["todo", "important", "question", "definition"];
-const BACKGROUNDS: [&str; 5] = ["blank", "lined", "grid", "dotted", "cornell"];
-const SETTINGS: [&str; 5] = ["version", "grid", "snap", "background", "layers"];
-const ELEMENT_FIELDS: [&str; 21] = ["id", "kind", "layer", "x", "y", "w", "h", "color", "fill", "width", "points", "ink", "nib", "text", "fontSize",
+const BACKGROUNDS: [&str; 6] = ["blank", "engineering", "lined", "grid", "dotted", "cornell"];
+const SETTINGS: [&str; 6] = ["version", "grid", "snap", "background", "slides", "layers"];
+const ELEMENT_FIELDS: [&str; 22] = ["id", "kind", "layer", "x", "y", "w", "h", "color", "fill", "width", "points", "ink", "nib", "at", "text", "fontSize",
                                     "group", "attachment", "from", "to", "tags", "checked"];
 const INK_STROKES: usize = 64;
 const INK_POINTS: usize = 20_000;
@@ -48,6 +49,11 @@ fn uuid5(name: &str) -> String {
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     let hex = hex::encode(bytes);
     format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..])
+}
+
+/// `convert._element_block_id`.
+pub fn element_block_id(page_id: &str, element: &str) -> String {
+    uuid5(&format!("{page_id}/element/{element}"))
 }
 
 pub fn canvas_block_id(page_id: &str) -> String {
@@ -136,10 +142,31 @@ pub fn packed(value: Option<&Value>) -> Option<usize> {
     (place == bytes.len()).then_some(count)
 }
 
+/// `_slide`: one page of a PDF under the page (web/src/lib/ink/slides.ts).
+fn slide(value: &Value, conn: Option<&Connection>) -> Done<Value> {
+    let value = keys(value, &["file", "page", "x", "y", "w", "h", "own"], &["file", "page", "x", "y", "w", "h"])?;
+    let file = identifier(value.get("file"))?;
+    if let Some(conn) = conn {
+        if !db::exists(conn, "SELECT 1 FROM note_attachments WHERE id=?", [file])? {
+            return Err(bad("Slides reference an unregistered local file"));
+        }
+    }
+    let page = value["page"].as_i64().filter(|page| (1..=10_000).contains(page)).ok_or_else(|| bad("Expected a valid integer"))?;
+    let side = |name: &str| number(value.get(name), 1.0, 1_000_000.0, "1 and 1000000");
+    let mut item = json!({"file": file, "page": page, "x": coordinate(value.get("x"))?, "y": coordinate(value.get("y"))?, "w": side("w")?, "h": side("h")?});
+    if let Some(own) = value.get("own") {
+        if !own.is_boolean() {
+            return Err(bad("A slide's own colours are on or off"));
+        }
+        item["own"] = own.clone();
+    }
+    Ok(item)
+}
+
 /// `normalize`: a canvas document as it is stored, or the first refusal; with `conn`, image
 /// elements must name a registered attachment.
 pub fn normalize(value: &Value, conn: Option<&Connection>) -> Done<Map<String, Value>> {
-    let value = keys(value, &["version", "grid", "snap", "background", "layers", "elements"], &["version", "layers", "elements"])?;
+    let value = keys(value, &["version", "grid", "snap", "background", "slides", "layers", "elements"], &["version", "layers", "elements"])?;
     if py::int(&value["version"]) != Some(1) {
         return Err(bad("Unsupported notebook document version"));
     }
@@ -202,7 +229,7 @@ pub fn normalize(value: &Value, conn: Option<&Connection>) -> Done<Map<String, V
             }
             item.insert("ink".into(), element["ink"].clone());
             if let Some(nib) = element.get("nib") {
-                if kind != "pen" || !nib.as_str().is_some_and(|nib| NIBS.contains(&nib)) {
+                if !nib.as_str().is_some_and(|nib| if kind == "pen" { NIBS.contains(&nib) } else { nib == "band" }) {
                     return Err(bad("Unknown pen nib"));
                 }
                 item.insert("nib".into(), nib.clone());
@@ -217,6 +244,12 @@ pub fn normalize(value: &Value, conn: Option<&Connection>) -> Done<Map<String, V
             }
             let clean = points.iter().map(|item| point(item, "Stroke point must be x, y, pressure")).collect::<Done<Vec<_>>>()?;
             item.insert("points".into(), Value::Array(clean));
+        }
+        if let Some(at) = element.get("at") {
+            if !matches!(kind, "pen" | "highlighter" | "box") {
+                return Err(bad("Only a stroke or a box knows when it was written"));
+            }
+            item.insert("at".into(), integer(at, 1, MAX_INTEGER)?.into());
         }
         if matches!(kind, "text" | "sticky") {
             let empty = Value::String(String::new());
@@ -291,6 +324,10 @@ pub fn normalize(value: &Value, conn: Option<&Connection>) -> Done<Map<String, V
             return Err(bad("Unknown page background"));
         }
         result.insert("background".into(), background.clone());
+    }
+    if let Some(slides) = value.get("slides") {
+        let slides = slides.as_array().filter(|slides| slides.len() <= MAX_SLIDES).ok_or_else(|| bad("A page can have up to 1000 slides"))?;
+        result.insert("slides".into(), slides.iter().map(|item| slide(item, conn)).collect::<Done<Vec<_>>>()?.into());
     }
     if json::dumps_map(&result, PLAIN).len() > MAX_DOCUMENT_BYTES {
         return Err(bad("Canvas document exceeds 8 MiB"));
@@ -377,7 +414,7 @@ pub fn canvas_specs(page_id: &str, document: &Map<String, Value>) -> Done<Vec<Sp
         let eid = element["id"].as_str().ok_or_else(internal)?;
         props.insert("element_id".into(), eid.into());
         let text = element.get("text").and_then(Value::as_str).unwrap_or("").to_owned();
-        specs.push(Spec { id: uuid5(&format!("{page_id}/element/{eid}")), parent: canvas_id.clone(), kind: element_type(kind).into(), props, text });
+        specs.push(Spec { id: element_block_id(page_id, eid), parent: canvas_id.clone(), kind: element_type(kind).into(), props, text });
     }
     if !run.is_empty() {
         specs.push(ink_spec(page_id, &canvas_id, &run)?);

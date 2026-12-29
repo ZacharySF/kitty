@@ -2,7 +2,7 @@
 // node --experimental-strip-types --test tests/panelFullscreen.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FULLSCREEN_ATTRIBUTE, PANEL_ATTRIBUTE, TERMINAL_ATTRIBUTE, createPanelFullscreen, focusContext } from '../src/lib/panelFullscreen.ts';
+import { ESCAPE_ATTRIBUTE, FULLSCREEN_ATTRIBUTE, PANEL_ATTRIBUTE, TERMINAL_ATTRIBUTE, createPanelFullscreen, focusContext } from '../src/lib/panelFullscreen.ts';
 
 function element(tagName, { parent = null, type, editable = false, attributes = {} } = {}) {
   const attrs = new Map(Object.entries(attributes));
@@ -99,6 +99,18 @@ test('on a page that writes every letter into its line, F is a letter; the chord
   press('f', view, { ctrlKey: true });
   assert.equal(panels.active(), view);
   press('Escape');
+  assert.equal(panels.active(), null);
+});
+
+test('Escape ends what plays in a view before it leaves full screen', () => {
+  const { view, panels, press } = setup();
+  const page = element('div', { parent: view }), canvas = element('canvas', { parent: page });
+  press('f', canvas);
+  page.setAttribute(ESCAPE_ATTRIBUTE, '');
+  assert.equal(press('Escape', canvas).defaultPrevented, false);
+  assert.equal(panels.active(), view);
+  page.removeAttribute(ESCAPE_ATTRIBUTE);
+  press('Escape', canvas);
   assert.equal(panels.active(), null);
 });
 

@@ -17,7 +17,7 @@ export function megabytes(bytes: number | null): string {
 /** What a module is for in five words at most, where the registry's own line says more. */
 const SHORT: Record<string, string> = {
   workspace: "Notes, calendar and goals",
-  voice: "Talk with Rika out loud",
+  voice: "Talk with Rika, record lectures",
   brain: "Your workspace in 3D",
 };
 export const moduleLine = (item: ModuleInfo) => SHORT[item.id] ?? item.description;

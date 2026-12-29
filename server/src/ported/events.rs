@@ -75,6 +75,7 @@ static ROUTES: LazyLock<Vec<Route>> = LazyLock::new(|| {
         route(r"/api/notes/trash/restore", "map", Name::Fixed("restore"), false),
         route(r"/api/notes/import", "page", Name::Fixed("import"), false),
         route(r"/api/notes/attachments", "attachment", Name::Fixed("upload"), false),
+        route(r"/api/notes/slides", "attachment", Name::Fixed("upload"), false),
         Route { entity_from_kind: true, ..route(r"/api/notes/reorder", "page", Name::Fixed("reorder"), false) },
         route(&format!(r"/api/notes/notebooks/{ID}"), "notebook", Name::Fixed("save"), false),
         route(r"/api/notes/notebooks", "notebook", Name::Fixed("create"), false),

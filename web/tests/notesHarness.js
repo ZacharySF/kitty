@@ -14,6 +14,7 @@ import { installPanelFullscreen } from "/src/lib/panelFullscreen.ts";
 import { takePen } from "/src/lib/ink/nativePen.ts";
 import { lineOf } from "/src/lib/ink/held.ts";
 import { inkElement } from "/src/lib/notesCanvas.ts";
+import { setActiveModules } from "/src/lib/modules.svelte.ts";
 
 const now = "2026-10-28T12:00:00+00:00";
 const layers = [{ id: "default", name: "Drawing", visible: true, locked: false }];
@@ -58,14 +59,22 @@ const server = createBlockServer({
 const calls = [];
 const blocks = (id) => server.state(root(id));
 const harness = {
-  calls, server, failSaves: false,
+  calls, server, failSaves: false, failSounds: false,
+  /** Voice in Settings, which is what rika! has a microphone by. */
+  voice(on) { setActiveModules(on ? ["workspace", "voice"] : ["workspace"]); },
+  /** What was recorded, by its address. */
+  sounds: new Map(),
   /** Pages whose opening fails, or takes its time. */
   failOpen: 0, slowOpen: 0,
+  /** How many pages the next PDF has. */
+  deck: 3,
   /** What kitty would have saved for page `id`: title, canvas and outline text. */
   saved: (id) => ({ title: blocks(id).root.text, revision: blocks(id).revision, document: structuredClone(pages.get(id).document),
     blocks: blocks(id).blocks.map((item) => ({ id: item.id, text: item.text, type: item.type })) }),
   /** Puts `elements` on page `id`'s canvas before it opens. */
   fill(id, elements) { pages.get(id).document.elements = elements; },
+  /** Files page `id` under class `subject`. */
+  file(id, subject) { pages.get(id).subject_id = subject; },
   /** How many samples a saved stroke has. */
   countInk: (e) => (e.ink ? lineOf(e.ink).length : e.points.length),
   /** The strokes of a page as they are written now: packed. */
@@ -105,6 +114,16 @@ const pageMaps = new Map();
 // `status` is the save state Notes reports to its workspace tab dot.
 harness.status = null;
 
+/** A made-up slide, 4 : 3: one broad bar on its ground, white on black when it is turned dark. */
+function slidePicture(query) {
+  const wide = +query.get("width"), high = Math.round(wide * 0.75), left = +(query.get("left") ?? 0), top = +(query.get("top") ?? 0), part = query.has("left"), dark = query.get("dark") === "1";
+  const canvas = new OffscreenCanvas(part ? Math.min(1024, wide - left) : wide, part ? Math.min(1024, high - top) : high), ctx = canvas.getContext("2d");
+  ctx.fillStyle = dark ? "#000" : "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = dark ? "#fff" : "#000";
+  ctx.fillRect(wide * 0.1 - left, high * 0.2 - top, wide * 0.8, high * 0.1);
+  return canvas.convertToBlob();
+}
 const build = createBuildStub();
 window.fetch = async (input, init = {}) => {
   const answer = build.fetch(input, init);
@@ -122,6 +141,21 @@ window.fetch = async (input, init = {}) => {
   if (path === "/notes" && method === "GET") {
     return json({ folders: [], notebooks, pages: [...pages.keys()].map(summary), preferences });
   }
+  if (path === "/notes/slides" && method === "POST") return json({ file: "a".repeat(32), pages: Array.from({ length: harness.deck }, () => [960, 720]) });
+  if (path === "/notes/slides/export" && method === "POST") return json({ task: { id: "t", status: "completed", result: { id: "e".repeat(32) } } });
+  if (path === `/notes/slides/export/${"e".repeat(32)}`) return new Response("%PDF-made up", { headers: { "Content-Type": "application/pdf" } });
+  if (/^\/notes\/slides\/a{32}\/\d+$/.test(path)) return new Response(await slidePicture(url.searchParams), { headers: { "Content-Type": "image/png" } });
+  if (path === "/notes/formulas") {
+    const classed = url.searchParams.get("subject_id"), boxes = [...pages.values()].filter((page) => String(page.subject_id ?? "none") === classed).flatMap(({ id, document }) => document.elements.filter((e) => e.kind === "box")
+      .map((box) => ({ page: id, title: blocks(id).root.text, box, elements: document.elements.filter((e) => e.kind !== "box") })));
+    return json({ boxes });
+  }
+  if (path === "/notes/sounds") {
+    const [from, to] = [+url.searchParams.get("from"), +url.searchParams.get("to")], own = +url.searchParams.get("page");
+    return json({ sounds: [...harness.sounds].filter(([, { page, started, bars }]) => page === own || (started <= to && started + bars.length * 250 >= from))
+      .map(([id, { started, bars }]) => ({ id, started, long: bars.length * 250, bars: bars.slice(0, 120) })) });
+  }
+  if (path.startsWith("/notes/sounds/")) return new Response(Uint8Array.from(harness.sounds.get(path.slice("/notes/sounds/".length)).data), { headers: { "Content-Type": "audio/ogg" } });
   if (path === "/notes/pen") return json({ file: "data/pen-check.json" });
   if (path === "/notes/preferences" && method === "POST") {
     preferences = { allow_ai: body.allow_ai, retention_days: body.retention_days, revision: preferences.revision + 1 };
@@ -158,6 +192,20 @@ window.fetch = async (input, init = {}) => {
     page.viewport_revision += 1;
     return json({ viewport_revision: page.viewport_revision });
   }
+  if (match?.[2] === "/sound") {
+    if (harness.failSounds) return json({ error: "Synthetic failure" }, 503);
+    const key = `${root(id)}/${body.started}`, sound = harness.sounds.get(key) ?? { page: id, started: body.started, data: [], bars: [] };
+    if (sound.data.length !== body.offset || sound.bars.length !== body.at) return json({ error: "Written elsewhere" }, 409);
+    sound.data.push(...Uint8Array.from(atob(body.data), (byte) => byte.charCodeAt(0)));
+    sound.bars.push(...body.bars);
+    harness.sounds.set(key, sound);
+    return json({ size: sound.data.length });
+  }
+  if (match?.[2] === "/box") {
+    if (body.kept) page.document.elements.push(harness.gone);
+    else { harness.gone = page.document.elements.find((e) => e.id === body.id); page.document.elements = page.document.elements.filter((e) => e.id !== body.id); }
+    return json({ ok: true });
+  }
   if (match?.[2] === "/organize") return json({});
   if (match?.[2] === "/map" && method === "GET") return json({ map_id: pageMaps.get(page.id) ?? null });
   if (match?.[2] === "/map" && method === "POST") {
@@ -171,7 +219,7 @@ window.fetch = async (input, init = {}) => {
   if (path === "/quick-notes/1") return json({ id: 1, body: "Synthetic groceries\noat milk", tint: "mint", pinned: false, subject_id: null, revision: 1, created_at: now, updated_at: now });
   if (path === "/sheets") return json({ sheets: [] });
   if (path === "/documents") return json({ documents: [] });
-  if (path === "/study/subjects") return json({ subjects: [] });
+  if (path === "/study/subjects") return json({ subjects: [{ id: 7, revision: 1, name: "PHYS 206", color: "#88b8ef" }] });
   if (path === "/search") return json({ query: url.searchParams.get("q"), hits: [], total: 0, truncated: false });
   return json({ error: "not in harness" }, 404);
 };
@@ -181,6 +229,7 @@ harness.sockets = server.sockets;
 const params = new URLSearchParams(location.search);
 if (!location.hash) history.replaceState(null, "", `${location.pathname}${location.search}#notes/${params.get("page") ?? "1"}`);
 await loadBuild();
+if (window.voice) harness.voice(true);
 // Panel fullscreen is App-level (installPanelFullscreen); tests that need it install it here.
 takePen();
 window.notesHarness = Object.assign(harness, { setTheme, installPanelFullscreen: () => installPanelFullscreen(window, document) });

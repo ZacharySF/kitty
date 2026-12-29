@@ -48,6 +48,9 @@ from kitty.settings import Settings, find_project_root
 from kitty.web_tasks import TaskRunner
 
 MAX_BODY = 20 * 1024 * 1024  # Bounded canvas JSON + base64 raster import.
+#: What brings a whole PDF: slides, and a page file that holds them (note_slides.MAX_BYTES as base64). The same in server/src/front.rs.
+MAX_LARGE_BODY = 90 * 1024 * 1024
+LARGE_BODIES = frozenset({"/api/notes/slides", "/api/notes/slides/export", "/api/notes/import"})
 MAX_FILE = 32 * 1024 * 1024
 # Deliberately an allowlist: adding a future paid adapter cannot enable it here.
 FREE_SOURCES = frozenset({
@@ -470,7 +473,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         # LearnHarness's fixed frame plus this process's framed module servers (kitty.web_external_modules).
         frames = " ".join(f"http://127.0.0.1:{port}" for port in (3210, *self.server.app.frame_ports()))
-        self.send_header("Content-Security-Policy", f"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data:; font-src 'self'; connect-src 'self'; frame-src {frames}; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        self.send_header("Content-Security-Policy", f"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src {frames}; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         for key, value in self.response_headers.items():
             self.send_header(key, value)
         if download:
@@ -544,7 +547,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 if path == "/api/desktop/command" and not self.headers.get_all("Origin", []):
                     raise APIError(403, "Missing local request origin")
                 self.server.app._no_query(query)
-                body = self._body()
+                body = self._body(maximum=MAX_LARGE_BODY if path in LARGE_BODIES else MAX_BODY)
                 with self.server.app.mutation_lock:
                     with closing(connect(self.server.app.settings.db_path)) as conn:
                         result = self.server.app.mutate(conn, path, body)

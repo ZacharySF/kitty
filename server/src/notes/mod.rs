@@ -7,6 +7,7 @@
 //!
 //! ```text
 //! GET  /api/notes?search=                       folders, notebooks, up to 500 pages, preferences
+//! GET  /api/notes/formulas?subject_id=<n>|none  the boxes on a class's pages, with what they hold
 //! GET  /api/notes/tags                          canvas cards and outline blocks with tags
 //! GET  /api/notes/pages/<n>[/export]            a page (its canvas document), or its portable copy
 //! GET  /api/notes/pages/<n>/blocks              the outline with revision, references, citation counts
@@ -14,50 +15,66 @@
 //! GET  /api/notes/pages/<n>/map                 {map_id}; POST {} creates it
 //! GET  /api/notes/blocks/<uuid>/contexts?offset= the blocks citing one block
 //! GET  /api/notes/topics?kind=page|tag&topic=&offset=
+//! GET  /api/notes/sounds?page=&from=&to=        what was recorded on a page, or while it was written on
+//! GET  /api/notes/sounds/<block>/<ms>           a sound (crate::notes::route)
 //! GET  /api/notes/attachments/<32 hex>          the registered PNG (crate::notes::route)
 //! POST /api/notes/{daily, resolve, reorder, folders, notebooks, pages, preferences, cleanup}
 //! POST /api/notes/trash[/restore]               several things of any kind, at once (crate::notes::trash)
 //! POST /api/notes/folders/<n>[/delete], /api/notes/notebooks/<n>
-//! POST /api/notes/pages/<n>[/viewport|/delete|/organize]
+//! POST /api/notes/pages/<n>[/viewport|/delete|/organize|/box|/sound]
 //! ```
 //!
 //! Every page write is one block transaction as the person at this device. Stay on Python,
-//! forwarded: `POST /api/notes/attachments` and `POST /api/notes/import`, which decode
-//! images and PDFs with Pillow and PyMuPDF and run as the worker's background tasks.
+//! forwarded: `POST /api/notes/attachments`, `POST /api/notes/import` and all of
+//! `/api/notes/slides`, which decode images and PDFs with Pillow and PyMuPDF.
 
 pub(crate) mod canvas;
 mod files;
+mod formulas;
 mod library;
 mod outline;
+mod sounds;
 mod trash;
 
 use std::sync::LazyLock;
 
+use hyper::body::Incoming;
+use hyper::{Request, Response};
 use regex::Regex;
 use rusqlite::Connection;
 use serde_json::{json, Map, Value};
 
+use crate::front::{Body, Front, Refusal};
+use crate::target::Target;
 use crate::ported::{fail, internal, Call, Ctx, Done, Fault, Group};
 
-pub use files::{is_id as is_attachment_id, route};
+pub use files::is_id as is_attachment_id;
 pub(crate) use library::SNIPPET;
 
 pub static GROUP: Group = Group { owns, module: Some("workspace"), answer };
 
 const PREFIX: &str = "/api/notes";
-/// The writes that stay on the worker (Pillow, PyMuPDF, its task runner).
+/// The writes that stay on the worker (Pillow, PyMuPDF, its task runner), and slides altogether.
 const FORWARDED: [&str; 2] = ["/api/notes/attachments", "/api/notes/import"];
+const SLIDES: &str = "/api/notes/slides";
 const MAX_PAGES: i64 = 500;
 const MAX_BLOCKS: i64 = 2000;
 const MAX_PEN_CHECK: usize = 4 * 1024 * 1024;
 
-static PAGE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/api/notes/pages/([1-9][0-9]{0,15})(/blocks|/mentions|/map|/export|/viewport|/delete|/organize)?$").expect("valid"));
+static PAGE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/api/notes/pages/([1-9][0-9]{0,15})(/blocks|/mentions|/map|/export|/viewport|/delete|/organize|/box|/sound)?$").expect("valid"));
 static FOLDER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/api/notes/folders/([1-9][0-9]{0,15})(/delete)?$").expect("valid"));
 static NOTEBOOK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/api/notes/notebooks/([1-9][0-9]{0,15})$").expect("valid"));
 static CONTEXTS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/api/notes/blocks/([0-9a-f-]{36})/contexts$").expect("valid"));
 
 fn owns(path: &str, mutation: bool) -> bool {
-    (path == PREFIX || path.starts_with("/api/notes/")) && !(mutation && FORWARDED.contains(&path)) && !files::is_download(path, mutation)
+    (path == PREFIX || path.starts_with("/api/notes/")) && path != SLIDES && !path.starts_with("/api/notes/slides/") && !(mutation && FORWARDED.contains(&path)) && !files::is_download(path, mutation) && !sounds::is_download(path, mutation)
+}
+
+/// What is answered as bytes: a registered PNG, and a sound.
+pub async fn route(front: &Front, target: &Target, forward_target: &str, request: &Request<Incoming>, mutation: bool, upgrade: bool)
+                   -> Option<Result<Response<Body>, Refusal>> {
+    if let Some(answer) = sounds::route(front, target, forward_target, request, mutation, upgrade).await { return Some(answer); }
+    files::route(front, target, forward_target, request, mutation, upgrade).await
 }
 
 /// `NotesError(message)`: a 400.
@@ -180,6 +197,15 @@ fn get(ctx: &Ctx, call: &Call) -> Done<Option<Value>> {
             let offset = offset(call)?;
             Ok(Some(outline::topics(conn, call.get("kind").unwrap_or(""), call.get("topic").unwrap_or(""), offset)?))
         }
+        "/api/notes/sounds" => {
+            query_keys(call, &["page", "from", "to"], &["page", "from", "to"])?;
+            let whole = |name: &str| call.get(name).and_then(|text| text.parse::<i64>().ok()).filter(|value| *value >= 0).ok_or_else(|| bad("Expected a valid integer"));
+            Ok(Some(sounds::listing(conn, &ctx.root.join("data"), whole("page")?, whole("from")?, whole("to")?)?))
+        }
+        "/api/notes/formulas" => {
+            query_keys(call, &["subject_id"], &["subject_id"])?;
+            Ok(Some(formulas::sheet(conn, call.get("subject_id"))?))
+        }
         "/api/notes/tags" => {
             query_keys(call, &[], &[])?;
             Ok(Some(library::tags_summary(conn)?))
@@ -205,6 +231,8 @@ fn post(ctx: &Ctx, path: &str, body: &Map<String, Value>) -> Done<Option<Value>>
                 library::create_page_map(conn, number)?
             }
             "/organize" => library::organize_page(conn, number, body)?,
+            "/box" => formulas::keep(conn, number, body)?,
+            "/sound" => sounds::add(conn, &ctx.root.join("data"), number, body)?,
             "/viewport" => {
                 body_keys(body, &["revision", "viewport"], &["revision", "viewport"])?;
                 library::save_viewport(conn, number, field("revision"), field("viewport"))?

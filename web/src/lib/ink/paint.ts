@@ -1,18 +1,18 @@
 /** Ink on a canvas: a stroke's shapes in the page's own units, filled once, with a pencil's grain where the paper shows through. */
 import { INKS, LEVELS, type Nib } from "./inks.ts";
-import { eachLevel, outline, rows, type Dabs } from "./nibs.ts";
+import { eachLevel, outline, rows, type Dabs, type Flat } from "./nibs.ts";
 
 /** What is filled, a path for each darkness. */
 export type Fills = { level: number; path: Path2D }[];
 /** With the line through the middle, which keeps ink whole where it is thinner than a pixel. */
 export type Shape = { fills: Fills; middle: Path2D | null };
 
-export function fillsOf(dabs: Dabs, first = 0, last = rows(dabs) - 1): Fills {
+export function fillsOf(dabs: Dabs, flat?: Flat, first = 0, last = rows(dabs) - 1): Fills {
   const paths = new Map<number, Path2D>();
   eachLevel(dabs, first, last, (level, from, to) => {
     let path = paths.get(level);
     if (!path) paths.set(level, (path = new Path2D()));
-    outline(dabs, from, to, path);
+    outline(dabs, from, to, path, flat);
   });
   return [...paths].map(([level, path]) => ({ level, path }));
 }
@@ -63,18 +63,20 @@ function grain(ctx: CanvasRenderingContext2D, color: string, level: number): Can
 
 /**
  * Fills a shape. `zoom`: the scale it is drawn at; far out a line keeps the width of a pixel instead of falling apart. `at`:
- * where on the page its own origin is, so the grain is the paper's and not the stroke's.
+ * where on the page its own origin is, so the grain is the paper's and not the stroke's. `glow`: how much broader it is all
+ * round, as ink is that is still fresh.
  */
-export function fillShape(ctx: CanvasRenderingContext2D, shape: Shape, color: string, nib: Nib, zoom: number, at: { x: number; y: number }) {
-  const { alpha, dark } = INKS[nib];
-  if (alpha) ctx.globalAlpha = alpha;
+export function fillShape(ctx: CanvasRenderingContext2D, shape: Shape, color: string, nib: Nib, zoom: number, at: { x: number; y: number }, glow = 0) {
+  const { alpha, dark } = INKS[nib], shade = ctx.globalAlpha;
+  if (alpha) ctx.globalAlpha = alpha * shade;
   for (const { level, path } of shape.fills) {
     const rough = dark && level < LEVELS - 1 ? grain(ctx, color, level) : null;
     rough?.setTransform(new DOMMatrix([1 / FINE, 0, 0, 1 / FINE, -(at.x % (TILE / FINE)), -(at.y % (TILE / FINE))]));
     ctx.fillStyle = rough ?? color;
     ctx.fill(path);
+    if (glow) { ctx.strokeStyle = color; ctx.lineWidth = glow; ctx.lineJoin = "round"; ctx.stroke(path); }
   }
-  if (alpha) ctx.globalAlpha = 1;
+  if (alpha) ctx.globalAlpha = shade;
   else if (shape.middle) keepWhole(ctx, shape.middle, color, zoom);
 }
 /** The least width of a line on the screen, in its pixels, once the page is made smaller than it is. */

@@ -1,7 +1,7 @@
 // Run with Node >=22.6: node --experimental-strip-types --test tests/notesCanvas.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {clone,displayColor,emptyDocument,endpoints,expandGroups,exportSVG,finishStroke,fit,hit,hitTop,inkElement,inkOptions,insidePolygon,lassoSelection,markBox,pagePainter,painted,paperPattern,pointsOf,removeElements,resizeElement,strokeShape,world,zoomAt} from '../src/lib/notesCanvas.ts';
+import {beganAt,clone,cutStroke,displayColor,emptyDocument,endpoints,expandGroups,exportSVG,finishStroke,fit,hit,hitTop,inkElement,inkOptions,insidePolygon,lassoSelection,markBox,pagePainter,painted,paperPattern,pointsOf,removeElements,resizeElement,strokeShape,world,zoomAt} from '../src/lib/notesCanvas.ts';
 import {outlinePath,pressureRadius,strokeSamples} from '../src/lib/freehand.ts';
 
 // Node has no Path2D; the drawing tests only ask what is filled, and how.
@@ -23,6 +23,18 @@ test('a stroke just written is saved from its own top left, with every sample',(
   assert.equal(e.points,undefined);
   assert.deepEqual(pointsOf(e).map(([x,y,p])=>[x,y,Math.round(p*100)/100]),[[20,0,.2],[0,10,.6],[80,50,.4]]);
   assert.ok(JSON.stringify(e).length<300,JSON.stringify(e));
+});
+
+test('a stroke knows when it was written, and so does what is left of it, moved, stretched or cut',()=>{
+  const at=1_798_438_155_263,e=packed({at});
+  assert.equal(beganAt(e),at);
+  assert.equal(resizeElement(e,{x:80.5,y:40,w:80,h:50},{x:0,y:0,w:160,h:25}).at,at);
+  const pieces=cutStroke(e,[80.5,50,1],20);
+  assert.equal(pieces.length,2);
+  assert.equal(beganAt(pieces[0]),at);
+  // The second piece was begun a little later than the stroke: between its second sample and its last.
+  assert.ok(beganAt(pieces[1])>at+8&&beganAt(pieces[1])<at+16,`${beganAt(pieces[1])-at}`);
+  assert.equal(beganAt(packed()),undefined,'a stroke from before has no time, and gets none');
 });
 
 test('packed ink is erased, picked and stretched like any other',()=>{
