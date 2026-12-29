@@ -244,6 +244,48 @@ def test_listed_hourly_pay_below_the_floor_drops_and_at_or_above_ranks_eligible(
     assert with_pay_line({"interval": "yearly", "min_amount": 30000}, "Text") == "Text"
 
 
+@pytest.mark.parametrize("text", [
+    # a floor, met by whoever graduates later
+    "Pursuing a degree from an accredited university AND graduating after Fall 2027",
+    "Graduation date must be after September 2027.",
+    "Must be graduating no sooner than September 2027.",
+    "With a graduation date no earlier than December 2027.",
+    # "graduate" is not a graduation
+    "We seek an undergraduate or graduate student for a full-time summer 2027 engineering internship.",
+    "Enrolled in an undergraduate or graduate program as of September 2027.",
+    "Must be a high school graduate and at least 18 years old by January 1, 2027.",
+    "Must be available for a term of 6 months prior to graduation within Summer/Fall 2027 (June 2027 to December 2027).",
+    # a wish, a question, others who may come as well, others who may not
+    "Graduation date of May 2028 preferred",
+    "Preferred graduation year: 2027 or 2028.",
+    "Bachelor's graduation preferably between Spring 2026 and Spring 2027",
+    "What is your anticipated graduation date? Please provide it as Month, Year (ex: May, 2028)",
+    "Open to current students; those graduating in May 2027 are welcome to apply",
+    "Students graduating in May/June 2027 are not eligible unless they enroll in a post-graduate program.",
+    "If you are graduating with your bachelor's degree in Spring 2027, you must apply for the Graduate Scholar position.",
+    "Pay: Junior Graduating 2029: $27.00 Senior Graduating 2028: $29.00",
+])
+def test_a_year_near_graduate_that_asks_no_graduation_by_it_passes(rules, text):
+    """One posting in eight that stood aside for a graduation year asked for none, or for a later one (2026-12-29)."""
+    assert _verdict(rules, description=text).eligibility != "ineligible", text
+
+
+@pytest.mark.parametrize("text", [
+    "Must have a graduation date between May 2027 and December 2027 to be considered.",
+    "Only candidates graduating in 2027 or 2028 will be considered.",
+    "Graduation date no sooner than August 2027 and no later than May 2028.",
+    "STEM majors preferred\nGraduating in Dec 2027 or May 2028 (U.S.)",
+    "A technical field such as Computer Science with an expected graduation date between December 2027 and Spring 2028.",
+    "College interns who graduate in the spring/summer of 2028. Experience is preferred.",
+    "Expected graduates in December 2027 or Spring 2028 only.",
+    "On track to graduate with a Bachelor's in Computer Science by June 2028",
+    "Pursuing a degree with a graduate date in early to mid 2028",
+    "Graduating by August 2028",
+])
+def test_a_graduation_that_must_come_earlier_turns_away(rules, text):
+    assert _verdict(rules, description=text).rule.startswith("graduation in"), text
+
+
 def test_undergraduate_posting_year_is_not_a_graduation_requirement(rules):
     assert _verdict(rules, description=(
         "Hardware Engineering Undergraduate Intern 2027\nOpen to undergraduates."
