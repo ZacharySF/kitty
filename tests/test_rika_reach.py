@@ -359,6 +359,14 @@ def test_subagents_are_searched_only_while_the_list_is_not_full(use, home):
     assert use.result.summary == "Searched agent chats for calendar: at least 20 chats"
 
 
+def test_what_a_subagent_said_comes_before_what_only_a_tool_printed(use, home):
+    _chats(home, *((f"Printed {number}", lambda chat: chat.user("Run it").output("calendar")) for number in range(25)))
+    chat = Chat(home, "0199eeee-0000-7000-8000-000000000009", "Asked a subagent", "projects/planner", YESTERDAY - timedelta(days=40)).user("Go on").save()
+    Chat(home, "sub", "", "projects/planner", chat.at).user("Look around").agent("The calendar.").save(sub="Scout", of=chat)
+    found = use("search_agent_chats", query="calendar")
+    assert (found["chats"][0]["title"], found["chats"][0]["found_in"], found["matched"]) == ("Asked a subagent", "conversation", 26)
+
+
 def test_a_slip_inside_a_key_is_not_told(use, home):
     said = f"use {KEY.replace('Zx9', 'calander-', 1)} as it stays"
     _chats(home, ("Settings", lambda chat: chat.user(said).agent("Yes.")), ("More settings", lambda chat: chat.user(said).agent("The calendar.")))

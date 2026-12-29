@@ -513,19 +513,20 @@ fn search(request: &Request) -> Result<Value, String> {
         }
     };
     let (chats, mut subs): (Vec<&Log>, Vec<&Log>) = logs.iter().filter(|log| request.from.is_none_or(|from| log.changed >= from)).partition(|log| log.sub.is_empty());
-    let wanted = chats.len() + subs.len();
     // Newest first, until the list is full of titles with every word: nothing older comes before those.
     every(&chats, go, look_at);
-    // Most of the bytes are subagents' logs, and those say nothing that puts a chat among the first: they are read only
-    // while the list is not full, and not for a chat where every word was said already.
-    {
+    // Most of the bytes are subagents' logs. The best one of them can do is to say the words, so none is read for a chat
+    // that says them all itself, nor at all when such chats fill the list.
+    let wanted = {
         let matches = matches.lock().expect("no reader panics");
-        let whole = |found: &Match| found.exact() | found.mistyped() == words.all();
-        if matches.values().filter(|found| whole(found)).count() >= request.limit {
+        let said = |found: &Match| found.exact() == words.all() && found.place() <= 2;
+        subs.retain(|log| matches.get(&(log.agent as u8, log.id.as_str())).is_none_or(|found| !said(found)));
+        let wanted = chats.len() + subs.len();
+        if matches.values().filter(|found| said(found)).count() >= request.limit {
             subs.clear();
         }
-        subs.retain(|log| matches.get(&(log.agent as u8, log.id.as_str())).is_none_or(|found| !whole(found) || found.place() > 2));
-    }
+        wanted
+    };
     every(&subs, go, look_at);
     let read = read.into_inner();
     let mut matches = matches.into_inner().expect("no reader panics");
