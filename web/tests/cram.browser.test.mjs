@@ -6,7 +6,7 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { DESKTOP, rect, startApp } from "./app.mjs";
+import { DESKTOP, goTo, openSearch, reachBar, rect, startApp } from "./app.mjs";
 
 const DOOR = "http://127.0.0.1:65123";
 const BRIDGE = readFileSync(new URL("../../server/src/cram/bridge.js", import.meta.url), "utf8");
@@ -95,13 +95,12 @@ const until = async (read, wanted, what) => {
 
 describe("Study is Cram", () => {
   test("it has the whole page: no second header, its edges where rika!'s own panes stand", async () => {
-    const { page, cram, problems, context } = await study();
+    // Cram has a bar of its own, so rika!'s steps back for it.
+    const { page, cram, problems, context } = await study({ storage: { "rika.bar": "beside" } });
     await cram.getByRole("button", { name: "Begin" }).waitFor();
     assert.equal(await page.locator(".page-head:visible").count(), 0);
-    const [side, frame] = [await rect(page.getByRole("complementary", { name: "Sidebar" })), await rect(page.locator('iframe[title="Cram"]'))];
-    assert.deepEqual([frame.top, frame.bottom], [side.top, side.bottom]);
-    assert.equal(frame.left - side.right, 8);
-    assert.equal(DESKTOP.width - frame.right, 8);
+    const frame = await rect(page.locator('iframe[title="Cram"]'));
+    assert.deepEqual([frame.left, frame.top, DESKTOP.width - frame.right, DESKTOP.height - frame.bottom], [8, 8, 8, 8]);
     assert.equal(await places(page).locator('[aria-current="page"]').innerText(), "Study");
     assert.match(await page.locator('iframe[title="Cram"]').getAttribute("allow"), /microphone/);
     assert.deepEqual(problems, []);
@@ -200,15 +199,15 @@ describe("Study is Cram", () => {
     const { page, cram, frame, asked, context } = await study();
     await cram.getByRole("link", { name: "PHYS 206" }).click();
     await until(() => frame().evaluate(() => location.pathname), "/c/phys206");
-    await places(page).getByRole("link", { name: "Goals", exact: true }).click();
+    await goTo(page, "Goals");
     await page.locator('iframe[title="Cram"]').waitFor({ state: "detached" });
-    await places(page).getByRole("link", { name: "Study", exact: true }).click();
+    await goTo(page, "Study");
     await cram.getByRole("button", { name: "Begin" }).waitFor();
     assert.deepEqual(asked, ["/", "/c/phys206"]);
     // From elsewhere in rika! (Home's card): in the Cram that is open, without loading it again.
     await page.evaluate(() => (location.hash = "#study/c/math151/review"));
     await until(() => frame().evaluate(() => [location.pathname, window.loads]), ["/c/math151/review", 2]);
-    await places(page).getByRole("link", { name: "Goals", exact: true }).click();
+    await goTo(page, "Goals");
     await page.evaluate(() => (location.hash = "#study/c/ecen214"));
     await cram.getByRole("button", { name: "Begin" }).waitFor();
     assert.equal(asked.at(-1), "/c/ecen214");
@@ -229,10 +228,8 @@ describe("Study is Cram", () => {
     const { page, cram, frame, problems, context } = await study({ hash: "goals", courses: [
       { id: "math 151", title: "MATH 151", subject: "", left: 0, next: null, exam: null }, { id: "phys206", title: "PHYS 206", subject: "", left: 2, next: "Optics", exam: null }] });
     await page.getByRole("heading", { name: "Goals", level: 1 }).waitFor();
-    await page.keyboard.press("Control+k");
-    const palette = page.getByRole("dialog", { name: "Search rika!" });
-    await palette.getByRole("combobox").fill("math 1");
-    await palette.getByRole("option", { name: /MATH 151.*Course/ }).click();
+    await (await openSearch(page)).fill("math 1");
+    await page.getByRole("option", { name: /MATH 151.*Course/ }).click();
     await cram.getByRole("button", { name: "Begin" }).waitFor();
     assert.equal(await frame().evaluate(() => location.pathname), "/c/math%20151");
     assert.equal(await page.evaluate(() => location.hash), "#study");
@@ -244,10 +241,9 @@ describe("Study is Cram", () => {
     const { page, cram, context } = await study();
     await cram.getByRole("button", { name: "Begin" }).focus();
     await page.keyboard.press("Control+Space");
-    const palette = page.getByRole("dialog", { name: /search/i });
-    await palette.waitFor();
+    await page.waitForFunction(() => document.activeElement?.matches(".side .field input"));
     await page.keyboard.press("Escape");
-    await palette.waitFor({ state: "detached" });
+    await page.waitForFunction(() => !document.querySelector(".side.out"));
     const field = cram.getByRole("textbox", { name: "Ask" });
     // Clicked and then typed in, a moment later, as a hand does.
     await field.click();
@@ -273,7 +269,7 @@ describe("Study is Cram", () => {
     assert.equal(await page.evaluate(() => document.activeElement.title), "Cram", "rika! took the key as well");
     await begin.focus();
     await page.keyboard.press("[");
-    await page.getByRole("button", { name: /^Expand/ }).waitFor();
+    await page.locator(".side.beside").waitFor();
     await context.close();
   });
 
@@ -345,11 +341,31 @@ describe("Study is Cram", () => {
   test("a press in Cram closes what rika! has open over it", async () => {
     const { page, cram, context } = await study();
     await cram.getByRole("button", { name: "Begin" }).waitFor();
+    await reachBar(page);
     await page.getByRole("button", { name: "What's next" }).click();
     const list = page.getByRole("dialog", { name: "What's next" });
     await list.waitFor();
-    await cram.getByRole("button", { name: "Begin" }).click();
+    await page.mouse.click(900, 400);
     await list.waitFor({ state: "detached" });
+    await page.waitForFunction(() => !document.querySelector(".side.out"));
+    await context.close();
+  });
+
+  test("the window's left edge brings the bar over Cram, which keeps its pointer to itself, and it goes when the pointer is back in Cram", async () => {
+    const { page, cram, problems, context } = await study();
+    await cram.getByRole("button", { name: "Begin" }).waitFor();
+    const out = () => page.evaluate(() => !!document.querySelector(".side.out"));
+    // The frame begins at 8.
+    await page.mouse.move(600, 300);
+    await page.mouse.move(40, 300, { steps: 4 });
+    await page.mouse.move(16, 300);
+    await page.waitForTimeout(250);
+    assert.equal(await out(), false, "16 px in is Cram's own bar");
+    await page.mouse.move(12, 300);
+    await page.waitForFunction(() => document.querySelector(".side.out"));
+    await page.mouse.move(600, 300, { steps: 6 });
+    await page.waitForFunction(() => !document.querySelector(".side.out"));
+    assert.deepEqual(problems, []);
     await context.close();
   });
 });

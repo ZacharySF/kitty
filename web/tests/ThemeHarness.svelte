@@ -1,4 +1,4 @@
-<!-- Browser fixture for tests/themes.browser.test.mjs: the app's own sidebar and page header round one page of shared controls, every sample synthetic. -->
+<!-- Browser fixture for tests/themes.browser.test.mjs: the app's own sidebar, out as it is over a page, and page header round one page of shared controls, every sample synthetic. -->
 <script>
   import EmptyState from "/src/lib/EmptyState.svelte";
   import Loader from "/src/lib/Loader.svelte";
@@ -15,16 +15,15 @@
   const place = (id, label, icon) => ({ id, label, icon, tabs: [{ view: id, label }], more: [] });
   const study = place("study", "Study", "study");
   const sections = [{ label: "", places: [study] }, { label: "Career", places: [place("jobs", "Jobs", "jobs")] }];
-  const head = { tabs: { label: "Study pages", items: [{ id: "tasks", label: "Tasks" }, { id: "history", label: "History" }], current: "tasks", select() {} }, menu: [], actions: null };
+  const head = { list: null, tabs: { label: "Study pages", items: [{ id: "tasks", label: "Tasks" }, { id: "history", label: "History" }], current: "tasks", select() {} }, menu: [], actions: null };
   const none = () => {};
 </script>
 
 <ThemeLayer />
 <div class="harness" id="specimen">
-  <Sidebar {sections} current="study" view="study" marks={{}} unread={0} onplace={none} onsearch={none} onsettings={none}>
-    {#snippet tabs()}{/snippet}
+  <Sidebar {sections} current="study" list="none" held marks={{}} onplace={none}>
+    {#snippet find()}{/snippet}
     {#snippet next()}{/snippet}
-    {#snippet notices()}{/snippet}
   </Sidebar>
   <main class="pane" data-surface-sample>
     <PageHead view="study" place={study} title="Study" trail={{ section: null, nodes: [], root: null }} status={null} {head} onview={none} />
@@ -67,12 +66,11 @@
 <style>
   .harness {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: var(--gap);
+    grid-template-columns: minmax(0, 1fr);
     height: 100dvh;
     padding: var(--shell-inset, var(--gap));
   }
-  main { min-height: 0; overflow: auto; }
+  main { grid-area: 1 / 1; min-height: 0; margin-left: 244px; overflow: auto; }
   .body { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 16px; padding: 16px; }
   .column { display: grid; align-content: start; gap: 10px; }
   .muted { color: var(--muted); }

@@ -6,18 +6,17 @@
   import { placeOf, placeSections, stepPlace } from "./lib/places";
   import { activeModules, setActiveModules } from "./lib/modules.svelte";
   import AddJob from "./lib/AddJob.svelte";
-  import CommandPalette from "./lib/CommandPalette.svelte";
   import QuickCapture from "./lib/QuickCapture.svelte";
   import { noteChord } from "./lib/noteChords";
   import { createNotePage } from "./lib/noteClasses";
   import Icon from "./lib/Icon.svelte";
   import KeyboardHelp from "./lib/KeyboardHelp.svelte";
   import NextUp from "./lib/NextUp.svelte";
+  import SearchField from "./lib/SearchField.svelte";
   import Sidebar from "./lib/Sidebar.svelte";
-  import TabSwitcher from "./lib/TabSwitcher.svelte";
   import TabOverview from "./lib/TabOverview.svelte";
-  import NotificationCenter from "./lib/NotificationCenter.svelte";
   import NotificationToasts from "./lib/NotificationToasts.svelte";
+  import TimerToasts from "./lib/TimerToasts.svelte";
   import { jobAlerts } from "./lib/jobs/alerts.svelte";
   import { seekJobs } from "./lib/jobs/handoff.svelte";
   import { notifier } from "./lib/notifications.svelte";
@@ -45,9 +44,11 @@
   import { isModeChord } from "./lib/home/modes";
   import { goalHash } from "./lib/goals/goals";
   import { bringsAddress } from "./lib/dragged";
+  import { still } from "./lib/motion";
 
   type PaneHandle = {
     saveStatus: () => SaveStatus | null;
+    ownList: () => "none" | "open" | "folded";
     hasUnsavedChanges: () => boolean;
     editHome: () => void;
     showModes: () => void;
@@ -100,14 +101,15 @@
   let said = $state("");
   let error = $state("");
   let loading = $state(true);
-  let palette = $state(false);
   let help = $state(false);
   let addJob = $state(false);
   /** The quick-add card popover (Q66), opened by N on Flashcards or Ctrl K "New card". */
   let quickCard = $state<{ deck: number | null } | null>(null);
   let revision = $state(0);
-  let tabBar: { close: (restoreFocus?: boolean) => void } | undefined = $state();
-  let sidebar: { toggle: () => void; close: () => void } | undefined = $state();
+  let sidebar: { show: () => Promise<void>; toggle: () => void; close: (back?: boolean) => void } | undefined = $state();
+  let search: { focus: () => void } | undefined = $state();
+  /** The next step's list is open; the first-run tour points at the sidebar. */
+  let nextOpen = $state(false), shown = $state(false);
   const tabLabels = $derived(tabs.map(tab => ({
     id: tab.id,
     label: isNoteKind(tab.view) && tab.item ? tab.item.title || "Untitled" : navItem(tab.view, external)?.label ?? "Workspace",
@@ -140,7 +142,7 @@
     if (!same && tab.id === activeId) route(tab, settled);
   }
   function newTab(view: AnyView = "today", item: WorkspaceTab["item"] = null) {
-    tabBar?.close(false);
+    sidebar?.close();
     panelFullscreen?.exit();
     const tab = makeTab(undefined, view, item);
     tabs = [...tabs, tab];
@@ -182,6 +184,20 @@
     void refresh();
     focusPage();
     return true;
+  }
+  /** Ctrl + K: the sidebar's field, wherever the sidebar is. */
+  async function find() {
+    await sidebar?.show();
+    search?.focus();
+  }
+  /** `[`: the page is laid out once, at its new place, and drawn from where it was. */
+  async function pin() {
+    const page = document.getElementById("main-content")!;
+    const before = page.getBoundingClientRect().left;
+    sidebar?.toggle();
+    await tick();
+    const by = before - page.getBoundingClientRect().left;
+    if (by && !still()) page.animate([{ translate: `${by}px` }, { translate: "none" }], { duration: 200, easing: "cubic-bezier(.2, .8, .2, 1)" });
   }
   /** Settings on one of its pages (`#settings/<page>`, e.g. `modules`, `look`). */
   function openSettings(page = "") {
@@ -357,13 +373,13 @@
    *  Ctrl + Y stays the field's redo. Ctrl + K is search everywhere, since input methods take Ctrl + Space in fields. */
   function chords(event: KeyboardEvent) {
     const isModal = modal();
-    if (isCloseTabShortcut(event, isModal)) return claim(event, () => { tabBar?.close(false); closeTab(activeId); });
+    if (isCloseTabShortcut(event, isModal)) return claim(event, () => closeTab(activeId));
     if (!workspace || isModal) return;
     if (isModeChord(event)) return claim(event, () => atHome((pane) => pane?.showModes()));
     const context = focusContext(event.target as HTMLElement | null);
     if (context === "terminal") return;
     const action = noteChord(event, view, { terminal: false, modal: false, mathEnabled: viewEnabled("math", enabled, external) });
-    if (action) return claim(event, { palette: () => (palette = true), math: () => navigate("math"), "edit-home": () => atHome((pane) => pane?.editHome()), "new-note": newNotePage, "quick-note": quickNote }[action]);
+    if (action) return claim(event, { search: find, math: () => navigate("math"), "edit-home": () => atHome((pane) => pane?.editHome()), "new-note": newNotePage, "quick-note": quickNote }[action]);
     if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
     const key = event.key.toLowerCase();
     if (event.ctrlKey && ["tab", "pageup", "pagedown"].includes(key))
@@ -378,7 +394,6 @@
     event.preventDefault();
     event.stopPropagation();
     if (event.repeat && !repeats) return;
-    tabBar?.close(false);
     void run();
   }
   /** Focus inside one of these keeps the arrow keys for itself (lists, grids, sliders, canvases, menus, boards). */
@@ -422,7 +437,7 @@
     event.preventDefault();
     if (await handled) return;
     if (event.key === "/") rika.show();
-    else sidebar?.toggle();
+    else void pin();
   }
 </script>
 
@@ -432,12 +447,21 @@
 {#if view === "today" && buildStore.build.ui.appearance.background === "petals"}<PetalDrift />{/if}
 <a href="#main-content" class="skip-link">Skip to content</a>
 <div class="shell" style:margin-right={buildStore.editorRoom ? `${buildStore.editorRoom}px` : undefined}>
-  <Sidebar bind:this={sidebar} {sections} {view} current={place?.id ?? null} {marks} unread={notifier.unread}
-    onplace={(next, inNewTab) => { if (inNewTab) newTab(next); else navigate(next); }}
-    onsearch={() => (palette = true)} onsettings={() => openSettings()} onnotices={notifySources ? () => (notifier.drawer = !notifier.drawer) : undefined}>
-    {#snippet tabs()}<TabSwitcher bind:this={tabBar} tabs={tabLabels} {activeId} onselect={selectTab} onclose={closeTab} onnew={() => newTab()} />{/snippet}
-    {#snippet next(folded)}{#if workspace}<NextUp {folded} study={studyTools} {revision} onview={navigate} />{/if}{/snippet}
-    {#snippet notices()}{#if notifySources}<NotificationCenter onopen={openNotice} />{/if}{/snippet}
+  <Sidebar bind:this={sidebar} {sections} current={place?.id ?? null} list={activeTab.pane?.ownList() ?? "none"} held={nextOpen || shown} {marks}
+    onplace={(next, inNewTab) => { if (inNewTab) newTab(next); else navigate(next); }}>
+    {#snippet find()}
+      <SearchField bind:this={search} {enabled} tabs={tabLabels.filter(tab => tab.id !== activeId)}
+        onview={navigate} onopenjob={openJob} onnotice={openNotice} ontab={selectTab} onclosetab={closeTab} onnewtab={() => newTab()}
+        onadd={applyai ? () => (addJob = true) : undefined}
+        onhelp={() => (help = true)}
+        onreload={() => void reloadConfig()}
+        onnewcard={cards ? () => (quickCard = { deck: null }) : undefined}
+        onterminal={terminal ? () => navigate("herdr") : undefined}
+        ontheme={() => (carousel = true)}
+        ondone={() => sidebar?.close(true)}
+      />
+    {/snippet}
+    {#snippet next()}{#if workspace}<NextUp bind:open={nextOpen} study={studyTools} {revision} onview={navigate} />{/if}{/snippet}
   </Sidebar>
   <main id="main-content" tabindex="-1" class:pane={!BARE.includes(view)}>
     {#if workspace && view !== "settings"}<PairingPrompt />{/if}
@@ -475,7 +499,8 @@
   </main>
   {#if workspace}<Rika onpage={view === "rika"} onnavigate={next => { if (isView(next) && next !== view) navigate(next); }} />{/if}
 </div>
-{#if notifySources}<NotificationToasts onopen={openNotice} />{/if}
+{#if notifySources}<NotificationToasts onopen={openNotice} onlist={() => void find()} />{/if}
+{#if studyTools}<TimerToasts />{/if}
 {#if overview}
   <TabOverview tabs={tabLabels} {activeId} onclose={() => (overview = false)}
     onselect={(id) => { overview = false; selectTab(id); }} />
@@ -487,20 +512,8 @@
     oncancel={() => { carousel = false; previewLook(null); }} />
 {/if}
 {#if buildStore.editorOpen}<BuildEditor onclose={() => (buildStore.editorOpen = false)} />{/if}
-{#if workspace}<Onboarding {workspace} onview={next => { if (next !== view) navigate(next); }} />{/if}
+{#if workspace}<Onboarding {workspace} onview={next => { if (next !== view) navigate(next); }} onsidebar={(on) => (shown = on)} />{/if}
 <QuickCapture bind:this={quickCapture} />
-{#if palette}<CommandPalette
-    {enabled}
-    onclose={() => (palette = false)}
-    onview={navigate}
-    onopenjob={openJob}
-    onadd={applyai ? () => (addJob = true) : undefined}
-    onhelp={() => (help = true)}
-    onreload={() => void reloadConfig()}
-    onnewcard={cards ? () => (quickCard = { deck: null }) : undefined}
-    onterminal={terminal ? () => navigate("herdr") : undefined}
-    ontheme={() => (carousel = true)}
-  />{/if}
 {#if help}<KeyboardHelp {enabled} onclose={() => (help = false)} />{/if}
 {#if quickCard && cards}<QuickCard deck={quickCard.deck} onclose={() => (quickCard = null)} />{/if}
 {#if addJob && applyai}<AddJob
@@ -515,18 +528,22 @@
 <ModuleDownload />
 
 <style>
-  /* The window: the sidebar, the page and (docked, in a column of her own) Rika, one gap apart. Only what is inside a
-     pane scrolls. A theme with a window frame steps the shell inside it (--shell-inset). */
+  /* The window: the page and (docked, in a column of her own) Rika, one gap apart; the sidebar in the page's own cell, over
+     it or, when it stands beside, in the room the page leaves it. Only what is inside a pane scrolls. A theme with a window
+     frame steps the shell inside it (--shell-inset). */
   .shell {
     display: grid;
     grid-auto-flow: column;
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
     gap: var(--gap);
     height: 100dvh;
     padding: var(--shell-inset, var(--gap));
+    /* The sidebar waits out of sight at the left. */
+    overflow: clip;
   }
   main {
+    grid-area: 1 / 1;
     display: flex;
     flex-direction: column;
     min-width: 0;
@@ -534,6 +551,11 @@
   }
   main:focus {
     outline: none;
+  }
+  @media (min-width: 761px) {
+    :global(.side.beside) + main {
+      margin-left: calc(236px + var(--gap));
+    }
   }
   .view {
     display: flex;

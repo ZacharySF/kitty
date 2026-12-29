@@ -153,7 +153,7 @@
     for (const file of files) {
       try {
         const { url, width, height, keep } = await readPicture(file);
-        const id = `image-new-${given.size}`, size = pictureSize(width, height);
+        const id = `image-new-${given.size}`, size = pictureSize(width, height, board?.column());
         given.set(id, url);
         loose = [...loose, at ? { id, ...fit(items, size, at) } : stand(id, size)];
         error = "";

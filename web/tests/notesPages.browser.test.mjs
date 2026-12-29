@@ -1,7 +1,7 @@
 // Notes in the real app: one list of everything written, pages from making one to restoring it, the canvas, and quick notes.
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { DESKTOP, PHONE, rect, startApp } from "./app.mjs";
+import { DESKTOP, goTo, openSearch, PHONE, rect, startApp } from "./app.mjs";
 
 let app;
 let open;
@@ -74,7 +74,7 @@ describe("notes pages", () => {
     await until(async () => (await at()) === first && /day, /.test(await title(page).inputValue({ timeout: 200 }).catch(() => "")), "a link opened the page");
     // Notes by itself shows what was open last.
     await page.goto(new URL("#today", app.base).href);
-    await page.getByRole("navigation", { name: "Places" }).getByRole("link", { name: "Notes", exact: true }).click();
+    await goTo(page, "Notes");
     await until(async () => (await at()) === first, "Notes did not come back to the page");
     assert.deepEqual(problems, []);
     await context.close();
@@ -118,15 +118,15 @@ describe("notes pages", () => {
     const current = await title(page).inputValue();
     await makePage(page, "Second page");
     await row(page, current).first().click({ button: "middle" });
-    await page.getByRole("button", { name: "Tabs, 2 open" }).waitFor();
     await shows(page, current);
     await page.keyboard.press("Control+Tab");
     await shows(page, "Second page");
     await page.locator('[data-view="notes"]:not([hidden]) button.row', { has: page.locator("strong", { hasText: current }) }).first().click();
     await shows(page, current);
-    await page.getByRole("button", { name: /^Tabs/ }).click();
+    await page.keyboard.press("Control+o");
     const switcher = page.getByRole("dialog", { name: "Open tabs" });
-    assert.deepEqual(await switcher.locator(".tab-name").allTextContents(), ["Second page", current], "a second copy opened, or a tab has another name");
+    await switcher.waitFor();
+    assert.deepEqual(await switcher.locator("[data-tab-card] .name").allTextContents(), ["Second page", current], "a second copy opened, or a tab has another name");
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -317,7 +317,7 @@ describe("notes canvas background", () => {
     // 200px minimum; sample once it has been resized to fill the shown stage.
     await page.waitForFunction(() => {
       const node = document.querySelector("canvas[aria-label^='Infinite drawing canvas']");
-      return node?.width > 0 && node.getBoundingClientRect().width > 0 && Math.abs(node.getBoundingClientRect().width - node.closest(".canvas-stage").clientWidth) < 1;
+      return node?.width >= node?.getBoundingClientRect().width && node.getBoundingClientRect().width > 0 && Math.abs(node.getBoundingClientRect().width - node.closest(".canvas-stage").clientWidth) < 1;
     });
     const kitty = await sample();
     assert.deepEqual(kitty.colours, [kitty.void], "the empty canvas is not one flat void colour (grid, dots or nebula showed)");
@@ -539,9 +539,9 @@ describe("nothing is lost or in the way", () => {
     await page.getByRole("button", { name: "All notes", exact: true }).click();
     await list(page).waitFor();
     // Search finds the one that is open behind the list.
-    await page.keyboard.press("Control+k");
-    await page.getByRole("dialog").getByRole("combobox").fill("Linked on a phone");
-    await page.getByRole("option", { name: /Linked on a phone/ }).first().click();
+    await (await openSearch(page)).fill("Linked on a phone");
+    // By its start: Rika's row has the words too, and is there before the index has answered.
+    await page.getByRole("option", { name: /^Linked on a phone/ }).first().click();
     await quickText(page).waitFor();
     await page.getByRole("button", { name: "All notes", exact: true }).click();
     await page.route("**/api/notes", (route) => route.fulfill({ status: 500, json: { error: "Synthetic loading failure" } }));

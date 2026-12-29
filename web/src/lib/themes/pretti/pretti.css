@@ -10,7 +10,7 @@
   --pt-pink: #ff4fb4;
   --pt-violet: #b57bff;
   --pt-ink-dark: #1a0b24;
-  --font-title: var(--font-wordmark);
+  --font-title: "Fredoka Variable", var(--font-ui);
   --title-ink: #ffc4ea;
   --backdrop:
     radial-gradient(120% 90% at 50% 45%, transparent 55%, rgb(5 0 10 / 0.6) 100%),
@@ -36,12 +36,6 @@
 }
 :root[data-theme="pretti"] ::selection {
   background: color-mix(in srgb, var(--pt-pink) 48%, transparent);
-}
-:root[data-theme="pretti"] .wordmark .word {
-  color: var(--pt-acid);
-}
-:root[data-theme="pretti"] .brand-dot {
-  color: var(--pt-pink);
 }
 
 /* The candy rim: magenta light on a pane's top-left edge, acid green glancing off the bottom-right. */

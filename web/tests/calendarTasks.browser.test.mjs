@@ -109,7 +109,7 @@ for (const [name, place] of Object.entries(PLACES)) {
       assert.equal(await page.getByRole("dialog", { name: "Task" }).count(), 0, "the box opened the task");
 
       const row = scope.locator("[data-event]").filter({ has: box(page, "Lab report") });
-      await page.mouse.move(0, 0);
+      await page.mouse.move(700, 2);
       await page.evaluate(() => document.activeElement?.blur());
       await until(() => x(row, "Lab report").evaluate((node) => getComputedStyle(node).opacity === "0"), "the x is hidden at rest");
       await opener(scope, "Lab report").hover();

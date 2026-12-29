@@ -13,7 +13,7 @@
   import Loader from "./Loader.svelte";
   import { useFocus } from "./rika/focus.svelte";
   import { THEME_EVENT } from "./themes";
-  import { useWorkspaceContext } from "./workspaceContext.svelte";
+  import { usePageList, useWorkspaceContext } from "./workspaceContext.svelte";
 
   /**
    * Study: Cram, the user's own study app, over the whole page. rika! shows the Cram that runs on this computer through
@@ -29,6 +29,8 @@
   const pane = useWorkspaceContext();
   let url = $state<string | null>(null);
   let phase = $state<"opening" | Exclude<CramState, "starting">>("opening");
+  // Cram has a bar of its own.
+  usePageList(() => phase === "opening" || phase === "running" ? { label: "courses" } : null);
   let problem = $state("");
   /** The names of files that were let go here and are too large for it. */
   let large = $state("");

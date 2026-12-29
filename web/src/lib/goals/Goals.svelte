@@ -35,7 +35,7 @@
   usePageMenu(() => hidden ? [{ label: "Archived", checked: archived, onselect: toggleArchived }] : []);
 
   const list = new FoldedList("kitty.goals.list"), phone = new MediaQuery("(max-width: 760px)");
-  usePageList(() => phone.current || !shown?.length ? null : { label: "goals", folded: list.folded, open: detail?.title ?? "", toggle: list.toggle });
+  usePageList(() => phone.current || shown?.length === 0 ? null : { label: "goals", folded: list.folded, open: detail?.title ?? "", toggle: list.toggle });
 
   let listRequest = 0;
   async function loadList() {

@@ -26,7 +26,7 @@ test('every page is reachable: each view belongs to exactly one place, Settings 
   for (const item of placeSections(ALL).flatMap((section) => section.places))
     for (const view of pagesOf(item)) owners.set(view, [...(owners.get(view) ?? []), item.id]);
   for (const {id} of navigation) {
-    if (id === 'settings') assert.equal(owners.has(id), false, 'Settings stands at the sidebar\'s head');
+    if (id === 'settings') assert.equal(owners.has(id), false, 'the search field has Settings');
     else assert.equal(owners.get(id)?.length, 1, `${id} belongs to ${owners.get(id) ?? 'no place'}`);
   }
 });

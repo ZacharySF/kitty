@@ -109,13 +109,13 @@ describe("the header", () => {
     const name = period(page).getByRole("button", { name: /back to today$/ });
     // Its colour once the change has faded in.
     const colour = async () => { await page.waitForTimeout(400); return name.evaluate((node) => getComputedStyle(node).color); };
-    await page.mouse.move(0, 0);
+    await page.mouse.move(700, 2);
     const [here, quiet] = [await name.getAttribute("aria-label"), await colour()];
     for (let i = 0; i < 6; i += 1) await period(page).getByRole("button", { name: "Next week" }).click();
     assert.notEqual(await name.getAttribute("aria-label"), here);
     assert.notEqual(await colour(), quiet, "the period reads the same with today off screen");
     await name.click();
-    await page.mouse.move(0, 0);
+    await page.mouse.move(700, 2);
     assert.equal(await name.getAttribute("aria-label"), here);
     assert.equal(await colour(), quiet);
   }));
