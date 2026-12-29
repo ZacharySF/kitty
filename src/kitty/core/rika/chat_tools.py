@@ -191,9 +191,11 @@ def _search(ctx: Context, args: dict) -> Result:
                 "who": hit["who"], "at": _when(hit["at"], zone), "text": hit["text"],
                 "link": guard.chat_link(chat["agent"], chat["id"], title, _day(hit["at"] or chat["to"], zone), hit["line"], hit["subagent"])} for hit in hits],
             "link": guard.chat_link(chat["agent"], chat["id"], title, _day(chat["to"], zone))})
-    more = answer["stopped"] or answer["matched"] > len(answer["chats"])
+    more = answer["stopped"] or answer["matched"] > len(answer["chats"]) or (answer["full"] and answer["matched"] >= CHATS)
     partly = " with only some of the words" if any(chat["missing"] for chat in answer["chats"]) else ""
-    return Result(f"Searched agent chats for {query}: {_count(answer['matched'], 'chat')}{partly}{', stopped early' if answer['stopped'] else ''}", {
+    # A full list ends the search before every log was read: there may be more than were counted.
+    least = "at least " if answer["full"] and answer["matched"] >= CHATS else ""
+    return Result(f"Searched agent chats for {query}: {least}{_count(answer['matched'], 'chat')}{partly}{', stopped early' if answer['stopped'] else ''}", {
         "chats": chats, "matched": answer["matched"], "complete": not more,
         "note": NOTE + " Best first: words in the title, then in what the user asked, then in what was said, then only in a tool's output; newest first in each, "
         "and what has a word only mistyped after all that." + _sure(chats)

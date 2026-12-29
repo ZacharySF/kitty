@@ -341,6 +341,24 @@ def test_a_word_found_everywhere_leaves_room_for_the_chat_it_was_mistyped_in(use
     assert len(found["chats"]) == 20 and found["chats"][-1]["title"] == "Mistyped" and found["matched"] == 26 and not found["complete"]
 
 
+def test_subagents_are_searched_only_while_the_list_is_not_full(use, home):
+    def add(number, title, said):
+        chat = Chat(home, f"0199ffff-0000-7000-8000-{number:012}", title, "projects/planner", YESTERDAY - timedelta(days=number)).user(said).save()
+        Chat(home, "sub", "", "projects/planner", chat.at).user("Look around").agent("The zebra calendar.").save(sub="Scout", of=chat)
+
+    for number in range(19):
+        add(number, f"Chat {number}", "Is the calendar done?")
+    add(19, "Only its subagent", "Go on")
+    found = use("search_agent_chats", query="calendar")
+    assert found["matched"] == 20 and found["chats"][-1]["title"] == "Only its subagent" and found["complete"]
+    # One word asked and one said by a subagent still make the chat whole.
+    assert use("search_agent_chats", query="done zebra")["matched"] == 19
+    add(20, "The calendar", "Go on")
+    found = use("search_agent_chats", query="calendar")
+    assert found["chats"][0]["title"] == "The calendar" and found["matched"] == 20 and not found["complete"]
+    assert use.result.summary == "Searched agent chats for calendar: at least 20 chats"
+
+
 def test_a_slip_inside_a_key_is_not_told(use, home):
     said = f"use {KEY.replace('Zx9', 'calander-', 1)} as it stays"
     _chats(home, ("Settings", lambda chat: chat.user(said).agent("Yes.")), ("More settings", lambda chat: chat.user(said).agent("The calendar.")))

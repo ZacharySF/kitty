@@ -485,26 +485,49 @@ fn look(log: &Log, words: &Words, typos: &Typos, request: &Request, deadline: &D
     (found.exact() | found.mistyped() != 0).then_some(found)
 }
 
-fn search(request: &Request) -> Result<Value, String> {
-    let (deadline, words, typos) = (Deadline::new(request.deadline_ms), Words::new(&request.words)?, Typos::new(&request.words));
-    let logs = find(&request.sources, true);
-    let (next, matches) = (AtomicUsize::new(0), Mutex::new(HashMap::<(u8, &str), Match>::new()));
+/// Calls `each` with the logs in their order, on every thread, while `go` says so.
+fn every<'l>(logs: &[&'l Log], go: impl Fn() -> bool + Sync, each: impl Fn(&'l Log) + Sync) {
+    let next = AtomicUsize::new(0);
     std::thread::scope(|scope| {
         for _ in 0..threads() {
             scope.spawn(|| {
-                while !deadline.over() {
+                while go() {
                     let Some(log) = logs.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
-                    if request.from.is_some_and(|from| log.changed < from) {
-                        continue;
-                    }
-                    if let Some(found) = look(log, &words, &typos, request, &deadline) {
-                        matches.lock().expect("no reader panics").entry((log.agent as u8, &log.id)).or_default().join(found);
-                    }
+                    each(log);
                 }
             });
         }
     });
-    let read = next.into_inner().min(logs.len());
+}
+
+fn search(request: &Request) -> Result<Value, String> {
+    let (deadline, words, typos) = (Deadline::new(request.deadline_ms), Words::new(&request.words)?, Typos::new(&request.words));
+    let logs = find(&request.sources, true);
+    let (matches, titles, read) = (Mutex::new(HashMap::<(u8, &str), Match>::new()), AtomicUsize::new(0), AtomicUsize::new(0));
+    let go = || titles.load(Ordering::Relaxed) < request.limit && !deadline.over();
+    let look_at = |log| {
+        read.fetch_add(1, Ordering::Relaxed);
+        if let Some(found) = look(log, &words, &typos, request, &deadline) {
+            titles.fetch_add(usize::from(found.title == words.all()), Ordering::Relaxed);
+            matches.lock().expect("no reader panics").entry((log.agent as u8, log.id.as_str())).or_default().join(found);
+        }
+    };
+    let (chats, mut subs): (Vec<&Log>, Vec<&Log>) = logs.iter().filter(|log| request.from.is_none_or(|from| log.changed >= from)).partition(|log| log.sub.is_empty());
+    let wanted = chats.len() + subs.len();
+    // Newest first, until the list is full of titles with every word: nothing older comes before those.
+    every(&chats, go, look_at);
+    // Most of the bytes are subagents' logs, and those say nothing that puts a chat among the first: they are read only
+    // while the list is not full, and not for a chat where every word was said already.
+    {
+        let matches = matches.lock().expect("no reader panics");
+        let whole = |found: &Match| found.exact() | found.mistyped() == words.all();
+        if matches.values().filter(|found| whole(found)).count() >= request.limit {
+            subs.clear();
+        }
+        subs.retain(|log| matches.get(&(log.agent as u8, log.id.as_str())).is_none_or(|found| !whole(found) || found.place() > 2));
+    }
+    every(&subs, go, look_at);
+    let read = read.into_inner();
     let mut matches = matches.into_inner().expect("no reader panics");
     let ranked = logs.iter().filter(|log| log.sub.is_empty()).filter_map(|log| {
         let found = matches.remove(&(log.agent as u8, log.id.as_str()))?;
@@ -532,7 +555,7 @@ fn search(request: &Request) -> Result<Value, String> {
         Value::Object(chat)
     }).collect();
     let chats = logs.iter().filter(|log| log.sub.is_empty()).count();
-    Ok(json!({ "chats": shown, "matched": matched, "all": chats, "logs": logs.len(), "read": read, "stopped": deadline.cut() }))
+    Ok(json!({ "chats": shown, "matched": matched, "all": chats, "logs": logs.len(), "read": read, "full": read < wanted && !deadline.cut(), "stopped": deadline.cut() }))
 }
 
 /// One chat as a conversation: what was said, a line per tool call, its subagents and the files they changed.
