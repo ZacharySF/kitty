@@ -9,8 +9,8 @@ import { box, write } from "./handwriting.js";
 setUp();
 const sheet = (page) => page.getByRole("region", { name: "Formula sheet" });
 const edge = (page) => page.locator("button.edge");
-/** To the short line at the right edge, as a mouse goes there. */
-const pointAt = async (page) => { const { x, y, width, height } = await edge(page).boundingBox(); await page.mouse.move(x - 40, y); await page.mouse.move(x + width / 2, y + height / 2, { steps: 3 }); await page.mouse.move(x + width / 2, y + height / 2 + 2); await sheet(page).waitFor(); await page.waitForTimeout(350); };
+/** To the short line at the right edge, as a hand goes there: it still moves while the sheet slides out under it. */
+const pointAt = async (page) => { const { x, y, width, height } = await edge(page).boundingBox(); await page.mouse.move(x - 40, y); await page.mouse.move(x + width / 2, y + height / 2, { steps: 3 }); for (let i = 1; i <= 8; i++) { await page.mouse.move(x + width / 2, y + height / 2 + 2 * i); await page.waitForTimeout(30); } await sheet(page).waitFor(); await page.waitForTimeout(350); };
 const kinds = (doc) => doc.elements.map((e) => e.kind);
 /** The samples of a box drawn by hand around (l, t, r, b). */
 const boxing = (l, t, r, b) => {
