@@ -4,7 +4,7 @@ import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { startApp } from "./app.mjs";
-import { lifted } from "./notesPen.js";
+import { gone, lifted } from "./notesPen.js";
 import { fraction, line, write } from "./handwriting.js";
 import { bounds, pointsOf } from "../src/lib/notesCanvas.ts";
 
@@ -95,6 +95,7 @@ describe("a loop that is held still", () => {
     const box = await answer.boundingBox(), room = bounds(formula), stage = await page.locator(".canvas-stage").boundingBox();
     assert.ok(Math.abs(box.x - stage.x - (room.x + room.w + 16 + 26)) < 12 && Math.abs(box.y + box.height / 2 - stage.y - (room.y + room.h / 2)) < 12, JSON.stringify([box, room]));
     assert.equal((await elements()).length, formula.length + other.length, "the loop is no ink");
+    await gone(page);
     await page.mouse.click(stage.x + 1100, stage.y + 560);
     await until(async () => (await answer.count()) === 0, "a press beside it lets it go");
   });
