@@ -763,7 +763,7 @@ what your best-fitting resume names or one of your facts backs. The search wants
 wherever it stands: title, company, place or a skill the posting names. `"In quotes"` stands
 together, `-senior` is left out, and `swe`, `ml` or `nyc` mean their long names.
 
-**Filters** are those of [Kaleb Kim's index](https://intern.kalebkim.dev), each choice with
+**Filters** are those of [Kaleb Kim's index](https://khobu.com), each choice with
 how many jobs it would show: type, when it was posted, season, pay, place and state, your year,
 deadline, what to leave out (citizens only, a clearance, no visa sponsorship, a GPA above yours),
 skills, major, field, extras and company. The order is there too. What is on stands under the
@@ -853,7 +853,7 @@ you as the source. A fact marked `confidential` is never offered for a page.
 exported only when a fact names the same one and its `source` holds a link: the badge, or the page
 that verifies it. **Review** says which are missing. One you still work on may say "in progress".
 
-- **Review** is [Kaleb Kim's resume review](https://intern.kalebkim.dev/resume) beside your lines. It
+- **Review** is [Kaleb Kim's resume review](https://khobu.com/reviewer/) beside your lines. It
   holds the resume against one of 590 roles, a job from your list, or a job description you paste;
   it starts with the role the resume is called after, and keeps the one you choose. At the top are
   **Fit** and **Quality**, then what Fit is made of: requirements, visibility, relevance and clarity,
@@ -891,9 +891,9 @@ files are in `~/.local/share/kitty/resumes/`.
 **Without rika!** the same page runs on Python alone, for example out of Kaleb's repository:
 `python3 packages/resume-editor/edit.py`. It has no jobs, tracks or Rika, and opens the same files.
 
-**Fit and Quality** are the score of [Kaleb Kim's internships project](https://github.com/kalebtkim/internships),
+**Fit and Quality** are the score of [Kaleb Kim's internship search](https://khobu.com),
 worked out here on the page as it is drawn; the same PDF gets the same numbers on
-[his site](https://intern.kalebkim.dev/resume), within a point. It is a judgement with a range:
+[his site](https://khobu.com/reviewer/), within a point. It is a judgement with a range:
 nothing links it to interviews. Low numbers are normal, so read the line beside it, which says how
 many real resumes in the field score lower. Fit blends how much of what is asked for your lines
 show with how much of that 400 simulated recruiters see in 20 seconds; work of another kind, an
@@ -1816,13 +1816,14 @@ uv run kitty discover -s local_employers -s starbucks # configured nearby part-t
 uv run kitty discover --quick -s kaleb_index      # what is new this hour
 ```
 
-`kaleb_index` is the list behind [kalebtkim/internships](https://github.com/kalebtkim/internships):
-about 33,000 US internships from employers' own boards, republished every few minutes. Your
+`kaleb_index` is the list behind [khobu.com](https://khobu.com): about 33,000 US internships from
+employers' own boards, republished every few minutes. Its owner gives out the address. Your
 tracks decide which of them become jobs, as with every other source. The list gives facts and a
 link, not the posting's text, so `kitty refresh --missing-text` reads the text from the
 employer's page afterwards. If the list changes its layout or comes back far too short, Sources
-shows an error and no job closes. To switch it on in a workspace that has its own configuration,
-copy `kaleb_index` from `config/sources.yaml.example` and add it to the `sources` of your tracks.
+shows an error and no job closes. To switch it on, copy `kaleb_index` from
+`config/sources.yaml.example`, set `enabled: true` and `options: {address: "https://…"}`, and add
+it to the `sources` of your tracks.
 
 A posting on two lists is one job with two sources: when both name the same address (with or
 without a language, a form or tracking in it), or the same company, title and term and share a
@@ -1983,15 +1984,16 @@ if necessary. In Inbox, `w` shows older new jobs.
 To keep finding jobs without you, run discovery on a timer:
 
 ```bash
-uv run kitty schedule print                  # home-manager block (NixOS), 07:00, 17:00 and hourly
+uv run kitty schedule print                  # home-manager block (NixOS), 07:00 and 17:00
 uv run kitty schedule print --format systemd # or plain systemd user units / --format cron
+uv run kitty schedule print --hourly         # and a small job each hour for kaleb_index
 uv run kitty schedule print --with-triage    # opt into capped paid triage with the configured provider
 ```
 
 The generated schedule runs every enabled discovery source, including DereC4 and
 hiring.cafe when enabled in `config/sources.yaml`; it never installs itself. Each run then
-reads up to 100 missing posting texts. Every hour a second, small job looks at `kaleb_index` only
-(`--quick`: it only adds and updates; closing what is gone stays with the full run). Running
+reads up to 100 missing posting texts. With `--hourly` a second, small job looks at `kaleb_index`
+only (`--quick`: it only adds and updates; closing what is gone stays with the full run). Running
 discovery does not get in the way of using rika!: it saves for about a second at a time.
 Without `--with-triage`, newly generated schedules omit paid Jev/OpenRouter and
 Anthropic requests. Discovery itself needs no paid inference; an existing schedule

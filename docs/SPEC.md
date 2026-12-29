@@ -638,13 +638,14 @@ Stage 1: done.
   Checks: `uv run pytest tests/test_cram.py tests/test_study.py tests/test_study_parity.py
   tests/test_migrations.py`; `web/tests/cram.browser.test.mjs`,
   `web/tests/classes.browser.test.mjs`.
-- 2026-12-27: source `kaleb_index` (first in discover order) reads kalebtkim/internships from the
-  files of its GitHub release `data`: `meta.json` names the current `us-<stamp>.json`, one list per
+- 2026-12-27: source `kaleb_index` (first in discover order) reads the list of kalebtkim/internships at
+  `options.address` in `sources.yaml` (its repository is private since 2026-12-28, so the example is
+  off and has no address): `meta.json` names the current `us-<stamp>.json`, one list per
   column. A missing column, columns of unequal length or fewer than 3,000 rows is an error. It is a
   complete snapshot, so a posting that leaves it counts as a missed run. `raw.salary`, `years`, `gpa`
   and `category` keep what it states; juniors or seniors only becomes an eligibility note.
-  `kitty refresh --missing-text` and `kitty discover --quick` serve it, and `kitty schedule print`
-  adds an hourly job with both. Discovery saves in turns of about a second (`SAVE_SECONDS`), each
+  `kitty refresh --missing-text` and `kitty discover --quick` serve it, and `kitty schedule print
+  --hourly` adds an hourly job with both. Discovery saves in turns of about a second (`SAVE_SECONDS`), each
   one a transaction that reserves the writer first: SQLite refuses a transaction that has read and
   then wants to write after somebody else saved, at once and whatever the timeout ("database is
   locked"). Judging stored jobs again reads and decides outside a transaction and leaves a job that

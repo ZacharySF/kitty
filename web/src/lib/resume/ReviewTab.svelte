@@ -111,7 +111,7 @@
   const lines = $derived(fit?.lines ?? (against?.kind === "counted" ? null : answer?.lines) ?? null);
   const title = $derived(!against ? "Finding its role…" : against.kind === "job" ? against.job.title : against.kind === "posting" ? against.text.trim().split("\n")[0].slice(0, 90) : against.kind === "track" ? `${against.name} jobs` : against.name);
   const said = $derived(fit?.from || answer?.said || "");
-  const source = $derived(against?.kind === "counted" ? "https://github.com/kalebtkim/internships#reviewer" : answer?.url);
+  const source = $derived(against?.kind === "counted" ? "https://khobu.com/reviewer/" : answer?.url);
 
   /* ---- what to do ---- */
 
@@ -226,7 +226,7 @@
   </div>
   {#if against?.kind === "counted"}
     {#if start.tracks && !alone}<button type="button" class="button" onclick={() => against.kind === "counted" && seekJobs(against.name)}>Find jobs like this</button>
-    {:else}<a href="https://intern.kalebkim.dev/#role={fit?.search}" target="_blank" rel="noreferrer">Open internships like this</a>{/if}
+    {:else}<a href="https://khobu.com/#role={fit?.search}" target="_blank" rel="noreferrer">Open internships like this</a>{/if}
   {/if}
 </div>
 

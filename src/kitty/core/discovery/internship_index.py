@@ -1,10 +1,11 @@
 """kalebtkim/internships: an index of US internships that undergraduates can apply to.
 
-Its GitHub Action reads employers' own job boards and many lists, drops what is
-abroad, graduate-only or closed, and republishes the rest every few minutes as
-files of the release "data". meta.json names the current us-<stamp>.json and the
-vocabularies; that file holds one list per column, as emit() in the project's
-pipeline/build.py writes it. Two older builds stay up, so the named file is there.
+It reads employers' own job boards and many lists, drops what is abroad,
+graduate-only or closed, and republishes the rest every few minutes. Where, its
+owner says: `options.address` in sources.yaml. meta.json there names the current
+us-<stamp>.json and the vocabularies; that file holds one list per column, as
+emit() in the project's pipeline/build.py writes it. Two older builds stay up, so
+the named file is there.
 
 The index has no posting text, only facts read from it (class years, pay, GPA,
 deadline, term) and a link, usually to the employer. Text comes from the
@@ -24,7 +25,6 @@ from kitty.core.discovery.http import HttpError, RateLimited
 from kitty.core.discovery.text import season_from, unix_to_iso
 from kitty.dates import parse, to_iso
 
-BASE = "https://github.com/kalebtkim/internships/releases/download/data/"
 COLUMNS = ("id", "co", "t", "loc", "wp", "hr", "post", "dl", "lv", "ug", "cat", "term", "gpa", "src", "url")
 #: The project refuses to publish fewer postings, so a shorter file is a broken one.
 FEWEST_ROWS = 3000
@@ -105,10 +105,14 @@ class InternshipIndexAdapter:
         self.ctx = ctx
 
     def fetch(self, since: datetime | None) -> AdapterResult:
-        http = self.ctx.http_for(self.name)
+        source = self.ctx.config.sources.sources.get(self.name)
+        address = source.options.get("address") if source else None
+        if not address:
+            return AdapterResult([], "error", "no address in sources.yaml kaleb_index.options.address")
+        base, http = f"{address.rstrip('/')}/", self.ctx.http_for(self.name)
         try:
-            meta = http.get_json(BASE + "meta.json")
-            jobs, stats = parse_index(meta, http.get_json(BASE + meta["sets"]["us"]["file"]))
+            meta = http.get_json(base + "meta.json")
+            jobs, stats = parse_index(meta, http.get_json(base + meta["sets"]["us"]["file"]))
         except RateLimited as exc:
             return AdapterResult([], "rate_limited", str(exc))
         except (HttpError, ValueError, LookupError, TypeError) as exc:

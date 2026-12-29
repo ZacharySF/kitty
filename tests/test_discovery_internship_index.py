@@ -1,4 +1,4 @@
-"""kaleb_index (github.com/kalebtkim/internships) against a small made-up copy of its files."""
+"""kaleb_index (kalebtkim/internships) against a small made-up copy of its files."""
 
 import copy
 import json
@@ -12,10 +12,11 @@ from kitty.core import jobs as jobs_core
 from kitty.core.discovery import internship_index
 from kitty.core.discovery.context import DiscoverContext
 from kitty.core.discovery.http import PoliteHttp, RateLimited
-from kitty.core.discovery.internship_index import BASE, InternshipIndexAdapter
+from kitty.core.discovery.internship_index import InternshipIndexAdapter
 from kitty.core.discovery.pipeline import run_discover
 from fakes import FakeHttp
 
+BASE = "https://list.example.invalid/"
 META = {
     "stamp": "6b30ccd1",
     "levels": ["High school", "Freshman", "Sophomore", "Junior", "Senior", "Master's", "PhD", "MBA", "Law", "Health professions"],
@@ -48,8 +49,21 @@ def _fetch(workspace, http):
 
 
 @pytest.fixture(autouse=True)
-def small(monkeypatch):
+def options(monkeypatch, workspace):
     monkeypatch.setattr(internship_index, "FEWEST_ROWS", 3)
+    options = workspace.config.sources.sources["kaleb_index"].options
+    options["address"] = BASE
+    return options
+
+
+def test_the_list_is_read_where_sources_yaml_says_it_is(workspace, options):
+    options["address"] = BASE.rstrip("/")
+    assert _fetch(workspace, _http()).status == "ok"
+
+    del options["address"]
+    http = _http()
+    unknown = _fetch(workspace, http)
+    assert unknown.status == "error" and "kaleb_index.options.address" in unknown.error and not http.calls
 
 
 def test_every_row_becomes_a_posting_with_what_the_index_knows(workspace):
