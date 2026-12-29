@@ -6,7 +6,7 @@ import { hitIcon, hitLabel, hitTarget, markName, nameRank, oneLine, searchGroups
 
 const hit = (kind, id, view = 'notes') => ({ kind, id, title: 'T', title_marks: [['T', false]], snippet: [], view, match: 'word' });
 
-test('the query is encoded, the limit sent, and what looks alike asked for once', () => {
+test('the query is encoded, the limit sent, and events of one name asked for once', () => {
   assert.equal(searchPath('café & co', 6), '/search?q=caf%C3%A9%20%26%20co&limit=6&once=1');
 });
 

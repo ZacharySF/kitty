@@ -1309,8 +1309,8 @@ kitty index rebuild               # replace every document from the current data
 
 `GET /api/search?q=<text>[&limit=1-200][&kinds=note_page,job,…][&once=1]` returns `{query, hits, total,
 truncated}`; each hit has `kind`, `id`, `title`, `title_marks` and `snippet` (`[[text, is_hit], …]`
-runs), `view` and `match` (`word` or `substring`). With `once=1`, as the search field asks, records that would look the
-same in a list are one hit: of events the next one. `GET
+runs), `view` and `match` (`word` or `substring`). With `once=1`, as the search field asks, events of one name are one
+hit: the next one. `GET
 /api/atlas/sections/<notes|study|flashcards|jobs>?search=<text>` returns matching records as graph
 nodes with their hubs, titles only.
 

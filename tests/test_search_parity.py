@@ -199,7 +199,7 @@ def test_the_front_answers_search_as_python_does(workspace):
         assert running.request("/api/search", {"q": "alpha"}) == (404, {"error": "API route not found"})
 
 
-def test_what_looks_alike_in_a_list_is_one_hit(workspace):
+def test_events_of_one_name_are_one_hit_in_a_list(workspace):
     """`once`: a class with a weekly series and an odd day is two events of one name, and one line of the search field."""
     conn = workspace.conn
     now = datetime.now(UTC).replace(microsecond=0)
@@ -229,6 +229,10 @@ def test_what_looks_alike_in_a_list_is_one_hit(workspace):
     assert len(hits) == 5, "one line for several events leaves no line empty"
     assert sorted((hit["kind"], hit["title"]) for hit in hits) == [("calendar_event", title) for title in ("PHYS 206", "PHYS 206 exam", "PHYS notes", "PHYS sheet")] + [("calendar_task", "PHYS 206")]
     assert odd not in [hit["id"] for hit in hits]
+    # Two notes of one name are two notes: both are found.
+    book = notes.create_notebook(conn, "Spring")["id"]
+    pages = {notes.create_page(conn, book, "PHYS lecture 4")["id"] for _ in range(2)}
+    assert {hit["id"] for hit in ask("phys lecture") if hit["kind"] == "note_page"} == pages
     # Found by what they say, two of one name differ in the list.
     event("Reading", 1, description="Chapter on zymurgy")
     event("Reading", 2, description="More zymurgy, chapter two")
