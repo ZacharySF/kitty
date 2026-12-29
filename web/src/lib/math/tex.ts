@@ -77,6 +77,14 @@ export function setTex(source: string): string {
   return katex.renderToString(source, { throwOnError: false, output: "html", strict: "ignore", trust: ({ command }) => command === "\\htmlClass" });
 }
 
+const FACES: Record<string, string> = { "double-struck": "bb", script: "cal", fraktur: "frak" };
+/** The sign a command prints, as text, and the face of a letter that has one. */
+export function signOf(tex: string): { s: string; as?: string } {
+  const [, face, s = ""] = /<m[ion](?: mathvariant="([^"]*)")?[^>]*>([^<]*)<\/m[ion]>/.exec(katex.renderToString(tex, { throwOnError: false, output: "mathml", strict: "ignore" })) ?? [], as = FACES[face];
+  const text = s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&") || tex.replace(/^\\/, "");
+  return as ? { s: text, as } : { s: text };
+}
+
 const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Escaped text with `**bold**`, `*italic*`/`_italic_` and `` `code` ``. */
