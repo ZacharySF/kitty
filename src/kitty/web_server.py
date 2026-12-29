@@ -171,7 +171,7 @@ EXTENSIONS: tuple[tuple[str | None, str], ...] = (
     ("learnharness", "web_learnharness"), ("workspace", "web_blocks"),
     ("workspace", "web_mirror"), (None, "web_desktop"), (None, "web_clients"), (None, "web_agents"),
     (None, "web_devices"), (None, "web_reposync"), (None, "web_backup"), (None, "web_phone"), (None, "web_connect"), (None, "web_search"), (None, "web_effects_worker"),
-    (None, "web_account"), (None, "web_rika"), (None, "web_goals"), (None, "web_rika_mail"), (None, "web_rika_reach"), ("applyai", "web_rika_learnings"),
+    (None, "web_account"), (None, "web_rika"), (None, "web_goals"), (None, "web_rika_mail"), (None, "web_rika_reach"), (None, "web_rika_hand"), ("applyai", "web_rika_learnings"),
     ("terminal", "web_agent_skills"), ("terminal", "web_terminal"),
     (None, "web_external_modules"),
 )

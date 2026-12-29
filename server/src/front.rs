@@ -508,7 +508,7 @@ impl Front {
         if let Some(answer) = crate::rika::pictures::route(self, &target, &forward_target, method == Method::HEAD, mutation || upgrade) { return answer; }
         if let Some(answer) = crate::terminal::route(self, &target, &request, mutation, upgrade) { return answer; }
         if !mutation && !upgrade && crate::search::owns(&target.path) {
-            return Ok(send_json(StatusCode::OK, &crate::search::answer(self.bootstrap.db_path(), &self.workspace, &forward_target).await?, method == Method::HEAD));
+            return Ok(send_json(StatusCode::OK, &crate::search::answer(self.bootstrap.db_path(), self.bootstrap.root(), &self.workspace, &forward_target).await?, method == Method::HEAD));
         }
         if !mutation && !upgrade && crate::documents::original_id(&target.path).is_some() {
             let target = parse_target(&forward_target)?;

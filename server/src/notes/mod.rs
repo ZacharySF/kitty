@@ -8,6 +8,7 @@
 //! ```text
 //! GET  /api/notes?search=                       folders, notebooks, up to 500 pages, preferences
 //! GET  /api/notes/formulas?subject_id=<n>|none  the boxes on a class's pages, with what they hold
+//! GET  /api/notes/hand/{next, spot}, /api/notes/pages/<n>/hand and its writes: what was read of the handwriting (hand.rs)
 //! GET  /api/notes/tags                          canvas cards and outline blocks with tags
 //! GET  /api/notes/pages/<n>[/export]            a page (its canvas document), or its portable copy
 //! GET  /api/notes/pages/<n>/blocks              the outline with revision, references, citation counts
@@ -31,6 +32,7 @@
 pub(crate) mod canvas;
 mod files;
 mod formulas;
+pub(crate) mod hand;
 mod library;
 mod outline;
 mod sounds;
@@ -61,7 +63,7 @@ const MAX_PAGES: i64 = 500;
 const MAX_BLOCKS: i64 = 2000;
 const MAX_PEN_CHECK: usize = 4 * 1024 * 1024;
 
-static PAGE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/api/notes/pages/([1-9][0-9]{0,15})(/blocks|/mentions|/map|/export|/viewport|/delete|/organize|/box|/sound)?$").expect("valid"));
+static PAGE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/api/notes/pages/([1-9][0-9]{0,15})(/blocks|/mentions|/map|/export|/viewport|/delete|/organize|/box|/sound|/hand|/hand/settle|/hand/date)?$").expect("valid"));
 static FOLDER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/api/notes/folders/([1-9][0-9]{0,15})(/delete)?$").expect("valid"));
 static NOTEBOOK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/api/notes/notebooks/([1-9][0-9]{0,15})$").expect("valid"));
 static CONTEXTS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/api/notes/blocks/([0-9a-f-]{36})/contexts$").expect("valid"));
@@ -173,7 +175,7 @@ fn get(ctx: &Ctx, call: &Call) -> Done<Option<Value>> {
     let path = call.path;
     if let Some(found) = PAGE.captures(path) {
         let suffix = found.get(2).map_or("", |m| m.as_str());
-        if !matches!(suffix, "" | "/blocks" | "/mentions" | "/map" | "/export") {
+        if !matches!(suffix, "" | "/blocks" | "/mentions" | "/map" | "/export" | "/hand") {
             return Ok(None);
         }
         query_keys(call, &[], &[])?;
@@ -182,6 +184,7 @@ fn get(ctx: &Ctx, call: &Call) -> Done<Option<Value>> {
             "/blocks" => outline::get_blocks(conn, number)?,
             "/mentions" => outline::mentions(conn, number)?,
             "/map" => library::page_map(conn, number)?,
+            "/hand" => hand::of_page(conn, ctx.root, number)?,
             "/export" => files::export_page(conn, &ctx.root.join("data"), number)?,
             _ => library::page(conn, number)?,
         }));
@@ -205,6 +208,14 @@ fn get(ctx: &Ctx, call: &Call) -> Done<Option<Value>> {
         "/api/notes/formulas" => {
             query_keys(call, &["subject_id"], &["subject_id"])?;
             Ok(Some(formulas::sheet(conn, call.get("subject_id"))?))
+        }
+        "/api/notes/hand/next" => {
+            query_keys(call, &[], &[])?;
+            Ok(Some(hand::next(conn, ctx.root)?))
+        }
+        "/api/notes/hand/spot" => {
+            query_keys(call, &["line"], &["line"])?;
+            Ok(Some(hand::spot(conn, ctx.root, call.get("line"))?))
         }
         "/api/notes/tags" => {
             query_keys(call, &[], &[])?;
@@ -232,6 +243,9 @@ fn post(ctx: &Ctx, path: &str, body: &Map<String, Value>) -> Done<Option<Value>>
             }
             "/organize" => library::organize_page(conn, number, body)?,
             "/box" => formulas::keep(conn, number, body)?,
+            "/hand" => hand::keep(conn, ctx.root, number, body)?,
+            "/hand/settle" => hand::settle(conn, ctx.root, number, body)?,
+            "/hand/date" => hand::date(conn, ctx.root, number, body)?,
             "/sound" => sounds::add(conn, &ctx.root.join("data"), number, body)?,
             "/viewport" => {
                 body_keys(body, &["revision", "viewport"], &["revision", "viewport"])?;

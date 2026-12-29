@@ -19,7 +19,7 @@ const then = (p: Matrix, q: Matrix): Matrix => [q[0] * p[0] + q[2] * p[1], q[1] 
 /** `part` (0…1) of the way there. */
 export const partly = (m: Matrix, part: number): Matrix => m.map((value, i) => SAME[i] + (value - SAME[i]) * part) as unknown as Matrix;
 
-type Stroke = Mark & { id: string };
+export type Stroke = Mark & { id: string };
 /** One sign, or several strokes that keep their places to each other. */
 type Unit = Mark & { of: Stroke[]; whole: boolean };
 const unitOf = (of: Stroke[], whole = false): Unit => ({ ...markOf(of.flatMap((mark) => mark.line)), of, whole });
@@ -221,11 +221,9 @@ export function neaten(elements: readonly CanvasElement[]): Map<string, Matrix> 
   }
   return out;
 }
-function once(all: Stroke[]): Map<string, Matrix> {
-  const out = new Map<string, Matrix>();
-  const tall = heightOf(all), still = drawings(all, tall), written = all.filter((mark) => !still.has(mark));
-  if (!written.length) return out;
-  type Block = Line & { room: Mark; size: number; ways: Map<Stroke, Matrix>; on?: Block };
+type Block = Line & { room: Mark; size: number; ways: Map<Stroke, Matrix>; on?: Block };
+/** The lines of what was written, each with its own size; `on`: a short row that belongs to another line's sign. */
+function blocksOf(written: Stroke[], tall: number): Block[] {
   const blocks = linesOf(pieces(written, tall), tall).map((line): Block => { const room = markOf(line.units.flatMap((unit) => unit.line)); return { ...line, room, size: heightOf(line.units.flatMap((unit) => unit.of)), ways: new Map() }; });
   // A short row right over or under a large sign belongs to it: the limits of a sum, what is written small under a word.
   for (const small of blocks) {
@@ -238,6 +236,19 @@ function once(all: Stroke[]): Map<string, Matrix> {
       }
     }
   }
+  return blocks;
+}
+/** The lines of writing, each by its strokes: a sum with its limits is one, a drawing is none. A row as long and high as a line is one of its own, however near. */
+export function writtenLines(all: Stroke[]): Stroke[][] {
+  const tall = heightOf(all), still = drawings(all, tall), blocks = blocksOf(all.filter((mark) => !still.has(mark)), tall);
+  for (const block of blocks) if (block.on && block.units.length > 6 && block.size > 0.75 * block.on.size) block.on = undefined;
+  return blocks.filter((block) => !block.on).map((block) => [block, ...blocks.filter((other) => other.on === block)].flatMap(({ units }) => units.flatMap((unit) => unit.of)));
+}
+function once(all: Stroke[]): Map<string, Matrix> {
+  const out = new Map<string, Matrix>();
+  const tall = heightOf(all), still = drawings(all, tall), written = all.filter((mark) => !still.has(mark));
+  if (!written.length) return out;
+  const blocks = blocksOf(written, tall);
   for (const block of blocks) if (!block.on) block.ways = evened(block.units, block.size > 0.5 * tall ? Math.max(block.size, 0.6 * tall) : tall) ?? new Map();
   for (const block of blocks) if (block.on) {
     const host = block.on.units.reduce((a, b) => (apart(b, block.room) < apart(a, block.room) ? b : a)), way = block.on.ways.get(host.of[0]);
