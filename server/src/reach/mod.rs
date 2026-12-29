@@ -2,7 +2,8 @@
 //!
 //! One request as JSON on stdin, one answer on stdout, then it exits:
 //! `files` finds files by name or by what is in them, `chats` lists or searches the coding agents'
-//! session logs, `chat` reads one of them as a conversation and `usage` adds up what omp's logs cost.
+//! session logs, `chat` reads one of them as a conversation, `prompts` lists what the user typed to omp and `usage` adds
+//! up what omp's logs cost.
 //!
 //! It only looks. What may be read, and what is blanked before a model sees it, is decided in one
 //! place, `kitty.core.rika.guard`, which passes the folders to stay out of and checks every answer.
@@ -11,6 +12,8 @@
 mod chats;
 mod files;
 mod logs;
+mod prompts;
+mod typos;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -50,15 +53,24 @@ impl Deadline {
 pub struct Words {
     pub each: Vec<Regex>,
     pub any: Regex,
+    /// The lines worth reading where the user may have mistyped a word: with any of them, or with something they typed.
+    pub any_or_typed: Regex,
 }
+
+/// More words than anybody looks for, and few enough for a bit each.
+const MOST: usize = 16;
 
 impl Words {
     fn new(words: &[String]) -> Result<Self, String> {
+        if words.len() > MOST {
+            return Err(format!("use at most {MOST} words"));
+        }
         let build = |pattern: &str| {
             RegexBuilder::new(pattern).case_insensitive(true).unicode(!pattern.is_ascii()).build().map_err(|error| error.to_string())
         };
         let quoted: Vec<String> = words.iter().map(|word| regex::escape(word)).collect();
-        Ok(Self { each: quoted.iter().map(|word| build(word)).collect::<Result<_, _>>()?, any: build(&quoted.join("|"))? })
+        let any = quoted.join("|");
+        Ok(Self { each: quoted.iter().map(|word| build(word)).collect::<Result<_, _>>()?, any_or_typed: build(&format!("{any}|(?-i:{})", logs::TYPED))?, any: build(&any)? })
     }
 
     /// One bit for every word.
@@ -111,6 +123,7 @@ pub fn command() -> i32 {
             Some("files") => files::answer(serde_json::from_value(request).map_err(|error| error.to_string())?),
             Some("chats") => chats::answer(serde_json::from_value(request).map_err(|error| error.to_string())?),
             Some("chat") => chats::one(serde_json::from_value(request).map_err(|error| error.to_string())?),
+            Some("prompts") => prompts::answer(serde_json::from_value(request).map_err(|error| error.to_string())?),
             Some("usage") => chats::usage(serde_json::from_value(request).map_err(|error| error.to_string())?),
             _ => Err("unknown op".into()),
         }

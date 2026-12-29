@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import os
 import sqlite3
-from contextlib import closing
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -104,6 +103,25 @@ def _title(chat: dict) -> str:
     return _flat(chat["title"], 100) or "Untitled"
 
 
+def _words(query: str) -> list[str]:
+    """The words of a search, or its quoted phrases."""
+    return [part.strip() for part in query.split('"') if part.strip()] if '"' in query else query.split()
+
+
+def _fit(found: dict, typed: list[tuple[dict, str]]) -> dict:
+    """What a find lacks of the words, and which it has only mistyped, as {word: as typed}: `typed` has those of each
+    blanked text, and one that was in a key is not told."""
+    as_typed = {word: slip for slips, text in typed for word, slip in slips.items() if slip in text}
+    return {**({"missing": found["missing"]} if found["missing"] else {}), **({"typed_as": as_typed} if as_typed else {})}
+
+
+def _sure(found: list[dict]) -> str:
+    """What Rika has to say of finds that are not certain."""
+    return (" None has all the words: these have some of them, the most first, and `missing` names the ones each lacks. Tell the user that nothing "
+            "had all of them and that you are not sure." if any("missing" in one for one in found) else "") + (
+            " typed_as: the user mistyped that word there, so it is likely what they meant, not certain: say so." if any("typed_as" in one for one in found) else "")
+
+
 def _around(text: str, words: list[str]) -> str:
     """The blanked passage cut to what stands around the first of the words; empty when they stood only in a key."""
     text = " ".join(guard.blank(text).split())
@@ -155,7 +173,7 @@ def _list(ctx: Context, args: dict) -> Result:
 def _search(ctx: Context, args: dict) -> Result:
     zone, sources = zone_of(ctx.conn), _need_sources(args.get("agent"))
     query = args["query"]
-    words = [part.strip() for part in query.split('"') if part.strip()] if '"' in query else query.split()
+    words = _words(query)
     if not words:
         raise ToolError("Give at least one word to look for")
     answer = reach.ask({"op": "chats", "sources": sources, "words": words[:16], "project": args.get("project", ""), **_span(args, zone),
@@ -163,20 +181,24 @@ def _search(ctx: Context, args: dict) -> Result:
     chats = []
     for chat in _newest_of_each(answer["chats"]):
         # A hit that only matched inside a key says nothing, not even that it matched.
-        hits = [{**hit, "text": text} for hit in chat["hits"] if (text := _around(hit["text"], words))]
+        hits = [{**hit, "text": text} for hit in chat["hits"] if (text := _around(hit["text"], [*words, *hit["typed"].values()]))]
         title = _title(chat)
-        if not hits and not any(word.lower() in title.lower() for word in words):
+        if not hits and not any(word.lower() in title.lower() for word in (*words, *chat["title_typed"].values())):
             continue
         chats.append({
             "id": f"{chat['agent']}/{chat['id']}", "title": title, "folder": guard.shown(chat["folder"]), "last_used": _when(chat["to"], zone),
-            "found_in": chat["found_in"], "lines": [{
+            "found_in": chat["found_in"], **_fit(chat, [(chat["title_typed"], title), *((hit["typed"], hit["text"]) for hit in hits)]), "lines": [{
                 "who": hit["who"], "at": _when(hit["at"], zone), "text": hit["text"],
                 "link": guard.chat_link(chat["agent"], chat["id"], title, _day(hit["at"] or chat["to"], zone), hit["line"], hit["subagent"])} for hit in hits],
             "link": guard.chat_link(chat["agent"], chat["id"], title, _day(chat["to"], zone))})
-    more = answer["stopped"] or answer["matched"] > len(answer["chats"])
-    return Result(f"Searched agent chats for {query}: {_count(answer['matched'], 'chat')}{', stopped early' if answer['stopped'] else ''}", {
+    more = answer["stopped"] or answer["matched"] > len(answer["chats"]) or answer["full"]
+    partly = " with only some of the words" if any(chat["missing"] for chat in answer["chats"]) else ""
+    # A full list ends the search before every log was read: there may be more than were counted.
+    least = "at least " if answer["full"] else ""
+    return Result(f"Searched agent chats for {query}: {least}{_count(answer['matched'], 'chat')}{partly}{', stopped early' if answer['stopped'] else ''}", {
         "chats": chats, "matched": answer["matched"], "complete": not more,
-        "note": NOTE + " Best first: words in the title, then in what the user asked, then in what was said, then only in a tool's output; newest first in each."
+        "note": NOTE + " Best first: words in the title, then in what the user asked, then in what was said, then only in a tool's output; newest first in each, "
+        "and what has a word only mistyped after all that." + _sure(chats)
         + (" It stopped early, so older chats were not all looked at: say so, or give days or a project." if answer["stopped"] else "")})
 
 
@@ -214,35 +236,18 @@ def _read(ctx: Context, args: dict) -> Result:
 
 
 def _prompts(ctx: Context, args: dict) -> Result:
-    zone, span = zone_of(ctx.conn), _span(args, zone_of(ctx.conn))
-    where, values = ["1=1"], []
-    for word in args.get("query", "").split():
-        where.append("prompt LIKE ? ESCAPE '\\'")
-        values.append("%" + word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
-    if args.get("project"):
-        where.append("instr(lower(cwd), ?)")
-        values.append(args["project"].lower())
-    for bound, sign in (("from", ">="), ("to", "<")):
-        if span[bound] is not None:
-            where.append(f"created_at {sign} ?")
-            values.append(span[bound] // 1000)
-    rows = []
-    for folder in _folders("omp"):
-        path = folder / "history.db"
-        if path.is_file():
-            try:
-                with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=2)) as conn:
-                    rows += conn.execute(f"SELECT prompt, created_at, cwd, session_id FROM history WHERE {' AND '.join(where)}"
-                                         " ORDER BY created_at DESC LIMIT 100", values).fetchall()
-            except sqlite3.Error:
-                raise ToolError("omp's prompt history cannot be read") from None
-    rows.sort(key=lambda row: -row[1])
-    found = [{"at": _when(at * 1000, zone), "folder": guard.shown(cwd or ""), "text": _flat(prompt, 500),
-              **({"link": guard.chat_link("omp", session, _flat(prompt, 60), _day(at * 1000, zone))} if session else {})}
-             for prompt, at, cwd, session in rows[:60]]
+    zone = zone_of(ctx.conn)
+    histories = [folder / "history.db" for folder in _folders("omp") if (folder / "history.db").is_file()]
+    answer = reach.ask({"op": "prompts", "histories": histories, "words": _words(args.get("query", ""))[:16], "project": args.get("project", ""),
+                        **_span(args, zone), "limit": 60})
+    found = [{"at": _when(prompt["at"], zone), "folder": guard.shown(prompt["folder"]), "text": _flat(prompt["text"], 500),
+              **_fit(prompt, [(prompt["typed"], guard.blank(prompt["text"]))]),
+              **({"link": guard.chat_link("omp", prompt["session"], _flat(prompt["text"], 60), _day(prompt["at"], zone))} if prompt["session"] else {})}
+             for prompt in answer["prompts"]]
     about = f" about {args['query']}" if args.get("query") else ""
-    return Result(f"Read prompts typed to omp{about}: {len(found)} found", {
-        "prompts": found, "complete": len(rows) < 60, "note": NOTE + " omp keeps a prompt typed twice only once, with its first day."})
+    partly = " with only some of the words" if any("missing" in prompt for prompt in found) else ""
+    return Result(f"Read prompts typed to omp{about}: {len(found)} found{partly}", {
+        "prompts": found, "complete": answer["matched"] == len(found), "note": NOTE + " omp keeps a prompt typed twice only once, with its first day." + _sure(found)})
 
 
 def _files(ctx: Context, args: dict) -> Result:
@@ -279,16 +284,18 @@ TOOLS = (
     Tool("list_agent_chats", "List the user's chats with their coding agents (omp, Claude Code, Codex), newest first, with their first messages and "
          "the files the agent changed. For what they worked on: give first_day and last_day (yesterday is one day), or a project.",
          obj(project=_PROJECT, agent=_AGENT, **_DAYS, limit=integer("How many, default 20", maximum=50)), "read", _list, reach=True),
-    Tool("search_agent_chats", "Find which chats with coding agents were about something: all words must stand in the chat (title, messages, answers, "
-         "tool calls, subagents included).",
-         obj(("query",), query=string("Words, or a \"quoted phrase\"", maximum=300), project=_PROJECT, agent=_AGENT, **_DAYS), "read", _search, reach=True),
+    Tool("search_agent_chats", "Find which chats with coding agents were about something: the chats with all the words (title, messages, answers, "
+         "tool calls, subagents included), or, when none has them all, the ones with most of them, marked `missing`. The user types fast: words they mistyped "
+         "in a title or a message are found too.",
+         obj(("query",), query=string("The few words that tell it apart, spelled right, or a \"quoted phrase\"", maximum=300), project=_PROJECT, agent=_AGENT, **_DAYS), "read", _search, reach=True),
     Tool("read_agent_chat", "Read one chat with a coding agent as a conversation: the user's messages, the answers, one line per tool call, its "
          "subagents and every file changed.",
          obj(("id",), id=string("The chat's id from list_agent_chats or search_agent_chats", maximum=200),
              subagent=string("Read this subagent's own chat instead", maximum=300), line=integer("Begin at this line (a hit's, or next_line)")),
          "read", _read, reach=True),
-    Tool("list_agent_prompts", "List the prompts the user typed to omp, newest first, optionally with some words, a project or days.",
-         obj(query=string("Words that all stand in the prompt", maximum=300), project=_PROJECT, **_DAYS), "read", _prompts, reach=True),
+    Tool("list_agent_prompts", "List the prompts the user typed to omp, newest first, optionally with some words, a project or days. With words: first the "
+         "prompts that have them all, then the ones with a word mistyped; when none has them all, the ones with most of them, marked `missing`.",
+         obj(query=string("Words of the prompt, spelled right, or a \"quoted phrase\"", maximum=300), project=_PROJECT, **_DAYS), "read", _prompts, reach=True),
     Tool("list_agent_files", "List a coding agent's memories, skills, rules or settings, to read with read_file.",
          obj(("kind",), kind=string("Which", enum=("memories", "skills", "rules", "settings")), agent=string("The agent; default omp", enum=agent_skills.KINDS)),
          "read", _files, reach=True),

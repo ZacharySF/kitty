@@ -3,6 +3,7 @@
 //! omp, Claude Code and Codex each write a line of JSON per event. The formats are not stable
 //! interfaces: a line that says nothing known is skipped.
 
+use memchr::memmem;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -130,6 +131,20 @@ pub fn speaks(agent: Agent, line: &[u8]) -> bool {
 pub fn is_output(line: &[u8]) -> bool {
     let head = &line[..line.len().min(400)];
     [&b"\"role\":\"toolResult\""[..], b"\"type\":\"tool_result\"", b"_call_output\""].iter().any(|mark| head.windows(mark.len()).any(|part| part == *mark))
+}
+
+/// What stands in the JSON of a line that holds a title or what the user typed, as an expression: inside a text these
+/// quotes would be escaped.
+pub const TYPED: &str = r#""user"|title"|"user_message"|"summary""#;
+
+/// Whether a line with one of those marks is such a line of this agent's.
+pub fn is_typed(agent: Agent, line: &[u8]) -> bool {
+    let has = |mark: &[u8]| memmem::find(line, mark).is_some();
+    match agent {
+        Agent::Omp => has(b"\"user\"") || has(b"\"title\""),
+        Agent::Claude => (has(b"\"user\"") && !has(b"\"tool_result\"")) || has(b"-title\"") || has(b"\"summary\""),
+        Agent::Codex => has(b"\"user_message\""),
+    }
 }
 
 /// Everything one line says. `sub`: the log is a subagent's, so what its user says is a task.

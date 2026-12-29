@@ -1024,7 +1024,9 @@ look is listed under her reply.
   pictures, long ones in parts. A search takes about two seconds, newest first, and she says when it stopped early.
   It leaves out what ignore files list, `node_modules`, caches, build output and network drives.
 - **Agents:** chats by day, project or words, with subagents and changed files; the prompts you typed
-  to omp; memories, skills, rules and settings; what omp used, at list price.
+  to omp; memories, skills, rules and settings; what omp used, at list price. In titles and in what you
+  typed, a mistyped word counts too, after the exact ones. When nothing has all the words, she shows
+  what comes nearest and says that she is not sure.
 - **Writing:** she can create or change a text file in your home folder. You see the lines that go and
   come, and nothing is written before you approve. **Undo** works while the file is as she left it.
 
