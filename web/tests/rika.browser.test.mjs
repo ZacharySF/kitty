@@ -860,6 +860,7 @@ test("pictures stand small in the field, go along shrunk, and show small, then l
   assert.ok((await shown.first().boundingBox()).width <= 222);
   await shown.first().click();
   const dialog = page.getByRole("dialog", { name: "Picture" });
+  await page.waitForFunction(() => document.querySelector("dialog[open] img")?.naturalWidth);
   assert.ok((await dialog.locator("img").boundingBox()).width > 1000, "the pressed picture is not large");
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "hidden" });
