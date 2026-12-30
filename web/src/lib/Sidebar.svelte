@@ -2,6 +2,7 @@
   import { onMount, tick, type Snippet } from "svelte";
   import Icon from "./Icon.svelte";
   import { FULLSCREEN_ATTRIBUTE } from "./panelFullscreen";
+  import { onPageEdge } from "./notes/semester";
   import { landing, type Place, type PlaceSection } from "./places";
   import type { AnyView } from "./workspace";
 
@@ -127,7 +128,8 @@
   const reach = () => side.offsetLeft + (list === "open" ? REACH_LIST : REACH);
   /** The pointer is at the edge, by itself: the bar comes, unless the page is alone on the screen or a dialog stands before it. */
   function come() {
-    if (!armed || beside || document.documentElement.hasAttribute(FULLSCREEN_ATTRIBUTE) || dialog()) return;
+    // Above and below the line the edge of a drawing page brings his pages (notes/Edge.svelte).
+    if (!armed || beside || document.documentElement.hasAttribute(FULLSCREEN_ATTRIBUTE) || dialog() || onPageEdge(was, wasY)) return;
     out = over = true;
   }
   function moved(event: PointerEvent) {
@@ -159,7 +161,7 @@
   function left(event: PointerEvent) {
     if (phone) return;
     framed = false;
-    if (event.clientX < reach()) { if (!event.buttons && mouse(event)) { near = true; if (out) over = true; else come(); } }
+    if (event.clientX < reach()) { wasY = event.clientY; if (!event.buttons && mouse(event)) { near = true; if (out) over = true; else come(); } }
     else over = false;
   }
   function pressed(event: PointerEvent) {

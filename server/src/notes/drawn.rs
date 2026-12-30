@@ -61,14 +61,16 @@ fn pictures(folder: &Path) -> impl Iterator<Item = (String, i64, String, PathBuf
     })
 }
 
-/// `GET /api/notes/drawn`: every live page with ink. `ink` is how much room its strokes take, which grows with each sample.
+/// `GET /api/notes/drawn`: every live page with ink, and those of a class's meeting without any. `ink` is how much room the
+/// strokes take, which grows with each sample.
 pub fn listing(conn: &Connection, data_dir: &Path) -> Done<Value> {
     let mut rows = db::rows(conn, "SELECT r.id AS block, json_extract(r.properties,'$.number') AS id, r.text AS title, s.id AS subject_id, json_extract(r.properties,'$.meeting') AS meeting, \
-                                   json_extract(r.properties,'$.revision') AS revision, r.created_at AS created_at, SUM(octet_length(i.properties)) AS ink \
+                                   json_extract(r.properties,'$.revision') AS revision, r.created_at AS created_at, COALESCE(SUM(octet_length(i.properties)),0) AS ink \
                                    FROM blocks r JOIN blocks c ON c.parent_id=r.id AND c.type='canvas' AND c.deleted_at IS NULL \
-                                   JOIN blocks i ON i.parent_id=c.id AND i.type='ink' AND i.deleted_at IS NULL \
+                                   LEFT JOIN blocks i ON i.parent_id=c.id AND i.type='ink' AND i.deleted_at IS NULL \
                                    LEFT JOIN study_subjects s ON s.id=json_extract(r.properties,'$.subject_id') \
-                                   WHERE r.type='page' AND r.parent_id IS NULL AND r.deleted_at IS NULL GROUP BY r.id ORDER BY r.created_at, r.id", [])?;
+                                   WHERE r.type='page' AND r.parent_id IS NULL AND r.deleted_at IS NULL GROUP BY r.id \
+                                   HAVING ink>0 OR json_extract(r.properties,'$.meeting') IS NOT NULL ORDER BY r.created_at, r.id", [])?;
     let mut kept: HashMap<String, Value> = HashMap::new();
     if let Some(folder) = folder(data_dir, false)? {
         for (page, revision, look, path) in pictures(&folder) {

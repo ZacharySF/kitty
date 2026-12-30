@@ -53,7 +53,7 @@ export const pageId = (view: AnyView) => `go-${view.replaceAll("/", "-")}`;
 /** What one of the app's own addresses (`calendar`, `notes/12`) is on the board; null for Home and for none. */
 export function addressId(hash: string): string | null {
   const link = noteLink(hash);
-  if (link && link.id !== "new") return writtenId(link.view, link.id);
+  if (link && typeof link.id === "number") return writtenId(link.view, link.id);
   const view = viewFromHash(hash);
   return view && view !== "today" ? pageId(view) : null;
 }

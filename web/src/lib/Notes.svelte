@@ -45,7 +45,7 @@
     focusBlock=bid;
   }
   async function refreshReferences() {
-    if(!pane.active||!pageId||document.hidden)return;
+    if(!pane.active||pageId<=0||document.hidden)return;
     const id=pageId;
     try { const result=await api<BlocksResult>(`/notes/pages/${id}/blocks`);if(id!==pageId)return;blockReferences=result.references;citationCounts=result.citation_counts;outlineText=result.blocks.map(block=>block.text).join("\n");
       if(!dirty&&!saving&&result.revision!==pageRevision)await refreshPage(id);
@@ -181,7 +181,7 @@
   import { INKS } from "./ink/inks";
   import { straightened } from "./ink/shapes";
   import { prefersReducedMotion } from "./appearance";
-  import { SlideShow, TOP, laidOut, middleSlide, pictureOf, type Slide } from "./ink/slides";
+  import { LECTURE, SlideShow, TOP, laidOut, middleSlide, pictureOf, type Slide } from "./ink/slides";
   import NibMenu from "./ink/NibMenu.svelte";
   import BoxFlight from "./ink/BoxFlight.svelte";
   import Foot from "./ink/Foot.svelte";
@@ -215,12 +215,19 @@
   import { Unwriting } from "./ink/unwrite";
   import { Telling } from "./ink/wall";
   import { wall, writtenOf } from "./ink/wall.svelte";
+  import Beside from "./classes/Beside.svelte";
+  import { titleOf, type Meeting } from "./classes/meeting";
+  import { makeClassPage, watchSlides, type Found } from "./classes/page.svelte";
+  import { drawn as drawnPages } from "./notes/drawn.svelte";
+  import Edge from "./notes/Edge.svelte";
   let {
-    open, fresh = false, onopened, onchanged,
+    open, fresh = false, meeting = null, onopened, onchanged,
     revision = 0, demo = false, notebook = 0, pages = [], notebooks = [], allowAi = false, full = false, onedge,
   }: KindProps & {
     revision?: number;
     demo?: boolean;
+    /** With `open` null: the page of this meeting, which is made with the first stroke. */
+    meeting?: Meeting | null;
     /** Where a new page goes; 0: a new notebook. */
     notebook?: number;
     pages?: PageSummary[];
@@ -313,6 +320,8 @@
   /** Switches the page mode; leaving Map first saves the map, and stays if it cannot. */
   async function setMode(mode: NoteMode): Promise<boolean> {
     if (mode === noteMode) return true;
+    // To type on the page of a class or to map it, there has to be one.
+    if (pageId < 0 && !(await makeReal(true))) return false;
     if (noteMode === "map" && mapEditor && !(await mapEditor.flush())) {
       error ||= "The map could not save. Retry before leaving Map.";
       return false;
@@ -358,7 +367,7 @@
   $effect(() => {
     if (full && pageId && noteMode === "canvas") untrack(() => { if (!workspace?.querySelector(".canvas-side")?.contains(document.activeElement)) canvas?.focus({ preventScroll: true }); });
   });
-  useFocus(() => pageId ? { kind: "note_page", id: pageId, title: shownTitle(title.trim()) || "Untitled",
+  useFocus(() => pageId > 0 ? { kind: "note_page", id: pageId, title: shownTitle(title.trim()) || "Untitled",
     detail: notebooks.find((book) => book.id === notebookId)?.title || undefined } : null);
   // Never changed in place: what is another object is what changed, and only that is drawn and saved again.
   let doc = $state.raw<CanvasDocument>(emptyDocument()),
@@ -524,7 +533,8 @@
     saveStatus = "Unsaved changes";
     keepRecovery();
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => void saveContent(), 650);
+    // The page of a class is stored with its first stroke.
+    saveTimer = setTimeout(() => void saveContent(), pageId < 0 ? 0 : 650);
   }
   function resumeAutosave() {
     if (dirty && !blocked) {
@@ -549,6 +559,8 @@
       return;
     }
     if (!dirty || !pageId || gesture || blocked) return;
+    if (pageId < 0 && !(await makeReal())) return;
+    if (gesture) return;
     const id = pageId,
       generation = contentGeneration,
       document = doc,
@@ -593,6 +605,7 @@
     if (dirty && !blocked) await saveContent();
   }
   function scheduleView() {
+    if (pageId < 0) return;
     viewDirty = true;
     viewGeneration++;
     clearTimeout(viewTimer);
@@ -647,7 +660,8 @@
     await noteOutline?.flush();
     if (dirty) { error ||= "Save or export these local edits before switching pages."; return; }
     // What was still to be read of the page he leaves.
-    if (hand.on && pageId && id !== pageId) void readPage(pageId);
+    if (hand.on && pageId > 0 && id !== pageId) void readPage(pageId);
+    if (id !== pageId) pictureIt();
     opening = load(id);
     await opening;
   }
@@ -665,30 +679,9 @@
       outlineText=blockData.blocks.map(block=>block.text).join("\n");blockReferences=blockData.references;citationCounts=blockData.citation_counts;
       originals=[];
       void api<{originals:typeof originals}>(`/documents/originals?page_id=${id}`).then(result=>{if(pageId===id)originals=result.originals;}).catch(()=>{});
-      pageId = page.id;
-      pageSubject = page.subject_id ?? null;
+      begins = null;
+      take(page);
       void api(`/notes/pages/${page.id}/organize`,{visited:true}).catch(()=>{});
-      notebookId = page.notebook_id;
-      title = page.title;
-      pageUpdated = page.updated_at ?? "";
-      pageRevision = page.revision;
-      viewRevision = page.viewport_revision;
-      doc = kept = page.document;
-      view = page.viewport;
-      // Ink that was fresh when the page was left has settled.
-      born.clear();
-      layerId =
-        doc.layers.find((l) => l.visible && !l.locked)?.id ?? doc.layers[0].id;
-      selected = [];
-      undoStack = [];
-      redoStack = [];
-      dirty = false;
-      viewDirty = false;
-      blocked = false;
-      viewError = "";
-      saveStatus = "Saved locally";
-      summary = "";
-      summarySelection = "";
       try {
         const raw = sessionStorage.getItem(recoveryKey(id));
         if (raw) {
@@ -725,6 +718,120 @@
       loading = false;
       if (open === asked) onopened(pageId || null, title);
     }
+  }
+  function take(page: Page) {
+    pageId = page.id;
+    pageSubject = page.subject_id ?? null;
+    notebookId = page.notebook_id;
+    title = page.title;
+    pageUpdated = page.updated_at ?? "";
+    pageRevision = page.revision;
+    viewRevision = page.viewport_revision;
+    doc = kept = page.document;
+    view = page.viewport;
+    // Ink that was fresh when the page was left has settled.
+    born.clear();
+    layerId =
+      doc.layers.find((l) => l.visible && !l.locked)?.id ?? doc.layers[0].id;
+    selected = [];
+    undoStack = [];
+    redoStack = [];
+    dirty = false;
+    viewDirty = false;
+    blocked = false;
+    viewError = "";
+    saveStatus = "Saved locally";
+    summary = "";
+    summarySelection = "";
+  }
+
+  // ── The page of a class, before anything is on it (lib/classes) ─────────
+  /** The meeting whose page stands here since it was empty. While nothing is stored of it, `pageId` is -1. */
+  let begins = $state.raw<Meeting | null>(null), begun = $state(false);
+  /** The canvas has the keyboard without anyone having gone to it by key: no ring says so. */
+  let quiet = $state(false);
+  /** The slides that came by themselves; they are kept with the first stroke. */
+  let offered: readonly Slide[] | undefined;
+  /** They are on their way under the page. */
+  let arrives: ReturnType<typeof setInterval> | undefined;
+  function stand(next: Meeting) {
+    endShow();
+    copying.end();
+    pictureIt();
+    error = "";
+    begins = next;
+    begun = false;
+    offered = undefined;
+    take({ id: -1, notebook_id: notebook, title: titleOf(next), revision: 1, viewport_revision: 1, document: emptyDocument(), viewport: { x: 0, y: 0, zoom: 1 }, subject_id: next.subject });
+    outlineText = "";
+    noteMode = "canvas";
+    quiet = true;
+  }
+  let making: Promise<boolean> | null = null;
+  /** Makes the page of the class. `bare`: also with nothing on it. */
+  const makeReal = (bare = false) => (making ??= makePage(bare).finally(() => (making = null)));
+  async function makePage(bare: boolean): Promise<boolean> {
+    if (!bare && !doc.elements.length && doc.slides === offered && !outlineText) { dirty = false; return false; }
+    try {
+      const page = await makeClassPage<Page>(begins!, notebook, doc.slides);
+      pageId = page.id;
+      pageSubject = page.subject_id;
+      notebookId = page.notebook_id;
+      pageRevision = page.revision;
+      viewRevision = page.viewport_revision;
+      kept = page.document;
+      begun = true;
+      if (doc !== kept) dirty = true;
+      try { sessionStorage.removeItem(recoveryKey(-1)); } catch { /* It names no page. */ }
+      onopened(page.id, title);
+      scheduleView();
+      return true;
+    } catch (cause) {
+      error = (cause as Error).message;
+      blocked = true;
+      saveStatus = "Save failed — local edits preserved; export or retry";
+      return false;
+    }
+  }
+  /** The slides of the meeting come up under the empty page. */
+  function underlay({ file, pages }: Found) {
+    if (pageId >= 0 || begun || gesture || doc.slides?.length) return;
+    doc = kept = { ...doc, slides: laidOut(file, pages, [], [], LECTURE) };
+    offered = doc.slides;
+    const rests = { x: 0, y: 0, zoom: 1 };
+    if (prefersReducedMotion()) { view = rests; return; }
+    // Out of sight until the first is drawn.
+    view = { ...rests, y: height };
+    const since = performance.now();
+    arrives = setInterval(() => {
+      if (!slides.shown[0]?.pieces.length && performance.now() - since < 5000) return;
+      clearInterval(arrives);
+      arrives = undefined;
+      glide = { from: view, to: rests, began: performance.now(), long: 700 };
+      requestPaint(false);
+    }, 40);
+  }
+  /** The pen was quicker: he writes on what he sees. */
+  function writesFirst() {
+    if (pageId >= 0) return;
+    if (arrives) {
+      clearInterval(arrives);
+      arrives = undefined;
+      const { slides: _, ...rest } = doc;
+      doc = kept = rest;
+      offered = undefined;
+      view = { x: 0, y: 0, zoom: 1 };
+    } else if (glide) view = glide.to;
+    glide = null;
+  }
+  $effect(() => {
+    const next = begins;
+    if (!next || begun || pageId >= 0 || !pane.active) return;
+    return untrack(() => watchSlides(next, underlay));
+  });
+  /** What this page looks like, for finding it along the edge. */
+  function pictureIt() {
+    if (pageId > 0 && !dirty && doc.elements.some(isStroke)) void drawnPages.make(pageId, { document: doc, revision: pageRevision });
   }
   /** Saves what is pending, before another page or another kind takes this one's place. */
   export async function flush(): Promise<boolean> { return !pageId || loading || beforeSwitch(); }
@@ -808,6 +915,7 @@
     if (consumedPointers.size && event.pointerType === "touch") {
       event.preventDefault(); consumedPointers.add(event.pointerId); capture(event.pointerId); return;
     }
+    writesFirst();
     hover = freed = null;
     hand.point(null);
     hand.unlight();
@@ -1106,6 +1214,7 @@
     if (freed && Math.hypot(screen[0] - freed[0], screen[1] - freed[1]) > 6) startInk(event);
     if (gesture.mode === "draw" && live) {
       live.move(event);
+      if (begins && Math.hypot(dx, dy) > 4) begun = true;
       if (live.full) { dryInk(); startInk(event); }
     } else if (gesture.mode === "draw") {
       const e = doc.elements.find((e) => e.id === gesture!.id);
@@ -1528,6 +1637,12 @@
       event.stopPropagation();
       return;
     }
+    if (event.key.toLowerCase() === "g") {
+      edge?.toggle();
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (event.key.toLowerCase() === "u") {
       toggleRuler();
       event.preventDefault();
@@ -1729,7 +1844,7 @@
     }
     void openPage(pageId, true);
   }
-  const menu = $derived<OverflowItem[]>(!pageId ? [] : [
+  const menu = $derived<OverflowItem[]>(pageId <= 0 ? [] : [
     { label: "Mind map", checked: noteMode === "map", onselect: () => void setMode(noteMode === "map" ? "text" : "map") },
     ...(noteMode === "text" ? [
       { label: "Outline", checked: !outlineOff, onselect: toggleOutline },
@@ -1821,9 +1936,9 @@
     },
   };
   const GLIDES = 280;
-  let glide: { from: Viewport; to: Viewport; began: number } | null = null;
+  let glide: { from: Viewport; to: Viewport; began: number; long?: number } | null = null;
   function glideOn() {
-    const { from, to, began } = glide!, u = Math.min(1, (performance.now() - began) / GLIDES), part = 1 - (1 - u) ** 3;
+    const { from, to, began, long = GLIDES } = glide!, u = Math.min(1, (performance.now() - began) / long), part = 1 - (1 - u) ** 3;
     view = { ...view, x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part };
     if (u === 1) glide = null;
   }
@@ -1906,16 +2021,17 @@
   $effect(() => {
     void hearing.ended;
     const page = pageId;
-    if (!page || noteMode !== "canvas") { sounds = []; return; }
+    if (page <= 0 || noteMode !== "canvas") { sounds = []; return; }
     untrack(() => {
       const times = doc.elements.flatMap((e) => (isStroke(e) && e.at !== undefined ? [e.at] : [])), from = times.reduce((a, b) => Math.min(a, b), Infinity), to = times.reduce((a, b) => Math.max(a, b), 0);
       api<{ sounds: Sound[] }>(`/notes/sounds?page=${page}&from=${times.length ? from : 0}&to=${to}`).then((found) => { if (page === pageId) sounds = found.sounds; }, () => { /* The page is written on without them. */ });
     });
   });
   $effect(() => { if (hearing.problem) untrack(() => { error = hearing.problem; hearing.problem = ""; }); });
-  function record() {
+  async function record() {
     if (hearing.page !== null) { lingers(hearing.bars); void hearing.stop(); return; }
     endShow();
+    if (pageId < 0 && !(await makeReal(true))) return;
     void hearing.start(pageId);
   }
   const barsOf = (sound: Sound) => sound.bars.map((loud) => loud / 255);
@@ -1954,7 +2070,7 @@
 
   // ── What is read of the handwriting ──────────────────────────────────────
   const hand = new Hand({
-    id: () => (noteMode === "canvas" ? pageId : 0), doc: () => doc, busy: () => !!gesture, revision: () => pageRevision, save: saveContent, again: repaint,
+    id: () => (noteMode === "canvas" ? Math.max(0, pageId) : 0), doc: () => doc, busy: () => !!gesture, revision: () => pageRevision, save: saveContent, again: repaint,
     sight: () => { const [l, t] = world(0, 0, view), [r, b] = world(width, height, view); return { l, t, r, b }; },
     // Every page an Undo leads back to has it in that colour, too: it is no step of its own.
     colour(stroke, to) {
@@ -1970,7 +2086,7 @@
   });
   // ── Asking about a spot, and the clean copy ──────────────────────────────
   const asking = new Asking({
-    id: () => (noteMode === "canvas" ? pageId : 0), elements: () => painted(doc), slides: () => doc.slides ?? NO_SLIDES, view: () => view, size: () => ({ w: width, h: height }), again: repaint,
+    id: () => (noteMode === "canvas" ? Math.max(0, pageId) : 0), elements: () => painted(doc), slides: () => doc.slides ?? NO_SLIDES, view: () => view, size: () => ({ w: width, h: height }), again: repaint,
     picture: (spot) => pictureOfSpot(spot, images, ink, paper, !lightPaper(paper)),
     keep(strokes) { const layer = doc.layers.find((one) => one.id === layerId && one.visible && !one.locked) ?? doc.layers.find((one) => one.visible && !one.locked); if (layer) commit({ ...doc, elements: [...doc.elements, ...strokes.map((e) => ({ ...e, layer: layer.id }))] }); },
   }, hand);
@@ -2000,7 +2116,7 @@
     const l = room.l * view.zoom + view.x, t = room.t * view.zoom + view.y, r = room.r * view.zoom + view.x, b = room.b * view.zoom + view.y, own = canvas!.getBoundingClientRect(), list = document.getElementById("search-results")?.getBoundingClientRect();
     return l > 0 && r < width && t > 0 && b < height && !(list && own.left + l < list.right && own.left + r > list.left && own.top + t < list.bottom && own.top + b > list.top);
   }
-  $effect(() => { if (hand.of !== pageId && pageId && noteMode === "canvas" && !loading) untrack(() => void hand.open()); });
+  $effect(() => { if (hand.of !== pageId && pageId > 0 && noteMode === "canvas" && !loading) untrack(() => void hand.open()); });
   // What the bar's field found on this page: while it is typed it lights up, and once it is opened the page goes to the spot.
   $effect(() => {
     const { opened, typed } = sought, here = hand.of === pageId && !!pageId && !loading && pane.active && hand.shown.length > 0;
@@ -2120,6 +2236,15 @@
     scheduleView();
     canvas?.focus({ preventScroll: true });
   }
+  // ── His pages along the edge ─────────────────────────────────────────────
+  let edge = $state<ReturnType<typeof Edge>>();
+  /** To a page that was found there; Back returns to this one. */
+  async function leafTo(id: number) {
+    if (!(await beforeSwitch())) return;
+    location.hash = `#notes/${id}`;
+    // It is there before the lines go.
+    for (let waits = 0; pageId !== id && waits < 100; waits++) await new Promise((done) => setTimeout(done, 20));
+  }
   async function saveFormulas() {
     busy = true;
     try { downloadBlob(await pdfOf("#ffffff", [await letterOf(className, formulas)]), `${className.replace(/[^a-zA-Z0-9 _-]/g, "") || "Formulas"}.pdf`); }
@@ -2224,6 +2349,7 @@
       clearTimeout(saveTimer);
       clearTimeout(viewTimer);
       if (dirty) keepRecovery();
+      pictureIt();
       void saveContent();
       void saveView();
       window.removeEventListener("beforeunload", unload);
@@ -2243,6 +2369,7 @@
     if (!pane.active || loading) return;
     untrack(() => {
       if (id !== null) { if (id !== pageId) void openPage(id); }
+      else if (meeting) { if (pageId !== -1 || begins?.key !== meeting.key) stand(meeting); }
       else if (make) void createPage();
       else if (pages.length) {
         const newest = pages.reduce((newest, page) => (page.updated_at > newest.updated_at ? page : newest)).id;
@@ -2376,7 +2503,7 @@
       {#if !pageId && !pages.length && !loading}<EmptyState title="No pages yet" />{/if}
       <div class="editor-shell" hidden={!pageId} inert={loading}>
         <div class="writing-view" hidden={noteMode !== "text"}>
-          {#if pageId}{#key pageId}<NoteOutline bind:this={noteOutline} {pageId} head={pageHead} references={blockReferences} counts={citationCounts} pages={pages} {focusBlock} outline={!outlineOff && mainWidth >= 960}
+          {#if pageId > 0}{#key pageId}<NoteOutline bind:this={noteOutline} {pageId} head={pageHead} references={blockReferences} counts={citationCounts} pages={pages} {focusBlock} outline={!outlineOff && mainWidth >= 960}
               onpage={value=>void resolveLink(value)} onopen={openBlock} onopenpage={pageBlock=>void openLinkedPage(pageBlock)} oncreatepage={createSubpage}
               mirror={mirrorOpen} onclosemirror={()=>mirrorOpen=false} onblocks={list=>outlineBlocks=list}
               onrevision={editorRevision} onerror={message=>error=message}/>{/key}{/if}
@@ -2389,7 +2516,7 @@
         {/if}
         <div class="canvas-panel" hidden={noteMode !== "canvas"}>
           <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div class="canvas-stage" data-kitty-escape={show || asking.now || copying.wanted || sheetOpen || hand.asked || (hand.lit && !hand.lit.typed) ? "" : undefined} class:hovering={hover} bind:this={stage} data-takes-files ondragover={(event) => { if (event.dataTransfer?.types.includes("Files")) { event.preventDefault(); event.stopPropagation(); } }}
+          <div class="canvas-stage" data-kitty-escape={show || asking.now || copying.wanted || sheetOpen || hand.asked || (hand.lit && !hand.lit.typed) ? "" : undefined} class:hovering={hover} class:quiet bind:this={stage} data-takes-files ondragover={(event) => { if (event.dataTransfer?.types.includes("Files")) { event.preventDefault(); event.stopPropagation(); } }}
             ondrop={(event) => { const file = event.dataTransfer?.files[0]; if (!file) return; event.preventDefault(); event.stopPropagation(); void addFile(file); }} onpointerdowncapture={event=>{if(event.pointerType==="touch")onedge?.();}}>
             <canvas
               bind:this={canvas}
@@ -2398,6 +2525,7 @@
               tabindex="0"
               onblur={() => {
                 space = false;
+                quiet = false;
               }}
               onpointerdown={(e) => { pen.note(e); buttons.hear(e); }}
               onpointermove={(e) => { pen.note(e); buttons.hear(e); }}
@@ -2438,6 +2566,8 @@
             {/if}
             {#if hand.on && noteMode === "canvas"}<div class="read" style:--read={LAVENDER}><HandLayer {hand} {view} {height} quiet={!!show} /><AskLayer {asking} {view} {height} light={lightPaper(paper)} />
               {#if copying.wanted}<CleanCopy {copying} {view} {width} {height} {ink} {paper} {images} epoch={imageEpoch} />{/if}</div>{/if}
+            {#if begins && noteMode === "canvas"}<Beside meeting={begins} {begun} slides={!!doc.slides?.length} {width} onopen={(id) => { location.hash = `#notes/${id}`; }} />{/if}
+            {#if noteMode === "canvas"}<Edge bind:this={edge} {stage} page={pageId} active={pane.active && !!pageId && !loading && !show && !selected.length} {width} {height} onopen={leafTo} onleave={(byKey) => { quiet = !byKey; canvas?.focus({ preventScroll: true }); }} />{/if}
             {#if flight}{#key flight}<BoxFlight lines={flight.lines} colour={flight.colour} box={flight.formula.box} elements={flight.formula.elements} at={flight.formula.at} view={flight.view} {paper}
               open={() => (sheetOpen = true)} land={() => formulaSheet?.placeOf(flight!.formula.box.id)} onend={endFlight} />{/key}{/if}
             {#if show instanceof Neatening}<NeatHandle bind:this={neatHandle} much={show.much} onpull={(much) => neatening!.pull(much)} onhold={(held) => neatening!.hold(held)} onend={() => { endShow(); canvas?.focus({ preventScroll: true }); }} />{/if}
@@ -2480,6 +2610,7 @@
                   {#each moreTools as item (item.id)}
                     <button aria-label={item.label} aria-keyshortcuts={item.key} aria-pressed={tool === item.id} title={`${item.label} · ${item.key}`} onclick={() => { chooseTool(item.id); close(); }}><Icon name={`tool-${item.id}`} size={16}/>{item.label}</button>
                   {/each}
+                  <button aria-label="Pages" aria-keyshortcuts="G" title="Pages · G" onclick={() => { close(); edge?.toggle(); }}><Icon name="notes" size={16}/>Pages</button>
                   <button aria-label="Ruler" aria-keyshortcuts="U" aria-pressed={!!ruler} title="Ruler · U" onclick={() => { toggleRuler(); close(); }}><Icon name="tool-ruler" size={16}/>Ruler</button>
                 </div>
                 {#if ["sticky","rect","ellipse"].includes(tool)}
@@ -2627,6 +2758,7 @@
   .canvas-stage { container: stage / inline-size; position: relative; isolation: isolate; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: var(--solid-void); }
   .canvas-stage > :global(canvas) { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; outline-offset: -3px; }
   .canvas-stage.hovering > :global(canvas) { cursor: none; }
+  .canvas-stage.quiet > :global(canvas) { outline: none; }
   .canvas-stage :is(.wet, .marks) { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   .read { display: contents; }
   .marks { fill: none; stroke: var(--accent); }

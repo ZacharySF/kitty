@@ -14,15 +14,17 @@ type Piece = { image: ImageBitmap; wide: number; left: number; top: number };
 export type Shown = { slide: Slide; pieces: readonly Piece[]; light: boolean };
 
 /** Where the first slide stands, how wide each is, and what is between two: room is left beside them to write. */
-const LEFT = 48, WIDE = 934, BETWEEN = 48;
+const OWN = { left: 48, wide: 934, between: 48 };
 export const TOP = 58;
+/** Those of a class, which come by themselves (lib/classes): what stands beside them needs more room. */
+export const LECTURE: typeof OWN = { left: 84, wide: 900, between: 40 };
 /** The slides of a file whose pages are `pages` (their widths and heights), below everything that is there. */
-export function laidOut(file: string, pages: readonly (readonly [number, number])[], there: readonly { x: number; y: number; w: number; h: number }[], slides: readonly Slide[] = []): Slide[] {
-  const x = slides[0]?.x ?? LEFT;
-  let y = there.length ? Math.max(...there.map((item) => item.y + item.h)) + BETWEEN : TOP;
+export function laidOut(file: string, pages: readonly (readonly [number, number])[], there: readonly { x: number; y: number; w: number; h: number }[], slides: readonly Slide[] = [], { left, wide, between } = OWN): Slide[] {
+  const x = slides[0]?.x ?? left;
+  let y = there.length ? Math.max(...there.map((item) => item.y + item.h)) + between : TOP;
   return pages.map(([w, h], i) => {
-    const slide = { file, page: i + 1, x, y: Math.round(y), w: WIDE, h: Math.round((WIDE * h) / w) };
-    y = slide.y + slide.h + BETWEEN;
+    const slide = { file, page: i + 1, x, y: Math.round(y), w: wide, h: Math.round((wide * h) / w) };
+    y = slide.y + slide.h + between;
     return slide;
   });
 }

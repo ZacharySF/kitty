@@ -108,10 +108,13 @@ export function viewFromHash(hash: string): AnyView | null {
   const view = hash.split("/")[0];
   return isView(view) ? view : Object.hasOwn(HASH_ALIASES, view) ? HASH_ALIASES[view] : null;
 }
+/** What of Notes an address names: a thing by its number, a new one, or the page of a class that nothing is on yet (lib/classes). */
+export type NoteId = number | "new" | "class";
 /** `#notes/12`, `#sheets/3`: one thing in Notes; `#schema/new` makes one. */
-export type NoteLink = { view: NoteKind; id: number | "new" };
+export type NoteLink = { view: NoteKind; id: NoteId };
 export function noteLink(hash: string): NoteLink | null {
   const match = /^([a-z-]+)\/(new|[1-9][0-9]{0,15})$/.exec(hash);
+  if (hash === "notes/class") return { view: "notes", id: "class" };
   if (!match || !isNoteKind(match[1])) return null;
   return { view: match[1], id: match[2] === "new" ? "new" : Number(match[2]) };
 }
@@ -195,6 +198,7 @@ const shortcutGroups: ShortcutGroup[] = [
       ["T N", "Text, sticky note"],
       ["R O I A C", "Rectangle, ellipse, line, arrow, connector"],
       ["S U M", "Insert space, ruler, formula sheet"],
+      ["G", "Your pages, along the left edge"],
       ["+ / − · 0 · Shift + 1", "Zoom · 100% · fit the drawing"],
       ["Ctrl + Z / Ctrl + Y", "Undo / redo"],
       ["Ctrl + A / Ctrl + D", "Select everything / duplicate"],

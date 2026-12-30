@@ -11,11 +11,13 @@
   import Loader from "../Loader.svelte";
   import NotebookDialog from "../NotebookDialog.svelte";
   import PageActions from "../PageActions.svelte";
+  import { titleOf as titleOfMeeting, type Meeting } from "../classes/meeting";
+  import { standing } from "../classes/page.svelte";
   import { focusContext, FULLSCREEN_ATTRIBUTE, PANEL_FULLSCREEN_EVENT } from "../panelFullscreen";
   import type { SearchResult } from "../searchHits";
   import FullscreenButton from "../ui/FullscreenButton.svelte";
   import OverflowMenu, { type OverflowItem } from "../ui/OverflowMenu.svelte";
-  import { noteLink } from "../workspace";
+  import { noteLink, type NoteId } from "../workspace";
   import { usePageList, usePageMenu, useWorkspaceContext, type PageHeadParts } from "../workspaceContext.svelte";
   import EdgeStrip from "./EdgeStrip.svelte";
   import ImportDrawer from "./ImportDrawer.svelte";
@@ -32,10 +34,10 @@
    */
   let { view, open, revision = 0, demo = false, onitem }: {
     view: NoteKind;
-    open: number | "new" | null;
+    open: NoteId | null;
     revision?: number;
     demo?: boolean;
-    onitem: (view: NoteKind, id: number | null, title: string) => void;
+    onitem: (view: NoteKind, id: number | "class" | null, title: string) => void;
   } = $props();
 
   const LAST = "kitty.notes.last";
@@ -43,7 +45,8 @@
   const written = new Written();
   /** The page's own controls and menu (KindHead); drawn beside this place's. */
   const head = $state<PageHeadParts>({ tabs: null, list: null, menu: [], actions: null });
-  type Shown = { kind: NoteKind; open: number | null; fresh: boolean };
+  /** `meeting`: the page of a class that nothing is on yet. */
+  type Shown = { kind: NoteKind; open: number | null; fresh: boolean; meeting?: Meeting };
   let shown = $state.raw<Shown | null>(null);
   let page = $state<(KindPage & { isCanvas?: () => boolean; dropBlocks?: (page: number, ids: string[]) => void }) | undefined>();
   let error = $state("");
@@ -58,7 +61,11 @@
   }
   const holds = (at: { kind: NoteKind; id: number }) => written.items.some((item) => itemKey(item) === itemKey(at));
   /** Notes by itself shows what was open last; a kind by itself, its newest. */
-  function resolve(kind: NoteKind, id: number | "new" | null): Shown | null {
+  function resolve(kind: NoteKind, id: NoteId | null): Shown | null {
+    if (id === "class") {
+      if (standing.meeting) return { kind, open: null, fresh: false, meeting: standing.meeting };
+      id = null;
+    }
     if (id !== null || kind !== "notes") return { kind, open: id === "new" ? null : id, fresh: id === "new" };
     const last = lastOpen(), newest = written.items[0];
     if (last?.open && holds({ kind: last.kind, id: last.open })) return last;
@@ -72,13 +79,13 @@
   async function go(next: Shown) {
     wanted = next;
     // The address goes on naming what is on screen until the question is answered.
-    if (moving) { if (stuck && shown) report(shown.kind, shown.open); return; }
+    if (moving) { if (stuck && shown) tell(shown); return; }
     moving = true;
     try {
       while (wanted) {
         const to: Shown = wanted;
-        if (shown && !to.fresh && shown.kind === to.kind && shown.open === to.open) { wanted = null; report(to.kind, to.open); return; }
-        if (!(await leave())) { wanted = null; if (shown) report(shown.kind, shown.open); return; }
+        if (shown && !to.fresh && shown.kind === to.kind && shown.open === to.open && shown.meeting?.key === to.meeting?.key) { wanted = null; tell(to); return; }
+        if (!(await leave())) { wanted = null; if (shown) tell(shown); return; }
         if (wanted !== to) continue;
         wanted = null;
         if (to.fresh && page && shown?.kind === to.kind) await page.create();
@@ -90,15 +97,16 @@
   function put(next: Shown | null) {
     if (shown?.kind !== next?.kind) page = undefined;
     shown = next;
-    report(next?.kind ?? "notes", next?.open ?? null);
+    if (next) tell(next); else report("notes", null);
   }
+  const tell = ({ kind, open, meeting }: Shown) => (meeting ? report(kind, "class", titleOfMeeting(meeting)) : report(kind, open));
   /** Answers the question that stands while something could not be saved. */
   let stuck = $state.raw<((choice: "again" | "discard" | "stay") => void) | null>(null);
   /** Saves what is on screen before it goes. What cannot be saved stays, and is asked about once. */
   async function leave(): Promise<boolean> {
     while (page && !(await within(page.flush()))) {
       if (!page.hasUnsavedChanges()) return false;
-      if (shown) report(shown.kind, shown.open);
+      if (shown) tell(shown);
       const choice = await new Promise<"again" | "discard" | "stay">((answer) => (stuck = answer));
       stuck = null;
       if (choice === "stay") return false;
@@ -110,10 +118,10 @@
   const within = (saved: Promise<boolean>) => Promise.race([saved, new Promise<boolean>((late) => setTimeout(() => late(false), 6000))]);
   // Saved after all, while the question stood: nothing is left to ask.
   $effect(() => { if (stuck && !page?.hasUnsavedChanges()) stuck("stay"); });
-  const titleOf = (kind: NoteKind, id: number | null) => written.items.find((item) => item.kind === kind && item.id === id)?.title ?? "";
-  function report(kind: NoteKind, id: number | null, title = titleOf(kind, id)) {
+  const titleOf = (kind: NoteKind, id: number | "class" | null) => written.items.find((item) => item.kind === kind && item.id === id)?.title ?? "";
+  function report(kind: NoteKind, id: number | "class" | null, title = titleOf(kind, id)) {
     told = `${kind}/${id}`;
-    if (id !== null) try { localStorage.setItem(LAST, `${kind}/${id}`); } catch { /* Opens the newest next time. */ }
+    if (typeof id === "number") try { localStorage.setItem(LAST, `${kind}/${id}`); } catch { /* Opens the newest next time. */ }
     onitem(kind, id, shownTitle(title));
   }
   function opened(kind: NoteKind, id: number | null, title: string) {
@@ -128,7 +136,7 @@
       if (told === `${kind}/${id}`) return;
       told = "";
       // Back on what still shows: a move under way is called off.
-      if (shown && shown.kind === kind && shown.open === id) { wanted = null; return; }
+      if (shown && shown.kind === kind && shown.open === id && !shown.meeting) { wanted = null; return; }
       if (id === null && kind !== "notes") filter = kind;
       const next = resolve(kind, id);
       if (next) void go(next);
@@ -380,7 +388,7 @@
         <KindHead {head}>
           {#if at.kind === "notes"}
             {#await import("../Notes.svelte")}{@render pending()}{:then { default: Notes }}
-              <Notes bind:this={page} {...given(at)} {revision} {demo} {full} onedge={() => edge?.reveal()} {notebook} pages={written.lists.pages} notebooks={written.notebooks} allowAi={written.preferences.allow_ai} />
+              <Notes bind:this={page} {...given(at)} meeting={at.meeting ?? null} {revision} {demo} {full} onedge={() => edge?.reveal()} {notebook} pages={written.lists.pages} notebooks={written.notebooks} allowAi={written.preferences.allow_ai} />
             {/await}
           {:else if at.kind === "quick-notes"}
             {#await import("./QuickNotePage.svelte")}{@render pending()}{:then { default: QuickNotePage }}

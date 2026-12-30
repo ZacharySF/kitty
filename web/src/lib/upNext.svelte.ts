@@ -2,18 +2,21 @@ import { SvelteSet } from "svelte/reactivity";
 import { api } from "./api";
 import { launchMath } from "./math/launch";
 import { activeModules } from "./modules.svelte";
-import { midnight, nextRows, type CalendarEvent, type Reminder, type Row, type Sources, type Task } from "./upNext";
+import type { Subject } from "./calendar/palette";
+import type { Cal, CalendarEvent } from "./calendar/types";
+import { midnight, nextRows, type Reminder, type Row, type Sources, type Task } from "./upNext";
 import { viewEnabled, type View } from "./workspace";
 
 const REFRESH_MS = 60_000;
 const DAY = 86_400_000;
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 const isoDay = (at: number) => new Date(at - new Date(at).getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
-type Calendars = { id: string; name?: string; color: string; visible?: unknown }[];
+/** The next days as the calendar has them. */
+type Days = { events: CalendarEvent[]; tasks: Task[]; calendars: Cal[]; subjects: Subject[] };
 
 /** What comes next (upNext.ts), read once for everything that shows it: the sidebar's Next block and home's cards. */
 class UpNext {
-  sources = $state.raw<Sources & { calendar?: { events: CalendarEvent[]; tasks: Task[]; calendars: Calendars } | null }>({});
+  sources = $state.raw<Sources & { calendar?: Days | null }>({});
   loaded = $state(false);
   error = $state("");
   now = $state(Date.now());
@@ -50,7 +53,7 @@ class UpNext {
     try {
       const [calendar, cards, reminders, math] = await Promise.all([
         on("calendar")
-          ? api<{ events: CalendarEvent[]; tasks: Task[]; calendars: Calendars }>(`/calendar?${new URLSearchParams({
+          ? api<Days>(`/calendar?${new URLSearchParams({
               start: new Date(from).toISOString(), end: new Date(from + 8 * DAY).toISOString(), timezone: zone(),
             })}`)
           : null,

@@ -1,6 +1,9 @@
 <script lang="ts">
   import Select from "../ui/Select.svelte";
   import { safeUrl } from "../api";
+  import { isClass, meetingOf, pageOf } from "../classes/meeting";
+  import { openClassPage } from "../classes/page.svelte";
+  import { drawn } from "../notes/drawn.svelte";
   import { Changes } from "./changes.svelte";
   import ColorField from "./ColorField.svelte";
   import { addDays, wallParts } from "./dates";
@@ -110,6 +113,14 @@
     await records.undo(id);
     onbecame(was);
   }
+  /* ── The page of a class ───────────────────────────────────────────────── */
+  /** Its meeting, while that is still to come or has a page. */
+  const meeting = $derived.by(() => {
+    if (!isClass(event, records.data)) return null;
+    const meeting = meetingOf(event, records.data);
+    return Date.parse(event.end) > Date.now() || pageOf(meeting, drawn.pages) ? meeting : null;
+  });
+  void drawn.load().catch(() => { /* Then only what is to come has the word. */ });
   /* ── More ──────────────────────────────────────────────────────────────── */
   let open = $state(false);
   const REMINDERS = [
@@ -159,7 +170,10 @@
       <div class="asked" role="group" aria-label="Which days are meant">
         {#each SCOPES.filter((one) => changes.asked!.scopes.includes(one.scope)) as { scope, label } (scope)}<button type="button" onclick={() => changes.asked!.answer(scope)}>{label}</button>{/each}
       </div>
-    {:else if undo && records.undoId === undo.id}<button type="button" onclick={() => void takeBack()}>Undo</button>{/if}
+    {:else}
+      {#if meeting}{@const one = meeting}<button type="button" onclick={() => openClassPage(one)}>Page</button>{/if}
+      {#if undo && records.undoId === undo.id}<button type="button" onclick={() => void takeBack()}>Undo</button>{/if}
+    {/if}
   {/snippet}
   {#snippet rest()}
     <div class="row"><span>All day</span><Select label="All day" kind="list" value={wholeDays ? "yes" : "no"} disabled={locked} onchange={(value) => setWhole(value === "yes")} options={[{ value: "no", label: "No" }, { value: "yes", label: "Yes" }]} /></div>

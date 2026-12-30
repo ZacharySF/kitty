@@ -17,6 +17,7 @@ export type Meeting = {
   course: string;
   /** Null: no class has this name yet. */
   subject: number | null;
+  /** What hangs on this meeting, not what hangs on all of them. */
   attachments: CalendarEvent["attachments"];
 };
 
@@ -37,11 +38,11 @@ export function codeOf(title: string): string | null {
 /** The class of an event: its own or its calendar's, or the one that has the name of its course. */
 function subjectOf(event: CalendarEvent, { calendars, subjects }: Data): Subject | null {
   const code = codeOf(event.title);
-  return itemPaint(event, calendars, subjects).subject ?? (code && subjects.find((one) => codeOf(one.name) === code)) ?? null;
+  return itemPaint(event, calendars, subjects).subject ?? (code ? subjects.find((one) => codeOf(one.name) === code) : null) ?? null;
 }
 export function meetingOf(event: CalendarEvent, data: Data): Meeting {
   const subject = subjectOf(event, data);
-  return { key: `${event.id} ${event.start}`, start: event.start, end: event.end, course: subject?.name ?? codeOf(event.title) ?? event.title, subject: subject?.id ?? null, attachments: event.attachments };
+  return { key: `${event.id} ${event.start}`, start: event.start, end: event.end, course: subject?.name ?? codeOf(event.title) ?? event.title, subject: subject?.id ?? null, attachments: event.is_exception || !event.rrule ? event.attachments : [] };
 }
 /** Whether it is a meeting of a class, going by itself. */
 export const isClass = (event: CalendarEvent, data: Data) => !event.all_day && !!event.rrule && !EXAM.test(event.title) && !APART.test(event.title) && !CANCELLED.test(event.title) && (!!subjectOf(event, data) || !!codeOf(event.title));
@@ -82,12 +83,12 @@ export function pageOf<P extends { meeting: string | null; subject_id: number | 
   return subject === null ? undefined : pages.find((page) => page.meeting !== null && page.subject_id === subject && Date.parse(page.meeting) >= Date.parse(start) - AHEAD && Date.parse(page.meeting) < Date.parse(end));
 }
 
-/** What he is at, in ms: when he came to the window, last touched anything, last wrote with the pen, last typed. */
-export type Sign = { now: number; came: number; touched: number; wrote: number; typed: number;
+/** What he is at: whether he comes to the window just now, and when he last touched anything, wrote with the pen and typed, in ms. */
+export type Sign = { now: number; just: boolean; touched: number; wrote: number; typed: number;
   /** Something is going on that must not be taken from him: he records, has something picked or open, or it is not saved. */
   busy: boolean;
   /** rika! is in front of him. */
   here: boolean };
-/** Whether the page may come: he has just come to the window, or did nothing in it for a minute. */
-export const mayCome = ({ now, came, touched, wrote, typed, busy, here }: Sign) =>
-  here && !busy && now - wrote >= 2 * MINUTE && now - typed >= MINUTE && (touched <= came || now - touched >= MINUTE);
+/** Whether the page may come: he comes to the window just now, or did nothing in it for a minute. */
+export const mayCome = ({ now, just, touched, wrote, typed, busy, here }: Sign) =>
+  here && !busy && now - wrote >= 2 * MINUTE && now - typed >= MINUTE && (just || now - touched >= MINUTE);

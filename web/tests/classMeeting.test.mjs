@@ -44,6 +44,11 @@ test("name and class come from the course, also for its lab; the title has the d
   assert.deepEqual([lab.course, lab.subject, titleOf(lab)], ["MATH 152", 5, "MATH 152, Jan 28"]);
   assert.equal(meetingAt(data([math]), at("14:20")).subject, null, "it is made with the first stroke");
 });
+test("only what hangs on this one meeting is its own", () => {
+  const attachments = [{ title: "6.2.pdf", url: "https://example.edu/6.2.pdf" }], of = (event) => meetingOf(event, data([event])).attachments;
+  assert.deepEqual(of({ ...math, attachments }), []);
+  assert.deepEqual(of({ ...math, attachments, is_exception: true }), attachments);
+});
 test("the page of a meeting is the one that was made for it", () => {
   const meeting = { ...meetingOf(math, data([math])), subject: 5 }, page = (id, start, subject_id = 5) => ({ id, meeting: start, subject_id });
   assert.equal(pageOf(meeting, [page(1, new Date(at("14:20", 26)).toISOString()), page(2, math.start), page(3, math.start, 6)])?.id, 2);
@@ -55,11 +60,11 @@ test("the meeting before is the course's last one, lecture or lab", () => {
   assert.equal(before(meetingOf(math, data(events)), data(events))?.start, new Date(at("11:30", 27)).toISOString());
 });
 
-const now = at("14:20"), calm = { now, came: now, touched: now - 600_000, wrote: 0, typed: 0, busy: false, here: true };
+const now = at("14:20"), calm = { now, just: true, touched: now, wrote: 0, typed: 0, busy: false, here: true };
 test("the page comes when he comes to the window, or left it alone for a minute", () => {
   assert.equal(mayCome(calm), true);
-  assert.equal(mayCome({ ...calm, came: now - 300_000, touched: now - 5000 }), false, "he is doing something in it");
-  assert.equal(mayCome({ ...calm, came: now - 300_000, touched: now - 60_000 }), true);
+  assert.equal(mayCome({ ...calm, just: false, touched: now - 5000 }), false, "he is doing something in it");
+  assert.equal(mayCome({ ...calm, just: false, touched: now - 60_000 }), true);
   assert.equal(mayCome({ ...calm, here: false }), false, "another window is in front");
 });
 test("it takes him away from nothing", () => {

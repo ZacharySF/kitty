@@ -30,6 +30,8 @@ def test_every_page_with_ink_is_listed_with_how_much_and_what_it_was_written_in(
     assert listed[lecture]["ink"] > listed[sketch]["ink"] > 0
     assert (listed[lecture]["subject_id"], listed[lecture]["meeting"], listed[lecture]["revision"], listed[lecture]["picture"]) == (subject, AT, 2, None)
     assert (listed[sketch]["subject_id"], listed[sketch]["meeting"]) == (None, None) and listed[sketch]["created_at"]
+    front(f"/api/notes/pages/{lecture}", {"revision": 2, "title": "MATH 152, Jan 28", "document": document()})
+    assert [(page["id"], page["ink"]) for page in front("/api/notes/drawn")["pages"]] == [(lecture, 0), (sketch, listed[sketch]["ink"])], "he may have typed on it"
     for wrong in ("yesterday", "2027-01-28", 5):
         with pytest.raises(APIError):
             front("/api/notes/pages", {"notebook_id": 1, "title": "x", "meeting": wrong})

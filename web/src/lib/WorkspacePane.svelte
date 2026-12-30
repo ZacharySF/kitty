@@ -2,7 +2,7 @@
   import { provideWorkspaceContext, type PageHeadParts, type SaveStatus, type WorkspaceTrail } from "./workspaceContext.svelte";
   import type { Bootstrap } from "./api";
   import { isNoteKind, type NoteKind } from "./notes/place";
-  import { BARE, externalViewFor, missingPack, navItem, viewEnabled, type AnyView, type NoteLink, type View } from "./workspace";
+  import { BARE, externalViewFor, missingPack, navItem, viewEnabled, type AnyView, type NoteId, type NoteLink, type View } from "./workspace";
   import { activeModules } from "./modules.svelte";
   import Home from "./Home.svelte";
   import PackMissing from "./PackMissing.svelte";
@@ -23,13 +23,13 @@
     epoch: number;
     initialJobId: number | null;
     /** What this tab shows of Notes (its page, sheet, map …). */
-    open: number | "new" | null;
+    open: NoteId | null;
     onchange: () => Promise<void>;
     onadd: () => void;
     onview: (next: AnyView) => void;
     onopenjob: (id: number) => void;
     /** Notes shows another thing, or its title changed. */
-    onitem: (view: NoteKind, id: number | null, title: string) => void;
+    onitem: (view: NoteKind, id: number | "class" | null, title: string) => void;
     ontab: (link: NoteLink) => void;
   } = $props();
   const trail = $state<WorkspaceTrail>({ section: null, root: null, nodes: [] });
