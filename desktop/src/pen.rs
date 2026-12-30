@@ -3,8 +3,8 @@
 //! (web/src/lib/ink/nativePen.ts). The mouse events still come; where the page draws it takes the pen's instead.
 use std::{cell::RefCell, rc::Rc};
 
-use gtk::{gdk::{AxisUse, DeviceToolType, Event, EventMask, EventType, InputSource}, prelude::*};
-use tauri::{plugin::{Builder, TauriPlugin}, Runtime};
+use gtk::{gdk::{AxisUse, DeviceToolType, Event, EventMask, EventType, InputSource, WindowState}, prelude::*};
+use tauri::{plugin::{Builder, TauriPlugin}, AppHandle, Manager, Runtime};
 use webkit2gtk::WebViewExt;
 
 /// The buttons as Pointer Events count them: the tip, the button on the barrel, the one above it, the eraser end.
@@ -13,11 +13,22 @@ const BARREL: u8 = 2;
 const UPPER: u8 = 4;
 const ERASER: u8 = 32;
 
-/// For every window the app opens.
-pub fn every_sample<R: Runtime>() -> TauriPlugin<R> {
-    Builder::new("pen").on_webview_ready(|webview| {
-        let _ = webview.with_webview(|webview| watch(&webview.inner()));
+/// So near the lower right corner of the main window (px) the pen is on its way to the sheet it brings from there.
+const CORNER: f64 = 150.0;
+
+/// For every window the app opens. `corner`: whether the pen, wherever it goes next, is over the main window's own corner,
+/// and whether it just came.
+pub fn every_sample<R: Runtime>(corner: fn(&AppHandle<R>, bool, bool)) -> TauriPlugin<R> {
+    Builder::new("pen").on_webview_ready(move |webview| {
+        let (app, main) = (webview.app_handle().clone(), webview.label() == "main");
+        let _ = webview.with_webview(move |webview| watch(&webview.inner(), move |over, first| if main { corner(&app, over, first) }));
     }).build()
+}
+
+/// A window on the whole screen has the screen's corner for its own.
+fn over_corner(view: &webkit2gtk::WebView, (x, y): (f64, f64)) -> bool {
+    let whole = view.toplevel().and_then(|window| window.window()).is_some_and(|window| window.state().contains(WindowState::FULLSCREEN));
+    whole || (x > f64::from(view.allocated_width()) - CORNER && y > f64::from(view.allocated_height()) - CORNER)
 }
 
 /// The samples the page has not been given, and whether it is still busy with the ones before them: what comes meanwhile
@@ -25,7 +36,7 @@ pub fn every_sample<R: Runtime>() -> TauriPlugin<R> {
 #[derive(Default)]
 struct Waiting { samples: Vec<String>, busy: bool, held: u8, near: bool }
 
-fn watch(view: &webkit2gtk::WebView) {
+fn watch(view: &webkit2gtk::WebView, corner: impl Fn(bool, bool) + 'static) {
     let waiting = Rc::new(RefCell::new(Waiting::default()));
     let near = waiting.clone();
     // A name that opens under the nib hides what is written there.
@@ -36,7 +47,9 @@ fn watch(view: &webkit2gtk::WebView) {
     view.connect_event(move |view, event| {
         let sample = read(event, &mut waiting.borrow_mut().held);
         if let Some(sample) = sample {
-            if !waiting.borrow().near { until_it_leaves(view, &waiting); }
+            let first = !waiting.borrow().near;
+            if let Some(at) = event.coords() { corner(over_corner(view, at), first); }
+            if first { until_it_leaves(view, &waiting); }
             waiting.borrow_mut().samples.push(sample);
             hand_over(view, &waiting);
         }

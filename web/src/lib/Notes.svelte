@@ -213,6 +213,8 @@
   import { otherPen, type Pen } from "./ink/otherPen";
   import { PLAIN } from "./ink/ring";
   import { Unwriting } from "./ink/unwrite";
+  import { Telling } from "./ink/wall";
+  import { wall, writtenOf } from "./ink/wall.svelte";
   let {
     open, fresh = false, onopened, onchanged,
     revision = 0, demo = false, notebook = 0, pages = [], notebooks = [], allowAi = false, full = false, onedge,
@@ -1052,6 +1054,7 @@
   }
   function pointerMove(event: PointerEvent) {
     if (consumedPointers.has(event.pointerId)) { event.preventDefault(); return; }
+    if (telling && canvas) telling.pen(event.clientY - canvas.getBoundingClientRect().top);
     if (!pointers.has(event.pointerId) || !canvas) { followHover(event); return; }
     const screen = localPoint(event);
     pointers.set(event.pointerId, screen);
@@ -2310,7 +2313,16 @@
     live?.paint(shown, ratio);
     if (pull) pull.paint(shown, ratio);
     if (pull || goesOn || glide) requestPaint(false);
+    telling?.tell({ page: pageId, view: shown, width, height, ink, paper }, show?.doc ?? doc, writtenOf(show?.doc ?? doc, replaying?.shade), live, wetCanvas.style.mixBlendMode);
   }
+  /** The page on his other screen goes along from page to page, and ends with the drawing. */
+  let telling: Telling | null = null;
+  const drawn = $derived(pane.active && noteMode === "canvas" && (loading || !!pageId));
+  $effect(() => {
+    if (!wall.on || !drawn) return;
+    telling = new Telling(() => requestPaint(false));
+    return () => { telling?.close(); telling = null; void wall.show(false).catch(() => { /* Its window is gone already. */ }); };
+  });
   $effect(() => {
     // Every change to the page is another `doc`; the wet stroke asks for pictures itself.
     void [doc, view, width, height, ink, paper, imageEpoch, canvas, wetCanvas, pageId, noteMode, pane.active];
@@ -2486,6 +2498,7 @@
                 {#if copied}<button class="pill-menu-item" onclick={() => { close(); paste(); }}>Paste</button>{/if}
                 <button class="pill-menu-item" onclick={() => { close(); layersOpen = true; }}>Layers…</button>
                 <button class="pill-menu-item" aria-pressed={outline} onclick={() => { close(); outline = !outline; }}>Text outline</button>
+                {#if wall.there || wall.on}<button class="pill-menu-item" aria-pressed={wall.on} onclick={() => { close(); wall.show(!wall.on).catch((cause: Error) => { error = cause.message; }); }}>Show on the other screen</button>{/if}
                 {#if doc.elements.some(isStroke)}
                   <hr />
                   <button class="pill-menu-item" onclick={() => { close(); makeNeater(null); }}>Neater</button>

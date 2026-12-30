@@ -64,6 +64,8 @@ export class Writing {
   }
   get full() { return this.#wet.recording.count > MOST; }
   get cleaned() { return !!this.#clean || !!this.#ruler; }
+  /** What the pen gave so far, or the clean line in its place. */
+  get samples(): Samples { return this.#wet.recording.samples; }
 
   /** A button is held: from its beginning to the tip it is one straight line, until it ends. */
   rule(event: PointerEvent) {

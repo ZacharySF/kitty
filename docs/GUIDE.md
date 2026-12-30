@@ -724,6 +724,19 @@ a small black sheet lies there, with your pens and both buttons. Push it back to
 Notes, named after where you were and when, with a picture of what was open under it (in the desktop app). For ten minutes
 the corner brings the same sheet back, then a new one. An empty one leaves nothing.
 
+**On the other screen.** While a second screen is plugged in, the pill's ⋯ has **Show on the other screen** (desktop app): the
+page stands there large, without any bars, stroke by stroke as you write, and follows the pen up and down. Another page takes
+it along. The same entry, Escape on it, or leaving the drawing ends it.
+
+**Over every program** (desktop app, on a compositor with wlr-layer-shell such as niri or sway). Bring the pen to the lower
+right corner of the screen and pull: a clear sheet lies over whatever is open, and you write on it in red. A short grey line
+at the top edge shows that it is there. The pen's other end erases. Either button on the pen, or Escape, puts it away with
+its ink. A key brings it back, or puts it away, for example in niri:
+`Mod+Z { spawn "kitty-workspace" "--sheet"; }`. After ten minutes away, or when you push its upper left corner back down, it is
+a page in Notes, named after the window under it and the time: a picture of the screen, with your strokes on it. An empty
+sheet leaves nothing, and nothing leaves this computer. rika! must be running, and your account must be allowed to read the
+pen (`/dev/input`, the group `input`); without that there is no sheet.
+
 ### Quick notes
 
 Scratch notes of up to 64 KiB. **Turn into a page** makes the first line the title. A note can
