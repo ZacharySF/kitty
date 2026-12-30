@@ -37,6 +37,7 @@ def _compact_forever(app) -> None:
             with app.mutation_lock, closing(connect(app.settings.db_path)) as conn:
                 history.compact(conn)
                 notes.sweep_sounds(conn, app.settings.data_dir)
+                notes.sweep_hand(conn)
             app.live.nudge()
         except sqlite3.OperationalError:
             pass  # Busy or locked: the next run retries.
