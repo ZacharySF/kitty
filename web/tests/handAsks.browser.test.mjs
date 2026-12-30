@@ -127,11 +127,10 @@ describe("a loop that is held still", () => {
     assert.equal(asked.length, 0);
   });
 
-  test("while the switch is off nothing of it is there", async (t) => {
+  test("while the switch is off nothing is sent and nothing of it is there; only a tap of the pen's button says so, and leads to the switch", async (t) => {
     await allow(false);
     const formula = write("F=ma", 200, 250, 50), { draw, tap, page, asked, elements, canvas } = await open(t, await note("Off", formula));
     await draw(around(formula), REST);
-    await tap(bounds(formula));
     assert.equal((await elements()).length, formula.length + 1);
     await canvas.focus();
     await page.keyboard.press("Control+a");
@@ -140,7 +139,25 @@ describe("a loop that is held still", () => {
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "More canvas tools" }).click();
     assert.equal(await page.getByRole("button", { name: "Clean copy" }).count(), 0);
+    await page.keyboard.press("Escape");
+    await tap({ x: 1200, y: 100, w: 0, h: 0 });
     assert.deepEqual([asked.length, await page.locator(".asked").count()], [0, 0]);
+    await tap(bounds(formula));
+    const off = page.getByRole("link", { name: "Handwriting is off" });
+    await off.waitFor();
+    assert.equal(asked.length, 0);
+    await draw([[900, 500], [960, 520], [1000, 500]]);
+    await until(async () => (await page.locator(".asked").count()) === 0, "writing on lets go");
+    await tap(bounds(formula));
+    await off.click();
+    const own = page.getByRole("switch", { name: "Handwriting" });
+    await own.waitFor();
+    assert.ok(await own.evaluate((node) => { const { top, bottom } = node.getBoundingClientRect(); return top >= 0 && bottom <= innerHeight; }), "the switch is in sight");
+    await own.click();
+    await page.goBack();
+    await canvas.waitFor();
+    assert.equal(await page.locator(".asked").count(), 0, "the line waited on the page");
+    await until(async () => { await tap(bounds(formula)); return asked.length > 0; }, "asks once it is on");
   });
 });
 
