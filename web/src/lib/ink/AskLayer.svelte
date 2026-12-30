@@ -48,7 +48,8 @@
       {:else}
         <div class="said" class:hangs={!!graph} class:placed={!!place} class:stood role="status" bind:this={said} style:left={`${left}px`} style:top={`${top}px`}>
           {#if answer.result}<div class="result">{@html setTex(printed(parsed(answer.result).parts))}</div>{/if}
-          {#if answer.says}<p>{@html mathInline(answer.says)}</p>{/if}
+          {#if answer.to}<p><a href={answer.to} onclick={() => asking.letGo(true)}>{answer.says}</a></p>
+          {:else if answer.says}<p>{@html mathInline(answer.says)}</p>{/if}
         </div>
       {/if}
     {/if}
@@ -72,6 +73,7 @@
   .said :global(.katex) { font-size: 1em; }
   .said :global(.frac-line) { border-color: currentColor; }
   p { margin: 0; text-wrap: pretty; }
+  a { color: inherit; pointer-events: auto; text-decoration-thickness: 1px; text-underline-offset: 4px; }
   .going > :global(*) { opacity: 0 !important; transition: opacity 200ms ease-out; animation: none; pointer-events: none; }
   @media (prefers-reduced-motion: reduce) { path, .dot, .said { animation: none !important; transition: none !important; } }
   :global(:root[data-motion="reduced"]) :is(path, .dot, .said) { animation: none !important; transition: none !important; }

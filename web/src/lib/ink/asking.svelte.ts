@@ -34,8 +34,9 @@ export type Page = {
   /** Puts strokes on the page for good. */
   keep: (strokes: Omit<CanvasElement, "layer">[]) => void;
 };
-/** What Rika said; `failed`: the line that stands there instead of an answer. */
-export type Answer = { result: string; says: string; failed?: true };
+/** What Rika said; `failed`: the line that stands there instead of an answer, `to`: where a press on it leads. */
+export type Answer = { result: string; says: string; failed?: true; to?: string };
+const OFF: Answer = { result: "", says: "Handwriting is off", failed: true, to: "#settings/rika" };
 /** A line in his hand: where it begins under the first one, in screen pixels. */
 export type HandLine = Written & { y: number; size: number };
 
@@ -129,9 +130,14 @@ export class Asking {
   /** What lies under this point of the page. */
   point(at: readonly number[]) {
     this.letGo();
-    if (!this.#hand.on) return;
     const spot = pointedAt(at, this.#page.elements(), this.#hand.shown, this.#page.slides(), 1 / this.#page.view().zoom);
-    if (spot) this.#ask(spot, null, 0, at);
+    if (!spot) return;
+    if (this.#hand.on) { this.#ask(spot, null, 0, at); return; }
+    // Whether it is on is known once the page's readings are here.
+    if (this.#hand.of !== this.#page.id()) return;
+    const question = new Question(spot, null, 0);
+    question.answer = OFF;
+    this.now = question;
   }
   picked(elements: readonly CanvasElement[]) {
     this.letGo();

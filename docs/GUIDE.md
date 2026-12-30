@@ -702,6 +702,7 @@ you wrote is never changed, and the page shows nothing but this:
   pen, and Rika answers right beside it, the result first if there is one. Go on writing instead, and it is ink. A circle
   you do not hold is a circle. What you picked has **Ask Rika** in its ⋯, and a tap of the pen's lower button in the air
   asks about the formula, word, drawing or part of a slide under it. Press beside the answer or write on, and it is gone.
+  While Handwriting is off the tap says so and sends nothing; a press on that line leads to the switch.
 - **The curve.** Ask about a function of one variable, and its curve grows beside it. Pull a number of the formula up or
   down, and the curve bends. The first terms of a series show the function they stand for, in grey. Pull the curve onto the
   page if you want to keep it.

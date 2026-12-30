@@ -2436,7 +2436,7 @@
               <FormulaSheet bind:this={formulaSheet} bind:open={sheetOpen} name={className} {formulas} {paper} landing={flight?.formula.box.id} removed={taken} onpick={(one) => void goTo(one)} onremove={(one, index) => void takeOff(one, index)} onundo={() => void putBack()}
                 onprint={() => void printFormulas()} onsave={() => void saveFormulas()} onleave={() => canvas?.focus({ preventScroll: true })} />
             {/if}
-            {#if hand.on && noteMode === "canvas"}<div class="read" style:--read={LAVENDER}><HandLayer {hand} {view} {height} quiet={!!show} /><AskLayer {asking} {view} {height} light={lightPaper(paper)} />
+            {#if (hand.on || asking.now) && noteMode === "canvas"}<div class="read" style:--read={LAVENDER}><HandLayer {hand} {view} {height} quiet={!!show} /><AskLayer {asking} {view} {height} light={lightPaper(paper)} />
               {#if copying.wanted}<CleanCopy {copying} {view} {width} {height} {ink} {paper} {images} epoch={imageEpoch} />{/if}</div>{/if}
             {#if flight}{#key flight}<BoxFlight lines={flight.lines} colour={flight.colour} box={flight.formula.box} elements={flight.formula.elements} at={flight.formula.at} view={flight.view} {paper}
               open={() => (sheetOpen = true)} land={() => formulaSheet?.placeOf(flight!.formula.box.id)} onend={endFlight} />{/key}{/if}
