@@ -132,6 +132,7 @@
     exportSVG,
     finishStroke,
     fit,
+    hisOwn,
     hit,
     hitTop,
     inkColor,
@@ -143,6 +144,7 @@
     SQUARE,
     gridStep,
     pagePainter,
+    painted,
     paperPattern,
     pointsOf,
     removeElements,
@@ -194,6 +196,11 @@
   import { bendsOf, setOver } from "./ink/print";
   import { sought } from "./ink/sought.svelte";
   import type { Room } from "./ink/marks";
+  import { Asking } from "./ink/asking.svelte";
+  import AskLayer from "./ink/AskLayer.svelte";
+  import { pictureOf as pictureOfSpot } from "./ink/spotPicture";
+  import { Copying } from "./ink/copying.svelte";
+  import CleanCopy from "./ink/CleanCopy.svelte";
   import { hearing } from "./ink/hearing.svelte";
   import { listensFrom, soundOf, type Sound } from "./ink/sound";
   import FormulaSheet, { type Formula } from "./ink/FormulaSheet.svelte";
@@ -310,6 +317,7 @@
     }
     finishActiveGesture();
     endShow();
+    copying.stop();
     noteMode = mode;
     if (mode !== "map") mapStatus = null;
     return true;
@@ -394,7 +402,7 @@
     imageEpoch = $state(0);
   /** The stroke under the pen, on the canvas over the page; it joins the document when the pen lifts. */
   let live: Writing | null = null;
-  /** Something was picked when it began: a tap only lets go of that. */
+  /** Something was picked, or an answer stood there, when it began: a tap only lets go of that. */
   let letsGo = false;
   /** What was copied from a canvas of this tab, and how often it was put down again. */
   let copied = $state.raw<{ elements: CanvasElement[]; times: number } | null>(null);
@@ -631,6 +639,7 @@
     if (loading) return;
     finishActiveGesture();
     endShow();
+    copying.end();
     await saveContent();
     await saveView();
     await noteOutline?.flush();
@@ -801,10 +810,12 @@
     hand.point(null);
     hand.unlight();
     hand.asked = null;
+    if (!copying.shown) copying.end();
     const press = event.pointerType === "pen" ? buttons.press : pressOf(event, pen.near, penOnly);
     sheetOpen = false;
     endFlight();
     // He goes on writing: what played is over, and he writes where he looks.
+    const answered = !!asking.now;
     if (press !== "ignore" && press !== "pan") { heard = !!listening; endShow(true); }
     const input = press === "erase" ? "eraser" : press === "tool" ? tool : press;
     event.preventDefault();
@@ -956,8 +967,8 @@
     if (mode === "pen" || mode === "highlighter") {
       gesture = { ...base, mode: "draw" };
       startInk(event);
-      letsGo = selected.length > 0;
-      if (letsGo) selected = [];
+      letsGo = selected.length > 0 || answered;
+      if (selected.length) selected = [];
       return;
     }
     const [x, y] = snapped(p);
@@ -1004,7 +1015,7 @@
     live = new Writing(wetCanvas!, { nib, width: lineWidth, color: strokeColor({ kind: nib === "band" ? "highlighter" : "pen", color, nib }, paper, 0) }, 1 / now.zoom, event, (sample) => {
       const x = sample.clientX - rect.left, y = sample.clientY - rect.top, at = edge ? along(edge, x, y, half) : [x, y];
       return [(at[0] - now.x) / now.zoom, (at[1] - now.y) / now.zoom];
-    }, () => requestPaint(false), doc.background === "engineering" ? SQUARE : 0);
+    }, () => requestPaint(false), doc.background === "engineering" ? SQUARE : 0, { of: (line) => asking.asks(line, 1 / now.zoom), color: LAVENDER });
   }
   /** The stroke joins the page; the wet one goes in the same picture. One that let go of what was picked, or struck something out, does not. */
   function dryInk(event?: PointerEvent) {
@@ -1012,6 +1023,7 @@
     drying = wet;
     live = null;
     requestPaint(false);
+    if (wet.asking) { asking.loop(wet.line, fine, width); return; }
     if (tap && letsGo) return;
     if (tap && (hand.press([x, y]) || touchWord([x, y, 1]))) return;
     if (!tap) wrote = performance.now();
@@ -1348,7 +1360,9 @@
   /** The colour of the next ink, and of what is picked. */
   function pickColor(next: string) {
     color = next;
-    if (selectedElements.some((e) => editable(e, doc))) commit({ ...doc, elements: doc.elements.map((e) => (selected.includes(e.id) && editable(e, doc) ? { ...e, color: next } : e)) });
+    // What Rika wrote keeps her colour.
+    const his = (e: CanvasElement) => selected.includes(e.id) && editable(e, doc) && !e.by;
+    if (doc.elements.some(his)) commit({ ...doc, elements: doc.elements.map((e) => (his(e) ? { ...e, color: next } : e)) });
   }
   function copySelected() {
     const ids = new Set(carried(selected));
@@ -1461,6 +1475,7 @@
     }
     if (event.key === "Escape") {
       endShow();
+      copying.end();
       hand.unlight();
       hand.asked = null;
       sheetOpen = false;
@@ -1652,7 +1667,7 @@
                     subject: activeNotebook?.subject ?? "",
                     project: activeNotebook?.project ?? "",
                   },
-                  document: doc,
+                  document: hisOwn(doc),
                   blocks,
                   viewport: view,
                   attachments,
@@ -1821,6 +1836,7 @@
   }
   /** The page as it is again. `here`: it stays where he looks now. */
   function endShow(here = false) {
+    asking.letGo();
     if (!show) return;
     show.end?.();
     show = null;
@@ -1949,9 +1965,23 @@
     },
     wink: (shown) => void wink(shown),
   });
+  // ── Asking about a spot, and the clean copy ──────────────────────────────
+  const asking = new Asking({
+    id: () => (noteMode === "canvas" ? pageId : 0), elements: () => painted(doc), slides: () => doc.slides ?? NO_SLIDES, view: () => view, size: () => ({ w: width, h: height }), again: repaint,
+    picture: (spot) => pictureOfSpot(spot, images, ink, paper, !lightPaper(paper)),
+    keep(strokes) { const layer = doc.layers.find((one) => one.id === layerId && one.visible && !one.locked) ?? doc.layers.find((one) => one.visible && !one.locked); if (layer) commit({ ...doc, elements: [...doc.elements, ...strokes.map((e) => ({ ...e, layer: layer.id }))] }); },
+  }, hand);
+  $effect(() => canvas && asking.listen(canvas));
+  const copying = new Copying({ doc: () => doc, view: () => view, size: () => ({ w: width, h: height }), look: (next) => { view = next; if (!copying.wanted) scheduleView(); } }, hand);
+  async function copyPDF() {
+    busy = true;
+    try { downloadBlob(await copying.pdf(shownTitle(title)), `${(title || "Notes").replace(/[^a-zA-Z0-9 _-]/g, "").slice(0, 80) || "Notes"}.pdf`); }
+    catch (cause) { error = (cause as Error).message; }
+    finally { busy = false; }
+  }
   /** The last formula turns into print for a moment, as long as he does nothing else. */
   async function wink({ line, strokes, room }: Shown) {
-    const page = pageId, before = doc, at = view, idle = () => pane.active && noteMode === "canvas" && page === pageId && doc === before && view === at && !show && !gesture && !selected.length && !hand.prints.length && !hand.lit && !sheetOpen && !flight;
+    const page = pageId, before = doc, at = view, idle = () => pane.active && noteMode === "canvas" && page === pageId && doc === before && view === at && !show && !gesture && !selected.length && !hand.prints.length && !hand.lit && !sheetOpen && !flight && !asking.now && !copying.wanted;
     const [l, t] = world(0, 0, view), [r, b] = world(width, height, view);
     if (!idle() || room.l < l || room.r > r || room.t < t || room.b > b) return;
     const { parts } = parsed(line.latex!), print = await setOver(parts, room);
@@ -2110,6 +2140,7 @@
     { label: "Copy", kbd: "Ctrl C", onselect: copySelected },
     ...(selectedElements.some(isStroke) && !selectedElements.some((e) => e.kind === "box") ? [{ label: "Box it", onselect: () => { const { x, y, w, h } = bounds(selectedElements)!; boxUp({ x: x - 16, y: y - 16, w: w + 32, h: h + 32 }, []); } }] : []),
     ...(selectedElements.some(isStroke) ? [{ label: "Neater", onselect: () => makeNeater([...selected]) }] : []),
+    ...(hand.on && selectedElements.some((e) => !e.by) ? [{ label: "Ask Rika", onselect: () => { const picked = selectedElements; selected = []; asking.picked(picked); } }] : []),
     { label: "Group", disabled: selected.length < 2, onselect: () => groupSelection() },
     { label: "Ungroup", disabled: !selectedElements.some((e) => e.group), onselect: () => groupSelection(true) },
     { label: "Bring to front", onselect: () => reorderSelection(true) },
@@ -2253,7 +2284,7 @@
     if (what === "all") turn++; else again = [...(again ?? []), ...what];
     requestPaint();
   }
-  const shadeOf = (e: CanvasElement) => (e === pull?.element || e === flight?.formula.box ? 0 : (show?.shade(e) ?? hand.shade(e)));
+  const shadeOf = (e: CanvasElement) => (e === pull?.element || e === flight?.formula.box ? 0 : (show?.shade(e) ?? Math.min(hand.shade(e), asking.shade(e))));
   function requestPaint(stale = true) {
     pageStale ||= stale;
     frame ||= requestAnimationFrame(paint);
@@ -2346,7 +2377,7 @@
         {/if}
         <div class="canvas-panel" hidden={noteMode !== "canvas"}>
           <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div class="canvas-stage" data-kitty-escape={show || sheetOpen || hand.asked || (hand.lit && !hand.lit.typed) ? "" : undefined} class:hovering={hover} bind:this={stage} data-takes-files ondragover={(event) => { if (event.dataTransfer?.types.includes("Files")) { event.preventDefault(); event.stopPropagation(); } }}
+          <div class="canvas-stage" data-kitty-escape={show || asking.now || copying.wanted || sheetOpen || hand.asked || (hand.lit && !hand.lit.typed) ? "" : undefined} class:hovering={hover} bind:this={stage} data-takes-files ondragover={(event) => { if (event.dataTransfer?.types.includes("Files")) { event.preventDefault(); event.stopPropagation(); } }}
             ondrop={(event) => { const file = event.dataTransfer?.files[0]; if (!file) return; event.preventDefault(); event.stopPropagation(); void addFile(file); }} onpointerdowncapture={event=>{if(event.pointerType==="touch")onedge?.();}}>
             <canvas
               bind:this={canvas}
@@ -2393,7 +2424,8 @@
               <FormulaSheet bind:this={formulaSheet} bind:open={sheetOpen} name={className} {formulas} {paper} landing={flight?.formula.box.id} removed={taken} onpick={(one) => void goTo(one)} onremove={(one, index) => void takeOff(one, index)} onundo={() => void putBack()}
                 onprint={() => void printFormulas()} onsave={() => void saveFormulas()} onleave={() => canvas?.focus({ preventScroll: true })} />
             {/if}
-            {#if hand.on && noteMode === "canvas"}<div class="read" style:--read={LAVENDER}><HandLayer {hand} {view} {height} quiet={!!show} /></div>{/if}
+            {#if hand.on && noteMode === "canvas"}<div class="read" style:--read={LAVENDER}><HandLayer {hand} {view} {height} quiet={!!show} /><AskLayer {asking} {view} {height} light={lightPaper(paper)} />
+              {#if copying.wanted}<CleanCopy {copying} {view} {width} {height} {ink} {paper} {images} epoch={imageEpoch} />{/if}</div>{/if}
             {#if flight}{#key flight}<BoxFlight lines={flight.lines} colour={flight.colour} box={flight.formula.box} elements={flight.formula.elements} at={flight.formula.at} view={flight.view} {paper}
               open={() => (sheetOpen = true)} land={() => formulaSheet?.placeOf(flight!.formula.box.id)} onend={endFlight} />{/key}{/if}
             {#if show instanceof Neatening}<NeatHandle bind:this={neatHandle} much={show.much} onpull={(much) => neatening!.pull(much)} onhold={(held) => neatening!.hold(held)} onend={() => { endShow(); canvas?.focus({ preventScroll: true }); }} />{/if}
@@ -2458,6 +2490,8 @@
                   <hr />
                   <button class="pill-menu-item" onclick={() => { close(); makeNeater(null); }}>Neater</button>
                   <button class="pill-menu-item" onclick={() => { close(); playBack(); }}>Play it back</button>
+                  {#if hand.on && !doc.slides?.length}<button class="pill-menu-item" aria-pressed={copying.wanted} onclick={() => { close(); if (copying.wanted) copying.end(); else { endShow(); selected = []; copying.start(); } }}>Clean copy</button>{/if}
+                  {#if copying.shown}<button class="pill-menu-item" disabled={busy} onclick={() => { close(); void copyPDF(); }}>Clean copy as PDF</button>{/if}
                   {#if sounds.length}<button class="pill-menu-item" onclick={() => { close(); void listen(sounds[0], 0, true); }}>Listen</button>{/if}
                 {/if}
               {/snippet}

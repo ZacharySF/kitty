@@ -234,7 +234,7 @@ export function printed(parts: readonly Part[], named?: (part: Part) => string):
   return `\\displaystyle ${row(parts)}`;
 }
 /** What a bracket closes, or opens. */
-const BRACKETS: Record<string, string> = { "(": ")", "[": "]", "\\{": "\\}", "|": "|", "\\|": "\\|", "\\langle": "\\rangle", ")": "(", "]": "[", "\\}": "\\{", "\\rangle": "\\langle" };
+export const BRACKETS: Record<string, string> = { "(": ")", "[": "]", "\\{": "\\}", "|": "|", "\\|": "\\|", "\\langle": "\\rangle", ")": "(", "]": "[", "\\}": "\\{", "\\rangle": "\\langle" };
 /** How high something stands: 0 a line of signs, 1 a fraction, 2 and 3 more. */
 const highOf = (part: Part): number => (part.kind === "over" ? 1 + Math.max(0, ...[...part.top, ...part.bottom].map(highOf)) : part.kind === "rows" ? Math.min(3, part.rows.length) : part.kind === "root" ? Math.max(0, ...part.body.map(highOf)) : part.kind === "script" ? Math.max(0, ...part.base.map(highOf)) : 0);
 /** A bracket is as high as what stands in it. */

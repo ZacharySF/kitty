@@ -8,7 +8,7 @@
 //! ```text
 //! GET  /api/notes?search=                       folders, notebooks, up to 500 pages, preferences
 //! GET  /api/notes/formulas?subject_id=<n>|none  the boxes on a class's pages, with what they hold
-//! GET  /api/notes/hand/{next, spot}, /api/notes/pages/<n>/hand and its writes: what was read of the handwriting (hand.rs)
+//! GET  /api/notes/hand/{next, spot, letters}, /api/notes/pages/<n>/hand and its writes: what was read of the handwriting (hand.rs)
 //! GET  /api/notes/tags                          canvas cards and outline blocks with tags
 //! GET  /api/notes/pages/<n>[/export]            a page (its canvas document), or its portable copy
 //! GET  /api/notes/pages/<n>/blocks              the outline with revision, references, citation counts
@@ -26,8 +26,8 @@
 //! ```
 //!
 //! Every page write is one block transaction as the person at this device. Stay on Python,
-//! forwarded: `POST /api/notes/attachments`, `POST /api/notes/import` and all of
-//! `/api/notes/slides`, which decode images and PDFs with Pillow and PyMuPDF.
+//! forwarded: `POST /api/notes/attachments`, `POST /api/notes/import`, `POST /api/notes/clean-copy` and all of
+//! `/api/notes/slides`, which decode images and PDFs with Pillow and PyMuPDF or set print with Typst.
 
 pub(crate) mod canvas;
 mod files;
@@ -56,8 +56,8 @@ pub(crate) use library::SNIPPET;
 pub static GROUP: Group = Group { owns, module: Some("workspace"), answer };
 
 const PREFIX: &str = "/api/notes";
-/// The writes that stay on the worker (Pillow, PyMuPDF, its task runner), and slides altogether.
-const FORWARDED: [&str; 2] = ["/api/notes/attachments", "/api/notes/import"];
+/// The writes that stay on the worker (Pillow, PyMuPDF, Typst, its task runner), and slides altogether.
+const FORWARDED: [&str; 3] = ["/api/notes/attachments", "/api/notes/import", "/api/notes/clean-copy"];
 const SLIDES: &str = "/api/notes/slides";
 const MAX_PAGES: i64 = 500;
 const MAX_BLOCKS: i64 = 2000;
@@ -212,6 +212,10 @@ fn get(ctx: &Ctx, call: &Call) -> Done<Option<Value>> {
         "/api/notes/hand/next" => {
             query_keys(call, &[], &[])?;
             Ok(Some(hand::next(conn, ctx.root)?))
+        }
+        "/api/notes/hand/letters" => {
+            query_keys(call, &[], &[])?;
+            Ok(Some(hand::letters(conn, ctx.root)?))
         }
         "/api/notes/hand/spot" => {
             query_keys(call, &["line"], &["line"])?;

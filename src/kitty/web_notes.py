@@ -9,6 +9,8 @@ GET  /api/notes/slides/<file>/<page>?width=&dark=1&left=&top=
                                                 that page `width` pixels wide, or the part that begins there: a PNG
 POST /api/notes/slides/export {paper, pages}   the page as a PDF, its slides with their ink: {"task"}, whose result
 GET  /api/notes/slides/export/<id>              is this download, once
+POST /api/notes/clean-copy {title, size, sheets} a drawing page as print on letter paper (kitty.core.clean_copy): {"task"},
+                                                fetched as an export of slides is
 
 The tasks run on the worker's runner. Every other Notes route is answered by rika-server
 (server/src/notes/).
@@ -19,7 +21,7 @@ import re
 import uuid
 from contextlib import closing
 
-from kitty.core import note_slides, notes
+from kitty.core import clean_copy, note_slides, notes
 from kitty.db import connect
 
 
@@ -42,16 +44,16 @@ def _local_import(app, kind, operation):
 _exported: dict[str, bytes] = {}
 
 
-def _export(app, paper, sources, pages):
+def _export(app, kind, make):
     def work():
         try:
-            data = note_slides.export(sources, paper, pages)
+            data = make()
         except notes.NotesError as exc:
             raise _error(exc) from None
         _exported.clear()
         _exported[ticket := uuid.uuid4().hex] = data
         return {"id": ticket}
-    return {"task": app.tasks.start("notes-slides-export", work)}
+    return {"task": app.tasks.start(kind, work)}
 
 
 def download(app, conn, path, query):
@@ -98,7 +100,11 @@ def post(app, conn, path, body):
             notes.keys(body, {"paper", "pages"}, {"paper", "pages"})
             if not isinstance(body["paper"], str) or not notes.COLOR.fullmatch(body["paper"]):
                 raise notes.NotesError("Use six-digit hex colors or no fill")
-            return _export(app, body["paper"], *note_slides.sheets(conn, app.settings.data_dir, body["pages"]))
+            sources, pages = note_slides.sheets(conn, app.settings.data_dir, body["pages"])
+            return _export(app, "notes-slides-export", lambda: note_slides.export(sources, body["paper"], pages))
+        if path == "/api/notes/clean-copy":
+            copy = clean_copy.checked(body)
+            return _export(app, "notes-clean-copy", lambda: clean_copy.pdf(copy))
         return None
     except notes.NotesError as exc:
         raise _error(exc) from None

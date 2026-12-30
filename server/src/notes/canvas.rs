@@ -30,8 +30,8 @@ const KINDS: [&str; 11] = ["pen", "highlighter", "text", "sticky", "rect", "elli
 const NOTE_TAGS: [&str; 4] = ["todo", "important", "question", "definition"];
 const BACKGROUNDS: [&str; 6] = ["blank", "engineering", "lined", "grid", "dotted", "cornell"];
 const SETTINGS: [&str; 6] = ["version", "grid", "snap", "background", "slides", "layers"];
-const ELEMENT_FIELDS: [&str; 22] = ["id", "kind", "layer", "x", "y", "w", "h", "color", "fill", "width", "points", "ink", "nib", "at", "text", "fontSize",
-                                    "group", "attachment", "from", "to", "tags", "checked"];
+const ELEMENT_FIELDS: [&str; 23] = ["id", "kind", "layer", "x", "y", "w", "h", "color", "fill", "width", "points", "ink", "nib", "at", "text", "fontSize",
+                                    "group", "attachment", "from", "to", "tags", "checked", "by"];
 const INK_STROKES: usize = 64;
 const INK_POINTS: usize = 20_000;
 /// `convert.NAMESPACE`.
@@ -250,6 +250,13 @@ pub fn normalize(value: &Value, conn: Option<&Connection>) -> Done<Map<String, V
                 return Err(bad("Only a stroke or a box knows when it was written"));
             }
             item.insert("at".into(), integer(at, 1, MAX_INTEGER)?.into());
+        }
+        // Who wrote a stroke that he did not.
+        if let Some(by) = element.get("by") {
+            if kind != "pen" || by != "rika" {
+                return Err(bad("Only a pen's stroke says who wrote it"));
+            }
+            item.insert("by".into(), by.clone());
         }
         if matches!(kind, "text" | "sticky") {
             let empty = Value::String(String::new());

@@ -121,7 +121,9 @@ fn slides_bytes(conn: &Connection, data_dir: &Path, id: &str) -> Done<Vec<u8>> {
 
 /// `notes.export_page`: the portable copy (`kitty-notes` format 1) with its references.
 pub fn export_page(conn: &Connection, data_dir: &Path, number: i64) -> Done<Value> {
-    let result = page(conn, number)?;
+    let mut result = page(conn, number)?;
+    // What Rika wrote on the page stays in the app.
+    result["document"]["elements"].as_array_mut().ok_or_else(internal)?.retain(|item| item.get("by").is_none());
     let mut refs: Vec<String> = Vec::new();
     for item in result["document"]["elements"].as_array().ok_or_else(internal)? {
         if item.get("kind").ok_or_else(internal)? == "image" {

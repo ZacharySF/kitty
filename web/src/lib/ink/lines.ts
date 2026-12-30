@@ -2,15 +2,15 @@
  * What of a page is given to be read, and what a reading of it says about its strokes: which lines there are, which of them
  * nobody has read yet, which strokes a word is, and what a line drawn under words lies under. Strokes only; nothing is read.
  */
-import { isStroke, type CanvasElement } from "../notesCanvas.ts";
+import type { CanvasElement } from "../notesCanvas.ts";
 import { fractionAt, heightOf, isLevel, lineOnPage, markOf, median, type Mark, type Room } from "./marks.ts";
 import { writtenLines, type Stroke } from "./neater.ts";
 
 /** A line of writing: its strokes from left to right, and the room they take. */
 export type WrittenLine = Mark & { of: Stroke[] };
 const lineOf = (of: Stroke[]): WrittenLine => ({ ...markOf(of.flatMap((mark) => mark.line)), of });
-/** The pen's strokes as marks; a marker's band is no writing. */
-export const marksOf = (elements: readonly CanvasElement[]): Stroke[] => elements.filter((e) => e.kind === "pen" && isStroke(e)).map((e) => ({ ...markOf(lineOnPage(e)), id: e.id }));
+/** The pen's strokes as marks; a marker's band is no writing, and what Rika put there is not his. */
+export const marksOf = (elements: readonly CanvasElement[]): Stroke[] => elements.filter((e) => e.kind === "pen" && !e.by).map((e) => ({ ...markOf(lineOnPage(e)), id: e.id }));
 
 /** Whether two parts stand in one line: at one height and near, or the smaller hangs on the larger as an index does. */
 function together(a: WrittenLine, b: WrittenLine, tall: number): boolean {
@@ -18,6 +18,15 @@ function together(a: WrittenLine, b: WrittenLine, tall: number): boolean {
   if (beside < 2 * tall && shared > 0.45 * Math.min(a.h, b.h)) return true;
   const small = a.h < b.h ? a : b;
   return small.h < 0.9 * tall && small.w < 2.5 * tall && beside < 0.6 * tall && shared > -0.35 * tall;
+}
+/** A tall sign with a hook at its ends that stands right beside this line, as an integral does: Neater leaves it alone as a drawing, a reader needs it. */
+function integral(mark: Stroke, line: WrittenLine, tall: number): boolean {
+  if (mark.h < 1.4 * tall || mark.h > 7 * tall || mark.w > 0.8 * mark.h || Math.max(0, line.l - mark.r, mark.l - line.r) > 1.2 * tall) return false;
+  if (Math.min(mark.b, line.b) - Math.max(mark.t, line.t) < 0.6 * line.h) return false;
+  const { line: points } = mark, [a, b] = [points[0], points[points.length - 1]], ends = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const off = Math.max(...points.map(([x, y]) => Math.abs((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])))) / (ends || 1);
+  // A frame comes back to where it began.
+  return ends > 0.6 * mark.h && off > 0.04 * mark.h;
 }
 /** The lines of a page as they are read: for Neater an index may be a row of its own, a reader has to see it in its place. */
 export function readingLines(marks: Stroke[]): WrittenLine[] {
@@ -28,6 +37,16 @@ export function readingLines(marks: Stroke[]): WrittenLine[] {
     lines.splice(i, 1);
     i = j - 1;
     break;
+  }
+  const lone = new Set(marks);
+  for (const { of } of lines) for (const mark of of) lone.delete(mark);
+  for (const mark of [...lone]) {
+    const at = lines.findIndex((line) => integral(mark, line, tall));
+    if (at < 0) continue;
+    // Its limits went with it.
+    const limits = [...lone].filter((one) => one !== mark && one.h < 0.9 * tall && one.w < 1.5 * tall && one.l < mark.r + 0.8 * tall && one.r > mark.l - 0.3 * tall && one.t < mark.b + 0.5 * tall && one.b > mark.t - 0.5 * tall);
+    for (const one of [mark, ...limits]) lone.delete(one);
+    lines[at] = lineOf([...lines[at].of, mark, ...limits]);
   }
   for (const line of lines) line.of.sort((a, b) => a.l - b.l);
   return lines;

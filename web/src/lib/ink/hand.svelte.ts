@@ -59,6 +59,9 @@ export class Hand {
   of = $state(0);
   lines = $state.raw<Line[]>([]);
   dates = $state.raw<Dated[]>([]);
+  /** All of the page was read; and nobody can read now. */
+  whole = $state(false);
+  stuck = $state(false);
   /** The sign he is choosing. */
   asked = $state.raw<Unsure | null>(null);
   /** The prints over the page; one that goes fades first. */
@@ -103,13 +106,14 @@ export class Hand {
     this.dates = kept.dates;
     this.#take(kept.lines);
     this.of = page;
+    this.whole = kept.done;
     if (kept.on && !kept.done) this.#later();
   }
   close() {
     clearTimeout(this.#timer);
     clearTimeout(this.#leaving);
     this.of = 0;
-    this.on = false;
+    this.on = this.whole = this.stuck = false;
     this.lines = [];
     this.dates = [];
     this.prints = [];
@@ -138,6 +142,7 @@ export class Hand {
   wrote(stroke?: CanvasElement) {
     if (!this.on) return;
     this.#turn++;
+    this.whole = false;
     this.#wrote = performance.now();
     if (stroke?.kind === "pen" && this.#mayDate(stroke)) { this.#under = stroke.id; void this.#date(); }
     clearTimeout(this.#timer);
@@ -147,6 +152,8 @@ export class Hand {
     clearTimeout(this.#timer);
     this.#timer = setTimeout(() => void this.#read(true), LATER);
   }
+  /** Reads all that is left of the page now, not when he rests. */
+  all() { if (!this.whole) void this.#read(true); }
   /** Reads what is new: what is in sight, and after a longer rest all of the page. */
   async #read(all: boolean) {
     clearTimeout(this.#timer);
@@ -155,7 +162,7 @@ export class Hand {
     const page = this.#page.id(), turn = this.#turn, when = this.#times();
     const lines = unread(this.#visible(), this.shown.map(({ line }) => line), { sight: all ? undefined : this.#page.sight(), none: this.#none });
     if (!lines.length) {
-      if (all) void this.#keep(page, [], true); else this.#later();
+      if (all) { this.whole = true; void this.#keep(page, [], true); } else this.#later();
       return;
     }
     const last = (line: { of: Stroke[] }) => Math.max(...line.of.map(({ id }) => when.get(id) ?? 0));
@@ -165,6 +172,7 @@ export class Hand {
     this.#reading = false;
     if (page !== this.#page.id() || !this.on) return;
     clearTimeout(this.#timer);
+    this.stuck = !answers;
     if (!answers) return this.#later();
     // What was erased or changed meanwhile was not read.
     const now = this.#inksOf(lines.flatMap((line) => line.of)), kept = answers.filter(({ line }) => line.of.every(({ id }) => now.has(id) && now.get(id) === inks.get(id))).map(({ said }) => said);

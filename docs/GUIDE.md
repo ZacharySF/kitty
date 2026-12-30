@@ -698,6 +698,20 @@ you wrote is never changed, and the page shows nothing but this:
   into print for half a second by itself when you stop.
 - **A dotted line under a sign** means that two readers saw two different signs. Press it and press the right one.
   It is settled for good, and the next one you write like that is known.
+- **Loop it and ask.** Draw a loop around something and hold the pen still at its end. The loop turns lavender: lift the
+  pen, and Rika answers right beside it, the result first if there is one. Go on writing instead, and it is ink. A circle
+  you do not hold is a circle. What you picked has **Ask Rika** in its ⋯, and a tap of the pen's lower button in the air
+  asks about the formula, word, drawing or part of a slide under it. Press beside the answer or write on, and it is gone.
+- **The curve.** Ask about a function of one variable, and its curve grows beside it. Pull a number of the formula up or
+  down, and the curve bends. The first terms of a series show the function they stand for, in grey. Pull the curve onto the
+  page if you want to keep it.
+- **In your own hand.** As soon as you have written every letter of an answer twice, Rika's answer stands there in your
+  handwriting, in lavender. Until then it is grey print. What of it you pull onto the page stays Rika's: the colours leave it
+  alone, and it is in no picture, PDF or page file.
+- **Clean copy**, in the pill's ⋯: your page moves to the left, and beside it stands the same page as print, line level with
+  line, drawings as you drew them. It says what you wrote and nothing else. Open signs are asked about first. **Clean copy as
+  PDF** in the same menu puts it on letter paper. The line at the right edge or Escape takes it away. A page of slides has
+  none; it is exported as slides.
 
 **Pen check…** in the page's ⋯ takes twenty seconds of scribbling and keeps what your pen delivers
 (rate, pressure, tilt, buttons) in `data/pen-check.json`, so the ink can be tuned to it.
@@ -1119,6 +1133,11 @@ Rika talks through: a small fast one reads the words, two strong ones read each 
 other. It counts toward today's budget as everything she asks does. What was read is kept in the workspace beside
 the page and belongs to the ink it was read from: moved ink stays read, changed ink is read again.
 
+When you ask about a spot, one question goes to the model Rika talks on: a picture of that spot alone, what was read of it,
+the page's title and its class. The answer is kept beside the page, so asking again about the same ink costs nothing. Your
+letters are gathered from your pages for each answer and kept nowhere. The PDF is set on this computer, by the Typst that
+also sets résumés.
+
 ### Files and omp
 
 **Settings → Rika → What she can read → Files and omp** lets Rika read this computer: your files, and
@@ -1221,7 +1240,8 @@ Header-protected like the rest of the site; none is open to paired apps.
 - `GET /api/rika/agents`, `POST /api/rika/agents/<id>/open`
 - `GET|POST /api/rika/reach {files_and_omp}`, `POST /api/rika/reach/open {link}`,
   `GET /api/rika/reach/chat?id=&subagent=&line=`
-- `GET|POST /api/rika/hand {handwriting}`, `POST /api/rika/hand/read {picture, lines, quiet}` (a task)
+- `GET|POST /api/rika/hand {handwriting}`, `POST /api/rika/hand/read {picture, lines, quiet}` (a task),
+  `POST /api/rika/hand/ask {page, spot, picture, reading}` (`{answer}`, or a task)
 - `GET|POST /api/rika/voice`, `POST /api/rika/voice/model`, `GET /api/rika/speech/<reply id>`
 - `GET /api/rika/routes`, `POST /api/rika/routes/forget {signature}`
 - `GET /api/rika/memory?q=`, `POST /api/rika/memory/rebuild`, `POST /api/rika/preferences {text}`,

@@ -2,7 +2,7 @@
 import { INKS } from "./inks.ts";
 import { scribble } from "./cut.ts";
 import { pressureOf, samplesOf } from "./press.ts";
-import { boundsOf, type Samples } from "./samples.ts";
+import { STRIDE, boundsOf, type Samples } from "./samples.ts";
 import { caught, drawn, pulled, shapeIn, type Clean, type XY } from "./shapes.ts";
 import { Straight } from "./straight.ts";
 import { Wet, type Stroke, type View } from "./wet.ts";
@@ -15,6 +15,9 @@ const STILL = 3.5;
 const MOST = 19_000;
 /** An arrow along the ruler has at least this long a head, in px. */
 const HEAD = 17;
+/** A loop that asks becomes ink again once the pen goes on this far, in px; how long it takes to turn, in ms. */
+const GOES_ON = 12, TURNS = 200;
+const mix = (a: string, b: string, u: number) => `#${[1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - u) + parseInt(b.slice(i, i + 2), 16) * u).toString(16).padStart(2, "0")).join("")}`;
 
 export class Writing {
   readonly stroke: Stroke;
@@ -38,14 +41,20 @@ export class Writing {
   #again: () => void;
   /** How far apart the lines of the paper are that a clean shape catches on; 0 on any other. */
   #squares: number;
+  /** Whether a line the pen rests at the end of asks about what it was drawn around, and the colour it has then. */
+  #asks: { of: (line: XY[]) => boolean; color: string } | null;
+  /** It is a question now, and no ink. */
+  asking = false;
+  #turning = 0;
 
-  constructor(canvas: HTMLCanvasElement, stroke: Stroke, fine: number, event: PointerEvent, place: (event: PointerEvent) => XY, again: () => void, squares = 0) {
+  constructor(canvas: HTMLCanvasElement, stroke: Stroke, fine: number, event: PointerEvent, place: (event: PointerEvent) => XY, again: () => void, squares = 0, asks: { of: (line: XY[]) => boolean; color: string } | null = null) {
     this.#canvas = canvas;
     this.stroke = stroke;
     this.fine = fine;
     this.#place = place;
     this.#again = again;
     this.#squares = squares;
+    this.#asks = asks;
     this.start = place(event);
     this.#began = event.timeStamp;
     this.#wet = new Wet(canvas, stroke, fine);
@@ -59,6 +68,8 @@ export class Writing {
   /** A button is held: from its beginning to the tip it is one straight line, until it ends. */
   rule(event: PointerEvent) {
     clearTimeout(this.#rest.timer);
+    cancelAnimationFrame(this.#turning);
+    this.asking = false;
     this.#clean = null;
     // The first touch of a brush would be a hair's line.
     this.#ruler = { line: new Straight(), press: Math.max(0.35, this.#pressed()) };
@@ -73,6 +84,7 @@ export class Writing {
     }
     if (Math.hypot(event.clientX - this.#rest.x, event.clientY - this.#rest.y) > STILL) {
       clearTimeout(this.#rest.timer);
+      if (this.asking && Math.hypot(event.clientX - this.#asked[0], event.clientY - this.#asked[1]) > GOES_ON) this.#turn(false);
       this.#rest = { x: event.clientX, y: event.clientY, timer: setTimeout(() => this.#rested(), REST) };
     }
     if (this.#clean) {
@@ -98,11 +110,14 @@ export class Writing {
   /** Its ink leaves the wet canvas: it was called off, or the page shows it now. */
   clear() {
     clearTimeout(this.#rest.timer);
+    cancelAnimationFrame(this.#turning);
     this.#wet.clear();
   }
 
   /** At the end of a line, an arrow, a circle, a box or a triangle it becomes a clean one, and the pen still holds it. */
   #rested() {
+    if (this.asking) return;
+    if (!this.#clean && this.#asks?.of(this.line)) { this.#turn(true); return; }
     const { samples } = this.#wet.recording, shape = this.#clean ? null : shapeIn(samples, this.fine), end = samples.length - 6;
     if (!shape || (INKS[this.stroke.nib].alpha && shape.kind !== "line")) return;
     const press = this.#pressed();
@@ -112,6 +127,28 @@ export class Writing {
   /** How hard it was pressed in the middle of it. */
   #pressed() { const { samples } = this.#wet.recording; return samples[Math.floor(samples.length / 12) * 6 + 2]; }
   #catch = (shape: Clean) => (this.#squares ? caught(shape, this.start, this.#squares) : shape);
+  /** Its points on the page. */
+  get line(): XY[] {
+    const { samples } = this.#wet.recording;
+    return Array.from({ length: samples.length / STRIDE }, (_, i) => [samples[i * STRIDE] + this.start[0], samples[i * STRIDE + 1] + this.start[1]]);
+  }
+  #asked: XY = [0, 0];
+  /** The line turns into a question's colour under the pen, or back into ink. */
+  #turn(asking: boolean) {
+    this.asking = asking;
+    this.#asked = [this.#rest.x, this.#rest.y];
+    cancelAnimationFrame(this.#turning);
+    const began = performance.now(), from = this.#wet.stroke.color, to = asking ? this.#asks!.color : this.stroke.color;
+    const step = () => {
+      const u = Math.min(1, (performance.now() - began) / TURNS), { samples } = this.#wet.recording;
+      this.#wet.clear();
+      this.#wet = new Wet(this.#canvas, { ...this.stroke, color: mix(from, to, u) }, this.fine);
+      this.#wet.recording.take(samples);
+      this.#again();
+      if (u < 1) this.#turning = requestAnimationFrame(step);
+    };
+    step();
+  }
   #draw(shape: Clean, press: number, head?: number) {
     this.#wet.clear();
     this.#wet = new Wet(this.#canvas, this.stroke, this.fine);
@@ -123,6 +160,7 @@ export class Writing {
   /** The pen lifts. `scribbled`: it went to and fro as one strikes something out; `tap`: it hardly moved. */
   end(event?: PointerEvent): { samples: Samples; scribbled: boolean; tap: boolean } {
     clearTimeout(this.#rest.timer);
+    cancelAnimationFrame(this.#turning);
     const { samples } = this.#wet.recording, last = samples.length - 6;
     if (event && !this.cleaned) {
       // It presses no more, but it may have come a little further.
@@ -131,6 +169,6 @@ export class Writing {
     }
     const all = this.#wet.recording.samples, { w, h } = boundsOf(all), ink = INKS[this.stroke.nib];
     // A pencil shades and a marker goes over things on purpose.
-    return { samples: all, scribbled: !this.cleaned && !ink.dark && !ink.alpha && scribble(all, this.fine), tap: Math.hypot(w, h) < 4 * this.fine };
+    return { samples: all, scribbled: !this.cleaned && !this.asking && !ink.dark && !ink.alpha && scribble(all, this.fine), tap: Math.hypot(w, h) < 4 * this.fine };
   }
 }
