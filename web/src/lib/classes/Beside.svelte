@@ -51,6 +51,9 @@
     const over = small.getContext("2d", { alpha: false })!;
     over.imageSmoothingQuality = "high";
     over.drawImage(half, 0, 0, small.width, small.height);
+    // A line thinner than a pixel is faint: once more over itself it is as strong as it was written.
+    over.globalCompositeOperation = over.getImageData(0, 0, 1, 1).data[0] < 128 ? "lighter" : "multiply";
+    over.drawImage(small, 0, 0);
   });
   /** Where they stand; and large, the page ends before the zoom buttons. */
   const left = $derived(slides ? Math.max(60, Math.min(BESIDE, width - RIGHT - SMALL)) : 60), wide = $derived(Math.min(LARGE, width - 2 * RIGHT)), large = $derived(Math.min(left, width - RIGHT - wide));
