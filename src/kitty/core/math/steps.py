@@ -144,10 +144,13 @@ def right(problem: dict) -> bool:
         if not any(_fits_from(step, {**base, **{name: way[name] for name, way in zip(before, chosen)}}) for chosen in ways):
             return False
     # Every number that is changed has to change something.
-    for one in problem["given"]:
-        if not one["keep"] and _DECIMAL.fullmatch(one["value"]) and not _matters(one["name"], given, steps, exact):
-            return False
-    return any(not one["keep"] and _DECIMAL.fullmatch(one["value"]) for one in problem["given"])
+    free = _free(problem)
+    return bool(free) and all(_matters(name, given, steps, exact) for name in free)
+
+
+def _free(problem: dict) -> list[str]:
+    """What gets another number. A zero stays: from 0, at rest."""
+    return [one["name"] for one in problem["given"] if not one["keep"] and _DECIMAL.fullmatch(one["value"]) and Decimal(one["value"]) != 0]
 
 
 def _fits_from(step: dict, values: dict) -> bool:
@@ -227,7 +230,7 @@ def renewed(problem: dict, seed: str) -> dict | None:
     """The problem with other numbers, ``{"given": {name: text}, "results": [text, …]}``; None when no numbers near his make sense.
     `seed`: the same one gives the same numbers again."""
     given, steps, rng = {one["name"]: one["value"] for one in problem["given"]}, problem["steps"], random.Random(seed)
-    free = [one["name"] for one in problem["given"] if not one["keep"] and _DECIMAL.fullmatch(one["value"]) and Decimal(one["value"]) != 0]
+    free = _free(problem)
     was = {name: _real(value) for name, value in _chain(given, steps).items()}
     for _ in range(TRIES):
         new = {**given, **{name: _other(given[name], rng) for name in free}}

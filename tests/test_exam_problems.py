@@ -99,6 +99,8 @@ def test_a_result_has_as_many_figures_as_his():
     assert any(not steps.renewed(series, str(turn))["results"][0].endswith("0") for turn in range(6)), "a sum of whole numbers is no round number"
     own = {"given": [given("e", "1.602e-19"), given("n", "25")], "steps": [step("q", "n*e", "4.0e-18")]}
     assert steps.right(own), "e is his before it is Euler's"
+    area = {"given": [given("a", "0"), given("b", "4")], "steps": [step("A", "integrate(x**2, x, a, b)", "21.3")]}
+    assert steps.right(area) and steps.renewed(area, "x")["changed"] == ["b"], "from 0 stays from 0"
     assert steps._figures(0.0154632, 3) == "0.0155" and steps._figures(6.4e8, 2) == "$6.4\\times10^{8}$" and steps._figures(20.0, 3) == "20.0"
 
 
@@ -110,6 +112,9 @@ def test_what_the_model_says_is_taken_only_whole_and_only_with_numbers_that_were
         return hand_solve.problem_in({**json.loads(json.dumps(SHELL)), **change}, LINES)
     assert but(text="A shell of {m}?") is None, "it gives a result away"
     assert but(text="Shell and paper {both}.") is None, "what is changed has to be said"
+    first = SHELL["given"][0]
+    assert not first["keep"] and but(text=f"{SHELL['text']} It began with {first['value']}.") is None, "his old number is another problem"
+    assert but(text=f"{SHELL['text']} Show that it is {SHELL['steps'][-1]['value']}.") is None, "his result is no question"
     assert but(given=[*SHELL["given"], given("x", "12.7", "", True)]) is None, "nobody read a 12.7"
     assert but(given=[*SHELL["given"], given("sin", "1", "", True)]) is None
     assert but(steps=[{**SHELL["steps"][0], "value": "2.041"}]) is None
