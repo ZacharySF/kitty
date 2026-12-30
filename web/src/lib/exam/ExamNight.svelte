@@ -2,7 +2,9 @@
   import { onMount } from "svelte";
   import type { Room } from "../ink/marks";
   import { sought } from "../ink/sought.svelte";
+  import ExamCorrected from "./ExamCorrected.svelte";
   import ExamFilm from "./ExamFilm.svelte";
+  import ExamProblem from "./ExamProblem.svelte";
   import ExamSheet from "./ExamSheet.svelte";
   import { nightOf, type Night } from "./pages";
   import { WHAT, type NightView } from "./view";
@@ -39,7 +41,9 @@
   {#if failed}<p role="alert">Your pages could not be loaded.</p>
   {:else if night && w && theme.paper}
     {#if view.what === "sheet"}<ExamSheet scope={view.scope} pages={night.pages} {w} {h} paper={theme.paper} {go} />
-    {:else if view.what === "replay"}<ExamFilm pages={night.pages} {w} {h} {...theme} />{/if}
+    {:else if view.what === "replay"}<ExamFilm pages={night.pages} {w} {h} {...theme} />
+    {:else if view.what === "corrected"}<ExamCorrected pages={night.pages} {w} {h} paper={theme.paper} {go} />
+    {:else}<ExamProblem scope={view.scope} pages={night.pages} {w} {h} paper={theme.paper} />{/if}
   {/if}
 </section>
 

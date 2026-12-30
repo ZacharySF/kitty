@@ -170,6 +170,7 @@
   } from "./notesCanvas";
   import { onFiles } from "./dragged";
   import { erased, inkOf, struckBy } from "./ink/written";
+  import { Rewrites } from "./ink/rewrites";
   import { PenNear, pressOf, pressureOf, samplesOf } from "./ink/press";
   import { along, edgeAt, type Ruler } from "./ink/ruler";
   import RulerEdge from "./ink/Ruler.svelte";
@@ -649,6 +650,7 @@
     if (dirty) { error ||= "Save or export these local edits before switching pages."; return; }
     // What was still to be read of the page he leaves.
     if (hand.on && pageId && id !== pageId) void readPage(pageId);
+    if (id !== pageId) rewrites.clear();
     opening = load(id);
     await opening;
   }
@@ -1038,6 +1040,8 @@
     if (line && !prefersReducedMotion()) pull = new Pull(wetCanvas!, e, stroke, fine, [x, y], samples, line);
     if (INKS[nib].settles) { born.set(e.id, performance.now()); settle(); }
   }
+  /** What he erases and writes again right after stays with the page, out of sight, for the night before an exam. */
+  const rewrites = new Rewrites((at, strokes) => { void api(`/notes/pages/${pageId}/rewritten`, { at, strokes }).catch(() => { /* It is not missed. */ }); });
   /** When each stroke of fresh ink was written; none of it is saved. */
   const born = new Map<string, number>();
   const ageOf = (e: CanvasElement) => { const at = born.get(e.id); return at === undefined ? 1 : Math.min(1, (performance.now() - at) / SETTLES); };
@@ -1293,8 +1297,9 @@
       remember(g.before);
       scheduleContent();
       if (g.mode === "draw") collect();
-      const added = doc.elements[doc.elements.length - 1];
-      hand.wrote(g.mode === "draw" && doc.elements.length > g.before.elements.length ? added : undefined);
+      const added = g.mode === "draw" && doc.elements.length > g.before.elements.length ? doc.elements[doc.elements.length - 1] : undefined;
+      hand.wrote(added);
+      if (added) rewrites.wrote(added); else rewrites.took(g.before, doc);
     }
     overlay = [];
     resumeAutosave();
@@ -1393,7 +1398,9 @@
     const ids = new Set(
       selectedElements.filter((e) => editable(e, doc)).map((e) => e.id),
     );
+    const before = doc;
     commit(removeElements(doc, ids));
+    rewrites.took(before, doc);
     selected = [];
   }
   function contextDeleteDrawing(event: MouseEvent) {
@@ -1793,6 +1800,7 @@
       commit(removeElements(doc, taken));
       hand.turned(before, doc);
       hand.wrote();
+      rewrites.took(before, doc);
     },
   };
   const buttons = new Buttons(hands);
@@ -2006,7 +2014,8 @@
     const { place } = sought;
     if (!place || place.page !== pageId || loading || !pane.active) return;
     if (noteMode !== "canvas") untrack(() => void setMode("canvas"));
-    else if (width) untrack(() => { sought.place = null; toRoom(place.room); });
+    // While the drawing is not laid out yet it is 1 px wide.
+    else if (width > 1 && height > 1) untrack(() => { sought.place = null; toRoom(place.room); });
   });
   // What the bar's field found on this page: while it is typed it lights up, and once it is opened the page goes to the spot.
   $effect(() => {

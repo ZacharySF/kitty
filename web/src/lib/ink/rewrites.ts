@@ -27,7 +27,7 @@ export class Rewrites {
       if (e.kind !== "pen" || e.by || still.has(e.id)) return false;
       // The precise eraser leaves pieces: a stroke of which most is there is not gone.
       const left = pieces.filter((one) => one.at === e.at && meets(one, e));
-      return left.reduce((sum, one) => sum + Math.hypot(one.w, one.h), 0) < 0.5 * Math.hypot(e.w, e.h) + 1e-6 && !(left.length && !e.w && !e.h);
+      return left.reduce((sum, one) => sum + Math.hypot(one.w, one.h), 0) < 0.5 * Math.hypot(e.w, e.h) + 1e-6;
     });
     const room = bounds(strokes), last = this.#gone.at(-1);
     if (!room) return;

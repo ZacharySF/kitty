@@ -1,7 +1,9 @@
 <script lang="ts">
   import type { CalendarEvent } from "../calendar/types";
+  import { correctionsOf } from "./corrections";
   import { anyFormula } from "./formulas";
   import { nightOf, scopeFor } from "./pages";
+  import { openParts } from "./problem";
   import { WHAT, type NightView, type What } from "./view";
 
   /** What his pages can do for an exam, a word for each that has something behind it, under its time in the calendar. */
@@ -13,9 +15,9 @@
     void of;
     let gone = false;
     void (async () => {
-      const scope = await scopeFor(event), { pages } = await nightOf(scope, true);
+      const scope = await scopeFor(event), { hand, pages } = await nightOf(scope, true);
       if (gone) return;
-      const there: Record<What, boolean> = { sheet: anyFormula(pages), replay: pages.length > 0 };
+      const there: Record<What, boolean> = { sheet: anyFormula(pages), replay: pages.length > 0, corrected: correctionsOf(pages).length > 0, numbers: hand && openParts(pages).length > 0 };
       has = { view: { scope }, what: (Object.keys(WHAT) as What[]).filter((one) => there[one]) };
     })().catch(() => { /* The event opens without them. */ });
     return () => { gone = true; has = null; };

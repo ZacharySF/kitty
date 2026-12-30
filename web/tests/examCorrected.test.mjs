@@ -63,7 +63,7 @@ test("words written over each other in one stroke are no scribble", () => {
 
 const erase = (elements, at) => [{ at, strokes: elements }];
 test("what he erased and wrote again in the same place within two minutes", () => {
-  const wrong = write("U=9.81", 100, 200, 30), at = wrong.at(-1).at + 3000, right = later(write("U=-62.5", 100, 200, 30), 4000), other = write("some words", 100, 400, 30);
+  const other = write("some words", 100, 400, 30), wrong = write("U=9.21", 100, 200, 30), at = wrong.at(-1).at + 3000, right = later(write("U=-62.5", 100, 200, 30), 4000);
   const { struck, instead } = one([other, right], erase([...wrong], at));
   assert.deepEqual(ids(struck.elements), ids([...wrong]));
   assert.deepEqual(ids(instead.elements), ids(right));
@@ -93,8 +93,8 @@ test("while he writes: what the eraser took is kept once he writes there again, 
   assert.equal(kept.length, 1, "after two minutes it is forgotten");
 });
 test("a stroke that lost only its end is not gone, one sign is a slip, and Rika's ink is none of his", () => {
-  const kept = [], rewrites = new Rewrites((at, strokes) => kept.push(strokes)), wrong = write("cases", 100, 200, 30), first = wrong[0];
-  const left = cutStroke(first, [first.x + first.w, first.y, 1], 3);
+  const kept = [], rewrites = new Rewrites((at, strokes) => kept.push(strokes)), wrong = [line([100, 200], [300, 202]), ...write("cases", 320, 200, 30)], first = wrong[0];
+  const left = cutStroke(first, [298, 202, 1], 5);
   rewrites.took(doc(wrong), doc([...left, ...wrong.slice(1)]), 1000);
   rewrites.wrote(first, 2000);
   rewrites.took(doc(wrong), doc(wrong.slice(1)), 3000);

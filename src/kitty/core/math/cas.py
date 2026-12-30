@@ -14,6 +14,8 @@ An antiderivative is checked up to a constant: a trailing ``+ C`` (``c``, ``K``)
 a free ``C``/``c``/``K`` is allowed anywhere, and the answer, the key and the mistakes are
 compared by their derivatives in the problem's single variable.
 
+The same worker works out the steps of a problem of his own (:mod:`kitty.core.math.steps`).
+
 The worker is spawned (never forked from the threaded server) and serves one check at a
 time; a check that outlives its timeout kills the worker, and the next check starts a
 fresh one.
@@ -49,21 +51,47 @@ _worker: tuple | None = None
 def equivalent(latex: str, expected: str, variables, mistakes, *, timeout: float | None = None,
                up_to_constant: bool = False) -> tuple[str, str | None]:
     """(kind, feedback) for ``latex`` against the SymPy string ``expected``."""
-    request = (latex, expected, tuple(variables), tuple(mistakes), up_to_constant)
+    try:
+        return run("decide", latex, expected, tuple(variables), tuple(mistakes), up_to_constant, timeout=timeout)
+    except NotStarted:
+        return "undecided", "The algebra checker couldn't start; try again."
+    except TooSlow:
+        return "undecided", "Checking took too long; try a simpler equivalent form."
+    except Failed:
+        return "undecided", "Couldn't check that expression; try writing it another way."
+
+
+class NotStarted(RuntimeError):
+    """The worker did not come up."""
+
+
+class TooSlow(RuntimeError):
+    """The worker was killed: it took longer than it may, or died."""
+
+
+class Failed(RuntimeError):
+    """What was asked could not be worked out."""
+
+
+def run(what: str, *given, timeout: float | None = None):
+    """One of the worker's jobs (:func:`_serve`), one at a time over all callers."""
     with _lock:
         try:
-            process, conn = _ensure()
-        except Exception:
+            _process, conn = _ensure()
+        except Exception as exc:
             _reset()
-            return "undecided", "The algebra checker couldn't start; try again."
+            raise NotStarted from exc
         try:
-            conn.send(request)
+            conn.send((what, given))
             if conn.poll(TIMEOUT_S if timeout is None else timeout):
-                return conn.recv()
+                fine, answer = conn.recv()
+                if not fine:
+                    raise Failed(answer)
+                return answer
         except (EOFError, OSError):
             pass
         _reset()
-    return "undecided", "Checking took too long; try a simpler equivalent form."
+    raise TooSlow
 
 
 def _ensure():
@@ -108,16 +136,19 @@ def _serve(conn) -> None:
     import sympy  # noqa: F401  warm the import before reporting ready
     from sympy.parsing.latex import parse_latex  # noqa: F401
 
+    from kitty.core.math import steps
+
+    jobs = {"decide": decide, "right": steps.right, "renewed": steps.renewed}
     conn.send("ready")
     while True:
         try:
-            request = conn.recv()
+            what, given = conn.recv()
         except (EOFError, OSError):
             return
         try:
-            conn.send(decide(*request))
-        except Exception:
-            conn.send(("undecided", "Couldn't check that expression; try writing it another way."))
+            conn.send((True, jobs[what](*given)))
+        except Exception as exc:
+            conn.send((False, str(exc)))
 
 
 def readings(latex: str, variables) -> tuple[list, bool]:
