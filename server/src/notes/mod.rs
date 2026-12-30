@@ -9,6 +9,7 @@
 //! GET  /api/notes?search=                       folders, notebooks, up to 500 pages, preferences
 //! GET  /api/notes/formulas?subject_id=<n>|none  the boxes on a class's pages, with what they hold
 //! GET  /api/notes/hand/{next, spot, letters}, /api/notes/pages/<n>/hand and its writes: what was read of the handwriting (hand.rs)
+//! GET  /api/notes/drawn                         every page with ink, for the lines along the edge (drawn.rs)
 //! GET  /api/notes/tags                          canvas cards and outline blocks with tags
 //! GET  /api/notes/pages/<n>[/export]            a page (its canvas document), or its portable copy
 //! GET  /api/notes/pages/<n>/blocks              the outline with revision, references, citation counts
@@ -16,6 +17,8 @@
 //! GET  /api/notes/pages/<n>/map                 {map_id}; POST {} creates it
 //! GET  /api/notes/blocks/<uuid>/contexts?offset= the blocks citing one block
 //! GET  /api/notes/topics?kind=page|tag&topic=&offset=
+//! GET  /api/notes/pages/<n>/picture             a small picture of a drawn page (crate::notes::route); POST keeps it
+//! POST /api/notes/begun                         whether a class's page comes for the first time
 //! GET  /api/notes/sounds?page=&from=&to=        what was recorded on a page, or while it was written on
 //! GET  /api/notes/sounds/<block>/<ms>           a sound (crate::notes::route)
 //! GET  /api/notes/attachments/<32 hex>          the registered PNG (crate::notes::route)
@@ -31,6 +34,7 @@
 //! `/api/notes/slides`, which decode images and PDFs with Pillow and PyMuPDF or set print with Typst.
 
 pub(crate) mod canvas;
+mod drawn;
 mod files;
 mod formulas;
 pub(crate) mod hand;
@@ -65,19 +69,20 @@ const MAX_PAGES: i64 = 500;
 const MAX_BLOCKS: i64 = 2000;
 const MAX_PEN_CHECK: usize = 4 * 1024 * 1024;
 
-static PAGE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/api/notes/pages/([1-9][0-9]{0,15})(/blocks|/mentions|/map|/export|/viewport|/delete|/organize|/box|/sound|/hand|/hand/settle|/hand/date)?$").expect("valid"));
+static PAGE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/api/notes/pages/([1-9][0-9]{0,15})(/blocks|/mentions|/map|/export|/viewport|/delete|/organize|/box|/sound|/picture|/hand|/hand/settle|/hand/date)?$").expect("valid"));
 static FOLDER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/api/notes/folders/([1-9][0-9]{0,15})(/delete)?$").expect("valid"));
 static NOTEBOOK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/api/notes/notebooks/([1-9][0-9]{0,15})$").expect("valid"));
 static CONTEXTS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/api/notes/blocks/([0-9a-f-]{36})/contexts$").expect("valid"));
 
 fn owns(path: &str, mutation: bool) -> bool {
-    (path == PREFIX || path.starts_with("/api/notes/")) && path != SLIDES && !path.starts_with("/api/notes/slides/") && !(mutation && FORWARDED.contains(&path)) && !files::is_download(path, mutation) && !sounds::is_download(path, mutation)
+    (path == PREFIX || path.starts_with("/api/notes/")) && path != SLIDES && !path.starts_with("/api/notes/slides/") && !(mutation && FORWARDED.contains(&path)) && !files::is_download(path, mutation) && !sounds::is_download(path, mutation) && !drawn::is_download(path, mutation)
 }
 
-/// What is answered as bytes: a registered PNG, and a sound.
+/// What is answered as bytes: a registered PNG, a sound, and a page's picture.
 pub async fn route(front: &Front, target: &Target, forward_target: &str, request: &Request<Incoming>, mutation: bool, upgrade: bool)
                    -> Option<Result<Response<Body>, Refusal>> {
     if let Some(answer) = sounds::route(front, target, forward_target, request, mutation, upgrade).await { return Some(answer); }
+    if let Some(answer) = drawn::route(front, target, forward_target, request, mutation, upgrade).await { return Some(answer); }
     files::route(front, target, forward_target, request, mutation, upgrade).await
 }
 
@@ -211,6 +216,10 @@ fn get(ctx: &Ctx, call: &Call) -> Done<Option<Value>> {
             query_keys(call, &["subject_id"], &["subject_id"])?;
             Ok(Some(formulas::sheet(conn, call.get("subject_id"))?))
         }
+        "/api/notes/drawn" => {
+            query_keys(call, &[], &[])?;
+            Ok(Some(drawn::listing(conn, &ctx.root.join("data"))?))
+        }
         "/api/notes/hand/next" => {
             query_keys(call, &[], &[])?;
             Ok(Some(hand::next(conn, ctx.root)?))
@@ -253,6 +262,7 @@ fn post(ctx: &Ctx, path: &str, body: &Map<String, Value>) -> Done<Option<Value>>
             "/hand/settle" => hand::settle(conn, ctx.root, number, body)?,
             "/hand/date" => hand::date(conn, ctx.root, number, body)?,
             "/sound" => sounds::add(conn, &ctx.root.join("data"), number, body)?,
+            "/picture" => drawn::keep(conn, &ctx.root.join("data"), number, body)?,
             "/viewport" => {
                 body_keys(body, &["revision", "viewport"], &["revision", "viewport"])?;
                 library::save_viewport(conn, number, field("revision"), field("viewport"))?
@@ -311,9 +321,14 @@ fn post(ctx: &Ctx, path: &str, body: &Map<String, Value>) -> Done<Option<Value>>
             library::create_notebook(conn, field("title"), body.get("subject").unwrap_or(&empty), body.get("project").unwrap_or(&empty), field("folder_id"))?
         }
         "/api/notes/pages" => {
-            body_keys(body, &["notebook_id", "title", "subject_id"], &["notebook_id"])?;
+            body_keys(body, &["notebook_id", "title", "subject_id", "meeting"], &["notebook_id"])?;
             let untitled = Value::String("Untitled page".into());
-            library::create_page(conn, field("notebook_id"), body.get("title").unwrap_or(&untitled), None, body.get("subject_id"))?
+            // The page of a class's meeting knows when that began (web/src/lib/classes/meeting.ts).
+            let meeting = body.get("meeting").map(|at| -> Done<_> {
+                crate::calendar::core::instant_utc(at)?;
+                Ok(Map::from_iter([("meeting".to_owned(), at.clone())]))
+            }).transpose()?;
+            library::create_page(conn, field("notebook_id"), body.get("title").unwrap_or(&untitled), meeting, body.get("subject_id"))?
         }
         "/api/notes/preferences" => {
             body_keys(body, &["revision", "allow_ai", "retention_days"], &["revision", "allow_ai", "retention_days"])?;
@@ -330,6 +345,7 @@ fn post(ctx: &Ctx, path: &str, body: &Map<String, Value>) -> Done<Option<Value>>
             json!({"file": "data/pen-check.json"})
         }
         "/api/notes/sheet" => sheet::add(conn, &ctx.root.join("data"), body)?,
+        "/api/notes/begun" => drawn::begun(&ctx.root.join("data"), body)?,
         "/api/notes/trash" => trash::delete(conn, body)?,
         "/api/notes/trash/restore" => trash::restore(conn, body)?,
         "/api/notes/cleanup" => {

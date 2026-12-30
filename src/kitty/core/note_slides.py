@@ -13,6 +13,7 @@ import io
 import math
 import os
 import sqlite3
+import tempfile
 import threading
 import uuid
 from collections import OrderedDict
@@ -31,10 +32,15 @@ PART = 1024
 MAX_PIXELS = 6_000_000
 #: How wide a slide of an export is, in the widths it has on the page.
 EXPORT = 2
+#: The keyword of a PDF that comes from here (clean-copy.typ has it, too), so that it is never taken for a lecture (kitty.core.class_slides).
+OURS = "rika!"
 
 # PyMuPDF is not thread-safe, and the screen asks for several pages at once.
 _lock = threading.Lock()
 _open: OrderedDict[str, tuple[Any, dict[int, bool]]] = OrderedDict()
+#: Slides that lie under a page nobody has written on yet: by their file, a copy for as long as this process runs, their name and pages.
+_offered: OrderedDict[str, tuple[Path, str, list[list[float]]]] = OrderedDict()
+_copies: tempfile.TemporaryDirectory | None = None
 
 
 def _read(data: bytes):
@@ -64,9 +70,9 @@ def sizes(data: bytes) -> list[list[float]]:
     return found
 
 
-def store(conn: sqlite3.Connection, data_dir: Path, data: bytes, name: str, size: list[float]) -> tuple[str, Path]:
+def store(conn: sqlite3.Connection, data_dir: Path, data: bytes, name: str, size: list[float], file: str | None = None) -> tuple[str, Path]:
     """Keeps a PDF and registers it; the caller has a transaction open and removes the file when that fails."""
-    file = uuid.uuid4().hex
+    file = file or uuid.uuid4().hex
     path = notes.attachment_root(data_dir) / f"{file}.pdf"
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
@@ -92,14 +98,14 @@ def portable(data: Any) -> tuple[bytes, list[list[float]]]:
     return raw, sizes(raw)
 
 
-def register(conn: sqlite3.Connection, data_dir: Path, data: Any, name: Any) -> dict:
+def register(conn: sqlite3.Connection, data_dir: Path, data: Any, name: Any, file: str | None = None) -> dict:
     """Keeps a PDF whose pages are to lie under a page: its file and the sizes of its pages."""
     name = notes.text(name, 200, "Name")
-    raw, pages = portable(data)
+    raw, pages = portable(data) if isinstance(data, str) else (data, sizes(data))
     path = None
     try:
         with transaction(conn):
-            file, path = store(conn, data_dir, raw, name, pages[0])
+            file, path = store(conn, data_dir, raw, name, pages[0], file)
     except Exception:
         if path:
             path.unlink(missing_ok=True)
@@ -107,8 +113,40 @@ def register(conn: sqlite3.Connection, data_dir: Path, data: Any, name: Any) -> 
     return {"file": file, "pages": pages}
 
 
+def offer(data: bytes, name: str) -> dict:
+    """Slides to lie under a page before anything is written on it: they can be drawn, and nothing of them is kept."""
+    global _copies
+    if len(data) > MAX_BYTES:
+        raise NotesError(f"A PDF can have up to {MAX_BYTES // 1024 // 1024} MB")
+    pages = sizes(data)
+    file = uuid.uuid4().hex
+    _copies = _copies or tempfile.TemporaryDirectory(prefix="rika-slides-")
+    path = Path(_copies.name, f"{file}.pdf")
+    path.write_bytes(data)
+    _offered[file] = (path, name, pages)
+    while len(_offered) > 4:
+        _offered.popitem(last=False)[1][0].unlink(missing_ok=True)
+    return {"file": file, "pages": pages}
+
+
+def is_offered(file: str) -> bool:
+    return file in _offered
+
+
+def keep(conn: sqlite3.Connection, data_dir: Path, file: Any) -> dict:
+    """Keeps slides that were only offered, under the file they have; those that are kept already stay."""
+    if offered := _offered.get(notes.identifier(file)):
+        if conn.execute("SELECT 1 FROM note_attachments WHERE id=?", (file,)).fetchone() is None:
+            register(conn, data_dir, offered[0].read_bytes(), offered[1], file)
+    else:
+        path_of(conn, data_dir, file)
+    return {"file": file}
+
+
 def path_of(conn: sqlite3.Connection, data_dir: Path, file: Any) -> Path:
     row = conn.execute("SELECT filepath, byte_size FROM note_attachments WHERE id=?", (notes.identifier(file),)).fetchone()
+    if row is None and file in _offered:
+        return _offered[file][0]
     path = Path(row["filepath"]) if row else None
     if path is None or path.name != f"{file}.pdf" or path.is_symlink() or path.resolve().parent != notes.attachment_root(data_dir):
         raise NotesError("These slides are not kept here", 404)
@@ -268,4 +306,5 @@ def export(sources: dict[str, Path], paper: str, pages: list[dict]) -> bytes:
             if item["ink"]:
                 with _ink(item["ink"]) as ink:
                     sheet.show_pdf_page(sheet.rect, ink, 0)
+        out.set_metadata({"keywords": OURS})
         return out.tobytes(garbage=3, deflate=True)
