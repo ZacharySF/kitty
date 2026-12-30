@@ -148,6 +148,8 @@ describe("a loop that is held still", () => {
     assert.equal(asked.length, 0);
     await draw([[900, 500], [960, 520], [1000, 500]]);
     await until(async () => (await page.locator(".asked").count()) === 0, "writing on lets go");
+    // What was just written is saved a moment later; until then any way off the page asks first.
+    assert.equal((await elements()).length, formula.length + 2);
     await tap(bounds(formula));
     await off.click();
     const own = page.getByRole("switch", { name: "Handwriting" });
