@@ -150,10 +150,12 @@ test("replay: the pages write themselves, a press stops them, and the line is pu
   await page.mouse.down();
   await at(0.3);
   await until(async () => Math.abs((await now()) - 72) <= 1, "it was pulled");
+  await page.waitForTimeout(100);
   const early = await lit(front), first = await sheets.first().evaluate((node) => node.classList.contains("on"));
   await at(0.9);
   await until(async () => Math.abs((await now()) - 216) <= 1, "and further");
-  assert.notEqual(await sheets.first().evaluate((node) => node.classList.contains("on")), first, "the second page is there");
+  // The page follows its time by a frame.
+  await until(async () => (await sheets.first().evaluate((node) => node.classList.contains("on"))) !== first, "the second page is there");
   await at(0.15);
   await until(async () => Math.abs((await now()) - 36) <= 1, "and back");
   await page.waitForTimeout(100);
