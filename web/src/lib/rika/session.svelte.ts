@@ -6,6 +6,7 @@ import { currentContext, focusSent } from "./focus.svelte";
 import { notifier } from "../notifications.svelte";
 import { NOTICE_EVENT, sendSystem } from "../systemNotify";
 import { Mic, MicError } from "./mic";
+import type { CanvasDocument } from "../notesCanvas";
 import type { Picture } from "./pictures";
 import { askedAt, mergeEntries, rikaSocketUrl, voiceEnabled, type Entry, type History, type Id, type PlanChoice, type RikaAction, type RikaAgent, type RikaApproval, type RikaDraft, type RikaMessage, type RikaPlan, type Segment, type SentPicture, type StreamEvent, type VoiceMode } from "./rika";
 
@@ -48,6 +49,8 @@ export class RikaSession {
   draft = $state("");
   /** The pictures that go along with it. */
   pictures = $state.raw<Picture[]>([]);
+  /** What he draws to her in the field, until it is sent. */
+  drawing = $state.raw<CanvasDocument | null>(null);
   /** Files being read for the draft: what is sent waits for them. */
   reading: Promise<void> = Promise.resolve();
   connected = $state(false);
@@ -241,13 +244,18 @@ export class RikaSession {
     return () => this.listeners.delete(listener);
   }
 
-  /** Sends what was typed or said with the draft's pictures; what fails gives them back. */
+  /** Sends what was typed or said with the draft's pictures and drawing; what fails gives them back. */
   async say(text: string, spoken = false) {
-    const pictures = this.pictures;
+    const { pictures, drawing } = this;
     this.pictures = [];
-    const sent = await this.send(text, undefined, spoken, pictures);
-    if (sent) for (const picture of pictures) URL.revokeObjectURL(picture.url);
-    else this.pictures = [...pictures, ...this.pictures];
+    this.drawing = null;
+    let drawn: Picture[] = [], sent = false;
+    try {
+      if (drawing) drawn = [await (await import("./drawing")).pictureOf(drawing)];
+      sent = await this.send(text, undefined, spoken, [...pictures, ...drawn]);
+    } catch (cause) { this.error = (cause as Error).message; }
+    for (const picture of sent ? [...pictures, ...drawn] : drawn) URL.revokeObjectURL(picture.url);
+    if (!sent) { this.pictures = [...pictures, ...this.pictures]; this.drawing ??= drawing; }
     return sent;
   }
 
@@ -256,7 +264,7 @@ export class RikaSession {
     const request = text.trim();
     if (!request && !pictures.length) return false;
     const body: Record<string, unknown> = { text: request };
-    if (pictures.length) body.images = pictures.map(({ data, width, height }) => ({ data, width, height }));
+    if (pictures.length) body.images = pictures.map(({ url, ...picture }) => picture);
     if (tier) body.tier = tier;
     if (spoken) body.spoken = true;
     const context = currentContext(isView);

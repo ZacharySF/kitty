@@ -143,7 +143,7 @@ test("pen ends and buttons erase and pick up; a palm draws nothing while the pen
   assert.equal(pressOf(pen(0, 1), true), "tool");
   assert.equal(pressOf(pen(5, 32), false), "erase");
   assert.equal(pressOf(pen(-1, 32), false), "erase");
-  assert.equal(pressOf(pen(2, 2), false), "lasso");
+  assert.equal(pressOf(pen(0, 3), false), "lasso");
   assert.equal(pressOf(pen(1, 4), false), "pan");
   assert.equal(pressOf(touch, true), "ignore");
   assert.equal(pressOf(touch, false), "tool");

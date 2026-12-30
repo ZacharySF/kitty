@@ -175,10 +175,10 @@ export function towards(samples: Samples, line: Samples, part: number): Samples 
 }
 
 /**
- * The shape as a pen would have drawn it, `press` hard all along. `width`: the line's, for the size of an arrow's head. The
- * pressure trembles by less than can be seen: one that never changes is taken for a mouse, whose lines run out at both ends.
+ * The shape as a pen would have drawn it, `press` hard all along. `width`: the line's, for the size of an arrow's head, which
+ * is at `least` so many px. The pressure trembles by less than can be seen: one that never changes is taken for a mouse, whose lines run out at both ends.
  */
-export function drawn(shape: Clean, press: number, width: number, fine: number): Samples {
+export function drawn(shape: Clean, press: number, width: number, fine: number, least = 14): Samples {
   const line: XY[] = [];
   const to = (a: XY, b: XY) => { const n = Math.max(1, Math.ceil(far(a, b) / (6 * fine))); for (let i = 0; i <= n; i++) line.push([a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n]); };
   const { at } = shape;
@@ -187,7 +187,7 @@ export function drawn(shape: Clean, press: number, width: number, fine: number):
     for (let i = 0; i <= n; i++) { const a = (i / n) * 2 * Math.PI, [c, s] = [Math.cos(a), Math.sin(a)]; line.push([centre[0] + (p[0] - centre[0]) * c + (q[0] - centre[0]) * s, centre[1] + (p[1] - centre[1]) * c + (q[1] - centre[1]) * s]); }
   } else if (shape.kind === "line") to(at[0], at[1]);
   else if (shape.kind === "arrow") {
-    const [tail, tip] = at, angle = Math.atan2(tip[1] - tail[1], tip[0] - tail[0]), head = Math.min(far(tail, tip) * 0.4, Math.max(14 * fine, width * 4.5));
+    const [tail, tip] = at, angle = Math.atan2(tip[1] - tail[1], tip[0] - tail[0]), head = Math.min(far(tail, tip) * 0.4, Math.max(least * fine, width * 4.5));
     const barb = (turn: number): XY => [tip[0] - head * Math.cos(angle + turn), tip[1] - head * Math.sin(angle + turn)];
     to(tail, tip);
     to(tip, barb(0.5));

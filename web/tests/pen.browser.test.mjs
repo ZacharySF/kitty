@@ -81,7 +81,7 @@ test("the desktop's pen writes with its pressure, tilt and every sample, and its
   });
 });
 
-test("the eraser end erases, the upper button moves the page, the lower one picks up, and no menu opens", async (t) => {
+test("the eraser end erases, the upper button moves the page, the loop on its key picks up, and no menu opens", async (t) => {
   const page = await open(t), line = (y, buttons) => stroke(Array.from({ length: 20 }, (_, i) => [i * 8, 300 + i * 20, y + (i % 2), 0.5, 0, 0]), buttons);
   for (const y of [300, 400, 500]) await give(page, line(y));
   assert.equal((await elements(page)).length, 3);
@@ -94,7 +94,8 @@ test("the eraser end erases, the upper button moves the page, the lower one pick
   await give(page, across(312, 1 | 4).map(([time, x, y, ...more]) => [time, x, 2 * 312 - y, ...more]));
   assert.equal((await elements(page)).length, 2, "the upper button drew or erased");
   const loop = Array.from({ length: 40 }, (_, i) => [i * 8, 490 + Math.cos(i / 6) * 230, 500 + Math.sin(i / 6) * 40, 0.5, 0, 0]);
-  await give(page, stroke(loop, 1 | 2));
+  await page.keyboard.press("l");
+  await give(page, stroke(loop));
   const actions = page.getByRole("group", { name: "Selected element actions" });
   await actions.waitFor();
   const box = await canvas(page).boundingBox();
@@ -297,7 +298,9 @@ test("what a loop picked up is moved, made larger, coloured, doubled and let go 
   const page = await open(t);
   await give(page, stroke(path([[300, 300], [400, 300]])));
   const loop = Array.from({ length: 40 }, (_, i) => [i * 8, 350 + Math.cos(i / 6) * 90, 300 + Math.sin(i / 6) * 40, 0.5, 0, 0]);
-  await give(page, stroke(loop, 1 | 2));
+  await page.keyboard.press("l");
+  await give(page, stroke(loop));
+  await page.keyboard.press("p");
   const actions = page.getByRole("group", { name: "Selected element actions" });
   await actions.waitFor();
   const [before] = await elements(page);

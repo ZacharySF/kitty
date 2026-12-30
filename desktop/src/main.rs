@@ -9,6 +9,8 @@ mod pen;
 #[cfg(target_os = "linux")]
 mod pointer;
 mod resumes;
+#[cfg(target_os = "linux")]
+mod sight;
 mod update_lifecycle;
 mod updates;
 mod workspace_path;
@@ -475,6 +477,10 @@ fn desktop_command(app: &tauri::AppHandle, notices: Option<&notifications::Notic
         owner::Command::Autostart(enabled) => set_autostart(app, enabled),
         owner::Command::Fullscreen(on) => {
             if let Some(window) = app.get_webview_window("main") { let _ = window.set_fullscreen(on); }
+        }
+        owner::Command::Sight => {
+            #[cfg(target_os = "linux")]
+            if let Some(window) = app.get_webview_window("main") { sight::hand_over(&window); }
         }
         owner::Command::Quit => request_quit(app),
         owner::Command::Restart => request_stop(app, true),
