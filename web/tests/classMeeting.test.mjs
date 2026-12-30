@@ -28,6 +28,8 @@ test("only what repeats is a class, unless it has one; an exam, a day off and a 
   assert.equal(on("14:20", [{ ...math, title: "Canceled: MATH 152", subject_id: 3 }], { subjects }), null);
   assert.equal(on("14:20", [math, event("MATH 152 Exam 1", "14:20", "15:35", { rrule: "" })]), null, "the exam is in its hour");
   assert.equal(on("14:20", [math, event("MATH 152 Exam 1", "19:30", "21:30", { rrule: "" })]), "MATH 152", "the exam is in the evening");
+  const inTokyo = (time) => new Date(at(time) + 9 * 3_600_000).toISOString().replace("Z", "+09:00");
+  assert.equal(on("14:20", [math, event("MATH 152 Exam 1", "14:20", "15:35", { rrule: "", start: inTokyo("14:20"), end: inTokyo("15:35") })]), null, "in another time zone too");
   assert.equal(on("14:20", [math, whole("MATH 152 Exam 1")]), null);
   assert.equal(on("14:20", [math, whole("PHYS 206 Test 1")]), "MATH 152", "another class's");
   for (const title of ["Spring break", "Holiday: no classes", "Reading day"]) assert.equal(on("14:20", [math, whole(title)]), null, title);

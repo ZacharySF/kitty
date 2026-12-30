@@ -51,7 +51,7 @@ const dayOf = (at: string | number) => { const day = new Date(at); return `${day
 /** An exam in its place, or a day without classes. */
 function callsOff(other: CalendarEvent, event: CalendarEvent, data: Data): boolean {
   if (other === event) return false;
-  const day = dayOf(event.start), there = other.all_day ? other.start <= day && other.end > day : other.start < event.end && other.end > event.start;
+  const day = dayOf(event.start), there = other.all_day ? other.start <= day && other.end > day : Date.parse(other.start) < Date.parse(event.end) && Date.parse(other.end) > Date.parse(event.start);
   if (!there) return false;
   if (!EXAM.test(other.title)) return other.event_type === "outOfOffice" || (other.all_day && OFF.test(other.title));
   if (!other.all_day) return true;

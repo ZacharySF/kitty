@@ -400,6 +400,8 @@ where it will land; Enter puts it there, Escape takes it away. A weekday is the 
 next one when today is among them; `next tue` and `tomorrow` always count from today. With a time, `all day` or several days it is an
 event, else a task.
 
+A class has the word **Page** beside More: it opens [the page of that class](#the-page-of-a-class).
+
 **Going somewhere.** The same line takes `day`, `week`, `month`, `year`, `agenda`, `plan`, `today`, `next`, `back`, a
 month (`march`) or a date (`mar 10`). `←` and `→` step, and so does the wheel.
 
@@ -736,6 +738,31 @@ its ink. A key brings it back, or puts it away, for example in niri:
 a page in Notes, named after the window under it and the time: a picture of the screen, with your strokes on it. An empty
 sheet leaves nothing, and nothing leaves this computer. rika! must be running, and your account must be allowed to read the
 pen (`/dev/input`, the group `input`); without that there is no sheet.
+
+### The page of a class
+
+When a class of your calendar begins (an event that repeats, with a course code such as `MATH 152` in its name or a class of
+Study), its page is there in full screen, empty, with the class and the date in the corner. The first stroke sends those out
+and keeps the page in that class; without one nothing is kept, and Back returns to where you were. It comes once for each
+class, when you did nothing for a minute or as the app opens, and never while you write or talk. It stays away on exams and
+days off. From the calendar, press the class and then **Page**.
+
+Beside it stands the page you wrote last time. Point at it and it is large, press it and it opens; the first stroke sends
+it out.
+
+**The slides** lie under the empty page by themselves when they are easy to find: a PDF on that day's event, or, with
+[Files and omp](#files-and-omp) on, the newest PDF or PowerPoint since the last class of that course, in `Downloads` or the
+course's folder. PowerPoint needs LibreOffice. A copy is kept with your first stroke; ⋯ → **Paper** → **Plain** takes the
+slides away. When nothing is found, nothing is said.
+
+### Your pages along the edge
+
+On a drawing, bring the pen or the pointer to the left edge, above or below its middle, or press `G`. Every page you drew
+since the semester began is a thin line there, oldest at the top: longer with more ink, in its class's colour. Run along them
+and each page stands beside them, large. A press opens it; move to the right and your page is back. The arrows and the wheel
+step, Escape leaves.
+
+The small pictures this shows are kept in `data/notes-pictures/` and made again when they are missing.
 
 ### Quick notes
 
