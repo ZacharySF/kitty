@@ -36,6 +36,12 @@
   line. A model is never asked how sure it is. `ink/places.ts` works out here which strokes each sign of the formula is.
 - **What was read is kept** (`server/src/notes/hand.rs`) by the ids of its strokes and a hash of their ink, not of their place: moved,
   it stays; neater or erased, it is gone, and an Undo within a day has it back. A settled sign is kept with its shape (`ink/shape.ts`).
+- **Asking** (`ink/asking.svelte.ts`). `ink/spot.ts` says which strokes, words, drawing or part of a slide a loop or a point means;
+  the worker (`kitty.core.rika.hand_ask`) asks Rika's model for two lines and keeps them by the ink. `ink/curve.ts` reads the
+  formula's signs as a function of one variable, with its numbers left open. `ink/letters.ts` cuts sure words into letters
+  with `ink/places.ts` and keeps those of which two look alike; a stroke that joins letters gives none.
+- **The clean copy** (`ink/copy.ts`): the lines that were read where they stand, the rest as it was drawn. For paper it is cut
+  between lines and set by Typst (`kitty/core/clean-copy.typ`) from the same signs KaTeX shows on the screen.
 - The eraser end and the upper button erase, the lower button picks up with a loop, on the canvas and in maps.
 
 ## Measuring
@@ -44,7 +50,7 @@
 - ⋯ → Pen check… on a canvas writes what the real pen delivers to `data/pen-check.json`.
 
 ## Next
-1. What needs reading and is not there yet: asking about a loop, a curve beside a formula, a clean copy.
+1. Letters out of joined writing, so that a cursive hand can be answered in.
 2. Ink everywhere: over notes, PDFs, slides and pictures, anchored to its words; cells, quick notes, text fields.
 3. Handwriting understood on this computer: measured models first.
 

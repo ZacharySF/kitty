@@ -10,6 +10,9 @@
 //! POST /api/notes/pages/<n>/hand/date    {stroke, kind, item}: a line under a date made an entry; {stroke}: it is taken back
 //! GET  /api/notes/hand/next              {page}: the newest page with something left to read, or null
 //! GET  /api/notes/hand/spot?line=<id>    {strokes, text, latex, elements}: the ink around a line, for a small picture
+//! GET  /api/notes/hand/letters           {lines: [{text, latex, elements}]}: what was read last and has no open sign, with its
+//!                                        ink. The signs of his script are taken from it (web/src/lib/ink/letters.ts); they are
+//!                                        kept nowhere, so what is erased or on a deleted page is gone from them, too
 //! ```
 
 use std::collections::{HashMap, HashSet};
@@ -29,6 +32,9 @@ type Item = Map<String, Value>;
 const MOST_LINES: usize = 64;
 const MOST_STROKES: usize = 2000;
 const MOST_TEXT: usize = 8000;
+/// The lines his script is taken from, and the pages they may be on.
+const MOST_LETTERED: i64 = 160;
+const MOST_PAGES: usize = 12;
 /// How many pages a search shows.
 const SHOWN: usize = 4;
 
@@ -218,7 +224,7 @@ pub fn next(conn: &Connection, root: &Path) -> Done<Value> {
     if !allowed(root) {
         return Ok(json!({"page": null}));
     }
-    for table in ["hand_lines", "hand_pages", "hand_dates"] {
+    for table in ["hand_lines", "hand_pages", "hand_dates", "hand_answers"] {
         conn.execute(&format!("DELETE FROM {table} WHERE page_id NOT IN (SELECT id FROM blocks WHERE type='page')"), [])?;
     }
     let row = db::row(conn, "SELECT json_extract(r.properties,'$.number') AS page FROM blocks r WHERE r.type='page' AND r.parent_id IS NULL AND r.deleted_at IS NULL \
@@ -226,6 +232,29 @@ pub fn next(conn: &Connection, root: &Path) -> Done<Value> {
                              AND NOT EXISTS(SELECT 1 FROM hand_pages h WHERE h.page_id=r.id AND h.revision=json_extract(r.properties,'$.revision')) \
                              ORDER BY r.updated_at DESC, r.id LIMIT 1", [])?;
     Ok(json!({"page": row.map_or(Value::Null, |row| row["page"].clone())}))
+}
+
+/// `GET /api/notes/hand/letters`.
+pub fn letters(conn: &Connection, root: &Path) -> Done<Value> {
+    on(root)?;
+    let mut found = Vec::new();
+    let mut held: HashMap<String, HashMap<String, Item>> = HashMap::new();
+    for row in db::rows(conn, "SELECT l.strokes,l.text,l.latex,r.id AS page,c.id AS canvas FROM hand_lines l JOIN blocks r ON r.id=l.page_id \
+                               JOIN blocks c ON c.parent_id=r.id AND c.type='canvas' AND c.deleted_at IS NULL \
+                               WHERE l.gone_at IS NULL AND l.text<>'' AND l.unsure='[]' AND r.deleted_at IS NULL ORDER BY l.id DESC LIMIT ?", [MOST_LETTERED])? {
+        let page = row["page"].as_str().ok_or_else(internal)?;
+        if !held.contains_key(page) {
+            // The lines of a page come together; more pages than this say nothing new about a hand.
+            if held.len() == MOST_PAGES {
+                continue;
+            }
+            let items = elements(conn, &row["canvas"])?.into_iter().filter_map(|item| Some((item.get("id")?.as_str()?.to_owned(), item))).collect();
+            held.insert(page.to_owned(), items);
+        }
+        let own: Vec<&Item> = strings(&parsed(&row["strokes"])?).unwrap_or_default().iter().filter_map(|id| held[page].get(id)).collect();
+        found.push(json!({"text": row["text"], "latex": row["latex"], "elements": own}));
+    }
+    Ok(json!({"lines": found}))
 }
 
 /// `GET /api/notes/hand/spot?line=<id>`: a line with the ink around it.

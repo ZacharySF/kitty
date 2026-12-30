@@ -29,7 +29,7 @@ MAX_SAMPLES = 20_000
 NIBS = frozenset({"even", "broad", "brush", "fresh", "fountain", "ball", "pencil"})
 MAX_SLIDES = 1000
 MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024
-MAX_STORAGE_BYTES = 128 * 1024 * 1024
+MAX_STORAGE_BYTES = 1024 * 1024 * 1024
 MAX_IMPORT_BYTES = 12 * 1024 * 1024
 MAX_PAGES = 500
 MAX_PIXELS = 16_000_000
@@ -146,7 +146,7 @@ def normalize(value: Any, conn: sqlite3.Connection | None = None) -> dict:
     if len(layer_ids) != len(layers):
         raise NotesError("Duplicate layer identifier")
     output, ids, points_total = [], set(), 0
-    allowed = {"id", "kind", "layer", "x", "y", "w", "h", "color", "fill", "width", "points", "ink", "nib", "at", "text", "fontSize", "group", "attachment", "from", "to", "tags", "checked"}
+    allowed = {"id", "kind", "layer", "x", "y", "w", "h", "color", "fill", "width", "points", "ink", "nib", "at", "text", "fontSize", "group", "attachment", "from", "to", "tags", "checked", "by"}
     for element in elements:
         keys(element, allowed, {"id", "kind", "layer", "x", "y", "w", "h", "color", "width"})
         eid = identifier(element["id"])
@@ -187,6 +187,10 @@ def normalize(value: Any, conn: sqlite3.Connection | None = None) -> dict:
             if kind not in {"pen", "highlighter", "box"}:
                 raise NotesError("Only a stroke or a box knows when it was written")
             item["at"] = integer(element["at"])
+        if "by" in element:  # who wrote a stroke that he did not
+            if kind != "pen" or element["by"] != "rika":
+                raise NotesError("Only a pen's stroke says who wrote it")
+            item["by"] = "rika"
         if kind in {"text", "sticky"}:
             item["text"] = text(element.get("text", ""), 20_000)
             item["fontSize"] = number(element.get("fontSize", 20), 8, 120)
@@ -770,7 +774,7 @@ def register(conn: sqlite3.Connection, data_dir: Path, data: Any, name: Any) -> 
         with transaction(conn):
             used, count = _storage_usage(conn, root)
             if used + sum(len(data) for data, _, _ in rasters) > MAX_STORAGE_BYTES or count + len(rasters) > 1000:
-                raise NotesError("Local references exceed 128 MiB or 1000 images; remove unused references first")
+                raise NotesError("Local references exceed 1 GiB or 1000 images; remove unused references first")
             result = []
             for index, (pixels, width, height) in enumerate(rasters):
                 aid = uuid.uuid4().hex
@@ -810,6 +814,8 @@ def attachment_bytes(conn: sqlite3.Connection, data_dir: Path, attachment_id: st
 
 def export_page(conn: sqlite3.Connection, data_dir: Path, page_id: int) -> dict:
     result = page(conn, page_id)
+    # What Rika wrote on the page stays in the app.
+    result["document"]["elements"] = [item for item in result["document"]["elements"] if "by" not in item]
     refs = {item["attachment"] for item in result["document"]["elements"] if item["kind"] == "image"}
     attachments = []
     from kitty.core import note_slides

@@ -22,6 +22,14 @@ test("a page is cut into its lines: words, a formula with an index, a sum with i
   assert.deepEqual(lines([...words, ...a, ...low, ...rest, ...sum, ...limit, ...after, ...over]), [words, [...a, ...low, ...rest], [...sum, ...limit, ...after], over].map(ids));
 });
 
+test("a tall integral with its limits is read with its line; a frame beside it is not", () => {
+  const rest = write("f(x)dx", 160, 300, 30), high = (points) => stroke(points.map(([x, y]) => [x, y]));
+  const sign = high([[134, 230], [126, 222], [116, 240], [108, 300], [100, 360], [90, 372], [82, 362]]), low = write("0", 112, 384, 14), top = write("2", 140, 232, 14);
+  assert.deepEqual(lines([sign, ...low, ...top, ...rest]), [ids([sign, ...low, ...top, ...rest])]);
+  const frame = high([[80, 220], [140, 220], [140, 380], [80, 380], [80, 222]]);
+  assert.ok(!lines([frame, ...rest]).flat().includes(frame.id));
+});
+
 test("two columns are two lines, and a marker's band is none", () => {
   const left = write("some text", 100, 100, 26), right = write("more text", 700, 100, 26), band = stroke([[90, 90], [300, 90]], { kind: "highlighter", nib: "band", width: 24 });
   const found = readingLines(marksOf([band, ...left, ...right])).map(({ of }) => ids(of)).sort();

@@ -16,6 +16,11 @@ applies (Settings → Modules' Restart now; the first run does it by itself).
 The page does not use its own ``requestFullscreen`` there: WebKitGTK leaves that at every
 typed "f".
 
+``sight`` has the shell make a picture of what the window shows and hand it to the page in it
+(a ``kitty:sight`` event): a note from the corner keeps what was open under it.
+
+``wall-on``/``wall-off`` show the drawing page large on the other screen, in a window of its own, and take it away.
+
 ``notify`` asks the shell to show one system notification (``actions`` adds Snooze and
 Done buttons) (it sends it to the desktop's
 notification server over D-Bus) and ``notify/close`` to take some down. A click comes
@@ -38,7 +43,7 @@ from collections.abc import Callable
 
 #: The only lines that ever reach the desktop shell, each as ``{"command": name}``.
 COMMANDS = ("check-updates", "new-quick-note", "keep-running-on", "keep-running-off", "autostart-on", "autostart-off",
-            "fullscreen-on", "fullscreen-off", "quit", "restart")
+            "fullscreen-on", "fullscreen-off", "sight", "wall-on", "wall-off", "quit", "restart")
 #: The commands that flip a preference the shell keeps: the state field and the value each asks for.
 SWITCHES = {"keep-running-on": ("keep_running", True), "keep-running-off": ("keep_running", False),
             "autostart-on": ("autostart", True), "autostart-off": ("autostart", False)}

@@ -427,6 +427,14 @@ pub fn preferences(conn: &Connection, revision: &Value, allow_ai: &Value, retent
     Ok(json!({"allow_ai": prefs.get("allow_ai").is_some_and(py::truthy), "retention_days": prefs["retention_days"], "revision": prefs["revision"]}))
 }
 
+/// Where a page goes that nobody chose a notebook for: the first one, made when there is none.
+pub(crate) fn any_notebook(conn: &Connection) -> Done<Value> {
+    Ok(match db::row(conn, "SELECT id FROM note_notebooks ORDER BY id LIMIT 1", [])? {
+        Some(book) => book["id"].clone(),
+        None => create_notebook(conn, &json!("Notes"), &json!(""), &json!(""), &Value::Null)?["id"].clone(),
+    })
+}
+
 /// `notes.resolve_page`: the page with this title (any case), created when missing.
 pub fn resolve_page(conn: &Connection, title: &Value, notebook_id: &Value) -> Done<Value> {
     let title = py::strip(text(title, 200, "Text")?).to_owned();
@@ -438,10 +446,7 @@ pub fn resolve_page(conn: &Connection, title: &Value, notebook_id: &Value) -> Do
             return page(conn, number_of(&row["id"])?);
         }
         let notebook = if notebook_id.is_null() {
-            match db::row(conn, "SELECT id FROM note_notebooks ORDER BY id LIMIT 1", [])? {
-                Some(book) => book["id"].clone(),
-                None => create_notebook(conn, &json!("Notes"), &json!(""), &json!(""), &Value::Null)?["id"].clone(),
-            }
+            any_notebook(conn)?
         } else {
             notebook_id.clone()
         };

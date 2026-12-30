@@ -15,7 +15,7 @@ from test_rika_loop import no_network  # noqa: F401 - fixture
 from test_rika_pictures import png
 
 from kitty import web_rika_hand as web
-from kitty.core.rika import brain, hand, llm, omp
+from kitty.core.rika import brain, hand, hand_ask, llm, omp
 from kitty.web_server import APIError
 from kitty.web_tasks import TaskRunner
 
@@ -257,6 +257,34 @@ def test_a_line_under_a_date_knows_its_entry_for_as_long_as_that_stands(front, p
         front(page.path + "/hand/date", {"stroke": "b", "kind": "goal", "item": "x"})
 
 
+def test_his_letters_are_taken_from_sure_lines_and_are_gone_with_their_ink_their_page_and_the_switch(workspace, front, page):  # noqa: F811
+    doubt = {"at": 0, "to": 1, "choices": ["9", "q"], "strokes": ["c"]}
+    page.save(element(eid="a"), element(eid="b", x=0), element(eid="c", x=300))
+    front(page.path + "/hand", {"lines": [said("a", text="late"), said("b", text="x", latex="x"), said("c", text="9", latex="9", unsure=[doubt])], "revision": None})
+    lines = lambda: [(line["text"], line["latex"], [item["id"] for item in line["elements"]]) for line in front("/api/notes/hand/letters")["lines"]]
+    assert lines() == [("x", "x", ["b"]), ("late", None, ["a"])]
+    page.save(element(eid="b", x=0), element(eid="c", x=300))
+    assert lines() == [("x", "x", ["b"])]
+    front("/api/notes/trash", {"items": [{"kind": "page", "id": page.number}]})
+    assert lines() == []
+    front("/api/notes/trash/restore", {"items": [{"kind": "page", "id": page.number}]})
+    hand.allow(workspace.settings, False)
+    with pytest.raises(APIError) as refused:
+        front("/api/notes/hand/letters")
+    assert refused.value.status == 403
+
+
+def test_what_rika_wrote_says_so_and_is_in_no_file_that_leaves_the_app(front, page):  # noqa: F811
+    hers = element(eid="r", x=500, color="#beafea", by="rika")
+    page.save(element(eid="a"), hers)
+    assert [item.get("by") for item in front(page.path)["document"]["elements"]] == [None, "rika"]
+    assert [item["id"] for item in front(page.path + "/export")["document"]["elements"]] == ["a"]
+    for bad in ({**hers, "by": "him"}, {**element(kind="text", eid="t"), "by": "rika"}):
+        with pytest.raises(APIError) as refused:
+            page.save(element(eid="a"), bad)
+        assert refused.value.status == 400
+
+
 def test_while_it_is_off_there_is_nothing_of_it(workspace, front, page):  # noqa: F811
     front(page.path + "/hand", {"lines": [said("a")], "revision": None})
     hand.allow(workspace.settings, False)
@@ -266,3 +294,69 @@ def test_while_it_is_off_there_is_nothing_of_it(workspace, front, page):  # noqa
         with pytest.raises(APIError) as refused:
             front(path, body)
         assert refused.value.status == 403
+
+
+# What Rika says about a spot --------------------------------------------------------------
+
+def asks(page, spot="a" * 16, reading="\\int_{0}^{\\infty}\\frac{\\sin(x)}{x}dx"):
+    return {"page": page.number, "spot": spot, "picture": base64.b64encode(png()).decode(), "reading": reading}
+
+
+def test_a_spot_is_asked_about_once_with_its_picture_its_reading_the_title_and_the_class_and_nothing_else(workspace, app, models, front, page):  # noqa: F811
+    subject = front("/api/study/subjects", {"action": "save", "name": "MATH 152", "color": "#4c9be8"})["item"]["id"]
+    front(page.path + "/organize", {"subject_id": subject})
+    front(page.path + "/hand", {"lines": [said("a", text="a secret beside it")], "revision": None})
+    models.answers = {OPUS: "RESULT: $\\frac{\\pi}{2}$\nSAYS: The Dirichlet integral. No elementary antiderivative."}
+    task = finished(app, web.post(app, workspace.conn, web.PREFIX + "/ask", asks(page)))
+    answer = {"result": "\\frac{\\pi}{2}", "says": "The Dirichlet integral. No elementary antiderivative."}
+    assert task["result"] == {"answer": answer}
+    [body] = models.asked
+    system, user = body["messages"]
+    assert user["content"][0]["text"] == "Class: MATH 152\nPage: Monday\nRead there: \\int_{0}^{\\infty}\\frac{\\sin(x)}{x}dx"
+    assert [part["type"] for part in user["content"]] == ["text", "image_url"] and "secret" not in json.dumps(system) + user["content"][0]["text"]
+    assert [row["state"] for row in workspace.conn.execute("SELECT state FROM ai_reviews")] == ["completed"]
+    # The same ink again: at once, and nobody is asked. Other ink is another question.
+    assert web.post(app, workspace.conn, web.PREFIX + "/ask", asks(page)) == {"answer": answer} and len(models.asked) == 1
+    finished(app, web.post(app, workspace.conn, web.PREFIX + "/ask", asks(page, spot="b" * 16)))
+    assert len(models.asked) == 2
+
+
+def test_the_model_pinned_for_her_chat_answers(workspace, app, models, page):
+    brain.save(workspace.settings, "omp", {}, model="anthropic/claude-sonnet-5-5")
+    models.answers = {"anthropic/claude-sonnet-5-5": "RESULT: -\nSAYS: A free body diagram."}
+    assert hand_ask.ask(app, workspace.conn, page.number, "c" * 16, png(), "") == {"result": "", "says": "A free body diagram."}
+    assert "Nothing was read" in models.asked[0]["messages"][1]["content"][0]["text"]
+
+
+@pytest.mark.parametrize(("said", "result", "says"), [
+    ("RESULT: -\nSAYS: Newton's second law.", "", "Newton's second law."),
+    ("Sure!\n**RESULT:** `x = 4`\n**SAYS:** Two roots,\nalso $x=-10$.", "x = 4", "Two roots, also $x=-10$."),
+    ("result: none\nsays: " + "word " * 60, "", "word " * 31 + "word\u2026"),
+    ("RESULT: 1\nSAYS: " + "a " * 70 + "$" + "x+" * 40 + "x$", "1", "a " * 69 + "a\u2026"),
+    ("I think it is a rocket.", "", ""),
+])
+def test_an_answer_is_a_result_and_two_lines(said, result, says):
+    assert hand_ask.answer_in(said) == {"result": result, "says": says}
+
+
+def test_a_failure_is_one_line_and_is_not_kept(workspace, app, models, page, monkeypatch):
+    def line():
+        return finished(app, web.post(app, workspace.conn, web.PREFIX + "/ask", asks(page)))["error"]
+
+    models.answers = {OPUS: omp.OmpFailed("signed out of /home/someone")}
+    assert line() == hand_ask.FAILED
+    models.answers = {OPUS: "no idea"}
+    assert line() == hand_ask.FAILED
+    models.answers = {OPUS: "RESULT: -\nSAYS: I can\u2019t read this."}
+    assert finished(app, web.post(app, workspace.conn, web.PREFIX + "/ask", asks(page)))["result"]["answer"]["says"] == "I can\u2019t read this."
+    assert workspace.conn.execute("SELECT COUNT(*) FROM hand_answers").fetchone()[0] == 0
+    count = len(models.asked)
+    monkeypatch.setattr(llm, "fits_budget", lambda conn, call: False)
+    assert line() == hand_ask.SPENT
+    models.catalog = listed(HAIKU, "anthropic/claude-sonnet-5-5", OPUS, blind=(HAIKU, "anthropic/claude-sonnet-5-5", OPUS))
+    assert line() == hand_ask.NOBODY and len(models.asked) == count
+    hand.allow(workspace.settings, False)
+    for body, status in ((asks(page), 403), ({**asks(page), "spot": "x"}, 400), ({**asks(page), "page": 0}, 400), ({**asks(page), "title": "no"}, 400), ({**asks(page), "picture": "x"}, 403)):
+        with pytest.raises(APIError) as refused:
+            web.post(app, workspace.conn, web.PREFIX + "/ask", body)
+        assert refused.value.status == status

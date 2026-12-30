@@ -5,10 +5,11 @@
   /**
    * Pictures small, in her field (with `onremove`, an x on each) and in the conversation; a press shows one large, and
    * another press or Escape puts it back. One in the field is shown from its `url`, a sent one from where she keeps it.
+   * What he drew stands as he drew it: on the ground of the page, as large as it was.
    */
-  type Shown = { width: number; height: number; url?: string; name?: string };
+  type Shown = { width: number; height: number; url?: string; name?: string; drawn?: boolean };
   let { pictures, onremove }: { pictures: Shown[]; onremove?: (index: number) => void } = $props();
-  let large = $state("");
+  let large = $state(""), drawn = $state(false);
   let dialog: HTMLDialogElement;
 
   const kept = (name: string) => (node: HTMLImageElement) => {
@@ -18,7 +19,9 @@
     return () => { gone = true; URL.revokeObjectURL(url); };
   };
   function show(event: MouseEvent & { currentTarget: HTMLButtonElement }) {
-    large = event.currentTarget.querySelector("img")!.src;
+    const image = event.currentTarget.querySelector("img")!;
+    large = image.src;
+    drawn = image.matches(".drawn");
     if (large) dialog.showModal();
   }
   /** Escape puts the picture back, not the panel she stands in. */
@@ -31,7 +34,7 @@
   {#each pictures as picture, index (picture.url ?? picture.name)}
     <li>
       <button type="button" class="picture" aria-label="Show the picture" onclick={show}>
-        <img {@attach picture.name ? kept(picture.name) : undefined} src={picture.url} width={picture.width} height={picture.height} alt="" draggable="false" />
+        <img class:drawn={picture.drawn} {@attach picture.name ? kept(picture.name) : undefined} src={picture.url} style:width={picture.drawn ? `${picture.width / 2}px` : undefined} width={picture.width} height={picture.height} alt="" draggable="false" />
       </button>
       {#if onremove}<button type="button" class="remove" aria-label="Remove the picture" title="Remove" onclick={() => onremove(index)}><Icon name="close" size={11} /></button>{/if}
     </li>
@@ -39,7 +42,7 @@
 </ul>
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <dialog bind:this={dialog} aria-label="Picture" onkeydown={keydown} onclick={() => dialog.close()} onclose={() => (large = "")}>
-  <button type="button" aria-label="Close">{#if large}<img src={large} alt="" />{/if}</button>
+  <button type="button" aria-label="Close">{#if large}<img class:drawn src={large} alt="" />{/if}</button>
 </dialog>
 
 <style>
@@ -78,6 +81,19 @@
   .draft .picture img {
     width: 56px;
     height: 56px;
+  }
+  .picture img.drawn {
+    max-width: 100%;
+    height: auto;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    mix-blend-mode: multiply;
+  }
+  /* It is kept dark on white; on a dark page it was the other way round. */
+  :global(:root:not([data-scheme="light"])) img.drawn {
+    filter: invert(1) hue-rotate(180deg);
+    mix-blend-mode: screen;
   }
   /* 24px to press, 18px to see. */
   .remove {

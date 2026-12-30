@@ -3,7 +3,7 @@
 Public shapes, shared by ``GET /api/rika/history`` and the stream's events:
 
 * message ``{kind:'message', id, conversation_id, role:'user'|'rika', text, reply_to,
-  images: [{name, width, height}], tier, model, status:'pending'|'done'|'failed',
+  images: [{name, width, height, drawn?}], tier, model, status:'pending'|'done'|'failed',
   source:'typed'|'voice'|'dump', cost_usd, usage, created_at}``, where ``images`` are the
   pictures sent along (:mod:`~kitty.core.rika.pictures`) and ``usage`` is ``{tokens_in, tokens_cached,
   tokens_out, path, signature, remembered, shortcut}`` for a finished Rika reply

@@ -58,6 +58,8 @@ export type CanvasElement = {
   to?: string;
   tags?: ("todo" | "important" | "question" | "definition")[];
   checked?: boolean;
+  /** Rika drew or wrote this stroke, not he: it says so for good, keeps its colour, and never leaves the app. */
+  by?: "rika";
 };
 export type CanvasDocument = {
   version: 1;
@@ -767,6 +769,8 @@ export function pagePainter(doc: CanvasDocument, images: Map<string, HTMLImageEl
     look: [pattern === "cornell" ? {} : pattern, ink, paper, epoch, turn],
   };
 }
+/** The page as it may leave the app, as a picture or a file: without what Rika put on it. */
+export const hisOwn = (doc: CanvasDocument): CanvasDocument => (doc.elements.some((e) => e.by) ? { ...doc, elements: doc.elements.filter((e) => !e.by) } : doc);
 const escapeXML = (s: string) =>
   s.replace(
     /[&<>"']/g,
@@ -843,7 +847,8 @@ function svgParts(elements: readonly CanvasElement[], doc: CanvasDocument, backg
 }
 const svgOf = (view: Bounds, parts: string) => `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${view.w}" height="${view.h}" viewBox="${view.x} ${view.y} ${view.w} ${view.h}">${parts}</svg>`;
 /** `background` is the theme's flat void colour the page was drawn on; `picture`: a slide's own, as text. */
-export async function exportSVG(doc: CanvasDocument, background: string, shown: readonly Shown[] = [], picture?: (slide: Slide) => Promise<string>): Promise<string> {
+export async function exportSVG(page: CanvasDocument, background: string, shown: readonly Shown[] = [], picture?: (slide: Slide) => Promise<string>): Promise<string> {
+  const doc = hisOwn(page);
   const slides = (picture && doc.slides) || [], b = bounds([...slides, ...ordered(doc)]) ?? { x: 0, y: 0, w: 800, h: 600 };
   const view = {
     x: b.x - 30,
@@ -860,7 +865,8 @@ export type Sheet = { w: number; h: number; ink: string; slides: { file: string;
 /** Around the slides and what is written beside them, in the page's units. */
 const MARGIN = 24;
 /** The page cut between its slides, so all of it is on one sheet or the next; what stands below the last goes on in sheets as high. */
-export async function sheetsOf(doc: CanvasDocument, paper: string, shown: readonly Shown[]): Promise<Sheet[]> {
+export async function sheetsOf(page: CanvasDocument, paper: string, shown: readonly Shown[]): Promise<Sheet[]> {
+  const doc = hisOwn(page);
   const slides = [...(doc.slides ?? [])].sort((a, b) => a.y - b.y), refs = await picturesOf(doc);
   const all = bounds([...slides, ...painted(doc).map(markBox)])!;
   const x = all.x - MARGIN, w = all.w + 2 * MARGIN, cuts = [Math.min(all.y, slides[0].y) - MARGIN];
@@ -880,10 +886,15 @@ export async function letterOf(name: string, formulas: readonly { at: Bounds; el
   const parts = formulas.map(({ at, elements }, i) => {
     const { x, y, scale } = places[i];
     // Small as it may be, no line is thinner than a printer draws it well.
-    const drawn = elements.map((e) => (isStroke(e) ? { ...e, width: Math.max(e.width, 1.1 / scale) } : e));
+    const drawn = elements.filter((e) => !e.by).map((e) => (isStroke(e) ? { ...e, width: Math.max(e.width, 1.1 / scale) } : e));
     return `<g transform="translate(${x} ${y}) scale(${scale}) translate(${-at.x} ${-at.y})">${svgParts(drawn, page, "#ffffff", refs, [], true)}</g>`;
   });
   return { ...LETTER, slides: [], ink: svgOf({ x: 0, y: 0, ...LETTER }, `<text x="54" y="66" font-family="sans-serif" font-size="13" fill="#6e6e73">${escapeXML(name)}</text>${parts.join("")}`) };
+}
+/** What is drawn on a part of a page, on white paper, for a clean copy of it. */
+export async function drawnOn(elements: readonly CanvasElement[], part: Bounds): Promise<string> {
+  const page = { ...emptyDocument(), elements: elements.map((e) => ({ ...e, layer: "default" })) };
+  return svgOf(part, svgParts(painted(page), page, "#ffffff", await picturesOf(page), [], true));
 }
 export async function svgPNG(svg: string): Promise<Blob> {
   const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));

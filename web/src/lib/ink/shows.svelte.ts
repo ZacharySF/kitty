@@ -62,7 +62,7 @@ export class Neatening implements Show {
   /** The page with its strokes where they are now. */
   readonly #land: (doc: CanvasDocument) => void;
   constructor(doc: CanvasDocument, ids: readonly string[] | null, host: Host, land: (doc: CanvasDocument) => void) {
-    const only = ids && new Set(ids), own = doc.elements.filter((e) => isStroke(e) && editable(e, doc) && (!only || only.has(e.id)));
+    const only = ids && new Set(ids), own = doc.elements.filter((e) => isStroke(e) && !e.by && editable(e, doc) && (!only || only.has(e.id)));
     this.before = doc;
     this.#host = host;
     this.#land = land;

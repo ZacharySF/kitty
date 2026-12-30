@@ -36,6 +36,10 @@ pub enum Command {
     Autostart(bool),
     /// The whole screen for the main window, or no longer.
     Fullscreen(bool),
+    /// A picture of what the main window shows, for the page in it (sight.rs).
+    Sight,
+    /// The page large on the other screen (wall.rs), or no longer.
+    Wall(bool),
     Quit,
     /// Save, stop the backend and reopen: a module change applies (Settings → Modules, first run).
     Restart,
@@ -100,6 +104,9 @@ pub fn parse(line: &str) -> Option<Command> {
         "autostart-off" => Some(Command::Autostart(false)),
         "fullscreen-on" => Some(Command::Fullscreen(true)),
         "fullscreen-off" => Some(Command::Fullscreen(false)),
+        "sight" => Some(Command::Sight),
+        "wall-on" => Some(Command::Wall(true)),
+        "wall-off" => Some(Command::Wall(false)),
         "quit" => Some(Command::Quit),
         "restart" => Some(Command::Restart),
         _ => None,
@@ -137,6 +144,9 @@ mod tests {
         assert_eq!(parse(r#"{"command":"autostart-off"}"#), Some(Command::Autostart(false)));
         assert_eq!(parse(r#"{"command":"fullscreen-on"}"#), Some(Command::Fullscreen(true)));
         assert_eq!(parse(r#"{"command":"fullscreen-off"}"#), Some(Command::Fullscreen(false)));
+        assert_eq!(parse(r#"{"command":"sight"}"#), Some(Command::Sight));
+        assert_eq!(parse(r#"{"command":"wall-on"}"#), Some(Command::Wall(true)));
+        assert_eq!(parse(r#"{"command":"wall-off"}"#), Some(Command::Wall(false)));
         assert_eq!(parse("{\"command\":\"quit\"}\n"), Some(Command::Quit));
         assert_eq!(parse(r#"{"command":"restart"}"#), Some(Command::Restart));
     }

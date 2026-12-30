@@ -1,5 +1,9 @@
 <script lang="ts">
   import { onDestroy, onMount, untrack } from "svelte";
+  import { watchPen } from "../ink/nativePen";
+  import Pad from "../ink/Pad.svelte";
+  import { still } from "../motion";
+  import { emptyDocument } from "../notesCanvas";
   import { bringsAddress, draggedText, onFiles } from "../dragged";
   import { pastedPictures } from "../home/picture";
   import Icon from "../Icon.svelte";
@@ -25,6 +29,9 @@
    * takes the accent. Two quiet menus choose the model Rika talks on (Auto, the tier models by request, or one model of
    * her brain's catalog) and how hard she thinks (the levels that model accepts). `large` is home's: taller, with the
    * grain of the theme's colours; `onsent` runs once a request (typed or spoken) is on its way.
+   *
+   * When the pen comes over the words the field opens to a strip to draw on. The drawing goes along like a picture. An empty
+   * strip closes once the pen has gone or something is typed.
    */
   let { large = false, onsent }: { large?: boolean; onsent?: () => void } = $props();
   onMount(() => {
@@ -111,10 +118,32 @@
   });
   onDestroy(() => hold.reset());
 
+  // ------------------------------------------------ what he draws
+  const drawn = $derived(!!rika.drawing?.elements.length);
+  /** The strip is open; `closed` by hand it waits for the pen to come anew. `shown`: also while it closes. */
+  let strip = $state(false), shown = $state(false);
+  let above = false, closed = false, waits: ReturnType<typeof setTimeout> | undefined;
+  /** The pen passes by faster than this; and it has gone when it was away so long. In ms. */
+  const COMES = 80, GONE = 700, HIGH = 170, EMPTY = emptyDocument();
+  $effect(() => watchPen((at) => {
+    const under = at && box && !(at.down && !strip) ? document.elementFromPoint(at.x, at.y) : null;
+    const now = !!under && box!.contains(under) && !under.closest(".tools, .shown, .wrong");
+    if (now === above) return;
+    above = now;
+    clearTimeout(waits);
+    if (now) { if (!strip && !closed && !listening) waits = setTimeout(() => (strip = true), COMES); }
+    else { closed = false; waits = setTimeout(() => { if (!drawn) strip = false; }, GONE); }
+  }));
+  function shut() { clearTimeout(waits); strip = false; closed = above; }
+  $effect(() => { if (drawn) strip = true; });
+  onDestroy(() => clearTimeout(waits));
+  /** From the height of the words it stands in for. */
+  const grows = (_: Element, { from }: { from: number }) => ({ duration: still() ? 0 : 180, easing: (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2), css: (t: number) => `height: ${from + (HIGH - 2 - from) * t}px` });
+
   // ------------------------------------------------ what is pasted, and what is dropped here
   /** Why something was not taken, until the next word or try. */
   let refused = $state("");
-  const said = $derived((rika.pictures.length ? blindModel(brain.catalog, current?.model ?? "") : "") || refused || (large ? rika.error : ""));
+  const said = $derived((rika.pictures.length || drawn ? blindModel(brain.catalog, current?.model ?? "") : "") || refused || (large ? rika.error : ""));
   function insert(text: string) {
     if (!input) return;
     input.setRangeText(text, input.selectionStart, input.selectionEnd, "end");
@@ -127,7 +156,7 @@
         try {
           const read = await readFor(file);
           if (typeof read === "string") insert(read);
-          else if (rika.pictures.length < MOST) rika.pictures = [...rika.pictures, read];
+          else if (rika.pictures.length + Number(drawn) < MOST) rika.pictures = [...rika.pictures, read];
           else refused = `Rika takes ${MOST} pictures at once.`;
         } catch (cause) { refused = (cause as Error).message; }
       });
@@ -170,9 +199,11 @@
   async function submit() {
     await rika.reading;
     const text = rika.draft.trim();
-    if ((!text && !rika.pictures.length) || (rika.pictures.length && blindModel(brain.catalog, current?.model ?? ""))) return input?.focus();
+    const seen = rika.pictures.length || drawn;
+    if ((!text && !seen) || (seen && blindModel(brain.catalog, current?.model ?? ""))) return input?.focus();
     refused = "";
     rika.draft = "";
+    shut();
     const sending = rika.say(text);
     onsent?.();
     if (!(await sending) && !rika.draft) rika.draft = text;
@@ -213,13 +244,16 @@
 <svelte:window onkeyup={keyup} />
 <div class="rika-compose" class:large class:narrow class:stacked={narrow || tall} bind:clientWidth={width}><div class="room">
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div bind:this={box} class="rika-field" data-focus-box data-takes-files class:working={rika.streaming || listening} data-streaming={String(rika.streaming)}
+  <div bind:this={box} class="rika-field" data-focus-box data-takes-files class:working={rika.streaming || listening} class:drawing={shown} class:wordless={shown && !rika.draft && !listening} data-streaming={String(rika.streaming)}
     data-listening={listening ? rika.voice.mode : undefined} onclick={(event) => { if (event.target === event.currentTarget) input?.focus(); }}
     onpaste={paste} ondragover={over} ondrop={drop}>
     {#if large && !tall && !rika.pictures.length}<i class="grain" aria-hidden="true"></i>{/if}
     {#if rika.pictures.length}<div class="shown"><RikaPictures pictures={rika.pictures} onremove={remove} /></div>{/if}
+    {#if strip}<div class="strip" in:grows={{ from: rika.draft ? 0 : large ? 58 : 46 }} out:grows={{ from: rika.draft ? 0 : large ? 58 : 46 }} onintrostart={() => (shown = true)} onoutroend={() => (shown = false)}>
+        <Pad bind:doc={() => rika.drawing ?? EMPTY, (doc) => (rika.drawing = doc.elements.length ? doc : null)} label="Draw for Rika" onchange={() => input?.focus({ preventScroll: true })} ontap={() => { shut(); input?.focus(); return true; }} />
+      </div>{/if}
     <span class="mark"><RikaMark size={large ? 20 : 16} active={rika.streaming || listening} /></span>
-    <textarea bind:this={input} bind:clientHeight={height} class="words" rows="1" bind:value={rika.draft} placeholder={heard} aria-label="Ask Rika" aria-busy={listening} spellcheck="false" autocomplete="off" oninput={() => (refused = "")} onkeydown={keydown}></textarea>
+    <textarea bind:this={input} bind:clientHeight={height} class="words" rows="1" bind:value={rika.draft} placeholder={heard} aria-label="Ask Rika" aria-busy={listening} spellcheck="false" autocomplete="off" oninput={() => { refused = ""; if (strip && !drawn) shut(); }} onkeydown={keydown}></textarea>
     <div class="tools">
       {#if current}
         <span class="choice model" class:auto={!current.model}><Select kind={models.length > 8 ? "search" : "list"} label="Model" value={current.model} options={models} onchange={setModel} /></span>
@@ -256,7 +290,7 @@
     background: var(--sunk);
     cursor: text;
     overflow: hidden;
-    transition: border-color var(--motion-ms, 120ms) ease;
+    transition: border-color var(--motion-ms, 120ms) ease, margin-inline 180ms ease;
   }
   .shown,
   .wrong {
@@ -285,6 +319,49 @@
   }
   .rika-field.working {
     border-color: var(--accent);
+  }
+  /* The strip stands in for the words while there are none; what sends it stays where it was. */
+  .drawing {
+    overflow: visible;
+    background: var(--solid-void);
+  }
+  .rika-field.drawing:focus-within:not(.working) {
+    border-color: var(--hairline);
+  }
+  /* A little wider than her page's column. */
+  .rika-compose:not(.large, .narrow) .drawing {
+    margin-inline: calc((100% - 760px) / 2);
+  }
+  .strip {
+    position: relative;
+    flex: 1 0 100%;
+    height: 168px;
+    margin: 0 -7px 0 -15px;
+    border-radius: inherit;
+  }
+  .large .strip {
+    margin-left: -20px;
+  }
+  .wordless > :is(.mark, .grain),
+  .wordless .tools > :not(.send) {
+    display: none;
+  }
+  :global(:root:root body) .wordless textarea.words {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 1px;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .wordless .tools {
+    position: absolute;
+    right: 7px;
+    bottom: 0;
+    margin: 0;
+  }
+  .stacked .wordless {
+    padding-bottom: 0;
   }
   /* Home's: grain behind the words, fading out before the field's ends and its menus. */
   .grain {

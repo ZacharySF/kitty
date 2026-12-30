@@ -4,6 +4,7 @@
 //! rasterize with Pillow and PyMuPDF and stay on Python.
 
 use std::collections::HashSet;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use base64::Engine;
@@ -15,12 +16,17 @@ use serde_json::{json, Value};
 use super::library::{page, properties};
 use super::outline::get_blocks;
 use super::{bad, within};
+use crate::blocks::store;
 use crate::front::{refuse, send, Body, Front, Refusal};
 use crate::ported::{db, disabled, fail, internal, time, Done};
+use crate::private::{no_follow, Mode};
 use crate::target::{parse_target, Target};
 
 const MAX_ATTACHMENT_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_IMPORT_BYTES: usize = 12 * 1024 * 1024;
+/// `notes.MAX_STORAGE_BYTES`, and how many pictures there can be.
+const MAX_STORAGE_BYTES: u64 = 1024 * 1024 * 1024;
+const MAX_STORED: usize = 1000;
 const DOWNLOAD: &str = "/api/notes/attachments/";
 
 /// A registered reference's id: 32 lowercase hex.
@@ -71,7 +77,6 @@ fn attachment_root(data_dir: &Path) -> Done<PathBuf> {
         return Err(fail(409, "Attachment storage cannot be a symbolic link"));
     }
     if !root.is_dir() {
-        use std::os::unix::fs::DirBuilderExt;
         std::fs::create_dir_all(data_dir).map_err(|_| internal())?;
         if let Err(error) = std::fs::DirBuilder::new().mode(0o700).create(&root) {
             if error.kind() != std::io::ErrorKind::AlreadyExists {
@@ -108,6 +113,38 @@ pub fn attachment_bytes(conn: &Connection, data_dir: &Path, id: &str) -> Done<Ve
     Ok(data)
 }
 
+/// `notes._storage_usage`: what the pictures take, by the rows or by the files, whichever is more.
+fn usage(conn: &Connection, root: &Path) -> Done<(u64, usize)> {
+    let (mut bytes, mut count) = (0, 0);
+    for entry in std::fs::read_dir(root).map_err(|_| internal())?.flatten() {
+        let named = entry.file_name().to_str().and_then(|name| name.strip_suffix(".png")).is_some_and(is_id);
+        if let Some(meta) = entry.metadata().ok().filter(|meta| named && meta.is_file()) {
+            bytes += meta.len();
+            count += 1;
+        }
+    }
+    let (rows, many): (i64, i64) = conn.query_row("SELECT COALESCE(SUM(byte_size),0),COUNT(*) FROM note_attachments WHERE filepath NOT LIKE '%.pdf'", [], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    Ok((bytes.max(rows as u64), count.max(many as usize)))
+}
+
+/// Keeps a PNG that rika! made itself; its id and where it lies. None for what is no picture, and where there is no room.
+pub fn register(conn: &Connection, data_dir: &Path, png: &[u8], name: &str) -> Done<Option<(String, PathBuf)>> {
+    let root = attachment_root(data_dir)?;
+    let side = |at: usize| png.get(at..at + 4).map(|four| u32::from_be_bytes([four[0], four[1], four[2], four[3]])).filter(|side| (1..=20_000).contains(side));
+    let (Some(wide), Some(high)) = (side(16), side(20)) else { return Ok(None) };
+    let (used, count) = usage(conn, &root)?;
+    if !png.starts_with(b"\x89PNG\r\n\x1a\n") || png.len() as u64 > MAX_ATTACHMENT_BYTES || used + png.len() as u64 > MAX_STORAGE_BYTES || count >= MAX_STORED {
+        return Ok(None);
+    }
+    let id = store::uuid4()?.replace('-', "");
+    let path = root.join(format!("{id}.png"));
+    no_follow(std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600)).open(&path)
+        .and_then(|mut file| file.write_all(png)).map_err(|_| fail(507, "The picture could not be written; is the disk full?"))?;
+    conn.execute("INSERT INTO note_attachments VALUES (?,?,?,?,?,?,?)",
+                 rusqlite::params![id, name, path.to_str().ok_or_else(internal)?, png.len() as i64, wide, high, time::now_iso()])?;
+    Ok(Some((id, path)))
+}
+
 /// `note_slides.path_of`: the PDF of slides, refused unless row and path agree.
 fn slides_bytes(conn: &Connection, data_dir: &Path, id: &str) -> Done<Vec<u8>> {
     let gone = || fail(404, "These slides are not kept here");
@@ -121,7 +158,9 @@ fn slides_bytes(conn: &Connection, data_dir: &Path, id: &str) -> Done<Vec<u8>> {
 
 /// `notes.export_page`: the portable copy (`kitty-notes` format 1) with its references.
 pub fn export_page(conn: &Connection, data_dir: &Path, number: i64) -> Done<Value> {
-    let result = page(conn, number)?;
+    let mut result = page(conn, number)?;
+    // What Rika wrote on the page stays in the app.
+    result["document"]["elements"].as_array_mut().ok_or_else(internal)?.retain(|item| item.get("by").is_none());
     let mut refs: Vec<String> = Vec::new();
     for item in result["document"]["elements"].as_array().ok_or_else(internal)? {
         if item.get("kind").ok_or_else(internal)? == "image" {
