@@ -6,6 +6,7 @@ import { nameOf } from "../ink/spot";
 import { mathInline, renderTex, splitMath } from "../math/tex";
 import { awaitImport, base64 } from "../notes/importFile";
 import { bounds, isStroke, pointsOf, type CanvasElement } from "../notesCanvas";
+import { inRows } from "./formulas";
 import type { ExamPage, ReadLine } from "./pages";
 
 type Line = { n: number; read: ReadLine; room: Room };
@@ -15,25 +16,26 @@ export type Problem = { text: string; given: Record<string, { text: string; chan
 
 /** One picture holds this much of a page: heights of his hand from its first line to its last, and lines. */
 const LONG = 36, LINES = 40;
-const NUMBER = /\d/g;
+/** Numbers, and one that says more than the 2 of a square or the 0 of a beginning. */
+const NUMBER = /\d+(?:\.\d+)?/g, WORTH = /\d\.?\d/;
 
 /** What can be asked about: parts with a few numbers and a result. A problem that goes on from one part to the next is missed. */
 export function partsOf(page: ExamPage): Part[] {
   const has = new Map(page.elements.map((e) => [e.id, e])), tall = heightOf(marksOf(page.elements));
-  const lines = page.lines.flatMap((read) => {
+  const lines = inRows(page.lines.flatMap((read) => {
     const strokes = read.strokes.flatMap((id) => has.get(id) ?? []);
     if (!strokes.length || !(read.latex ?? read.text)) return [];
     const { l, t, r, b } = markOf(marksOf(strokes).flatMap((mark) => mark.line));
-    return [{ read, room: { l, t, r, b } }];
-  }).sort((a, b) => a.room.t + a.room.b - b.room.t - b.room.b);
+    return [{ read, room: { l, t, r, b }, at: { x: l, y: t, w: r - l, h: b - t } }];
+  }));
   const groups: (typeof lines)[] = [];
   for (const line of lines) { const own = groups.at(-1); if (own && own.length < LINES && line.room.b - own[0].room.t < LONG * tall) own.push(line); else groups.push([line]); }
   return groups.flatMap((own): Part[] => {
     const said = own.map(({ read }) => read.latex ?? read.text);
-    if (said.filter((one) => one.includes("=") && /\d/.test(one)).length < 2 || said.join(" ").match(NUMBER)!.length < 4) return [];
+    if (!said.some((one) => one.includes("=") && WORTH.test(one)) || said.join(" ").match(NUMBER)!.length < 3) return [];
     const [t, b] = [Math.min(...own.map(({ room }) => room.t)) - 0.4 * tall, Math.max(...own.map(({ room }) => room.b)) + 0.4 * tall];
     const elements = page.elements.filter((e) => isStroke(e) && e.y + e.h / 2 > t && e.y + e.h / 2 < b), at = bounds(elements)!, room = { l: at.x, t: at.y, r: at.x + at.w, b: at.y + at.h };
-    return [{ page, elements, room, tall, lines: own.map((line, i) => ({ ...line, n: i + 1 })), spot: nameOf({ room, elements, slide: null, reading: "", formula: null }) }];
+    return [{ page, elements, room, tall, lines: own.map(({ read, room }, i) => ({ n: i + 1, read, room })), spot: nameOf({ room, elements, slide: null, reading: "", formula: null }) }];
   });
 }
 /** Those that may still have a problem: not yet asked about, or known to have one. */

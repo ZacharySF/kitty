@@ -26,9 +26,12 @@ const VALUE = new RegExp(`^-?[\\d.,]+(?:\\\\(?:times|cdot)10\\^\\{?-?\\d+\\}?)?(
  * `m = 4.2 kg`, is no formula, however useful it was on its page.
  */
 export function isEquation(latex: string): boolean {
-  const sides = parsed(latex).tex.replace(/\\mathrm\{([^{}]*)\}/g, "$1").replace(/\s/g, "").split("="), [first, ...rest] = sides;
-  if (!rest.length || !first || !rest.some(Boolean) || (rest.length === 1 && sides.some((side) => VALUE.test(side)))) return false;
-  return /[a-zA-Z]/.test(latex.replace(/\\[a-zA-Z]+/g, (name) => (GREEK.test(name) ? "a" : "")));
+  if (!/[a-zA-Z]/.test(latex.replace(/\\[a-zA-Z]+/g, (name) => (GREEK.test(name) ? "a" : "")))) return false;
+  // Several values may stand in one line: `m = 4.2 kg, v = 3 m/s`.
+  return parsed(latex).tex.replace(/\\mathrm\{([^{}]*)\}/g, "$1").replace(/\s/g, "").split(/,(?!\d)/).some((one) => {
+    const [first, ...rest] = one.split("=");
+    return !!first && rest.some(Boolean) && !(rest.length === 1 && (VALUE.test(first) || VALUE.test(rest[0])));
+  });
 }
 
 /** The headings of a page with where each begins: a short line with a line under it, and the first one if it is short. */
@@ -63,7 +66,7 @@ function formulasOn(page: ExamPage): Found[] {
   return inRows(found);
 }
 /** Down the page, and of those that stand beside each other the left one first. */
-function inRows<T extends { at: Bounds }>(all: T[]): T[] {
+export function inRows<T extends { at: Bounds }>(all: T[]): T[] {
   const rows: T[][] = [];
   for (const one of all.sort((a, b) => a.at.y + a.at.h / 2 - b.at.y - b.at.h / 2)) {
     const row = rows.at(-1), { y, h } = row?.[0].at ?? { y: 0, h: 0 };

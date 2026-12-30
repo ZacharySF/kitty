@@ -14,7 +14,7 @@ const ids = (piece) => piece.elements.map((e) => e.id).sort();
 const same = (piece, elements) => assert.deepEqual(ids(piece), elements.map((e) => e.id).sort());
 
 test("an equation has two sides and a letter", () => {
-  for (const [latex, is] of [["F=ma", true], ["\\frac{a}{b}=c", true], ["y=2x+1", true], ["y = \\frac{x}{2}", true], ["a=\\frac{F}{m}=4.50\\,m/s^{2}", true], ["m = 4.20\\,\\mathrm{kg}", false], ["R = 0.0821", false], ["g=9.81\\,m/s^{2}", false], ["v_{0} = 3.0 \\times 10^{8}", false], ["T=22^{\\circ}C", false], ["= J", false], ["3+4=7", false], ["x+1", false], ["x=", false], ["\\frac{1}{2}=0.5", false], ["\\Delta=3\\lambda", true]]) assert.equal(isEquation(latex), is, latex);
+  for (const [latex, is] of [["F=ma", true], ["\\frac{a}{b}=c", true], ["y=2x+1", true], ["y = \\frac{x}{2}", true], ["a=\\frac{F}{m}=4.50\\,m/s^{2}", true], ["m = 4.20\\,\\mathrm{kg}", false], ["R = 0.0821", false], ["g=9.81\\,m/s^{2}", false], ["v_{0} = 3.0 \\times 10^{8}", false], ["T=22^{\\circ}C", false], ["M_{1}=6.0\\mathrm{M},V_{1}=25\\mathrm{m}\\mathrm{L}", false], ["f(x,y)=x+y", true], ["= J", false], ["3+4=7", false], ["x+1", false], ["x=", false], ["\\frac{1}{2}=0.5", false], ["\\Delta=3\\lambda", true]]) assert.equal(isEquation(latex), is, latex);
 });
 test("boxed ones and the equations that were read, in the order of the pages and down each; other lines are none", () => {
   const a = write("F=ma", 100, 300, 40), b = write("x+1", 100, 500, 40), c = write("y=x+9", 100, 700, 40), d = write("P=2b", 100, 300, 40);

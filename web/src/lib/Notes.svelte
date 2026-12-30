@@ -2004,17 +2004,19 @@
     return l > 0 && r < width && t > 0 && b < height && !(list && own.left + l < list.right && own.left + r > list.left && own.top + t < list.bottom && own.top + b > list.top);
   }
   $effect(() => { if (hand.of !== pageId && pageId && noteMode === "canvas" && !loading) untrack(() => void hand.open()); });
-  /** Goes to a place of the page; already in sight, the page stays where it is. */
-  function toRoom(room: Room) {
+  /** Goes to a place of the page; already in sight, the page stays where it is. True where it moved. */
+  function toRoom(room: Room): boolean {
     const zoom = Math.min(view.zoom, (width * 0.8) / Math.max(1, room.r - room.l)), to = { zoom, x: width / 2 - ((room.l + room.r) / 2) * zoom, y: height * 0.42 - ((room.t + room.b) / 2) * zoom };
-    if (room.l * view.zoom + view.x < 20 || room.r * view.zoom + view.x > width - 20 || room.t * view.zoom + view.y < 20 || room.b * view.zoom + view.y > height - 80) { view = to; scheduleView(); }
+    const away = room.l * view.zoom + view.x < 20 || room.r * view.zoom + view.x > width - 20 || room.t * view.zoom + view.y < 20 || room.b * view.zoom + view.y > height - 80;
+    if (away) view = to;
     canvas?.focus({ preventScroll: true });
+    return away;
   }
   $effect(() => {
     const { place } = sought;
     if (!place || place.page !== pageId || loading || !pane.active) return;
     if (noteMode !== "canvas") untrack(() => void setMode("canvas"));
-    // While the drawing is not laid out yet it is 1 px wide.
+    // While the drawing is not laid out yet it is 1 px wide. He only looks: the page stays as he left it, and Back leads out at once.
     else if (width > 1 && height > 1) untrack(() => { sought.place = null; toRoom(place.room); });
   });
   // What the bar's field found on this page: while it is typed it lights up, and once it is opened the page goes to the spot.
@@ -2026,7 +2028,7 @@
         sought.opened = null;
         endShow(true);
         const room = hand.light(opened.hit, opened.words, false);
-        if (room) toRoom(room);
+        if (room && toRoom(room)) scheduleView();
         return;
       }
       const hit = typed?.hits.find((one) => one.page === pageId);

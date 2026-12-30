@@ -27,7 +27,8 @@ _FUNCTIONS = {"sqrt": sympy.sqrt, "sin": sympy.sin, "cos": sympy.cos, "tan": sym
 #: ``integrate(f, x, a, b)``, ``summation(f, n, a, b)`` and ``diff(f, x, at)``: the second is a letter of their own.
 _BOUND = {"integrate": 4, "summation": 4, "diff": 3}
 _CONSTANTS = {"pi": sympy.pi, "e": sympy.E}
-RESERVED = frozenset(_FUNCTIONS) | frozenset(_BOUND) | frozenset(_CONSTANTS)
+#: What no number can be called; his own e or pi goes before the constant.
+RESERVED = frozenset(_FUNCTIONS) | frozenset(_BOUND)
 #: Other numbers are tried so often until all results make sense.
 TRIES = 60
 
@@ -169,7 +170,7 @@ def _written_in(expr: str, known: list[str]) -> bool:
 
 def _matters(name: str, given: dict[str, str], steps: list[dict], exact: dict) -> bool:
     moved = _chain({**given, name: f"({given[name]})*1.0625+0.001"}, steps)
-    return any(abs(_real(moved[step["name"]]) - _real(exact[step["name"]])) > 1e-9 * max(1e-9, abs(_real(exact[step["name"]]))) for step in steps)
+    return any(not math.isclose(_real(moved[step["name"]]), _real(exact[step["name"]]), rel_tol=1e-9) for step in steps)
 
 
 def _other(text: str, rng: random.Random) -> str:
@@ -198,10 +199,12 @@ def _as_his(value: sympy.Expr, his: str) -> str:
         if exact.has(sympy.Integral, sympy.Sum, sympy.Float) or exact.count_ops() > 12:
             return _figures(_real(value), 4)
         return f"${sympy.latex(exact)}$" if not exact.is_Integer else str(exact)
-    unit = _place(his)
-    number = Decimal(his)
-    figures = max(2, number.adjusted() - unit.adjusted() + 1) if number else 2
-    return _figures(_real(value), figures)
+    unit, number, now = _place(his), Decimal(his), _real(value)
+    counted = number == number.to_integral_value() and "." not in his
+    if counted and _place(his) == 1 and math.isclose(now, round(now), rel_tol=1e-12):
+        return str(round(now))
+    # 320 may be two figures or three: less than three of a whole number would hide what comes out.
+    return _figures(now, max(3 if counted else 2, number.adjusted() - unit.adjusted() + 1) if number else 2)
 
 
 def _figures(value: float, figures: int) -> str:

@@ -95,6 +95,10 @@ def test_a_result_has_as_many_figures_as_his():
     problem = {"given": [given("m", "125", "g"), given("T", "22.5", "K"), given("c", "4.18", "", True)], "steps": [step("q", "m*c*T", "11800", "J")]}
     assert steps.right(problem)
     assert steps.renewed(problem, "x")["results"][0][-2:] == "00"
+    series = {"given": [given("a", "100"), given("b", "220")], "steps": [step("R", "a+b", "320")]}
+    assert any(not steps.renewed(series, str(turn))["results"][0].endswith("0") for turn in range(6)), "a sum of whole numbers is no round number"
+    own = {"given": [given("e", "1.602e-19"), given("n", "25")], "steps": [step("q", "n*e", "4.0e-18")]}
+    assert steps.right(own), "e is his before it is Euler's"
     assert steps._figures(0.0154632, 3) == "0.0155" and steps._figures(6.4e8, 2) == "$6.4\\times10^{8}$" and steps._figures(20.0, 3) == "20.0"
 
 
@@ -107,7 +111,7 @@ def test_what_the_model_says_is_taken_only_whole_and_only_with_numbers_that_were
     assert but(text="A shell of {m}?") is None, "it gives a result away"
     assert but(text="Shell and paper {both}.") is None, "what is changed has to be said"
     assert but(given=[*SHELL["given"], given("x", "12.7", "", True)]) is None, "nobody read a 12.7"
-    assert but(given=[*SHELL["given"], given("e", "1", "", True)]) is None
+    assert but(given=[*SHELL["given"], given("sin", "1", "", True)]) is None
     assert but(steps=[{**SHELL["steps"][0], "value": "2.041"}]) is None
     assert but(steps=[]) is None and hand_solve.problem_in("x", LINES) is None and hand_solve.problem_in({}, []) is None
     lost = [{**one, "line": 99} for one in SHELL["steps"]]
