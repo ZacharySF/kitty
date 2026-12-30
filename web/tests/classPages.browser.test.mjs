@@ -152,11 +152,17 @@ test("last time's page stands beside it, grows when it is pointed at, and leaves
   await page.waitForFunction(() => location.hash === "#notes/class");
   await last(page).waitFor();
   assert.equal(await full(page), true);
-  await page.mouse.move(1200, 700);
-  await rests(300);
-  await stroke(page);
+  // Large it covers half the page: what he writes there is a stroke on the page, from where it began.
+  await page.mouse.move(150, 120);
+  await rests(900);
+  await stroke(page, [500, 300]);
   await page.waitForFunction(() => document.querySelector(".last").getBoundingClientRect().right < 0);
   await page.waitForFunction(() => /^#notes\/\d+$/.test(location.hash));
+  const mine = Number(await page.evaluate(() => location.hash.split("/")[1]));
+  assert.notEqual(mine, lab);
+  const { elements } = (await app.kitty.request(`/notes/pages/${mine}`)).document;
+  assert.equal(elements.length, 1);
+  assert.ok(Math.abs(elements[0].x - 500) < 4 && Math.abs(elements[0].y - 300) < 4, `${elements[0].x}, ${elements[0].y}`);
   assert.deepEqual(problems, []);
   await page.context().close();
 });

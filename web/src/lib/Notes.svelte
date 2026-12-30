@@ -2566,7 +2566,7 @@
             {/if}
             {#if hand.on && noteMode === "canvas"}<div class="read" style:--read={LAVENDER}><HandLayer {hand} {view} {height} quiet={!!show} /><AskLayer {asking} {view} {height} light={lightPaper(paper)} />
               {#if copying.wanted}<CleanCopy {copying} {view} {width} {height} {ink} {paper} {images} epoch={imageEpoch} />{/if}</div>{/if}
-            {#if begins && noteMode === "canvas"}<Beside meeting={begins} {begun} slides={!!doc.slides?.length} {width} onopen={(id) => { location.hash = `#notes/${id}`; }} />{/if}
+            {#if begins && noteMode === "canvas"}<Beside meeting={begins} {begun} slides={!!doc.slides?.length} {width} onopen={(id) => { location.hash = `#notes/${id}`; }} onwrite={(event) => canvas?.dispatchEvent(new PointerEvent("pointerdown", event))} />{/if}
             {#if noteMode === "canvas"}<Edge bind:this={edge} {stage} page={pageId} active={pane.active && !!pageId && !loading && !show && !selected.length} {width} {height} onopen={leafTo} onleave={(byKey) => { quiet = !byKey; canvas?.focus({ preventScroll: true }); }} />{/if}
             {#if flight}{#key flight}<BoxFlight lines={flight.lines} colour={flight.colour} box={flight.formula.box} elements={flight.formula.elements} at={flight.formula.at} view={flight.view} {paper}
               open={() => (sheetOpen = true)} land={() => formulaSheet?.placeOf(flight!.formula.box.id)} onend={endFlight} />{/key}{/if}
