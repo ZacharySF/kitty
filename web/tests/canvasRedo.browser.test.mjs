@@ -219,7 +219,9 @@ test("the zoom stack zooms in and out, resets and fits the drawing; the keys do 
 
 test("a pen stroke is saved with its pressure and drawn as smooth variable-width ink", async () => {
   const { page, problems, context } = await openCanvas(OWNER, 2);
-  // The broadest pen size (3 → 4 → 8), so the width follows pressure by whole pixels.
+  // The brush in its broadest size (3 → 4 → 8), so the width follows pressure by whole pixels.
+  await tools(page).getByRole("button", { name: "Pen", exact: true }).click();
+  await page.getByRole("dialog", { name: "Pen" }).getByRole("button", { name: "Brush" }).click();
   const size = tools(page).getByRole("button", { name: /^Stroke size/ });
   await size.click();
   await size.click();

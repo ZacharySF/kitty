@@ -9,7 +9,6 @@ import { keepLive } from "./lib/live";
 import { mendPress } from "./lib/pointerDrag";
 import { takePen } from "./lib/ink/nativePen";
 import "@fontsource-variable/inter";
-import "@fontsource-variable/fredoka";
 import "@fontsource-variable/jetbrains-mono";
 // KaTeX's fonts are bundled here, so math (cards, Math, MathLive) never fetches a font.
 import "katex/dist/katex.min.css";

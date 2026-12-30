@@ -1,13 +1,13 @@
-// GET /api/search hits in the Ctrl K palette: labels, icons, marked runs and where a hit opens.
+// GET /api/search hits in the search field: labels, icons, marked runs and where a hit opens.
 // node --test tests/searchHits.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hitIcon, hitLabel, hitTarget, markName, nameRank, oneLine, paletteGroups, plain, searchPath } from '../src/lib/searchHits.ts';
+import { hitIcon, hitLabel, hitTarget, markName, nameRank, oneLine, searchGroups, plain, searchPath } from '../src/lib/searchHits.ts';
 
 const hit = (kind, id, view = 'notes') => ({ kind, id, title: 'T', title_marks: [['T', false]], snippet: [], view, match: 'word' });
 
-test('the query is encoded and the limit sent', () => {
-  assert.equal(searchPath('café & co', 6), '/search?q=caf%C3%A9%20%26%20co&limit=6');
+test('the query is encoded, the limit sent, and events of one name asked for once', () => {
+  assert.equal(searchPath('café & co', 6), '/search?q=caf%C3%A9%20%26%20co&limit=6&once=1');
 });
 
 test('marked runs keep their text; snippets fold to one line', () => {
@@ -47,9 +47,9 @@ test('the typed letters are marked where the name matched', () => {
 test('the group with the best match leads, and every group keeps a share of the rows', () => {
   const pages = Array.from({ length: 8 }, (_, index) => row('Pages', `Page ${index}`, index ? 2 : 1));
   const found = Array.from({ length: 6 }, (_, index) => row('Your things', `Note ${index}`));
-  const groups = paletteGroups([...pages, ...found, row('Actions', 'New card', 0), row('Actions', 'Other', -1)], 9);
+  const groups = searchGroups([...pages, ...found, row('Actions', 'New card', 0), row('Actions', 'Other', -1)], 9);
   assert.deepEqual(groups.map((group) => [group.label, group.rows.length]), [['Actions', 1], ['Pages', 5], ['Your things', 3]]);
   assert.equal(groups[1].rows[0].label, 'Page 0');
-  assert.deepEqual(paletteGroups(found, 4).map((group) => group.rows.length), [4]);
-  assert.deepEqual(paletteGroups([], 9), []);
+  assert.deepEqual(searchGroups(found, 4).map((group) => group.rows.length), [4]);
+  assert.deepEqual(searchGroups([], 9), []);
 });

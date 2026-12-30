@@ -38,8 +38,8 @@ If this file disagrees with those docs, the docs win. Say so in your report.
   `--r-control --r-field --r-menu --r-item`, `--fs-label --fs-control --fs-chrome`,
   `--motion-ms --motion-ease`, `--focus-ring-*`. No raw hex, rgba or one-off px for these. 1px hairlines are fine.
 - Inter (`--font-ui`) for everything read, at `--fs-title --fs-heading --fs-subheading --fs-control --fs-label --fs-chrome`.
-  `class="figure"` (Geist Pixel) for a page's one big number. `--font-code` only for code and terminals; Fredoka only for the
-  wordmark. No capitals, no letter-spacing.
+  `class="figure"` (Geist Pixel) for a page's one big number. `--font-code` only for code and terminals.
+  No capitals, no letter-spacing.
 - Corners follow the theme: `--r-panel` for panes, `--r-card` for a soft card, `--r-control`, `--r-item`. Never a bare radius.
 - Where you are is `.choice`: a soft fill in the accent (`--chosen`), never a line, a glow or dots. The primary button is the
   accent; `.button.big` is a page's one main thing to press.

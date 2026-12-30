@@ -44,7 +44,9 @@ export type ExternalViewId = `m/${string}/${string}`;
 export type AnyView = View | ExternalViewId;
 export type Externals = readonly ExternalView[];
 /** Pages that bring their own panes: rika! draws no header and no pane around them. */
-export const BARE: readonly AnyView[] = ["today", "study"];
+export const BARE: readonly AnyView[] = ["today", "study", "calendar"];
+/** Pages that are nothing but themselves: black to the edges of the window. */
+export const ALONE: readonly AnyView[] = ["calendar"];
 /** One navigable page, built-in or add-on. */
 export type NavItem = { id: AnyView; label: string; icon: string };
 
@@ -124,13 +126,13 @@ const shortcutGroups: ShortcutGroup[] = [
   {
     title: "Everywhere",
     shortcuts: [
-      ["Ctrl + K", "Search pages, notes, jobs and commands"],
+      ["Ctrl + K", "Search; what it can't find goes to Rika"],
       ["Ctrl + R", "Rika over the page; again closes her"],
       ["/", "Ask Rika"],
       ["Ctrl + N", "New note"],
       ["Ctrl + Shift + N", "Quick note"],
       ["Ctrl + F", "Full screen; Escape leaves it"],
-      ["[", "Fold the sidebar"],
+      ["[", "The sidebar beside the page, or away"],
       ["]", "Fold the list beside a page"],
       ["Ctrl + ← / →", "Previous / next place in the sidebar"],
       ["← / →", "Previous / next tab of the page"],
@@ -165,10 +167,9 @@ const shortcutGroups: ShortcutGroup[] = [
     title: "Calendar",
     module: "workspace",
     shortcuts: [
-      ["D W M A Y P", "Day, week, month, agenda, year, plan"],
-      ["J / K", "Back / forward"],
-      ["T", "Today"],
-      ["N", "New event"],
+      ["Just type", "“gym tue 6pm”, “march”, “today”, “month”, “agenda”, “plan”"],
+      ["← / →", "Back / on in time"],
+      ["+ / −", "Closer / farther, as Ctrl + wheel"],
       ["]", "Side panel"],
       ["Delete", "Delete the event or task in focus"],
       ["Ctrl + Z", "Undo the last change"],
@@ -193,10 +194,10 @@ const shortcutGroups: ShortcutGroup[] = [
       ["P B E", "Pen, highlighter, eraser"],
       ["T N", "Text, sticky note"],
       ["R O I A C", "Rectangle, ellipse, line, arrow, connector"],
-      ["S U", "Insert space, ruler"],
+      ["S U M", "Insert space, ruler, formula sheet"],
       ["+ / − · 0 · Shift + 1", "Zoom · 100% · fit the drawing"],
       ["Ctrl + Z / Ctrl + Y", "Undo / redo"],
-      ["Ctrl + D", "Duplicate"],
+      ["Ctrl + A / Ctrl + D", "Select everything / duplicate"],
       ["Ctrl + G", "Group; with Shift ungroup"],
     ],
   },

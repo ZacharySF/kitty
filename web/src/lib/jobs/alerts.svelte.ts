@@ -10,7 +10,7 @@ function kept(): JobAlert[] {
   }
 }
 
-/** The filters somebody wants to hear about, on this computer. The bell asks for what is new to each (notifications.svelte.ts). */
+/** The filters somebody wants to hear about, on this computer. Notifications ask what is new to each (notifications.svelte.ts). */
 class JobAlerts {
   list = $state.raw<JobAlert[]>(kept());
 

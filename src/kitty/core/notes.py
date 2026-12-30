@@ -8,6 +8,7 @@ import json
 import math
 import os
 import re
+import shutil
 import sqlite3
 import uuid
 from contextlib import nullcontext
@@ -23,9 +24,10 @@ from kitty.db.connection import transaction
 MAX_DOCUMENT_BYTES = 8 * 1024 * 1024
 MAX_ELEMENTS = 10_000
 MAX_POINTS = 100_000
-#: The samples of one stroke, and what a pen can be (a highlighter has no nib).
+#: The samples of one stroke, and what a pen can be; a highlighter's is "band", or none before there was one.
 MAX_SAMPLES = 20_000
-NIBS = frozenset({"fountain", "ball", "pencil"})
+NIBS = frozenset({"even", "broad", "brush", "fresh", "fountain", "ball", "pencil"})
+MAX_SLIDES = 1000
 MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024
 MAX_STORAGE_BYTES = 128 * 1024 * 1024
 MAX_IMPORT_BYTES = 12 * 1024 * 1024
@@ -33,7 +35,7 @@ MAX_PAGES = 500
 MAX_PIXELS = 16_000_000
 ID = re.compile(r"[a-zA-Z0-9_-]{1,80}\Z")
 COLOR = re.compile(r"#[0-9a-fA-F]{6}\Z")
-KINDS = frozenset({"pen", "highlighter", "text", "sticky", "rect", "ellipse", "line", "arrow", "connector", "image"})
+KINDS = frozenset({"pen", "highlighter", "text", "sticky", "rect", "ellipse", "line", "arrow", "connector", "image", "box"})
 
 
 class NotesError(ValueError):
@@ -128,7 +130,7 @@ def packed(value: Any) -> int | None:
 
 
 def normalize(value: Any, conn: sqlite3.Connection | None = None) -> dict:
-    keys(value, {"version", "grid", "snap", "background", "layers", "elements"}, {"version", "layers", "elements"})
+    keys(value, {"version", "grid", "snap", "background", "slides", "layers", "elements"}, {"version", "layers", "elements"})
     if value["version"] != 1 or type(value["version"]) is not int:
         raise NotesError("Unsupported notebook document version")
     layers, elements = value["layers"], value["elements"]
@@ -144,7 +146,7 @@ def normalize(value: Any, conn: sqlite3.Connection | None = None) -> dict:
     if len(layer_ids) != len(layers):
         raise NotesError("Duplicate layer identifier")
     output, ids, points_total = [], set(), 0
-    allowed = {"id", "kind", "layer", "x", "y", "w", "h", "color", "fill", "width", "points", "ink", "nib", "text", "fontSize", "group", "attachment", "from", "to", "tags", "checked"}
+    allowed = {"id", "kind", "layer", "x", "y", "w", "h", "color", "fill", "width", "points", "ink", "nib", "at", "text", "fontSize", "group", "attachment", "from", "to", "tags", "checked"}
     for element in elements:
         keys(element, allowed, {"id", "kind", "layer", "x", "y", "w", "h", "color", "width"})
         eid = identifier(element["id"])
@@ -166,7 +168,7 @@ def normalize(value: Any, conn: sqlite3.Connection | None = None) -> dict:
                 raise NotesError("A stroke's ink is not packed samples")
             item["ink"] = element["ink"]
             if "nib" in element:
-                if kind != "pen" or not isinstance(element["nib"], str) or element["nib"] not in NIBS:
+                if not isinstance(element["nib"], str) or element["nib"] not in (NIBS if kind == "pen" else {"band"}):
                     raise NotesError("Unknown pen nib")
                 item["nib"] = element["nib"]
         elif kind in {"pen", "highlighter"}:
@@ -181,6 +183,10 @@ def normalize(value: Any, conn: sqlite3.Connection | None = None) -> dict:
                 if not isinstance(point, list) or len(point) != 3:
                     raise NotesError("Stroke point must be x, y, pressure")
                 item["points"].append([number(point[0]), number(point[1]), number(point[2], 0, 1)])
+        if "at" in element:
+            if kind not in {"pen", "highlighter", "box"}:
+                raise NotesError("Only a stroke or a box knows when it was written")
+            item["at"] = integer(element["at"])
         if kind in {"text", "sticky"}:
             item["text"] = text(element.get("text", ""), 20_000)
             item["fontSize"] = number(element.get("fontSize", 20), 8, 120)
@@ -215,16 +221,50 @@ def normalize(value: Any, conn: sqlite3.Connection | None = None) -> dict:
             raise NotesError("Grid and snap flags must be boolean")
     result = {"version": 1, "grid": value.get("grid", False), "snap": value.get("snap", False), "layers": normalized_layers, "elements": output}
     if "background" in value:
-        if not isinstance(value["background"], str) or value["background"] not in {"blank", "lined", "grid", "dotted", "cornell"}:
+        if not isinstance(value["background"], str) or value["background"] not in {"blank", "engineering", "lined", "grid", "dotted", "cornell"}:
             raise NotesError("Unknown page background")
         result["background"] = value["background"]
+    if "slides" in value:
+        result["slides"] = [_slide(item, conn) for item in value["slides"]] if isinstance(value["slides"], list) and len(value["slides"]) <= MAX_SLIDES else _invalid_slides()
     if len(json.dumps(result, ensure_ascii=False).encode()) > MAX_DOCUMENT_BYTES:
         raise NotesError("Canvas document exceeds 8 MiB")
     return result
 
 
+def _slide(value: Any, conn: sqlite3.Connection | None) -> dict:
+    """One page of a PDF under the page (web/src/lib/ink/slides.ts)."""
+    keys(value, {"file", "page", "x", "y", "w", "h", "own"}, {"file", "page", "x", "y", "w", "h"})
+    file = identifier(value["file"])
+    if conn is not None and not conn.execute("SELECT 1 FROM note_attachments WHERE id=?", (file,)).fetchone():
+        raise NotesError("Slides reference an unregistered local file")
+    item = {"file": file, "page": integer(value["page"], 1, 10_000), "x": number(value["x"]), "y": number(value["y"]), "w": number(value["w"], 1), "h": number(value["h"], 1)}
+    if "own" in value:
+        if type(value["own"]) is not bool:
+            raise NotesError("A slide's own colours are on or off")
+        item["own"] = value["own"]
+    return item
+
+
+def _invalid_slides():
+    raise NotesError(f"A page can have up to {MAX_SLIDES} slides")
+
+
 def _invalid_point():
     raise NotesError("Line point must be x, y, pressure")
+
+
+def sweep_sounds(conn: sqlite3.Connection, data_dir: Path) -> int:
+    """Remove what was recorded on pages that are gone for good (purged from Trash); how many pages that were.
+
+    A page's sounds are a folder named after its block (server/src/notes/sounds.rs), so nothing else has to know them."""
+    root = data_dir / "notes-sounds"
+    if not root.is_dir() or root.is_symlink():
+        return 0
+    gone = [folder for folder in root.iterdir() if folder.is_dir() and not folder.is_symlink()
+            and not conn.execute("SELECT 1 FROM blocks WHERE id=?", (folder.name,)).fetchone()]
+    for folder in gone:
+        shutil.rmtree(folder)
+    return len(gone)
 
 
 # Note pages live in the block backend (kitty.core.blocks): a `page` root block with the
@@ -662,7 +702,7 @@ def _storage_usage(conn: sqlite3.Connection, root: Path) -> tuple[int, int]:
         if re.fullmatch(r"[a-f0-9]{32}\.png", path.name) and path.is_file() and not path.is_symlink():
             disk_bytes += path.stat().st_size
             disk_count += 1
-    row = conn.execute("SELECT COALESCE(SUM(byte_size),0),COUNT(*) FROM note_attachments").fetchone()
+    row = conn.execute("SELECT COALESCE(SUM(byte_size),0),COUNT(*) FROM note_attachments WHERE filepath NOT LIKE '%.pdf'").fetchone()
     return max(disk_bytes, row[0]), max(disk_count, row[1])
 
 
@@ -772,6 +812,9 @@ def export_page(conn: sqlite3.Connection, data_dir: Path, page_id: int) -> dict:
     result = page(conn, page_id)
     refs = {item["attachment"] for item in result["document"]["elements"] if item["kind"] == "image"}
     attachments = []
+    from kitty.core import note_slides
+    for file in sorted({slide["file"] for slide in result["document"].get("slides", [])}):
+        attachments.append({"id": file, "data": base64.b64encode(note_slides.path_of(conn, data_dir, file).read_bytes()).decode(), "name": "Slides.pdf"})
     size = 0
     for aid in sorted(refs):
         data = attachment_bytes(conn, data_dir, aid)
@@ -807,12 +850,17 @@ def restore(conn: sqlite3.Connection, data_dir: Path, notebook_id: Any, value: A
         if not notebook["title"].strip():
             raise NotesError("Exported notebook title is required")
     # Validate every raster before committing anything, then install atomically.
-    prepared, total, ref_ids = [], 0, set()
+    from kitty.core import note_slides
+    prepared, total, ref_ids, slides, slide_ids = [], 0, set(), [], {slide["file"] for slide in doc.get("slides", [])}
     for item in value["attachments"]:
         keys(item, {"id", "name", "data"}, {"id", "name", "data"})
         old = identifier(item["id"])
         if old in ref_ids:
             raise NotesError("Duplicate imported attachment")
+        if old in slide_ids:
+            slides.append((old, note_slides.portable(item["data"]), text(item["name"], 200)))
+            slide_ids.discard(old)
+            continue
         ref_ids.add(old)
         raw = _decode(item["data"])
         total += len(raw)
@@ -823,7 +871,7 @@ def restore(conn: sqlite3.Connection, data_dir: Path, notebook_id: Any, value: A
             raise NotesError("Portable references must each contain one image")
         prepared.append((old, text(item["name"], 200), pixels[0]))
     wanted = {item["attachment"] for item in doc["elements"] if item["kind"] == "image"}
-    if wanted != ref_ids:
+    if wanted != ref_ids or slide_ids:
         raise NotesError("Portable page must include exactly its referenced images")
     root, created = attachment_root(data_dir), []
     try:
@@ -853,6 +901,11 @@ def restore(conn: sqlite3.Connection, data_dir: Path, notebook_id: Any, value: A
             for item in doc["elements"]:
                 if item["kind"] == "image":
                     item["attachment"] = mapping[item["attachment"]]
+            for old, (raw, pages), label in slides:
+                mapping[old], path = note_slides.store(conn, data_dir, raw, label, pages[0])
+                created.append(path)
+            for slide in doc.get("slides", []):
+                slide["file"] = mapping[slide["file"]]
             number, ops = new_page_ops(conn, nid, title, document=doc, view=view)
             apply(conn, ops)
             if outline:
@@ -881,6 +934,7 @@ def cleanup(conn: sqlite3.Connection, root: Path, data_dir: Path) -> dict:
             item = json.loads(row[0])
             if "attachment" in item:
                 referenced.add(item["attachment"])
+            referenced.update(slide["file"] for slide in item.get("slides", []))
             for element in item.get("raw", {}).get("elements", []) if isinstance(item.get("raw"), dict) else []:
                 if isinstance(element, dict) and element.get("kind") == "image":
                     referenced.add(element.get("attachment"))
@@ -888,14 +942,14 @@ def cleanup(conn: sqlite3.Connection, root: Path, data_dir: Path) -> dict:
             if row["id"] in referenced:
                 continue
             path = Path(row["filepath"])
-            if not path.is_symlink() and path.resolve().parent == storage and path.name == f"{row['id']}.png":
+            if not path.is_symlink() and path.resolve().parent == storage and path.name in {f"{row['id']}.png", f"{row['id']}.pdf"}:
                 path.unlink(missing_ok=True)
                 conn.execute("DELETE FROM note_attachments WHERE id=?", (row["id"],))
                 removed += 1
         registered = {row[0] for row in conn.execute("SELECT id FROM note_attachments")}
         cutoff_epoch = datetime.fromisoformat(cutoff).timestamp()
         for path in storage.iterdir():
-            if re.fullmatch(r"[a-f0-9]{32}\.png", path.name) and path.stem not in registered and not path.is_symlink() and path.is_file() and path.stat().st_mtime <= cutoff_epoch:
+            if re.fullmatch(r"[a-f0-9]{32}\.(png|pdf)", path.name) and path.stem not in registered and not path.is_symlink() and path.is_file() and path.stat().st_mtime <= cutoff_epoch:
                 path.unlink()
                 removed += 1
     return {"removed": removed}

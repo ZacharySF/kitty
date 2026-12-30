@@ -207,8 +207,10 @@ test("the canvas stage ends above the window bottom and its ⋯ holds paper and 
   const paper = options.getByRole("combobox", { name: "Paper" });
   assert.equal(await paper.textContent().then((text) => text.trim()), "Dotted");
   await paper.click();
-  await page.getByRole("option", { name: "Grid" }).click();
-  assert.equal(await paper.textContent().then((text) => text.trim()), "Grid");
+  // A pattern nobody can choose any more stands in the list only on a page that has it.
+  assert.deepEqual(await page.getByRole("option").allTextContents().then((all) => all.map((text) => text.replace("✓", "").trim())), ["Plain", "Engineering pad", "Dotted", "Slides…"]);
+  await page.getByRole("option", { name: "Engineering pad" }).click();
+  assert.equal(await paper.textContent().then((text) => text.trim()), "Engineering pad");
   await options.getByRole("button", { name: "Layers…" }).click();
   const layers = page.getByRole("dialog", { name: "Layers" });
   await layers.waitFor();

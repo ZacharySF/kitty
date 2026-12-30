@@ -91,7 +91,7 @@ uv run kitty-web --demo           # the website, in a disposable workspace
 | Math (`math`) | Math | the Math engine (SymPy) |
 | LearnHarness (`learnharness`) | The LearnHarness app, found with Ctrl + K | the app and its Node.js runtime |
 | Terminal (`terminal`) | herdr and Skills | herdr |
-| Voice (`voice`) | Talking to Rika | the speech engine; the Whisper model downloads on first use |
+| Voice (`voice`) | Talking to Rika, recording on a drawing page | the speech engine; the Whisper model downloads on first use |
 | Brain (`brain`) | The Brain page | its views and three.js |
 
 Home, Goals, Settings and Rika's text chat are always there.
@@ -227,7 +227,13 @@ the backend this way. What is ported and why is in [rust-core-design.md](rust-co
 
 ## The window
 
-The sidebar is the only navigation. Its places, by section:
+A page has the whole window. The sidebar comes over it when you take the pointer to the left edge (or
+out of the window there), press the short grey line, or tab to it, and goes a moment after you leave it;
+Escape and a press beside it send it off at once. A pen brings it only by tapping the line. `[` keeps it
+beside the page. On a page with a list of its own (Notes, Goals, Find, Resumes, Settings, Study) it
+steps back by itself and returns when you leave; `[` there keeps it for that visit.
+
+It is the only navigation. Its places, by group:
 
 | Section | Places and their tabs |
 | --- | --- |
@@ -236,26 +242,30 @@ The sidebar is the only navigation. Its places, by section:
 | Career | **Jobs** (Find, Apply, Track) · **Resumes** |
 | Rika | **Chat** · **Brain** · **Terminal** (herdr, Skills) |
 
-Above them are the logo, which goes home, search, notifications, Settings and the next step. Only places
-whose module is on show, and an old link to one that is off opens Home; an add-on's page is a place of its own. A dot on a place means
+Above them are the search field and the next step. Only places whose module is on show, and an old link to one that is off opens Home; an add-on's page is a place of its own. A dot on a place means
 something there waits for you: an approval in Chat, a due reminder in Jobs.
 
-A page's tabs and controls are in its header. The rarer things are in the header's **⋯**
+A page's tabs and controls are in its header; the calendar has a pill at its foot instead. The rarer things are in the header's **⋯**
 menu; the button after it opens Rika. A dot after the page's name means unsaved work, or a
 save that failed.
+
+**The search field** (Ctrl + K) finds pages, notes, jobs, courses, a few actions and everything else in
+the [search index](#search-and-the-search-index). Its last row sends what you typed to Rika, and is chosen when nothing
+was found. Before you type it lists what is new, your other open tabs and Settings. A dot in it means something is
+new. Delete clears the notice, or closes the tab, that is chosen; **Mark all read** is found by typing it.
 
 **The next step** is the one thing to do now, picked in this order: an event that starts
 within the hour; tasks and job reminders due today or at most a week late; flashcards due
 and the next math lesson or review; older overdue things; what comes in the next seven
-days. Its arrow lists what follows, with a box to tick tasks and reminders off, and
-**Start focus**. While the study timer runs, this block is the timer, on every page.
+days. The round button opens it. Its words, or a right click, list what follows, with a
+box to tick tasks and reminders off, and **Start focus**. While the study timer runs, this line is the timer,
+and the button pauses it.
 
-**Tabs.** Ctrl + T or a Ctrl-click on a place opens another tab. Once there is more than one,
-their number stands beside the logo and lists them. A tab in Notes is named after what is open
+**Tabs.** Ctrl + T or a Ctrl-click on a place opens another tab. The search field
+lists the others, and Ctrl + O lays them all out. A tab in Notes is named after what is open
 in it. Closing the last tab opens Home.
 
-**Narrow windows.** Below 1080 px the sidebar folds to icons unless you opened it. On a
-phone there is a bar with Home, Calendar, Study, Chat and **More**.
+**On a phone** there is a bar with Home, Calendar, Study, Chat and **More**, which opens the sidebar.
 
 Links you kept to a page that is now part of another still open the right one: `#inbox`,
 `#favorites` and `#triage` open Find, `#applications`, `#reminders` and `#mail` open Track,
@@ -267,12 +277,12 @@ Links you kept to a page that is now part of another still open the right one: `
 
 | Keys | |
 | --- | --- |
-| Ctrl + K | Search |
+| Ctrl + K | Search, or ask Rika |
 | Ctrl + R | Rika over the page; again closes her (Ctrl + J does the same). It never reloads |
 | / | Ask Rika (in Find it searches the jobs) |
 | Ctrl + N · Ctrl + Shift + N | New note page · quick note |
 | Ctrl + F | Full screen for the page or panel in use; Escape leaves it |
-| [ · ] | Fold the sidebar · the list beside a page |
+| [ · ] | The sidebar beside the page or away · the same for the page's list |
 | Ctrl + ← / → · ← / → | Next place · next tab of the page |
 | Ctrl + Tab · Ctrl + T · Ctrl + W · Ctrl + O | Next tab · new · close · every open tab |
 | Ctrl + Y | Slide through your themes; Enter keeps one, Escape goes back |
@@ -291,7 +301,7 @@ refuses it fills its own window instead.
 
 ## Settings
 
-The gear at the top of the sidebar. Every page has a link, `#settings/<page>`. Everything
+Ctrl + K, then **Settings**. Every page has a link, `#settings/<page>`. Everything
 but the module selection and the model form saves as you change it.
 
 | Page | Link | What is there |
@@ -381,29 +391,44 @@ note, Enter saves and Shift + Enter breaks the line.
 
 ## Calendar
 
-**Adding.** **New event** (`N`) takes a phrase such as `gym tue 6pm 1h` or `lunch with Mira
-fri 12:30 at Café Rose every week`, as an event or a task, and reads back what it
-understood. Click an empty slot, or drag over several, to start at that time.
+The page is your days and nothing else: the month's name, 8 to 5 (longer only where something is), and one row at
+the foot with a line to write in and a pill. The short line under the pill folds it away.
 
-**Moving.** Drag an event or a task to another time or day; drag an event's lower edge to
-change its length. Dropped on the all-day row it becomes all-day, and dropped back on an
-hour it gets a time. A task with a time takes half an hour.
+**Adding.** Start typing anywhere, or press an empty time or drag over several, and write a phrase such as
+`physics lab wed 8`, `gym tue 6pm 1h` or `lunch with Mira fri 12:30 at Café Rose every week`. It stands faintly
+where it will land; Enter puts it there, Escape takes it away. A weekday is the one on the days you look at, or the
+next one when today is among them; `next tue` and `tomorrow` always count from today. With a time, `all day` or several days it is an
+event, else a task.
 
-**Ticking off.** Press a task's box, on any view, and it is done; press again to reopen it.
-A repeating task then makes its next one, and reopening takes that one back unless you have
-changed it.
+**Going somewhere.** The same line takes `day`, `week`, `month`, `year`, `agenda`, `plan`, `today`, `next`, `back`, a
+month (`march`) or a date (`mar 10`). `←` and `→` step, and so does the wheel.
 
-**Deleting.** Delete or Backspace removes the event or task you clicked or focused; so does
-its **x**. A single one goes at once, with **Undo** for eight seconds and Ctrl + Z after
-that. A repeating one asks which of its days go. Events of read-only calendars (Outlook)
-cannot be changed.
+**Zoom.** Pinch, turn the wheel with Ctrl, or press `+` and `-`: the year, the month, the week and the day grow out of
+each other, towards the day under the pointer. In the month every day keeps the shape its week gives it, without names;
+point at a day to read them, press it to open its week. In the year a day that holds something is brighter.
 
-**Views** are Day, Week, Month, Agenda, Year and Plan (`D W M A Y P`), `J`/`K` step and `T`
-goes back to today. In Year, a day's colour deepens with its booked hours. In Plan, **Plan**
-puts a task into the day's next free half hour between 08:00 and 21:00.
+**Changing.** Press an event or a task and it opens where it stands. Write over its name, its days and time
+(`Mon Wed Fri, 12:40 to 1:30`, `Jan 28, 2 to 3:15`, or a day alone for all day), its place or its note. **More** has the
+rest: repeat, calendar, class and colour, reminder, link, people, files, privacy, time zone. Everything is kept as you
+leave it, and **Undo** takes the last change back. Enter, Escape or a press beside it makes it small again. What is not
+understood turns grey and changes nothing. A repeating event asks once which days you mean; writing several weekdays
+makes an event repeat. Events of read-only calendars (Outlook) open the same way and cannot be changed.
 
-The **⋯** menu has search, the side panel (`]`: a small month and the tasks without a time,
-to drag onto the grid), **Calendars** (show, add, rename, colour, and the time zone the page
+**Moving.** Drag an event or a task to another time or day, with the mouse, a pen or a finger; drag an event's lower
+edge to change its length. Dropped over the hours it becomes all-day, and dropped back on an hour it gets a time.
+
+**Ticking off.** Press a task's box and it is done; press again to reopen it. A repeating task then makes its next one,
+and reopening takes that one back unless you have changed it.
+
+**Deleting.** Delete or Backspace removes the event or task you clicked or focused; so do its **x** and the **Delete** in
+it when it is open. A single one goes at once, with **Undo** for eight seconds and Ctrl + Z after that. A repeating one
+asks which of its days go.
+
+**Agenda** lists a month's days one after the other, **Plan** puts a task into the day's next free half hour between 08:00
+and 21:00; write their names in the line, or find them in search.
+
+The **⋯** in the pill has search, the side panel (`]`: a small month and the tasks without a time,
+to drag onto a time), full screen, **Calendars** (show, add, rename, colour, and the time zone the page
 shows), **All tasks** and **Import and sync**.
 
 **Colours.** An event or calendar linked to a class takes the class's colour. Others use
@@ -431,8 +456,8 @@ notify you. In the desktop app they go to your desktop's notification server, so
 Disturb holds them. In a browser tab, or with **System alerts** off (Settings →
 Notifications), they show inside the window.
 
-**In 10 min** (calendar) and **Tomorrow** (jobs) bring one back later. The bell at the top of
-the sidebar lists what came in. Clearing a job reminder there marks it done.
+**In 10 min** (calendar) and **Tomorrow** (jobs) bring one back later. The search field
+lists what came in until you open or clear it. Clearing a job reminder there marks it done.
 
 **Quiet hours** hold everything but, if you like, calendar events; what waited arrives as
 one **Morning digest** when they end.
@@ -489,9 +514,9 @@ new version; rika! never updates it for you.
   in the workspace, in `.private/cram-page.json`, because the desktop app's web view forgets what a
   framed page stores. Your courses, progress and files stay in Cram's own data.
 
-**The focus timer** is rika!'s, in the sidebar on every page. A focus is followed by a break, then
+**The focus timer** is rika!'s, the next step's line in the sidebar. A focus is followed by a break, then
 the next focus. Only a focus you finish counts as study time, and so does what you tell Rika you
-did; stopping early, breaks and pauses do not. Press the running timer for **Pause** and **Stop**.
+did; stopping early, breaks and pauses do not. The line's round button pauses it, its words hold **Stop**.
 The gear beside **Start focus** has both lengths, the sound and notifications; a change applies from
 the next phase. Home, Math and a topic of a mind map start the same timer.
 
@@ -577,7 +602,8 @@ Shift + ↑/↓ moves it. Drag a block onto another page in the list to move it 
   and can undo a whole agent session ([Notes tools](#notes-tools)).
 - ⋯ → **Browser mirror** shows the browser tab the rika! extension mirrors, to quote from.
 
-A page can also be drawn on (the pen button) and have a mind map (⋯ → **Mind map**).
+A page can also be drawn on (the pen button) and have a mind map (⋯ → **Mind map**). A page that
+is only drawn, or has only slides, opens as the drawing, and one with only words as text.
 
 **Import…** turns PDF, Markdown and text files into pages. The original stays downloadable
 under Connections. Scanned PDFs are not read (no OCR), nor are other apps' notebook files.
@@ -587,12 +613,30 @@ under Connections. Scanned PDFs are not read (no OCR), nor are other apps' noteb
 
 The canvas has no edges. The wheel pans, Ctrl + wheel or a pinch zooms, Space with a drag
 pans. Tools have single keys (`?` lists them). The pill's ⋯ has the shapes, sizes, paper,
-snapping, images and PDFs, layers and a **Text outline**: every text on the canvas as a list,
+snapping, images, layers and a **Text outline**: every text on the canvas as a list,
 for the keyboard and screen readers.
 
-A line's width follows the pen's pressure, or the speed when there is none. Press the pen button
-again to choose a fountain pen, a ballpoint or a pencil, which shades when you tilt it. A palm that
-rests while the pen is near is ignored; **Pen only** keeps fingers from drawing at any time. In full
+Press the pen button again to choose the pen; each remembers its size:
+
+- **Even line** has one width, however hard you press.
+- **Fountain pen** has a broad nib: thin one way, full the other. It turns with the way you hold the pen.
+- **Brush** goes from a hair to a finger by how hard you press, and every stroke ends in a point.
+- **Fresh ink** is the brightest thing on the page and settles into a soft grey over a minute.
+
+The highlighter is a broad band behind your words. It pulls itself straight along a nearly straight
+line. What you wrote with the pens there were before looks as it did.
+
+A page is plain. ⋯ → **Paper** has two others:
+
+- **Engineering pad**: faint green squares of 5 mm, every fifth line a little stronger. A clean shape
+  (below) catches on them.
+- **Slides…** lays the pages of a PDF (up to 64 MB) under your pen, one below the other, turned dark,
+  with room beside them. Dropping a PDF on the page does the same, and another one goes below. The
+  eraser and the loop leave slides alone. ⋯ turns the slide in the middle back to its own colours;
+  another paper takes them all away, and Undo brings them back. The PDF stays on this computer. The
+  page's ⋯ → **Export as PDF** gives you the slides with your ink on and beside them.
+
+A palm that rests while the pen is near is ignored; **Pen only** keeps fingers from drawing at any time. In full
 screen two taps at the middle of the left or right edge turn the page. The round target under the
 zoom brings the whole drawing into sight, never larger than it was drawn.
 
@@ -606,6 +650,45 @@ zoom brings the whole drawing into sight, never larger than it was drawn.
 - **Move the page** with the pen's upper button, or Space and a drag; with Ctrl held too it zooms.
 - **Ruler** (`U`): ink that begins at its edge runs along it. Turn it by an end or with the wheel.
 - **Insert space** (`S`): drag down, and everything below makes room.
+- **Everything** on the page is picked with Ctrl + A.
+
+What you write can do more. These four read no word, and nothing of them leaves this computer:
+
+- **Box it.** Draw a box around a formula. It snaps straight, and a copy lands on the formula sheet of the
+  page's class, in your own hand. Pages without a class share one sheet. It waits as a short grey line at the
+  right edge: point at it, press it or press `M`. Press a formula to go to its page. The sheet is drawn from the
+  boxes on the pages, so what you change there changes here; × on the sheet and the eraser on the box's line
+  both take it off, with Undo. Its ⋯ prints it or saves it as a PDF, on one letter page, dark on white. A block
+  with an m in it, a frame in a circuit, a table or a boxed word is left alone. Was it wrong? One Ctrl + Z
+  takes back only the collecting. Was it missed? Loop the formula, ⋯ → **Box it**.
+- **Neater**, in the pill's ⋯ for the page and in the loop's ⋯ for what it holds: your lines run level, letters
+  of a kind get one height and the tremble goes. Fractions, exponents, roots, matrices and drawings stay as
+  they stand. Pull the short line at the right between as written and neater. Write on, and it stays; one Undo
+  has it back.
+- **Play it back**, in the pill's ⋯: the page writes itself again in the order and at the pace of your hand,
+  with the waits cut short; a full page takes a minute and a half. Pull the line at the foot to any moment;
+  Space pauses, ↑ and ↓ change the speed. Escape or the pen ends it. What you erased is not shown.
+- **Record what is said** with the small ring in the pill. It turns into a red dot for as long as it runs, also
+  on another page; where the pill is not on screen a mark at the bottom right says so and stops it. Later touch
+  a word with the pen, and you hear what was said when you wrote it; the words light up in their order. The line
+  at the foot is the sound, ⋯ → **Listen** plays it from the start, and writing ends it. It needs the Voice
+  module, as every use of the microphone. The sound is written to the disk every four seconds, about 10 MB an
+  hour, under `data/notes-sounds/`. It is in a backup you make, in no export and no sync, and goes with its page
+  when that leaves Trash for good.
+
+With **Settings → Rika → Handwriting** on, what you write is read. It starts when the pen has rested for a second. What
+you wrote is never changed, and the page shows nothing but this:
+
+- **You find it.** Type a word in the search field (Ctrl + K): pages where you wrote it by hand come up as small
+  pictures of the spot. Open one, and the word is bright until you touch the page or press Escape. Pages from
+  before are read little by little while you do nothing else.
+- **A date is a date.** Underline `review wed 5`: the line turns lavender, that day comes in at the right for two
+  seconds, and the entry is in your calendar, by the same words as the line there takes. One Ctrl + Z takes both
+  back; press the line, and that day opens. Words without a day do nothing.
+- **Point at a formula**, and it stands there in print for as long as you point. The last formula you wrote turns
+  into print for half a second by itself when you stop.
+- **A dotted line under a sign** means that two readers saw two different signs. Press it and press the right one.
+  It is settled for good, and the next one you write like that is known.
 
 **Pen check…** in the page's ⋯ takes twenty seconds of scribbling and keeps what your pen delivers
 (rate, pressure, tilt, buttons) in `data/pen-check.json`, so the ink can be tuned to it.
@@ -767,8 +850,8 @@ together, `-senior` is left out, and `swe`, `ml` or `nyc` mean their long names.
 how many jobs it would show: type, when it was posted, season, pay, place and state, your year,
 deadline, what to leave out (citizens only, a clearance, no visa sponsorship, a GPA above yours),
 skills, major, field, extras and company. The order is there too. What is on stands under the
-search; press it to take it off. **Tell me about new ones** makes them an alert: the bell says
-when a job comes in that passes. **Alerts**, at the foot, lists them. A job lists what its posting says: season, pay, place, who can
+search; press it to take it off. **Tell me about new ones** makes them an alert: a notification
+says when a job comes in that passes. **Alerts**, at the foot, lists them. A job lists what its posting says: season, pay, place, who can
 apply, limits and length. That is read from the posting's own text by fixed rules, not by a
 model, so check the posting before you rely on it. One that does not say stays in the list,
 unless you ask only for those that do.
@@ -1007,6 +1090,17 @@ Note text goes to a model only while **Let AI read selected text** is on (Notes 
 **Storage and privacy…**); otherwise she gets titles and ids. **How she answers** in Settings sets
 length and tone.
 
+### Handwriting
+
+**Settings → Rika → What she can read → Handwriting** lets the [drawing pages](#drawing) read what you write. It is off
+until you turn it on (there or with `uv run kitty rika handwriting on`), and it counts for this computer only
+(`.private/rika/hand.json`). Off, nothing is sent and nothing on a page shows it.
+
+What goes out is one picture of the lines that are new, with no name, title or class, to the models of the provider
+Rika talks through: a small fast one reads the words, two strong ones read each formula without knowing of each
+other. It counts toward today's budget as everything she asks does. What was read is kept in the workspace beside
+the page and belongs to the ink it was read from: moved ink stays read, changed ink is read again.
+
 ### Files and omp
 
 **Settings → Rika → What she can read → Files and omp** lets Rika read this computer: your files, and
@@ -1109,6 +1203,7 @@ Header-protected like the rest of the site; none is open to paired apps.
 - `GET /api/rika/agents`, `POST /api/rika/agents/<id>/open`
 - `GET|POST /api/rika/reach {files_and_omp}`, `POST /api/rika/reach/open {link}`,
   `GET /api/rika/reach/chat?id=&subagent=&line=`
+- `GET|POST /api/rika/hand {handwriting}`, `POST /api/rika/hand/read {picture, lines, quiet}` (a task)
 - `GET|POST /api/rika/voice`, `POST /api/rika/voice/model`, `GET /api/rika/speech/<reply id>`
 - `GET /api/rika/routes`, `POST /api/rika/routes/forget {signature}`
 - `GET /api/rika/memory?q=`, `POST /api/rika/memory/rebuild`, `POST /api/rika/preferences {text}`,
@@ -1238,9 +1333,11 @@ kitty index check --from projection   # rebuild blocks from the projection, not 
 kitty index rebuild               # replace every document from the current data
 ```
 
-`GET /api/search?q=<text>[&limit=1-200][&kinds=note_page,job,…]` returns `{query, hits, total,
+`GET /api/search?q=<text>[&limit=1-200][&kinds=note_page,job,…][&once=1]` returns `{query, hits, total,
 truncated}`; each hit has `kind`, `id`, `title`, `title_marks` and `snippet` (`[[text, is_hit], …]`
-runs), `view` and `match` (`word` or `substring`). `GET
+runs), `view` and `match` (`word` or `substring`). With `once=1`, as the search field asks, events of one name are one
+hit: the next one; while handwriting is read, `hand` lists the lines written by hand that have the words (`{line, page,
+title, text}`). `GET
 /api/atlas/sections/<notes|study|flashcards|jobs>?search=<text>` returns matching records as graph
 nodes with their hubs, titles only.
 

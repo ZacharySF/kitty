@@ -131,7 +131,7 @@ export function told(facts: Facts, seen = ""): [string, string][] {
 
 /* ---- alerts ---- */
 
-/** Filters somebody wants to hear about: the bell says when a new job passes them. */
+/** Filters somebody wants to hear about: a notification says when a new job passes them. */
 export type JobAlert = {
   name: string;
   search: string;

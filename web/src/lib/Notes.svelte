@@ -123,6 +123,7 @@
   });
   import {
     bounds,
+    boxLines,
     CANVAS_INK,
     clone,
     downloadBlob,
@@ -139,24 +140,36 @@
     inkElement,
     isStroke,
     lassoSelection,
+    letterOf,
     noteTabSwipe,
     noteTabEdge,
+    SQUARE,
+    gridStep,
     pagePainter,
     paperPattern,
     pointsOf,
     removeElements,
     resizeElement,
+    sheetsOf,
     svgPNG,
+    strokeColor,
     uid,
+    wetBlend,
     world,
     zoomAt,
     type Bounds,
     type CanvasDocument,
     type CanvasElement,
+    lightPaper,
+    markBox,
+    sixDigits,
     type ElementKind,
+    type PageItem,
+    type Sheet,
     type Point,
     type Viewport,
   } from "./notesCanvas";
+  import { onFiles } from "./dragged";
   import { strikes } from "./ink/cut";
   import { PenNear, pressOf, pressureOf, samplesOf } from "./ink/press";
   import { along, edgeAt, type Ruler } from "./ink/ruler";
@@ -164,8 +177,33 @@
   import ToolMenu from "./ink/ToolMenu.svelte";
   import { Scene, onPixels } from "./ink/scene";
   import { Writing } from "./ink/writing";
+  import { Pull } from "./ink/pull";
+  import { SETTLES } from "./ink/fresh";
+  import { INKS } from "./ink/inks";
+  import { straightened } from "./ink/shapes";
+  import { prefersReducedMotion } from "./appearance";
+  import { SlideShow, TOP, laidOut, middleSlide, pictureOf, type Slide } from "./ink/slides";
   import NibMenu from "./ink/NibMenu.svelte";
-  import { chosen } from "./ink/chosen.svelte";
+  import BoxFlight from "./ink/BoxFlight.svelte";
+  import Foot from "./ink/Foot.svelte";
+  import NeatHandle from "./ink/NeatHandle.svelte";
+  import { Listening, Neatening, Replaying, Turning, Winking, type Host, type Show } from "./ink/shows.svelte";
+  import { Hand, LAVENDER, type Shown } from "./ink/hand.svelte";
+  import HandLayer from "./ink/HandLayer.svelte";
+  import { readPage } from "./ink/oldPages";
+  import { parsed } from "./ink/formula";
+  import { marksOf } from "./ink/lines";
+  import { placesOf } from "./ink/places";
+  import { bendsOf, setOver } from "./ink/print";
+  import { sought } from "./ink/sought.svelte";
+  import type { Room } from "./ink/marks";
+  import { hearing } from "./ink/hearing.svelte";
+  import { listensFrom, soundOf, type Sound } from "./ink/sound";
+  import FormulaSheet, { type Formula } from "./ink/FormulaSheet.svelte";
+  import { boxed, held, verdict } from "./ink/boxes";
+  import { loadClasses } from "./noteClasses";
+  import { talkClock } from "./rika/rika";
+  import { chosen, type Sized } from "./ink/chosen.svelte";
   let {
     open, fresh = false, onopened, onchanged,
     revision = 0, demo = false, notebook = 0, pages = [], notebooks = [], allowAi = false, full = false, onedge,
@@ -225,6 +263,8 @@
     before: CanvasDocument;
     view: Viewport;
     selected: string[];
+    /** What moves or grows: what is picked, and what its boxes hold. */
+    moves?: string[];
     box?: Bounds;
     id?: string;
     distance?: number;
@@ -267,6 +307,7 @@
       return false;
     }
     finishActiveGesture();
+    endShow();
     noteMode = mode;
     if (mode !== "map") mapStatus = null;
     return true;
@@ -313,7 +354,6 @@
   let tool = $state<Tool>("pen"),
     color = $state(CANVAS_INK),
     fillColor = $state("#fff2a8"),
-    lineWidth = $state(3),
     fontSize = $state(20),
     layerId = $state("default");
   let selected = $state<string[]>([]),
@@ -414,21 +454,20 @@
   const PILL_TOOLS: Tool[] = ["select", "pen", "highlighter", "eraser", "text", "sticky"];
   const pillTools = tools.filter(item => PILL_TOOLS.includes(item.id));
   const moreTools = tools.filter(item => !PILL_TOOLS.includes(item.id));
-  /** Each kind of tool keeps its own size: a fine pen, a broad marker, a roomy eraser. */
-  type SizeKind = "pen" | "highlighter" | "eraser";
-  const sizeKind = (id: Tool): SizeKind => (id === "highlighter" || id === "eraser" ? id : "pen");
-  const STROKE_SIZES: Record<SizeKind, number[]> = { pen: [2, 4, 8], highlighter: [10, 16, 24], eraser: [6, 12, 24] };
-  const toolSizes: Record<SizeKind, number> = { pen: 3, highlighter: 16, eraser: 12 };
-  const PAPERS = ["blank", "lined", "grid", "dotted", "cornell"].map(value => ({ value, label: value[0].toUpperCase() + value.slice(1) }));
+  /** Each tool keeps its own size, and each pen: a fine line, a broad marker, a roomy eraser. */
+  const sized = $derived<Sized>(tool === "highlighter" || tool === "eraser" ? tool : chosen.nib);
+  const lineWidth = $derived(chosen.size(sized));
+  const strokeSizes = $derived(sized === "highlighter" ? [10, 17, 24] : sized === "eraser" ? [6, 12, 24] : [2, 4, 8]);
+  /** The papers there are; one from before stands among them only on a page that has it. */
+  const papers = $derived([["blank", "Plain"], ["engineering", "Engineering pad"], ["lined", "Lined"], ["grid", "Grid"], ["dotted", "Dotted"], ["cornell", "Cornell"], ["slides", "Slides…"]]
+    .filter(([value]) => ["blank", "engineering", "slides"].includes(value) || value === doc.background).map(([value, label]) => ({ value, label })));
   const TAGS = [
     { value: "", label: "No tag" }, { value: "todo", label: "To-do" }, { value: "important", label: "Important" },
     { value: "question", label: "Question" }, { value: "definition", label: "Definition" },
   ];
   function chooseTool(id: Tool) {
     finishActiveGesture();
-    toolSizes[sizeKind(tool)] = lineWidth;
     tool = id;
-    lineWidth = toolSizes[sizeKind(id)];
   }
   function moveSelectionToLayer(next: string) {
     if (doc.layers.find((l) => l.id === next)?.locked) {
@@ -445,6 +484,7 @@
   function recoveryKey(id = pageId) {
     return `kitty.notes.pending.${id}`;
   }
+  const NO_SLIDES: readonly Slide[] = [];
   /** The drawing as the server has it. */
   let kept: CanvasDocument = emptyDocument();
   /** What is not saved yet: every stroke writes this, so of a full page only what changed goes in. */
@@ -485,6 +525,7 @@
     }
   }
   function commit(next: CanvasDocument, before = doc) {
+    endShow();
     doc = next;
     remember(before);
     scheduleContent();
@@ -587,10 +628,13 @@
     }
     if (loading) return;
     finishActiveGesture();
+    endShow();
     await saveContent();
     await saveView();
     await noteOutline?.flush();
     if (dirty) { error ||= "Save or export these local edits before switching pages."; return; }
+    // What was still to be read of the page he leaves.
+    if (hand.on && pageId && id !== pageId) void readPage(pageId);
     opening = load(id);
     await opening;
   }
@@ -600,7 +644,7 @@
     error = "";
     try {
       const page = await api<Page>(`/notes/pages/${id}`);
-      const blockData = await api<BlocksResult>(`/notes/pages/${id}/blocks`);
+      const blockData = await api<BlocksResult>(`/notes/pages/${id}/blocks`), other = id !== pageId;
       // Another one was asked for meanwhile: that one opens next.
       if (open !== asked) return;
       refused = 0;
@@ -618,6 +662,8 @@
       viewRevision = page.viewport_revision;
       doc = kept = page.document;
       view = page.viewport;
+      // Ink that was fresh when the page was left has settled.
+      born.clear();
       layerId =
         doc.layers.find((l) => l.visible && !l.locked)?.id ?? doc.layers[0].id;
       selected = [];
@@ -654,6 +700,10 @@
         error =
           "Could not restore browser recovery data; the server copy is loaded.";
       }
+      // What is on the page is what shows: a page that is only drawn never looks empty. One with both, or neither, keeps the mode.
+      const drawn = doc.elements.length > 0 || !!doc.slides?.length, written = !!outlineText.trim();
+      if (other && noteMode !== "map" && drawn !== written) noteMode = drawn ? "canvas" : "text";
+      void hand.open();
     } catch (cause) {
       if (open !== asked) return;
       error = (cause as Error).message;
@@ -701,11 +751,6 @@
       const page = await api<Page>("/notes/pages", { notebook_id, title: "Untitled page" });
       onchanged();
       await openPage(page.id,false,true);
-      // New pages start on the dot grid, as an infinite canvas does; existing pages keep their paper.
-      if (pageId === page.id && !doc.background && !doc.elements.length) {
-        doc = { ...doc, background: "dotted" };
-        scheduleContent();
-      }
       await tick();
       if (pageId === page.id && noteMode === "text") titleField?.select();
     } catch (cause) {
@@ -714,6 +759,7 @@
   }
   function applyUndo(redo = false) {
     if (gesture) cancelGesture();
+    endShow();
     const source = redo ? redoStack : undoStack;
     if (!source.length) return;
     const next = source[source.length - 1];
@@ -724,19 +770,24 @@
       undoStack = source.slice(0, -1);
       redoStack = [...redoStack, doc];
     }
+    const before = doc;
     doc = next;
+    hand.turned(before, next);
+    hand.wrote();
     selected = selected.filter((id) => doc.elements.some((e) => e.id === id));
     scheduleContent();
   }
   /** The eraser's radius in screen px: its own size, also for the pen's eraser end. */
-  const eraserRadius = () => (tool === "eraser" ? lineWidth : toolSizes.eraser);
+  const eraserRadius = () => chosen.size("eraser");
   function eraseAt(p: Point) {
     const reach = eraserRadius() / view.zoom;
     if (chosen.eraser === "precise") {
       let changed = false;
       const elements = doc.elements.flatMap((e) => {
-        const left = isStroke(e) && editable(e, doc) ? cutStroke(e, p, reach) : null;
+        const left = !editable(e, doc) ? null : isStroke(e) ? cutStroke(e, p, reach) : e.kind === "box" && hit(e, p, reach, doc.elements) ? [] : null;
         changed ||= !!left;
+        // What is left of a stroke is as old as it.
+        if (left && born.has(e.id)) for (const piece of left) born.set(piece.id, born.get(e.id)!);
         return left ?? [e];
       });
       if (changed) doc = { ...doc, elements };
@@ -765,7 +816,14 @@
       event.preventDefault(); consumedPointers.add(event.pointerId); capture(event.pointerId); return;
     }
     hover = null;
+    hand.point(null);
+    hand.unlight();
+    hand.asked = null;
     const press = pressOf(event, pen.near, penOnly);
+    sheetOpen = false;
+    endFlight();
+    // He goes on writing: what played is over, and he writes where he looks.
+    if (press !== "ignore" && press !== "pan") { heard = !!listening; endShow(true); }
     pen.note(event);
     const input = press === "erase" ? "eraser" : press === "tool" ? tool : press;
     event.preventDefault();
@@ -834,11 +892,11 @@
     if (picked && press === "tool" && ["select", "lasso", "pen", "highlighter"].includes(mode)) {
       const slack = 6 / view.zoom;
       if (Math.hypot(p[0] - picked.x - picked.w - 4 / view.zoom, p[1] - picked.y - picked.h - 4 / view.zoom) < 12 / view.zoom) {
-        gesture = { ...base, mode: "resize", box: picked };
+        gesture = { ...base, mode: "resize", box: picked, moves: carried(selected) };
         return;
       }
       if (mode !== "select" && p[0] > picked.x - slack && p[0] < picked.x + picked.w + slack && p[1] > picked.y - slack && p[1] < picked.y + picked.h + slack) {
-        gesture = { ...base, mode: "move" };
+        gesture = { ...base, mode: "move", moves: carried(selected) };
         return;
       }
     }
@@ -853,7 +911,7 @@
               ? selected
               : [found.id],
         );
-        gesture = { ...base, mode: "move", selected: [...selected] };
+        gesture = { ...base, mode: "move", selected: [...selected], moves: carried(selected) };
       } else {
         if (!event.shiftKey) selected = [];
         gesture = { ...base, mode: "rect-select" };
@@ -921,8 +979,7 @@
       if (letsGo) selected = [];
       return;
     }
-    const x = doc.snap ? Math.round(p[0] / 25) * 25 : p[0],
-      y = doc.snap ? Math.round(p[1] / 25) * 25 : p[1];
+    const [x, y] = snapped(p);
     const e: CanvasElement = {
       id: uid(),
       kind: mode as ElementKind,
@@ -949,25 +1006,54 @@
     gesture = { ...base, start: [x, y, p[2]], mode: "draw", id: e.id };
     doc = { ...doc, elements: [...doc.elements, e] };
   }
+  /** On the lines of the paper, where the page says so. */
+  function snapped([x, y]: Point | [number, number]): [number, number] {
+    const step = gridStep(doc);
+    return doc.snap ? [Math.round(x / step) * step, Math.round(y / step) * step] : [x, y];
+  }
   /** Ink stays out of the document until the pen lifts: it is wet, and drawn over the page. */
   function startInk(event: PointerEvent) {
+    endPull();
     const rect = canvas!.getBoundingClientRect(), now = view, half = (lineWidth * now.zoom) / 2, edge = ruler && edgeAt(ruler, event.clientX - rect.left, event.clientY - rect.top);
-    live = new Writing(wetCanvas!, { nib: tool === "highlighter" ? "marker" : chosen.nib, width: lineWidth, color: inkColor({ kind: tool, color }, paper) }, 1 / now.zoom, event, (sample) => {
+    const nib = tool === "highlighter" ? "band" : chosen.nib, [px, py] = world(event.clientX - rect.left, event.clientY - rect.top, now);
+    // The words under the marker keep their colour while it goes over them, too.
+    wetCanvas!.style.mixBlendMode = nib === "band" ? { "source-over": "", lighten: "lighten", multiply: "multiply" }[wetBlend(doc, slides.shown, px, py, paper)] : "";
+    live = new Writing(wetCanvas!, { nib, width: lineWidth, color: strokeColor({ kind: nib === "band" ? "highlighter" : "pen", color, nib }, paper, 0) }, 1 / now.zoom, event, (sample) => {
       const x = sample.clientX - rect.left, y = sample.clientY - rect.top, at = edge ? along(edge, x, y, half) : [x, y];
       return [(at[0] - now.x) / now.zoom, (at[1] - now.y) / now.zoom];
-    }, () => requestPaint(false));
+    }, () => requestPaint(false), doc.background === "engineering" ? SQUARE : 0);
   }
   /** The stroke joins the page; the wet one goes in the same picture. One that let go of what was picked, or struck something out, does not. */
   function dryInk(event?: PointerEvent) {
-    const wet = live!, { start: [x, y], stroke: { nib, width }, fine } = wet, { samples, scribbled, tap } = wet.end(event);
+    const wet = live!, { start: [x, y], stroke, fine, at, cleaned } = wet, { nib, width } = stroke, { samples, scribbled, tap } = wet.end(event);
     drying = wet;
     live = null;
     requestPaint(false);
     if (tap && letsGo) return;
-    const struck = scribbled ? doc.elements.filter((e) => isStroke(e) && editable(e, doc) && strikes(samples, pointsOf(e), e.x - x, e.y - y)) : [];
+    if (tap && (hand.press([x, y]) || touchWord([x, y, 1]))) return;
+    if (!tap) wrote = performance.now();
+    const struck = scribbled ? doc.elements.filter((e) => editable(e, doc) && (isStroke(e) ? strikes(samples, pointsOf(e), e.x - x, e.y - y) : e.kind === "box" && boxLines(e).some((side) => strikes(samples, side, -x, -y)))) : [];
     if (struck.length) { doc = removeElements(doc, new Set(struck.map((e) => e.id))); return; }
-    const kind = nib === "marker" ? { kind: "highlighter" as const } : { kind: "pen" as const, nib };
-    doc = { ...doc, elements: [...doc.elements, inkElement({ id: uid(), ...kind, layer: layerId, color, fill: "none", width }, [x, y, 1], samples, 1 / fine)] };
+    const line = nib === "band" && !cleaned ? straightened(samples, fine) : null;
+    const e = inkElement({ id: uid(), kind: nib === "band" ? "highlighter" : "pen", nib, layer: layerId, color, fill: "none", width, at }, [x, y, 1], line ?? samples, 1 / fine);
+    doc = { ...doc, elements: [...doc.elements, e] };
+    if (line && !prefersReducedMotion()) pull = new Pull(wetCanvas!, e, stroke, fine, [x, y], samples, line);
+    if (INKS[nib].settles) { born.set(e.id, performance.now()); settle(); }
+  }
+  /** When each stroke of fresh ink was written; none of it is saved. */
+  const born = new Map<string, number>();
+  const ageOf = (e: CanvasElement) => { const at = born.get(e.id); return at === undefined ? 1 : Math.min(1, (performance.now() - at) / SETTLES); };
+  /** Fresh ink is drawn again once a second, which is as often as its shade changes by what can be seen; never while the pen is down for less than four. */
+  let settling: ReturnType<typeof setTimeout> | undefined, settledAt = 0;
+  function settle() {
+    settling ??= setTimeout(() => {
+      settling = undefined;
+      if (live && performance.now() - settledAt < 4000) return settle();
+      settledAt = performance.now();
+      repaint(doc.elements.filter((e) => born.has(e.id)));
+      for (const [id, at] of born) if (settledAt - at >= SETTLES) born.delete(id);
+      if (born.size) settle();
+    }, live ? 250 : 1000);
   }
   function pointerMove(event: PointerEvent) {
     if (consumedPointers.has(event.pointerId)) { event.preventDefault(); return; }
@@ -1026,8 +1112,7 @@
     } else if (gesture.mode === "draw") {
       const e = doc.elements.find((e) => e.id === gesture!.id);
       if (!e) return;
-      const endX = doc.snap ? Math.round(p[0] / 25) * 25 : p[0],
-        endY = doc.snap ? Math.round(p[1] / 25) * 25 : p[1],
+      const [endX, endY] = snapped(p),
         x = Math.min(gesture.start[0], endX),
         y = Math.min(gesture.start[1], endY);
       const next = {
@@ -1064,23 +1149,24 @@
           1,
         ]);
     } else if (gesture.mode === "move") {
-      const mx = doc.snap ? Math.round(dx / 25) * 25 : dx,
-        my = doc.snap ? Math.round(dy / 25) * 25 : dy;
+      const [mx, my] = snapped([dx, dy]);
       if (!mx && !my && doc === gesture.before) return;
       doc = {
         ...doc,
         elements: gesture.before.elements.map((e) =>
-          gesture!.selected.includes(e.id)
+          gesture!.moves!.includes(e.id)
             ? { ...e, x: e.x + mx, y: e.y + my }
             : e,
         ),
       };
     } else if (gesture.mode === "space") {
       // Everything below the line makes room, or closes up to what is above it.
-      const { before, start } = gesture, from = start[1], moves = new Set(before.elements.filter((e) => editable(e, before) && e.y + e.h / 2 > from));
-      const step = paperPattern(before) === "blank" ? 1 : 25, room = Math.min(Infinity, ...[...moves].map((e) => e.y)) - from, by = Math.max(-Math.max(0, room), Math.round(dy / step) * step);
+      // Slides go along: what is written on them stays on them.
+      const { before, start } = gesture, from = start[1], below = (e: Bounds) => e.y + e.h / 2 > from, moves = new Set<Bounds>([...before.elements.filter((e) => editable(e, before) && below(e)), ...(before.slides ?? []).filter(below)]);
+      const step = paperPattern(before) === "blank" ? 1 : gridStep(before), room = Math.min(Infinity, ...[...moves].map((e) => e.y)) - from, by = Math.max(-Math.max(0, room), Math.round(dy / step) * step);
       overlay = levelLine(from + by);
-      if (by || doc !== before) doc = by ? { ...before, elements: before.elements.map((e) => (moves.has(e) ? { ...e, y: e.y + by } : e)) } : before;
+      const down = <T extends Bounds>(e: T): T => (moves.has(e) ? { ...e, y: e.y + by } : e);
+      if (by || doc !== before) doc = by ? { ...before, elements: before.elements.map(down), ...(before.slides && { slides: before.slides.map(down) }) } : before;
     } else if (gesture.mode === "resize") {
       const b = gesture.box!, inkOnly = selectedElements.every(isStroke);
       // Writing keeps its proportions; Shift lets go of them.
@@ -1089,7 +1175,7 @@
       doc = {
         ...doc,
         elements: gesture.before.elements.map((e) =>
-          gesture!.selected.includes(e.id) && editable(e, gesture!.before)
+          gesture!.moves!.includes(e.id) && editable(e, gesture!.before)
             ? resizeElement(e, b, next)
             : e,
         ),
@@ -1207,6 +1293,9 @@
     if (g.before !== doc) {
       remember(g.before);
       scheduleContent();
+      if (g.mode === "draw") collect();
+      const added = doc.elements[doc.elements.length - 1];
+      hand.wrote(g.mode === "draw" && doc.elements.length > g.before.elements.length ? added : undefined);
     }
     overlay = [];
     resumeAutosave();
@@ -1219,6 +1308,7 @@
       gesture = null;
     }
     if (live) { live.clear(); live = null; }
+    endPull();
     hover = null;
     overlay = [];
     if (clear) {
@@ -1255,11 +1345,12 @@
     scheduleView();
   }
   function fitContent() {
-    view = fit(doc.elements, width, height);
+    view = fit([...(doc.slides ?? []), ...doc.elements], width, height);
     scheduleView();
   }
   /** A hovering pen (or a mouse with the eraser) shows the nib or the eraser it will come down with. */
   function followHover(event: PointerEvent) {
+    if (canvas && !pointers.size && pageId && event.pointerType !== "touch" && !show) { const [x, y] = localPoint(event); hand.point(world(x, y, view)); }
     const press = event.pointerType === "pen" ? pressOf(event, false) : "tool", eraser = press === "erase" || (press === "tool" && tool === "eraser");
     const shows = canvas && !pointers.size && pageId && (event.pointerType === "pen" || (eraser && event.pointerType === "mouse"))
       && (eraser || (press === "tool" && (tool === "pen" || tool === "highlighter")));
@@ -1277,9 +1368,9 @@
     if (selectedElements.some((e) => editable(e, doc))) commit({ ...doc, elements: doc.elements.map((e) => (selected.includes(e.id) && editable(e, doc) ? { ...e, color: next } : e)) });
   }
   function copySelected() {
-    const ids = new Set(selected);
+    const ids = new Set(carried(selected));
     // A connector goes along only with both of its ends.
-    if (ids.size) copied = { elements: selectedElements.filter((e) => e.kind !== "connector" || (ids.has(e.from!) && ids.has(e.to!))), times: 0 };
+    if (ids.size) copied = { elements: doc.elements.filter((e) => ids.has(e.id)).filter((e) => e.kind !== "connector" || (ids.has(e.from!) && ids.has(e.to!))), times: 0 };
   }
   /** Beside what was copied where that is in sight, or else in the middle. */
   function paste() {
@@ -1386,6 +1477,10 @@
       return;
     }
     if (event.key === "Escape") {
+      endShow();
+      hand.unlight();
+      hand.asked = null;
+      sheetOpen = false;
       cancelGesture();
       selected = [];
       event.stopPropagation();
@@ -1405,6 +1500,12 @@
         event.stopPropagation();
         groupSelection(event.shiftKey);
       } else {
+        if (event.key.toLowerCase() === "a") {
+          event.preventDefault();
+          event.stopPropagation();
+          selected = doc.elements.filter((e) => editable(e, doc)).map((e) => e.id);
+          return;
+        }
         const act = { c: copySelected, x: () => { copySelected(); deleteSelected(); }, d: () => { copySelected(); paste(); }, v: paste }[event.key.toLowerCase()];
         if (act && (selected.length || (event.key.toLowerCase() === "v" && copied))) {
           event.preventDefault();
@@ -1418,6 +1519,12 @@
       event.preventDefault();
       event.stopPropagation();
       deleteSelected();
+      return;
+    }
+    if (event.key.toLowerCase() === "m") {
+      formulaSheet?.toggle();
+      event.preventDefault();
+      event.stopPropagation();
       return;
     }
     if (event.key.toLowerCase() === "u") {
@@ -1443,50 +1550,40 @@
       event.stopPropagation();
     }
   }
-  async function importReference(event: Event) {
-    const input = event.target as HTMLInputElement,
-      file = input.files?.[0];
-    input.value = "";
-    if (!file || !pageId) return;
-    if (file.size > 12 * 1024 * 1024) {
-      error = "Import is limited to 12 MiB.";
+  /** A file that was chosen or let go on the page: a PDF becomes slides under the pen, a picture an element among the others. */
+  async function addFile(file: File | undefined) {
+    if (!file || !pageId || busy) return;
+    const pdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+    if (!pdf && file.size > 12 * 1024 * 1024) {
+      error = "A picture can have up to 12 MB.";
       return;
     }
     const layer = doc.layers.find((l) => l.id === layerId);
-    if (!layer?.visible || layer.locked) {
+    if (!pdf && (!layer?.visible || layer.locked)) {
       error = "Choose a visible unlocked layer before importing.";
       return;
     }
     busy = true;
     error = "";
-    operationStatus = "Rasterizing reference locally…";
+    operationStatus = pdf ? "Reading the slides…" : "Reading the picture…";
+    const page = pageId;
     try {
-      const result = await awaitImport<{
-        attachments: { id: string; width: number; height: number }[];
-      }>(await api("/notes/attachments", { data: await base64(file), name: file.name }));
-      const center = world(width / 2, height / 2, view);
-      let y = center[1];
-      const added = result.attachments.map((a) => {
-        const w = Math.min(800, a.width),
-          h = (a.height * w) / a.width;
-        const e: CanvasElement = {
-          id: uid(),
-          kind: "image",
-          layer: layerId,
-          x: center[0] - w / 2,
-          y,
-          w,
-          h,
-          color,
-          fill: "none",
-          width: 1,
-          attachment: a.id,
-        };
-        y += h + 30;
-        return e;
-      });
-      commit({ ...doc, elements: [...doc.elements, ...added] });
-      selected = added.map((e) => e.id);
+      if (pdf) {
+        const { file: id, pages } = await api<{ file: string; pages: [number, number][] }>("/notes/slides", { data: await base64(file), name: file.name.slice(0, 180) });
+        if (pageId !== page) return;
+        const added = laidOut(id, pages, [...(doc.slides ?? []), ...doc.elements], doc.slides);
+        commit({ ...doc, background: "blank", slides: [...(doc.slides ?? []), ...added] });
+        // The first of them where the page begins, at its own size.
+        view = { x: 0, y: TOP - added[0].y, zoom: 1 };
+        scheduleView();
+      } else {
+        const { attachments: [picture] } = await awaitImport<{ attachments: { id: string; width: number; height: number }[] }>(await api("/notes/attachments", { data: await base64(file), name: file.name }));
+        if (pageId !== page) return;
+        const centre = world(width / 2, height / 2, view), w = Math.min(800, picture.width), h = (picture.height * w) / picture.width;
+        const e: CanvasElement = { id: uid(), kind: "image", layer: layerId, x: centre[0] - w / 2, y: centre[1] - h / 2, w, h, color, fill: "none", width: 1, attachment: picture.id };
+        commit({ ...doc, elements: [...doc.elements, e] });
+        selected = [e.id];
+      }
     } catch (cause) {
       error = (cause as Error).message;
     } finally {
@@ -1494,7 +1591,39 @@
       operationStatus = "";
     }
   }
-  async function exportPage(kind: "json" | "svg" | "png") {
+  function takeFile(event: Event) {
+    const input = event.currentTarget as HTMLInputElement, file = input.files?.[0];
+    input.value = "";
+    void addFile(file);
+  }
+  let slidesFile = $state<HTMLInputElement>();
+  /** Plain or squares in place of slides takes them off the page; Undo brings them back. */
+  function choosePaper(next: string) {
+    if (next === "slides") { slidesFile?.click(); return; }
+    const { slides: _, ...rest } = doc;
+    commit({ ...rest, background: next as CanvasDocument["background"] });
+  }
+  /** The slide in the middle of the page, which the menu can turn back to its own colours. */
+  const middle = $derived(doc.slides?.length ? middleSlide(doc.slides, view, width, height) : -1);
+  const turnSlide = () => commit({ ...doc, slides: doc.slides!.map((slide, i) => { if (i !== middle) return slide; const { own, ...rest } = slide; return own ? rest : { ...rest, own: true }; }) });
+  // What the desktop window hands over, and in a browser what is let go on the page.
+  $effect(() => stage && onFiles((files, at, large) => { if (!pane.active || !at) return; if (large.length) error = `${large[0]} is too large.`; else void addFile(files[0]); }, stage));
+  /** A slide's picture for an export, twice as fine as on the page. */
+  const slidePicture = async (slide: Slide) => `data:image/png;base64,${await fetchBase64(pictureOf(slide, !slide.own && !lightPaper(paper), Math.round(slide.w * 2)))}`;
+  async function fetchBase64(path: string): Promise<string> {
+    const response = await apiFetch(path);
+    if (!response.ok) throw new Error("A picture or slide of this page is missing; export stopped");
+    return base64(await response.blob());
+  }
+  /** The page's slides with what is written on and beside them, as a PDF. */
+  const exportPDF = async () => pdfOf(sixDigits(paper), await sheetsOf(doc, paper, slides.shown));
+  async function pdfOf(paper: string, pages: Sheet[]): Promise<Blob> {
+    const { id } = await awaitImport<{ id: string }>(await api("/notes/slides/export", { paper, pages }));
+    const response = await apiFetch(`/notes/slides/export/${id}`);
+    if (!response.ok) throw new Error("The export was lost; try again");
+    return response.blob();
+  }
+  async function exportPage(kind: "json" | "svg" | "png" | "pdf") {
     if (!pageId) return;
     busy = true;
     error = "";
@@ -1515,23 +1644,16 @@
         const attachments = [];
         let bytes = 0;
         for (const id of refs) {
-          const response = await apiFetch(`/notes/attachments/${id}`);
-          if (!response.ok)
-            throw new Error("Reference unavailable; export stopped");
-          const blob = await response.blob();
-          bytes += blob.size;
+          const data = await fetchBase64(`/notes/attachments/${id}`);
+          bytes += data.length * 0.75;
           if (bytes > 12 * 1024 * 1024)
             throw new Error(
               "Portable page exceeds 12 MiB of references. Split references across pages.",
             );
-          const data = await new Promise<string>((resolve, reject) => {
-            const r = new FileReader();
-            r.onload = () => resolve(String(r.result).split(",")[1]);
-            r.onerror = () => reject(new Error("Cannot export reference"));
-            r.readAsDataURL(blob);
-          });
           attachments.push({ id, name: "Reference.png", data });
         }
+        for (const id of new Set(doc.slides?.map((slide) => slide.file)))
+          attachments.push({ id, name: "Slides.pdf", data: await fetchBase64(`/notes/slides/${id}`) });
         await noteOutline?.flush();
         const blocks = (await api<BlocksResult>(`/notes/pages/${pageId}/blocks`)).blocks;
         downloadBlob(
@@ -1560,8 +1682,10 @@
           ),
           `${name}.kitty.json`,
         );
+      } else if (kind === "pdf") {
+        downloadBlob(await exportPDF(), `${name}.pdf`);
       } else {
-        const svg = await exportSVG(doc, paper);
+        const svg = await exportSVG(doc, paper, slides.shown, slidePicture);
         downloadBlob(
           kind === "svg"
             ? new Blob([svg], { type: "image/svg+xml" })
@@ -1615,6 +1739,7 @@
     { label: "Connections…", onselect: () => { connectionsOpen = true; } },
     { label: "History…", onselect: () => { historyOpen = true; } },
     ...(noteMode === "canvas" ? [
+      ...(doc.slides?.length ? [{ label: "Export as PDF", disabled: busy, onselect: () => void exportPage("pdf") }] : []),
       { label: "Export as PNG", disabled: busy, onselect: () => void exportPage("png") },
       { label: "Export as SVG", disabled: busy, onselect: () => void exportPage("svg") },
       { label: "Pen check…", onselect: () => { penCheck = true; } },
@@ -1624,10 +1749,332 @@
   usePageMenu(() => menu);
   let penCheck = $state(false);
   const toggleRuler = () => { ruler = ruler ? null : { x: width / 2, y: height / 2, turn: 0 }; };
+  // ── Neater, and the page as it was written ──────────────────────────────
+  let show = $state.raw<Show | null>(null);
+  const neatening = $derived(show instanceof Neatening ? show : null), replaying = $derived(show instanceof Replaying ? show : null), listening = $derived(show instanceof Listening ? show : null);
+  let neatHandle = $state<ReturnType<typeof NeatHandle>>(), foot = $state<ReturnType<typeof Foot>>();
+  /** The line at the foot stays a moment when what it showed is over; `bars`: it was a sound. */
+  let stays = $state.raw<{ bars?: readonly number[]; going: boolean } | null>(null), fading: ReturnType<typeof setTimeout> | undefined;
+  /** Where he looked before the page began to follow what plays. */
+  let looked: Viewport | null = null;
+  const host: Host = {
+    over: () => wetCanvas!, paper: () => paper, colour: (e) => strokeColor(e, paper),
+    again: (what) => { if (what) repaint(what); else requestPaint(false); },
+    follow: (e) => {
+      const { x, y, w, h } = markBox(e), left = x * view.zoom + view.x, top = y * view.zoom + view.y, right = left + w * view.zoom, bottom = top + h * view.zoom;
+      if ((left >= 0 && right <= width && top >= 0 && bottom <= height - 60) || (glide && performance.now() - glide.began < GLIDES)) return;
+      const to = { ...view, x: left >= 0 && right <= width ? view.x : view.x + width * 0.15 - left, y: top >= 0 && bottom <= height - 60 ? view.y : view.y + height * 0.3 - top };
+      if (prefersReducedMotion()) view = to; else glide = { from: view, to, began: performance.now() };
+    },
+  };
+  const GLIDES = 280;
+  let glide: { from: Viewport; to: Viewport; began: number } | null = null;
+  function glideOn() {
+    const { from, to, began } = glide!, u = Math.min(1, (performance.now() - began) / GLIDES), part = 1 - (1 - u) ** 3;
+    view = { ...view, x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part };
+    if (u === 1) glide = null;
+  }
+  function startShow(next: Show) {
+    finishActiveGesture();
+    endPull();
+    selected = [];
+    sheetOpen = false;
+    show = next;
+    looked = view;
+    wetCanvas!.style.mixBlendMode = "";
+    repaint("all");
+  }
+  /** The page as it is again. `here`: it stays where he looks now. */
+  function endShow(here = false) {
+    if (!show) return;
+    show.end?.();
+    show = null;
+    glide = null;
+    const over = wetCanvas?.getContext("2d");
+    over?.setTransform(1, 0, 0, 1, 0, 0);
+    over?.clearRect(0, 0, wetCanvas!.width, wetCanvas!.height);
+    if (looked && looked !== view) { if (!here) view = looked; scheduleView(); }
+    looked = null;
+    repaint("all");
+  }
+  /** Makes what is picked neater, or all of the page, and leaves the handle to pull it back by. */
+  function makeNeater(ids: string[] | null) {
+    const before = doc, next = new Neatening(doc, ids, host, (made) => {
+      // However often it is pulled, it is one step to undo.
+      if (doc === before && made !== before) remember(before);
+      else if (made === before && undoStack[undoStack.length - 1] === before) undoStack = undoStack.slice(0, -1);
+      doc = made;
+      scheduleContent();
+    });
+    if (next.empty) return;
+    startShow(next);
+    next.enter();
+    requestAnimationFrame(() => neatHandle?.focus());
+  }
+  function lingers(bars?: readonly number[]) {
+    clearTimeout(fading);
+    stays = { bars, going: false };
+    fading = setTimeout(() => { stays = { bars, going: true }; fading = setTimeout(() => (stays = null), 300); }, 1600);
+  }
+  function playBack() {
+    endShow();
+    const seen = new Set(doc.layers.flatMap((layer) => (layer.visible ? [layer.id] : [])));
+    clearTimeout(fading);
+    stays = null;
+    const next = new Replaying(doc.elements.filter((e) => seen.has(e.layer)), host, () => { endShow(); lingers(); });
+    if (!next.plan.steps.length) return;
+    startShow(next);
+    requestAnimationFrame(() => foot?.focus());
+  }
+  function footKey(event: KeyboardEvent) {
+    const plays = replaying ?? listening;
+    if (!plays) return;
+    // Five seconds of what was said, or a little of the page.
+    const at = replaying ? replaying.now / replaying.plan.total : plays.now / listening!.sound.long, little = replaying ? 0.02 : 5000 / listening!.sound.long;
+    const step = { ArrowRight: little, ArrowLeft: -little, PageUp: 0.1, PageDown: -0.1 }[event.key];
+    if (step) plays.seek(Math.max(0, Math.min(1, at + step)));
+    else if (event.key === " ") plays.toggle();
+    else if (event.key === "ArrowUp" && replaying) replaying.faster(1.5);
+    else if (event.key === "ArrowDown" && replaying) replaying.faster(1 / 1.5);
+    else if (event.key === "Escape") { endShow(); canvas?.focus({ preventScroll: true }); }
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  // ── What was said meanwhile ─────────────────────────────────────────────
+  /** What was recorded on this page, or on another one while this one was written on. */
+  let sounds = $state.raw<Sound[]>([]);
+  let recordDot = $state<HTMLButtonElement>();
+  /** When the last stroke was written, and whether something was being listened to when the pen came down. */
+  let wrote = 0, heard = false;
+  $effect(() => { hearing.seen = pane.active && noteMode === "canvas" && !!recordDot; return () => { hearing.seen = false; }; });
+  $effect(() => {
+    void hearing.ended;
+    const page = pageId;
+    if (!page || noteMode !== "canvas") { sounds = []; return; }
+    untrack(() => {
+      const times = doc.elements.flatMap((e) => (isStroke(e) && e.at !== undefined ? [e.at] : [])), from = times.reduce((a, b) => Math.min(a, b), Infinity), to = times.reduce((a, b) => Math.max(a, b), 0);
+      api<{ sounds: Sound[] }>(`/notes/sounds?page=${page}&from=${times.length ? from : 0}&to=${to}`).then((found) => { if (page === pageId) sounds = found.sounds; }, () => { /* The page is written on without them. */ });
+    });
+  });
+  $effect(() => { if (hearing.problem) untrack(() => { error = hearing.problem; hearing.problem = ""; }); });
+  function record() {
+    if (hearing.page !== null) { lingers(hearing.bars); void hearing.stop(); return; }
+    endShow();
+    void hearing.start(pageId);
+  }
+  const barsOf = (sound: Sound) => sound.bars.map((loud) => loud / 255);
+  /** The sounds that were fetched, as the player takes them. */
+  const players = new Map<string, HTMLAudioElement>();
+  async function playerOf({ id }: Sound): Promise<HTMLAudioElement> {
+    let player = players.get(id);
+    if (!player) {
+      player = new Audio(await apiObjectUrl(`/notes/sounds/${id}`));
+      players.set(id, player);
+    }
+    return player;
+  }
+  async function listen(sound: Sound, from: number, focus = false) {
+    const page = pageId;
+    try {
+      const player = await playerOf(sound);
+      if (page !== pageId || gesture) return;
+      endShow(true);
+      startShow(new Listening(sound, player, from, doc.elements, sounds, host, () => {
+        const next = sounds[sounds.indexOf(sound) + 1];
+        endShow();
+        if (next) void listen(next, 0); else lingers(barsOf(sound));
+      }));
+      if (focus) requestAnimationFrame(() => foot?.focus());
+    } catch (cause) { error = (cause as Error).message; }
+  }
+  /** A touch on a word that was written while it was recorded plays what was said then. One right after a stroke is a dot. */
+  function touchWord(p: Point): boolean {
+    if (!sounds.length || hearing.page !== null || (!heard && performance.now() - wrote < 1200)) return false;
+    const word = [...doc.elements].reverse().find((e) => isStroke(e) && soundOf(e, sounds) && hit(e, p, 6 / view.zoom, doc.elements)), sound = word && soundOf(word, sounds);
+    if (!sound) return false;
+    void listen(sound, listensFrom(word, sound));
+    return true;
+  }
+
+  // ── What is read of the handwriting ──────────────────────────────────────
+  const hand = new Hand({
+    id: () => (noteMode === "canvas" ? pageId : 0), doc: () => doc, busy: () => !!gesture, revision: () => pageRevision, save: saveContent, again: repaint,
+    sight: () => { const [l, t] = world(0, 0, view), [r, b] = world(width, height, view); return { l, t, r, b }; },
+    // Every page an Undo leads back to has it in that colour, too: it is no step of its own.
+    colour(stroke, to) {
+      const was = doc.elements.find((e) => e.id === stroke);
+      const inColour = (page: CanvasDocument) => (page.elements.some((e) => e.id === stroke) ? { ...page, elements: page.elements.map((e) => (e.id === stroke ? { ...e, color: to } : e)) } : page);
+      undoStack = undoStack.map(inColour);
+      redoStack = redoStack.map(inColour);
+      doc = inColour(doc);
+      scheduleContent();
+      if (was && !show && !gesture && !prefersReducedMotion()) { show = new Turning(was, host, () => endShow(true)); looked = null; }
+    },
+    wink: (shown) => void wink(shown),
+  });
+  /** The last formula turns into print for a moment, as long as he does nothing else. */
+  async function wink({ line, strokes, room }: Shown) {
+    const page = pageId, before = doc, at = view, idle = () => pane.active && noteMode === "canvas" && page === pageId && doc === before && view === at && !show && !gesture && !selected.length && !hand.prints.length && !hand.lit && !sheetOpen && !flight;
+    const [l, t] = world(0, 0, view), [r, b] = world(width, height, view);
+    if (!idle() || room.l < l || room.r > r || room.t < t || room.b > b) return;
+    const { parts } = parsed(line.latex!), print = await setOver(parts, room);
+    if (!print || !idle()) return;
+    const bends = bendsOf(strokes, placesOf(parts, marksOf(strokes)), print);
+    if (!idle()) return;
+    show = new Winking(bends, print, LAVENDER, host, () => endShow(true));
+    looked = null;
+    repaint(strokes);
+  }
+  /** Whether this place can be seen: it is on the screen, and the list of the field does not lie over it. */
+  function inSight(room: Room): boolean {
+    const l = room.l * view.zoom + view.x, t = room.t * view.zoom + view.y, r = room.r * view.zoom + view.x, b = room.b * view.zoom + view.y, own = canvas!.getBoundingClientRect(), list = document.getElementById("search-results")?.getBoundingClientRect();
+    return l > 0 && r < width && t > 0 && b < height && !(list && own.left + l < list.right && own.left + r > list.left && own.top + t < list.bottom && own.top + b > list.top);
+  }
+  $effect(() => { if (hand.of !== pageId && pageId && noteMode === "canvas" && !loading) untrack(() => void hand.open()); });
+  // What the bar's field found on this page: while it is typed it lights up, and once it is opened the page goes to the spot.
+  $effect(() => {
+    const { opened, typed } = sought, here = hand.of === pageId && !!pageId && !loading && pane.active && hand.shown.length > 0;
+    untrack(() => {
+      if (!here) { if (pane.active) sought.here = 0; return; }
+      if (opened?.hit.page === pageId) {
+        sought.opened = null;
+        endShow(true);
+        const room = hand.light(opened.hit, opened.words, false);
+        if (!room) return;
+        const zoom = Math.min(view.zoom, (width * 0.8) / Math.max(1, room.r - room.l)), to = { zoom, x: width / 2 - ((room.l + room.r) / 2) * zoom, y: height * 0.42 - ((room.t + room.b) / 2) * zoom };
+        // Already in sight, the page stays where it is.
+        if (room.l * view.zoom + view.x < 20 || room.r * view.zoom + view.x > width - 20 || room.t * view.zoom + view.y < 20 || room.b * view.zoom + view.y > height - 80) { view = to; scheduleView(); }
+        canvas?.focus({ preventScroll: true });
+        return;
+      }
+      const hit = typed?.hits.find((one) => one.page === pageId);
+      if (hit && (show instanceof Winking || show instanceof Turning)) endShow(true);
+      const lit = hit && !show ? hand.light(hit, typed!.words, true) : null;
+      if (!lit) hand.unlight(true);
+      sought.here = lit && inSight(lit) ? hit!.line : 0;
+    });
+  });
+
+  // ── The formula sheet of the page's class ────────────────────────────────
+  let formulaSheet = $state<ReturnType<typeof FormulaSheet>>();
+  let sheetOpen = $state(false), className = $state("");
+  /** The boxes of the class's other pages, as they were when they were last asked for. */
+  let elsewhere = $state.raw<Formula[]>([]);
+  const roomOf = (box: Bounds, elements: CanvasElement[]) => bounds(elements) ?? box;
+  /** Of this page as it is now, saved or not. */
+  const here = $derived.by((): Formula[] => {
+    const shown = new Set(doc.layers.flatMap((layer) => (layer.visible ? [layer.id] : []))), seen = doc.elements.filter((e) => shown.has(e.layer));
+    return seen.filter((e) => e.kind === "box").map((box) => { const elements = held(box, seen); return { page: pageId, title: shownTitle(title), box, elements, at: roomOf(box, elements) }; });
+  });
+  const formulas = $derived([...elsewhere.filter((one) => one.page !== pageId), ...here].filter((one) => one.elements.length).sort((a, b) => (a.box.at ?? 0) - (b.box.at ?? 0)));
+  async function loadFormulas(subject: number | null) {
+    const page = pageId;
+    try {
+      const [{ boxes }, classes] = await Promise.all([api<{ boxes: Omit<Formula, "at">[] }>(`/notes/formulas?subject_id=${subject ?? "none"}`), loadClasses()]);
+      if (page !== pageId || subject !== pageSubject) return;
+      className = classes.find((one) => one.id === subject)?.name ?? "Formulas";
+      elsewhere = boxes.map(({ box, elements, ...rest }) => { const own = held(box, elements); return { ...rest, title: shownTitle(rest.title), box, elements: own, at: roomOf(box, own) }; });
+    } catch { /* The sheet has this page's own; it asks again when it is opened. */ }
+  }
+  let asked = "";
+  $effect(() => {
+    const subject = pageSubject, of = `${pageId} ${subject}`, opened = sheetOpen;
+    if (!pane.active || !pageId || noteMode !== "canvas" || (of === asked && !opened)) return;
+    asked = of;
+    untrack(() => void loadFormulas(subject));
+  });
+  /** What a box is picked up with: all that it holds. */
+  function carried(ids: string[]): string[] {
+    const boxes = doc.elements.filter((e) => e.kind === "box" && ids.includes(e.id));
+    return boxes.length ? [...new Set([...ids, ...boxes.flatMap((box) => held(box, doc.elements).filter((e) => editable(e, doc)).map((e) => e.id))])] : ids;
+  }
+  /** A box on its way to the sheet, for as long as that is seen. */
+  let flight = $state.raw<{ lines: [number, number][][]; colour: string; formula: Formula; view: Viewport } | null>(null);
+  function endFlight() {
+    if (!flight) return;
+    const { box } = flight.formula;
+    flight = null;
+    repaint([box]);
+  }
+  /** The last stroke may have closed a box around a formula: it is collected, as a step of its own, so one Undo takes only that back. */
+  function collect() {
+    const seen = doc.elements.filter((e) => doc.layers.find((layer) => layer.id === e.layer)?.visible), last = seen[seen.length - 1];
+    if (!last) return;
+    const rest = seen.slice(0, -1);
+    // Drawn with the rectangle tool it is straight already.
+    const found = last.kind !== "rect" ? boxed(seen, 1 / view.zoom)
+      : last.fill === "none" && last.w > 0 && verdict(last, held(last, rest), rest.filter((e) => !held(last, [e]).length)) === "formula" ? { box: last as Bounds, drawn: [last] } : null;
+    if (found) boxUp(found.box, found.drawn);
+  }
+  function boxUp({ x, y, w, h }: Bounds, drawn: CanvasElement[]) {
+    const short = (value: number) => Math.round(value * 100) / 100;
+    const box: CanvasElement = { id: uid(), kind: "box", layer: layerId, x: short(x), y: short(y), w: short(w), h: short(h), color: LAVENDER, fill: "none", width: 2.2, at: drawn[0]?.at ?? Date.now() };
+    commit({ ...doc, elements: [...doc.elements.filter((e) => !drawn.includes(e)), box] });
+    selected = [];
+    if (prefersReducedMotion()) { sheetOpen = true; return; }
+    const formula = here.find((one) => one.box.id === box.id), lines = drawn.map((e) => (isStroke(e) ? pointsOf(e).map(([px, py]): [number, number] => [px + e.x, py + e.y]) : []));
+    if (formula) flight = { lines: lines.filter((line) => line.length), colour: drawn[0] ? strokeColor(drawn[0], paper) : LAVENDER, formula, view: onPixels(view, window.devicePixelRatio || 1) };
+  }
+  let untaken: ReturnType<typeof setTimeout> | undefined;
+  let taken = $state.raw<{ formula: Formula; index: number } | null>(null);
+  const keepBox = (formula: Formula, kept: boolean) => api(`/notes/pages/${formula.page}/box`, { id: formula.box.id, kept });
+  /** Takes a box off its page, which takes it off the sheet; for a while one press puts it back. */
+  async function takeOff(formula: Formula, index: number) {
+    try {
+      if (formula.page === pageId) commit(removeElements(doc, new Set([formula.box.id])));
+      else { await keepBox(formula, false); elsewhere = elsewhere.filter((one) => one.box.id !== formula.box.id); }
+      taken = { formula, index };
+      clearTimeout(untaken);
+      untaken = setTimeout(() => (taken = null), 10_000);
+    } catch (cause) { error = (cause as Error).message; }
+  }
+  async function putBack() {
+    const last = taken;
+    if (!last) return;
+    taken = null;
+    try {
+      if (last.formula.page === pageId) { if (!doc.elements.some((e) => e.id === last.formula.box.id)) commit({ ...doc, elements: [...doc.elements, last.formula.box] }); }
+      else { await keepBox(last.formula, true); elsewhere = [...elsewhere, last.formula]; }
+    } catch (cause) { error = (cause as Error).message; }
+  }
+  /** To where a formula stands: its page, and there the middle of the screen. */
+  async function goTo({ page, box }: Formula) {
+    if (page !== pageId) {
+      if (!(await beforeSwitch())) return;
+      await openPage(page, false, true);
+      if (pageId !== page) return;
+      await setMode("canvas");
+    }
+    sheetOpen = false;
+    view = { ...view, x: width / 2 - (box.x + box.w / 2) * view.zoom, y: height / 2 - (box.y + box.h / 2) * view.zoom };
+    scheduleView();
+    canvas?.focus({ preventScroll: true });
+  }
+  async function saveFormulas() {
+    busy = true;
+    try { downloadBlob(await pdfOf("#ffffff", [await letterOf(className, formulas)]), `${className.replace(/[^a-zA-Z0-9 _-]/g, "") || "Formulas"}.pdf`); }
+    catch (cause) { error = (cause as Error).message; }
+    finally { busy = false; }
+  }
+  /** Prints the letter page alone: everything else of the window stays off the paper. */
+  async function printFormulas() {
+    const { ink: page } = await letterOf(className, formulas), sheet = document.createElement("div"), style = document.createElement("style");
+    sheet.className = "kitty-print";
+    sheet.innerHTML = page;
+    style.textContent = ".kitty-print { display: none } @page { size: letter; margin: 0 } @media print { html, body { background: #fff !important } body > :not(.kitty-print) { display: none !important } .kitty-print { display: block; position: absolute; inset: 0 } .kitty-print svg { display: block; width: 8.5in; height: 11in } }";
+    document.body.append(style, sheet);
+    window.addEventListener("afterprint", () => { sheet.remove(); style.remove(); }, { once: true });
+    window.print();
+  }
+
   /** What can be done with the canvas selection besides deleting it. */
   const selectionMenu = $derived<OverflowItem[]>([
     { label: "Duplicate", kbd: "Ctrl D", onselect: () => { copySelected(); paste(); } },
     { label: "Copy", kbd: "Ctrl C", onselect: copySelected },
+    ...(selectedElements.some(isStroke) && !selectedElements.some((e) => e.kind === "box") ? [{ label: "Box it", onselect: () => { const { x, y, w, h } = bounds(selectedElements)!; boxUp({ x: x - 16, y: y - 16, w: w + 32, h: h + 32 }, []); } }] : []),
+    ...(selectedElements.some(isStroke) ? [{ label: "Neater", onselect: () => makeNeater([...selected]) }] : []),
     { label: "Group", disabled: selected.length < 2, onselect: () => groupSelection() },
     { label: "Ungroup", disabled: !selectedElements.some((e) => e.group), onselect: () => groupSelection(true) },
     { label: "Bring to front", onselect: () => reorderSelection(true) },
@@ -1644,6 +2091,9 @@
       if(!change||change.root?.number===pageId)void refreshReferences();
     });
     window.addEventListener("focus",refreshReferences);
+    // Settings turned the reading on or off.
+    const rereadHand=()=>void hand.open();
+    window.addEventListener("kitty:handwriting",rereadHand);
     const syncColors=()=>{
       const previous=ink,style=getComputedStyle(document.documentElement);
       ink=style.getPropertyValue("--ink").trim()||CANVAS_INK;
@@ -1688,11 +2138,19 @@
     return () => {
       observer.disconnect();
       stopLive();
+      window.removeEventListener("kitty:handwriting",rereadHand);
+      hand.close();
       window.removeEventListener("focus",refreshReferences);
       window.removeEventListener("kitty:theme",syncColors);
       density?.removeEventListener("change", densityChanged);
       cancelAnimationFrame(frame);
+      clearTimeout(settling);
+      clearTimeout(untaken);
+      clearTimeout(fading);
+      endShow();
+      for (const player of players.values()) URL.revokeObjectURL(player.src);
       scene?.stop();
+      slides.stop();
       finishActiveGesture();
       clearTimeout(saveTimer);
       clearTimeout(viewTimer);
@@ -1741,9 +2199,26 @@
     }
   });
   // Once a picture: the page where it changed, and over it the wet ink, which alone is drawn while the pen writes.
-  let frame = 0, pageStale = true, scene: Scene<CanvasElement> | undefined;
+  let frame = 0, pageStale = true, scene: Scene<PageItem> | undefined;
+  const slides = new SlideShow(requestPaint, () => (error ||= "A slide could not be drawn."));
+  /** A marker's band on its way onto its line: the page shows it once it is there. */
+  let pull: Pull<CanvasElement> | null = null;
+  function endPull() {
+    if (!pull) return;
+    const { element } = pull;
+    pull.clear();
+    pull = null;
+    repaint([element]);
+  }
   /** The stroke that just joined the page, on the wet canvas until the page shows it. */
   let drying: Writing | null = null;
+  /** What looks different than when it was last drawn, though it is the same; and how often all of it did. */
+  let again: CanvasElement[] | undefined, turn = 0;
+  function repaint(what: readonly CanvasElement[] | "all") {
+    if (what === "all") turn++; else again = [...(again ?? []), ...what];
+    requestPaint();
+  }
+  const shadeOf = (e: CanvasElement) => (e === pull?.element || e === flight?.formula.box ? 0 : (show?.shade(e) ?? hand.shade(e)));
   function requestPaint(stale = true) {
     pageStale ||= stale;
     frame ||= requestAnimationFrame(paint);
@@ -1751,15 +2226,24 @@
   function paint() {
     frame = 0;
     if (!pane.active || !canvas || !wetCanvas || !pageId || noteMode !== "canvas") return;
+    const goesOn = show?.step?.() ?? false;
+    if (glide) glideOn();
     const ratio = window.devicePixelRatio || 1, shown = onPixels(view, ratio);
+    if (pull?.done) endPull();
     if (pageStale) {
       pageStale = false;
       scene ??= new Scene(canvas, requestPaint);
-      scene.paint(pagePainter(doc, images, ink, paper, imageEpoch), shown, width, height, ratio);
+      slides.take(doc.slides ?? NO_SLIDES, !lightPaper(paper));
+      slides.look(shown, width, height, ratio);
+      scene.paint(pagePainter(show?.doc ?? doc, images, ink, paper, imageEpoch, { slides: slides.shown, shade: shadeOf, turn, age: ageOf, again }), shown, width, height, ratio);
+      again = undefined;
       if (wetCanvas.width !== canvas.width || wetCanvas.height !== canvas.height) { wetCanvas.width = canvas.width; wetCanvas.height = canvas.height; }
     }
     if (drying) { drying.clear(); drying = null; }
+    show?.paint?.(shown, ratio);
     live?.paint(shown, ratio);
+    if (pull) pull.paint(shown, ratio);
+    if (pull || goesOn || glide) requestPaint(false);
   }
   $effect(() => {
     // Every change to the page is another `doc`; the wet stroke asks for pictures itself.
@@ -1826,7 +2310,9 @@
           </div>
         {/if}
         <div class="canvas-panel" hidden={noteMode !== "canvas"}>
-          <div class="canvas-stage" class:hovering={hover} bind:this={stage} onpointerdowncapture={event=>{if(event.pointerType==="touch")onedge?.();}}>
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div class="canvas-stage" data-kitty-escape={show || sheetOpen || hand.asked || (hand.lit && !hand.lit.typed) ? "" : undefined} class:hovering={hover} bind:this={stage} data-takes-files ondragover={(event) => { if (event.dataTransfer?.types.includes("Files")) { event.preventDefault(); event.stopPropagation(); } }}
+            ondrop={(event) => { const file = event.dataTransfer?.files[0]; if (!file) return; event.preventDefault(); event.stopPropagation(); void addFile(file); }} onpointerdowncapture={event=>{if(event.pointerType==="touch")onedge?.();}}>
             <canvas
               bind:this={canvas}
               data-ink
@@ -1848,7 +2334,7 @@
                 consumedPointers.delete(e.pointerId);
                 if (gesture?.pointer === e.pointerId && pointers.has(e.pointerId)) { if (live && e.pointerType === "pen") finishPointer(e.pointerId); else cancelGesture(); }
               }}
-              onpointerleave={(e) => { pen.note(e); hover = null; }}
+              onpointerleave={(e) => { pen.note(e); hover = null; hand.point(null); }}
               onwheel={wheel}
               oncontextmenu={contextDeleteDrawing}
             ></canvas>
@@ -1862,9 +2348,24 @@
                 {#if overlay.length}<polyline points={overlay.map((p) => `${(p[0] * view.zoom + view.x).toFixed(1)},${(p[1] * view.zoom + view.y).toFixed(1)}`).join(" ")} />{/if}
               </svg>
             {/if}
+            <input bind:this={slidesFile} type="file" hidden aria-label="Slides" accept="application/pdf" onchange={takeFile} />
             {#if ruler}<RulerEdge bind:ruler />{/if}
             {#if hover}<div class="ink-cursor" class:nib={!hover.eraser} aria-hidden="true" style:transform={`translate(${hover.x}px, ${hover.y}px)`}
               style:width={`${Math.max(3, hover.size)}px`} style:height={`${Math.max(3, hover.size)}px`} style:--nib={inkColor({ kind: tool, color }, paper)}></div>{/if}
+            {#if noteMode === "canvas"}
+              <FormulaSheet bind:this={formulaSheet} bind:open={sheetOpen} name={className} {formulas} {paper} landing={flight?.formula.box.id} removed={taken} onpick={(one) => void goTo(one)} onremove={(one, index) => void takeOff(one, index)} onundo={() => void putBack()}
+                onprint={() => void printFormulas()} onsave={() => void saveFormulas()} onleave={() => canvas?.focus({ preventScroll: true })} />
+            {/if}
+            {#if hand.on && noteMode === "canvas"}<div class="read" style:--read={LAVENDER}><HandLayer {hand} {view} {height} quiet={!!show} /></div>{/if}
+            {#if flight}{#key flight}<BoxFlight lines={flight.lines} colour={flight.colour} box={flight.formula.box} elements={flight.formula.elements} at={flight.formula.at} view={flight.view} {paper}
+              open={() => (sheetOpen = true)} land={() => formulaSheet?.placeOf(flight!.formula.box.id)} onend={endFlight} />{/key}{/if}
+            {#if show instanceof Neatening}<NeatHandle bind:this={neatHandle} much={show.much} onpull={(much) => neatening!.pull(much)} onhold={(held) => neatening!.hold(held)} onend={() => { endShow(); canvas?.focus({ preventScroll: true }); }} />{/if}
+            {#if listening}<Foot bind:this={foot} label="Sound" on at={listening.now / listening.sound.long} bars={barsOf(listening.sound)} light={lightPaper(paper)} text={talkClock(listening.now / 1000)}
+              onseek={(at) => listening?.seek(at)} onhold={(held) => listening?.hold(held)} onkey={footKey} />
+            {:else if hearing.page !== null}<Foot label="Recording" on live at={1} bars={hearing.bars} light={lightPaper(paper)} text="" onseek={() => {}} onkey={() => {}} />
+            {:else if stays?.bars}<Foot label="Sound" on={!stays.going} live at={1} bars={stays.bars} light={lightPaper(paper)} text="" onseek={() => {}} onkey={() => {}} />
+            {:else if replaying || stays}<Foot bind:this={foot} label="Time" on={!stays?.going} at={replaying ? replaying.now / Math.max(1, replaying.plan.total) : 1} light={lightPaper(paper)} text={replaying?.playing ? "Playing" : "Paused"}
+              onseek={(at) => { if (!replaying) playBack(); replaying?.seek(at); }} onhold={(held) => replaying?.hold(held)} onkey={footKey} />{/if}
             <div class="zoom-stack" role="group" aria-label="Zoom">
               <button class="icon-button" aria-label="Zoom in" aria-keyshortcuts="+" title="Zoom in · +" onclick={() => zoomBy(1.25)}><Icon name="plus" size={15}/></button>
               <button class="icon-button" aria-label="Zoom out" aria-keyshortcuts="-" title="Zoom out · −" onclick={() => zoomBy(0.8)}><Icon name="minus" size={15}/></button>
@@ -1874,7 +2375,7 @@
             </div>
             <CanvasPill label="Drawing tools" id={`${pane.id}-drawing-tools`} storageKey="kitty.notes.canvas-tools" moreLabel="More canvas tools" menuLabel="Canvas options" stageHeight={height}>
               {#each pillTools as item (item.id)}
-                {#if item.id === "pen"}<NibMenu label={item.label} key={item.key} active={tool === "pen"} width={lineWidth} onchoose={() => chooseTool("pen")} />
+                {#if item.id === "pen"}<NibMenu label={item.label} key={item.key} active={tool === "pen"} onchoose={() => chooseTool("pen")} />
                 {:else if item.id === "eraser"}<ToolMenu label={item.label} key={item.key} icon="tool-eraser" active={tool === "eraser"} choices="Eraser" onchoose={() => chooseTool("eraser")}>
                     {#snippet children(close)}
                       {#each [["stroke", "Whole strokes"], ["precise", "Only what it touches"]] as const as [value, name] (value)}
@@ -1887,8 +2388,9 @@
               <span class="pill-rule" aria-hidden="true"></span>
               <CanvasColorMenu label="Ink" bind:value={() => color, pickColor}/>
               <span class="pill-rule" aria-hidden="true"></span>
-              <button class="pill-btn" aria-label={`Stroke size ${lineWidth}`} title="Stroke size" onclick={() => { const sizes = STROKE_SIZES[sizeKind(tool)]; lineWidth = sizes.find(size => size > lineWidth) ?? sizes[0]; }}><span class="stroke-dot" style:width={`${Math.min(lineWidth, 14) + 2}px`} style:height={`${Math.min(lineWidth, 14) + 2}px`}></span></button>
+              <button class="pill-btn" aria-label={`Stroke size ${lineWidth}`} title="Stroke size" onclick={() => chosen.resize(sized, strokeSizes.find(size => size > lineWidth) ?? strokeSizes[0])}><span class="stroke-dot" style:width={`${Math.min(lineWidth, 14) + 2}px`} style:height={`${Math.min(lineWidth, 14) + 2}px`}></span></button>
               <button class="pill-btn" aria-label="Pen only" aria-pressed={penOnly} title="Pen only: fingers pan and zoom" onclick={() => void setPreferences({ ui: { notes: { pen_only: !penOnly } } })}><Icon name="pen-only" size={17}/></button>
+              <button class="pill-btn record" bind:this={recordDot} aria-label="Record" aria-pressed={hearing.page !== null} title={hearing.page !== null ? "Stop recording" : "Record what is said"} disabled={hearing.starting} onclick={record}><span></span></button>
               <span class="pill-rule" aria-hidden="true"></span>
               <button class="pill-btn" aria-label="Undo" aria-keyshortcuts="Control+Z" title="Undo · Ctrl Z" disabled={!undoStack.length} onclick={() => applyUndo()}><Icon name="undo" size={16}/></button>
               <button class="pill-btn" aria-label="Redo" aria-keyshortcuts="Control+Y" title="Redo · Ctrl Y" disabled={!redoStack.length} onclick={() => applyUndo(true)}><Icon name="redo" size={16}/></button>
@@ -1904,16 +2406,23 @@
                   <CanvasColorMenu label="Fill" placement="inline" bind:value={fillColor}/>
                 {/if}
                 <hr />
-                <label class="pill-range">{tool === "eraser" ? "Eraser" : "Stroke"}<span><input type="range" min="1" max="60" aria-label={tool === "eraser" ? "Eraser radius" : "Stroke width"} bind:value={lineWidth}/><output>{lineWidth}</output></span></label>
+                <label class="pill-range">{tool === "eraser" ? "Eraser" : "Stroke"}<span><input type="range" min="1" max="60" aria-label={tool === "eraser" ? "Eraser radius" : "Stroke width"} bind:value={() => lineWidth, (size) => chosen.resize(sized, size)}/><output>{lineWidth}</output></span></label>
                 <label class="pill-range">Text size<span><input type="number" min="8" max="120" bind:value={fontSize}/></span></label>
-                <div class="pill-range">Paper<Select label="Paper" kind="list" options={PAPERS}
-                  bind:value={() => paperPattern(doc), (next: string) => commit({...doc, background: next as CanvasDocument["background"]})} /></div>
+                <div class="pill-range">Paper<Select label="Paper" kind="list" options={papers} placeholder="Slides"
+                  bind:value={() => (doc.slides?.length ? "" : paperPattern(doc)), (next: string) => { if (next === "slides") close(); choosePaper(next); }} /></div>
+                {#if middle >= 0}<label class="pill-range">Slide {middle + 1} in its own colours<input type="checkbox" checked={!!doc.slides?.[middle].own} onchange={turnSlide}/></label>{/if}
                 <label class="pill-range">Snap to grid<input type="checkbox" checked={doc.snap} onchange={(e) => commit({ ...doc, snap: e.currentTarget.checked })}/></label>
                 <hr />
-                <label class="pill-menu-item file-button">Add image or PDF…<input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" disabled={busy} onchange={(event) => { close(); void importReference(event); }} /></label>
+                <label class="pill-menu-item file-button">Add image…<input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onchange={(event) => { close(); takeFile(event); }} /></label>
                 {#if copied}<button class="pill-menu-item" onclick={() => { close(); paste(); }}>Paste</button>{/if}
                 <button class="pill-menu-item" onclick={() => { close(); layersOpen = true; }}>Layers…</button>
                 <button class="pill-menu-item" aria-pressed={outline} onclick={() => { close(); outline = !outline; }}>Text outline</button>
+                {#if doc.elements.some(isStroke)}
+                  <hr />
+                  <button class="pill-menu-item" onclick={() => { close(); makeNeater(null); }}>Neater</button>
+                  <button class="pill-menu-item" onclick={() => { close(); playBack(); }}>Play it back</button>
+                  {#if sounds.length}<button class="pill-menu-item" onclick={() => { close(); void listen(sounds[0], 0, true); }}>Listen</button>{/if}
+                {/if}
               {/snippet}
             </CanvasPill>
           </div>
@@ -2031,10 +2540,11 @@
   /* The pane's edge is drawn under the page, so what is filled stops short of it. */
   /* Canvas: one infinite surface to every edge; its controls stand on it, hairlined. */
   .canvas-panel { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
-  .canvas-stage { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: var(--solid-void); }
+  .canvas-stage { container: stage / inline-size; position: relative; isolation: isolate; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: var(--solid-void); }
   .canvas-stage > :global(canvas) { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; outline-offset: -3px; }
   .canvas-stage.hovering > :global(canvas) { cursor: none; }
   .canvas-stage :is(.wet, .marks) { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .read { display: contents; }
   .marks { fill: none; stroke: var(--accent); }
   .marks rect { stroke-width: 1.5; }
   /* The resize handle: an accent dot ringed in the paper's colour. */
@@ -2043,6 +2553,10 @@
   /* What the pen comes down with: the nib in its ink, or a ring the size of the eraser. */
   .ink-cursor { position: absolute; top: 0; left: 0; translate: -50% -50%; border: 1px solid color-mix(in srgb, var(--ink) 75%, transparent); border-radius: 50%; pointer-events: none; }
   .ink-cursor.nib { border: 0; background: var(--nib); }
+  /* The microphone: a ring, and a red dot for as long as it runs. */
+  .record span { width: 9px; height: 9px; border: 1.5px solid currentColor; border-radius: 50%; }
+  .canvas-stage .pill-btn.record[aria-pressed="true"] { background: none; color: var(--error); }
+  .record[aria-pressed="true"] span { background: currentColor; }
   .stroke-dot { display: block; border-radius: 50%; background: currentColor; }
   .file-button { position: relative; overflow: hidden; }
   .file-button input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }

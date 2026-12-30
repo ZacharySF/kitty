@@ -1,6 +1,6 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { startApp } from "./app.mjs";
+import { openSearch, startApp } from "./app.mjs";
 
 let app;
 let open;
@@ -11,33 +11,114 @@ before(async () => {
 after(() => app?.stop());
 
 describe("search", () => {
-  test("Ctrl K: nothing until you type, then grouped results; Enter opens the first, Escape closes, a record opens where it is", async () => {
+  const list = (page) => page.getByRole("listbox", { name: "Results" });
+  const options = (page) => list(page).getByRole("option");
+  const names = (page) => options(page).evaluateAll((nodes) => nodes.map((node) => node.querySelector(".name > span").textContent));
+  const chosen = (page) => list(page).locator('[aria-selected="true"]').evaluateAll((nodes) => nodes.map((node) => node.querySelector(".name > span").textContent));
+
+  test("Ctrl K is one field, on every page; typed, its list is grouped, best first, and Enter opens the first", async () => {
     const { page, problems, context } = await open("today");
     await page.locator('[data-place="flashcards"]').waitFor();
-    await page.keyboard.press("Control+k");
-    const palette = page.getByRole("dialog", { name: "Search rika!" });
-    await palette.waitFor();
-    const field = palette.getByRole("combobox");
-    assert.equal(await field.evaluate((node) => node === document.activeElement), true, "search field is not focused");
-    assert.equal(await palette.getByRole("option").count(), 0, "results show before typing");
+    for (const view of ["today", "calendar", "jobs", "settings"]) {
+      await page.evaluate((view) => (location.hash = view), view);
+      await page.waitForFunction((view) => location.hash.startsWith(`#${view}`), view);
+      await openSearch(page);
+      // Nothing is typed: what is here, and nothing chosen for you.
+      assert.deepEqual([await names(page), await chosen(page)], [["Settings"], []], view);
+      await page.keyboard.press("Escape");
+      await list(page).waitFor({ state: "detached" });
+    }
+    const field = await openSearch(page);
     await field.fill("a");
-    await page.waitForFunction(() => document.querySelectorAll('dialog [role="option"]').length > 0);
-    assert.ok((await palette.getByRole("option").count()) <= 8, "the list grows past what fits");
+    await page.waitForFunction(() => document.querySelectorAll('[role="listbox"] [role="option"]').length > 1);
+    assert.ok((await options(page).count()) <= 9, "the list grows past what fits");
     await field.fill("calen");
-    await page.waitForFunction(() => document.querySelector('dialog [role="option"]')?.textContent?.includes("Calendar"));
-    assert.equal(await palette.getByRole("option").first().getAttribute("aria-selected"), "true");
-    assert.equal(await palette.getByRole("group", { name: "Pages" }).locator("mark").first().innerText(), "Calen");
+    await page.waitForFunction(() => document.querySelector('[role="listbox"] [role="option"]')?.textContent.includes("Calendar"));
+    assert.deepEqual(await chosen(page), ["Calendar"]);
+    assert.equal(await list(page).getByRole("group", { name: "Pages" }).locator("mark").first().innerText(), "Calen");
+    const [box, under] = [await list(page).boundingBox(), await page.locator(".side .field").boundingBox()];
+    assert.deepEqual([box.x, box.y], [under.x, under.y + under.height + 4], "the list does not lie under the field");
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => location.hash === "#calendar");
-    assert.equal(await palette.count(), 0, "palette stayed open after opening a result");
-    await page.keyboard.press("Control+k");
-    await palette.waitFor();
-    await page.keyboard.press("Escape");
-    await palette.waitFor({ state: "detached" });
-    await page.keyboard.press("Control+k");
+    await list(page).waitFor({ state: "detached" });
+    await page.waitForFunction(() => !document.querySelector(".side.out"));
+    await openSearch(page);
+    assert.equal(await field.inputValue(), "", "what was typed before is still there");
     await field.fill("intern");
-    await palette.getByRole("group", { name: "Your things" }).getByRole("option").filter({ hasText: "Job" }).first().click();
+    await list(page).getByRole("group", { name: "Your things" }).getByRole("option").filter({ hasText: "Job" }).first().click();
     await page.waitForFunction(() => location.hash.startsWith("#jobs"));
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("the list is as wide as the field and grows only for a name that would be cut", async () => {
+    const { page, problems, context } = await open("goals", { setup: (context) => context.route("**/api/search?*", (route) => {
+      const long = route.request().url().includes("long");
+      const title = long ? "A long name that does not fit beside its symbol" : "Short";
+      return route.fulfill({ json: { query: "", total: 1, truncated: false, hits: [{ kind: "note_page", id: 1, title, title_marks: [[title, false]], snippet: [["said somewhere in a very long line of the note itself, far wider than the field", false]], view: "notes", match: "word" }] } });
+    }) });
+    await page.locator('[data-place="flashcards"]').waitFor();
+    const field = await openSearch(page);
+    const wide = (await page.locator(".side .field").boundingBox()).width;
+    for (const [typed, name] of [["zshort", "Short"], ["zlong", "A long name"]]) {
+      await field.fill(typed);
+      await options(page).filter({ hasText: name }).waitFor();
+      const seen = await list(page).evaluate((node) => ({ width: node.offsetWidth, cut: [...node.querySelectorAll(".name > span")].some((name) => name.scrollWidth > name.clientWidth) }));
+      assert.equal(seen.cut, false, `${name} is cut`);
+      if (typed === "zshort") assert.equal(seen.width, wide);
+      else assert.ok(seen.width > wide && seen.width <= 420, `${seen.width}`);
+    }
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("the last row is always Rika: what was typed is sent to her, and with nothing found she is the chosen one", async () => {
+    let found = [];
+    const answers = [];
+    const { page, problems, context } = await open("goals", { setup: (context) => context.route("**/api/search?*", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      answers.push(route.request().url());
+      return route.fulfill({ json: { query: "", total: found.length, truncated: false, hits: found } }).catch(() => {});
+    }) });
+    await page.locator('[data-place="flashcards"]').waitFor();
+    const field = await openSearch(page);
+    await field.fill("goal");
+    assert.equal((await names(page)).at(-1), "Ask Rika “goal”");
+    assert.notEqual((await chosen(page))[0], "Ask Rika “goal”");
+    // A note of that name may still be on its way when Enter is pressed: it comes first.
+    found = [{ kind: "goal", id: 1, title: "Zither tuning", title_marks: [["Zither", true], [" tuning", false]], snippet: [], view: "calendar", match: "word" }];
+    await field.fill("zither");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => location.hash === "#calendar");
+    const asked = [];
+    page.on("request", (request) => { if (request.method() === "POST" && request.url().endsWith("/api/rika/messages")) asked.push(request.postDataJSON().text); });
+    found = [];
+    await openSearch(page);
+    await page.keyboard.type("add a task Water the plants");
+    await page.waitForFunction(() => document.querySelectorAll('[role="listbox"] [role="option"]').length === 1);
+    assert.deepEqual(await chosen(page), ["Ask Rika “add a task Water the plants”"]);
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => location.hash === "#rika");
+    await page.getByText("add a task Water the plants").first().waitFor();
+    assert.deepEqual(asked, ["add a task Water the plants"]);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("a note being written has its caret back after Escape", async () => {
+    const { id } = await app.kitty.request("/notes/daily", { date: "2026-01-05" });
+    const { page, problems, context } = await open(`notes/${id}`);
+    await page.getByRole("textbox", { name: "Page title" }).press("Enter");
+    const block = page.getByRole("textbox", { name: "Block 1", exact: true });
+    await block.waitFor();
+    await page.keyboard.type("one three");
+    for (let left = 0; left < 5; left += 1) await page.keyboard.press("ArrowLeft");
+    await openSearch(page);
+    await page.keyboard.type("x");
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => document.activeElement?.isContentEditable);
+    await page.keyboard.type("two ");
+    assert.equal(await block.innerText(), "one two three");
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -48,8 +129,7 @@ describe("actions", () => {
     const { page, problems, context } = await open("goals");
     await page.locator('[data-place="flashcards"]').waitFor();
     const asked = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/reload" && request.method() === "POST");
-    await page.keyboard.press("Control+k");
-    await page.getByRole("dialog", { name: "Search rika!" }).getByRole("combobox").fill("reload");
+    await (await openSearch(page)).fill("reload");
     await page.getByRole("option", { name: /Reload config\.toml/ }).click();
     await asked;
     await page.getByRole("status").getByText("config.toml was read again.").waitFor();
@@ -131,8 +211,7 @@ describe("Rika against the demo's scripted responder", () => {
     });
     await ask(page, "open calendar");
     await page.waitForFunction(() => location.hash === "#calendar");
-    await page.keyboard.press("Control+k");
-    const search = page.getByRole("dialog", { name: "Search rika!" }).getByRole("combobox");
+    const search = await openSearch(page);
     await search.fill("Open terminal");
     await search.press("Enter");
     await page.waitForFunction(() => location.hash === "#herdr");
@@ -201,8 +280,7 @@ describe("Rika against the demo's scripted responder", () => {
     const { page, problems, context } = await open("settings", { setup: withVoice });
     const foreign = local(page);
     await ready(page);
-    await page.keyboard.press("Control+k");
-    const search = page.getByRole("dialog", { name: "Search rika!" }).getByRole("combobox");
+    const search = await openSearch(page);
     await search.fill("Brain dump");
     await search.press("Enter");
     const history = dock(page);

@@ -19,8 +19,7 @@
   --bl-cream: #fbf3e8;
   --bl-paper: #fffdf8;
   --bl-black: #120708;
-  --font-wordmark: "Abril Fatface", Georgia, serif;
-  --font-title: var(--font-wordmark);
+  --font-title: "Abril Fatface", Georgia, serif;
   --title-ink: var(--bl-red);
   /* The opaque marble covers the root, so it carries no grain to repaint under the page. */
   --backdrop: linear-gradient(180deg, #f3d9d2, var(--bl-cream) 40%);
@@ -50,12 +49,6 @@
 :root[data-theme="bloodluxe"] ::selection {
   background: var(--bl-pink);
   color: var(--bl-black);
-}
-:root[data-theme="bloodluxe"] .wordmark .word {
-  color: var(--bl-red);
-}
-:root[data-theme="bloodluxe"] .brand-dot {
-  color: var(--bl-blue);
 }
 
 /* ── Motif marks ── */

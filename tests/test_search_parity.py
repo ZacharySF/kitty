@@ -15,10 +15,11 @@ import random
 import shutil
 import subprocess
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from kitty.core import blocks, jobs, notes, quick_notes, search
+from kitty.core import blocks, calendar, jobs, notes, quick_notes, search
 from kitty.core.blocks import tags
 from kitty.db import connect
 from kitty.modules import DEFAULT_MODULES
@@ -180,8 +181,9 @@ def test_the_front_answers_search_as_python_does(workspace):
         assert status == 200 and [hit["title"] for hit in answer["hits"]] == ["Zymurgy studies"]
         assert answer == search.search(conn, "zymur", kinds=["study_subject", "job"], modules=DEFAULT_MODULES)
         for target, error in (
-            ("/api/search", "Search takes q and optional limit and kinds"),
-            ("/api/search?q=a&page=2", "Search takes q and optional limit and kinds"),
+            ("/api/search", "Search takes q and optional limit, kinds and once=1"),
+            ("/api/search?q=a&page=2", "Search takes q and optional limit, kinds and once=1"),
+            ("/api/search?q=a&once=0", "Search takes q and optional limit, kinds and once=1"),
             ("/api/search?q=a&limit=0", "Limit must be 1-200"),
             ("/api/search?q=a&limit=01", "Limit must be 1-200"),
             ("/api/search?q=a&limit=999", "Limit must be 1-200"),
@@ -195,6 +197,46 @@ def test_the_front_answers_search_as_python_does(workspace):
         assert status == 200 and not head
         # A POST is no route of its own: the worker answers it, as before.
         assert running.request("/api/search", {"q": "alpha"}) == (404, {"error": "API route not found"})
+
+
+def test_events_of_one_name_are_one_hit_in_a_list(workspace):
+    """`once`: a class with a weekly series and an odd day is two events of one name, and one line of the search field."""
+    conn = workspace.conn
+    now = datetime.now(UTC).replace(microsecond=0)
+
+    def event(title, days, **extra):
+        start = now + timedelta(days=days)
+        return calendar.create_event(conn, {"title": title, "start": start.isoformat(), "end": (start + timedelta(hours=1)).isoformat(), **extra})["id"]
+
+    def ask(text, limit=8, once=True):
+        db = str(workspace.settings.db_path)
+        return rust("search", db, stdin=json.dumps({"q": text, "limit": limit, "modules": ["workspace"], "once": once}) + "\n")[0]["hits"]
+
+    ended = event("PHYS 206", -60, rrule="FREQ=WEEKLY;COUNT=8")
+    odd = event("PHYS 206", -30, description="A long note, so that it does not come first by itself")
+    assert len(ask("phys", once=False)) == 2
+    assert [hit["id"] for hit in ask("phys")] == [ended], "all are over: the series ended last, though it began first"
+    later = event("PHYS 206", 40)
+    series = event("PHYS 206", -10, rrule="FREQ=WEEKLY", description="Room 12 and much more to say about it than about the others")
+    assert [hit["id"] for hit in ask("phys")] == [series], "the next one coming is of the series that began before today"
+    conn.execute("UPDATE calendar_events SET deleted=1 WHERE id=?", (series,))
+    assert [hit["id"] for hit in ask("phys")] == [later]
+    event("PHYS 206 exam", 3)
+    calendar.save_task(conn, {"title": "PHYS 206"})
+    for title in ("PHYS sheet", "PHYS notes"):
+        event(title, 1)
+    hits = ask("phys", limit=5)
+    assert len(hits) == 5, "one line for several events leaves no line empty"
+    assert sorted((hit["kind"], hit["title"]) for hit in hits) == [("calendar_event", title) for title in ("PHYS 206", "PHYS 206 exam", "PHYS notes", "PHYS sheet")] + [("calendar_task", "PHYS 206")]
+    assert odd not in [hit["id"] for hit in hits]
+    # Two notes of one name are two notes: both are found.
+    book = notes.create_notebook(conn, "Spring")["id"]
+    pages = {notes.create_page(conn, book, "PHYS lecture 4")["id"] for _ in range(2)}
+    assert {hit["id"] for hit in ask("phys lecture") if hit["kind"] == "note_page"} == pages
+    # Found by what they say, two of one name differ in the list.
+    event("Reading", 1, description="Chapter on zymurgy")
+    event("Reading", 2, description="More zymurgy, chapter two")
+    assert len(ask("zymurgy")) == 2 and len(ask("reading")) == 1
 
 
 def test_without_the_workspace_module_only_jobs_are_searched(tmp_path):

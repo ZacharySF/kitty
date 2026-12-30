@@ -1,7 +1,7 @@
 // Home: one question with Rika's field, and the cards of the mode you are in.
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { DESKTOP, PHONE, prefIs, rect, startApp } from "./app.mjs";
+import { DESKTOP, PHONE, prefIs, reachBar, rect, startApp } from "./app.mjs";
 
 let app;
 before(async () => { app = await startApp(); });
@@ -228,6 +228,7 @@ describe("cards", () => {
     await card(page, "study").getByRole("button", { name: /^Pause · / }).waitFor();
     await page.waitForTimeout(2600);
     assert.equal(reads, 1, "it asked again with every poll of the timer");
+    await reachBar(page);
     await page.getByRole("button", { name: "What's next" }).click();
     await page.locator(".next-list").getByRole("button", { name: "Stop", exact: true }).click();
     await card(page, "study").getByRole("button", { name: "Start focus" }).waitFor();
@@ -468,9 +469,11 @@ describe("editing", () => {
       assert.ok(Math.abs(x + w / 2 - column) <= 1 && Math.abs(y + h / 2 - row) <= 1, `${id}: let go at ${column}, ${row} its middle is at ${x + w / 2}, ${y + h / 2}`);
     };
     // Outside editing a link dragged by accident changes nothing.
-    await calendar.dragTo(page.locator(".board"), { targetPosition: { x: 40, y: 200 } });
+    await reachBar(page);
+    await calendar.dragTo(page.locator(".board"), { targetPosition: { x: 500, y: 200 } });
     assert.deepEqual(await cards(page), ["today", "todo", "note", "study"]);
     await edit(page);
+    await reachBar(page);
     await calendar.hover();
     await page.mouse.down();
     await page.mouse.move(to.x - 60, to.y - 60, { steps: 6 });

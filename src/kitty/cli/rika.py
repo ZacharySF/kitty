@@ -15,7 +15,7 @@ app.add_typer(rika_app, name="rika")
 
 @rika_app.callback()
 def _group() -> None:
-    """Keeps `files-and-omp` a command of its own while it is the only one."""
+    """What she may read, one switch a command."""
 
 
 @rika_app.command("files-and-omp")
@@ -34,3 +34,21 @@ def files_and_omp(
         console.print("Rika may read your files and agent chats. What she reads goes to the model she talks on.")
     else:
         console.print("Rika may not read your files and agent chats.")
+
+
+@rika_app.command("handwriting")
+def handwriting(
+    choice: Annotated[str, typer.Argument(help="on or off; without it, says which it is.")] = "",
+) -> None:
+    """Let the model read what you write by hand on drawing pages, as Settings → Rika does."""
+    from kitty.core.rika import hand
+
+    if choice not in ("", "on", "off"):
+        raise typer.BadParameter("Say on or off")
+    settings = _settings()
+    if choice:
+        hand.allow(settings, choice == "on")
+    if hand.allowed(settings):
+        console.print("What you write by hand is read. It goes to the model that reads it.")
+    else:
+        console.print("What you write by hand is not read.")

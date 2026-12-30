@@ -8,6 +8,8 @@ use serde_json::{json, Map, Value};
 
 use super::docs::{self, Result};
 use super::text::{head, length, quick_title, split, words};
+use crate::calendar::core::{occurrences, s, Obj, Range};
+use crate::ported::time::{Dt, DAY};
 
 pub const MAX_QUERY: usize = 300;
 pub const MAX_TOKENS: usize = 16;
@@ -169,7 +171,11 @@ pub fn synced(conn: &Connection) -> Result<()> {
 }
 
 /// `search.search`: ranked records for a typed query, one hit per record, with highlighted snippets.
-pub fn search(conn: &Connection, text: &str, limit: i64, kinds: Option<&[String]>, modules: &[String]) -> std::result::Result<Value, Error> {
+///
+/// `once` is for a list of `limit` lines (Rust only): events of one name, as a class's weekly series and its odd day are,
+/// are one hit where the name holds the words, the one that comes next (`next_event`); found by their text, they are
+/// where that is the same. Two notes of one name stay two.
+pub fn search(conn: &Connection, text: &str, limit: i64, kinds: Option<&[String]>, modules: &[String], once: bool) -> std::result::Result<Value, Error> {
     check_text(text)?;
     check_limit(limit)?;
     let kinds: Option<HashSet<String>> = kinds.map(|kinds| kinds.iter().cloned().collect());
@@ -183,16 +189,11 @@ pub fn search(conn: &Connection, text: &str, limit: i64, kinds: Option<&[String]
     let allowed = kind_filter(kinds.as_ref(), modules);
     let plans = plans(text, 12, 48);
     reading(conn, || {
-        struct Found {
-            rowid: i64,
-            plan: usize,
-            doc_title: String,
-            hit: Map<String, Value>,
-        }
-        let mut hits: Vec<Found> = Vec::new();
+        let mut hits: Vec<Value> = Vec::new();
+        let mut looks: HashSet<String> = HashSet::new();
         let mut seen: HashSet<String> = HashSet::new();
         let mut more = false;
-        for (index, plan) in plans.iter().enumerate() {
+        for plan in &plans {
             if more {
                 break;
             }
@@ -240,13 +241,42 @@ pub fn search(conn: &Connection, text: &str, limit: i64, kinds: Option<&[String]
                     break;
                 }
                 seen.insert(key);
+                let (rowid, doc_title): (i64, String) = (row.get("id")?, row.get("doc_title")?);
+                let (marked, mut snippet) = marks(conn, plan.table, &plan.query, rowid, plan.tokens)?;
+                // The record's title is marked where the hit document's own title is it (a page root,
+                // a job's title before " · company"); a block inside a page shows its page title plainly.
+                let rest = (!doc_title.is_empty()).then(|| title.strip_prefix(&doc_title)).flatten();
+                let named = rest.is_some() && marked.iter().any(|part| part[1] == Value::Bool(true));
+                let title_marks = if named {
+                    let mut parts = marked;
+                    if let Some(rest) = rest.filter(|rest| !rest.is_empty()) {
+                        parts.push(json!([rest, false]));
+                    }
+                    parts
+                } else {
+                    vec![json!([title, false])]
+                };
+                let mut ident = ident;
+                if once && kind == "calendar_event" {
+                    if !looks.insert(json!([title, if named { Value::Null } else { json!(snippet) }]).to_string()) {
+                        continue;
+                    }
+                    if named {
+                        if let Some((rowid, reference)) = next_event(conn, plan, &title, &allowed, modules)? {
+                            ident = Value::String(reference);
+                            snippet = marks(conn, plan.table, &plan.query, rowid, plan.tokens)?.1;
+                        }
+                    }
+                }
                 let mut hit = Map::new();
                 hit.insert("kind".into(), Value::String(kind.clone()));
                 hit.insert("id".into(), ident);
                 hit.insert("title".into(), Value::String(title));
                 hit.insert("view".into(), Value::String(view(&kind).into()));
                 hit.insert("match".into(), Value::String(plan.matched.into()));
-                hits.push(Found { rowid: row.get("id")?, plan: index, doc_title: row.get("doc_title")?, hit });
+                hit.insert("title_marks".into(), Value::Array(title_marks));
+                hit.insert("snippet".into(), Value::Array(snippet));
+                hits.push(Value::Object(hit));
             }
         }
         let mut total = hits.len() as i64;
@@ -258,30 +288,31 @@ pub fn search(conn: &Connection, text: &str, limit: i64, kinds: Option<&[String]
             total = conn.query_row(&format!("SELECT COUNT(*) FROM ({})", union.join(" UNION ")),
                                    params_from_iter(plans.iter().map(|plan| plan.query.as_str())), |row| row.get(0))?;
         }
-        let mut result = Vec::new();
-        for Found { rowid, plan, doc_title, mut hit } in hits {
-            let plan = &plans[plan];
-            let (title, snippet) = marks(conn, plan.table, &plan.query, rowid, plan.tokens)?;
-            let whole = hit["title"].as_str().unwrap_or("").to_owned();
-            // The record's title is marked where the hit document's own title is it (a page root,
-            // a job's title before " · company"); a block inside a page shows its page title plainly.
-            let rest = (!doc_title.is_empty() && whole.starts_with(&doc_title)).then(|| &whole[doc_title.len()..]);
-            let marked = rest.is_some() && title.iter().any(|part| part[1] == Value::Bool(true));
-            let title_marks = if marked {
-                let mut parts = title;
-                if let Some(rest) = rest.filter(|rest| !rest.is_empty()) {
-                    parts.push(json!([rest, false]));
-                }
-                parts
-            } else {
-                vec![json!([whole, false])]
-            };
-            hit.insert("title_marks".into(), Value::Array(title_marks));
-            hit.insert("snippet".into(), Value::Array(snippet));
-            result.push(Value::Object(hit));
-        }
-        Ok(json!({ "query": text, "hits": result, "total": total, "truncated": more }))
+        Ok(json!({ "query": text, "hits": hits, "total": total, "truncated": more }))
     })
+}
+
+/// Of the matching events called `title`, the one going on or coming next, else the one that was last: its document and
+/// id. None when there is but one, and when none of them is within two years.
+fn next_event(conn: &Connection, plan: &Plan, title: &str, allowed: &str, modules: &[String]) -> Result<Option<(i64, String)>> {
+    let sql = format!("SELECT d.id,d.ref FROM {table} JOIN search_docs d ON d.id={table}.rowid LEFT JOIN blocks r ON d.kind='block' AND r.id=d.page_id
+    WHERE {table} MATCH ? AND d.kind='calendar_event' AND d.label=? AND ({allowed})", table = plan.table);
+    let mut alike: Vec<(i64, String)> = conn.prepare(&sql)?
+        .query_map([plan.query.as_str(), title], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    if alike.len() < 2 {
+        return Ok(None);
+    }
+    let now = Dt::now_utc();
+    let range = Range { search: title, calendar_id: None, include_hidden: true, applyai: modules.iter().any(|module| module == "applyai") };
+    let place = |event: &Obj| alike.iter().position(|(_, reference)| event["id"].as_str() == Some(reference));
+    let within = |from: i64, to: i64| {
+        let [from, to] = [from, to].map(|days| s(&now.add(days * DAY).expect("in range").isoformat()));
+        // A calendar that cannot be read says so on its own page; here the best match stands.
+        occurrences(conn, &from, &to, &range).unwrap_or_default()
+    };
+    let found = within(0, 740).iter().find_map(place).or_else(|| within(-740, 0).iter().rev().find_map(place));
+    Ok(found.map(|at| alike.swap_remove(at)))
 }
 
 const BLOCK_WHERE: &str = "d.kind='block' AND r.deleted_at IS NULL AND r.type IN ('page','document','quick_note','sheet')";

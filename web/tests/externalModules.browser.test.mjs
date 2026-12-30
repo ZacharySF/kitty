@@ -18,6 +18,7 @@ import { createServer } from "vite";
 import { chromium } from "playwright-core";
 import { routeBuild } from "./buildRoutes.mjs";
 import { announcement, authorize, exchange } from "./kittyServer.js";
+import { goTo } from "./app.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const repository = fileURLToPath(new URL("../..", import.meta.url));
@@ -319,7 +320,7 @@ describe("active add-on views", () => {
     await places.getByRole("link", { name: "Fake study" }).waitFor();
     const names = (await places.getByRole("link").allInnerTexts()).map((name) => name.trim());
     assert.equal(names.indexOf("Fake study"), names.indexOf("Study") - 1, "the add-on placed first does not lead its section");
-    await places.getByRole("link", { name: "Fake study" }).click();
+    await goTo(page, "Fake study");
     await page.getByText("rika-fake 0.1.0 says hi").waitFor();
     assert.equal(await page.evaluate(() => location.hash), "#m/rika-fake/fake");
     assert.equal(await page.title(), "Fake study · rika!");

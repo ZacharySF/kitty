@@ -379,7 +379,8 @@ pub fn save_page(conn: &Connection, number: i64, revision: &Value, document: &Va
             ops.push(json!({"op": "text", "id": root.id, "text": title}));
         }
         ops.push(json!({"op": "set", "id": root.id, "props": {"revision": rev + 1}}));
-        apply(conn, ops, Some(revision_base(&root.id, rev)))
+        apply(conn, ops, Some(revision_base(&root.id, rev)))?;
+        super::hand::saved(conn, &root.id, &normalized)
     })?;
     Ok(json!({"revision": rev + 1}))
 }

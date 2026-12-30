@@ -32,6 +32,7 @@ import json
 import re
 import subprocess
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from kitty.core.rika import omp, router
@@ -41,6 +42,8 @@ PROVIDERS = ("openrouter", "omp")
 #: omp's model for each tier when none is chosen: Claude, which a Claude subscription covers.
 OMP_DEFAULTS = {"fast": "anthropic/claude-haiku-5-5", "standard": "anthropic/claude-sonnet-5-5",
                 "deep": "anthropic/claude-opus-5-5"}
+#: The families of strong models that read a formula well, best first (two that differ make the second opinion).
+STRONG = ("fable", "opus", "gemini-pro", "gpt")
 #: How hard Rika thinks before answering, as in Claude's own apps.
 THINKING = ("off", "low", "medium", "high", "max")
 #: The levels an OpenRouter model that accepts ``reasoning`` is offered.
@@ -160,25 +163,52 @@ def auto_thinking(app, conn, found: list[dict]) -> list[str]:
     return [level for level in THINKING if all(level in levels[model] for model in tiers)]
 
 
+def _sighted(app, conn) -> tuple[dict[str, dict], Callable[[str], bool]]:
+    """The brain's models by id, and whether one of them reads pictures. A model the brain does not list is trusted to
+    read them, as it is to answer at all."""
+    listed = {entry["id"]: entry for entry in (_omp_catalog(OMP_CATALOG_KEPT) if load(app.settings).provider == "omp" else catalog(app, conn))}
+    return listed, lambda model: model not in listed or listed[model]["pictures"]
+
+
 def picture_model(app, conn, tier: str) -> str:
-    """The model for a request on `tier` that holds pictures; ValueError says why there is none.
-    A model the brain does not list is trusted to read them, as it is to answer at all."""
+    """The model for a request on `tier` that holds pictures; ValueError says why there is none."""
     chosen = load(app.settings)
-    listed = {entry["id"]: entry for entry in (_omp_catalog(OMP_CATALOG_KEPT) if chosen.provider == "omp" else catalog(app, conn))}
-
-    def reads(model: str) -> bool:
-        return model not in listed or listed[model]["pictures"]
-
+    listed, reads = _sighted(app, conn)
     if chosen.model:
         if not reads(chosen.model):
             raise ValueError(f"{listed[chosen.model]['label']} can't read pictures. Choose Auto or another model.")
         return chosen.model
+    return _tier_model(app, conn, tier, reads)
+
+
+def _tier_model(app, conn, tier: str, reads: Callable[[str], bool]) -> str:
     tiers = tier_models(app, conn)
     at = TIERS.index(tier)
     for one in (*TIERS[at:], *reversed(TIERS[:at])):
         if reads(tiers[one]):
             return tiers[one]
     raise ValueError("None of Rika's models reads pictures. Choose another in Settings → Rika.")
+
+
+def readers(app, conn) -> tuple[str, list[str]]:
+    """Who reads handwriting (:mod:`kitty.core.rika.hand`): the small model for words, and for formulas one or two
+    different strong ones. The second is omp's newest of another family behind the deep tier's own sign-in, else the
+    standard tier's; the model pinned for her chat has no say. ValueError: none reads pictures."""
+    listed, reads = _sighted(app, conn)
+    small, first, standard = (_tier_model(app, conn, tier, reads) for tier in ("fast", "deep", "standard"))
+    home = first.rpartition("/")[0]
+    # OpenRouter charges by the model: there it is one he chose.
+    for family in STRONG if load(app.settings).provider == "omp" else ():
+        if family in first:
+            continue
+        found = [model for model in listed if model.rpartition("/")[0] == home and family in model and reads(model)]
+        if found:
+            return small, [first, max(found, key=_version)]
+    return small, [first, standard] if standard != first else [first]
+
+
+def _version(model: str) -> list[int]:
+    return [int(part) for part in re.findall(r"\d+", model.rpartition("/")[2])]
 
 
 def _omp_catalog(reused: float = OMP_CATALOG_TTL) -> list[dict]:

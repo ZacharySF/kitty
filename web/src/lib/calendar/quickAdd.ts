@@ -1,4 +1,5 @@
-import { parseQuickEvent } from "./quickParse";
+import { addDays } from "./dates.ts";
+import { parseQuickEvent } from "./quickParse.ts";
 
 /** Where a quick add starts before anything is typed: the selected day, or a clicked slot or range. */
 export type QuickSlot = {
@@ -8,8 +9,6 @@ export type QuickSlot = {
   end?: string;
 };
 
-export type QuickKind = "event" | "task";
-
 export type QuickPlan = {
   title: string;
   /** `YYYY-MM-DD`. */
@@ -18,6 +17,8 @@ export type QuickPlan = {
   start: number | null;
   /** Minutes since `day`'s midnight (may pass 1440); null when untimed. */
   end: number | null;
+  /** "all day" was said. */
+  whole: boolean;
   /** Exclusive end day for an untimed multi-day range. */
   endDay: string;
   where: string;
@@ -27,26 +28,21 @@ export type QuickPlan = {
 };
 
 const minutesOf = (wall: string) => Number(wall.slice(11, 13)) * 60 + Number(wall.slice(14, 16));
-const dayAfter = (day: string) => {
-  const d = new Date(`${day}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + 1);
-  return d.toISOString().slice(0, 10);
-};
 
-/** The typed phrase wins; the slot fills whatever it leaves out (an hour when only a start is known). */
-export function planQuick(text: string, today: string, slot: QuickSlot): QuickPlan {
-  const parsed = parseQuickEvent(text, today);
+/** The typed phrase wins, its weekdays counted from the day `from` on; the slot fills whatever it leaves out (an hour when only a start is known). */
+export function planQuick(text: string, today: string, slot: QuickSlot, from: string): QuickPlan {
+  const parsed = parseQuickEvent(text, today, from);
   const timedSlot = slot.start.length > 10;
   const slotLength = timedSlot && slot.end && slot.end.length > 10
     ? (Date.parse(`${slot.end}:00Z`) - Date.parse(`${slot.start}:00Z`)) / 60000
     : 60;
   const day = parsed.date ?? slot.start.slice(0, 10);
-  const start = parsed.start ?? (timedSlot ? minutesOf(slot.start) : null);
+  const start = parsed.whole ? null : parsed.start ?? (timedSlot ? minutesOf(slot.start) : null);
   const end = start === null ? null
     : parsed.end !== null && parsed.end > start ? parsed.end
     : start + (parsed.minutes ?? (parsed.start === null ? slotLength : 60));
-  const endDay = start === null && !parsed.date && slot.end && slot.end.length === 10 ? slot.end : dayAfter(day);
-  return { title: parsed.title, day, start, end, endDay, where: parsed.where, rrule: parsed.rrule, repeat: parsed.repeat };
+  const endDay = start === null && !parsed.date && slot.end && slot.end.length === 10 ? slot.end : addDays(day, 1);
+  return { title: parsed.title, day, start, end, whole: parsed.whole, endDay, where: parsed.where, rrule: parsed.rrule, repeat: parsed.repeat };
 }
 
 /** Wall time `YYYY-MM-DDTHH:MM` that is `minutes` after `day`'s midnight. */

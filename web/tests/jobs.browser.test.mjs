@@ -10,7 +10,8 @@ import { createServer as createNetServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 import { chromium } from "playwright-core";
-import { routeBuild } from "./buildRoutes.mjs";
+import { openSearch } from "./app.mjs";
+import { patchReply, routeBuild } from "./buildRoutes.mjs";
 import { announcement, authorize, exchange } from "./kittyServer.js";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -200,7 +201,7 @@ test("a long list loads as it is scrolled, and the open job shows what the posti
   await context.close();
 });
 
-test("filters narrow the list, say how many each choice shows, stay after a restart, and the bell tells what is new to them", async () => {
+test("filters narrow the list, say how many each choice shows, stay after a restart, and a notification tells what is new to them", async () => {
   const { page, problems, context } = await open("sources", { setup: (context) => context.clock.install() });
   await add(page, "Chip Intern, Summer 2027", { description: "Verilog. Pay: $40 to $55 per hour. For college juniors. Must be a U.S. citizen." });
   await add(page, "Web Intern, Fall 2027", { description: "JavaScript. Pay: $25 per hour, 12 week internship.", location: "Remote" });
@@ -232,20 +233,21 @@ test("filters narrow the list, say how many each choice shows, stay after a rest
   await on.waitFor({ state: "detached" });
   await rows(page).filter({ hasText: "Web Intern" }).waitFor();
 
-  // Something new that passes the alert reaches the bell, which opens it.
+  // Something new that passes the alert is news in the search field, which opens it.
   await new Promise((done) => setTimeout(done, 1100));
   await add(page, "Verification Intern, Summer 2027", { description: "UVM. Pay: $60 per hour." });
   await add(page, "Cheap Intern, Summer 2027", { description: "Pay: $15 per hour." });
   await page.clock.fastForward(6 * 60_000);
-  await page.getByRole("button", { name: /^Notifications/ }).click();
-  await page.getByRole("dialog", { name: "Notifications" }).getByRole("button", { name: /^1 new job.*Summer 2027, \$30 an hour or more/ }).click();
+  await openSearch(page);
+  await page.getByRole("option", { name: /^1 new job.*Summer 2027, \$30 an hour or more/ }).click();
   await on.getByRole("button", { name: "Remove $30 an hour or more" }).waitFor();
   await rows(page).first().getByText("Verification Intern, Summer 2027", { exact: true }).waitFor();
-  assert.deepEqual(await rows(page).locator("b").allInnerTexts(), ["Verification Intern, Summer 2027", "Chip Intern, Summer 2027"]);
+  // Not innerText: a row out of sight is not drawn.
+  assert.deepEqual(await rows(page).locator("b").allTextContents(), ["Verification Intern, Summer 2027", "Chip Intern, Summer 2027"]);
   await page.clock.fastForward(6 * 60_000);
-  await page.getByRole("button", { name: /^Notifications/ }).click();
-  await page.getByRole("dialog", { name: "Notifications" }).waitFor();
-  assert.equal(await page.getByRole("dialog", { name: "Notifications" }).getByText(/new job/).count(), 0, "it was looked at");
+  await openSearch(page);
+  await page.getByRole("option", { name: "Settings", exact: true }).waitFor();
+  assert.equal(await page.getByRole("option", { name: /new job/ }).count(), 0, "it was looked at");
   assert.deepEqual(problems, []);
   await context.close();
 });
@@ -284,8 +286,7 @@ test("Rank with AI asks how many and the most it can cost, and never spends more
   const { page, problems, context } = await open("jobs", { setup: async (context) => {
     const task = (result) => ({ task: { id: "b".repeat(32), kind: "triage", status: "completed", started_at: "", finished_at: "", result, error: null } });
     await context.route("**/api/bootstrap", async (route) => {
-      const response = await route.fetch();
-      await route.fulfill({ response, json: { ...await response.json(), demo: false } });
+      await patchReply(route, (body) => ({ ...body, demo: false }));
     });
     await context.route("**/api/triage", (route) => route.fulfill({ json: { model: "claude-x", cap_usd: 5, first_pass: null, batches: true, tracks: [], pending: [] } }));
     await context.route("**/api/triage/*", (route) => {
@@ -311,8 +312,7 @@ async function openApply(state) {
   const calls = [];
   const opened = await open("queue", { setup: async (context) => {
     await context.route("**/api/bootstrap", async (route) => {
-      const response = await route.fetch();
-      await route.fulfill({ response, json: { ...await response.json(), demo: false } });
+      await patchReply(route, (body) => ({ ...body, demo: false }));
     });
     await context.route(/\/api\/jobs\?/, (route) => {
       const params = new URL(route.request().url()).searchParams;

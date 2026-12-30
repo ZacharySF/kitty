@@ -1,6 +1,6 @@
 /**
  * `GET /api/search` (the full-text index, kitty.core.search): its hits, what each one is
- * called in the palette, and where opening it goes. Pure, so node tests cover it.
+ * called in the search field's list, and where opening it goes. Pure, so node tests cover it.
  */
 import type { View } from "./workspace";
 
@@ -15,7 +15,8 @@ export type SearchHit = {
   view: View;
   match: "word" | "substring";
 };
-export type SearchResult = { query: string; hits: SearchHit[]; total: number; truncated: boolean };
+/** `hand`: the pages it was written on by hand, while Settings → Rika → Handwriting is on (server/src/notes/hand.rs). */
+export type SearchResult = { query: string; hits: SearchHit[]; total: number; truncated: boolean; hand?: { line: number; page: number; title: string; text: string }[] };
 
 const KINDS: Record<string, { label: string; icon: string }> = {
   note_page: { label: "Note", icon: "notes" },
@@ -31,8 +32,9 @@ const KINDS: Record<string, { label: string; icon: string }> = {
   job: { label: "Job", icon: "jobs" },
 };
 
+/** `limit` hits; events of one name come once, as the next of them. */
 export function searchPath(text: string, limit: number): string {
-  return `/search?q=${encodeURIComponent(text)}&limit=${limit}`;
+  return `/search?q=${encodeURIComponent(text)}&limit=${limit}&once=1`;
 }
 
 export function hitLabel(hit: SearchHit): string {
@@ -69,7 +71,7 @@ export function hitTarget(hit: SearchHit):
   return { view: hit.view };
 }
 
-/** One line of the palette. `rank` is how well its name fits what was typed (`nameRank`); a found record has none. */
+/** One line of what was found. `rank` is how well its name fits what was typed (`nameRank`); a found record has none. */
 export type Row = { group: "Pages" | "Your things" | "Actions"; label: string; meta: string; icon: string; run: () => void; marks: Segment[]; snippet?: Segment[]; rank?: number };
 
 /** How well a name fits: 0 it starts with the text, 1 one of its words does, 2 it holds it, -1 not at all. */
@@ -95,7 +97,7 @@ const FOUND = 1.5;
  * At most `limit` rows in groups, the group with the best match first. Within a group the best comes first; every group
  * keeps a share, so pages never crowd out your notes.
  */
-export function paletteGroups(rows: Row[], limit: number): { label: Row["group"]; rows: Row[] }[] {
+export function searchGroups(rows: Row[], limit: number): { label: Row["group"]; rows: Row[] }[] {
   const score = (row: Row) => row.rank ?? FOUND;
   const groups = (["Pages", "Actions", "Your things"] as const)
     .map((label) => ({ label, rows: rows.filter((row) => row.group === label && score(row) >= 0).sort((a, b) => score(a) - score(b)) }))

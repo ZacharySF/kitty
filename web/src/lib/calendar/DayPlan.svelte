@@ -14,7 +14,7 @@
 
 <script lang="ts">
   import { PLAN_END, PLAN_LENGTH, PLAN_START } from "./plan";
-  import { clock12 as clock } from "./dates";
+  import { clock12 as clock, clockOf } from "./dates";
   import EventDelete from "./EventDelete.svelte";
   import TaskCheck from "./TaskCheck.svelte";
 
@@ -28,7 +28,7 @@
     onplan: (id: string) => void;
     onunplan: (id: string) => void;
   } = $props();
-  /** An hour's height in px, the week grid's. */
+  /** An hour's height in px. */
   const HOUR = 72;
   const hours = Array.from({ length: (PLAN_END - PLAN_START) / 60 }, (_, i) => PLAN_START / 60 + i);
   const top = (m: number) => ((Math.max(PLAN_START, Math.min(PLAN_END, m)) - PLAN_START) / 60) * HOUR;
@@ -39,7 +39,7 @@
   <div class="hours">
     <div class="timeline" style:height={`${hours.length * HOUR}px`}>
       {#each hours as hr (hr)}
-        <span class="hr" class:hidden={live !== null && Math.abs(hr * 60 - live) < 20} style:top={`${top(hr * 60)}px`}>{clock(hr * 60)}</span>
+        <span class="hr" class:hidden={live !== null && Math.abs(hr * 60 - live) < 20} style:top={`${top(hr * 60)}px`}>{(hr + 11) % 12 + 1}</span>
       {/each}
       {#each events as e (e.key)}
         {#if e.end > PLAN_START && e.start < PLAN_END}
@@ -59,7 +59,7 @@
           <EventDelete title={t.task.title} ondelete={t.ondelete} />
         </div>
       {/each}
-      {#if live !== null}<div class="now" style:top={`${top(live)}px`} aria-hidden="true"><span>{clock(live)}</span></div>{/if}
+      {#if live !== null}<div class="now" style:top={`${top(live)}px`} aria-hidden="true"><span>{clockOf(live)}</span></div>{/if}
     </div>
   </div>
   <div class="tasks">
@@ -85,7 +85,7 @@
 </section>
 
 <style>
-  /* The grid's hours, blocks and now line on the left; the tasks to place on the right, a hairline apart. */
+  /* The day's hours on the left; the tasks to place on the right. */
   .plan {
     display: grid;
     flex: 1;
@@ -104,20 +104,14 @@
     padding: 12px 0;
     scrollbar-width: none;
   }
-  .tasks {
-    border-left: 1px solid var(--hairline);
-  }
   .timeline {
     position: relative;
     margin-left: var(--gutter);
-    border-left: 1px solid var(--grid-line);
-    background-image: linear-gradient(to bottom, var(--hairline) 1px, transparent 1px);
-    background-size: 100% 72px;
   }
   .hr,
   .now span {
     position: absolute;
-    right: calc(100% + 10px);
+    left: -40px;
     font-size: var(--fs-label);
     line-height: 1;
     white-space: nowrap;
@@ -125,7 +119,7 @@
     transform: translateY(-50%);
   }
   .hr {
-    color: var(--muted);
+    color: var(--subtle);
   }
   .hr.hidden {
     visibility: hidden;
@@ -256,7 +250,6 @@
     }
     .tasks {
       order: -1;
-      border-left: 0;
     }
   }
 </style>

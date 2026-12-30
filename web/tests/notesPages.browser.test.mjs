@@ -1,7 +1,7 @@
 // Notes in the real app: one list of everything written, pages from making one to restoring it, the canvas, and quick notes.
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { DESKTOP, PHONE, rect, startApp } from "./app.mjs";
+import { DESKTOP, goTo, openSearch, PHONE, rect, startApp } from "./app.mjs";
 
 let app;
 let open;
@@ -74,7 +74,7 @@ describe("notes pages", () => {
     await until(async () => (await at()) === first && /day, /.test(await title(page).inputValue({ timeout: 200 }).catch(() => "")), "a link opened the page");
     // Notes by itself shows what was open last.
     await page.goto(new URL("#today", app.base).href);
-    await page.getByRole("navigation", { name: "Places" }).getByRole("link", { name: "Notes", exact: true }).click();
+    await goTo(page, "Notes");
     await until(async () => (await at()) === first, "Notes did not come back to the page");
     assert.deepEqual(problems, []);
     await context.close();
@@ -118,15 +118,15 @@ describe("notes pages", () => {
     const current = await title(page).inputValue();
     await makePage(page, "Second page");
     await row(page, current).first().click({ button: "middle" });
-    await page.getByRole("button", { name: "Tabs, 2 open" }).waitFor();
     await shows(page, current);
     await page.keyboard.press("Control+Tab");
     await shows(page, "Second page");
     await page.locator('[data-view="notes"]:not([hidden]) button.row', { has: page.locator("strong", { hasText: current }) }).first().click();
     await shows(page, current);
-    await page.getByRole("button", { name: /^Tabs/ }).click();
+    await page.keyboard.press("Control+o");
     const switcher = page.getByRole("dialog", { name: "Open tabs" });
-    assert.deepEqual(await switcher.locator(".tab-name").allTextContents(), ["Second page", current], "a second copy opened, or a tab has another name");
+    await switcher.waitFor();
+    assert.deepEqual(await switcher.locator("[data-tab-card] .name").allTextContents(), ["Second page", current], "a second copy opened, or a tab has another name");
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -240,6 +240,52 @@ describe("notes canvas tools", () => {
     await context.close();
   });
 
+  test("a page that is only drawn opens on the canvas, one with only words as text, and any other in the mode there is", async () => {
+    const book = (await app.kitty.request("/notes/notebooks", { title: "Synthetic drawings" })).id;
+    const kept = async (name, { ink, text }) => {
+      const made = await app.kitty.request("/notes/pages", { notebook_id: book, title: name });
+      if (ink) {
+        const { document, revision } = await app.kitty.request(`/notes/pages/${made.id}`);
+        document.elements = [{ id: "line", kind: "pen", layer: "default", x: 100, y: 100, w: 200, h: 0, color: "#ffffff", fill: "none", width: 3, points: [[0, 0, 0.5], [200, 0, 0.5]] }];
+        await app.kitty.request(`/notes/pages/${made.id}`, { revision, title: name, document });
+      }
+      if (text) await app.kitty.request("/blocks/insert", { page: (await app.kitty.request(`/blocks/page?type=page&number=${made.id}`)).page_id, blocks: [{ type: "text", text }] });
+      return made.id;
+    };
+    const drawn = await kept("Only drawn", { ink: true }), words = await kept("Only words", { text: "Synthetic words" });
+    const both = await kept("Drawn and written", { ink: true, text: "Synthetic words" }), neither = await kept("Nothing yet", {});
+    const { page, problems, context } = await open(`notes/${drawn}`, { viewport: DESKTOP });
+    const mode = () => page.locator('[role="group"][aria-label="Page mode"] button[aria-pressed="true"]').first().getAttribute("aria-label");
+    const at = async (name, want) => { await until(async () => (await page.getByLabel("Page title").first().inputValue()) === name && (await mode()) === want, `${name} is open in ${want}`); };
+    const go = (id) => page.evaluate((id) => { location.hash = `#notes/${id}`; }, id);
+    await at("Only drawn", "Canvas");
+    await page.getByLabel(/^Infinite drawing canvas/).waitFor();
+    await page.reload();
+    await at("Only drawn", "Canvas");
+    await go(neither); await at("Nothing yet", "Canvas");
+    await go(both); await at("Drawn and written", "Canvas");
+    await go(words); await at("Only words", "Text");
+    await go(both); await at("Drawn and written", "Text");
+    await go(neither); await at("Nothing yet", "Text");
+    // Back and forward go the same way, and the mode chosen on a page is not taken back while it is open.
+    await page.goBack(); await at("Drawn and written", "Text");
+    await go(drawn); await at("Only drawn", "Canvas");
+    await page.goBack(); await at("Drawn and written", "Canvas");
+    await page.goForward(); await at("Only drawn", "Canvas");
+    await page.getByRole("group", { name: "Page mode" }).getByRole("button", { name: "Text", exact: true }).click();
+    await page.waitForTimeout(300);
+    await at("Only drawn", "Text");
+    // The whole screen stays when the page chosen at its top edge is a drawing.
+    await go(words); await at("Only words", "Text");
+    const wide = async () => (await rect(page.locator('[data-kitty-panel="page"]'))).width;
+    await page.locator(".page-head").getByRole("button", { name: "Full screen", exact: true }).click();
+    await until(async () => (await wide()) >= DESKTOP.width - 2, "the page fills the window");
+    await page.locator("nav.beside").getByRole("button", { name: "Only drawn" }).dispatchEvent("click"); await at("Only drawn", "Canvas");
+    assert.ok((await wide()) >= DESKTOP.width - 2, "full screen ended");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
   test("canvas fullscreen keeps the same bottom pill instead of a second toolbar", async () => {
     const { page, problems, context } = await onPage({ viewport: { width: 1280, height: 850 } });
     await openCanvas(page);
@@ -313,11 +359,11 @@ describe("notes canvas background", () => {
       for (let i = 0; i < data.length; i += 4) seen.add(`#${[data[i], data[i + 1], data[i + 2]].map((c) => c.toString(16).padStart(2, "0")).join("")}`);
       return { colours: [...seen], void: getComputedStyle(document.documentElement).getPropertyValue("--solid-void").trim().toLowerCase() };
     });
-    // While the page was in text mode the hidden stage measured nothing and the canvas kept its
-    // 200px minimum; sample once it has been resized to fill the shown stage.
+    // While the page was in text mode the hidden stage measured nothing and the canvas was one pixel
+    // wide; sample once its pixels fill the shown stage.
     await page.waitForFunction(() => {
       const node = document.querySelector("canvas[aria-label^='Infinite drawing canvas']");
-      return node?.width > 0 && node.getBoundingClientRect().width > 0 && Math.abs(node.getBoundingClientRect().width - node.closest(".canvas-stage").clientWidth) < 1;
+      return node?.width > 1 && Math.abs(node.width / devicePixelRatio - node.getBoundingClientRect().width) < 1 && Math.abs(node.getBoundingClientRect().width - node.closest(".canvas-stage").clientWidth) < 1;
     });
     const kitty = await sample();
     assert.deepEqual(kitty.colours, [kitty.void], "the empty canvas is not one flat void colour (grid, dots or nebula showed)");
@@ -539,9 +585,9 @@ describe("nothing is lost or in the way", () => {
     await page.getByRole("button", { name: "All notes", exact: true }).click();
     await list(page).waitFor();
     // Search finds the one that is open behind the list.
-    await page.keyboard.press("Control+k");
-    await page.getByRole("dialog").getByRole("combobox").fill("Linked on a phone");
-    await page.getByRole("option", { name: /Linked on a phone/ }).first().click();
+    await (await openSearch(page)).fill("Linked on a phone");
+    // By its start: Rika's row has the words too, and is there before the index has answered.
+    await page.getByRole("option", { name: /^Linked on a phone/ }).first().click();
     await quickText(page).waitFor();
     await page.getByRole("button", { name: "All notes", exact: true }).click();
     await page.route("**/api/notes", (route) => route.fulfill({ status: 500, json: { error: "Synthetic loading failure" } }));

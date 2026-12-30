@@ -1,11 +1,13 @@
 //! Search over the full-text index (`kitty.core.search`): `GET /api/search`, answered here.
 //!
-//! `GET /api/search?q=<text>[&limit=1-200][&kinds=note_page,job,...]` answers
+//! `GET /api/search?q=<text>[&limit=1-200][&kinds=note_page,job,...][&once=1]` answers
 //! `{query, hits: [{kind, id, title, view, match, title_marks, snippet}], total, truncated}`;
-//! `title_marks` and `snippet` are `[[text, is_hit], ...]` segments. Only the kinds of the
+//! `title_marks` and `snippet` are `[[text, is_hit], ...]` segments. `once=1` makes events of one name one
+//! hit. Only the kinds of the
 //! active modules are searched (jobs and ApplyAI calendar copies need ApplyAI; everything else
 //! the workspace module). Every query first folds the `search_pending` queue (`sync`), so it
-//! covers every committed write, the worker's included.
+//! covers every committed write, the worker's included. While Settings → Rika → Handwriting is on, a list (`once=1`) also
+//! has `hand`, the pages it was written on by hand (crate::notes::hand): beside the hits, so it takes no title's place.
 //!
 //! The index, its documents and its queries are the same as Python's (`docs`, `query`), checked
 //! by tests/test_search_parity.py; `rika-server search ...` (test-only) runs them on a database.
@@ -21,6 +23,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::modules::Workspace;
+use crate::notes::hand;
 use web::{fail, Failure};
 
 pub const PATH: &str = "/api/search";
@@ -38,10 +41,11 @@ fn refused(error: query::Error) -> Failure {
 }
 
 /// `web_search.get`.
-pub async fn answer(db_path: &Path, workspace: &Workspace, forward_target: &str) -> Result<Value, Failure> {
+pub async fn answer(db_path: &Path, root: &Path, workspace: &Workspace, forward_target: &str) -> Result<Value, Failure> {
     let target = web::query_of(forward_target)?;
-    if target.query.iter().any(|(name, _)| !matches!(name.as_str(), "q" | "limit" | "kinds")) || target.get("q").is_none() {
-        return Err(fail(400, "Search takes q and optional limit and kinds"));
+    if target.query.iter().any(|(name, _)| !matches!(name.as_str(), "q" | "limit" | "kinds" | "once")) || target.get("q").is_none()
+        || target.get("once").is_some_and(|once| once != "1") {
+        return Err(fail(400, "Search takes q and optional limit, kinds and once=1"));
     }
     let limit = target.get("limit").unwrap_or("20");
     let digits = limit.as_bytes();
@@ -52,12 +56,19 @@ pub async fn answer(db_path: &Path, workspace: &Workspace, forward_target: &str)
     let kinds: Option<Vec<String>> = target.get("kinds").map(|kinds| kinds.split(',').map(str::to_owned).collect());
     let text = target.get("q").expect("checked above").to_owned();
     tokio::task::block_in_place(|| {
-        web::workspace(db_path).with(|conn| query::search(conn, &text, limit, kinds.as_deref(), &workspace.active).map_err(refused))
+        web::workspace(db_path).with(|conn| {
+            let once = target.get("once").is_some();
+            let mut found = query::search(conn, &text, limit, kinds.as_deref(), &workspace.active, once).map_err(refused)?;
+            if once && workspace.active.iter().any(|module| module == "workspace") && hand::allowed(root) {
+                found["hand"] = hand::search(conn, &text).map_err(|fault| fail(fault.status, fault.message))?.into();
+            }
+            Ok(found)
+        })
     })
 }
 
 /// `rika-server search DB` (test-only): `search.search` on one database for every line of
-/// stdin, `{"q", "limit", "kinds", "modules"}` (kinds may be null), printing one answer (or
+/// stdin, `{"q", "limit", "kinds", "modules", "once"}` (kinds may be null), printing one answer (or
 /// `{"error"}` for a refusal) per line, for tests/test_search_parity.py.
 pub fn search_command(args: &[String]) -> i32 {
     use std::io::BufRead;
@@ -84,7 +95,7 @@ pub fn search_command(args: &[String]) -> i32 {
         let limit = request["limit"].as_i64().unwrap_or(20);
         let kinds = strings(&request["kinds"]);
         let modules = strings(&request["modules"]).unwrap_or_default();
-        let answer = match query::search(&conn, text, limit, kinds.as_deref(), &modules) {
+        let answer = match query::search(&conn, text, limit, kinds.as_deref(), &modules, request["once"] == Value::Bool(true)) {
             Ok(value) => value,
             Err(query::Error::Refused(query::Refused(message))) => serde_json::json!({ "error": message }),
             Err(query::Error::Failed(failure)) => {

@@ -6,7 +6,7 @@
   import PageActions from "../PageActions.svelte";
   import { useFocus } from "../rika/focus.svelte";
   import Select from "../ui/Select.svelte";
-  import { usePageMenu, usePageTabs, useWorkspaceContext } from "../workspaceContext.svelte";
+  import { usePageList, usePageMenu, usePageTabs, useWorkspaceContext } from "../workspaceContext.svelte";
   import { pdfPath } from "./api";
   import Begin from "./Begin.svelte";
   import BoardTab from "./BoardTab.svelte";
@@ -46,6 +46,7 @@
     desk.select(null);
     desk.tab = tab;
   }
+  usePageList(() => (!desk.start || versions.length ? { label: "resumes" } : null));
   usePageTabs(() => (versions.length ? { label: "Resumes", items: TABS, current: desk.tab, select: (id) => turn(id as Tab) } : null));
   usePageMenu(() => (versions.length ? [
     { label: "History", checked: desk.tab === "history", onselect: () => turn("history") },

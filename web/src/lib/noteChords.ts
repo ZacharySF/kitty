@@ -2,7 +2,7 @@
  *  Ctrl + Space opens enabled Math on home and search otherwise (Ctrl + K is search everywhere),
  *  Ctrl + Shift + Space edits home, Ctrl + N starts a note page, Ctrl + Shift + N a quick note. */
 type ChordKey = Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">;
-export type NoteChord = "palette" | "math" | "edit-home" | "new-note" | "quick-note";
+export type NoteChord = "search" | "math" | "edit-home" | "new-note" | "quick-note";
 
 /** What a chord does on `view`; null leaves it to the page (terminals and open dialogs keep every chord). */
 export function noteChord(event: ChordKey, view: string, guard: { terminal: boolean; modal: boolean; mathEnabled?: boolean }): NoteChord | null {
@@ -10,11 +10,11 @@ export function noteChord(event: ChordKey, view: string, guard: { terminal: bool
   // Ctrl + Space is Ctrl only (Cmd + Space is the macOS launcher); N and K take Cmd too.
   if (event.code === "Space") {
     if (!event.ctrlKey || event.metaKey) return null;
-    return event.shiftKey ? "edit-home" : view === "today" && guard.mathEnabled !== false ? "math" : "palette";
+    return event.shiftKey ? "edit-home" : view === "today" && guard.mathEnabled !== false ? "math" : "search";
   }
   if (!(event.ctrlKey || event.metaKey)) return null;
   const key = event.key.toLowerCase();
-  if (key === "k") return "palette";
+  if (key === "k") return "search";
   if (key === "n") return event.shiftKey ? "quick-note" : "new-note";
   return null;
 }

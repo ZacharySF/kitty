@@ -73,7 +73,3 @@ export type CalendarTask = {
   next_task?: CalendarTask | null;
   undo_id?: number;
 };
-
-/** What the open editor has not saved yet, drawn on the grid as it is typed. */
-export type EventDraft = Pick<CalendarEvent, "id" | "occurrence" | "title" | "calendar_id" | "subject_id" | "color" | "location"> &
-  { start?: string; end?: string };

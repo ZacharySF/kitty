@@ -35,7 +35,7 @@
 
 <header class="page-head">
   <div class="where">
-    {#if head.list}
+    {#if head.list?.toggle}
       {@const does = `${head.list.folded ? "Show" : "Hide"} the list of ${head.list.label}`}
       <button type="button" class="icon-button" aria-label={does} aria-keyshortcuts="]" title={`${does} · ]`} onclick={head.list.toggle}><Icon name={head.list.folded ? "sidebar-open" : "sidebar-close"} size={16} /></button>
     {/if}

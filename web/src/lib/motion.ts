@@ -8,7 +8,8 @@ type Pack = typeof import("./animations/index");
 let pack: Pack | null = null;
 let wanted = false;
 
-const still = () => document.documentElement.dataset.motion === "reduced" || matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** Whether nothing may move: Settings' choice or the system's. */
+export const still = () => document.documentElement.dataset.motion === "reduced" || matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export async function setAnimations(on: boolean): Promise<void> {
   wanted = on;

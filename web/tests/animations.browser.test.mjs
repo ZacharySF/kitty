@@ -2,7 +2,7 @@
 // slides to the new place, and nothing moves when Motion is off.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { DESKTOP, startApp } from "./app.mjs";
+import { DESKTOP, goTo, reachBar, startApp } from "./app.mjs";
 
 let app;
 before(async () => { app = await startApp(); });
@@ -11,11 +11,13 @@ after(() => app?.stop());
 async function open(appearance = {}) {
   const opened = await app.open("goals", { viewport: DESKTOP, build: { ui: { animations: { on: true }, appearance } } });
   await opened.page.waitForFunction(() => document.documentElement.dataset.anim === "on");
-  await opened.page.locator(".page-body > *").first().waitFor();
+  // Goals itself, not what stands in its place while it loads: it rises too.
+  await opened.page.locator(".page-body > .goals").waitFor();
+  await opened.page.evaluate(() => Promise.all(document.querySelector(".page-body > .goals").getAnimations().map((animation) => animation.finished)));
   // Everything that starts moving from here on, by what it is and what moves.
   await opened.page.evaluate(() => {
     window.__moved = [];
-    document.addEventListener("animationstart", (event) => window.__moved.push([event.animationName, event.target.matches(".page-body > *")]), true);
+    document.addEventListener("animationstart", (event) => window.__moved.push([event.animationName, event.target.matches(".page-body > *"), `${event.target.className} ${event.target.getAttribute("aria-label")}`]), true);
   });
   return opened;
 }
@@ -26,12 +28,12 @@ const moving = (page) => page.evaluate(() => document.getAnimations().filter((an
 
 test("a page rises into place once, and then nothing on it moves", async () => {
   const { page, problems, context } = await open();
-  await place(page, "Flashcards").click();
+  await goTo(page, "Flashcards");
   await page.getByRole("heading", { level: 1, name: "Flashcards" }).waitFor();
   await page.waitForFunction(() => window.__moved.some(([name, isPage]) => isPage && name === "anim-rise"));
   await page.waitForTimeout(900);
   const rises = (await page.evaluate(() => window.__moved)).filter(([name, isPage]) => isPage && name === "anim-rise");
-  assert.equal(rises.length, 1, `the page arrived ${rises.length} times`);
+  assert.equal(rises.length, 1, `the page arrived ${rises.length} times: ${rises.map(([, , what]) => what).join(", ")}`);
   assert.equal(await moving(page), 0, "something is still moving after the page arrived");
   assert.deepEqual(problems, []);
   await context.close();
@@ -39,6 +41,7 @@ test("a page rises into place once, and then nothing on it moves", async () => {
 
 test("the marker of where you are slides to the new place, then is that place's own again", async () => {
   const { page, problems, context } = await open();
+  await reachBar(page);
   const target = await place(page, "Math").evaluate((node) => node.getBoundingClientRect().top);
   await page.evaluate(() => {
     window.__slides = [];
@@ -57,7 +60,7 @@ test("the marker of where you are slides to the new place, then is that place's 
 
 test("with Motion off nothing moves, and pages open all the same", async () => {
   const { page, problems, context } = await open({ motion: "reduced" });
-  await place(page, "Flashcards").click();
+  await goTo(page, "Flashcards");
   await page.getByRole("heading", { level: 1, name: "Flashcards" }).waitFor();
   await page.waitForTimeout(300);
   assert.equal(await moving(page), 0);

@@ -14,6 +14,8 @@ export const PANEL_ATTRIBUTE = "data-kitty-panel";
  */
 export const TERMINAL_ATTRIBUTE = "data-kitty-terminal";
 export const FULLSCREEN_ATTRIBUTE = "data-panel-fullscreen";
+/** On a page whose every letter is written into it (the calendar's line): bare F is a letter there. */
+export const WRITES_ATTRIBUTE = "data-writes";
 
 type FocusTarget = {
   tagName: string;
@@ -39,9 +41,11 @@ export function focusContext(target: unknown): FocusContext {
   return "other";
 }
 
-/** Whether the focus is in an open popover (ui/Popover.svelte). */
-function inMenu(target: unknown): boolean {
-  for (let node = isElement(target) ? target : null; node; node = node.parentElement) if (node.hasAttribute("popover")) return true;
+/** On a view while something small is open in it that Escape ends (what plays on a drawing page): that goes first. */
+export const ESCAPE_ATTRIBUTE = "data-kitty-escape";
+/** Whether Escape has something nearer to close: an open popover (ui/Popover.svelte), or what a view says. */
+function escapesFirst(target: unknown): boolean {
+  for (let node = isElement(target) ? target : null; node; node = node.parentElement) if (node.hasAttribute("popover") || node.hasAttribute(ESCAPE_ATTRIBUTE)) return true;
   return false;
 }
 
@@ -51,6 +55,8 @@ type PanelEnvironment = {
   view(): HTMLElement | null;
   /** The panel a page is as a whole (a terminal, what is open in Notes): what fills the screen instead of the page around it. */
   pagePanel(view: HTMLElement): HTMLElement | null;
+  /** Whether the page takes every letter typed on it. */
+  writes?(view: HTMLElement): boolean;
   blocked(): boolean;
   activeElement(): unknown;
   changed?(panel: HTMLElement | null): void;
@@ -103,9 +109,10 @@ export function createPanelFullscreen(env: PanelEnvironment): PanelFullscreen {
     const chord = event.ctrlKey && event.shiftKey;
     // Bare F never steals typing; Ctrl+F works everywhere but a terminal, the chord everywhere.
     const ctrlF = event.ctrlKey && !event.shiftKey && context !== "terminal";
-    const switching = f && (chord || ctrlF || (context === "other" && !event.ctrlKey && !event.shiftKey));
+    const letter = () => { const view = env.view(); return !!view && !!env.writes?.(view); };
+    const switching = f && (chord || ctrlF || (context === "other" && !event.ctrlKey && !event.shiftKey && !letter()));
     // An open menu closes first. While typing, the field sees Escape first too: what it leaves, the app hands to `exit`.
-    const escape = event.key === "Escape" && !event.ctrlKey && !event.shiftKey && current !== null && context !== "text" && !inMenu(event.target);
+    const escape = event.key === "Escape" && !event.ctrlKey && !event.shiftKey && current !== null && context !== "text" && !escapesFirst(event.target);
     if (!switching && !escape) return;
     if (!(current ?? panelFor(event.target))?.isConnected) return;
     // Own these keys before any view can reinterpret F as a page action.
@@ -149,6 +156,7 @@ export function installPanelFullscreen(win: Window, doc: Document) {
     root: doc.documentElement,
     view: () => doc.querySelector<HTMLElement>(`[${PANEL_ATTRIBUTE}="view"]:not([hidden])`),
     pagePanel: (view) => view.querySelector<HTMLElement>(`:scope > .page-body > [${PANEL_ATTRIBUTE}], :scope [${PANEL_ATTRIBUTE}="page"]`),
+    writes: (view) => view.querySelector(`[${WRITES_ATTRIBUTE}]`) !== null,
     blocked: () => Boolean(doc.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')),
     activeElement: () => doc.activeElement,
     changed: (panel) => {

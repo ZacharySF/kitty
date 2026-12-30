@@ -1,6 +1,6 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { PHONE, prefIs, rect, startApp } from "./app.mjs";
+import { openSearch, PHONE, prefIs, reachBar, rect, startApp } from "./app.mjs";
 
 let app;
 let open;
@@ -37,8 +37,9 @@ const LECTURE = { event_id: "ev-lecture", occurrence: "2026-11-01T09:00:00", min
 const FOLLOWUP = { id: 7001, kind: "followup", due_at: "2026-11-01T00:00:00Z", note: null, job_id: null, label: "Northwind Labs (demo) - Quant intern" };
 
 describe("notifications", () => {
-  const bell = (page) => page.getByRole("button", { name: /^Notifications/ });
-  const center = (page) => page.getByRole("dialog", { name: "Notifications" });
+  /** What is new, under the search field. */
+  const news = (page) => page.getByRole("group", { name: "New" });
+  const unread = (page, count) => page.waitForFunction((count) => (document.getElementById("search-news")?.textContent ?? "") === count, count ? `${count} new` : "");
 
   test("reminders from every source toast bottom-right; hover fans the stack out and pauses it; Snooze and Open act", async () => {
     let state;
@@ -106,42 +107,59 @@ describe("notifications", () => {
     await context.close();
   });
 
-  test("the bell counts what is unread and lists it newest first; opening, clearing and marking read act there and are remembered", async () => {
+  test("while something is new a dot stands in the search field, which lists it newest first; opening and clearing act there and are remembered", async () => {
     let state;
     const { page, problems, context } = await open("goals", {
-      setup: async (context) => { state = await mockReminders(context, { calendar: [LECTURE], job: [FOLLOWUP] }); },
+      setup: async (context) => { state = await mockReminders(context, { calendar: [LECTURE, { ...LECTURE, event_id: "ev-lab", title: "Physics lab" }], job: [FOLLOWUP] }); },
     });
-    await page.getByRole("button", { name: "Notifications, 2 unread" }).click();
-    const items = center(page).getByRole("listitem");
-    assert.equal(await items.count(), 2);
-    await center(page).getByRole("button", { name: "Mark all read" }).click();
-    await page.getByRole("button", { name: "Notifications", exact: true }).waitFor();
-    await items.filter({ hasText: "Northwind Labs" }).hover();
-    await center(page).getByRole("button", { name: /^Done: Northwind Labs/ }).click();
-    await items.filter({ hasText: "Northwind Labs" }).waitFor({ state: "detached" });
+    await unread(page, 3);
+    await reachBar(page);
+    const [dot, chat] = await page.evaluate(() => [document.querySelector(".field .waits"), document.querySelector('[data-place="rika"] .waits')].map((node) => node?.getBoundingClientRect().toJSON() ?? null));
+    assert.ok(dot, "no dot in the field");
+    if (chat) assert.deepEqual([dot.right, dot.width], [chat.right, chat.width], "it is not the dot a place has");
+    await openSearch(page);
+    const rows = news(page).getByRole("option");
+    assert.deepEqual(await rows.evaluateAll((nodes) => nodes.map((node) => node.querySelector(".name").textContent)), ["Northwind Labs (demo) - Quant intern", "Physics lab", "Linear algebra lecture"]);
+    // Done with the key for it, and with the button on the row.
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Delete");
+    await unread(page, 2);
     assert.deepEqual(state.calls, [["complete", 7001]]);
-    await page.keyboard.press("Escape");
-    await center(page).waitFor({ state: "detached" });
-    assert.ok(await bell(page).evaluate((node) => node === document.activeElement), "focus did not return to the bell");
-    await page.reload();
-    await page.getByRole("button", { name: "Notifications", exact: true }).click();
-    await items.filter({ hasText: "Linear algebra lecture" }).click();
+    await rows.filter({ hasText: "Physics lab" }).hover();
+    await news(page).locator(".row", { hasText: "Physics lab" }).getByTitle("Dismiss · Delete").click();
+    await unread(page, 1);
+    assert.deepEqual(state.calls.at(-1), ["dismiss", "ev-lab"]);
+    await rows.filter({ hasText: "Linear algebra lecture" }).click();
     await page.waitForFunction(() => location.hash === "#calendar");
-    await center(page).waitFor({ state: "detached" });
+    await unread(page, 0);
+    await page.reload();
+    await page.locator('[data-place="calendar"]').waitFor();
+    await openSearch(page);
+    await page.waitForTimeout(500);
+    assert.equal(await news(page).count(), 0, "what was read is new again");
     assert.deepEqual(problems, []);
     await context.close();
   });
 
-  test("on a phone the bell in the sheet opens the list over the page, and so can a toast", async () => {
+  test("everything new is read at once by searching for it", async () => {
+    const { page, problems, context } = await open("goals", { setup: (context) => mockReminders(context, { calendar: [LECTURE], job: [FOLLOWUP] }) });
+    await unread(page, 2);
+    await (await openSearch(page)).fill("mark all");
+    await page.getByRole("option", { name: "Mark all read" }).click();
+    await unread(page, 0);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("on a phone the sheet's field lists it over the places", async () => {
     const { page, problems, context } = await open("goals", { viewport: PHONE, touch: true, setup: (context) => mockReminders(context, { calendar: [LECTURE] }) });
     await page.getByRole("button", { name: "More" }).click();
-    await bell(page).click();
-    await center(page).getByText("Linear algebra lecture").waitFor();
-    const box = await rect(center(page));
+    await page.getByRole("combobox", { name: "Search", exact: true }).tap();
+    await news(page).getByText("Linear algebra lecture").waitFor();
+    const box = await rect(page.getByRole("listbox", { name: "Results" }));
     assert.ok(box.left >= 0 && box.right <= PHONE.width && box.top >= 0 && box.bottom <= PHONE.height, JSON.stringify(box));
-    await page.getByRole("navigation", { name: "Places" }).waitFor({ state: "hidden" });
     await page.keyboard.press("Escape");
-    await center(page).waitFor({ state: "detached" });
+    await page.getByRole("navigation", { name: "Places" }).waitFor({ state: "hidden" });
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -155,7 +173,7 @@ describe("notifications", () => {
       build: { ui: { notifications: { quiet: { enabled: true, from: (minute - 60 + 1440) % 1440, to: (minute + 30) % 1440, let_calendar: false, digest: true } } } },
     });
     // Held: nothing toasts, yet both are listed as unread.
-    await page.getByRole("button", { name: "Notifications, 2 unread" }).waitFor();
+    await unread(page, 2);
     await page.getByText("Waiting now: 1 calendar · 1 career").waitFor();
     const toasts = page.locator('[aria-label="New notifications"] > li');
     assert.equal(await toasts.count(), 0, "a reminder toasted during quiet hours");
@@ -166,9 +184,9 @@ describe("notifications", () => {
     assert.equal(await toasts.count(), 1, "held reminders toasted one by one");
     assert.match(await toasts.textContent(), /1 calendar · 1 career/);
     await toasts.getByRole("button", { name: "Open" }).click();
-    await center(page).waitFor();
+    await news(page).waitFor();
     await page.keyboard.press("Escape");
-    await center(page).waitFor({ state: "detached" });
+    await news(page).waitFor({ state: "detached" });
     await prefIs(() => prefs.ui.notifications.quiet.to, (minute - 5 + 1440) % 1440, "the new end is not saved to the build");
     await page.getByRole("switch", { name: "Let calendar events through" }).click();
     await prefIs(() => prefs.ui.notifications.quiet.let_calendar, true, "the switch is not saved to the build");
