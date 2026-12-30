@@ -9,6 +9,8 @@ const EDGE = 54, HEAD = 40, BESIDE = 34, BELOW = 26;
 const LARGEST = 0.5, COLUMNS = 6;
 /** Another sheet than a class's: how large it is at most, what stands between two, and the room for a name. */
 export type Setting = { most: number; below: number; head: number };
+/** The one sheet of an exam: as large as his hand reads well at an arm's length, and nothing on it that he did not write. */
+export const EXAM: Setting = { most: 0.68, below: 16, head: 0 };
 const CLASS: Setting = { most: LARGEST, below: BELOW, head: HEAD };
 
 /** Where each formula goes when none is larger than `most`, or null when they do not fit. */

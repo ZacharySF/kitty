@@ -6,7 +6,7 @@ import { INKS, LEVELS, type Nib } from "./ink/inks.ts";
 import { svgPath } from "./ink/nibs.ts";
 import { fillShape, fillsOf, middleOf, type Shape } from "./ink/paint.ts";
 import { cut } from "./ink/cut.ts";
-import { LETTER, onLetter } from "./ink/letter.ts";
+import { LETTER, onLetter, type Setting } from "./ink/letter.ts";
 import { STRIDE, TIME, boundsOf, moved, pack, scaleFor, type Samples } from "./ink/samples.ts";
 import type { Box, Painter } from "./ink/scene.ts";
 import { drawSlide, slideAt, type Shown, type Slide } from "./ink/slides.ts";
@@ -880,16 +880,16 @@ export async function sheetsOf(page: CanvasDocument, paper: string, shown: reado
       slides: slides.filter(on).map(({ file, page, own, ...at }) => ({ file, page, x: at.x - x, y: at.y - sheet.y, w: at.w, h: at.h, dark: !own && !lightPaper(paper) })) };
   });
 }
-/** The formulas of a class on one letter page, his ink on white, as the one sheet of a PDF. */
-export async function letterOf(name: string, formulas: readonly { at: Bounds; elements: CanvasElement[] }[]): Promise<Sheet> {
-  const page = emptyDocument(), places = onLetter(formulas.map(({ at }) => at)), refs = await picturesOf({ ...page, elements: formulas.flatMap(({ elements }) => elements) });
+/** The formulas of a class on one letter page, his ink on white, as the one sheet of a PDF. An exam's has headings (`head`), a setting of its own and no name. */
+export async function letterOf(name: string, formulas: readonly { at: Bounds; elements: CanvasElement[]; head?: boolean }[], setting?: Setting): Promise<Sheet> {
+  const page = emptyDocument(), places = onLetter(formulas.map(({ at, head }) => ({ ...at, head })), setting), refs = await picturesOf({ ...page, elements: formulas.flatMap(({ elements }) => elements) });
   const parts = formulas.map(({ at, elements }, i) => {
     const { x, y, scale } = places[i];
     // Small as it may be, no line is thinner than a printer draws it well.
     const drawn = elements.filter((e) => !e.by).map((e) => (isStroke(e) ? { ...e, width: Math.max(e.width, 1.1 / scale) } : e));
     return `<g transform="translate(${x} ${y}) scale(${scale}) translate(${-at.x} ${-at.y})">${svgParts(drawn, page, "#ffffff", refs, [], true)}</g>`;
   });
-  return { ...LETTER, slides: [], ink: svgOf({ x: 0, y: 0, ...LETTER }, `<text x="54" y="66" font-family="sans-serif" font-size="13" fill="#6e6e73">${escapeXML(name)}</text>${parts.join("")}`) };
+  return { ...LETTER, slides: [], ink: svgOf({ x: 0, y: 0, ...LETTER }, `${name && `<text x="54" y="66" font-family="sans-serif" font-size="13" fill="#6e6e73">${escapeXML(name)}</text>`}${parts.join("")}`) };
 }
 /** What is drawn on a part of a page, on white paper, for a clean copy of it. */
 export async function drawnOn(elements: readonly CanvasElement[], part: Bounds): Promise<string> {

@@ -1,6 +1,9 @@
 <script lang="ts">
   import Select from "../ui/Select.svelte";
   import { safeUrl } from "../api";
+  import { examOf } from "../exam/exam";
+  import ExamWords from "../exam/ExamWords.svelte";
+  import type { NightView } from "../exam/view";
   import { Changes } from "./changes.svelte";
   import ColorField from "./ColorField.svelte";
   import { addDays, wallParts } from "./dates";
@@ -19,7 +22,7 @@
    * An event that opened where it stands. Each of its lines is kept as one leaves it, each of its choices at once; of a
    * repeating one it asks once which days are meant. Undo takes the last change back.
    */
-  let { event, records, zone, today, color, place, focus, onbecame, ondelete, onclosed }: {
+  let { event, records, zone, today, color, place, focus, onbecame, ondelete, onclosed, onnight }: {
     event: CalendarEvent;
     records: Records;
     zone: string;
@@ -31,6 +34,8 @@
     onbecame: (event: CalendarEvent) => void;
     ondelete: () => void;
     onclosed: () => void;
+    /** What his pages do for this exam. */
+    onnight: (view: NightView) => void;
   } = $props();
   let card = $state<Grown>();
   export const close = (since: number) => card!.close(since);
@@ -41,6 +46,7 @@
   const calendar = $derived(calendars.find((one) => one.id === event.calendar_id));
   const inherited = $derived(calendar ? { ...calendarPaint(calendar, subjects), name: calendar.name } : null);
   const span = $derived(spanOf(event, zone));
+  const exam = $derived(examOf(event, records.data));
 
   type Name = "title" | "when" | "location" | "description" | "url" | "rrule" | "exdates" | "attendees" | "attachments" | "google_options";
   const said = $derived<Record<Name, string>>({
@@ -149,9 +155,10 @@
   const bad = $derived(!readWhen(changes.text("when"), span, event.rrule));
 </script>
 
-<Grown bind:this={card} label="Event" {color} {place} {focus} bind:open deletable={!locked} {changes} {ondelete} {onclosed}>
+<Grown bind:this={card} label="Event" {color} {place} {focus} bind:open deletable={!locked} wide={exam ? 330 : undefined} {changes} {ondelete} {onclosed}>
   <Line {changes} name="title" label="Name" big long {locked} />
   <Line {changes} name="when" label="Days and time" {bad} {locked} />
+  {#if exam}<ExamWords {event} onopen={onnight} />{/if}
   <Line {changes} name="location" label="Place" placeholder="Place" {locked} />
   <Line {changes} name="description" label="Note" placeholder="Note" long {locked} />
   {#snippet words()}

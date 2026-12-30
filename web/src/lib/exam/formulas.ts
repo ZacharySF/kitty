@@ -17,10 +17,18 @@ type Found = Piece & { key: string; when: number };
 /** A heading is no longer than this: in words and letters where it was read, else in heights of his hand. */
 const WORDS = 6, LETTERS = 44, WIDE = 16;
 
-/** An equation with something on either side and a letter in it: neither `= 4` nor `3 + 4 = 7`. */
+const GREEK = /^\\(?:alpha|beta|gamma|delta|Delta|epsilon|theta|lambda|mu|nu|rho|sigma|Sigma|tau|phi|Phi|psi|omega|Omega|sin|cos|tan|ln|log)$/;
+/** A number with its unit, as `4.20\,\mathrm{kg}` and `9.81m/s^{2}`: what is given or came out, not how. */
+const UNIT = "(?:[kcmnMG]?(?:m|g|s|N|J|W|V|A|K|L|M|C|F|T|Pa|Hz|mol)|atm|min|h|rad|deg|°C|°F|\\\\%|%|\\^\\{?\\\\circ\\}?[CF]?)(?:\\^\\{?-?\\d\\}?)?";
+const VALUE = new RegExp(`^-?[\\d.,]+(?:\\\\(?:times|cdot)10\\^\\{?-?\\d+\\}?)?(?:${UNIT}(?:(?:/|\\\\cdot)?${UNIT})*)?$`);
+/**
+ * An equation with something on either side and a letter in it: neither `= 4` nor `3 + 4 = 7`. That something has a value,
+ * `m = 4.2 kg`, is no formula, however useful it was on its page.
+ */
 export function isEquation(latex: string): boolean {
-  const [first, ...rest] = parsed(latex).tex.split("=");
-  return rest.length > 0 && /\S/.test(first) && rest.some((side) => /\S/.test(side)) && /[a-zA-Z]/.test(latex.replace(/\\[a-zA-Z]+/g, (name) => (/^\\(?:alpha|beta|gamma|delta|[Dd]elta|epsilon|theta|lambda|mu|nu|rho|[Ss]igma|tau|[Pp]hi|psi|[Oo]mega|sin|cos|tan|ln|log)$/.test(name) ? "a" : "")));
+  const sides = parsed(latex).tex.replace(/\\mathrm\{([^{}]*)\}/g, "$1").replace(/\s/g, "").split("="), [first, ...rest] = sides;
+  if (!rest.length || !first || !rest.some(Boolean) || (rest.length === 1 && sides.some((side) => VALUE.test(side)))) return false;
+  return /[a-zA-Z]/.test(latex.replace(/\\[a-zA-Z]+/g, (name) => (GREEK.test(name) ? "a" : "")));
 }
 
 /** The headings of a page with where each begins: a short line with a line under it, and the first one if it is short. */
@@ -52,7 +60,16 @@ function formulasOn(page: ExamPage): Found[] {
     add(elements, all ? read.map(({ latex }) => parsed(latex).tex).join("\n") : elements.map((e) => e.ink ?? e.id).join("\n"));
   }
   for (const { latex, strokes } of own) if (strokes.length && isEquation(latex) && !strokes.some((e) => taken.has(e.id))) add(strokes, parsed(latex).tex);
-  return found.sort((a, b) => a.at.y - b.at.y || a.at.x - b.at.x);
+  return inRows(found);
+}
+/** Down the page, and of those that stand beside each other the left one first. */
+function inRows<T extends { at: Bounds }>(all: T[]): T[] {
+  const rows: T[][] = [];
+  for (const one of all.sort((a, b) => a.at.y + a.at.h / 2 - b.at.y - b.at.h / 2)) {
+    const row = rows.at(-1), { y, h } = row?.[0].at ?? { y: 0, h: 0 };
+    if (row && one.at.y + one.at.h / 2 < y + h) row.push(one); else rows.push([one]);
+  }
+  return rows.flatMap((row) => row.sort((a, b) => a.at.x - b.at.x));
 }
 /** The pieces of the sheet, a heading before the first formula that stands under it. A formula he wrote again is there once: the later one. */
 export function formulasOf(pages: readonly ExamPage[]): Piece[] {

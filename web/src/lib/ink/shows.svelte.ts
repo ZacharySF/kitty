@@ -141,9 +141,10 @@ export class Replaying implements Show {
   faster(by: number) { this.#pace = Math.max(0.2, Math.min(40, this.#pace * by)); }
   toggle() { this.playing = !this.playing; this.#before = performance.now(); this.#host.again(); }
   /** To a moment, as far as the line was pulled. */
-  seek(part: number) { this.#to(part * this.plan.total * 0.9999); this.#host.again(); }
+  seek(part: number) { this.to(part * this.plan.total * 0.9999); this.#host.again(); }
   hold(held: boolean) { this.playing = !held; this.#before = performance.now(); this.#host.again(); }
-  #to(now: number) {
+  /** To `now` of its plan. */
+  to(now: number) {
     const { steps } = this.plan, done = doneAt(this.plan, now), was = this.#done;
     this.now = now;
     this.#done = done;
@@ -157,7 +158,7 @@ export class Replaying implements Show {
     if (!this.playing) return false;
     const at = performance.now(), passed = Math.min(100, at - this.#before);
     this.#before = at;
-    this.#to(Math.min(this.plan.total, this.now + passed * this.plan.speed * this.#pace));
+    this.to(Math.min(this.plan.total, this.now + passed * this.plan.speed * this.#pace));
     if (this.now < this.plan.total) return true;
     this.#whole();
     return false;

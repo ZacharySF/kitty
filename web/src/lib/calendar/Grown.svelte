@@ -12,7 +12,7 @@
    * A thing that opened where it stands: its own field of dots grows until its lines have room, solid under them. What
    * it would cover steps back whole. It grows small again when one presses beside it, on Enter and on Escape.
    */
-  let { label, color, place, focus, open = $bindable(false), deletable, changes, children, rest, words, ondelete, onclosed }: {
+  let { label, color, place, focus, open = $bindable(false), deletable, wide = 300, changes, children, rest, words, ondelete, onclosed }: {
     /** "Event" or "Task". */
     label: string;
     color: string;
@@ -23,6 +23,8 @@
     open?: boolean;
     /** Otherwise it can only be read. */
     deletable: boolean;
+    /** How wide it grows. */
+    wide?: number;
     /** What is under way in it. While that asks something, the question stands in `words`. */
     changes: { readonly asked: object | null; finish: (since: number) => Promise<Left> };
     children: Snippet;
@@ -32,7 +34,7 @@
     ondelete: () => void;
     onclosed: () => void;
   } = $props();
-  const WIDE = 300, DOTS = 38;
+  const DOTS = 38;
   let root = $state<HTMLElement>();
   let inner = $state(0);
   let shut = $state(false);
@@ -40,7 +42,7 @@
   let from = $state.raw(start);
   /** Grown from its own place to the side with room, inside the page and over its foot. */
   const end = $derived.by(() => {
-    const { w: across, h: down } = place.page, w = Math.min(WIDE, across - 16), h = Math.min(inner + 8 + DOTS, down - 18);
+    const { w: across, h: down } = place.page, w = Math.min(wide, across - 16), h = Math.min(inner + 8 + DOTS, down - 18);
     return { x: Math.max(8, from.x + w > across - 16 ? from.x + from.w - w : from.x), y: Math.max(8, Math.min(from.y, down - 10 - h)), w, h };
   });
   const box = new Tween({ ...start, seen: 0 }, { duration: 160, easing: ease });
