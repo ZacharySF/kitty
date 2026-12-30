@@ -144,6 +144,24 @@ describe("a loop that is held still", () => {
   });
 });
 
+test("the pen's lower button, pressed and let go over a formula with the tip in the air, asks about it; held, it is the ring and asks nothing", async (t) => {
+  await allow(true);
+  const words = write("late", 200, 250, 50), id = await note("Button", words, [said(words, "late")]);
+  const { page, give, asked, elements } = await open(t, id, () => ({ result: "", says: "One word." }));
+  const { x, y, w, h } = bounds(words), at = [x + w / 2, y + h / 2], hover = (t, held) => [t, ...at, 0, 0, 0, held];
+  await give([hover(0, 0), hover(30, 2), hover(120, 0)]);
+  await page.locator(".said").getByText("One word.").waitFor();
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].reading, "late");
+  assert.equal(await page.locator(".ring").count(), 0, "no ring for a tap");
+  await give([hover(0, 0), hover(30, 2)]);
+  await page.locator(".ring").waitFor();
+  await page.waitForTimeout(300);
+  await give([hover(0, 2), hover(10, 0)]);
+  await page.locator(".ring").waitFor({ state: "detached" });
+  assert.equal(asked.length, 1, "the ring asks nothing");
+  assert.equal((await elements()).length, words.length, "and nothing was written");
+});
 test("a tap of the pen's button asks about what lies under it, the menu about what is picked; a failure is one quiet line; writing on lets go", async (t) => {
   await allow(true);
   const late = write("late", 200, 250, 50), rest = write("cases", late.end + 44, 250, 50), words = [...late, ...rest], id = await note("Tap", words, [said(words, "late cases")]);
