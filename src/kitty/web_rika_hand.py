@@ -8,6 +8,9 @@ POST /api/rika/hand/read {picture: <base64 PNG>, lines: [{n, formula}], quiet: b
 POST /api/rika/hand/ask {page: <number>, spot: <hash of its ink>, picture: <base64 PNG>, reading: <what was read of it>}
     ->  {answer: {result: <LaTeX>, says}} where it was asked before, else {task}, whose result is {answer}: what Rika says
     about one spot (kitty.core.rika.hand_ask). Its error is the line to show instead. 403 and 409 as above.
+POST /api/rika/hand/problem {page, spot, picture, lines: [{n, text, latex}], turn}  ->  {task}
+    The task's result is {problem}: one he solved on this part of the page, with other numbers (kitty.core.rika.hand_solve),
+    or null. Its error is the line to show instead. 403 as above; in the demo a stand-in answers for the model.
 """
 from __future__ import annotations
 
@@ -17,7 +20,7 @@ import logging
 import re
 from contextlib import closing
 
-from kitty.core.rika import hand, hand_ask, pictures
+from kitty.core.rika import hand, hand_ask, hand_solve, pictures
 from kitty.db import connect
 
 log = logging.getLogger(__name__)
@@ -85,6 +88,30 @@ def _ask(app, conn, body):
     return {"task": app.tasks.start(f"handwriting-ask-{page}-{spot}", work)}
 
 
+def _problem(app, body):
+    lines = body.get("lines")
+    if (set(body) != {"page", "spot", "picture", "lines", "turn"} or type(body["page"]) is not int or not 1 <= body["page"] < 2**53
+            or type(body["turn"]) is not int or not 0 <= body["turn"] < 2**31 or not isinstance(body["picture"], str)
+            or not isinstance(body["spot"], str) or not re.fullmatch(r"[0-9a-f]{16}", body["spot"])
+            or not isinstance(lines, list) or not 1 <= len(lines) <= hand_solve.MOST_LINES
+            or any(not isinstance(line, dict) or set(line) != {"n", "text", "latex"} or type(line["n"]) is not int
+                   or not isinstance(line["text"], str) or not (line["latex"] is None or isinstance(line["latex"], str))
+                   or len(line["text"]) + len(line["latex"] or "") > 8_000 for line in lines)):
+        raise _error(400, "Expected a page, a part of it, its picture and what was read there")
+    if not hand.allowed(app.settings):
+        raise _error(403, "Settings → Rika → Handwriting is off")
+    picture = _picture(body["picture"])
+
+    def work():
+        with closing(connect(app.settings.db_path)) as own:
+            try:
+                return {"problem": hand_solve.solve(app, own, body["page"], body["spot"], picture, lines, body["turn"])}
+            except hand_solve.NoAnswer as exc:
+                raise _error(503, str(exc)) from None
+
+    return {"task": app.tasks.start(f"handwriting-problem-{body['page']}-{body['spot']}", work)}
+
+
 def post(app, conn, path, body):
     if path == PREFIX:
         if set(body) != {"handwriting"} or type(body["handwriting"]) is not bool:
@@ -93,6 +120,8 @@ def post(app, conn, path, body):
         return _state(app)
     if path == PREFIX + "/ask":
         return _ask(app, conn, body)
+    if path == PREFIX + "/problem":
+        return _problem(app, body)
     if path != PREFIX + "/read":
         return None
     if set(body) != {"picture", "lines", "quiet"} or not isinstance(body["picture"], str) or type(body["quiet"]) is not bool:

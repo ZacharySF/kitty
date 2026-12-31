@@ -6,8 +6,8 @@
 
 <script lang="ts">
   import Icon from "../Icon.svelte";
-  import { drawInk, isStroke, pagePainter, emptyDocument } from "../notesCanvas";
   import OverflowMenu from "../ui/OverflowMenu.svelte";
+  import { piece } from "./piece";
 
   /**
    * The formulas of a class in his own hand, on a narrow sheet at the right edge. It holds nothing itself: it is drawn from
@@ -42,23 +42,6 @@
   /** As thick as a fine pen, however small the formula is. */
   const FINE = 2.4;
   const scaleOf = ({ at }: Formula) => Math.min(ROOM / Math.max(1, at.w), MOST);
-  /** Ink reaches a little past the line it was written on. */
-  const PAST = 4;
-  function draws(canvas: HTMLCanvasElement, formula: Formula) {
-    const paint = ({ at, elements }: Formula) => {
-      const ratio = window.devicePixelRatio || 1, scale = scaleOf(formula), ctx = canvas.getContext("2d")!;
-      canvas.width = Math.ceil((at.w * scale + 2 * PAST) * ratio);
-      canvas.height = Math.ceil((at.h * scale + 2 * PAST) * ratio);
-      ctx.setTransform(ratio * scale, 0, 0, ratio * scale, ratio * (PAST - at.x * scale), ratio * (PAST - at.y * scale));
-      const painter = pagePainter({ ...emptyDocument(), elements }, new Map(), "", paper);
-      for (const e of elements) {
-        if (isStroke(e)) drawInk(ctx, { ...e, width: Math.min(e.width, FINE) / scale }, paper);
-        else painter.draw(ctx, e, scale);
-      }
-    };
-    paint(formula);
-    return { update: paint };
-  }
   let list = $state<HTMLElement>(), edge = $state<HTMLButtonElement>(), sheet = $state<HTMLElement>();
   /** Where the copy of a box comes to lie, on the screen. */
   export function placeOf(id: string): DOMRect | undefined {
@@ -99,7 +82,7 @@
           {#if gone}<p role="status"><span>Taken off</span><button type="button" class="text-button" onclick={onundo}>Undo</button></p>
           {:else}
             <button type="button" class="formula" aria-label={`Formula ${i + 1} on ${formula.title}`} title={formula.title} onclick={() => onpick(formula)}>
-              {#if open || landing}<canvas use:draws={formula} style:width={`${formula.at.w * scaleOf(formula) + 2 * PAST}px`} style:height={`${formula.at.h * scaleOf(formula) + 2 * PAST}px`}></canvas>{/if}
+              {#if open || landing}<canvas use:piece={{ ...formula, scale: scaleOf(formula), paper, fine: FINE }}></canvas>{/if}
             </button>
             <button type="button" class="icon-button" aria-label={`Take formula ${i + 1} off the sheet`} title="Take off" onclick={() => onremove(formula, i)}><Icon name="close" size={13} /></button>
           {/if}

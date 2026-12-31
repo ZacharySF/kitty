@@ -99,6 +99,12 @@ fn page_of(conn: &Connection, number: i64) -> Done<(String, i64, Vec<Item>)> {
     Ok((id, revision, canvas.map(|row| elements(conn, &row["id"])).transpose()?.unwrap_or_default()))
 }
 
+/// The readings of a page that hold for its ink as it is.
+pub(super) fn still(conn: &Connection, page: &str, items: &[Item]) -> Done<Vec<Value>> {
+    check(conn, page, &ink_of(items.iter()))?;
+    lines(conn, page)
+}
+
 fn lines(conn: &Connection, page: &str) -> Done<Vec<Value>> {
     db::rows(conn, "SELECT id,strokes,text,latex,unsure FROM hand_lines WHERE page_id=? AND gone_at IS NULL ORDER BY id", [page])?.into_iter()
         .map(|row| Ok(json!({"id": row["id"], "strokes": parsed(&row["strokes"])?, "text": row["text"], "latex": row["latex"], "unsure": parsed(&row["unsure"])?}))).collect()
@@ -224,7 +230,7 @@ pub fn next(conn: &Connection, root: &Path) -> Done<Value> {
     if !allowed(root) {
         return Ok(json!({"page": null}));
     }
-    for table in ["hand_lines", "hand_pages", "hand_dates", "hand_answers"] {
+    for table in ["hand_lines", "hand_pages", "hand_dates", "hand_answers", "hand_rewritten", "hand_problems"] {
         conn.execute(&format!("DELETE FROM {table} WHERE page_id NOT IN (SELECT id FROM blocks WHERE type='page')"), [])?;
     }
     let row = db::row(conn, "SELECT json_extract(r.properties,'$.number') AS page FROM blocks r WHERE r.type='page' AND r.parent_id IS NULL AND r.deleted_at IS NULL \

@@ -51,3 +51,20 @@ export function reached(samples: Float32Array, after: number): number {
   while (low < high) { const middle = (low + high + 1) >> 1; if (samples[(middle - 1) * STRIDE + TIME] <= until) low = middle; else high = middle - 1; }
   return low;
 }
+
+/** All pages of an exam, one after the other, take this long together, however many there are, in ms. */
+export const FILM = 240_000;
+/** A page that is full stays so long before the next one comes, in ms; with many pages less. */
+const STAYS = 900, SHARE = 0.2;
+export type Film = { plans: readonly Plan[]; /** When each page begins, in ms of the film. */ starts: readonly number[]; /** How much faster than it was written it plays. */ speed: number };
+export function filmOf(pages: readonly (readonly CanvasElement[])[]): Film {
+  const plans = pages.map(planOf), stays = Math.min(STAYS, (SHARE * FILM) / Math.max(1, plans.length)), speed = plans.reduce((all, { total }) => all + total, 0) / (FILM - plans.length * stays);
+  let time = 0;
+  return { plans, speed, starts: plans.map(({ total }) => { const from = time; time += total / speed + stays; return from; }) };
+}
+/** The page that is written `time` ms into the film, and where its own plan stands then. */
+export function sceneAt({ plans, starts, speed }: Film, time: number): { page: number; now: number } {
+  let page = 0;
+  while (page + 1 < starts.length && starts[page + 1] <= time) page++;
+  return { page, now: Math.min(plans[page].total, Math.max(0, time - starts[page]) * speed) };
+}

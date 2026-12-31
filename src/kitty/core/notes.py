@@ -271,6 +271,16 @@ def sweep_sounds(conn: sqlite3.Connection, data_dir: Path) -> int:
     return len(gone)
 
 
+#: What is kept of a page's handwriting beside it (server/src/notes/hand.rs, exam.rs).
+HAND_TABLES = ("hand_lines", "hand_pages", "hand_dates", "hand_answers", "hand_rewritten", "hand_problems")
+
+
+def sweep_hand(conn: sqlite3.Connection) -> int:
+    """Forget what was read, asked and erased on pages that are gone for good; how many rows that were."""
+    with transaction(conn):
+        return sum(conn.execute(f"DELETE FROM {table} WHERE page_id NOT IN (SELECT id FROM blocks WHERE type='page')").rowcount for table in HAND_TABLES)
+
+
 # Note pages live in the block backend (kitty.core.blocks): a `page` root block with the
 # page's integer `number`, a `canvas` child holding the drawing, and `text` outline
 # blocks. The functions below keep the Notes API's request and response shapes.

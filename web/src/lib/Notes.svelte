@@ -170,6 +170,7 @@
   } from "./notesCanvas";
   import { onFiles } from "./dragged";
   import { erased, inkOf, struckBy } from "./ink/written";
+  import { Rewrites } from "./ink/rewrites";
   import { PenNear, pressOf, pressureOf, samplesOf } from "./ink/press";
   import { along, edgeAt, type Ruler } from "./ink/ruler";
   import RulerEdge from "./ink/Ruler.svelte";
@@ -204,6 +205,7 @@
   import { hearing } from "./ink/hearing.svelte";
   import { listensFrom, soundOf, type Sound } from "./ink/sound";
   import FormulaSheet, { type Formula } from "./ink/FormulaSheet.svelte";
+  import { pdfOf, printLetter, saveLetter } from "./ink/letterPaper";
   import { boxed, held, verdict } from "./ink/boxes";
   import { loadClasses } from "./noteClasses";
   import { talkClock } from "./rika/rika";
@@ -661,7 +663,7 @@
     if (dirty) { error ||= "Save or export these local edits before switching pages."; return; }
     // What was still to be read of the page he leaves.
     if (hand.on && pageId > 0 && id !== pageId) void readPage(pageId);
-    if (id !== pageId) pictureIt();
+    if (id !== pageId) { pictureIt(); rewrites.clear(); }
     opening = load(id);
     await opening;
   }
@@ -1145,6 +1147,8 @@
     if (line && !prefersReducedMotion()) pull = new Pull(wetCanvas!, e, stroke, fine, [x, y], samples, line);
     if (INKS[nib].settles) { born.set(e.id, performance.now()); settle(); }
   }
+  /** What he erases and writes again right after stays with the page, out of sight, for the night before an exam. */
+  const rewrites = new Rewrites((at, strokes) => { void api(`/notes/pages/${pageId}/rewritten`, { at, strokes }).catch(() => { /* It is not missed. */ }); });
   /** When each stroke of fresh ink was written; none of it is saved. */
   const born = new Map<string, number>();
   const ageOf = (e: CanvasElement) => { const at = born.get(e.id); return at === undefined ? 1 : Math.min(1, (performance.now() - at) / SETTLES); };
@@ -1401,8 +1405,9 @@
       remember(g.before);
       scheduleContent();
       if (g.mode === "draw") collect();
-      const added = doc.elements[doc.elements.length - 1];
-      hand.wrote(g.mode === "draw" && doc.elements.length > g.before.elements.length ? added : undefined);
+      const added = g.mode === "draw" && doc.elements.length > g.before.elements.length ? doc.elements[doc.elements.length - 1] : undefined;
+      hand.wrote(added);
+      if (added) rewrites.wrote(added); else rewrites.took(g.before, doc);
     }
     overlay = [];
     resumeAutosave();
@@ -1501,7 +1506,9 @@
     const ids = new Set(
       selectedElements.filter((e) => editable(e, doc)).map((e) => e.id),
     );
+    const before = doc;
     commit(removeElements(doc, ids));
+    rewrites.took(before, doc);
     selected = [];
   }
   function contextDeleteDrawing(event: MouseEvent) {
@@ -1733,12 +1740,6 @@
   }
   /** The page's slides with what is written on and beside them, as a PDF. */
   const exportPDF = async () => pdfOf(sixDigits(paper), await sheetsOf(doc, paper, slides.shown));
-  async function pdfOf(paper: string, pages: Sheet[]): Promise<Blob> {
-    const { id } = await awaitImport<{ id: string }>(await api("/notes/slides/export", { paper, pages }));
-    const response = await apiFetch(`/notes/slides/export/${id}`);
-    if (!response.ok) throw new Error("The export was lost; try again");
-    return response.blob();
-  }
   async function exportPage(kind: "json" | "svg" | "png" | "pdf") {
     if (!pageId) return;
     busy = true;
@@ -1913,6 +1914,7 @@
       commit(removeElements(doc, taken));
       hand.turned(before, doc);
       hand.wrote();
+      rewrites.took(before, doc);
     },
   };
   const buttons = new Buttons(hands);
@@ -2117,6 +2119,21 @@
     return l > 0 && r < width && t > 0 && b < height && !(list && own.left + l < list.right && own.left + r > list.left && own.top + t < list.bottom && own.top + b > list.top);
   }
   $effect(() => { if (hand.of !== pageId && pageId > 0 && noteMode === "canvas" && !loading) untrack(() => void hand.open()); });
+  /** Goes to a place of the page; already in sight, the page stays where it is. True where it moved. */
+  function toRoom(room: Room): boolean {
+    const zoom = Math.min(view.zoom, (width * 0.8) / Math.max(1, room.r - room.l)), to = { zoom, x: width / 2 - ((room.l + room.r) / 2) * zoom, y: height * 0.42 - ((room.t + room.b) / 2) * zoom };
+    const away = room.l * view.zoom + view.x < 20 || room.r * view.zoom + view.x > width - 20 || room.t * view.zoom + view.y < 20 || room.b * view.zoom + view.y > height - 80;
+    if (away) view = to;
+    canvas?.focus({ preventScroll: true });
+    return away;
+  }
+  $effect(() => {
+    const { place } = sought;
+    if (!place || place.page !== pageId || loading || !pane.active) return;
+    if (noteMode !== "canvas") untrack(() => void setMode("canvas"));
+    // While the drawing is not laid out yet it is 1 px wide. He only looks: the page stays as he left it, and Back leads out at once.
+    else if (width > 1 && height > 1) untrack(() => { sought.place = null; toRoom(place.room); });
+  });
   // What the bar's field found on this page: while it is typed it lights up, and once it is opened the page goes to the spot.
   $effect(() => {
     const { opened, typed } = sought, here = hand.of === pageId && !!pageId && !loading && pane.active && hand.shown.length > 0;
@@ -2126,11 +2143,7 @@
         sought.opened = null;
         endShow(true);
         const room = hand.light(opened.hit, opened.words, false);
-        if (!room) return;
-        const zoom = Math.min(view.zoom, (width * 0.8) / Math.max(1, room.r - room.l)), to = { zoom, x: width / 2 - ((room.l + room.r) / 2) * zoom, y: height * 0.42 - ((room.t + room.b) / 2) * zoom };
-        // Already in sight, the page stays where it is.
-        if (room.l * view.zoom + view.x < 20 || room.r * view.zoom + view.x > width - 20 || room.t * view.zoom + view.y < 20 || room.b * view.zoom + view.y > height - 80) { view = to; scheduleView(); }
-        canvas?.focus({ preventScroll: true });
+        if (room && toRoom(room)) scheduleView();
         return;
       }
       const hit = typed?.hits.find((one) => one.page === pageId);
@@ -2247,20 +2260,11 @@
   }
   async function saveFormulas() {
     busy = true;
-    try { downloadBlob(await pdfOf("#ffffff", [await letterOf(className, formulas)]), `${className.replace(/[^a-zA-Z0-9 _-]/g, "") || "Formulas"}.pdf`); }
+    try { await saveLetter(className, await letterOf(className, formulas)); }
     catch (cause) { error = (cause as Error).message; }
     finally { busy = false; }
   }
-  /** Prints the letter page alone: everything else of the window stays off the paper. */
-  async function printFormulas() {
-    const { ink: page } = await letterOf(className, formulas), sheet = document.createElement("div"), style = document.createElement("style");
-    sheet.className = "kitty-print";
-    sheet.innerHTML = page;
-    style.textContent = ".kitty-print { display: none } @page { size: letter; margin: 0 } @media print { html, body { background: #fff !important } body > :not(.kitty-print) { display: none !important } .kitty-print { display: block; position: absolute; inset: 0 } .kitty-print svg { display: block; width: 8.5in; height: 11in } }";
-    document.body.append(style, sheet);
-    window.addEventListener("afterprint", () => { sheet.remove(); style.remove(); }, { once: true });
-    window.print();
-  }
+  const printFormulas = async () => printLetter(await letterOf(className, formulas));
 
   /** What can be done with the canvas selection besides deleting it. */
   const selectionMenu = $derived<OverflowItem[]>([

@@ -45,7 +45,7 @@ pub(super) fn elements(conn: &Connection, canvas: &Value) -> Done<Vec<Item>> {
 }
 
 /// Those of them that can be seen.
-fn visible(conn: &Connection, canvas: &Value, settings: &Item) -> Done<Vec<Item>> {
+pub(super) fn visible(conn: &Connection, canvas: &Value, settings: &Item) -> Done<Vec<Item>> {
     let hidden: Vec<&str> = settings.get("layers").and_then(Value::as_array).into_iter().flatten()
         .filter(|layer| layer["visible"] == false).filter_map(|layer| layer["id"].as_str()).collect();
     let mut found = elements(conn, canvas)?;

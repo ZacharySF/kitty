@@ -416,6 +416,20 @@ leave it, and **Undo** takes the last change back. Enter, Escape or a press besi
 understood turns grey and changes nothing. A repeating event asks once which days you mean; writing several weekdays
 makes an event repeat. Events of read-only calendars (Outlook) open the same way and cannot be changed.
 
+**The night before an exam.** An event that says exam, test, midterm, final or quiz and belongs to a class ("MATH 152 Exam 1")
+has up to four words under its time: what your [drawing pages](#drawing) can do for it. They are the pages of that class and its
+lab since its last exam, or since the semester began. A word is only there when there is something behind it; Escape or Back
+returns to the calendar.
+- **One sheet.** Every formula you boxed or wrote, once, in your own ink under your own headings. Press one to see which page it
+  is from, press it again to go there. Its ⋯ prints it or saves it as PDF, on letter paper (Ctrl + P prints, too).
+- **Replay.** Your pages write themselves again, all of them in four minutes. Press to stop and to go on; pull the line at the foot.
+- **Corrected.** What you struck out, scribbled over or erased, beside what you wrote instead, the largest first. Press one to go
+  to its page.
+- **New numbers.** A problem you solved comes back with other numbers and room to work it. The short line at the right edge, or
+  `M`, lays your old page beside it, and the results. **Next** has another. What you write there goes to none of your pages.
+
+What was only written is on the sheet, and New numbers is there, while [Handwriting](#handwriting) is on.
+
 **Moving.** Drag an event or a task to another time or day, with the mouse, a pen or a finger; drag an event's lower
 edge to change its length. Dropped over the hours it becomes all-day, and dropped back on an hour it gets a time.
 
@@ -1179,6 +1193,12 @@ the page's title and its class. The answer is kept beside the page, so asking ag
 letters are gathered from your pages for each answer and kept nowhere. The PDF is set on this computer, by the Typst that
 also sets résumés.
 
+**New numbers** of an exam sends, only when you press it, a picture of one part of a page and what was read of it to the same
+model. It names the steps; your computer works them out. The problem is shown only when those steps give your own results
+with your own numbers. Each part is sent once. It needs the Math download (Settings → Modules). What you erase and write again
+in the same place within two minutes is kept beside the page for **Corrected**, on this computer, in no export and no reading, and
+goes with the page.
+
 ### Files and omp
 
 **Settings → Rika → What she can read → Files and omp** lets Rika read this computer: your files, and
@@ -1282,7 +1302,8 @@ Header-protected like the rest of the site; none is open to paired apps.
 - `GET|POST /api/rika/reach {files_and_omp}`, `POST /api/rika/reach/open {link}`,
   `GET /api/rika/reach/chat?id=&subagent=&line=`
 - `GET|POST /api/rika/hand {handwriting}`, `POST /api/rika/hand/read {picture, lines, quiet}` (a task),
-  `POST /api/rika/hand/ask {page, spot, picture, reading}` (`{answer}`, or a task)
+  `POST /api/rika/hand/ask {page, spot, picture, reading}` (`{answer}`, or a task),
+  `POST /api/rika/hand/problem {page, spot, picture, lines, turn}` (a task)
 - `GET|POST /api/rika/voice`, `POST /api/rika/voice/model`, `GET /api/rika/speech/<reply id>`
 - `GET /api/rika/routes`, `POST /api/rika/routes/forget {signature}`
 - `GET /api/rika/memory?q=`, `POST /api/rika/memory/rebuild`, `POST /api/rika/preferences {text}`,
