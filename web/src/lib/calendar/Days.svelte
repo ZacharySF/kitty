@@ -2,11 +2,11 @@
   import type { Snippet } from "svelte";
   import type { Acts } from "./acts";
   import { dateAt } from "./dates";
-  import type { Label, Sheet } from "./sheet";
+  import { seenThrough, type Label, type Sheet } from "./sheet";
   import Thing from "./Thing.svelte";
 
   /** A day, a week, a month or a year at rest: sheet.ts says where everything stands. */
-  let { sheet, acts, ratio, zone, empty, month, root = $bindable(), scroller = $bindable(), onday, onmonth }: {
+  let { sheet, acts, ratio, zone, empty, month, root = $bindable(), scroller = $bindable(), onday, onmonth, onscroll }: {
     sheet: Sheet;
     acts: Acts;
     ratio: number;
@@ -17,16 +17,18 @@
     /** A month's days. */
     month: Snippet;
     root?: HTMLElement;
-    /** What scrolls in a window too low for the hours. */
+    /** What scrolls: the hours, or a month in a window too low for it. */
     scroller?: HTMLElement;
     onday: (day: string) => void;
     onmonth: (day: string) => void;
+    onscroll: () => void;
   } = $props();
   const NAMES = { day: "Day calendar", week: "Week calendar", month: "Month calendar", year: "Year overview" };
   const long = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
-  const hours = $derived(sheet.view === "day" || sheet.view === "week");
-  /** The hours' own box begins a little above the first one, whose number stands across its line. */
-  const over = $derived(hours ? sheet.top - 12 : 0);
+  const hours = $derived(sheet.hours);
+  const seen = $derived(seenThrough(sheet));
+  /** Where what scrolls begins: at midnight, over the first hour the page is made for. */
+  const begins = $derived(seen[0] - (hours?.over ?? 0));
   const scrolls = $derived(sheet.room < sheet.height);
   const above = $derived(hours ? sheet.labels.filter((label) => !label.timed) : []);
   const inside = $derived(hours ? sheet.labels.filter((label) => label.timed) : sheet.labels.filter((label) => label.look !== "date"));
@@ -53,14 +55,14 @@
     {#each sheet.boxes as box (box.item.key)}{#if !box.timed}<Thing {box} {acts} {ratio} />{/if}{/each}
     {@render rest(0)}
   {/if}
-  <div class="part" class:scrolls bind:this={scroller} style:top={`${over}px`} style:height={`${sheet.room + (hours ? 12 : 0)}px`}>
-    {#if scrolls}<i class="long" style:height={`${sheet.height + (hours ? 12 : 0)}px`}></i>{/if}
-    {#each inside as label (label.key)}{@render name(label, over)}{/each}
+  <div class="part" class:scrolls bind:this={scroller} {onscroll} style:top={`${seen[0]}px`} style:height={`${seen[1] - seen[0]}px`}>
+    {#if scrolls}<i class="long" style:height={`${sheet.height + seen[1] - seen[0] - sheet.room}px`}></i>{/if}
+    {#each inside as label (label.key)}{@render name(label, begins)}{/each}
     {#if sheet.view === "month"}{@render month()}
-    {:else}{#each sheet.boxes as box (box.item.key)}{#if box.timed}<Thing {box} {acts} {ratio} shift={over} />{/if}{/each}{/if}
-    {#if sheet.now}<i class="nowline" style={`left:${sheet.now.x}px;top:${sheet.now.y - over}px;width:${sheet.now.w}px`}></i>{/if}
+    {:else}{#each sheet.boxes as box (box.item.key)}{#if box.timed}<Thing {box} {acts} {ratio} shift={begins} />{/if}{/each}{/if}
+    {#if sheet.now}<i class="nowline" style={`left:${sheet.now.x}px;top:${sheet.now.y - begins}px;width:${sheet.now.w}px`}></i>{/if}
   </div>
-  {#if sheet.bare && empty}<p class="empty" style:top={`${over + sheet.room / 2 - 20}px`}>{empty}</p>{/if}
+  {#if sheet.bare && empty}<p class="empty" style:top={`${seen[0] + sheet.room / 2 - 20}px`}>{empty}</p>{/if}
 </div>
 
 <style>
