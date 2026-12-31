@@ -37,6 +37,7 @@
   import type { CalendarEvent, CalendarTask } from "./calendar/types";
   import { onScreen, periodLabel, stepDate, viewDays, VIEWS, weekdaysFrom, type CalendarView } from "./calendar/views";
   import { depthOf, LEVELS, NEAREST, pinchDepth, wheelDepth } from "./calendar/zoom";
+  import type { NightView } from "./exam/view";
 
   /**
    * The calendar, alone on its page: the month's name, the days, and one row at the foot with the line to write in and
@@ -44,7 +45,9 @@
    */
   let { revision = 0, demo = false, active = true }: { revision?: number; demo?: boolean; active?: boolean } = $props();
   const pane = useWorkspaceContext();
-  const isActive = $derived(active && pane.active);
+  /** What his pages do for an exam, over the calendar; it is an entry of the window's history, so Back leads out of it. */
+  let night = $state.raw<NightView | null>(null);
+  const isActive = $derived(active && pane.active && !night);
 
   /* ── What is looked at ─────────────────────────────────────────────────── */
   /** Seven columns cannot be read on a phone: it opens on the day. */
@@ -65,10 +68,15 @@
     if (pane.active && location.hash !== hash) history.pushState({ ...history.state, calendarSection: next }, "", hash);
     section = next;
   }
+  function showNight(next: NightView) {
+    history.pushState({ ...history.state, exam: next }, "", "#calendar");
+    night = next;
+  }
   /** Back, Forward or an address; a bare `#calendar` keeps the page unless its history entry names one. */
   function followAddress() {
     const slug = pane.active ? slugIn(location.hash) : null;
     if (slug === null) return;
+    night = (slug === "" && history.state?.exam) || null;
     const named = slug && SECTIONS.find((one) => one.slug === slug), seen = VIEWS.find((one) => one.id === slug), kept = history.state?.calendarSection;
     if (/^\d{4}-\d\d-\d\d$/.test(slug)) {
       // A day: as a view's address it is done once it shows.
@@ -798,7 +806,7 @@
     {#if opened && place && openThing}
       {@const { nth, of, focus } = opened}{@const thing = openThing}
       {#key nth}
-        {#if "start" in thing}<EventCard bind:this={card} event={thing} {records} {zone} {today} color={colorOf(thing)} {place} {focus} onbecame={became} ondelete={() => void remove(of)} onclosed={closed} />
+        {#if "start" in thing}<EventCard bind:this={card} event={thing} {records} {zone} {today} color={colorOf(thing)} {place} {focus} onbecame={became} ondelete={() => void remove(of)} onclosed={closed} onnight={showNight} />
         {:else}<TaskCard bind:this={card} task={thing} {records} {zone} {today} color={colorOf(thing)} {place} {focus} ontick={() => toggle(thing)} ondelete={() => void remove(of)} onclosed={closed} />{/if}
       {/key}
     {/if}
@@ -809,6 +817,7 @@
       <div class="side" class:over={small}><SidePanel selected={anchor} {today} tasks={view === "plan" ? null : trayTasks} {acts} onpick={(day) => { turnTo(() => (anchor = day)); sideOver = false; }}
         onhold={(of, press) => hold(of, press, "move", true)} onclose={small ? () => (sideOver = false) : undefined} /></div>
     {/if}
+    {#if night}{#await import("./exam/ExamNight.svelte") then { default: ExamNight }}<ExamNight view={night} onleave={() => history.back()} />{/await}{/if}
   </div>
 </section>
 

@@ -34,7 +34,7 @@ FORMULA = [{"base": [{"s": "∫"}], "sub": [{"s": "0"}], "sup": [{"s": "∞"}]},
 def test_every_line_stands_at_its_place_on_letter_paper_and_nothing_else_is_there():
     data = clean_copy.pdf(copy(sheet(line(y=100), line("a formula", y=300, foot=False, math=FORMULA)), sheet(line("the second sheet", x=200, y=70))))
     with pymupdf.open(stream=data, filetype="pdf") as pdf:
-        assert [(round(page.rect.width), round(page.rect.height)) for page in pdf] == [(612, 792)] * 2 and pdf.metadata["title"] == "Monday"
+        assert [(round(page.rect.width), round(page.rect.height)) for page in pdf] == [(612, 792)] * 2 and (pdf.metadata["title"], pdf.metadata["keywords"]) == ("Monday", "rika!")
         spans = [span for block in pdf[0].get_text("dict")["blocks"] for one in block.get("lines", []) for span in one["spans"]]
         first = next(span for span in spans if "late" in span["text"])
         assert abs(first["origin"][0] - 60) < 1 and abs(first["origin"][1] - 100) < 0.6 and round(first["size"]) == 12

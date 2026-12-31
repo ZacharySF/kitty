@@ -60,12 +60,16 @@ type PanelEnvironment = {
   blocked(): boolean;
   activeElement(): unknown;
   changed?(panel: HTMLElement | null): void;
+  /** Another panel fills the screen now. */
+  moved?(): void;
 };
 export interface PanelFullscreen {
   active(): HTMLElement | null;
   exit(): void;
   /** Toggle the panel holding `from` (a button inside it), or exit the active one. */
   toggle(from: unknown): void;
+  /** Fills the screen with `panel`, also in place of another one: the window stays as it is. Answers with that one, which still looks as it did. */
+  enter(panel: HTMLElement): HTMLElement | null;
   keydownCapture(event: KeyboardEvent): void;
 }
 export function createPanelFullscreen(env: PanelEnvironment): PanelFullscreen {
@@ -102,6 +106,17 @@ export function createPanelFullscreen(env: PanelEnvironment): PanelFullscreen {
     }
     env.changed?.(panel);
   }
+  function enter(panel: HTMLElement): HTMLElement | null {
+    const before = current === panel ? null : current;
+    if (!current) toggle(panel);
+    else if (before) {
+      current = panel;
+      panel.setAttribute(FULLSCREEN_ATTRIBUTE, "");
+      panel.focus({ preventScroll: true });
+      env.moved?.();
+    }
+    return before;
+  }
   function keydownCapture(event: KeyboardEvent) {
     if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.metaKey || env.blocked()) return;
     const context = focusContext(event.target);
@@ -120,7 +135,7 @@ export function createPanelFullscreen(env: PanelEnvironment): PanelFullscreen {
     event.stopPropagation();
     toggle(event.target);
   }
-  return { active: () => current, exit, toggle, keydownCapture };
+  return { active: () => current, exit, toggle, enter, keydownCapture };
 }
 
 /** Fired on the window whenever a panel enters or leaves fullscreen. */
@@ -163,6 +178,7 @@ export function installPanelFullscreen(win: Window, doc: Document) {
       wholeScreen(doc, panel !== null);
       win.dispatchEvent(new Event(PANEL_FULLSCREEN_EVENT));
     },
+    moved: () => win.dispatchEvent(new Event(PANEL_FULLSCREEN_EVENT)),
   });
   installed = panels;
   // A browser leaves by keys of its own too (Escape, F11).

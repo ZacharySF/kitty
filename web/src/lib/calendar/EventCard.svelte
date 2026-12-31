@@ -1,6 +1,13 @@
 <script lang="ts">
   import Select from "../ui/Select.svelte";
   import { safeUrl } from "../api";
+  import { isClass } from "../classes/course";
+  import { meetingOf, pageOf } from "../classes/meeting";
+  import { openClassPage } from "../classes/page.svelte";
+  import { drawn } from "../notes/drawn.svelte";
+  import { examOf } from "../exam/exam";
+  import ExamWords from "../exam/ExamWords.svelte";
+  import type { NightView } from "../exam/view";
   import { Changes } from "./changes.svelte";
   import ColorField from "./ColorField.svelte";
   import { addDays, wallParts } from "./dates";
@@ -19,7 +26,7 @@
    * An event that opened where it stands. Each of its lines is kept as one leaves it, each of its choices at once; of a
    * repeating one it asks once which days are meant. Undo takes the last change back.
    */
-  let { event, records, zone, today, color, place, focus, onbecame, ondelete, onclosed }: {
+  let { event, records, zone, today, color, place, focus, onbecame, ondelete, onclosed, onnight }: {
     event: CalendarEvent;
     records: Records;
     zone: string;
@@ -31,6 +38,8 @@
     onbecame: (event: CalendarEvent) => void;
     ondelete: () => void;
     onclosed: () => void;
+    /** What his pages do for this exam. */
+    onnight: (view: NightView) => void;
   } = $props();
   let card = $state<Grown>();
   export const close = (since: number) => card!.close(since);
@@ -41,6 +50,7 @@
   const calendar = $derived(calendars.find((one) => one.id === event.calendar_id));
   const inherited = $derived(calendar ? { ...calendarPaint(calendar, subjects), name: calendar.name } : null);
   const span = $derived(spanOf(event, zone));
+  const exam = $derived(examOf(event, records.data));
 
   type Name = "title" | "when" | "location" | "description" | "url" | "rrule" | "exdates" | "attendees" | "attachments" | "google_options";
   const said = $derived<Record<Name, string>>({
@@ -110,6 +120,14 @@
     await records.undo(id);
     onbecame(was);
   }
+  /* ── The page of a class ───────────────────────────────────────────────── */
+  /** Its meeting, while that is still to come or has a page. */
+  const meeting = $derived.by(() => {
+    if (!isClass(event, records.data)) return null;
+    const meeting = meetingOf(event, records.data);
+    return Date.parse(event.end) > Date.now() || pageOf(meeting, drawn.pages) ? meeting : null;
+  });
+  void drawn.load().catch(() => { /* Then only what is to come has the word. */ });
   /* ── More ──────────────────────────────────────────────────────────────── */
   let open = $state(false);
   const REMINDERS = [
@@ -149,9 +167,10 @@
   const bad = $derived(!readWhen(changes.text("when"), span, event.rrule));
 </script>
 
-<Grown bind:this={card} label="Event" {color} {place} {focus} bind:open deletable={!locked} {changes} {ondelete} {onclosed}>
+<Grown bind:this={card} label="Event" {color} {place} {focus} bind:open deletable={!locked} wide={exam ? 330 : undefined} {changes} {ondelete} {onclosed}>
   <Line {changes} name="title" label="Name" big long {locked} />
   <Line {changes} name="when" label="Days and time" {bad} {locked} />
+  {#if exam}<ExamWords {event} onopen={onnight} />{/if}
   <Line {changes} name="location" label="Place" placeholder="Place" {locked} />
   <Line {changes} name="description" label="Note" placeholder="Note" long {locked} />
   {#snippet words()}
@@ -159,7 +178,10 @@
       <div class="asked" role="group" aria-label="Which days are meant">
         {#each SCOPES.filter((one) => changes.asked!.scopes.includes(one.scope)) as { scope, label } (scope)}<button type="button" onclick={() => changes.asked!.answer(scope)}>{label}</button>{/each}
       </div>
-    {:else if undo && records.undoId === undo.id}<button type="button" onclick={() => void takeBack()}>Undo</button>{/if}
+    {:else}
+      {#if meeting}{@const one = meeting}<button type="button" onclick={() => openClassPage(one)}>Page</button>{/if}
+      {#if undo && records.undoId === undo.id}<button type="button" onclick={() => void takeBack()}>Undo</button>{/if}
+    {/if}
   {/snippet}
   {#snippet rest()}
     <div class="row"><span>All day</span><Select label="All day" kind="list" value={wholeDays ? "yes" : "no"} disabled={locked} onchange={(value) => setWhole(value === "yes")} options={[{ value: "no", label: "No" }, { value: "yes", label: "Yes" }]} /></div>

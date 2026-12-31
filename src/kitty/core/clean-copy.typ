@@ -2,7 +2,7 @@
 #let data = json("data.json")
 #let size = data.size * 1pt
 
-#set document(title: data.title)
+#set document(title: data.title, keywords: "rika!")
 #set page(paper: "us-letter", margin: 0pt)
 #set text(font: "New Computer Modern", size: size)
 

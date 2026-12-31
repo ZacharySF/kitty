@@ -85,10 +85,8 @@ test("another page takes it along, a typed one ends it", async (t) => {
   await lit(wall, 600 * 1.25, 375, true, "nothing is there");
   await page.evaluate((id) => { location.hash = `#notes/${id}`; }, second);
   await lit(wall, 600 * 1.25, 375, false, "the page before is still there");
-  await page.keyboard.press("Control+f");
-  await page.waitForFunction(() => document.querySelector("canvas[data-ink]").getBoundingClientRect().width === innerWidth);
-  // Going to full screen ends a stroke that is under way.
-  await page.waitForTimeout(300);
+  // From page to page the screen stays full.
+  await page.waitForFunction(() => document.querySelector("canvas[data-ink]")?.getBoundingClientRect().width === innerWidth);
   await page.mouse.move(400, 400); await page.mouse.down(); await page.mouse.move(700, 400, { steps: 6 });
   await lit(wall, 600 * 1.25, 500, true, "the wall did not go along");
   await page.mouse.up();

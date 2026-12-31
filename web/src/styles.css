@@ -839,6 +839,7 @@ html[data-panel-fullscreen] body :is(
   [data-kitty-panel][data-panel-fullscreen],
   [data-kitty-panel][data-panel-fullscreen] *,
   .side.out, .side.out *,
+  .gives-way, .gives-way *,
   dialog[open], dialog[open] *,
   [role="dialog"][aria-modal="true"], [role="dialog"][aria-modal="true"] *
 ) {

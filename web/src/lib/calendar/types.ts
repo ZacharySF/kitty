@@ -33,6 +33,8 @@ export type CalendarEvent = {
   occurrence: string;
   series_start?: string;
   series_end?: string;
+  /** This one of a repeating event was changed by itself. */
+  is_exception?: boolean;
   rrule: string;
   exdates: string[];
   description: string;

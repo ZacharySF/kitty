@@ -7,6 +7,10 @@ POST /api/notes/slides      {data, name}       keep a PDF to lie under a page: {
 GET  /api/notes/slides/<file>                  the PDF, for a page file
 GET  /api/notes/slides/<file>/<page>?width=&dark=1&left=&top=
                                                 that page `width` pixels wide, or the part that begins there: a PNG
+GET  /api/notes/slides/class?course=&since=[&attachment=]
+                                                the slides of a class's meeting, new since `since`, as far as they are
+                                                found: {"file", "pages"} that can be drawn, or {} (kitty.core.class_slides)
+POST /api/notes/slides/keep {file}             keeps those for good
 POST /api/notes/slides/export {paper, pages}   the page as a PDF, its slides with their ink: {"task"}, whose result
 GET  /api/notes/slides/export/<id>              is this download, once
 POST /api/notes/clean-copy {title, size, sheets} a drawing page as print on letter paper (kitty.core.clean_copy): {"task"},
@@ -20,8 +24,9 @@ from __future__ import annotations
 import re
 import uuid
 from contextlib import closing
+from datetime import datetime
 
-from kitty.core import clean_copy, note_slides, notes
+from kitty.core import class_slides, clean_copy, note_slides, notes
 from kitty.db import connect
 
 
@@ -81,8 +86,20 @@ def download(app, conn, path, query):
 
 
 def get(app, conn, path, query):
-    """The front answers every other Notes read; nothing reaches the worker."""
-    return None
+    """The front answers every other Notes read."""
+    if path != "/api/notes/slides/class":
+        return None
+    try:
+        notes.keys(query, {"course", "since", "attachment"}, {"course", "since"})
+        course = notes.text(query["course"], 200, "Course")
+        since = datetime.fromisoformat(query["since"])
+        if since.tzinfo is None or not course.strip():
+            raise ValueError
+    except notes.NotesError as exc:
+        raise _error(exc) from None
+    except ValueError:
+        raise _error(notes.NotesError("Expected a course and an instant")) from None
+    return class_slides.find(app.settings, course, since.timestamp(), notes.text(query.get("attachment", ""), 4096, "Link"))
 
 
 def post(app, conn, path, body):
@@ -96,6 +113,9 @@ def post(app, conn, path, body):
         if path == "/api/notes/slides":
             notes.keys(body, {"data", "name"}, {"data", "name"})
             return note_slides.register(conn, app.settings.data_dir, body["data"], body["name"])
+        if path == "/api/notes/slides/keep":
+            notes.keys(body, {"file"}, {"file"})
+            return note_slides.keep(conn, app.settings.data_dir, body["file"])
         if path == "/api/notes/slides/export":
             notes.keys(body, {"paper", "pages"}, {"paper", "pages"})
             if not isinstance(body["paper"], str) or not notes.COLOR.fullmatch(body["paper"]):

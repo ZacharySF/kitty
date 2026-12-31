@@ -2,7 +2,7 @@
 // node --experimental-strip-types --test tests/replay.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { doneAt, planOf, reached } from "../src/lib/ink/replay.ts";
+import { FILM, doneAt, filmOf, planOf, reached, sceneAt } from "../src/lib/ink/replay.ts";
 import { beganAt, cutStroke, inkElement } from "../src/lib/notesCanvas.ts";
 
 const written = (id, at, took, extra = {}) => inkElement({ id, kind: "pen", nib: "even", layer: "default", color: "#fff", fill: "none", width: 3, ...(at === null ? {} : { at }), ...extra }, [0, 0, 1],
@@ -43,4 +43,24 @@ test("what an eraser left of a stroke is written when it was written", () => {
   const plan = planOf([second, written("b", 1250, 10), first]);
   assert.deepEqual(ids(plan), [first.id, second.id, "b"].sort((x, y) => (x === "b" ? 1250 : beganAt(x === first.id ? first : second)) - (y === "b" ? 1250 : beganAt(y === first.id ? first : second))));
   assert.ok(plan.steps.every(({ from, to }) => to - from < 400));
+});
+
+test("the pages of an exam take four minutes together, however many there are, one after the other", () => {
+  const page = (n, from) => Array.from({ length: n }, (_, i) => written(`${from}-${i}`, from + i * 1000, 400));
+  for (const pages of [[page(1, 0)], [page(300, 0), page(40, 1e6)], Array.from({ length: 80 }, (_, i) => page(30, i * 1e6))]) {
+    const film = filmOf(pages), last = pages.length - 1, end = sceneAt(film, FILM);
+    assert.deepEqual([end.page, end.now], [last, film.plans[last].total]);
+    // The last page is written to its end only at the end, and stays for a moment.
+    const ready = film.starts[last] + film.plans[last].total / film.speed;
+    assert.ok(ready < FILM && FILM - ready <= 900.001, `${pages.length}: ${ready}`);
+    assert.ok(film.starts.every((from, i) => !i || from > film.starts[i - 1]));
+  }
+});
+test("pulled to any moment the page of that moment is there, as far as it was written then", () => {
+  const film = filmOf([[written("a", 0, 1000)], [written("b", 9000, 3000)]]), writes = FILM - 1800;
+  assert.ok(Math.abs(film.starts[1] - (writes / 4 + 900)) < 1);
+  assert.equal(sceneAt(film, 0).now, 0);
+  assert.ok(Math.abs(sceneAt(film, writes / 8).now - 500) < 1);
+  assert.deepEqual(sceneAt(film, film.starts[1] - 400), { page: 0, now: 1000 });
+  assert.ok(Math.abs(sceneAt(film, film.starts[1] + writes / 4).now - 1000) < 1);
 });

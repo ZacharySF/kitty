@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
   import { api, type Bootstrap } from "./lib/api";
-  import { ALONE, BARE, isView, moduleOf, navItem, navigation, noteLink, viewEnabled, viewFromHash, type AnyView, type NoteLink, type View } from "./lib/workspace";
+  import { ALONE, BARE, isView, moduleOf, navItem, navigation, noteLink, viewEnabled, viewFromHash, type AnyView, type NoteId, type NoteLink, type View } from "./lib/workspace";
   import { isNoteKind, type NoteKind } from "./lib/notes/place";
   import { placeOf, placeSections, stepPlace } from "./lib/places";
   import { activeModules, setActiveModules } from "./lib/modules.svelte";
@@ -23,7 +23,7 @@
   import type { Notice } from "./lib/notify";
   import WorkspacePane from "./lib/WorkspacePane.svelte";
   import type { SaveStatus } from "./lib/workspaceContext.svelte";
-  import { focusContext, installPanelFullscreen, type PanelFullscreen } from "./lib/panelFullscreen";
+  import { focusContext, FULLSCREEN_ATTRIBUTE, installPanelFullscreen, PANEL_FULLSCREEN_EVENT, type PanelFullscreen } from "./lib/panelFullscreen";
   import { isCloseTabShortcut } from "./lib/tabShortcut";
   import Onboarding from "./lib/Onboarding.svelte";
   import ModuleDownload from "./lib/ModuleDownload.svelte";
@@ -46,6 +46,10 @@
   import { goalHash } from "./lib/goals/goals";
   import { bringsAddress } from "./lib/dragged";
   import { still } from "./lib/motion";
+  import { firstTime, watchClasses } from "./lib/classes/begin";
+  import { pageOf, titleOf, type Meeting } from "./lib/classes/meeting";
+  import { standing } from "./lib/classes/page.svelte";
+  import { drawn } from "./lib/notes/drawn.svelte";
 
   type PaneHandle = {
     saveStatus: () => SaveStatus | null;
@@ -62,7 +66,9 @@
     epoch: number;
     initialJobId: number | null;
     /** The one thing a Notes tab shows (a page, a sheet, a map …); the tab is named after it. */
-    item: { id: number | "new"; title: string } | null;
+    item: { id: NoteId; title: string } | null;
+    /** It was opened for the page of a class. */
+    class?: true;
     pane?: PaneHandle;
   };
   let nextTab = 1;
@@ -134,7 +140,7 @@
     route(target);
   }
   /** Notes shows another thing in `tab`, or what it shows has a new title: the tab's name and its address follow. */
-  function showsItem(tab: WorkspaceTab, next: NoteKind, id: number | null, title: string) {
+  function showsItem(tab: WorkspaceTab, next: NoteKind, id: number | "class" | null, title: string) {
     const same = tab.view === next && (tab.item?.id ?? null) === id;
     const settled = typeof tab.item?.id !== "number";
     tab.view = next;
@@ -235,6 +241,69 @@
     void import("./lib/ink/oldPages").then(({ readOldPages }) => { if (!gone) stop = readOldPages(); });
     return () => { gone = true; stop?.(); };
   });
+  // ── A class begins (lib/classes) ─────────────────────────────────────────
+  /** The tab that gives way to the page of a class; for as long as it is seen it lies over that. */
+  let leaving = $state<{ id: string; going: boolean } | null>(null);
+  const GIVES_WAY = 900, READY = 8000;
+  const paneOf = (id: string) => document.getElementById(`workspace-pane-${id}`);
+  /** Brings the page of a meeting, alone on the screen, in a tab of its own: Back leads to what was there, as it was left. */
+  async function showClass(meeting: Meeting) {
+    if (leaving) return;
+    const page = pageOf(meeting, await drawn.load())?.id ?? "class";
+    // An empty page that still stands from the class before is another one.
+    const same = page !== "class" || standing.meeting?.key === meeting.key, there = same ? tabs.find(tab => tab.view === "notes" && tab.item?.id === page) : undefined;
+    if (page === "class") standing.meeting = meeting;
+    sidebar?.close();
+    const old = activeId, tab = there ?? { ...makeTab(undefined, "notes", { id: page, title: titleOf(meeting) }), class: true as const };
+    if (tab.id !== old) {
+      leaving = { id: old, going: false };
+      if (!there) tabs = [...tabs, tab];
+      activeId = tab.id;
+      route(tab);
+    }
+    await tick();
+    const stage = await seen(() => paneOf(tab.id)?.querySelector<HTMLElement>(".canvas-panel:not([hidden]) canvas[data-ink]")?.closest<HTMLElement>('[data-kitty-panel="page"]'));
+    const before = stage && activeId === tab.id ? panelFullscreen?.enter(stage) : null;
+    if (leaving) {
+      if (!still()) { leaving = { id: old, going: true }; await new Promise(resolve => setTimeout(resolve, GIVES_WAY)); }
+      leaving = null;
+    }
+    if (before) { before.removeAttribute(FULLSCREEN_ATTRIBUTE); window.dispatchEvent(new Event(PANEL_FULLSCREEN_EVENT)); }
+    // The page of the class before was in a tab like this one, unless he came from there.
+    tabs = tabs.filter(one => !one.class || one.id === activeId || one.id === old || one.pane?.hasUnsavedChanges());
+  }
+  /** What `find` finds once it is there, or nothing. */
+  async function seen<T>(find: () => T | null | undefined): Promise<T | null> {
+    for (const until = performance.now() + READY; performance.now() < until;) {
+      const found = find();
+      if (found) return found;
+      await new Promise(requestAnimationFrame);
+    }
+    return null;
+  }
+  // Left without a stroke, the page of a class was never there.
+  $effect(() => {
+    if (leaving || !tabs.some(tab => tab.id !== activeId && tab.item?.id === "class" && !tab.pane?.hasUnsavedChanges())) return;
+    untrack(() => { tabs = tabs.filter(tab => tab.id === activeId || tab.item?.id !== "class"); });
+  });
+  $effect(() => {
+    if (!workspace || !viewEnabled("notes", enabled, external) || !viewEnabled("calendar", enabled, external)) return;
+    return untrack(() => {
+      const byHand = (event: Event) => {
+        const { detail: meeting } = event as CustomEvent<Meeting>;
+        // He has it: it does not come by itself any more.
+        if (Date.parse(meeting.start) - 5 * 60_000 <= Date.now()) void firstTime(meeting).catch(() => { /* It may come once more, then. */ });
+        void showClass(meeting).catch((cause: Error) => { error = cause.message; });
+      };
+      window.addEventListener("kitty:class", byHand);
+      const stop = [
+        // A phone is no place to write by hand.
+        ...(matchMedia("(max-width: 760px)").matches ? [] : [watchClasses({ show: showClass, busy: () => shown || nextOpen || !!activeTab.pane?.hasUnsavedChanges() || !!quickCard || addJob || help })]),
+        drawn.watch(),
+      ];
+      return () => { window.removeEventListener("kitty:class", byHand); for (const end of stop) end(); };
+    });
+  });
   // Reminder sources the active modules provide, plus Rika's urgent goal matches (always on);
   // polling restarts only when they change.
   const notifySources = $derived(workspace ? `${studyTools}:${applyai}` : "");
@@ -289,8 +358,9 @@
       redirected = true;
     }
     const savedId = window.history.state?.workspaceTabId;
-    panelFullscreen?.exit();
     const target = tabs.find(tab => tab.id === savedId) ?? activeTab;
+    // From page to page of Notes the screen stays full.
+    if (!(link?.view === "notes" && target === activeTab && target.view === "notes")) panelFullscreen?.exit();
     // What another tab already shows comes forward there, not as a second copy.
     const showing = link && tabs.find(tab => tab.id !== target.id && tab.view === link.view && tab.item?.id === link.id);
     if (showing) { activeId = showing.id; route(showing, true); return; }
@@ -489,7 +559,8 @@
       </div>{/if}
     {#each tabs as tab (tab.id)}
       <div class="view" id={`workspace-pane-${tab.id}`} role="region" aria-label={tabLabels.find(label => label.id === tab.id)?.label} tabindex="-1"
-        data-kitty-panel="view" data-view={tab.view} hidden={tab.id !== activeId} inert={tab.id !== activeId}>
+        class:gives-way={leaving?.id === tab.id} class:going={leaving?.id === tab.id && leaving.going}
+        data-kitty-panel="view" data-view={tab.view} hidden={tab.id !== activeId && leaving?.id !== tab.id} inert={tab.id !== activeId}>
         {#if (workspace && viewEnabled(tab.view, enabled, external)) || tab.view === "settings"}
         <WorkspacePane
           bind:this={tab.pane} tabId={tab.id} view={tab.view} place={placeOf(tab.view, enabled, external)}
@@ -582,6 +653,21 @@
   }
   .view:focus {
     outline: none;
+  }
+  /* What was there when a class begins, over its page until it has gone. */
+  main:has(> .gives-way) {
+    position: relative;
+  }
+  .gives-way {
+    position: absolute;
+    inset: 0;
+    z-index: 60;
+    background: var(--solid-void);
+    pointer-events: none;
+  }
+  .gives-way.going {
+    opacity: 0;
+    transition: opacity 900ms ease;
   }
   main > :global(:is(.demo-notice, .error-banner)) {
     flex: none;

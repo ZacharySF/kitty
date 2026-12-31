@@ -400,6 +400,8 @@ where it will land; Enter puts it there, Escape takes it away. A weekday is the 
 next one when today is among them; `next tue` and `tomorrow` always count from today. With a time, `all day` or several days it is an
 event, else a task.
 
+A class has the word **Page** beside More: it opens [the page of that class](#the-page-of-a-class).
+
 **Going somewhere.** The same line takes `day`, `week`, `month`, `year`, `agenda`, `plan`, `today`, `next`, `back`, a
 month (`march`) or a date (`mar 10`). `←` and `→` step, and so does the wheel.
 
@@ -413,6 +415,20 @@ rest: repeat, calendar, class and colour, reminder, link, people, files, privacy
 leave it, and **Undo** takes the last change back. Enter, Escape or a press beside it makes it small again. What is not
 understood turns grey and changes nothing. A repeating event asks once which days you mean; writing several weekdays
 makes an event repeat. Events of read-only calendars (Outlook) open the same way and cannot be changed.
+
+**The night before an exam.** An event that says exam, test, midterm, final or quiz and belongs to a class ("MATH 152 Exam 1")
+has up to four words under its time: what your [drawing pages](#drawing) can do for it. They are the pages of that class and its
+lab since its last exam, or since the semester began. A word is only there when there is something behind it; Escape or Back
+returns to the calendar.
+- **One sheet.** Every formula you boxed or wrote, once, in your own ink under your own headings. Press one to see which page it
+  is from, press it again to go there. Its ⋯ prints it or saves it as PDF, on letter paper (Ctrl + P prints, too).
+- **Replay.** Your pages write themselves again, all of them in four minutes. Press to stop and to go on; pull the line at the foot.
+- **Corrected.** What you struck out, scribbled over or erased, beside what you wrote instead, the largest first. Press one to go
+  to its page.
+- **New numbers.** A problem you solved comes back with other numbers and room to work it. The short line at the right edge, or
+  `M`, lays your old page beside it, and the results. **Next** has another. What you write there goes to none of your pages.
+
+What was only written is on the sheet, and New numbers is there, while [Handwriting](#handwriting) is on.
 
 **Moving.** Drag an event or a task to another time or day, with the mouse, a pen or a finger; drag an event's lower
 edge to change its length. Dropped over the hours it becomes all-day, and dropped back on an hour it gets a time.
@@ -737,6 +753,31 @@ its ink. A key brings it back, or puts it away, for example in niri:
 a page in Notes, named after the window under it and the time: a picture of the screen, with your strokes on it. An empty
 sheet leaves nothing, and nothing leaves this computer. rika! must be running, and your account must be allowed to read the
 pen (`/dev/input`, the group `input`); without that there is no sheet.
+
+### The page of a class
+
+When a class of your calendar begins (an event that repeats, with a course code such as `MATH 152` in its name or a class of
+Study), its page is there in full screen, empty, with the class and the date in the corner. The first stroke sends those out
+and keeps the page in that class; without one nothing is kept, and Back returns to where you were. It comes once for each
+class, when you did nothing for a minute or as the app opens, and never while you write or talk. It stays away on exams and
+days off. From the calendar, press the class and then **Page**.
+
+Beside it stands the page you wrote last time. Point at it and it is large, press it and it opens; the first stroke sends
+it out.
+
+**The slides** lie under the empty page by themselves when they are easy to find: a PDF on that day's event, or, with
+[Files and omp](#files-and-omp) on, the newest PDF or PowerPoint since the last class of that course, in `Downloads` or the
+course's folder. PowerPoint needs LibreOffice. A copy is kept with your first stroke; ⋯ → **Paper** → **Plain** takes the
+slides away. When nothing is found, nothing is said.
+
+### Your pages along the edge
+
+On a drawing, bring the pen or the pointer to the left edge, above or below its middle, or press `G`. Every page you drew
+since the semester began is a thin line there, oldest at the top: longer with more ink, in its class's colour. Run along them
+and each page stands beside them, large. A press opens it; move to the right and your page is back. The arrows and the wheel
+step, Escape leaves.
+
+The small pictures this shows are kept in `data/notes-pictures/` and made again when they are missing.
 
 ### Quick notes
 
@@ -1152,6 +1193,12 @@ the page's title and its class. The answer is kept beside the page, so asking ag
 letters are gathered from your pages for each answer and kept nowhere. The PDF is set on this computer, by the Typst that
 also sets résumés.
 
+**New numbers** of an exam sends, only when you press it, a picture of one part of a page and what was read of it to the same
+model. It names the steps; your computer works them out. The problem is shown only when those steps give your own results
+with your own numbers. Each part is sent once. It needs the Math download (Settings → Modules). What you erase and write again
+in the same place within two minutes is kept beside the page for **Corrected**, on this computer, in no export and no reading, and
+goes with the page.
+
 ### Files and omp
 
 **Settings → Rika → What she can read → Files and omp** lets Rika read this computer: your files, and
@@ -1255,7 +1302,8 @@ Header-protected like the rest of the site; none is open to paired apps.
 - `GET|POST /api/rika/reach {files_and_omp}`, `POST /api/rika/reach/open {link}`,
   `GET /api/rika/reach/chat?id=&subagent=&line=`
 - `GET|POST /api/rika/hand {handwriting}`, `POST /api/rika/hand/read {picture, lines, quiet}` (a task),
-  `POST /api/rika/hand/ask {page, spot, picture, reading}` (`{answer}`, or a task)
+  `POST /api/rika/hand/ask {page, spot, picture, reading}` (`{answer}`, or a task),
+  `POST /api/rika/hand/problem {page, spot, picture, lines, turn}` (a task)
 - `GET|POST /api/rika/voice`, `POST /api/rika/voice/model`, `GET /api/rika/speech/<reply id>`
 - `GET /api/rika/routes`, `POST /api/rika/routes/forget {signature}`
 - `GET /api/rika/memory?q=`, `POST /api/rika/memory/rebuild`, `POST /api/rika/preferences {text}`,

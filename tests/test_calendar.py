@@ -282,6 +282,50 @@ def test_csv_preview_review_and_atomic_validation(api, workspace):
     assert again["items"][0]["duplicate"] is True
 
 
+CLASS_ICS = """BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//synthetic//EN
+BEGIN:VEVENT
+UID:math-152@synthetic
+SUMMARY:MATH 152
+DTSTART;TZID=America/Chicago:20270119T142000
+DTEND;TZID=America/Chicago:20270119T153500
+RRULE:FREQ=WEEKLY;BYDAY=TU,TH;UNTIL=20270205T055959Z
+EXDATE;TZID=America/Chicago:20270126T142000
+COLOR:%s
+END:VEVENT
+BEGIN:VEVENT
+UID:exam-1@synthetic
+SUMMARY:MATH 152 Exam 1
+DTSTART;VALUE=DATE:20270211
+DTEND;VALUE=DATE:20270212
+COLOR:turquoise
+END:VEVENT
+END:VCALENDAR
+"""
+
+
+def test_an_ics_file_brings_repeats_days_off_and_colors_and_an_export_takes_them_along(api):
+    def shown():
+        found = api.get("/api/calendar", start="2027-01-18T06:00:00Z", end="2027-02-14T06:00:00Z", timezone="America/Chicago")["events"]
+        return sorted((event["start"][:16], event["title"], event["color"]) for event in found)
+
+    preview = api.post("/api/calendar/import/preview", {"format": "ics", "content": CLASS_ICS % "#8AB4F8", "timezone": "America/Chicago"})
+    assert [item.get("error") for item in preview["items"]] == [None, None]
+    api.post("/api/calendar/import", {"confirmed": True, "items": preview["items"]})
+    # A colour by name is another program's: the event keeps its calendar's.
+    want = [(f"2027-{day}T14:20", "MATH 152", "#8AB4F8") for day in ("01-19", "01-21", "01-28", "02-02", "02-04")] + [("2027-02-11", "MATH 152 Exam 1", None)]
+    assert shown() == want
+    exported = api.get("/api/calendar/export")["content"]
+    for event in api.get("/api/calendar", start="2027-01-18T06:00:00Z", end="2027-02-14T06:00:00Z", timezone="America/Chicago")["events"]:
+        if event["title"] == "MATH 152 Exam 1" or event["start"].startswith("2027-01-19"):
+            api.edit(event["id"], {"revision": event["revision"], "scope": "all", "delete": True})
+    assert shown() == []
+    again = api.post("/api/calendar/import/preview", {"format": "ics", "content": exported.replace("@synthetic", "@again"), "timezone": "America/Chicago"})
+    api.post("/api/calendar/import", {"confirmed": True, "items": again["items"]})
+    assert shown() == want
+
+
 def test_nullable_source_key_and_empty_optional_fields_roundtrip_on_edit(api):
     original = api.event(source_key=None, source_url="", attendees=[], attachments=[], google_options={})
     edited = api.edit(original["id"], {"revision": original["revision"], "changes": {"title": "Renamed"}})
