@@ -10,7 +10,7 @@ What it does for you:
 
 The design was decided in an interview (November 2026). It speaks of a **Rika bar**, a **history drawer** and Tern windows; the app has none of them (Tern left on 27 December 2026).
 
-**Where Rika is.** Her page has the tabs Chat, Agents, Memory and Usage (`RikaPage.svelte`). Ctrl + R brings the same conversation over any page (`RikaDock.svelte`), and home's field opens her page. Opened by hand it takes focus; opened by itself (an approval, a plan, a brain dump) it leaves focus where it was. Reply toasts show only while the conversation is not on screen. While she listens or writes, her mark turns and the field's edge takes the accent. Voice (Q3, Q5, Q7) is the `voice` module's: without it Rika is text only. Below, read "the bar" as Rika's field and "the history drawer" as the conversation.
+**Where Rika is.** Her page has the tabs Chat, Agents, Memory and Usage (`RikaPage.svelte`). Ctrl + R brings the same conversation over any page (`RikaDock.svelte`). On home she is the cat: the page answers under its line, and says itself what waits for a yes, so her dock does not open there for that. Opened by hand it takes focus; opened by itself (an approval, a plan, a brain dump) it leaves focus where it was. Reply toasts show only while the conversation is not on screen. While she listens or writes, her mark turns and the field's edge takes the accent. Voice (Q3, Q5, Q7) is the `voice` module's: without it Rika is text only. Below, read "the bar" as Rika's field and "the history drawer" as the conversation.
 
 ## Terms
 

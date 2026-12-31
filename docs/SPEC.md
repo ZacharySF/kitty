@@ -627,7 +627,7 @@ Stage 1: done.
   (`GET|POST /api/study/timer`, `POST /api/study/settings`) with its study sessions, and
   Rika's `log_study_session`. `GET /api/cram` says whether Cram runs, at which address its
   page is framed and why the last start failed; `POST /api/cram/start` starts it in the
-  background (`starting` until it answers); `GET /api/cram/courses` gives Home's card,
+  background (`starting` until it answers); `GET /api/cram/courses` gives the search,
   Ctrl+K and Rika's `list_courses` each course with today's open steps and its next exam.
   The door in front of Cram (`server/src/cram`) also keeps what Cram stores in its page
   (`PUT /_rika/kept`, `.private/cram-page.json`), which a desktop web view forgets.

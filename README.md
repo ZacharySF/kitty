@@ -25,7 +25,7 @@ The thing you're looking for is always in the other app. The note is in one plac
 
 In rika!, a paragraph can belong to a project, a question and next Tuesday's study session all at once. You don't have to file it right the first time. Write it down, link it when you know where it goes, and **home shows you what's next**:
 
-<img src="docs/screenshots/readme/home.jpg" width="100%" alt="The rika! home on black: a sidebar of places with the next task at its top; beside it the question 'What do you want to do?' over one large field, and six equal cards for today, to-dos, a quick note, your courses with what each has left today, flashcards and goals.">
+<img src="docs/screenshots/readme/home.jpg" width="100%" alt="The rika! home on black: one large line with a caret, in which the next thing to do stands in grey; what is due small at the top right, news about jobs at the bottom left, and a cat at the foot with three letters to send beside her.">
 
 <table>
   <tr>
@@ -38,7 +38,7 @@ In rika!, a paragraph can belong to a project, a question and next Tuesday's stu
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/screenshots/readme/rika.jpg" width="100%" alt="Rika's page: Chat, Agents, Memory and Usage as tabs, and a conversation in which three drafted email replies wait for Send."><br><b>Replies, already drafted.</b> Rika writes them and watches your coding agents. No reply is sent until you say so.</td>
-    <td width="50%" valign="top"><img src="docs/screenshots/readme/aero.jpg" width="100%" alt="Another home in the Kitty theme, dark with yellow over a blurred film still: the question at the left, and around it two notes, a link, a page of notes, to-dos, your courses and goals, each its own size."><br><b>Make it yours.</b> Drag anything anywhere, any size, and write on it. A home for class, one for work, in any of eighteen themes.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/readme/aero.jpg" width="100%" alt="The same home in the Kitty theme, dark with yellow over a blurred film still."><br><b>Make it yours.</b> A home for class, one for work, in any of eighteen themes.</td>
   </tr>
 </table>
 
@@ -105,13 +105,13 @@ she remembers, and what all of it has used.
 <details>
 <summary><b>A home for each part of your day.</b> One for class, one for work, and any you make.</summary>
 
-A **mode** is a home: a board with the cards you want on it. rika! starts you with
-**Student** and **Work**. **Ctrl + Shift + M** slides through them, and on to ready-made ones
-for exams, a job hunt, a focus day or a day off.
+Home is one line. Type, and it finds, keeps a note, puts "gym tue 9am" into the calendar or asks
+Rika; a grey word says which before you press Enter. Hold **Space** and say it instead. While you
+type nothing, it tells you what waits: what is due, the letters Rika wrote, news about jobs.
 
-Press **Ctrl + Shift + Space** and the board is yours: drag anything anywhere, pull it to any
-size, write on it, or type the name of a page to put it there. It stays exactly where you let
-go.
+A **mode** decides what it tells. rika! starts you with **Student** and **Work**.
+**Ctrl + Shift + M** slides through them, and on to ready-made ones for exams, a job hunt, a
+focus day or a day off.
 
 </details>
 
@@ -354,7 +354,7 @@ their features belongs to their authors.
 | [LearnHarness](https://github.com/amosblomqvist/learnharness) | AGPL-3.0 | The upstream learning app, run as a separate local server in a cross-origin frame. Its licence and corresponding source ship in its pack. |
 | [Grinstead and Snell's *Introduction to Probability*](https://math.dartmouth.edu/~doyle/docs/prob/) | GNU FDL | Its exercises, used as a textbook source in Math, ship with their licence and source note in `third_party/grinstead-snell/`. |
 | [Tauri](https://tauri.app), [Svelte](https://svelte.dev), [Textual](https://textual.textualize.io), [three.js](https://threejs.org) | MIT (Tauri: MIT or Apache-2.0) | The desktop shell, the interface, the TUI and the Brain. |
-| [Lucide](https://lucide.dev), [Geist Pixel](https://vercel.com/font) | ISC, SIL OFL 1.1 | The icons, and the big numbers on Home. Their licences: [Lucide](web/public/licences/lucide-ISC.txt), [Geist](web/public/licences/geist-OFL.txt). |
+| [Lucide](https://lucide.dev), [Geist Pixel](https://vercel.com/font) | ISC, SIL OFL 1.1 | The icons, and the big numbers on a page. Their licences: [Lucide](web/public/licences/lucide-ISC.txt), [Geist](web/public/licences/geist-OFL.txt). |
 | [internships](https://khobu.com) by Kaleb Kim | MIT | The score and the recruiter view in Resumes, and the reader of postings ([`extract.py`](src/kitty/vendor/internships/SOURCE.txt)) behind the filters in Jobs. Its [licence](web/src/vendor/internships/LICENSE) and what was changed are in [`web/src/vendor/internships`](web/src/vendor/internships/SOURCE.txt). |
 | [Typst](https://github.com/typst/typst) | Apache-2.0 | The program that draws the Resumes module's pages, downloaded as a pack at a pinned version. Its licence and notice ship in the pack. |
 | Source Sans 3, Source Serif 4, TeX Gyre Termes, Carlito, Caladea | SIL OFL 1.1, GUST, Apache-2.0 | The letters resume pages are set in. Their licences are in `src/kitty/core/resume/assets/fonts/licenses/`. |

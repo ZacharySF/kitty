@@ -296,7 +296,6 @@ Links you kept to a page that is now part of another still open the right one: `
 | Ctrl + Tab · Ctrl + T · Ctrl + W · Ctrl + O | Next tab · new · close · every open tab |
 | Ctrl + Y | Slide through your themes; Enter keeps one, Escape goes back |
 | Ctrl + Shift + M | Every mode of Home, and more to add |
-| Ctrl + Shift + Space | Edit Home's board |
 | Ctrl + Space | Math from Home; search from anywhere else |
 
 Single letters do nothing while you type or a dialog is open. Input methods such as fcitx5
@@ -361,42 +360,40 @@ of parts that no longer exist stay in the file and do nothing.
 
 ## Home
 
-Ask Rika in the field; her page opens with the answer. **Morning brief** under it opens
-what she found for your goals today ([Rika](#rika)).
+A line that waits. Whatever you type on Home lands in it, and a grey word after it says what Enter does:
 
-**The board.** Everything on Home stands where you put it. The button at the top right, or
-Ctrl + Shift + Space, starts and ends editing:
+| You type | Enter |
+| --- | --- |
+| `gym tue 9am` | puts it into the calendar: an event with a time, a to-do without (`Tue 9:00`) |
+| `when is my next exam` | asks Rika; her answer stands under the line (`Ask`) |
+| `phys test 1` | opens the first thing found; the grey word is gone |
+| anything else | keeps it as a quick note (`Note`) |
 
-- Drag anything, the question with its field too, to any spot (with a finger, by the handle
-  that shows once you touch the board). What is in the way moves over, and back when you pass
-  on. It stays exactly where you let go.
-- Pull its lower right corner for its size. A taller card shows more.
-- Type in the bar at the bottom: Enter puts the words on the board as a note, or picks the
-  page, note, sheet, map or document they name. Drag one from there to drop it on its spot.
-  A web address, with a name before it if you like, becomes a link.
-- Press twice on a free spot to write a note right there. A note on the board is a quick
-  note, so it is in Notes too; taking it off the board does not delete it.
-- Paste a picture, drop one from your files on its spot (that works without editing too), or
-  pick one with the button in the bar. It is stored on this computer with the pictures of
-  Notes, at most 1600 pixels wide or tall.
-- Drag a link or words in from another window, or a place from the sidebar, to its spot.
-- With a card in focus the arrow keys move it, Shift + arrows size it and Delete takes it
-  off. Ctrl + Z undoes.
+**Tab**, or a press on the word, takes the next meaning. What the search finds stands under the line, with its day if it has
+one; ↓ goes there. Shift + Enter breaks the line. **Escape** empties it, and right after an entry or a note **Ctrl + Z** takes it
+back and returns your words. An entry stands there for a moment as it is in the calendar; press it to go there. Press
+Rika's answer to go on in **Chat**.
 
-In a window too narrow for that, and on a phone, the cards follow each other; dragging
-changes their order.
+**What waits.** While you type nothing, the line says one thing at a time: what is late, what Rika needs a yes for, what is due,
+news about jobs. ↓ and ↑ go through them, and Enter ticks it off or opens it. By itself it goes on every six seconds, twice
+round, then it rests on the first. The others stand at the edges: the next three things due at the top right, with a box when you
+point at one; job news at the bottom left, when a company answered or a job that fits was found in the last three days, until
+you open it; and beside the cat how many letters Rika wrote. Point at those, or press them, to see whom they go to and **Send
+all**; press one to read it first. Ctrl + Z takes back a tick, and a letter while Rika still holds it. When nothing waits,
+nothing stands there.
 
-**Modes.** A mode is a board of its own; Student and Work are there at first, and you can
-have eight. Ctrl + Shift + M slides through them and on to ready-made ones (Exams, Job hunt,
-Focus, Day off) and an empty one; Enter picks, the bin beside a name removes. **+** beside the
-names opens it at the ones to add. While editing, type over a mode's name to change it.
+**Speak.** With an empty line hold **Space**: dots gather and move with your voice. Let go, and what you said is written into the
+line and sent to Rika. Held for eight seconds it becomes a [brain dump](#voice-and-brain-dumps). This needs the Voice module.
 
-Every change is saved as you make it, in the build's `ui.home`. A card whose module is off is
-not drawn; its place stays empty until the module is on again. A shared build leaves out your notes, pages and pictures.
+**The cat** is Rika. Press her, or Ctrl + R, and she lifts her head: what you type or say then always goes to her. Escape or
+another press, and she sleeps. When something waits for your yes her head is up, and while she works for you her tail moves.
 
-The cards are Today, To do, Quick note, Study, Flashcards, Goals, New jobs, Applications
-and Agents. To do mixes tasks with job reminders; its field adds a task due today. In Quick
-note, Enter saves and Shift + Enter breaks the line.
+**Modes.** A mode says what Home tells you. Student and Work are there at first, and you can have eight. Ctrl + Shift + M
+slides through them and on to ready-made ones (Exams, Job hunt, Focus, Day off) and a new one; Enter picks, the pen beside a
+name renames, the bin removes. **+** beside the names opens it at the ones to add. What is due shows in a mode with `todo`
+among its `cards` in the build's `ui.home`, new jobs in one with `jobs` or `applications`; Rika's letters and a company's
+answer show in all of them. Cards from the board Home once had stay in the build file and are not drawn; notes from it are
+in **Notes**.
 
 ## Calendar
 
@@ -529,7 +526,7 @@ new version; rika! never updates it for you.
   to get it. `KITTY_CRAM_PORT` names another port than Cram's usual 7357.
 - **Colours.** Study wears rika!'s theme and follows it. A look you pick on Cram's own Look page
   stays until you press Reset there, and a course with a look of its own keeps it.
-- **From elsewhere.** Home's Study card and Ctrl + K open a course directly. Rika can say what Cram
+- **From elsewhere.** Ctrl + K and Home's line open a course directly. Rika can say what Cram
   has for today, what comes next and when the exams are; she changes nothing in it. rika!'s own keys
   work in Study too, except where Cram uses the same key itself or you are typing.
 - **Files** dropped on Study go to Cram. In the desktop app that is for files up to 64 MB; a larger
@@ -547,7 +544,7 @@ new version; rika! never updates it for you.
 the next focus. Only a focus you finish counts as study time, and so does what you tell Rika you
 did; stopping early, breaks and pauses do not. The line's round button pauses it, its words hold **Stop**.
 The gear beside **Start focus** has both lengths, the sound and notifications; a change applies from
-the next phase. Home, Math and a topic of a mind map start the same timer.
+the next phase. Math and a topic of a mind map start the same timer.
 
 **Classes** are what notes, quick notes, sheets, events and calendars can be filed under. Pick one
 where a note says **No class**, or type a new name; the list offers Cram's courses too. Their names
@@ -1093,7 +1090,7 @@ can send resume text, after you allow it ([Rika](#rika)).
 Rika is rika!'s own agent. She does the work through the app's own functions, so what she
 changes is what you could have changed. Her design is in [rika-design.md](rika-design.md).
 
-Ask from Home, from her page (**Chat**) or from any page with **Ctrl + R**, which opens her in
+Ask from [Home](#home), from her page (**Chat**) or from any page with **Ctrl + R**, which opens her in
 the corner; **Dock to the side** stands her beside the page instead. Ctrl + R, Escape or
 **Close** puts her away. While the conversation is not on screen, a reply arrives as a short
 notice with **Undo**. Her page also has **Agents**, **Memory** and **Usage**.
@@ -1249,7 +1246,7 @@ of reply that send themselves. A request from your phone never reaches files or 
 
 ### Voice and brain dumps
 
-This needs the Voice module. Hold **Space** in her field to talk and let go to send; Escape drops
+This needs the Voice module. Hold **Space** in her field, or on Home, to talk and let go to send; Escape drops
 it. Hold it for eight seconds, or press the microphone, and it is a **brain dump** that keeps
 listening until you press Space again or **Make plan**. She then shows one plan; untick what she
 misheard and approve the rest. The transcript is kept as a page in the **Brain dumps** notebook
