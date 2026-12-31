@@ -94,7 +94,8 @@
     position: fixed;
     /* Rika's dock, while open, keeps the stack beside it rather than under it. */
     right: calc(var(--dock-w, 0px) + 20px);
-    bottom: calc(20px + var(--offset));
+    /* The calendar has its pill below them. */
+    bottom: calc(20px + var(--page-foot, 0px) + var(--offset));
     z-index: 40;
     display: grid;
     width: min(330px, calc(100vw - 32px));

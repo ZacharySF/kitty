@@ -87,6 +87,28 @@ for (const [name, take] of Object.entries(PENS)) {
     await context.close();
   });
 
+  test(`${name}: over the calendar's pill, which stands at that corner, it is the pill's, and beside it the corner's`, async () => {
+    const { page, problems, context } = await app.open("calendar", { viewport: SIZE }), pen = await take(page);
+    const more = page.getByRole("toolbar", { name: "Calendar tools" }).getByRole("button", { name: "More", exact: true });
+    await more.waitFor();
+    const { x, y, width, height } = await more.boundingBox(), over = [x + width / 2, y + height / 2];
+    await pen.to(W - 100, H - 90);
+    await page.locator(".slip-reach").waitFor();
+    await wait(page, 220);
+    await pen.to(...over);
+    await until(async () => (await page.evaluate(([x, y]) => document.elementFromPoint(x, y).closest("[role=toolbar]")?.getAttribute("aria-label"), over)) === "Calendar tools", "the pill under the pen");
+    // From one of its buttons to the next, and over the space between them.
+    for (const part of [0.75, 0.5, 0.25, 0]) { await pen.to(over[0] - 90 * part, over[1]); assert.equal(await page.locator(".slip-reach").count(), 0, "the corner comes between"); }
+    // The sheet covers no tool: the pill stands beside it for as long as it lies there.
+    const right = async () => { const box = await page.getByRole("toolbar", { name: "Calendar tools" }).boundingBox(); return Math.round(box.x + box.width); }, was = await right();
+    await pullUp(page, pen);
+    await until(async () => (await right()) <= W - 440, "the pill beside the sheet");
+    await putBack(page, pen);
+    await until(async () => (await right()) === was, "the pill back at the right");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
   test(`${name}: what is written on it is a page of Notes, the same for ten minutes, and the page below keeps its keyboard`, async () => {
     const { page, problems, context } = await app.open("calendar", { viewport: SIZE, setup: (context) => context.route("**/api/desktop/command", (route) => route.fulfill({ json: { ok: true } })) });
     const pen = await take(page), before = new Set((await pages()).map(({ id }) => id));

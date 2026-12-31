@@ -392,7 +392,7 @@ note, Enter saves and Shift + Enter breaks the line.
 ## Calendar
 
 The page is your days and nothing else: the month's name, 8 to 5 (longer only where something is), and one row at
-the foot with a line to write in and a pill. The short line under the pill folds it away.
+the foot with a line to write in at the left and a pill at the right. The short line under the pill folds it away.
 
 **Adding.** Start typing anywhere, or press an empty time or drag over several, and write a phrase such as
 `physics lab wed 8`, `gym tue 6pm 1h` or `lunch with Mira fri 12:30 at Café Rose every week`. It stands faintly

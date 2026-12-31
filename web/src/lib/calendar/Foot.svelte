@@ -5,7 +5,7 @@
   import type { OverflowItem } from "../ui/OverflowMenu.svelte";
   import type { CalendarView } from "./views";
 
-  /** The calendar's foot, one row: at the left the line that takes what one writes, in the middle the pill. */
+  /** The calendar's foot, one row: at the left the line that takes what one writes, at the right the pill. */
   let { id, text = $bindable(), active, reading, view, height, menu, onsay, onleave, onview, onstep, ontoday }: {
     id: string;
     text: string;
@@ -45,6 +45,12 @@
       }, 450);
     }, 4500);
     return () => { clearInterval(every); clearTimeout(turn); turning = false; };
+  });
+  // Toasts stand over the pill, not on it (ui/ToastStack.svelte).
+  $effect(() => {
+    if (!active) return;
+    document.documentElement.style.setProperty("--page-foot", "34px");
+    return () => document.documentElement.style.removeProperty("--page-foot");
   });
   function key(event: KeyboardEvent) {
     if (event.key === "Escape") {
@@ -89,6 +95,7 @@
 
 <style>
   .foot {
+    --aside: 0px;
     position: absolute;
     inset: auto 0 0;
     z-index: 6;
@@ -105,8 +112,8 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    /* As far as the pill. */
-    width: calc(50% - var(--pad) - 172px);
+    /* As long as a sentence, where the pill leaves room for one. */
+    width: min(600px, calc(100% - var(--pad) - 310px - var(--aside)));
     height: 38px;
     font-size: 17px;
   }
@@ -141,6 +148,14 @@
     color: var(--subtle);
     font-size: 13px;
     white-space: nowrap;
+  }
+  /* It ends where the days end. As wide without its bar, so that the short line under it stays where one pressed it. */
+  .foot :global(.canvas-pill) {
+    right: calc(24px + var(--aside));
+    left: auto;
+    min-width: 262px;
+    transform: none;
+    transition: right 0.3s;
   }
   /* The pill as drawn: a hand lower than the canvas's, its buttons a little wider. */
   .foot :global(.pill-bar) {
@@ -187,6 +202,12 @@
     margin: 2px 8px;
     border: 0;
     background: var(--hairline);
+  }
+  /* The pill stands beside what lies over that corner: Rika's card, the pen's sheet. */
+  @container calendar (min-width: 1000px) {
+    .foot {
+      --aside: max(var(--card-w, 0px), var(--slip-w, 0px));
+    }
   }
   /* Too narrow for both side by side: the line stands over the pill. */
   @container calendar (max-width: 620px) {

@@ -8,14 +8,16 @@
   /**
    * A small sheet in the lower right corner of the window, for a word while something else is open: the corner lifts a little
    * when the pen comes near, pulled up the sheet lies there, and it goes the way it came. Only the pen brings it, and never on
-   * the drawing page, which is a sheet itself. `place`: the name of what is open.
+   * the drawing page, which is a sheet itself; over a tool bar that stands at that corner the pen is the bar's. `place`: the
+   * name of what is open.
    */
   let { place }: { place: string } = $props();
   const NEAR = 150, PEEK = [30, 26], AWAY = [WIDE + 20, HIGH + 20];
   /** How far the sheet is out, and how far its corner is lifted: 0…1. */
-  let out = $state(0), peek = $state(0), near = false, frame = 0;
+  let out = $state(0), peek = $state(0), near = $state(false), frame = 0;
   let pull: { x: number; y: number; from: number } | null = null;
   const drawing = () => [...document.querySelectorAll(".canvas-stage")].some((stage) => stage.getClientRects().length);
+  const tools = (x: number, y: number) => document.elementsFromPoint(x, y).some((one) => one.closest("[role=toolbar]"));
 
   function glide(ms: number, step: (part: number) => void, end = () => {}) {
     cancelAnimationFrame(frame);
@@ -40,12 +42,19 @@
   $effect(() => watchPen((at) => {
     if (pull) return;
     if (out && drawing()) { near = false; go(0); return; }
-    const now = !!at && (near || !at.down) && Math.hypot(innerWidth - at.x, innerHeight - at.y) < NEAR && !drawing();
+    const now = !!at && (near || !at.down) && Math.hypot(innerWidth - at.x, innerHeight - at.y) < NEAR && !tools(at.x, at.y) && !drawing();
     if (now === near) return;
     near = now;
     if (!out) void lift(now);
   }));
   $effect(() => () => { cancelAnimationFrame(frame); if (out) slip.shut(); });
+  // The calendar's pill stands beside it (calendar/Foot.svelte).
+  const lying = $derived(out > 0);
+  $effect(() => {
+    if (!lying) return;
+    document.documentElement.style.setProperty("--slip-w", `${AWAY[0]}px`);
+    return () => document.documentElement.style.removeProperty("--slip-w");
+  });
 
   /** The sheet's corner goes with the pen. */
   function hold(event: PointerEvent) {
@@ -80,7 +89,7 @@
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class:slip-reach={away} class:slip-corner={!away} data-ink onpointerdown={hold} onpointermove={drag} onpointerup={release} onpointercancel={release} onmousedown={(event) => event.preventDefault()} oncontextmenu={(event) => event.preventDefault()}></div>
 {/snippet}
-{#if peek && out < 0.02}{@render grip(true)}{/if}
+{#if near && peek && out < 0.02}{@render grip(true)}{/if}
 {#if peek || out}
   <section class="slip" bind:this={sheet} aria-label="Sheet" onwheel={wheel} style:transform={`translate(${AWAY[0] * (1 - out) - PEEK[0] * peek * (1 - out)}px, ${AWAY[1] * (1 - out) - PEEK[1] * peek * (1 - out)}px)`}>
     <Pad bind:doc={slip.doc} label="Sheet" onchange={() => slip.changed()} />

@@ -9,7 +9,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { startApp } from "./app.mjs";
-import { card, idle, line, show, view as region } from "./calendarHands.mjs";
+import { card, idle, line, pill, show, view as region } from "./calendarHands.mjs";
 
 let app;
 let kitty;
@@ -337,6 +337,9 @@ test("a single event goes at once with an Undo toast; Undo brings it back", asyn
   const toast = page.getByRole("list", { name: "Calendar changes" }).getByRole("listitem").filter({ hasText: "Oops" });
   await toast.waitFor();
   assert.match(await toast.innerText(), /Event deleted/i);
+  await toast.evaluate((node) => Promise.all(node.getAnimations().map((animation) => animation.finished)));
+  const [said, tools] = [await toast.boundingBox(), await pill(page).boundingBox()];
+  assert.ok(said.y + said.height <= tools.y, "the toast lies on the pill");
   await toast.getByRole("button", { name: "Undo", exact: true }).click();
   await block(page, "Oops").waitFor();
   await toast.waitFor({ state: "detached" });

@@ -30,10 +30,12 @@
       else document.getElementById("main-content")?.focus({ preventScroll: true });
     });
   });
-  // Toasts stand beside her, not under her (ui/ToastStack.svelte).
+  // Toasts stand beside her, not under her (ui/ToastStack.svelte), and so does the calendar's pill where she lies over the page.
   $effect(() => {
-    document.documentElement.style.setProperty("--dock-w", `${width + 8}px`);
-    return () => document.documentElement.style.removeProperty("--dock-w");
+    const { style } = document.documentElement;
+    style.setProperty("--dock-w", `${width + 8}px`);
+    if (!side) style.setProperty("--card-w", `${width + 20}px`);
+    return () => { style.removeProperty("--dock-w"); style.removeProperty("--card-w"); };
   });
   function keydown(event: KeyboardEvent) {
     if (event.key !== "Escape" || event.defaultPrevented) return;
