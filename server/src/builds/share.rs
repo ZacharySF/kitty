@@ -8,6 +8,8 @@ use super::document::{self, Problem};
 use super::failure::{first_error, Failure};
 use super::value::{dump, dump_document, dump_str, lossy, py_eq, text, Dict, Text, Value};
 
+/// Where The sky outside is seen from: never shared, and kept when a shared build is installed.
+const PLACE: &str = "ui.themes.place";
 const RESTART_PATHS: [&str; 1] = ["modules"];
 const SENSITIVE_PATHS: [&str; 7] = [
     "settings.notes.allow_ai", "settings.ai.model", "settings.ai.rika_fast_model", "settings.ai.rika_standard_model",
@@ -135,6 +137,10 @@ pub fn resolve(current: &Value, incoming: &[u32], accept_sensitive: bool) -> Res
     for change in &held {
         set(&mut last, &change.path, change.before.clone())?;
     }
+    // Where its owner sees the sky from is this workspace's own.
+    let mut now = Dict::new();
+    flatten(current, &[], &mut now);
+    set(&mut last, &text(PLACE), now.get_str(PLACE).cloned().ok_or_else(Failure::internal)?)?;
     let changes = diff(current, &last)?;
     let mut about = Dict::new();
     for key in ["name", "author", "description", "kitty_version"] {
@@ -177,8 +183,8 @@ fn leave_out_written(build: &mut Dict) {
     }
 }
 
-/// `export_text`: the shareable file for an active build without home's cards of things written here, stamped with this
-/// rika! version.
+/// `export_text`: the shareable file for an active build without home's cards of things written here and without where its
+/// owner sees the sky from, stamped with this rika! version.
 pub fn export_text(active: &Value, version: &str) -> Result<Text, Failure> {
     let active = active.as_dict().ok_or_else(Failure::internal)?;
     let schema = active.get_str("schema").cloned().ok_or_else(Failure::internal)?;
@@ -191,5 +197,6 @@ pub fn export_text(active: &Value, version: &str) -> Result<Text, Failure> {
         }
     }
     leave_out_written(&mut ordered);
+    set(&mut ordered, &text(PLACE), Value::Str(Text::new()))?;
     Ok(dump_document(&Value::Dict(ordered)))
 }
