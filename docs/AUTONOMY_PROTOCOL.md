@@ -207,7 +207,7 @@ completed application reports.
 ```mermaid
 flowchart TD
     Changes["Integrate completed changes with one owner"] --> Smoke["Run the changed production scenario and observe its result"]
-    Smoke --> Gates["Run affected integration checks; full pytest before committing code"]
+    Smoke --> Gates["Run affected integration checks and the tests that exercise the change"]
     Gates --> Green{"All required checks pass?"}
     Green -- No --> Repair["Investigate the reported failure; preserve safety assertions"]
     Repair --> Changes
@@ -219,7 +219,8 @@ flowchart TD
     Publish -- Yes --> SecretCheck["Stage only intended public files; exclude private runtime data"]
     SecretCheck --> Push["Commit and push only verified changes"]
     Publish -- No --> Report
-    Push --> Report["Report exercised results, automation limits and blockers"]
+    Push --> Suite["Full pytest passes once before merging: in the pull request's checks, or locally for a branch without them"]
+    Suite --> Report["Report exercised results, automation limits and blockers"]
 ```
 
 ## 8. Bounded fixer and persistent feedback
