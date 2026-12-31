@@ -2,8 +2,13 @@
   import { noteTitle } from "../quickNotes";
   import type { QuickDraft } from "./quickDraft.svelte";
 
-  /** A quick note's words on a soft card in its colour, and what went wrong if they could not be saved. `small`: on Home's board. */
-  let { draft, small = false, autofocus = false, onescape }: { draft: QuickDraft; small?: boolean; autofocus?: boolean; onescape?: () => void } = $props();
+  /**
+   * A quick note's words on a soft card in its colour, and what went wrong if they could not be saved. `small`: on Home's board.
+   * `onkey` has every key first; `active` is the row it chose in a list that the caret stays out of.
+   */
+  let { draft, small = false, autofocus = false, onescape, onkey, active }: {
+    draft: QuickDraft; small?: boolean; autofocus?: boolean; onescape?: () => void; onkey?: (event: KeyboardEvent) => void; active?: string;
+  } = $props();
 
   function focus(node: HTMLTextAreaElement) {
     if (!autofocus) return;
@@ -11,6 +16,8 @@
     node.setSelectionRange(node.value.length, node.value.length);
   }
   function keydown(event: KeyboardEvent) {
+    onkey?.(event);
+    if (event.defaultPrevented) return;
     if (event.key === "Escape" && onescape) { event.preventDefault(); onescape(); }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") { event.preventDefault(); void draft.flush(); }
   }
@@ -18,7 +25,7 @@
 
 <article class="quick" class:small data-tint={draft.tint} data-quick-note={draft.note?.id} aria-label={`Quick note: ${noteTitle(draft.body)}`}>
   <textarea class="text" use:focus value={draft.body} oninput={(event) => draft.type(event.currentTarget.value)} onblur={() => void draft.flush()} onkeydown={keydown}
-    placeholder="Write it down…" aria-label="Quick note text" spellcheck="true"></textarea>
+    placeholder="Write it down…" aria-label="Quick note text" aria-activedescendant={active} spellcheck="true"></textarea>
   {#if draft.status === "conflict"}
     <div class="problem" role="alert"><span>Changed in another window.</span>
       <button type="button" class="button" onclick={() => void draft.resolve(false)}>Load latest</button><button type="button" class="button" onclick={() => void draft.resolve(true)}>Keep mine</button></div>

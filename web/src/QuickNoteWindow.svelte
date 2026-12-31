@@ -1,22 +1,61 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { fade } from "svelte/transition";
   import ClassPicker from "./lib/ClassPicker.svelte";
   import Icon from "./lib/Icon.svelte";
   import { onBlockChange } from "./lib/live";
+  import { still } from "./lib/motion";
+  import { shortTime } from "./lib/notes/place";
   import { QuickDraft } from "./lib/notes/quickDraft.svelte";
   import QuickText from "./lib/notes/QuickText.svelte";
-  import { getQuickNote, noteTitle, takeWindowClass, TINTS, type QuickNote } from "./lib/quickNotes";
+  import { getQuickNote, listQuickNotes, noteTitle, takeWindowClass, TINTS, type QuickNote } from "./lib/quickNotes";
   import OverflowMenu from "./lib/ui/OverflowMenu.svelte";
 
   const shown = () => Number(/^#quick-note\/([1-9][0-9]{0,15})$/.exec(window.location.hash)?.[1] ?? 0);
   // Saving a new note names it in the address, so a reload shows it again.
   const saved = (note: QuickNote) => { if (shown() !== note.id) history.replaceState(null, "", `#quick-note/${note.id}`); };
   const wanted = shown();
-  /** The one note of this window; a new note has the class the window that opened it gave. */
+  /** The note in this window; a new note has the class the window that opened it gave. */
   let draft = $state.raw<QuickDraft | null>(wanted ? null : new QuickDraft(null, saved, takeWindowClass()));
   let missing = $state(false);
+  /** The latest ones stand under a note without words, and `chosen` is the one the arrows are on. */
+  const LATEST = 6;
+  let notes = $state.raw<QuickNote[]>([]), chosen = $state(-1), now = $state.raw(new Date());
+  const empty = $derived(!!draft && !draft.body);
+  const latest = $derived(empty ? notes.filter((note) => note.id !== draft?.note?.id).slice(0, LATEST) : []);
+  $effect(() => { if (empty) load(); else chosen = -1; });
+  function load() { listQuickNotes().then((all) => { notes = all; }, () => { /* The note can be written without them. */ }); }
 
-  async function close() { await draft?.flush(); window.close(); }
+  /** What could not be saved says so once and stays; asked again, it is let go. */
+  let told: QuickDraft | null = null;
+  async function leave() {
+    const left = draft;
+    if (!left || await left.leave() || left === told) return true;
+    told = left;
+    return false;
+  }
+  async function close() { if (await leave()) window.close(); }
+  /** Another note in this window, or a new one. */
+  async function turn(to: QuickNote | null) {
+    if (!(await leave())) return;
+    missing = false;
+    chosen = -1;
+    draft = new QuickDraft(to, saved);
+    history.replaceState(null, "", to ? `#quick-note/${to.id}` : "#quick-note");
+  }
+  function key(event: KeyboardEvent) {
+    if (!latest.length || event.isComposing || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+    if (event.key === "ArrowDown") chosen = Math.min(chosen + 1, latest.length - 1);
+    else if (event.key === "ArrowUp") chosen = Math.max(chosen - 1, -1);
+    else if (event.key === "Enter" && latest[chosen]) void turn(latest[chosen]);
+    else return;
+    event.preventDefault();
+  }
+  function shortcut(event: KeyboardEvent) {
+    if (event.key.toLowerCase() !== "n" || !event.ctrlKey || event.altKey || event.shiftKey) return;
+    event.preventDefault();
+    if (!event.repeat) void turn(null);
+  }
   async function remove() {
     if (!draft || (draft.body.trim() && !window.confirm(`Delete “${noteTitle(draft.body)}”?`))) return;
     if (await draft.remove()) window.close();
@@ -25,31 +64,52 @@
     // Edits from any other window arrive live; the draft keeps what is typed here.
     const stop = onBlockChange((change) => {
       const id = shown();
+      if (empty && (!change || change.root?.type === "quick_note")) load();
       if (id && (!change || (change.root?.type === "quick_note" && change.root.number === id)))
         getQuickNote(id).then((found) => { if (found.id === shown()) draft?.receive(found); }).catch(() => { /* Deleted elsewhere: the text stays here. */ });
     });
     if (wanted) getQuickNote(wanted).then((found) => { draft = new QuickDraft(found, saved); })
       .catch(() => { missing = true; history.replaceState(null, "", "#quick-note"); draft = new QuickDraft(null, saved); });
-    const leave = () => { if (document.visibilityState === "hidden") void draft?.flush(); };
+    // The desktop app keeps one window ready out of sight: when it comes, "today" may be another day.
+    const seen = () => { if (document.visibilityState === "hidden") void draft?.flush(); else now = new Date(); };
     const gone = () => void draft?.flush();
-    document.addEventListener("visibilitychange", leave);
+    // The desktop app never closes this window itself: it asks, and the window goes once its words are kept (desktop/src/note.rs).
+    const away = (event: Event) => { event.preventDefault(); void close(); };
+    document.addEventListener("visibilitychange", seen);
     window.addEventListener("pagehide", gone);
-    return () => { stop(); document.removeEventListener("visibilitychange", leave); window.removeEventListener("pagehide", gone); draft?.dispose(); };
+    window.addEventListener("kitty:away", away);
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", seen);
+      window.removeEventListener("pagehide", gone);
+      window.removeEventListener("kitty:away", away);
+      draft?.dispose();
+    };
   });
 </script>
 
+<svelte:window onkeydown={shortcut} />
 <svelte:head><title>{draft?.note ? noteTitle(draft.body) : "Quick note"} · rika!</title></svelte:head>
 <main>
   {#if draft}
-    {@const now = draft}
-    <QuickText draft={now} autofocus onescape={() => void close()} />
+    {@const open = draft}
+    {#key open}<QuickText draft={open} autofocus onescape={() => void close()} onkey={key} active={latest[chosen] && `latest-${chosen}`} />{/key}
     {#if missing}<p role="status">That note was deleted. This is a new one.</p>{/if}
+    {#if latest.length}
+      <!-- svelte-ignore a11y_interactive_supports_focus (the note keeps the keyboard) -->
+      <div class="latest" role="listbox" aria-label="Latest quick notes" onmousedown={(event) => event.preventDefault()} out:fade={{ duration: still() ? 0 : 180 }}>
+        {#each latest as note, index (note.id)}
+          <!-- svelte-ignore a11y_click_events_have_key_events (keys are handled in the note) -->
+          <div id={`latest-${index}`} class="choice" role="option" tabindex="-1" aria-selected={chosen === index} onclick={() => void turn(note)}><span>{noteTitle(note.body)}</span><small>{shortTime(note.updated_at, now)}</small></div>
+        {/each}
+      </div>
+    {/if}
     <footer>
-      <ClassPicker value={now.subject} onchange={(subject_id) => void now.set({ subject_id })} variant="chip" />
+      <ClassPicker value={open.subject} onchange={(subject_id) => void open.set({ subject_id })} variant="chip" />
       <OverflowMenu label="Note actions" items={[
-        { label: now.pinned ? "Unpin" : "Pin to top", onselect: () => void now.set({ pinned: !now.pinned }) },
+        { label: open.pinned ? "Unpin" : "Pin to top", onselect: () => void open.set({ pinned: !open.pinned }) },
         { separator: true, label: "Colour" },
-        ...TINTS.map((tint) => ({ label: tint[0].toUpperCase() + tint.slice(1), checked: now.tint === tint, onselect: () => void now.set({ tint }) })),
+        ...TINTS.map((tint) => ({ label: tint[0].toUpperCase() + tint.slice(1), checked: open.tint === tint, onselect: () => void open.set({ tint }) })),
         { separator: true },
         { label: "Delete…", danger: true, onselect: () => void remove() },
       ]} />
@@ -62,11 +122,16 @@
   main { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; background: var(--solid-panel); }
   main > :global(.quick) { flex: 1; border-radius: 0; }
   :global(:root body) main > :global(.quick .text) { min-height: 0; padding: 18px 20px; field-sizing: fixed; font-size: 16.5px; }
+  /* Lines under the note, not an overlay of their own. */
+  :global(:root body) .latest { flex: none; padding: 0 8px 6px; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--muted); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .latest > div { display: flex; align-items: baseline; gap: 12px; padding: 7px 12px; border-radius: var(--r-item); font-size: var(--fs-control); cursor: pointer; }
+  .latest span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .latest small { flex: none; color: var(--subtle); font-size: var(--fs-label); }
   footer { display: flex; align-items: center; gap: 2px; padding: 6px 8px 6px 16px; }
   footer > :global(.class-picker) { margin-right: auto; }
   p { margin: 0; padding: 8px 20px 0; color: var(--muted); }
   /* The desktop app's floating note shows the desktop through it: only its foot stays solid, and the text gets an edge. */
   :global(:root[data-window="transparent"][data-surface="quick-note"]) main { background: color-mix(in srgb, var(--solid-panel) 30%, transparent); }
   :global(:root[data-window="transparent"][data-surface="quick-note"]) footer { background: color-mix(in srgb, var(--solid-panel) 82%, transparent); }
-  :global(:root[data-window="transparent"][data-surface="quick-note"]) main > :global(.quick .text) { text-shadow: 0 1px 2px var(--solid-void), 0 0 2px var(--solid-void); }
+  :global(:root[data-window="transparent"][data-surface="quick-note"]) main > :global(:is(.quick .text, .latest)) { text-shadow: 0 1px 2px var(--solid-void), 0 0 2px var(--solid-void); }
 </style>

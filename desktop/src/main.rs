@@ -2,6 +2,7 @@ mod appimage_update;
 mod autostart;
 #[cfg(target_os = "linux")]
 mod dropped;
+mod note;
 mod notifications;
 mod owner;
 #[cfg(target_os = "linux")]
@@ -100,6 +101,8 @@ struct Desktop {
     /// Hands this launch's UI secret to every rika! window (`owner::window_script`).
     window_script: String,
     next_note: AtomicU64,
+    /// The quick note a key brings and puts away.
+    note: Mutex<note::KeyWindow>,
     /// The clear sheet over every program.
     #[cfg(target_os = "linux")]
     sheet: Option<sheet::Sheet>,
@@ -191,6 +194,7 @@ fn wants_background(args: &[String]) -> bool {
     args.iter().skip(1).any(|arg| arg == "--background")
 }
 
+/// `--quick-note`: brings a quick note or puts it away, in the rika! that runs, as `--sheet` does the sheet.
 fn wants_quick_note(args: &[String]) -> bool {
     args.iter().skip(1).any(|arg| arg == "--quick-note")
 }
@@ -207,6 +211,12 @@ fn toggle_sheet(app: &tauri::AppHandle) {
     let _ = app;
 }
 
+/// What starts rika! without its window: a login, or a key that only wants the sheet or a note. Never without a tray, where
+/// the window could not be brought back.
+fn starts_hidden(args: &[String], tray: bool) -> bool {
+    tray && (wants_background(args) || wants_sheet(args) || wants_quick_note(args))
+}
+
 /// `--safe`: every window opens without the build's custom CSS and theme overrides
 /// (docs/platform-design.md, Q9); the backend announces it to the page.
 fn wants_safe_mode(args: &[String]) -> bool {
@@ -216,35 +226,6 @@ fn wants_safe_mode(args: &[String]) -> bool {
 // Lets the page paint translucent surfaces only where the window really is
 // transparent; browser tabs keep an opaque canvas. Runs before page scripts.
 const TRANSPARENT_MARKER: &str = "document.documentElement.dataset.window = 'transparent';";
-
-/// A small transparent, undecorated, always-on-top note window. Same private
-/// webview profile and navigation guard as the main window; never IPC.
-fn open_quick_note(app: &tauri::AppHandle, fragment: String) {
-    let app = app.clone();
-    // Window creation from event/menu callbacks must not block the main loop.
-    thread::spawn(move || {
-        let state = app.state::<Desktop>();
-        let mut url = state.origin.clone();
-        url.set_fragment(Some(&fragment));
-        let label = format!("quick-note-{}", state.next_note.fetch_add(1, Ordering::SeqCst));
-        let origin = state.origin.clone();
-        let frames = state.frames.clone();
-        let _ = WebviewWindowBuilder::new(&app, label, WebviewUrl::External(url))
-            .title("rika! quick note").inner_size(380.0, 460.0).min_inner_size(260.0, 220.0)
-            .transparent(true).decorations(false).always_on_top(true)
-            .initialization_script(TRANSPARENT_MARKER)
-            .initialization_script(state.window_script.as_str())
-            .devtools(cfg!(debug_assertions))
-            .data_directory(state.root.join(".private/webview"))
-            .on_navigation(move |url| {
-                if local_url(url, &origin, &frames.lock()) { true } else { open_external(url); false }
-            })
-            .on_new_window(|url, _features| {
-                open_external(&url);
-                NewWindowResponse::Deny
-            }).build();
-    });
-}
 
 /// Where the desktop binary's own bundle installs the backend, relative to the binary's
 /// directory (`/usr/bin` in the .deb, `usr/bin` inside the AppImage): an unpacked
@@ -491,7 +472,7 @@ fn desktop_command(app: &tauri::AppHandle, notices: Option<&notifications::Notic
             if let Some(notices) = notices { notices.close(&keys); }
         }
         owner::Command::CheckUpdates => updates::check(app),
-        owner::Command::NewQuickNote => open_quick_note(app, "quick-note".into()),
+        owner::Command::NewQuickNote => note::press(app),
         owner::Command::KeepRunning(enabled) => set_background(app, enabled),
         owner::Command::Autostart(enabled) => set_autostart(app, enabled),
         owner::Command::Fullscreen(on) => {
@@ -546,7 +527,7 @@ fn main() {
     if resumes::wanted(std::env::args()) { return resumes::run(context); }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            if wants_sheet(&args) { toggle_sheet(app) } else if wants_quick_note(&args) { open_quick_note(app, "quick-note".into()) } else { show(app) }
+            if wants_sheet(&args) { toggle_sheet(app) } else if wants_quick_note(&args) { note::press(app) } else { show(app) }
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -593,7 +574,7 @@ fn main() {
                 .filter(|dir| background_available && autostart::available(Some(dir)));
             let autostart_on = autostart_dir.as_deref().is_some_and(autostart::enabled);
             let arguments = std::env::args().collect::<Vec<_>>();
-            let hidden = background_available && (wants_background(&arguments) || wants_sheet(&arguments));
+            let hidden = starts_hidden(&arguments, background_available);
             app.manage(Desktop {
                 backend: Mutex::new(backend),
                 background: AtomicBool::new(background && background_available),
@@ -603,6 +584,7 @@ fn main() {
                 lifecycle: Mutex::new(update_lifecycle::Lifecycle::default()), preferences,
                 root: root.clone(), origin: origin.clone(), frames: frames.clone(), window_script: window_script.clone(),
                 next_note: AtomicU64::new(1),
+                note: Mutex::default(),
                 #[cfg(target_os = "linux")]
                 sheet: sheet::Sheet::start(&root, sheet::Server { origin: origin.clone(), secret }).ok(),
             });
@@ -633,13 +615,14 @@ fn main() {
                     PermissionKind::Microphone => PermissionResponse::Allow,
                     _ => PermissionResponse::Default,
                 })
-                .on_page_load(|_window, _load| {
+                .on_page_load(|window, load| if load.event() == tauri::webview::PageLoadEvent::Finished {
+                    note::ready(window.app_handle());
                     #[cfg(target_os = "linux")]
-                    if _load.event() == tauri::webview::PageLoadEvent::Finished { wall::tell(_window.app_handle()); }
+                    wall::tell(window.app_handle());
                 })
                 .on_new_window(move |url, _features| {
                     match quick_note_target(&url, &note_origin) {
-                        Some(fragment) => open_quick_note(&note_app, fragment),
+                        Some(fragment) => note::open(&note_app, fragment),
                         None => open_external(&url),
                     }
                     NewWindowResponse::Deny
@@ -682,15 +665,13 @@ fn main() {
                     desktop_command(&handle, notices.as_ref(), command);
                 }
             });
-            if wants_quick_note(&arguments) {
-                open_quick_note(app.handle(), "quick-note".into());
-            }
+            if wants_quick_note(&arguments) { note::press(app.handle()); }
             if wants_sheet(&arguments) { toggle_sheet(app.handle()); }
             Ok(())
         })
         .on_menu_event(|app, event| match event.id().as_ref() {
             "show" => show(app),
-            "quick-note" => open_quick_note(app, "quick-note".into()),
+            "quick-note" => note::press(app),
             "quit" => request_quit(app),
             "updates" => updates::check(app),
             "background" => {
