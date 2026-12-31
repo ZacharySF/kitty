@@ -39,6 +39,11 @@ test("a line through each of two lines is one correction", () => {
   const { struck } = one([first, second, rules, right]);
   assert.deepEqual(ids(struck.elements), ids([...first, ...second, ...rules]));
 });
+test("a letter that hangs below the others goes with them, the next line does not", () => {
+  const wrong = write("the mass goes on", 100, 200, 30), next = write("late cases", 100, 252, 30), { x, w } = bounds(wrong), tops = wrong.map((e) => e.y).sort((a, b) => a - b), rule = line([x - 6, tops.at(-1) + 6], [x + w + 6, tops.at(-1) + 6]), right = write("the same", 100, 330, 30);
+  const { struck } = one([wrong, next, [rule], right]);
+  assert.deepEqual(ids(struck.elements), ids([...wrong, rule]));
+});
 test("a slip of a letter or two is no correction", () => {
   const word = write("some", 100, 200, 40), slip = write("ma", word.end + 20, 200, 40);
   none([word, slip, [strike(slip)], write("me", slip.end + 20, 200, 40)]);

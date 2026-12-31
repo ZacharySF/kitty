@@ -52,7 +52,9 @@ function struckBy({ mark: rule }: Timed, before: readonly Timed[], tall: number)
     if (!all || signs(hit, tall) < SLIP || all.w < 0.6 * rule.w) return [];
     const there = before.filter(({ mark }) => mark.cx > rule.l && mark.cx < rule.r && mark.b > rule.t - 0.2 * tall && mark.t < rule.b + 0.2 * tall && mark.h > 0.35 * tall);
     if (hit.length < 0.6 * there.length) return [];
-    return before.filter((one) => hit.includes(one) || (one.mark.cx > rule.l && one.mark.cx < rule.r && one.mark.t > all.t - 0.3 * tall && one.mark.b < all.b + 0.3 * tall));
+    // And what stands among them: dots, bars, and a letter that hangs lower. The next line and what spans several does not.
+    const among = ({ cx, cy, h }: Mark) => cx > rule.l && cx < rule.r && cy > all.t - 0.3 * tall && cy < all.b + 0.3 * tall && h < all.h + tall;
+    return before.filter((one) => hit.includes(one) || among(one.mark));
   }
   if (turns(rule) < 4 || lengthOf(rule.line) < 2.5 * far([rule.l, rule.t], [rule.r, rule.b])) return [];
   const under = before.filter(({ mark }) => mark.cx > rule.l && mark.cx < rule.r && mark.cy > rule.t - 0.2 * tall && mark.cy < rule.b + 0.2 * tall);
