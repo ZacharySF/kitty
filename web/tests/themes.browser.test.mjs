@@ -20,7 +20,12 @@ import { THEMES } from "../src/lib/themes/catalog.ts";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const VIEWPORT = { width: 1100, height: 760 };
 /** Themes that ship a motif module (lib/themes/<id>/). */
-const MODULES = ["kitty", "blossom", "liquid-glass", "scythe", "speed", "c", "red", "pretti", "bloodluxe", "halfblood", "aero"];
+const MODULES = ["kitty", "blossom", "liquid-glass", "scythe", "speed", "c", "red", "pretti", "bloodluxe", "halfblood", "aero", "cram-sky", "sky", "desktop"];
+/** Themes whose art shows behind every page (contract.ts `through`) and keep Black's type and sizes. */
+const THROUGH = THEMES.filter((theme) => theme.through).map((theme) => theme.id);
+/** Through themes with no `--page-fill` of their own (cover.css gives c and BloodLuxe one): plain text in `main`
+ *  stands on the art itself, read only by the halo (engine.css `--halo`, a dark text-shadow). */
+const HALO_ONLY = ["cram-sky", "sky", "desktop"];
 let server;
 let browser;
 let base;
@@ -36,21 +41,28 @@ after(async () => {
   await server?.close();
 });
 
-/** Opens the harness on `theme` (saved before the first load, as a returning user). */
-async function harness(theme, { reducedMotion = "no-preference", appearance, query = "", engine = browser } = {}) {
+/**
+ * Opens the harness on `theme` (saved before the first load, as a returning user).
+ * `view`: the open page ("today", "calendar", "notes" or "rika" for Chat), forwarded to ThemeLayer as `?page=`.
+ * `covers`/`desktopLook`: seed `window.__coverStub`, read by buildStub.js, so a cover theme or Your desktop
+ * never reaches a real network in a test (tests/buildStub.js).
+ */
+async function harness(theme, { reducedMotion = "no-preference", appearance, query = "", engine = browser, view, covers, desktopLook } = {}) {
   const context = await engine.newContext({ viewport: VIEWPORT, reducedMotion });
   await context.addInitScript(
-    ([id, look]) => {
+    ([id, look, coverStub]) => {
       localStorage.setItem("kitty.theme", id);
       if (look) localStorage.setItem("kitty.appearance", JSON.stringify(look));
+      if (coverStub) window.__coverStub = coverStub;
     },
-    [theme, appearance],
+    [theme, appearance, covers || desktopLook ? { covers, desktopLook } : null],
   );
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
   const problems = [];
   page.on("pageerror", (error) => problems.push(error.message));
-  await page.goto(new URL(`tests/theme-harness.html${query}`, base).href, { timeout: 60_000 });
+  const withPage = view ? `${query}${query.includes("?") ? "&" : "?"}page=${view}` : query;
+  await page.goto(new URL(`tests/theme-harness.html${withPage}`, base).href, { timeout: 60_000 });
   await page.waitForFunction(() => !!window.themeHarness, null, { timeout: 60_000 });
   await settled(page, theme);
   return { page, problems, context };
@@ -167,7 +179,10 @@ function sampleContrasts(page, backdrops) {
 }
 
 describe("every theme keeps text and selections readable and owns its surfaces", () => {
-  for (const theme of THEMES) {
+  // Halo-only through themes (cram-sky, sky, desktop) have no `--page-fill`: plain text in `main` is read by a
+  // text-shadow over the art's own pixels, which this algorithmic (computed-style) check cannot see. They get their
+  // own painted measurement below ("art behind every page reads over itself").
+  for (const theme of THEMES.filter((entry) => !HALO_ONLY.includes(entry.id))) {
     test(`${theme.label}: AA text, selected and pressed controls over its brightest backdrop`, async () => {
       const { page, problems, context } = await harness(theme.id);
       const grounds = await backdropExtremes(page);
@@ -252,12 +267,12 @@ describe("a theme leaves the layout alone", () => {
   test("ornaments, marks and frames move nothing inside a pane; a phone has no frame", async () => {
     const { page, problems, context } = await harness("harness");
     const plain = await boxes(page);
-    // Kitty sets its own text sizes, so its rows are its own.
-    for (const id of MODULES.filter((id) => id !== "kitty")) {
+    // Kitty, and every through theme (which keeps Black's type and sizes too, contract.ts), are their own rows.
+    for (const id of MODULES.filter((id) => id !== "kitty" && !THROUGH.includes(id))) {
       await switchTheme(page, id);
       assert.deepEqual(await boxes(page), plain, id);
     }
-    for (const id of ["c", "red", "bloodluxe", "halfblood"]) {
+    for (const id of ["red", "halfblood"]) {
       await switchTheme(page, id);
       const inset = () => page.locator("#specimen").evaluate((node) => parseFloat(getComputedStyle(node).paddingLeft));
       await page.setViewportSize(VIEWPORT);
@@ -288,9 +303,12 @@ describe("theme motion yields to Reduce motion", () => {
     });
   }
 
-  // These three stand still: nothing of theirs moves but the app's own transitions.
-  const STILL = ["kitty", "aero", "liquid-glass"];
-  for (const id of MODULES.filter((id) => !STILL.includes(id))) {
+  // These stand still: nothing of theirs moves but the app's own transitions.
+  const STILL = ["kitty", "aero", "liquid-glass", "c", "desktop"];
+  // bloodluxe (WebGL), cram-sky (Web Animations and two workers) and sky (canvas, on an interval) move in ways a CSS
+  // `animation` can never show up as; they get their own check below ("art behind every page stops…").
+  const OWN_MOTION_CHECK = ["bloodluxe", "cram-sky", "sky"];
+  for (const id of MODULES.filter((id) => !STILL.includes(id) && !OWN_MOTION_CHECK.includes(id))) {
     test(`${id}: ambient and transition motion stop under the setting and the OS preference`, async () => {
       const theme = THEMES.find((entry) => entry.id === id);
       const expected = { calm: "320ms", fluid: "240ms", snappy: "120ms" }[theme.motion];
@@ -372,7 +390,9 @@ describe("switching themes swaps the motif layer without a reload", () => {
   });
 });
 
-describe("Q12 themes: SPEED, c and red own their motif layers", () => {
+describe("Q12 themes: SPEED and red own their motif layers", () => {
+  // c no longer has a frame, bullet or tick of its own (it wears its album cover instead, checked below in
+  // "c and BloodLuxe wear their album covers"): what is left of this case is SPEED and red.
   /** The motif as the harness shows it now: art, frame, bullet, tick, empty and loader art. */
   const marks = (page) =>
     page.evaluate(() => {
@@ -389,13 +409,13 @@ describe("Q12 themes: SPEED, c and red own their motif layers", () => {
         loader: document.querySelector(".kitty-loader [data-loader-art]")?.dataset.loaderArt ?? null,
       };
     });
-  const FRAMED = { speed: null, c: "c", red: "red" };
+  const FRAMED = { speed: null, red: "red" };
 
-  test("SPEED → c → red → SPEED swaps art, frame, bullets, ticks, empty and loader art without a reload", async () => {
+  test("SPEED → red → SPEED swaps art, frame, bullets, ticks, empty and loader art without a reload", async () => {
     const { page, problems, context } = await harness("speed");
     await page.evaluate(() => (window.__sameDocument = true));
     const seen = {};
-    for (const id of ["speed", "c", "red", "speed"]) {
+    for (const id of ["speed", "red", "speed"]) {
       if ((await page.evaluate(() => document.documentElement.dataset.theme)) !== id) await switchTheme(page, id);
       const now = await marks(page);
       assert.equal(now.art, id, `${id} background art`);
@@ -408,14 +428,14 @@ describe("Q12 themes: SPEED, c and red own their motif layers", () => {
       if (seen[id]) assert.deepEqual(now, seen[id], `${id} looks the same after the round trip`);
       seen[id] = now;
     }
-    // Three different worlds, not one motif recoloured.
-    for (const key of ["bullet", "tick"]) assert.equal(new Set(["speed", "c", "red"].map((id) => seen[id][key])).size, 3, `${key} differs per theme`);
+    // Two different worlds, not one motif recoloured.
+    for (const key of ["bullet", "tick"]) assert.equal(new Set(["speed", "red"].map((id) => seen[id][key])).size, 2, `${key} differs per theme`);
     assert.equal(await page.evaluate(() => window.__sameDocument), true, "the page did not reload");
     assert.deepEqual(problems, []);
     await context.close();
   });
 
-  for (const id of ["speed", "c", "red"]) {
+  for (const id of ["speed", "red"]) {
     test(`${id}: Theme motif off hides its marks and ornaments but keeps its surfaces and art`, async () => {
       const { page, problems, context } = await harness(id, { appearance: { motif: false } });
       const off = await marks(page);
@@ -484,9 +504,9 @@ describe("pretti, BloodLuxe and half blood own their motif layers", () => {
 
     await switchTheme(page, "bloodluxe");
     const luxe = await layers(page);
-    assert.equal(luxe.art, "bloodluxe", "marbled sky");
-    assert.equal(luxe.frame, "bloodluxe", "barbed-wire window frame");
-    assert.notEqual(luxe.bullet, pretti.bullet, "no pretti hearts on BloodLuxe");
+    assert.equal(luxe.art, "bloodluxe", "the cover, not a drawn mountain");
+    assert.equal(luxe.frame, null, "no barbed wire any more: the cover is the ground now");
+    assert.doesNotMatch(luxe.bullet ?? "", /url\(/, "no pretti hearts, and no bullet mark of its own either");
     assert.equal(luxe.empty, "bloodluxe");
     assert.equal(luxe.loader, "bloodluxe");
 
@@ -521,6 +541,271 @@ describe("pretti, BloodLuxe and half blood own their motif layers", () => {
       assert.deepEqual(problems, []);
       await context.close();
     });
+  }
+});
+
+describe("c and BloodLuxe wear their album covers (server/src/looks/covers.rs; here, a fetch never reaches a real network: tests/buildStub.js stands in for it with a made-up 1x1 picture)", () => {
+  /** Whether the theme's own art has something painted: a canvas inside its `.theme-art` layer. */
+  const hasArt = (page, id) => page.evaluate((theme) => !!document.querySelector(`[data-theme-art="${theme}"] canvas`), id);
+
+  for (const id of ["c", "bloodluxe"]) {
+    test(`${id}: the right cover is fetched once (GET 404, POST, GET 200) and shown as its art`, async () => {
+      const { page, problems, context } = await harness(id, { covers: { [id]: "missing" } });
+      await page.waitForFunction((theme) => document.querySelector(`[data-theme-art="${theme}"] canvas`), id, { timeout: 5000 });
+      assert.ok(await hasArt(page, id), `${id}: the cover is painted`);
+      const posts = await page.evaluate(() => window.harnessBuild.coverPosts);
+      assert.deepEqual(posts, { c: id === "c" ? 1 : 0, bloodluxe: id === "bloodluxe" ? 1 : 0 }, "fetched exactly once");
+      assert.equal(await page.evaluate(() => window.themeHarness.error()), "", "no error shown");
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+
+    test(`${id}: a cover already kept from a run before is read once and never posted ("asks nobody")`, async () => {
+      const { page, problems, context } = await harness(id, { covers: { [id]: "kept" } });
+      await page.waitForFunction((theme) => document.querySelector(`[data-theme-art="${theme}"] canvas`), id, { timeout: 5000 });
+      const posts = await page.evaluate(() => window.harnessBuild.coverPosts);
+      assert.equal(posts[id] ?? 0, 0, `${id}: never posted, it was already kept`);
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+
+    test(`${id}: a cover that will not decode (the server kept something that is not a picture) leaves the art off, told once`, async () => {
+      const { page, problems, context } = await harness(id, { covers: { [id]: "broken" } });
+      await page.waitForFunction(() => window.themeHarness.error() !== "", null, { timeout: 5000 });
+      assert.ok(!(await hasArt(page, id)), `${id}: nothing decodable, nothing painted`);
+      assert.deepEqual(problems, [], "the failure is caught, not thrown to the page");
+      await context.close();
+    });
+
+    test(`${id}: offline (fetching it refuses) leaves the art off, told once, without reaching a real host`, async () => {
+      const { page, problems, context } = await harness(id, { covers: { [id]: "offline" } });
+      await page.waitForFunction(() => window.themeHarness.error() !== "", null, { timeout: 5000 });
+      assert.ok(!(await hasArt(page, id)), `${id}: nothing fetched, nothing painted`);
+      const posts = await page.evaluate(() => window.harnessBuild.coverPosts);
+      assert.equal(posts[id], 1, "asked once (and refused), not in a retry loop");
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+
+    test(`${id}: a failed fetch is asked again next time, not remembered as a permanent no`, async () => {
+      const { page, problems, context } = await harness(id, { covers: { [id]: "offline" } });
+      await page.waitForFunction(() => window.themeHarness.error() !== "", null, { timeout: 5000 });
+      // The connection comes back: the stub now keeps it on the next ask.
+      await page.evaluate((theme) => { window.harnessBuild.covers[theme] = "missing"; }, id);
+      // Switching away and back remounts Art/EmptyArt/LoaderArt, so their effect calls `cover.load()` again.
+      await switchTheme(page, "blossom");
+      await switchTheme(page, id);
+      await page.waitForFunction((theme) => document.querySelector(`[data-theme-art="${theme}"] canvas`), id, { timeout: 5000 });
+      assert.ok(await hasArt(page, id), `${id}: the retry painted the cover`);
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+  }
+});
+
+describe("art behind every page stops while hidden, with less motion, or while it is not seen (contract.ts, stage.svelte.ts)", () => {
+  /** Flips `document.hidden`, `document.fullscreenElement` or `<html data-panel-fullscreen>` and tells `stage` of it,
+   *  the way a real tab switch, a real full screen and a real other panel filling the screen each would. */
+  async function stand(page, trigger, on) {
+    await page.evaluate(
+      ([trigger, on]) => {
+        const root = document.documentElement;
+        if (trigger === "hidden") {
+          Object.defineProperty(document, "hidden", { value: on, configurable: true });
+          document.dispatchEvent(new Event("visibilitychange"));
+        } else if (trigger === "fullscreen") {
+          Object.defineProperty(document, "fullscreenElement", { value: on ? root : null, configurable: true });
+          document.dispatchEvent(new Event("fullscreenchange"));
+        } else {
+          root.toggleAttribute("data-panel-fullscreen", on);
+          window.dispatchEvent(new Event("kitty-panel-fullscreen"));
+        }
+      },
+      [trigger, on],
+    );
+  }
+  const stillAttr = (page) => page.evaluate(() => document.querySelector(".theme-art")?.hasAttribute("data-still") ?? null);
+
+  for (const trigger of ["hidden", "fullscreen", "panel"]) {
+    test(`sky: data-still follows ${trigger} and its canvas stops drawing new frames, then resumes`, async () => {
+      const { page, problems, context } = await harness("sky");
+      // sky/Art.svelte always calls fillRect once per draw (to clear to black) in both its fast intro and its
+      // steady 2 s pace, so a window a few seconds wide sees a new draw under either, and none while still.
+      await page.evaluate(() => {
+        window.__fillRects = 0;
+        const real = CanvasRenderingContext2D.prototype.fillRect;
+        CanvasRenderingContext2D.prototype.fillRect = function (...args) {
+          window.__fillRects++;
+          return real.apply(this, args);
+        };
+      });
+      const draws = () => page.evaluate(() => window.__fillRects);
+      assert.equal(await stillAttr(page), false, "running at rest");
+      const before = await draws();
+      await page.waitForTimeout(2500);
+      assert.ok((await draws()) > before, "drew while visible");
+
+      await stand(page, trigger, true);
+      await page.waitForTimeout(300); // the one draw a freeze shows before it holds still
+      assert.equal(await stillAttr(page), true, `data-still under ${trigger}`);
+      const frozen = await draws();
+      await page.waitForTimeout(2500);
+      assert.equal(await draws(), frozen, `no new frame while ${trigger}`);
+
+      await stand(page, trigger, false);
+      await page.waitForTimeout(300);
+      assert.equal(await stillAttr(page), false, `data-still clears once ${trigger} ends`);
+      const resumed = await draws();
+      await page.waitForTimeout(2500);
+      assert.ok((await draws()) > resumed, `drew again once ${trigger} ended`);
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+  }
+
+  test("sky: Reduce motion (the setting) holds it still at the minute it was turned on", async () => {
+    const { page, problems, context } = await harness("sky", { appearance: { motion: "reduced" } });
+    await page.evaluate(() => {
+      window.__fillRects = 0;
+      const real = CanvasRenderingContext2D.prototype.fillRect;
+      CanvasRenderingContext2D.prototype.fillRect = function (...args) {
+        window.__fillRects++;
+        return real.apply(this, args);
+      };
+    });
+    assert.equal(await stillAttr(page), true, "still from the start");
+    const once = await page.evaluate(() => window.__fillRects);
+    assert.ok(once > 0, "it still draws the one picture it opens on");
+    await page.waitForTimeout(2500);
+    assert.equal(await page.evaluate(() => window.__fillRects), once, "and never another");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("bloodluxe: its flowing sky (WebGL) stops drawing while hidden and resumes once shown again", async () => {
+    const { page, problems, context } = await harness("bloodluxe", { covers: { bloodluxe: "kept" } });
+    await page.waitForFunction(() => document.querySelector('[data-theme-art="bloodluxe"] canvas'), null, { timeout: 5000 });
+    await page.evaluate(() => {
+      window.__draws = 0;
+      const real = WebGLRenderingContext.prototype.drawArrays;
+      WebGLRenderingContext.prototype.drawArrays = function (...args) {
+        window.__draws++;
+        return real.apply(this, args);
+      };
+    });
+    const draws = () => page.evaluate(() => window.__draws);
+    const before = await draws();
+    await page.waitForTimeout(500);
+    assert.ok((await draws()) > before, "the sky flows while shown");
+
+    await stand(page, "hidden", true);
+    await page.waitForTimeout(150);
+    assert.equal(await stillAttr(page), true);
+    const frozen = await draws();
+    await page.waitForTimeout(500);
+    assert.equal(await draws(), frozen, "no new WebGL frame while hidden");
+
+    await stand(page, "hidden", false);
+    await page.waitForTimeout(150);
+    const resumed = await draws();
+    await page.waitForTimeout(500);
+    assert.ok((await draws()) > resumed, "flowing again once shown");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("CRAM's sky: its drift and twinkle (Web Animations) pause under Reduce motion and while hidden, and its workers are told hidden", async () => {
+    const { page, problems, context } = await harness("cram-sky", { appearance: { motion: "reduced" } });
+    const states = () =>
+      page.evaluate(() =>
+        document.querySelector(".theme-art").getAnimations({ subtree: true }).map((run) => run.playState),
+      );
+    assert.ok((await states()).length > 0, "drift and twinkle animations exist");
+    assert.ok((await states()).every((state) => state === "paused"), "held under Reduce motion from the start");
+    assert.equal(await stillAttr(page), true);
+
+    const { page: live, problems: liveProblems, context: liveContext } = await harness("cram-sky");
+    const runningStates = await live.evaluate(() => document.querySelector(".theme-art").getAnimations({ subtree: true }).map((run) => run.playState));
+    assert.ok(runningStates.length > 0 && runningStates.every((state) => state === "running"), "running without Reduce motion");
+    await stand(live, "hidden", true);
+    await live.waitForTimeout(200);
+    const heldStates = await live.evaluate(() => document.querySelector(".theme-art").getAnimations({ subtree: true }).map((run) => run.playState));
+    assert.ok(heldStates.every((state) => state === "paused"), "paused once the window is hidden");
+    assert.deepEqual(liveProblems, []);
+    await liveContext.close();
+
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+});
+
+describe("art behind every page reads over itself on Home, Calendar, Notes and Chat (cram-sky, sky, Your desktop: no page ground of their own, only the halo text-shadow, engine.css --halo)", () => {
+  /** Worst-case contrast of each selector's own painted result: its text made transparent (so only whatever lies
+   *  behind it, shadow included, is left), the brightest twentieth (95th percentile) of the pixels under its box,
+   *  against the colour the text would have read in. */
+  async function paintedContrast(page, selectors) {
+    const boxes = await page.evaluate(
+      (list) =>
+        list.map((selector) => {
+          const el = document.querySelector(selector);
+          const ink = getComputedStyle(el).color;
+          el.style.color = "transparent";
+          const box = el.getBoundingClientRect();
+          return { selector, ink, left: box.left, top: box.top, width: box.width, height: box.height };
+        }),
+      selectors,
+    );
+    const shot = (await page.screenshot()).toString("base64");
+    await page.evaluate((list) => list.forEach((selector) => (document.querySelector(selector).style.color = "")), selectors);
+    return page.evaluate(
+      async ([data, measured]) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${data}`;
+        await image.decode();
+        const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+        const context = canvas.getContext("2d");
+        context.drawImage(image, 0, 0);
+        const probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+        const rgb = (css) => {
+          probe.clearRect(0, 0, 1, 1);
+          probe.fillStyle = "#000";
+          probe.fillStyle = css;
+          probe.fillRect(0, 0, 1, 1);
+          return [...probe.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+        };
+        const lin = (value) => ((value /= 255) <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+        const lum = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+        const dpr = devicePixelRatio || 1;
+        return measured.map(({ selector, ink, left, top, width, height }) => {
+          const { data: pixels } = context.getImageData(
+            Math.max(0, Math.round(left * dpr)), Math.max(0, Math.round(top * dpr)),
+            Math.max(1, Math.round(width * dpr)), Math.max(1, Math.round(height * dpr)),
+          );
+          const lums = [];
+          for (let index = 0; index < pixels.length; index += 4) lums.push(lum([pixels[index], pixels[index + 1], pixels[index + 2]]));
+          lums.sort((a, b) => a - b);
+          const brightest = lums[Math.min(lums.length - 1, Math.floor(lums.length * 0.95))];
+          const inkLum = lum(rgb(ink));
+          const [hi, lo] = [brightest, inkLum].sort((a, b) => b - a);
+          return { selector, ratio: Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100 };
+        });
+      },
+      [shot, boxes],
+    );
+  }
+
+  const SAMPLES = ['[data-sample="body"]', '[data-sample="muted"]', '[data-sample="dim"]', '[data-sample="error"]', ".page-head h1"];
+  for (const id of HALO_ONLY) {
+    for (const view of ["today", "calendar", "notes", "rika"]) {
+      test(`${THEMES.find((entry) => entry.id === id).label} on ${view}: plain text over the art reads at 4.5:1 through its halo`, async () => {
+        const { page, problems, context } = await harness(id, { view });
+        const results = await paintedContrast(page, SAMPLES);
+        const failing = results.filter((result) => result.ratio < 4.5);
+        assert.deepEqual(failing, [], `${id} on ${view}: below 4.5:1 (${JSON.stringify(results)})`);
+        assert.deepEqual(problems, []);
+        await context.close();
+      });
+    }
   }
 });
 
