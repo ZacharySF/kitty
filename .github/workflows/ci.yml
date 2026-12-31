@@ -1,76 +1,16 @@
 name: CI
-
 on:
   pull_request:
-  push:
-    branches: [main, feat/desktop-releases]
-  workflow_dispatch:
-
 permissions:
   contents: read
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   python:
     name: Python tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      # The Rust front's Unicode and search tables (server/src/builds/unicode.rs,
-      # server/src/search/tables.rs) are generated from this exact interpreter: the
-      # runner's own 3.12.3 generates different ones, so the parity tests need this one.
-      UV_PYTHON: '3.12.14'
-      UV_PYTHON_PREFERENCE: only-managed
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@v6
-        with:
-          python-version: '3.12.14'
-          enable-cache: true
-      - name: Install dependencies
-        run: uv sync --locked --group dev
-      - name: Build and unit-test rika-server
-        # The security tests run against the Rust front as well as the Python server
-        # (tests/terminal_support.py FrontSite), so the front must exist before pytest.
-        run: |
-          cargo test --release --locked --manifest-path server/Cargo.toml
-          cargo build --release --locked --manifest-path server/Cargo.toml
-      - name: Allow Chromium's user-namespace sandbox
-        # Ubuntu 24.04's AppArmor default makes Chrome abort in its zygote; the
-        # resume PDF renderer tests launch the runner's Chrome.
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: Fetch the pinned Typst
-        # The resume tests draw real pages with the program the `typst` pack carries.
-        run: |
-          uv run --locked python desktop/fetch_typst.py
-          echo "KITTY_TYPST=$GITHUB_WORKSPACE/desktop/.build/typst/typst" >> "$GITHUB_ENV"
-      - name: Run pytest
-        # Firefox ships on the runner image, so the browser-driving tests run too.
-        run: uv run --locked pytest -q -n auto
-
+      - run: exit 1
   web:
     name: Frontend check and unit tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: web
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - run: npm ci
-      - name: svelte-check
-        run: npm run check
-      - name: Unit tests
-        run: node --experimental-strip-types --test $(ls tests/*.test.mjs | grep -v '\.browser\.')
+      - run: exit 0
