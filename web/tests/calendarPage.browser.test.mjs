@@ -97,9 +97,21 @@ describe("the page alone", () => {
     await back();
   }));
 
-  test("the short line under the pill closes it, and it stays closed; the line to write in stays", () => calendar({}, async (page) => {
-    await page.getByRole("button", { name: "Hide calendar tools" }).click();
+  test("Rika's card over the page leaves the pill in reach", () => calendar({ viewport: DESKTOP }, async (page) => {
+    const right = async () => { const { x, width } = await pill(page).boundingBox(); return Math.round(x + width); }, was = await right(), rika = page.locator(".dock");
+    await page.keyboard.press("Control+r");
+    await rika.waitFor();
+    await until(async () => (await right()) < (await rika.boundingBox()).x, "the pill stands beside her");
+    await page.keyboard.press("Escape");
+    await rika.waitFor({ state: "detached" });
+    await until(async () => (await right()) === was, "the pill is back at the right");
+  }));
+
+  test("the short line under the pill closes it, and it stays closed where it is; the line to write in stays", () => calendar({}, async (page) => {
+    const short = page.getByRole("button", { name: /^(Hide|Show) calendar tools$/ }), middle = async () => { const { x, width } = await short.boundingBox(); return x + width / 2; }, was = await middle();
+    await short.click();
     await pill(page).waitFor({ state: "detached" });
+    assert.ok(Math.abs((await middle()) - was) <= 1, "the line went from under the pointer");
     await page.reload();
     await week(page).waitFor();
     assert.equal(await pill(page).count(), 0);
