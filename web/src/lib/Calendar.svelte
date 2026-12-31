@@ -28,11 +28,12 @@
   import { itemsByDay, spanOf, type Faint, type Item, type Span } from "./calendar/items";
   import { readLine } from "./calendar/line";
   import { hexOf, itemPaint, subjectOf } from "./calendar/palette";
+  import { still } from "./motion";
   import { nextFreeGap, PLAN_END, PLAN_LENGTH, PLAN_START } from "./calendar/plan";
   import { placeOf } from "./calendar/place";
   import { wallAt, type QuickSlot } from "./calendar/quickAdd";
   import { Records } from "./calendar/records.svelte";
-  import { hoursInSight, sheet as lay, type Page, type SheetView } from "./calendar/sheet";
+  import { ACROSS, sheet as lay, stands, type Page, type Sheet, type SheetView } from "./calendar/sheet";
   import { Stage } from "./calendar/stage";
   import type { CalendarEvent, CalendarTask } from "./calendar/types";
   import { onScreen, periodLabel, stepDate, viewDays, VIEWS, weekdaysFrom, type CalendarView } from "./calendar/views";
@@ -185,16 +186,49 @@
   const narrow = $derived(width > 0 && width <= 620);
   const paper = $derived<Page>({ w: width, h: height, foot: narrow ? 134 : 94, ratio, large, measure, today, minute });
   const isSheet = (one: CalendarView): one is SheetView => (LEVELS as readonly string[]).includes(one);
-  /** While something is moved the page stays as long as it was. */
+  /** The hours the page is made for, kept while something is moved or one has gone to others: nothing jumps under the hand. */
   let hours = $state.raw<[number, number] | undefined>();
   const sheet = $derived(section === "calendar" && isSheet(view) && width ? lay(view, anchor, itemsOn, paper, hours) : null);
   const known = $derived(!!records.loaded && records.loaded.from <= days[0] && records.loaded.to > days.at(-1)!);
-  /** In a window too low for its hours, the page opens on now, or on its first thing. */
+
+  /* ── The hours ─────────────────────────────────────────────────────────── */
+  /** The hour at the upper edge once one has gone through them; null where the page opens. */
+  let upper: number | null = null;
+  const downTo = ({ hours, height, room }: Sheet) => (!hours ? 0 : upper === null ? hours.opens : Math.round(Math.min(upper * hours.high, height - room) * ratio) / ratio);
+  const stand = () => { if (scroller && sheet?.hours) scroller.scrollTop = downTo(sheet); };
+  /** Lays the page out for what is on it; while one looks at other hours it stays so, whatever is written there. */
+  async function settle() {
+    if (dragging) return;
+    hours = undefined;
+    await tick();
+    if (upper !== null) hours = sheet?.hours?.shown;
+    stand();
+  }
+  const high = $derived(sheet?.hours?.high);
+  const opens = $derived(sheet?.hours?.opens);
   $effect(() => {
-    if (!sheet || !scroller || !(sheet.room < sheet.height)) return;
-    void [view, anchor, known];
-    untrack(() => { scroller!.scrollTop = Math.max(0, Math.min(sheet!.now?.y ?? Infinity, ...sheet!.boxes.filter((box) => box.timed).map((box) => box.y)) - sheet!.top - 60); });
+    void [scroller, high, opens];
+    const timed = section === "calendar" && (view === "day" || view === "week");
+    untrack(() => { if (timed) stand(); else { upper = null; hours = undefined; } });
   });
+  $effect(() => { if (known) untrack(settle); });
+  // What is being written comes in sight.
+  $effect(() => {
+    const start = faint?.start;
+    if (!start || start.length === 10) return;
+    untrack(() => {
+      if (upper === null || !scroller || !sheet?.hours) return;
+      const y = sheet.at(start.slice(0, 10), Number(start.slice(11, 13)) * 60 + Number(start.slice(14))) - sheet.top + ACROSS + sheet.hours.over;
+      if (y < scroller.scrollTop || y > scroller.scrollTop + scroller.clientHeight - 60) scroller.scrollTo({ top: y - scroller.clientHeight / 3, behavior: still() ? "auto" : "smooth" });
+    });
+  });
+  function scrolled() {
+    if (!scroller || !sheet?.hours || Math.abs(scroller.scrollTop - downTo(sheet)) < 2) return;
+    upper = scroller.scrollTop / sheet.hours.high;
+    hours ??= sheet.hours.shown;
+  }
+  /** By key: an hour, or most of what is seen. */
+  const goThrough = (by: 1 | -1, far: boolean) => scroller?.scrollBy({ top: by * (far ? scroller.clientHeight * 0.8 : high!), behavior: still() ? "auto" : "smooth" });
   /** Days with nothing on them say the next date there is. */
   let next = $state("");
   const bare = $derived(!!sheet?.bare && known && !search && !faint);
@@ -233,7 +267,8 @@
         probe.remove();
         return face;
       },
-      sheet: (one, day) => lay(one, day, itemsOn, paper),
+      sheet: (one, day) => lay(one, day, itemsOn, paper, one === view ? hours : undefined),
+      stands: (one) => stands(one, downTo(one)),
       today: () => today,
       minute: () => minute,
       moving: (at) => (depth = at),
@@ -241,7 +276,7 @@
         anchor = day;
         view = one;
         farther = false;
-        await tick();
+        await settle();
         // The page is painted under the canvas before the canvas goes.
         await new Promise(requestAnimationFrame);
       },
@@ -255,9 +290,10 @@
   function turnTo(change: () => void) {
     slot = null;
     void card?.close(acted);
-    const old = sheet, scrolled = scroller?.scrollTop ?? 0;
+    const old = sheet, down = scroller?.scrollTop ?? 0;
     change();
-    if (old && depth === null && section === "calendar" && isSheet(view)) stage?.step(old, old.room < old.height ? scrolled : 0);
+    void settle();
+    if (old && depth === null && section === "calendar" && isSheet(view)) stage?.step(stands(old, down), old.hours ? 0 : down);
   }
   /** Another view: the four distances grow out of each other, the lists take the page's place. */
   function setView(one: CalendarView) {
@@ -280,7 +316,7 @@
   const step = (by: number) => { if (section === "calendar" && depth === null) turnTo(() => (anchor = stepDate(view, anchor, by))); };
   const goToday = () => {
     if (section !== "calendar") showSection("calendar");
-    if (anchor !== today) turnTo(() => (anchor = today));
+    if (anchor !== today || upper !== null) turnTo(() => { anchor = today; upper = null; });
   };
   /** Zooms by `by` around a point of the window. */
   function zoomBy(by: number, x: number, y: number, gripped = false) {
@@ -292,7 +328,8 @@
     void card?.close(acted);
     stage?.by(depthOf(view), by > 0 && depth === null ? dayUnder(x, y) : anchor, by, gripped);
   }
-  let slid = 0, slidAt = 0;
+  /** How far a swipe has come, when its last event was, and which way it has gone on already. */
+  let slid = 0, slidAt = 0, swiped = 0;
   function wheel(event: WheelEvent) {
     if (section !== "calendar") return;
     const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1;
@@ -301,15 +338,31 @@
       zoomBy(wheelDepth(event.deltaY * scale), event.clientX, event.clientY);
       return;
     }
-    if (!sheet || held?.began) return;
-    const by = (Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY) * scale;
-    // In a low window the wheel first goes through the hours.
-    if (sheet.room < sheet.height && scroller && by === event.deltaY * scale && (by > 0 ? scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 1 : scroller.scrollTop > 0)) return;
+    if (!sheet || held?.began || depth !== null) return;
+    const aside = event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY), by = (aside && event.deltaX ? event.deltaX : event.deltaY) * scale;
+    if (!aside && scroller && sheet.room < sheet.height) {
+      // Up and down is for the hours, also beside them. A month that is higher than its window goes on in time at its end.
+      const { scrollTop, clientHeight, scrollHeight } = scroller;
+      if (sheet.hours || (by > 0 ? scrollTop + clientHeight < scrollHeight - 1 : scrollTop > 0)) {
+        void card?.close(acted);
+        if (scroller.contains(event.target as Node)) return;
+        event.preventDefault();
+        scroller.scrollTop += by;
+        return;
+      }
+    }
     event.preventDefault();
-    if (event.timeStamp - slidAt > 300 || by * slid < 0) slid = 0;
+    if (event.timeStamp - slidAt > 200 || by * (slid || swiped) < 0) slid = swiped = 0;
     slidAt = event.timeStamp;
+    // A swipe is one step, however far it runs out; every notch of a wheel is one.
+    const { wheelDeltaX = 0, wheelDeltaY = 0 } = event as WheelEvent & { wheelDeltaX?: number; wheelDeltaY?: number }, turns = (wheelDeltaY || wheelDeltaX) / 120;
+    const notch = turns !== 0 && Number.isInteger(turns);
+    if (swiped && !notch) return;
     slid += by;
-    if (Math.abs(slid) > 90) { step(Math.sign(slid)); slid = 0; }
+    if (!notch && Math.abs(slid) <= 90) return;
+    slid = 0;
+    swiped = Math.sign(by);
+    step(swiped);
   }
 
   /* ── The line at the foot ──────────────────────────────────────────────── */
@@ -367,7 +420,7 @@
     if (!sheet || !main) return null;
     const box = main.getBoundingClientRect();
     if (x < box.left || x > box.right || y < box.top || y > box.bottom) return null;
-    return sheet.spot(x - box.left, y - box.top, sheet.room < sheet.height ? scroller?.scrollTop : 0);
+    return sheet.spot(x - box.left, y - box.top, (scroller?.scrollTop ?? 0) - (sheet.hours?.over ?? 0));
   }
   function hold(of: string, event: PointerEvent, mode: Held["mode"] = "move", tray = false) {
     if (!isActive || event.button || records.pending) return;
@@ -425,23 +478,41 @@
         if (Math.hypot(event.clientX - held.x, event.clientY - held.y) < 5) return;
         held.began = dragging = true;
         slot = null;
-        if (view === "day" || view === "week") hours = hoursInSight(viewDays(view, anchor).flatMap(itemsOn));
+        hours ??= sheet?.hours?.shown;
         // Over a narrow page the side panel makes way for where its task goes.
         if (!held.grab) sideOver = false;
       }
-      const spot = spotAt(event.clientX, event.clientY);
+    } else if (pressed?.pointer === event.pointerId) {
+      const [across, down] = [Math.abs(event.clientX - pressed.x), Math.abs(event.clientY - pressed.y)];
+      // A finger that goes up or down moves the hours.
+      if (!pressed.drawn && (Math.hypot(across, down) < 5 || (event.pointerType === "touch" && sheet?.hours && down >= across))) return;
+      pressed.drawn = true;
+    } else return;
+    const [x, y] = [event.clientX, event.clientY];
+    lead(x, y);
+    // Held at the upper or the lower edge of the hours, it brings the others under the hand.
+    const { top, bottom } = (sheet?.hours && scroller?.getBoundingClientRect()) || { top: -Infinity, bottom: Infinity };
+    const by = y > bottom - 24 ? 4 : y > top + ACROSS / 2 && y < top + 1.5 * ACROSS ? -4 : 0;
+    if (by !== edge.by) edge = { by, since: performance.now() };
+    cancelAnimationFrame(edge.frame ?? 0);
+    const go = () => {
+      if (!scroller || !(held?.began || pressed?.drawn)) return;
+      if (performance.now() - edge.since > 250) {
+        scroller.scrollTop += by;
+        lead(x, y);
+      }
+      edge.frame = requestAnimationFrame(go);
+    };
+    if (by) edge.frame = requestAnimationFrame(go);
+  }
+  let edge: { by: number; since: number; frame?: number } = { by: 0, since: 0 };
+  /** What the hand holds, or the time it draws, goes to a point of the window. */
+  function lead(x: number, y: number) {
+    const spot = spotAt(x, y);
+    if (held?.began) {
       const to = spot && carried(held, spot);
       if (to?.start !== moved?.start || to?.end !== moved?.end) moved = to && { of: held.of, ...to };
-      // Hours that scroll follow a drag to their edge.
-      if (scroller && sheet && sheet.room < sheet.height) {
-        const { top, bottom } = scroller.getBoundingClientRect();
-        scroller.scrollTop += event.clientY > bottom - 30 ? 12 : event.clientY < top + 30 ? -12 : 0;
-      }
-    } else if (pressed?.pointer === event.pointerId && (pressed.drawn || Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) >= 5)) {
-      pressed.drawn = true;
-      const spot = spotAt(event.clientX, event.clientY);
-      if (spot) slot = span(pressed.from, spot);
-    }
+    } else if (pressed?.drawn && spot) slot = span(pressed.from, spot);
   }
   async function release(event: PointerEvent) {
     fingers.delete(event.pointerId);
@@ -467,7 +538,7 @@
       else if (task) await records.changeTask(task, { due: to.start });
     }
     if (!held) moved = null;
-    hours = undefined;
+    if (upper === null) hours = undefined;
   }
   /** The press that ends a drag opens nothing. */
   function swallowClick() {
@@ -481,7 +552,7 @@
     pressed = null;
     dragging = false;
     moved = null;
-    hours = undefined;
+    if (upper === null) hours = undefined;
     slot = null;
   }
 
@@ -684,6 +755,7 @@
     const { left, top, width: w, height: h } = (main ?? target).getBoundingClientRect();
     if (event.key === "]") { if (section === "calendar") toggleSide(); }
     else if (["ArrowLeft", "ArrowRight"].includes(event.key) && !event.shiftKey) step(event.key === "ArrowLeft" ? -1 : 1);
+    else if (sheet?.hours && ["ArrowUp", "ArrowDown", "PageUp", "PageDown"].includes(event.key) && !event.shiftKey) goThrough(event.key.endsWith("Up") ? -1 : 1, event.key.startsWith("Page"));
     else if (section === "calendar" && ["+", "=", "-"].includes(event.key)) zoomKey(event.key === "-" ? -1 : 1, left + w / 2, top + h / 2);
     // Whatever is typed on the page goes into the line, this letter first.
     else if (event.key.length === 1 && event.key !== " ") return foot?.focus();
@@ -767,7 +839,7 @@
       </div>
       {#if sheet}
         <div class="rest" class:away={depth !== null}>
-          <Days {sheet} {acts} {ratio} zone={zoneName} empty={next} bind:root={rest} bind:scroller onday={openDay}
+          <Days {sheet} {acts} {ratio} zone={zoneName} empty={next} bind:root={rest} bind:scroller onscroll={scrolled} onday={openDay}
             onmonth={(day) => stage?.to(depthOf(view), day, 1)}>
             {#snippet month()}<Cells {sheet} items={itemsOn} {ratio} {width} {height} quiet={dragging || !!slot} onday={openWeek} />{/snippet}
           </Days>

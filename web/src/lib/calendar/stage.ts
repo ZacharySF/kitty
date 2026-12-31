@@ -7,7 +7,7 @@ import { fade } from "../dither.ts";
 import { still } from "../motion.ts";
 import { addDays, daysApart, weekStart } from "./dates.ts";
 import { faded, onBand } from "./palette.ts";
-import { CHECK, CHECK_GAP, insetOf, OVER, ROOMY, type, type Box, type Label, type Sheet, type SheetView } from "./sheet.ts";
+import { CHECK, CHECK_GAP, insetOf, OVER, ROOMY, seenThrough, type, type Box, type Label, type Sheet, type SheetView } from "./sheet.ts";
 import { ASIDE } from "./words.ts";
 import { ease, LEVELS, mix, NEAREST, passing, travelled, zoomed, type Rect } from "./zoom.ts";
 
@@ -144,13 +144,27 @@ class Brush {
     this.words(far, at, alpha * (1 - turned), true);
     this.words(near, at, alpha * turned * (word ? 1 : names));
   }
-  /** A page at rest, its hours `scrolled` px down. */
+  /** What `draw` draws is seen only between two heights, as through the hours' own box. */
+  through([from, to]: [number, number], draw: () => void) {
+    const { pen } = this;
+    pen.save();
+    pen.beginPath();
+    pen.rect(0, from, this.canvas.width / this.ratio, to - from);
+    pen.clip();
+    draw();
+    pen.restore();
+  }
+  /** A page at rest; one without hours of its own `scrolled` px down. */
   sheet(sheet: Sheet, scrolled = 0) {
-    const lift = (timed?: boolean) => (timed ? scrolled : 0);
-    for (const label of sheet.labels) this.label(label, label.x, label.y - lift(label.timed || !sheet.top), 1);
-    for (const box of sheet.boxes) this.thing(box, { ...box, y: box.y - lift(box.timed) }, 1, sheet.view === "month");
-    for (const { count, x, y } of sheet.more) this.more(count, x, y - lift(!sheet.top), 1);
-    if (sheet.now) this.now(sheet.now.x, sheet.now.y - scrolled, sheet.now.w, 1);
+    const part = (inside: boolean) => {
+      const up = inside ? scrolled : 0, here = (timed?: boolean) => (!!timed || !sheet.hours) === inside;
+      for (const label of sheet.labels) if (here(label.timed)) this.label(label, label.x, label.y - up, 1);
+      for (const box of sheet.boxes) if (here(box.timed)) this.thing(box, { ...box, y: box.y - up }, 1, sheet.view === "month");
+      if (here()) for (const { count, x, y } of sheet.more) this.more(count, x, y - up, 1);
+      if (inside && sheet.now) this.now(sheet.now.x, sheet.now.y - up, sheet.now.w, 1);
+    };
+    part(false);
+    this.through(seenThrough(sheet), () => part(true));
   }
 }
 
@@ -163,6 +177,8 @@ export type Scene = {
   size: () => { w: number; h: number; ratio: number };
   face: () => Face;
   sheet: (view: SheetView, day: string) => Sheet;
+  /** That page with its hours where they stand, or would stand if one came to it now. */
+  stands: (sheet: Sheet) => Sheet;
   today: () => string;
   minute: () => number;
   /** While it moves, `depth` lies between two views. */
@@ -302,13 +318,13 @@ export class Stage {
   private draw() {
     const { depth, day, scene } = this, low = Math.min(NEAREST - 1, Math.floor(depth));
     if (this.pass?.low !== low) {
-      const [far, near] = [scene.sheet(LEVELS[low], day), scene.sheet(LEVELS[low + 1], day)];
+      const [far, near] = [LEVELS[low], LEVELS[low + 1]].map((view) => scene.stands(scene.sheet(view, day)));
       const inner = new Set(near.boxes.map((box) => box.item.key));
       this.pass = { low, far, near, pairs: new Map(far.boxes.filter((box) => inner.has(box.item.key)).map((box) => [box.item.key, box])) };
       if (LEVELS[low] === "month") {
         const start = weekStart(far.cells[0].day), pitch = scene.size().h - 50, here = rowOf(start, day);
         this.weeks = Array.from({ length: rowOf(start, far.cells.at(-1)!.day) + 1 }, (_, row) => {
-          const sheet = scene.sheet("week", addDays(day, (row - here) * 7));
+          const sheet = row === here ? near : scene.sheet("week", addDays(day, (row - here) * 7));
           return { sheet, boxes: new Map(sheet.boxes.map((box) => [box.item.key, { ...box, y: box.y + (row - here) * pitch }])) };
         });
       }
@@ -325,6 +341,9 @@ export class Stage {
     const seen = (y: number, high: number) => y < h && y + high > 0;
     /** Words that stand on one page only are gone soon after it is left. */
     const only = Math.max(0, 1 - 3 * away);
+    const line = far.rect(day), [from, to] = seenThrough(near);
+    /** The week's hours are seen through their box, which grows out of the month's row. */
+    const inHours = (draw: () => void) => brush.through([mix(line.y, from, share), mix(line.y + line.h, to, share)], draw);
     for (const label of far.labels) {
       if (!label.day) { brush.label(label, label.x, label.y, 1); continue; }
       const row = rowOf(start, label.day), y = mix(label.y, 46 + (row - here) * pitch, share);
@@ -334,62 +353,68 @@ export class Stage {
       if (beside) brush.label(label, mix(label.x, beside.x + brush.wide(beside.name!, 15), share), y, 1, mix(13, 15, share));
       else brush.label(label, label.x, y, 1);
     }
-    for (const label of near.labels) {
-      if (label.look === "hour") {
-        const minute = label.key === "now" ? scene.minute() : Number(label.key.slice(5)) * 60;
-        brush.label(label, label.x, mix(far.at(day, minute) - 8, label.y, share), only);
-      } else if (label.day && !far.cells.some((cell) => cell.day === label.day)) brush.label(label, label.x, label.y, share);
-    }
-    const begun = new Set<string>();
-    for (const box of far.boxes) {
-      const row = rowOf(start, box.item.day), at = weeks[row].boxes.get(box.item.key), y = mix(box.y, at?.y ?? box.y, share);
-      begun.add(box.item.key);
-      if (!seen(y, mix(box.h, at?.h ?? box.h, share))) continue;
-      if (at) brush.grown(box, at, share, row === here ? Math.max(0, 1 - 3.5 * away) : 0);
-      else brush.thing(box, box, away, true);
-    }
-    for (const box of near.boxes) if (!begun.has(box.item.key)) brush.thing(box, box, box.timed ? share : only);
+    for (const label of near.labels) if (label.look !== "hour" && label.day && !far.cells.some((cell) => cell.day === label.day)) brush.label(label, label.x, label.y, share);
+    const begun = new Set(far.boxes.map((box) => box.item.key));
+    const things = (hours: boolean) => {
+      for (const box of far.boxes) {
+        const row = rowOf(start, box.item.day), at = weeks[row].boxes.get(box.item.key), y = mix(box.y, at?.y ?? box.y, share);
+        if ((row === here && !!at?.timed) !== hours || !seen(y, mix(box.h, at?.h ?? box.h, share))) continue;
+        if (at) brush.grown(box, at, share, row === here ? Math.max(0, 1 - 3.5 * away) : 0);
+        else brush.thing(box, box, away, true);
+      }
+      for (const box of near.boxes) if (box.timed === hours && !begun.has(box.item.key)) brush.thing(box, box, box.timed ? share : only);
+    };
+    const now = far.now && rowOf(start, scene.today()), week = now === null ? null : weeks[now].sheet.now;
+    const nowLine = () => brush.now(far.now!.x, mix(far.now!.y, week!.y + (now! - here) * pitch, share), mix(far.now!.w, week!.w, share), 1);
+    things(false);
     for (const { count, x, y } of far.more) brush.more(count, x, y, 1 - ease(share * 3));
     for (const { count, x, y } of near.more) brush.more(count, x, y, only);
-    if (far.now) {
-      const row = rowOf(start, far.cells.find((cell) => cell.day === scene.today())!.day), week = weeks[row].sheet;
-      if (week.now) brush.now(far.now.x, mix(far.now.y, week.now.y + (row - here) * pitch, share), mix(far.now.w, week.now.w, share), 1);
-    }
+    if (week && now !== here) nowLine();
+    inHours(() => {
+      for (const label of near.labels) if (label.look === "hour") {
+        const minute = label.key === "now" ? scene.minute() : Number(label.key.slice(5)) * 60;
+        brush.label(label, label.x, mix(far.at(day, minute) - 8, label.y, share), only);
+      }
+      things(true);
+      if (week && now === here) nowLine();
+    });
   }
   /** Between a year and a month, or a week and a day: the page closes in on the place the inner one grows out of. */
   private close(low: number, share: number) {
     const { w, h } = this.scene.size(), { far, near, pairs } = this.pass!, brush = this.brush!;
-    const at = passing(low, share, far.rect(this.day), w, h), small = near.view === "month";
-    const seen = ([x, y]: [number, number]) => x > -320 && x < w && y > -240 && y < h;
-    if (at.out > 0) {
-      for (const label of far.labels) {
-        const place = at.far(label.x, label.y);
-        if (label.look === "hour") place[0] = label.x;
-        if (seen(place)) brush.label(label, ...place, at.out);
+    const at = passing(low, share, far.rect(this.day), w, h);
+    const seen = ([x, y]: [number, number], wide = 320, high = 240) => x > -wide && x < w && y > -high && y < h;
+    /** The hours' box of either page, where it lies now: what has a time is seen through it. */
+    const boxOf = (sheet: Sheet, to: typeof at.far) => seenThrough(sheet).map((y) => to(0, y)[1]) as [number, number];
+    const [outer, inner] = [boxOf(far, at.far), boxOf(near, at.near)];
+    /** One of the two pages, seen at `alpha`: first what has no time, then what has one, through its box. */
+    const page = (sheet: Sheet, to: typeof at.far, box: [number, number], wide: number, alpha: number) => {
+      if (alpha <= 0) return;
+      const part = (timed: boolean) => {
+        for (const label of sheet.labels) if (!!label.timed === timed) {
+          const place = to(label.x, label.y);
+          if (label.look === "hour") place[0] = label.x;
+          if (seen(place)) brush.label(label, ...place, alpha);
+        }
+        for (const thing of sheet.boxes) if ((!!sheet.hours && thing.timed) === timed && !pairs.has(thing.item.key)) {
+          const place = to(thing.x, thing.y);
+          if (seen(place, thing.w, thing.h)) brush.thing(thing, { x: place[0], y: place[1], w: thing.w, h: thing.h }, alpha, sheet.view === "month");
+        }
+        if (!timed) for (const { count, x, y } of sheet.more) brush.more(count, ...to(x, y), alpha);
+        if (timed === !!sheet.hours && sheet.now) brush.now(...to(sheet.now.x, sheet.now.y), sheet.now.w * wide, alpha);
+      };
+      part(false);
+      if (sheet.hours) brush.through(box, () => part(true));
+    };
+    const both = (timed: boolean) => {
+      for (const box of near.boxes) {
+        const from = pairs.get(box.item.key);
+        if (from && (!!near.hours && box.timed) === timed) brush.between(from, box, at.share);
       }
-      for (const box of far.boxes) if (!pairs.has(box.item.key)) {
-        const place = at.far(box.x, box.y);
-        if (seen(place)) brush.thing(box, { x: place[0], y: place[1], w: box.w, h: box.h }, at.out);
-      }
-      for (const { count, x, y } of far.more) brush.more(count, ...at.far(x, y), at.out);
-      if (far.now) brush.now(...at.far(far.now.x, far.now.y), far.now.w * at.farWide, at.out);
-    }
-    if (at.into > 0) {
-      for (const label of near.labels) {
-        const place = at.near(label.x, label.y);
-        if (label.look === "hour") place[0] = label.x;
-        if (seen(place)) brush.label(label, ...place, at.into);
-      }
-      for (const box of near.boxes) if (!pairs.has(box.item.key)) {
-        const [x, y] = at.near(box.x, box.y);
-        brush.thing(box, { x, y, w: box.w, h: box.h }, at.into, small);
-      }
-      for (const { count, x, y } of near.more) brush.more(count, ...at.near(x, y), at.into);
-    }
-    for (const box of near.boxes) {
-      const from = pairs.get(box.item.key);
-      if (from) brush.between(from, box, at.share);
-    }
-    if (near.now && at.into > 0) brush.now(...at.near(near.now.x, near.now.y), near.now.w * at.nearWide, at.into);
+    };
+    page(far, at.far, outer, at.farWide, at.out);
+    page(near, at.near, inner, at.nearWide, at.into);
+    both(false);
+    if (near.hours) brush.through([mix(outer[0], inner[0], at.share), mix(outer[1], inner[1], at.share)], () => both(true));
   }
 }
