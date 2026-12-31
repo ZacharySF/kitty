@@ -231,7 +231,9 @@
           <span class="mode name"><span aria-hidden="true">{typed ?? item.name}</span><input use:name value={typed ?? item.name} maxlength={MODE_NAME_MAX} aria-label="This mode's name"
             oninput={(event) => (typed = event.currentTarget.value)} onchange={rename} onkeydown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); bar?.focus(); } }} /></span>
         {:else}
-          <button type="button" class="mode choice" aria-current={item.id === mode.id ? "true" : undefined} onclick={() => void useMode(item.id)}>{item.name}</button>
+          <!-- The one you are in is this page's name. -->
+          <button type="button" class="mode choice" aria-current={item.id === mode.id ? "true" : undefined} data-calls-sidebar={item.id === mode.id || undefined}
+            onclick={(event) => (item.id === mode.id ? pane.callSidebar(!event.detail) : void useMode(item.id))}>{item.name}</button>
         {/if}
       {/each}
       <button type="button" class="icon-button" aria-label="More modes" title="Modes · Ctrl Shift M" onclick={() => (strip = "add")}><Icon name="plus" size={16} /></button>

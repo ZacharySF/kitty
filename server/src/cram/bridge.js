@@ -52,6 +52,8 @@
   const kept = () => read(getItem.call(localStorage, KEY)) ?? {};
   /** A look picked on Cram's own Look page stays: rika!'s steps aside until Reset there. */
   const picked = (saved = kept()) => (saved.world ?? "dusk") !== "dusk" || (saved.accent ?? "world") !== "world" || (saved.chat ?? "match") !== "match";
+  /** Cram's name at the top of its first page. In Cram it leads nowhere; here it brings rika!'s bar, as the name of every page does. */
+  const NAME = "h1.mark";
   const sheet = new CSSStyleSheet();
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
   /** Marks Cram's root while the accent on it is rika!'s: a course can have one of its own. */
@@ -65,7 +67,7 @@
     mark();
   }).observe(document, { childList: true, subtree: true });
   function wear() {
-    sheet.replaceSync(look && !picked() ? look.css : "");
+    sheet.replaceSync(`${NAME} { cursor: pointer; }${look && !picked() ? look.css : ""}`);
     mark();
   }
   Storage.prototype.getItem = function (key) {
@@ -162,6 +164,8 @@
     event.preventDefault();
     give();
   });
-  // A press here is one outside of whatever rika! has open over the page.
-  addEventListener("pointerdown", () => tell({ press: true }), { capture: true, passive: true });
+  // A press here is one outside of whatever rika! has open over the page; one on the name also sends the bar off, itself.
+  const named = (event) => !!event.target.closest?.(NAME);
+  addEventListener("pointerdown", (event) => { if (!named(event)) tell({ press: true }); }, { capture: true, passive: true });
+  addEventListener("click", (event) => { if (named(event)) tell({ name: true }); });
 })();

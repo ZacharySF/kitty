@@ -707,6 +707,13 @@ describe("modes", () => {
     await card(page, "goals").waitFor();
     assert.deepEqual(await cards(page), ["goals", "jobs"]);
     await prefIs(() => prefs.ui.home.mode, "work", "the mode was not saved");
+    // The one you are in is Home's name: as on every page, a press on it brings the sidebar.
+    await page.mouse.move(700, 500);
+    assert.equal(await page.locator(".side.out").count(), 0);
+    await page.getByRole("button", { name: "Work", exact: true }).click();
+    await page.locator(".side.out").waitFor();
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.querySelector(".side.out"));
     await page.evaluate(() => (location.hash = "goals"));
     await at(page, "#goals");
     await page.keyboard.press("Control+Shift+M");

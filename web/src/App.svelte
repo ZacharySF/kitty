@@ -569,7 +569,7 @@
   {#if workspace}<Rika onpage={view === "rika"} onnavigate={next => { if (isView(next) && next !== view) navigate(next); }} />{/if}
 </div>
 {#if searching}
-  <SearchDialog {enabled} tabs={tabLabels.filter(tab => tab.id !== activeId)} onclose={() => (searching = false)}
+  <SearchDialog {enabled} tabs={tabLabels.filter(tab => tab.id !== activeId)} onclose={() => (searching = false)} onproblem={(why) => (said = why)}
     onview={navigate} onopenjob={openJob} onnotice={openNotice} ontab={selectTab} onclosetab={closeTab} onnewtab={() => newTab()}
     onadd={applyai ? () => (addJob = true) : undefined}
     onhelp={() => (help = true)}

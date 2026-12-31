@@ -17,6 +17,7 @@ mod blocks;
 mod bootstrap;
 mod builds;
 mod calendar;
+mod computer;
 mod cram;
 mod documents;
 mod goals;
@@ -194,6 +195,7 @@ async fn run(options: Options) -> Result<(), String> {
         study: moved,
     });
     keys::start(database.paths.root.clone(), database.demo.is_some());
+    computer::start(&database.paths.root, database.demo.is_some());
     effects::start(database.paths.db_path.clone(), worker.ui_session.clone());
     math::start(worker.math_textbook.take());
     terminal::start(worker.terminal.take());

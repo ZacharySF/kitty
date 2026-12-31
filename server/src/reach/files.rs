@@ -59,13 +59,28 @@ fn name_pattern(word: &str) -> Result<Regex, String> {
     RegexBuilder::new(&format!("{}{end}", body.trim_start_matches(".*"))).case_insensitive(true).build().map_err(|error| error.to_string())
 }
 
-fn skipped(entry: &ignore::DirEntry, skip: &HashSet<OsString>, built: &HashSet<OsString>, closed: &HashSet<PathBuf>) -> bool {
-    if entry.depth() == 0 || !entry.file_type().is_some_and(|kind| kind.is_dir()) {
-        return false;
+/// Which folders a walk stays out of: programs' own, builds beside a project's files, and those in `closed`.
+#[derive(Clone)]
+pub struct Rules {
+    skip: HashSet<OsString>,
+    built: HashSet<OsString>,
+    closed: HashSet<PathBuf>,
+}
+
+impl Rules {
+    pub fn new(closed: HashSet<PathBuf>) -> Self {
+        let set = |list: &[&str]| list.iter().map(OsString::from).collect();
+        Self { skip: set(SKIP), built: set(BUILT), closed }
     }
-    let (name, path) = (entry.file_name(), entry.path());
-    skip.contains(name) || closed.contains(path) || path.join("CACHEDIR.TAG").exists()
-        || (built.contains(name) && path.parent().is_some_and(|parent| PROJECT.iter().any(|mark| parent.join(mark).exists())))
+
+    pub fn skip(&self, entry: &ignore::DirEntry) -> bool {
+        if entry.depth() == 0 || !entry.file_type().is_some_and(|kind| kind.is_dir()) {
+            return false;
+        }
+        let (name, path) = (entry.file_name(), entry.path());
+        self.skip.contains(name) || self.closed.contains(path) || path.join("CACHEDIR.TAG").exists()
+            || (self.built.contains(name) && path.parent().is_some_and(|parent| PROJECT.iter().any(|mark| parent.join(mark).exists())))
+    }
 }
 
 pub fn answer(request: Request) -> Result<Value, String> {
@@ -73,17 +88,16 @@ pub fn answer(request: Request) -> Result<Value, String> {
     // Looking inside needs time after the walk.
     let walk = Deadline::new(if request.inside { request.deadline_ms * 3 / 5 } else { request.deadline_ms });
     let names = request.words.iter().map(|word| name_pattern(word)).collect::<Result<Vec<_>, _>>()?;
-    let set = |list: &[&str]| -> HashSet<OsString> { list.iter().map(OsString::from).collect() };
-    let (skip, built, closed) = (set(SKIP), set(BUILT), request.closed.iter().cloned().collect::<HashSet<_>>());
+    let rules = Rules::new(request.closed.iter().cloned().collect());
     let endings: Vec<String> = request.endings.iter().map(|ending| ending.to_lowercase()).collect();
     let mut found: Vec<Found> = Vec::new();
     let mut walked = 0;
     for root in &request.roots {
         let (all, count) = (Mutex::new(Vec::new()), AtomicUsize::new(0));
-        let (skip, built, closed) = (skip.clone(), built.clone(), closed.clone());
+        let rules = rules.clone();
         WalkBuilder::new(root)
             .hidden(false).follow_links(false).same_file_system(true).threads(threads())
-            .filter_entry(move |entry| !skipped(entry, &skip, &built, &closed))
+            .filter_entry(move |entry| !rules.skip(entry))
             .build_parallel()
             .run(|| {
                 let mut mine = Collected { items: Vec::new(), seen: 0, into: &all, count: &count };

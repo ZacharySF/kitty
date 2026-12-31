@@ -2,7 +2,8 @@
 // node --test tests/searchHits.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hitIcon, hitLabel, hitTarget, markName, nameRank, oneLine, searchGroups, plain, searchPath } from '../src/lib/searchHits.ts';
+import { computerIcon, computerPlace, hitIcon, hitLabel, hitTarget, markName, nameRank, oneLine, searchGroups, plain, searchPath } from '../src/lib/searchHits.ts';
+import { ICONS } from '../src/lib/icons.ts';
 
 const hit = (kind, id, view = 'notes') => ({ kind, id, title: 'T', title_marks: [['T', false]], snippet: [], view, match: 'word' });
 
@@ -13,6 +14,16 @@ test('the query is encoded, the limit sent, and events of one name asked for onc
 test('marked runs keep their text; snippets fold to one line', () => {
   assert.equal(plain([['Mito', true], ['chondria', false]]), 'Mitochondria');
   assert.deepEqual(oneLine([['a\n\n b', false], ['ATP', true], ['', false]]), [['a b', false], ['ATP', true]]);
+});
+
+test('what is on this computer says where it lies by its last two folders', () => {
+  const file = (name, place, kind = 'file') => ({ kind, name, place, open: `file:${name}` });
+  assert.equal(computerPlace(file('Syllabus.pdf', '~/school/Fall 2026/BIOL 201')), 'Fall 2026/BIOL 201');
+  assert.equal(computerPlace(file('plan.md', '~')), '~');
+  assert.equal(computerPlace(file('Firefox', '', 'program')), 'Program');
+  const icons = [file('a.pdf', '~'), file('a.PNG', '~'), file('a', '~', 'folder'), file('A', '', 'program')].map(computerIcon);
+  assert.deepEqual(icons, ['documents', 'picture', 'folder', 'program']);
+  for (const icon of icons) assert.ok(ICONS[icon], icon);
 });
 
 test('every kind has a label and an icon', () => {

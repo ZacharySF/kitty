@@ -23,7 +23,7 @@
    */
   /** `problem`: why the last start came to nothing. */
   type State = { state: CramState; url: string | null; problem: string | null };
-  type Said = { place?: string; title?: string; away?: true; press?: true; key?: KeyboardEventInit };
+  type Said = { place?: string; title?: string; away?: true; press?: true; name?: true; key?: KeyboardEventInit };
   const RELEASES = "https://github.com/nunera/cram/releases/latest";
 
   const pane = useWorkspaceContext();
@@ -87,6 +87,7 @@
     else if (said?.away) phase = "stopped";
     // To whatever is open over the page, a press in the frame is one outside it.
     if (said?.press) frame?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    if (said?.name) pane.callSidebar(false);
     if (said?.key) document.body.dispatchEvent(new KeyboardEvent("keydown", { ...said.key, bubbles: true, cancelable: true }));
   }
 

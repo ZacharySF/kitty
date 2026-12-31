@@ -227,11 +227,12 @@ the backend this way. What is ported and why is in [rust-core-design.md](rust-co
 
 ## The window
 
-A page has the whole window. The sidebar comes over it when you press the page's name, take the pointer to
-the left edge (or out of the window there), press the short grey line, or tab to it, and goes a moment after
-you leave it; Escape and a press beside it send it off at once. A pen brings it only by tapping the name or
-the line. `[` keeps it beside the page. On a page with a list of its own (Notes, Goals, Find, Resumes, Settings, Study) it
-steps back by itself and returns when you leave; `[` there keeps it for that visit.
+A page has the whole window. The sidebar comes over it when you press the page's name (on Home the mode you are
+in, on Study the name on Cram's first page), take the pointer to the left edge (or out of the window there), press
+the short grey line, or tab to it, and goes a moment after you leave it; Escape and a press beside it send it off
+at once. A pen brings it only by tapping the name or the line. `[` keeps it beside the page. On a page with a list
+of its own (Notes, Goals, Find, Resumes, Settings, Study) it steps back by itself and returns when you leave; `[`
+there keeps it for that visit.
 
 It is the only navigation. Its places, by group:
 
@@ -254,6 +255,13 @@ courses, a few actions and everything else in the [search index](#search-and-the
 you typed to Rika, and is chosen when nothing was found. Before you type it lists what is new and your other open tabs; a
 dot in the sidebar's line means something is new. Delete clears the notice, or closes the tab, that is chosen; **Mark all
 read** is found by typing it.
+
+On Linux it also finds what is **on this computer** by name, and opens it: programs, and the files and folders in your home
+folder and on mounted disks. Hidden folders (but `~/.config`), programs' own folders, what a project's `.gitignore` leaves
+out and second copies of a repository are not listed. Of names that fit equally well your own things come before code, and
+the last that changed comes first. The list is made when the search opens and is forgotten a minute after it: nothing of it
+is stored or sent anywhere. A script or a program among the files is shown in its folder, never started. Paired devices and
+the demo find nothing here.
 
 **The next step** is the one thing to do now, picked in this order: an event that starts
 within the hour; tasks and job reminders due today or at most a week late; flashcards due
@@ -1438,7 +1446,8 @@ kitty index rebuild               # replace every document from the current data
 truncated}`; each hit has `kind`, `id`, `title`, `title_marks` and `snippet` (`[[text, is_hit], …]`
 runs), `view` and `match` (`word` or `substring`). With `once=1`, as the search asks, events of one name are one
 hit: the next one; while handwriting is read, `hand` lists the lines written by hand that have the words (`{line, page,
-title, text}`). `GET
+title, text}`). `GET /api/computer?q=<words>` returns `{hits: [{kind, name, place, open}]}`, the programs, files and folders
+of this computer (without `q` it only makes its list ready), and `POST /api/computer/open {open}` opens one. `GET
 /api/atlas/sections/<notes|study|flashcards|jobs>?search=<text>` returns matching records as graph
 nodes with their hubs, titles only.
 
