@@ -1,12 +1,12 @@
 /**
- * The running notifier behind the toast stack, the search field's news and quiet hours (Q60). It polls
+ * The running notifier behind the toast stack, the search's news and quiet hours (Q60). It polls
  * every reminder source the active modules provide, plus Rika's urgent goal matches
  * (docs/rika-design.md Q15 A), and runs `step` over what is due.
  * It lives in the page, so it only checks while kitty is open: in the desktop app,
  * **Keep running on close** keeps the hidden window (and this notifier) running.
  * With **System alerts** on (the default in the desktop app) a notice goes to the
  * desktop's own notifications (systemNotify.ts) instead of a toast in the page; the
- * search field keeps the list either way.
+ * search keeps the list either way.
  */
 import { api } from "./api";
 import { buildStore, onBuildChange } from "./build.svelte";
@@ -19,7 +19,7 @@ import {
 import { NOTICE_EVENT, closeSystem, inDesktopApp, sendSystem, systemReady } from "./systemNotify";
 
 export type Toast = { id: number; notice: Notice | null; digest: Notice[] | null; left: number };
-/** How long a toast stays before only the search field lists it. */
+/** How long a toast stays before only the search lists it. */
 export const TOAST_MS = 8000;
 const MAX_TOASTS = 4;
 const POLL_MS = 30_000;

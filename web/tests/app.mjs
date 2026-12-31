@@ -79,13 +79,18 @@ export async function goTo(page, name, options) {
   await reachBar(page);
   await page.getByRole("navigation", { name: "Places" }).getByRole("link", { name, exact: true }).click(options);
 }
-/** Ctrl + K: the search field, with the keyboard in it. */
+/** Ctrl + K: the search over the page, with the keyboard in its field. */
 export async function openSearch(page) {
   await page.keyboard.press("Control+k");
-  const field = page.getByRole("combobox", { name: "Search", exact: true });
-  await page.waitForFunction(() => document.activeElement?.matches(".side .field input"));
-  return field;
+  return searchField(page);
 }
+/** The search's field, once it is open and has the keyboard. */
+export async function searchField(page) {
+  await page.waitForFunction(() => document.activeElement?.matches("dialog.search input"));
+  return page.getByRole("combobox", { name: "Search", exact: true });
+}
+/** The search is gone. */
+export const searchGone = (page) => page.locator("dialog.search").waitFor({ state: "detached" });
 
 export const rect = (locator) => locator.evaluate((node) => node.getBoundingClientRect().toJSON());
 

@@ -1,6 +1,6 @@
 /**
  * `GET /api/search` (the full-text index, kitty.core.search): its hits, what each one is
- * called in the search field's list, and where opening it goes. Pure, so node tests cover it.
+ * called in the search's list, and where opening it goes. Pure, so node tests cover it.
  */
 import type { View } from "./workspace";
 

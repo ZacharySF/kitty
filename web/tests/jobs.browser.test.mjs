@@ -233,7 +233,7 @@ test("filters narrow the list, say how many each choice shows, stay after a rest
   await on.waitFor({ state: "detached" });
   await rows(page).filter({ hasText: "Web Intern" }).waitFor();
 
-  // Something new that passes the alert is news in the search field, which opens it.
+  // Something new that passes the alert is news in the search, which opens it.
   await new Promise((done) => setTimeout(done, 1100));
   await add(page, "Verification Intern, Summer 2027", { description: "UVM. Pay: $60 per hour." });
   await add(page, "Cheap Intern, Summer 2027", { description: "Pay: $15 per hour." });
@@ -246,7 +246,7 @@ test("filters narrow the list, say how many each choice shows, stay after a rest
   assert.deepEqual(await rows(page).locator("b").allTextContents(), ["Verification Intern, Summer 2027", "Chip Intern, Summer 2027"]);
   await page.clock.fastForward(6 * 60_000);
   await openSearch(page);
-  await page.getByRole("option", { name: "Settings", exact: true }).waitFor();
+  await page.waitForTimeout(300);
   assert.equal(await page.getByRole("option", { name: /new job/ }).count(), 0, "it was looked at");
   assert.deepEqual(problems, []);
   await context.close();

@@ -18,7 +18,7 @@
     clearTrail: () => Object.assign(trail, { section: null, nodes: [], root: null }),
     get status() { return status; },
     setStatus: (next) => (status = next),
-    openTab: () => {},
+    openTab: () => {}, callSidebar: () => {},
   });
 </script>
 

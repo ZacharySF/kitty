@@ -4,12 +4,15 @@ import { externalViewId, navItem, viewEnabled, type AnyView, type Externals, typ
  * The app's one navigation: the sidebar's short list of places. A place holds the pages that show
  * the same kind of thing: `tabs` stand in its page header, `more` (the rarely opened ones) in that
  * header's ⋯ menu, and `inside` are pages the place opens itself (Notes' one list of everything
- * written). Every view but Settings (the search field has it) belongs to exactly one place, so a new
- * page needs a line here and nowhere else.
+ * written). Every view but Settings (it stands at the sidebar's foot) belongs to exactly one place, so
+ * a new page needs a line here and nowhere else.
  */
 export type PlaceTab = { view: AnyView; label: string };
 export type Place = { id: string; label: string; icon: string; tabs: PlaceTab[]; more: PlaceTab[]; inside: AnyView[] };
 export type PlaceSection = { label: string; places: Place[] };
+
+/** The row at the sidebar's foot. */
+export const SETTINGS: Place = { id: "settings", label: "Settings", icon: "settings", tabs: [{ view: "settings", label: "Settings" }], more: [], inside: [] };
 
 type Definition = { id: string; label: string; icon: string; tabs: [View, string][]; more?: [View, string][]; inside?: View[] };
 const SECTIONS: readonly { label: string; group: string; places: readonly Definition[] }[] = [

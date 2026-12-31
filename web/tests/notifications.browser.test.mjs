@@ -37,7 +37,7 @@ const LECTURE = { event_id: "ev-lecture", occurrence: "2026-11-01T09:00:00", min
 const FOLLOWUP = { id: 7001, kind: "followup", due_at: "2026-11-01T00:00:00Z", note: null, job_id: null, label: "Northwind Labs (demo) - Quant intern" };
 
 describe("notifications", () => {
-  /** What is new, under the search field. */
+  /** What is new, in the search. */
   const news = (page) => page.getByRole("group", { name: "New" });
   const unread = (page, count) => page.waitForFunction((count) => (document.getElementById("search-news")?.textContent ?? "") === count, count ? `${count} new` : "");
 
@@ -107,15 +107,15 @@ describe("notifications", () => {
     await context.close();
   });
 
-  test("while something is new a dot stands in the search field, which lists it newest first; opening and clearing act there and are remembered", async () => {
+  test("while something is new a dot stands in the bar's first line, and the search lists it newest first; opening and clearing act there and are remembered", async () => {
     let state;
     const { page, problems, context } = await open("goals", {
       setup: async (context) => { state = await mockReminders(context, { calendar: [LECTURE, { ...LECTURE, event_id: "ev-lab", title: "Physics lab" }], job: [FOLLOWUP] }); },
     });
     await unread(page, 3);
     await reachBar(page);
-    const [dot, chat] = await page.evaluate(() => [document.querySelector(".field .waits"), document.querySelector('[data-place="rika"] .waits')].map((node) => node?.getBoundingClientRect().toJSON() ?? null));
-    assert.ok(dot, "no dot in the field");
+    const [dot, chat] = await page.evaluate(() => [document.querySelector(".side .find .waits"), document.querySelector('[data-place="rika"] .waits')].map((node) => node?.getBoundingClientRect().toJSON() ?? null));
+    assert.ok(dot, "no dot in the line");
     if (chat) assert.deepEqual([dot.right, dot.width], [chat.right, chat.width], "it is not the dot a place has");
     await openSearch(page);
     const rows = news(page).getByRole("option");
@@ -151,10 +151,10 @@ describe("notifications", () => {
     await context.close();
   });
 
-  test("on a phone the sheet's field lists it over the places", async () => {
+  test("on a phone the sheet's first line opens the search, which lists it", async () => {
     const { page, problems, context } = await open("goals", { viewport: PHONE, touch: true, setup: (context) => mockReminders(context, { calendar: [LECTURE] }) });
     await page.getByRole("button", { name: "More" }).click();
-    await page.getByRole("combobox", { name: "Search", exact: true }).tap();
+    await page.locator(".side").getByRole("button", { name: "Search", exact: true }).tap();
     await news(page).getByText("Linear algebra lecture").waitFor();
     const box = await rect(page.getByRole("listbox", { name: "Results" }));
     assert.ok(box.left >= 0 && box.right <= PHONE.width && box.top >= 0 && box.bottom <= PHONE.height, JSON.stringify(box));

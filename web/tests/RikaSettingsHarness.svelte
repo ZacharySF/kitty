@@ -16,7 +16,7 @@
     clearTrail: () => {},
     status: null,
     setStatus: () => {},
-    openTab: () => {},
+    openTab: () => {}, callSidebar: () => {},
   });
 </script>
 

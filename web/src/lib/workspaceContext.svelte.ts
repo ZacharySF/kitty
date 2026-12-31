@@ -48,6 +48,8 @@ export type WorkspaceContext = {
   setStatus: (status: SaveStatus | null) => void;
   /** Opens one thing of Notes in a new app tab. */
   openTab: (link: NoteLink) => void;
+  /** For a page that shows its name itself: it was pressed, `byKey` or with a pointer, and brings the sidebar. */
+  callSidebar: (byKey: boolean) => void;
 };
 
 const workspaceKey = Symbol("kitty.workspace-tab");

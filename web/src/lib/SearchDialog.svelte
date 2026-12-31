@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { api } from "./api";
-  import BrandMark from "./BrandMark.svelte";
+  import { caretIn } from "./caret";
   import type { CramCourse } from "./cram/courses";
   import { morningBrief } from "./goals/brief.svelte";
   import Icon from "./Icon.svelte";
@@ -21,14 +21,16 @@
   import type { SaveStatus } from "./workspaceContext.svelte";
 
   /**
-   * The app's one search, the sidebar's first line (Ctrl K). Typed, it lists pages, your things and the few actions that have
-   * no button in sight, and last Rika, who is sent what was typed. Pages, actions, mind maps and Cram's courses match by
-   * name; your other things (notes, documents, tags, classes, calendar, flashcards and jobs) come from the full-text index.
-   * Before anything is typed it lists what is new, the other open tabs and Settings; a dot in it says that something is new.
+   * The app's one search (Ctrl K, the sidebar's first line), in the middle over the blurred page. Typed, it lists pages, your
+   * things and the few actions that have no button in sight, and last Rika, who is sent what was typed. Pages, actions, mind
+   * maps and Cram's courses match by name; your other things (notes, documents, tags, classes, calendar, flashcards and jobs)
+   * come from the full-text index. Before anything is typed it lists what is new and the other open tabs, if there are any.
    */
   type Tab = { id: string; label: string; icon: string; status: SaveStatus | null };
-  let { enabled, tabs, onview, onopenjob, onnotice, ontab, onclosetab, onnewtab, onadd, onhelp, onreload, onnewcard, onterminal, ontheme, ondone }: {
+  let { enabled, tabs, onclose, onview, onopenjob, onnotice, ontab, onclosetab, onnewtab, onadd, onhelp, onreload, onnewcard, onterminal, ontheme }: {
     enabled: readonly string[];
+    /** It is closed, and what had the keyboard before has it again. What was chosen in it happens after this. */
+    onclose: () => void;
     /** The open tabs but the one on screen. */
     tabs: Tab[];
     onview: (view: AnyView) => void;
@@ -48,14 +50,10 @@
     onterminal?: () => void;
     /** Opens the theme carousel. */
     ontheme: () => void;
-    /** Something was chosen, and is about to happen: the bar goes, and what had the keyboard before has it again. */
-    ondone: () => void;
   } = $props();
 
   const LIMIT = 8;
-  let field: HTMLInputElement;
-  /** It has the keyboard, and its list is there. */
-  let active = $state(false);
+  let dialog: HTMLDialogElement;
   let query = $state("");
   let found = $state<SearchHit[]>([]);
   /** The pages it was written on by hand. */
@@ -66,9 +64,21 @@
   let error = $state("");
   const text = $derived(query.trim().toLowerCase());
 
-  export function focus() {
-    field.focus({ preventScroll: true });
-    field.select();
+  let caret: (() => void) | null = null;
+  /** The press under way began beside the window: marking what was typed may end there too. */
+  let beside = false;
+  onMount(() => {
+    caret = caretIn(document.activeElement);
+    dialog.showModal();
+    return () => { sought.typed = null; };
+  });
+  function end() {
+    // The browser gives the keyboard back to what had it, a text with its caret at the start.
+    dialog.close();
+    // Nothing had it: what is typed next is for the page.
+    if (dialog.contains(document.activeElement) || document.activeElement === document.body) document.getElementById("main-content")?.focus({ preventScroll: true });
+    caret?.();
+    onclose();
   }
 
   const mapsOn = $derived(viewEnabled("schema", enabled));
@@ -127,27 +137,27 @@
     id: notice.key, label: notice.title, icon: "bell", marks: [[notice.title, false]], fresh: true,
     // "3 new jobs" says too little by itself: the filters they passed.
     snippet: notice.target.kind === "jobs" ? [[notice.body, false]] : [],
-    meta: [notice.body, SOURCE_LABEL[notice.source], when(notice), notifier.ledger.held.includes(notice.key) ? "held" : ""].filter(Boolean).join(" · "),
+    meta: [notice.target.kind === "jobs" ? "" : notice.body, SOURCE_LABEL[notice.source], when(notice), notifier.ledger.held.includes(notice.key) ? "held" : ""].filter(Boolean).join(" · "),
     run: () => { notifier.read(notice.key); onnotice(notice); },
     off: { label: clears(notice), icon: notice.target.kind === "job" ? "check" : "close", run: () => void notifier.clear(notice) },
   })));
   const others = $derived(tabs.map((tab): Line => ({
-    id: tab.id, label: tab.label, meta: "Tab", icon: tab.icon, marks: [[tab.label, false]], status: tab.status, run: () => ontab(tab.id),
+    id: tab.id, label: tab.label, meta: "", icon: tab.icon, marks: [[tab.label, false]], status: tab.status, run: () => ontab(tab.id),
     off: { label: "Close", icon: "close", run: () => onclosetab(tab.id) },
   })));
-  /** What always stands at the end: Settings, and once something is typed, Rika. */
+  /** What always stands at the end. */
   const last = $derived.by<Line>(() => {
-    const words = query.trim(), label = words ? `Ask Rika “${words}”` : "Settings";
-    return { label, meta: "", marks: [[label, false]], icon: words ? "actor-rika" : "settings", run: () => (words ? ask(words) : onview("settings")) };
+    const words = query.trim(), label = `Ask Rika “${words}”`;
+    return { label, meta: "", marks: [[label, false]], icon: "actor-rika", run: () => ask(words) };
   });
   /** The page in sight shows it itself. */
   const byHand = $derived(written.filter((hit) => hit.line !== sought.here).map((hit): Line => {
     const label = shownTitle(hit.title), words = query.trim();
     return { id: `hand ${hit.line}`, label, meta: `By hand: ${hit.text}`, icon: "tool-pen", marks: [[label, false]], spot: hit, run: () => sought.open(words, hit) };
   }));
-  const groups = $derived<{ label: string; rows: Line[] }[]>(!active ? [] : text
-    ? [...hits, ...(byHand.length ? [{ label: "By hand", rows: byHand }] : []), { label: "Rika", rows: [last] }]
-    : [{ label: "New", rows: news }, { label: "Open tabs", rows: others }, { label: "Settings", rows: [last] }].filter((group) => group.rows.length));
+  const groups = $derived<{ label: string; rows: Line[] }[]>((text
+    ? [...hits, { label: "By hand", rows: byHand }, { label: "Rika", rows: [last] }]
+    : [{ label: "New", rows: news }, { label: "Open tabs", rows: others }]).filter((group) => group.rows.length));
   const rows = $derived(groups.flatMap((group) => group.rows));
   /** Nothing is chosen for you before you type. */
   const chosen = $derived(Math.min(picked, rows.length - 1));
@@ -168,8 +178,9 @@
     }
   }
 
+  // It can open before the modules are read.
   $effect(() => {
-    if (!active || !mapsOn) return;
+    if (!mapsOn) return;
     void api<{ maps: { id: number; title: string }[] }>("/schema").then((result) => { maps = result.maps; }).catch(() => { /* Maps stay reachable through Notes. */ });
     void api<{ courses: CramCourse[] }>("/cram/courses").then((result) => { courses = result.courses; }).catch(() => { /* Courses stay reachable through Study. */ });
   });
@@ -204,7 +215,7 @@
   function run(row: Line | undefined) {
     if (!row) return;
     entered = false;
-    ondone();
+    end();
     row.run();
   }
   function key(event: KeyboardEvent) {
@@ -213,6 +224,7 @@
       event.preventDefault();
       const by = event.key === "ArrowDown" ? 1 : -1;
       if (rows.length) picked = chosen < 0 ? (by > 0 ? 0 : rows.length - 1) : (chosen + by + rows.length) % rows.length;
+      void tick().then(() => dialog.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }));
     } else if (event.key === "Enter") {
       event.preventDefault();
       if (asking && text && !hits.length) entered = true;
@@ -226,99 +238,90 @@
 
 {#snippet marked(parts: Segment[])}{#each parts as [part, hit], index (index)}{#if hit}<mark>{part}</mark>{:else}{part}{/if}{/each}{/snippet}
 
-<div class="find" role="search">
-  <label class="field" data-focus-box title="Ctrl K">
-    <span class="cat"><BrandMark size={22} /></span>
-    <input bind:this={field} bind:value={query} type="text" role="combobox" aria-expanded={active} aria-controls="search-results" aria-activedescendant={chosen >= 0 && rows.length ? `search-${chosen}` : undefined}
-      aria-label="Search" aria-describedby={notifier.unread ? "search-news" : undefined} placeholder="Search" autocomplete="off" spellcheck="false" onkeydown={key}
-      onfocus={() => (active = true)} onblur={() => { if (document.hasFocus()) { active = false; query = ""; } }} />
-    {#if notifier.unread}<i class="waits"></i><span class="sr-only" id="search-news">{notifier.unread} new</span>{/if}
-  </label>
-  {#if active}
+<dialog bind:this={dialog} class="search" aria-label="Search rika!" oncancel={(event) => { event.preventDefault(); end(); }}
+  onpointerdown={(event) => (beside = event.target === dialog)} onclick={(event) => { if (beside && event.target === dialog) end(); }}>
+  <div class="field" class:open={groups.length}>
+    <Icon name="search" size={18} />
+    <input bind:value={query} type="text" role="combobox" aria-expanded={rows.length > 0} aria-controls="search-results" aria-activedescendant={chosen >= 0 && rows.length ? `search-${chosen}` : undefined}
+      aria-label="Search" placeholder="Search" autocomplete="off" spellcheck="false" onkeydown={key} />
+  </div>
+  {#if groups.length || error || notifier.error}
     <!-- svelte-ignore a11y_interactive_supports_focus (the field keeps the keyboard) -->
     <div class="hits" id="search-results" role="listbox" aria-label="Results" onpointerdown={(event) => event.preventDefault()} onmousedown={(event) => event.preventDefault()}>
       {#each groups as group (group.label)}
         <div role="group" aria-label={group.label} class:spots={group.label === "By hand"}>
+          {#if group.label !== "Rika"}<span class="label" aria-hidden="true">{group.label}</span>{/if}
           {#each group.rows as row, at (`${row.id ?? ""}${row.meta}:${row.label}:${row.id ? "" : at}`)}
             {@const index = rows.indexOf(row)}
             <div class="row" class:fresh={row.fresh}>
               <!-- svelte-ignore a11y_click_events_have_key_events (keys are handled on the field) -->
-              <div id={`search-${index}`} role="option" tabindex="-1" aria-selected={chosen === index} title={row.meta || undefined} onpointermove={() => (picked = index)} onclick={() => run(row)}>
-                {#if row.spot}<Spot hit={row.spot} words={query} />{:else if row.fresh}<span class="new"><i class="waits"></i></span>{:else}<Icon name={row.icon} size={17} />{/if}
-                <span class="name" class:cut={group.label === "Rika"}><span>{@render marked(row.marks)}</span>{#if row.snippet?.length}<small>{@render marked(row.snippet)}</small>{/if}</span>
+              <div id={`search-${index}`} role="option" tabindex="-1" aria-selected={chosen === index} onpointermove={() => (picked = index)} onclick={() => run(row)}>
+                {#if row.spot}<Spot hit={row.spot} words={query} />{:else if row.fresh}<span class="new"><i class="waits"></i></span>{:else}<Icon name={row.icon} size={16} />{/if}
+                <span class="name"><span>{@render marked(row.marks)}</span>{#if row.snippet?.length}<small>{@render marked(row.snippet)}</small>{/if}</span>
                 {#if row.status}<StatusDot state={row.status.state} detail={row.status.detail} />{/if}
-                {#if row.meta}<span class="sr-only">, {row.meta}</span>{/if}
+                {#if row.meta}<span class={row.spot ? "sr-only" : "meta"}>{row.meta}</span>{/if}
               </div>
               {#if row.off}<button type="button" class="icon-button" tabindex="-1" aria-hidden="true" title={`${row.off.label} · Delete`} onclick={row.off.run}><Icon name={row.off.icon} size={14} /></button>{/if}
             </div>
           {/each}
         </div>
       {/each}
-      {#if error || (!text && notifier.error)}<p role="alert">{error || notifier.error}</p>{/if}
+      {#if error || notifier.error}<p role="alert">{error || notifier.error}</p>{/if}
     </div>
   {/if}
-</div>
+</dialog>
 
 <style>
-  .find {
-    position: relative;
-    z-index: 1;
-    flex: none;
+  :global(:root body) dialog.search {
+    width: min(600px, calc(100vw - 24px));
+    max-height: min(640px, calc(100dvh - 14vh - 24px));
+    margin: 14vh auto auto;
+    padding: 0;
+    overflow: hidden;
+  }
+  .search[open] {
+    display: flex;
+    flex-direction: column;
   }
   .field {
     display: flex;
     align-items: center;
-    gap: 9px;
-    height: 34px;
-    padding: 0 10px 0 5px;
-    border-radius: min(9px, var(--r-panel));
-    background: color-mix(in srgb, var(--ink) 9%, transparent);
-    cursor: text;
-  }
-  .field:focus-within {
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 34%, transparent);
-  }
-  .cat {
-    display: grid;
-    place-items: center;
     flex: none;
-    width: 24px;
-    height: 24px;
-    color: var(--solid-void);
+    gap: 12px;
+    padding: 0 18px;
+    color: var(--muted);
   }
-  :global(:root:root:root body) .field input {
+  .field.open {
+    border-bottom: 1px solid var(--hairline);
+  }
+  :global(:root:root body) .field input {
     flex: 1;
     min-width: 0;
-    height: 100%;
+    height: 54px;
     padding: 0;
     border: 0;
     background: none;
     outline: none;
+    font-size: 17px;
   }
-  /* The list lies over what is under the field, as wide as the field while the names fit. */
-  :global(:root:root body) .hits {
-    position: absolute;
-    top: calc(100% + 4px);
-    left: 0;
-    width: max-content;
-    min-width: 100%;
-    max-width: min(420px, calc(100vw - 40px));
-    max-height: min(560px, calc(100dvh - 80px));
-    padding: 5px;
+  /* A listbox inside a dialog is not an overlay of its own. */
+  :global(:root body) .search .hits {
+    min-height: 0;
+    padding: 6px;
     overflow: hidden auto;
-    background: linear-gradient(165deg, color-mix(in srgb, var(--ink) 5%, transparent), transparent 46%), color-mix(in srgb, var(--solid-panel), var(--solid-raised));
+    border: 0;
+    border-radius: 0;
+    background: none;
     box-shadow: none;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
-  .hits > [role="group"] {
-    display: grid;
-    gap: 1px;
-  }
-  .hits > * + * {
-    margin-top: 5px;
-    padding-top: 5px;
-    border-top: 1px solid var(--hairline);
+  .label {
+    display: block;
+    grid-column: 1 / -1;
+    padding: 9px 12px 4px;
+    color: var(--subtle);
+    font-size: var(--fs-label);
   }
   .row {
     position: relative;
@@ -327,42 +330,40 @@
   [role="option"] {
     display: flex;
     align-items: center;
-    gap: 10px;
-    min-height: 32px;
-    padding: 0 9px;
-    border-radius: var(--r-control);
-    color: var(--muted);
-    font-size: calc(var(--fs-control) - 1px);
-    line-height: 1.4;
+    gap: 12px;
+    min-height: 38px;
+    padding: 5px 12px;
+    border-radius: var(--r-item);
+    font-size: var(--fs-control);
     cursor: pointer;
   }
   [role="option"][aria-selected="true"] {
     background: var(--chosen);
     box-shadow: none;
-    color: var(--ink);
+  }
+  [role="option"] > :global(svg) {
+    flex: none;
+    color: var(--muted);
   }
   /* Written by hand: the spot itself, and under it the page. */
   .hits > .spots {
-    grid-template-columns: repeat(auto-fill, 202px);
-    width: 420px;
-    max-width: 100%;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, 194px);
     gap: 2px;
   }
   .spots [role="option"] {
     display: grid;
     gap: 5px;
-    padding: 6px 4px 5px;
+    padding: 0 0 5px;
     font-size: 12px;
     line-height: 15px;
-  }
-  .fresh [role="option"] {
-    color: var(--ink);
+    text-align: center;
   }
   .new {
     display: grid;
     place-items: center;
     flex: none;
-    width: 17px;
+    width: 16px;
   }
   .name {
     display: grid;
@@ -374,35 +375,33 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* What is said in it, and the words for Rika, never make the list wider. */
   small,
-  .cut > span {
-    width: 0;
-    min-width: 100%;
-  }
-  small {
-    padding-bottom: 5px;
-    color: var(--subtle);
+  .meta {
+    color: var(--muted);
     font-size: var(--fs-label);
   }
-  .name:has(small) > span {
-    padding-top: 5px;
+  .meta {
+    flex: none;
+    max-width: 50%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   mark {
     background: none;
     color: inherit;
-    font-weight: 700;
+    font-weight: 650;
   }
   .row > .icon-button {
     position: absolute;
-    top: 3px;
-    right: 3px;
-    width: 26px;
-    height: 26px;
+    top: calc(50% - 14px);
+    right: 6px;
+    width: 28px;
+    height: 28px;
     opacity: 0;
   }
   .row:has(> .icon-button) [role="option"] {
-    padding-right: 32px;
+    padding-right: 42px;
   }
   .row:hover > .icon-button {
     opacity: 1;
@@ -414,15 +413,11 @@
   }
   p {
     margin: 0;
-    padding: 6px 9px;
+    padding: 12px;
     color: var(--muted);
-    font-size: var(--fs-label);
+    font-size: var(--fs-control);
   }
   @media (max-width: 760px) {
-    :global(:root:root body) .hits {
-      width: 100%;
-      max-width: none;
-    }
     [role="option"] {
       min-height: 42px;
     }

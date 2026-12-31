@@ -752,7 +752,7 @@
     <!-- svelte-ignore a11y_no_static_element_interactions (the line at the foot does by key what a press on an empty time does) -->
     <div class="main" bind:this={main} bind:clientWidth={width} bind:clientHeight={height} onpointerdown={press} onwheel={wheel} style:--pad={width < 560 ? "14px" : "32px"}
       style:--thing={large ? "15px" : "14px"} style:--thing-when={large ? "14px" : "13px"} style:--thing-line={large ? "19px" : "18px"}>
-      <h1 class="title">{#if section === "calendar"}{title}{:else}<button type="button" onclick={() => showSection("calendar")}>Calendar</button> / {SECTIONS.find((one) => one.id === section)!.label}{/if}</h1>
+      <h1 class="title">{#if section !== "calendar"}<button type="button" class="back" onclick={() => showSection("calendar")}>Calendar</button> / {/if}<button type="button" data-calls-sidebar onclick={(event) => pane.callSidebar(!event.detail)}>{section === "calendar" ? title : SECTIONS.find((one) => one.id === section)!.label}</button></h1>
       <div class="said">
         {#if searching && section === "calendar"}
           <input type="search" bind:this={searchField} bind:value={search} aria-label="Search the calendar" placeholder="Search"
@@ -880,12 +880,11 @@
   .title button {
     padding: 0;
     background: none;
-    color: var(--subtle);
     font: inherit;
     letter-spacing: inherit;
   }
-  .title button:hover {
-    color: var(--ink);
+  .title .back:not(:hover) {
+    color: var(--subtle);
   }
   /* What the page has to say, and its search: at the right of its name. */
   .said {

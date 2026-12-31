@@ -2134,7 +2134,7 @@
     // While the drawing is not laid out yet it is 1 px wide. He only looks: the page stays as he left it, and Back leads out at once.
     else if (width > 1 && height > 1) untrack(() => { sought.place = null; toRoom(place.room); });
   });
-  // What the bar's field found on this page: while it is typed it lights up, and once it is opened the page goes to the spot.
+  // What the search found on this page: while it is typed it lights up, and once it is opened the page goes to the spot.
   $effect(() => {
     const { opened, typed } = sought, here = hand.of === pageId && !!pageId && !loading && pane.active && hand.shown.length > 0;
     untrack(() => {

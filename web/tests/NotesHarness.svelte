@@ -14,6 +14,7 @@
     setTrail: () => {}, clearTrail: () => {},
     setStatus(status) { window.notesHarness.status = status; },
     openTab(link) { window.notesHarness.newTabs = [...(window.notesHarness.newTabs ?? []), link]; },
+    callSidebar() {},
   });
   function shows(view, id, title) {
     at = { view, id };

@@ -121,8 +121,7 @@ for (const [name, take] of Object.entries(PENS)) {
       const data = canvas.toDataURL("image/png").split(",")[1], real = window.fetch;
       window.fetch = async (...given) => { const answer = await real(...given); if (String(given[0]).endsWith("/desktop/command")) dispatchEvent(new CustomEvent("kitty:sight", { detail: { data } })); return answer; };
     });
-    await page.keyboard.press("Control+k");
-    await page.waitForFunction(() => document.activeElement?.matches(".side .field input"));
+    await page.getByRole("textbox", { name: "Write what you want" }).focus();
     await pullUp(page, pen);
     const x = W - 440, y = H - 320;
     await line(pen, [x + 100, y + 100], [x + 200, y + 110]);

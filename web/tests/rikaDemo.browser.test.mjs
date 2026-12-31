@@ -1,6 +1,6 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { openSearch, startApp } from "./app.mjs";
+import { DESKTOP, openSearch, rect, searchField, searchGone, startApp } from "./app.mjs";
 
 let app;
 let open;
@@ -23,10 +23,10 @@ describe("search", () => {
       await page.evaluate((view) => (location.hash = view), view);
       await page.waitForFunction((view) => location.hash.startsWith(`#${view}`), view);
       await openSearch(page);
-      // Nothing is typed: what is here, and nothing chosen for you.
-      assert.deepEqual([await names(page), await chosen(page)], [["Settings"], []], view);
+      // Nothing is typed and nothing is new: the field alone.
+      assert.equal(await list(page).count(), 0, view);
       await page.keyboard.press("Escape");
-      await list(page).waitFor({ state: "detached" });
+      await searchGone(page);
     }
     const field = await openSearch(page);
     await field.fill("a");
@@ -36,12 +36,9 @@ describe("search", () => {
     await page.waitForFunction(() => document.querySelector('[role="listbox"] [role="option"]')?.textContent.includes("Calendar"));
     assert.deepEqual(await chosen(page), ["Calendar"]);
     assert.equal(await list(page).getByRole("group", { name: "Pages" }).locator("mark").first().innerText(), "Calen");
-    const [box, under] = [await list(page).boundingBox(), await page.locator(".side .field").boundingBox()];
-    assert.deepEqual([box.x, box.y], [under.x, under.y + under.height + 4], "the list does not lie under the field");
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => location.hash === "#calendar");
-    await list(page).waitFor({ state: "detached" });
-    await page.waitForFunction(() => !document.querySelector(".side.out"));
+    await searchGone(page);
     await openSearch(page);
     assert.equal(await field.inputValue(), "", "what was typed before is still there");
     await field.fill("intern");
@@ -51,7 +48,38 @@ describe("search", () => {
     await context.close();
   });
 
-  test("the list is as wide as the field and grows only for a name that would be cut", async () => {
+  test("it stands in the middle over the blurred page; the bar's first line opens it, and a press beside it closes it", async () => {
+    const { page, problems, context } = await open("goals", { viewport: DESKTOP });
+    await page.locator('[data-place="flashcards"]').waitFor();
+    await page.mouse.move(400, 300);
+    await page.mouse.move(4, 300);
+    await page.locator(".side.out").waitFor();
+    await page.locator(".side").getByRole("button", { name: "Search", exact: true }).click();
+    await searchField(page);
+    await page.waitForFunction(() => !document.querySelector(".side.out"));
+    const search = page.locator("dialog.search"), box = await rect(search);
+    assert.deepEqual([box.width, Math.round(box.left), Math.round(box.top)], [600, (DESKTOP.width - 600) / 2, Math.round(DESKTOP.height * 0.14)]);
+    assert.match(await search.evaluate((node) => getComputedStyle(node, "::backdrop").backdropFilter), /^blur\(/);
+    // The window grows downwards with what is found, and the field stays where it is.
+    const seat = async () => { const { left, top, width } = await rect(search.locator(".field")); return { left, top, width }; }, field = await seat();
+    await page.keyboard.type("a");
+    await options(page).first().waitFor();
+    assert.deepEqual(await seat(), field);
+    assert.ok((await rect(search)).height > box.height);
+    // Marking what was typed, a press may end beside it.
+    await page.mouse.move(box.left + 200, box.top + 26);
+    await page.mouse.down();
+    await page.mouse.move(box.left - 100, box.top + 26, { steps: 3 });
+    await page.mouse.up();
+    assert.equal(await search.count(), 1, "marking a word closed it");
+    await page.mouse.click(40, 600);
+    await searchGone(page);
+    assert.equal(await page.evaluate(() => location.hash), "#goals", "the press went through to the page");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("every row says at its right what it is, and the keys bring a row into sight", async () => {
     const { page, problems, context } = await open("goals", { setup: (context) => context.route("**/api/search?*", (route) => {
       const long = route.request().url().includes("long");
       const title = long ? "A long name that does not fit beside its symbol" : "Short";
@@ -59,15 +87,19 @@ describe("search", () => {
     }) });
     await page.locator('[data-place="flashcards"]').waitFor();
     const field = await openSearch(page);
-    const wide = (await page.locator(".side .field").boundingBox()).width;
     for (const [typed, name] of [["zshort", "Short"], ["zlong", "A long name"]]) {
       await field.fill(typed);
-      await options(page).filter({ hasText: name }).waitFor();
-      const seen = await list(page).evaluate((node) => ({ width: node.offsetWidth, cut: [...node.querySelectorAll(".name > span")].some((name) => name.scrollWidth > name.clientWidth) }));
-      assert.equal(seen.cut, false, `${name} is cut`);
-      if (typed === "zshort") assert.equal(seen.width, wide);
-      else assert.ok(seen.width > wide && seen.width <= 420, `${seen.width}`);
+      const row = options(page).filter({ hasText: name });
+      await row.waitFor();
+      assert.equal(await row.locator(".meta").innerText(), "Note");
+      const seen = await list(page).evaluate((node) => ({ over: node.scrollWidth - node.clientWidth, cut: [...node.querySelectorAll(".name > span")].some((name) => name.scrollWidth > name.clientWidth) }));
+      assert.deepEqual(seen, { over: 0, cut: false }, name);
     }
+    await page.setViewportSize({ width: 900, height: 260 });
+    await field.fill("a");
+    await page.waitForFunction(() => document.querySelectorAll('[role="listbox"] [role="option"]').length > 4);
+    await page.keyboard.press("ArrowUp");
+    assert.ok(await list(page).evaluate((node) => { const [at, room] = [node.querySelector('[aria-selected="true"]'), node].map((one) => one.getBoundingClientRect()); return at.top >= room.top && at.bottom <= room.bottom; }), "the last row is chosen out of sight");
     assert.deepEqual(problems, []);
     await context.close();
   });
