@@ -21,7 +21,7 @@ const PACKS: Record<string, RegExp[]> = {
   // Every theme's module but the default's (themes/kitty stays in the base: it is the look
   // a fresh install opens in). Colours live in themes/catalog.ts, so a theme without its
   // pack still recolours the app; only its art, loader and motif stylesheet are missing.
-  themes: [/\/src\/lib\/themes\/(aero|blossom|liquid-glass|scythe|speed|c|red|pretti|bloodluxe|halfblood)\//],
+  themes: [/\/src\/lib\/themes\/(aero|blossom|liquid-glass|scythe|speed|c|red|pretti|bloodluxe|halfblood|cram-sky|sky|desktop|cover)\//],
   animations: [/\/src\/lib\/animations\//],
 };
 

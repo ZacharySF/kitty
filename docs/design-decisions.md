@@ -94,7 +94,8 @@ these of their decisions still hold.
 - **Controls.** Up to four choices are a segmented control; more are a themed list, searchable when long. The browser's own
   menus are not used. Making something is a small popover with one field; every field of it is a side panel.
 - **Themes** own surfaces, marks, background art, loaders, empty states, focus, selection and motion, not the reading type.
-  Text keeps WCAG AA over the art. Art is original, never traced from a reference. Filtered art is painted once to WebP
+  Text keeps WCAG AA over the art. Art is original or real, never traced from a reference: the owner allowed the albums' own
+  covers (29 Dec 2026), which his computer fetches; no pixel of one is in the repository. Filtered art is painted once to WebP
   (`web/scripts/render-theme-art.mjs`), because live SVG filters ran at 2–15 frames a second.
 - **Keyboard.** Whatever can be dragged can also be done with keys. Maps are built as in MindNode: Tab, Enter, arrows, D while
   dragging. Pen, mouse and touch share one path; near a pen, a finger is a palm.
@@ -123,6 +124,7 @@ these of their decisions still hold.
 - **Settings** are ten pages: Look, Modules, Notifications, Rika, Accounts, Keys, Devices and apps, Agents, Backup, Advanced. Motion is Off, Calm or Lively (Lively is the Animations download: pages rise into place and the marker of where you are slides; turning pages, tilting widgets and press rings are gone).
 - **The Brain** is one view. The 2D map of the sidebar's places is gone (owner, 26 Dec 2026: "get rid of 2D"): it said what the sidebar says.
 - **Themes** keep their colours, surfaces, art and corners; they dress the panes, the current place, titles and the frame, and never move the layout by more than their frame.
+- **Art behind every page** (owner, 31 Dec 2026, from two design labs; he found the themes "too bland" and c and BloodLuxe "all bad"). Five themes are made of real things: CRAM's own sky, the stars over a chosen place at this minute, his wallpaper with his terminal's colours, and the covers of c and BloodLuxe. A theme says `through` and pages give up their ground; words on it get darkness from behind, never a box. In full screen a page stands on plain ground, and the art rests.
 
 ## Softer (23 Dec 2026, evening: the owner's feedback on One window; it wins over the section above)
 - Owner, looking at the sidebar's next step and current row: "make these parts look less like Cram"; "make the internship applier much more simple"; "the notes section looks bad so fix that, same with the study section".

@@ -1,0 +1,87 @@
+/* The themes with an album's cover: pages and cards are smoked glass over it, and words that stand straight on it get
+   darkness from behind, soft and without an edge. Measured: over c 16% of black is enough for white words, over
+   BloodLuxe's brightest twentieth 52%. */
+:root:is([data-theme="c"], [data-theme="bloodluxe"]) {
+  --page-line: var(--hairline);
+  --page-fill: var(--surface-fill);
+  --list-shade: none;
+  --halo: none;
+  --study-fill: color-mix(in srgb, var(--solid-void) var(--smoke), transparent);
+  --shade: color-mix(in srgb, var(--solid-void) var(--veil), transparent);
+  /* Small words in a corner need more of it. */
+  --shade-small: color-mix(in srgb, var(--solid-void) calc(var(--veil) + 16%), transparent);
+  --hairline: color-mix(in srgb, var(--ink) 14%, transparent);
+}
+:root[data-theme="c"] {
+  --smoke: 82%;
+  --veil: 66%;
+}
+:root[data-theme="bloodluxe"] {
+  --smoke: 80%;
+  --veil: 70%;
+}
+/* The cover is faint on some pages and out on an empty one: the desktop does not shine through then. */
+:root:is([data-theme="c"], [data-theme="bloodluxe"])[data-window="transparent"]:not([data-surface="quick-note"]) {
+  background: var(--solid-void);
+}
+:root:is([data-theme="c"], [data-theme="bloodluxe"]):not([data-panel-fullscreen]) main {
+  /* A drawn page stays nearly black: what is written on it leads. */
+  & .canvas-stage {
+    background: color-mix(in srgb, var(--solid-void) 88%, transparent);
+  }
+  & .calendar {
+    background:
+      linear-gradient(90deg, var(--shade-small) 0 58px, transparent 150px),
+      linear-gradient(180deg, var(--shade) 0 92px, transparent 170px),
+      linear-gradient(0deg, var(--shade) 0 52px, transparent 120px);
+  }
+  /* What a page marks as words that stand straight on the art (contract.ts `through`). */
+  & [data-on-art] {
+    position: relative;
+    isolation: isolate;
+  }
+  & [data-on-art]::before {
+    position: absolute;
+    inset: 8px 0;
+    z-index: -1;
+    border-radius: 30px;
+    background: var(--shade);
+    box-shadow: 0 0 44px 40px var(--shade);
+    content: "";
+    pointer-events: none;
+  }
+  /* Home's question, its modes and its menu. The corners' darkness keeps to the window, past the edge of what scrolls. */
+  & .ask,
+  & .home > header {
+    position: relative;
+    isolation: isolate;
+  }
+  & .ask::before,
+  & .home > header::before {
+    position: fixed;
+    z-index: -1;
+    content: "";
+    pointer-events: none;
+  }
+  & .ask::before {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 1120px;
+    max-width: 100vw;
+    height: 340px;
+    background: radial-gradient(closest-side, var(--shade) 0 42%, transparent);
+    translate: -50% -50%;
+  }
+  & .home > header::before {
+    inset: 0 0 auto;
+    height: 120px;
+    background:
+      radial-gradient(250px 80px at 100px 30px, var(--shade-small) 0 62%, transparent 100%),
+      radial-gradient(90px 60px at calc(100% - 39px) 32px, var(--shade) 0 40%, transparent 100%);
+  }
+  /* A button that stands straight on the cover. */
+  & .home .notes .button {
+    background: color-mix(in srgb, var(--solid-void) var(--smoke), transparent);
+  }
+}

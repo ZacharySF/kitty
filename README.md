@@ -38,7 +38,7 @@ In rika!, a paragraph can belong to a project, a question and next Tuesday's stu
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/screenshots/readme/rika.jpg" width="100%" alt="Rika's page: Chat, Agents, Memory and Usage as tabs, and a conversation in which three drafted email replies wait for Send."><br><b>Replies, already drafted.</b> Rika writes them and watches your coding agents. No reply is sent until you say so.</td>
-    <td width="50%" valign="top"><img src="docs/screenshots/readme/aero.jpg" width="100%" alt="Another home in the Kitty theme, dark with yellow over a blurred film still: the question at the left, and around it two notes, a link, a page of notes, to-dos, your courses and goals, each its own size."><br><b>Make it yours.</b> Drag anything anywhere, any size, and write on it. A home for class, one for work, in any of eighteen themes.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/readme/aero.jpg" width="100%" alt="Another home in the Kitty theme, dark with yellow over a blurred film still: the question at the left, and around it two notes, a link, a page of notes, to-dos, your courses and goals, each its own size."><br><b>Make it yours.</b> Drag anything anywhere, any size, and write on it. A home for class, one for work, in any of twenty-one themes.</td>
   </tr>
 </table>
 
@@ -116,11 +116,12 @@ go.
 </details>
 
 <details>
-<summary><b>Themes.</b> Black by default. Seventeen more when you want them.</summary>
+<summary><b>Themes.</b> Black by default. Twenty more when you want them.</summary>
 
-rika! opens in **Black**: white type and hairlines. There are seventeen more, from Nord
+rika! opens in **Black**: white type and hairlines. There are twenty more, from Nord
 and Gruvbox to **Kitty**, a record sleeve from about 1999 with a different film still
-behind it every time you open it. Choose the ones you like in **Settings › Look**, then
+behind it every time you open it, and **The sky outside**, the real stars over you at this
+minute, behind every page. Choose the ones you like in **Settings › Look**, then
 press **Ctrl + Y** to slide through them live; Enter keeps one, Esc puts yours back.
 
 Set **Motion** to Lively and pages rise into place while the marker of where you are glides

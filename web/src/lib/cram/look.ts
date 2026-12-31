@@ -7,7 +7,8 @@ import type { RoleToken } from "../buildCore.ts";
  * and an accent by hue. So the look is a style sheet over the variables and the nearest world for the canvases. Where a
  * later Cram names something differently, that thing keeps Cram's own colour.
  */
-export type CramTheme = { scheme: "dark" | "light"; radius: number; colours: Record<RoleToken | "onSignal", string> };
+/** `through`: the theme's art shows behind Cram as behind every page, so Cram brings no ground and no sky of its own. */
+export type CramTheme = { scheme: "dark" | "light"; radius: number; through?: boolean; colours: Record<RoleToken | "onSignal", string> };
 export type CramLook = {
   css: string;
   /** The app's accent as Cram writes it on its root: not there while a course with a look of its own is open. */
@@ -48,7 +49,7 @@ const GREY = 0.02;
 
 const rule = (selector: string, values: Record<string, string | number>) => `${selector}{${Object.entries(values).map(([name, value]) => `${name}:${value}!important`).join(";")}}`;
 
-export function cramLook({ scheme, radius, colours: c }: CramTheme): CramLook {
+export function cramLook({ scheme, radius, through, colours: c }: CramTheme): CramLook {
   const light = scheme === "light";
   const { strength, hue } = tint(c.signal);
   const grey = strength < GREY;
@@ -72,7 +73,7 @@ export function cramLook({ scheme, radius, colours: c }: CramTheme): CramLook {
 
   const css = [
     rule(":root", { "color-scheme": scheme }),
-    rule("html,body", { background: c.void }),
+    rule("html,body", { background: through ? "transparent" : c.void }),
     rule(".dx", {
       "--dx-ground": c.void, "--dx-pane": pane(c.panel, 92, 8, 37), "--dx-pane-solid": c.panel, "--dx-pane-full": pane(c.panel, 100, 0, 45),
       "--dx-glass": pane(c.panel, 72, 28, 17), "--dx-pane-2": c.raised, "--dx-sunk": pane(c.inset, 92, 8, 37),
@@ -93,9 +94,9 @@ export function cramLook({ scheme, radius, colours: c }: CramTheme): CramLook {
   // The three colours Cram marks with (a plot's lines, a warning, what fades) and the names on its map: from its world, but
   // that has no greys, and its colours are made for a dark ground.
   if (grey || light) css.push(rule(accented, { "--dx-a1": accent, "--dx-a2": readable(c.caution, 4.5), "--dx-a3": readable(c.reference, 4.5) }), rule(`${accented} text.module`, { fill: c.mute }));
+  if (light || through) css.push(rule(".sky", { display: "none" }));
   if (light) {
     css.push(
-      rule(".sky", { display: "none" }),
       // The dark shadow behind the words on its buttons and its map's cards.
       rule(".dx .secondary .in,.dx .unit .title", { "text-shadow": "none" }),
       // What it colours by itself for that ground: right and wrong, and code.
@@ -105,7 +106,7 @@ export function cramLook({ scheme, radius, colours: c }: CramTheme): CramLook {
         "--md-code-number": "oklch(0.52 0.15 45)", "--md-code-meta": "oklch(0.48 0.1 210)", "--md-code-deletion": "oklch(0.5 0.19 27)",
       }),
     );
-  } else if (Math.max(...channels(c.void)) > 6) {
+  } else if (!through && Math.max(...channels(c.void)) > 6) {
     // The sky is painted on a black of its own; on any other ground only its lights are laid over the theme's.
     css.push(rule(".dx.root", { isolation: "isolate" }), rule(".sky", { "mix-blend-mode": "screen" }));
   }
@@ -130,6 +131,7 @@ export function wornTheme(root = document.documentElement): CramTheme {
   return {
     scheme: style.colorScheme.includes("light") ? "light" : "dark",
     radius: parseFloat(style.getPropertyValue("--r-panel")) || 0,
+    through: root.hasAttribute("data-theme-through"),
     colours: { ...Object.fromEntries([...surfaces, ...inks]), onSignal: hex("--br-on-signal") } as CramTheme["colours"],
   };
 }

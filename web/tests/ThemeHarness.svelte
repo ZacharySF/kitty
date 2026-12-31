@@ -7,7 +7,9 @@
   import ThemeLayer from "/src/lib/themes/ThemeLayer.svelte";
   import Select from "/src/lib/ui/Select.svelte";
 
-  let view = $state("week");
+  /** The open page, forwarded to ThemeLayer (stage.svelte.ts): "today" is Home, as the app's own router would set it. */
+  let { page: openPage = "today" } = $props();
+  let range = $state("week");
   let done = $state(true);
   // `?long`: a long scrolling list of rows, for the performance budget (themes.browser.test.mjs).
   const long = new URLSearchParams(location.search).has("long");
@@ -19,7 +21,7 @@
   const none = () => {};
 </script>
 
-<ThemeLayer />
+<ThemeLayer view={openPage} />
 <div class="harness" id="specimen">
   <Sidebar {sections} current="study" list="none" held marks={{}} onplace={none}>
     {#snippet find()}{/snippet}
@@ -38,7 +40,7 @@
           <li><span class="dot" style:background="var(--c3)"></span><label><input type="checkbox" /> Finish eigenvalue problem set</label></li>
         </ul>
         <div class="row">
-          <Select label="Range" options={[{ value: "day", label: "Day" }, { value: "week", label: "Week" }, { value: "month", label: "Month" }]} bind:value={view} />
+          <Select label="Range" options={[{ value: "day", label: "Day" }, { value: "week", label: "Week" }, { value: "month", label: "Month" }]} bind:value={range} />
           <button type="button" class="button" aria-pressed="true" data-sample="pressed toggle">Focus</button>
           <button type="button" class="button primary" data-sample="primary">Start focus</button>
           <button type="button" class="button" data-focus-target>Study ahead</button>

@@ -32,6 +32,9 @@ const MODULES: Partial<Record<ThemeId, () => Promise<{ default: ThemeModule }>>>
   bloodluxe: () => import("./bloodluxe"),
   halfblood: () => import("./halfblood"),
   aero: () => import("./aero"),
+  "cram-sky": () => import("./cram-sky"),
+  sky: () => import("./sky"),
+  desktop: () => import("./desktop"),
 };
 
 export function currentTheme(): ThemeId {
@@ -49,6 +52,7 @@ const DEFAULTS: Pick<ThemeTokens, "surface" | "focus" | "selection" | "motion" |
 
 function applyTokens(theme: ThemeTokens): void {
   const root = document.documentElement;
+  root.toggleAttribute("data-theme-through", !!theme.through);
   const { surface, focus, selection, motion, backdrop } = { ...DEFAULTS, ...theme };
   for (const [role, color] of Object.entries(theme.roles)) root.style.setProperty(`--br-${role}`, color);
   // What is read on a fill of the accent.
@@ -57,6 +61,13 @@ function applyTokens(theme: ThemeTokens): void {
     root.style.setProperty(`--solid-${role}`, theme.roles[role]);
     if (role !== "void") root.style.setProperty(`--br-${role}`, `color-mix(in srgb, ${theme.roles[role]} ${surface.alpha[role]}%, transparent)`);
   }
+  // The one button and where you are, for a theme that names them; other themes leave them to engine.css.
+  for (const [name, colour] of Object.entries({
+    "--primary-fill": theme.one?.fill, "--primary-ink": theme.one?.ink, "--place-fill": theme.one?.fill, "--place-ink": theme.one?.ink, "--place-mark": theme.one?.ink,
+    "--primary-hover": theme.one && `color-mix(in srgb, ${theme.one.fill} 86%, ${theme.roles.ink})`,
+  }))
+    if (colour) root.style.setProperty(name, colour);
+    else root.style.removeProperty(name);
   theme.graph.forEach((color, index) => root.style.setProperty(`--c${index + 1}`, color));
   root.style.setProperty("--shadow-tint", theme.shadow);
   root.style.setProperty("--border-fine", `color-mix(in srgb, ${theme.roles.line} 70%, transparent)`);

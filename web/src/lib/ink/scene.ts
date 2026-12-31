@@ -13,7 +13,7 @@ export type Painter<T> = {
   /** Where a thing can leave a mark. */
   box(item: T): Box;
   draw(ctx: CanvasRenderingContext2D, item: T, zoom: number): void;
-  /** What lies under them all, in CSS pixels: it must cover the whole of the clipped part. */
+  /** What lies under them all, in CSS pixels: it must cover, or clear, the whole of the clipped part. */
   ground(ctx: CanvasRenderingContext2D, view: View, width: number, height: number): void;
   /** Anything whose change means all of it is drawn anew: the colours, a picture that has loaded. */
   look: unknown[];
@@ -61,7 +61,7 @@ export class Scene<T> {
   /** `view` is on whole pixels (`onPixels`). */
   paint(page: Painter<T>, view: View, width: number, height: number, ratio: number) {
     const canvas = this.#canvas, w = Math.round(width * ratio), h = Math.round(height * ratio);
-    const ctx = canvas.getContext("2d", { alpha: false });
+    const ctx = canvas.getContext("2d");
     if (!ctx) return;
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; this.#drawn = null; }
     const last = this.#drawn, same = last && last.look.length === page.look.length && last.look.every((value, i) => value === page.look[i]);
@@ -139,7 +139,7 @@ export class Scene<T> {
       const still = (this.#still = document.createElement("canvas"));
       still.width = canvas.width;
       still.height = canvas.height;
-      still.getContext("2d", { alpha: false })!.drawImage(canvas, 0, 0);
+      still.getContext("2d")!.drawImage(canvas, 0, 0);
       still.style.cssText = "pointer-events: none; transform-origin: 0 0";
       canvas.after(still);
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);

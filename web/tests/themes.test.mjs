@@ -144,19 +144,19 @@ test('SPEED is the light theme: ink on watercolour paper, crimson accent, teal s
   assertDistinctData(speed);
 });
 
-test('c is an engraving on black: frames, a blood-red glow and a rare teal', () => {
+test('c wears its own cover behind every page: Black\'s convention on near-black glass, a blood-red danger', () => {
   const c = getTheme('c');
   assert.equal(c.label, 'c');
   assert.equal(c.scheme, 'dark');
-  assert.equal(c.surface.style, 'frame');
-  assert.equal(c.focus, 'glow');
+  assert.equal(c.surface.style, 'glass');
+  assert.equal(c.focus, 'ring');
+  assert.ok(c.through, 'its cover shows behind every page, not inside a frame');
   const {roles, graph} = c;
   assert.ok(luminance(roles.void) < 0.01, 'near-black ground');
   for (const role of ['ink', 'mute', 'dim']) assert.ok(contrast(roles[role], roles.panel) >= 4.5, role);
-  assert.ok(contrast(roles.signal, roles.panel) >= 3, 'blood red reads as an accent on the panel');
-  const hue = (hex) => (Math.atan2(oklab(hex)[2], oklab(hex)[1]) * 180) / Math.PI;
-  // Teal stays rare: at most two data colours lean teal.
-  assert.ok(graph.filter((color) => chroma(color) > 0.03 && hue(color) > 150 && hue(color) < 230).length <= 2, 'teal is rare');
+  // Black's rule: signal, go, caution, reference and structure are the ink on purpose; only danger is a colour.
+  for (const role of ['signal', 'go', 'caution', 'reference', 'structure']) assert.equal(roles[role], roles.ink, role);
+  assert.notEqual(roles.danger, roles.ink, 'danger is still its own colour');
   assertDistinctData(c);
 });
 
@@ -190,9 +190,15 @@ test('pretti, BloodLuxe and half blood keep six distinct data colours and AA tex
       for (let j = i + 1; j < graph.length; j += 1)
         assert.ok(distance(graph[i], graph[j]) >= 0.07, `${id}: data colours ${graph[i]} and ${graph[j]} are too close`);
     for (const role of ['ink', 'mute', 'dim']) assert.ok(contrast(roles[role], roles.panel) >= 4.5, `${id} ${role} on panel`);
-    // Status colours stay apart (BloodLuxe's accent is itself blood red, so danger may share its hue).
-    for (const [a, b] of [['signal', 'go'], ['go', 'caution'], ['caution', 'danger'], ['go', 'danger']])
-      assert.ok(distance(roles[a], roles[b]) >= 0.08, `${id}: ${a} and ${b} read alike`);
+    if (id === 'bloodluxe') {
+      // BloodLuxe follows Black's rule too: signal, go, caution and reference are the ink on purpose; only danger is a colour.
+      for (const role of ['signal', 'go', 'caution', 'reference']) assert.equal(roles[role], roles.ink, role);
+      assert.notEqual(roles.danger, roles.ink, 'danger is still its own colour');
+    } else {
+      // Status colours stay apart (BloodLuxe is handled above: its accent is itself blood red, so danger shares its hue).
+      for (const [a, b] of [['signal', 'go'], ['go', 'caution'], ['caution', 'danger'], ['go', 'danger']])
+        assert.ok(distance(roles[a], roles[b]) >= 0.08, `${id}: ${a} and ${b} read alike`);
+    }
   }
 });
 
@@ -208,14 +214,14 @@ test('pretti is glossy graffiti glass: acid green accent, magenta and purple dat
   assert.ok(luminance(roles.void) < 0.02, 'a dark ground');
 });
 
-test('BloodLuxe is a light luxe theme with readable cream surfaces and red, blue and grass green', () => {
-  const {roles, graph, surface, scheme} = getTheme('bloodluxe');
-  assert.equal(scheme, 'light');
-  // Maximal art behind, but the panels stay nearly solid.
-  for (const role of ['panel', 'inset', 'raised']) assert.ok(surface.alpha[role] >= 88, `${role} alpha ${surface.alpha[role]}`);
-  assert.ok(luminance(roles.panel) > 0.85, 'cream panels');
-  assert.ok(hue(roles.signal) > 0 && hue(roles.signal) < 40, `accent ${roles.signal} is blood red`);
-  assert.ok(graph.some((color) => hue(color) > -110 && hue(color) < -80), 'a royal blue data colour');
+test('BloodLuxe wears its own cover behind every page: a dark glass theme with blood red, royal blue and grass green', () => {
+  const {roles, graph, surface, scheme, through, one} = getTheme('bloodluxe');
+  assert.equal(scheme, 'dark');
+  assert.equal(surface.style, 'glass');
+  assert.ok(through, 'its marbled sky shows behind every page');
+  assert.ok(luminance(roles.void) < 0.01, 'near-black ground (the cover is the ground now)');
+  assert.ok(hue(one.fill) > 0 && hue(one.fill) < 40, `the one button ${one.fill} is blood red (the cover's title)`);
+  assert.ok(graph.some((color) => hue(color) > -110 && hue(color) < -70), 'a royal blue data colour');
   assert.ok(graph.some((color) => hue(color) > 120 && hue(color) < 150), 'a grass green data colour');
 });
 
