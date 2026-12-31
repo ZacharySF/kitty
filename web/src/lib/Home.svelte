@@ -1,313 +1,434 @@
+<script lang="ts" module>
+  /** What is typed and not done with: it outlives a visit to another page. */
+  const draft = $state({ text: "" });
+</script>
+
 <script lang="ts">
-  import { onDestroy, tick } from "svelte";
-  import { bringsAddress, draggedText, inField, onFiles } from "./dragged";
-  import BriefChip from "./goals/BriefChip.svelte";
-  import AddBar from "./home/AddBar.svelte";
-  import Board from "./home/Board.svelte";
-  import { arrange, fit, free, order, saved, type Item, type Size } from "./home/board";
-  import { CARD_VIEWS } from "./home/cards";
-  import Paper from "./home/cards/Paper.svelte";
-  import Picture from "./home/cards/Picture.svelte";
-  import Shortcut from "./home/cards/Shortcut.svelte";
-  import Sticky from "./home/cards/Sticky.svelte";
-  import { addMode, MODE_NAME_MAX, modeName, removeMode, type HomeMode } from "./home/modes";
+  import { onDestroy, tick, untrack } from "svelte";
+  import { addDays, wallParts } from "./calendar/dates";
+  import type { QuickPlan } from "./calendar/quickAdd";
+  import { Records } from "./calendar/records.svelte";
+  import { Finder, type Acts, type Found as FoundRow } from "./finding.svelte";
+  import Answer from "./home/Answer.svelte";
+  import Cat from "./home/Cat.svelte";
+  import Due from "./home/Due.svelte";
+  import Found from "./home/Found.svelte";
+  import JobNews from "./home/JobNews.svelte";
+  import Letter from "./home/Letter.svelte";
+  import Letters from "./home/Letters.svelte";
+  import Line from "./home/Line.svelte";
+  import { asks, fits, meanings, meaningWord, type Meaning } from "./home/meaning";
+  import { addMode, MODE_NAME_MAX, modeName, removeMode, tells, type HomeMode } from "./home/modes";
   import { homeModes, saveModes, useMode } from "./home/modes.svelte";
   import ModeStrip from "./home/ModeStrip.svelte";
-  import { pastedPictures, readPicture } from "./home/picture";
-  import { addressId, ASK, linkOf, NEW_NOTE, pictureId, pictureSize, pieceOf, SHORTCUT, standing, writtenId, type Piece } from "./home/pieces";
+  import { jobNews } from "./home/news.svelte";
+  import Placed from "./home/Placed.svelte";
+  import Saying from "./home/Saying.svelte";
+  import type { News, Thing } from "./home/things";
+  import Voice from "./home/Voice.svelte";
+  import { Waiting } from "./home/waiting.svelte";
   import Icon from "./Icon.svelte";
   import { activeModules } from "./modules.svelte";
-  import { createQuickNote, TINTS } from "./quickNotes";
-  import RikaInput from "./rika/RikaInput.svelte";
+  import { createQuickNote, deleteQuickNote, noteTitle } from "./quickNotes";
+  import { SpaceHold } from "./rika/hold";
+  import { conversationBlocks, downloadLabel, voiceEnabled, type Id, type RikaDraft } from "./rika/rika";
   import { rika } from "./rika/session.svelte";
   import { standsForRika } from "./rika/standIn.svelte";
-  import type { AnyView } from "./workspace";
+  import type { Row } from "./upNext";
+  import { upNext } from "./upNext.svelte";
   import { useWorkspaceContext } from "./workspaceContext.svelte";
 
   /**
-   * Home: the board of the mode you are in (home/modes.ts), on it one question with Rika's field, cards, notes and
-   * whatever else was put there (home/pieces.ts). Edit (Ctrl + Shift + Space) changes nothing on the page but what the
-   * pointer does: pieces are dragged and sized where they stand (home/Board.svelte), and a bar at the foot adds more.
-   * Every change is saved as it is made, and Ctrl + Z takes it back.
+   * Home: a line that waits (home/Line.svelte). What is typed anywhere on the page lands in it, and Enter does what the grey
+   * word says (home/meaning.ts): into the calendar, to Rika, open what was found, or keep it as a note. Held, Space speaks to
+   * Rika. She sleeps at the foot; pressed she lifts her head, and a small line over her is hers alone. While nothing is typed
+   * the line says what waits, one thing at a time (home/Saying.svelte), and the rest of it stands at the edges: what is due,
+   * the letters Rika wrote, news about jobs.
    */
-  let { revision, onview, onopenjob }: { revision: number; onview: (view: AnyView) => void; onopenjob: (id: number) => void } = $props();
+  let { revision, acts }: { revision: number; acts: Acts } = $props();
   const pane = useWorkspaceContext();
-  let root = $state<HTMLElement>();
-  let field = $state<RikaInput>();
-  let board = $state<Board>();
-  let bar = $state<AddBar>();
-  let editing = $state(false);
-  let holding = $state(false);
-  let error = $state("");
-  /** The strip of modes: to switch, or to add one. */
-  let strip = $state<"switch" | "add" | null>(null);
+  const SIZES = [44, 34, 28], SMALL = [28, 22];
+  /** How long an entry and a note stand there, in ms. */
+  const PLACED = 3600, KEPT = 2600;
+  /** At most so many of what was found. */
+  const MOST = 4;
 
+  let home = $state<HTMLElement>();
+  let line = $state<Line>();
+  let small = $state<Line>();
+  let found = $state<Found>();
   const modes = $derived(homeModes());
-  const mode = $derived(modes.mode);
-  const stands = $derived(standing(mode, activeModules.enabled, activeModules.views));
-  const pieces = $derived(stands.pieces);
-  /** On the board but not saved with it yet: a note without words, a picture on its way to being stored. */
-  let loose = $state.raw<readonly Item[]>([]);
-  const isLoose = (id: string) => loose.some((one) => one.id === id);
-  const items = $derived([...stands.items, ...loose]);
-  const on = $derived(new Set(pieces.map((piece) => piece.id)));
-  const known = $derived(new Map(pieces.map((piece) => [piece.id, piece])));
-  const pieceFor = (id: string): Piece | null => known.get(id) ?? pieceOf(id, activeModules.enabled, activeModules.views);
-  const waiting = $derived(rika.pending.length + rika.pendingPlans.length);
-  standsForRika({ active: () => pane.active, focus: () => field?.focus() });
+  const waiting = new Waiting(() => tells(modes.mode, activeModules.enabled));
 
-  export function focusSearch() { field?.focus(); }
-  export async function edit() {
-    // The field with the name goes without saying that it changed.
-    if (typed !== null) rename();
-    editing = !editing;
-    naming = false;
-    past = [];
-    if (editing) return;
-    await tick();
-    if (document.activeElement === document.body) document.getElementById("main-content")?.focus({ preventScroll: true });
-  }
-  export function showModes() { strip = "switch"; }
+  $effect(() => upNext.use());
+  $effect(() => jobNews.use());
+  // What another page saved may change what is due.
+  let seen = untrack(() => revision);
+  $effect(() => {
+    if (revision === seen) return;
+    seen = revision;
+    untrack(() => void upNext.load());
+  });
 
-  // ----------------------------------------------------------------- saving
-  /** The modes before each change of this edit, for Undo. */
-  let past = $state.raw<{ list: HomeMode[]; use: string }[]>([]);
-  function save(list: HomeMode[], use = mode.id) {
-    past = [...past, { list: modes.list, use: mode.id }];
-    void saveModes(list, use);
+  // ------------------------------------------------------- what is typed, and what it means
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  const now = $derived.by(() => {
+    void draft.text;
+    const { date, time } = wallParts(new Date().toISOString(), zone);
+    return `${date}T${time}`;
+  });
+  const today = $derived(now.slice(0, 10));
+  const finder = new Finder(() => (asks(draft.text) ? "" : draft.text), () => acts);
+  /** What was found, what fits the words first. */
+  const rows = $derived.by(() => {
+    const all = finder.groups.flatMap((group) => group.rows), fit = (row: FoundRow) => fits(row.label, draft.text);
+    return [...all.filter(fit), ...all.filter((row) => !fit(row))].slice(0, MOST);
+  });
+  const all = $derived(meanings(draft.text, rows[0]?.label, now));
+  /** Another meaning was chosen, by Tab or a press on the word. */
+  let chosen = $state<Meaning["does"] | null>(null);
+  const meaning = $derived(all.find((one) => one.does === chosen) ?? all[0]);
+  const other = () => { if (meaning) chosen = all[(all.indexOf(meaning) + 1) % all.length].does; };
+  /** Enter was pressed before everything had answered: a thing of that name comes before a note. */
+  let entered = $state(false);
+  /** What went wrong with the last thing done here. */
+  let wrong = $state("");
+
+  /** The last thing done with the line; it stands there for a moment, and Ctrl Z takes it back. */
+  type Done = { text: string; plan?: QuickPlan; undo: () => Promise<unknown> };
+  let done = $state.raw<Done | null>(null);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(timer));
+  function stands(next: Done, ms: number) {
+    draft.text = "";
+    done = next;
+    clearTimeout(timer);
+    timer = setTimeout(() => (done = null), ms);
   }
-  function undo() {
-    const last = past.at(-1);
-    if (!last) return;
-    past = past.slice(0, -1);
-    void saveModes(last.list, last.use);
-  }
-  const change = (next: Partial<HomeMode>) => save(modes.list.map((item) => (item.id === mode.id ? { ...item, ...next } : item)));
-  /** What is not drawn (its module is off) stays among the cards, and keeps its place. */
-  const hidden = () => mode.cards.filter((id) => !on.has(id));
-  function place(next: readonly Item[]) {
-    const kept = next.filter((item) => !isLoose(item.id));
-    loose = loose.map((one) => next.find((item) => item.id === one.id) ?? one);
-    change({ cards: [...order(kept).map((item) => item.id).filter((id) => id !== ASK), ...hidden()], places: { ...mode.places, ...saved(kept) } });
-  }
-  const reorder = (ids: string[]) => change({ cards: [...ids.filter((id) => id !== ASK && !isLoose(id)), ...hidden()] });
-  type Spot = { x: number; y: number };
-  /** Something new stands with its middle at `at`, or as near as there is room; else in the first free place that nothing off was given. Nothing moves for it. */
-  const stand = (id: string, size: Size, at?: Spot): Item =>
-    at ? { id, ...free(items, size, { x: Math.round(at.x - size.w / 2), y: Math.round(at.y - size.h / 2) }) } : arrange([...items, ...stands.off, { id }].map((item) => item.id), saved([...items, ...stands.off]), () => size).at(-1)!;
-  function add(id: string, size = pieceFor(id)!.size, at?: Spot) {
-    change({ cards: [...mode.cards, id], places: { ...mode.places, ...saved([stand(id, size, at)]) } });
-  }
-  /** Something loose is saved under its own id, and stays the same on the page: words typed meanwhile are not lost. */
-  function settle(from: string, id: string) {
-    const item = loose.find((one) => one.id === from);
-    if (!item) return;
-    keys.set(id, keyOf(from));
-    const next = items.map((one) => (one.id === from ? { ...item, id } : one));
-    if (writing === from) writing = id;
-    loose = loose.filter((one) => one.id !== from);
-    place(next);
-  }
-  function remove(id: string) {
-    if (isLoose(id)) { loose = loose.filter((one) => one.id !== id); return; }
-    const { [id]: _, ...places } = mode.places ?? {};
-    change({ cards: mode.cards.filter((card) => card !== id), places });
+  async function takeBack() {
+    const { undo, text } = done ?? { undo: waiting.back, text: "" };
+    if (done) draft.text = text;
+    else waiting.back = null;
+    done = null;
+    await undo?.();
+    if (undo) void upNext.load();
   }
 
-  // ---------------------------------------------------------- notes on the board
-  /** Each new note takes the next colour. */
-  const tint = () => TINTS[mode.cards.filter((id) => id.startsWith("quick-")).length % TINTS.length];
-  async function write(text: string, at?: Spot) {
+  const records = new Records(() => ({ from: today, to: addDays(today, 1), zone, search: "" }));
+  let busy = false;
+  async function act() {
+    const text = draft.text.trim(), means = meaning;
+    if (!text || !means || busy || asked) return;
+    if (means.does === "note" && !chosen && finder.asking) { entered = true; return; }
+    entered = false;
+    wrong = "";
+    if (means.does === "ask") return ask(text);
+    if (means.does === "open") {
+      draft.text = "";
+      rows[0].run();
+      return;
+    }
+    busy = true;
     try {
-      const note = await createQuickNote(text, tint());
-      add(writtenId("quick-notes", note.id), linkOf(text) ? SHORTCUT : undefined, at);
-      error = "";
-    } catch (cause) { error = (cause as Error).message; }
+      if (means.does === "add") {
+        // The calendar it goes into is the first that is seen.
+        if (!records.loaded) await records.load();
+        const saved = await records.add(means.plan, means.event);
+        if (!saved) { wrong = records.error; return; }
+        stands({ text, plan: means.plan, undo: () => records.undo(saved.undo_id!) }, PLACED);
+        void upNext.load();
+      } else {
+        const note = await createQuickNote(text, "rose");
+        stands({ text, undo: () => deleteQuickNote(note).catch((cause: Error) => { wrong = cause.message; }) }, KEPT);
+      }
+    } catch (cause) { wrong = (cause as Error).message; }
+    finally { busy = false; }
   }
-  /** The note whose words are being written. */
-  let writing = $state<string | null>(null);
-  async function press(id: string) {
-    if (!id.startsWith("quick-")) return;
-    writing = id;
-    await tick();
-    root?.querySelector<HTMLElement>(`[data-card="${id}"] textarea`)?.focus();
-  }
-  /** An empty note under the pointer, ready to be written. */
-  function start(at: Spot) {
-    const { size } = pieceOf(NEW_NOTE, activeModules.enabled, activeModules.views) ?? {};
-    if (!size) return;
-    drafts += 1;
-    remove(NEW_NOTE);
-    loose = [...loose, { id: NEW_NOTE, ...free(items, size, { x: at.x - 1, y: at.y - 1 }) }];
-  }
-  let drafts = 0;
-  /** What a piece is known by on the page while its id changes. */
-  const keys = new Map<string, string>();
-  const keyOf = (id: string) => keys.get(id) ?? (id === NEW_NOTE ? `${NEW_NOTE}-${drafts}` : id);
+  $effect(() => { if (entered && !finder.asking) untrack(() => void act()); });
 
-  // ------------------------------------------------ pictures, and what is dragged in
-  /** What each picture put here was given as: it is shown from that until the page is left. */
-  const given = new Map<string, string>();
-  onDestroy(() => given.forEach((url) => URL.revokeObjectURL(url)));
-  async function show(files: Iterable<File>, at?: Spot) {
-    for (const file of files) {
-      try {
-        const { url, width, height, keep } = await readPicture(file);
-        const id = `image-new-${given.size}`, size = pictureSize(width, height, board?.column());
-        given.set(id, url);
-        loose = [...loose, at ? { id, ...fit(items, size, at) } : stand(id, size)];
-        error = "";
-        keep().then((image) => settle(id, pictureId(image)), (cause: Error) => { remove(id); error = cause.message; });
-      } catch (cause) { error = (cause as Error).message; }
+  // ------------------------------------------------------------------ Rika
+  /** She is up, and her small line takes what is typed. */
+  let awake = $state(false);
+  let words = $state("");
+  /** What was asked here last, and the request before it: what came after that is the answer. It stands until one goes on. */
+  let asked = $state.raw<{ text: string; after: Id | null } | null>(null);
+  const request = $derived(rika.entries.filter((entry) => entry.kind === "message" && entry.role === "user").at(-1));
+  const last = () => request?.id ?? null;
+  const blocks = $derived.by(() => {
+    if (!asked || !request || request.id === asked.after) return [];
+    return conversationBlocks(rika.entries.slice(rika.entries.indexOf(request) + 1), new Date());
+  });
+  async function ask(text: string) {
+    rika.error = "";
+    asked = { text, after: last() };
+    if (await rika.send(text)) return;
+    asked = null;
+    wrong = rika.error;
+  }
+  const waits = $derived(rika.letters.length + waiting.asks.length > 0);
+  async function wake(on: boolean) {
+    awake = on;
+    words = wrong = "";
+    asked = done = null;
+    await tick();
+    focus();
+  }
+  export function askRika() { void wake(!awake); }
+  standsForRika({ active: () => pane.active, focus: askRika, conversation: () => !!asked || speaking, tells: true });
+
+  // Whatever is typed next goes on from what stands there.
+  $effect(() => {
+    const text = awake ? words : draft.text;
+    untrack(() => {
+      chosen = null;
+      entered = false;
+      if (asked && text !== asked.text) asked = null;
+      if (text) { done = null; wrong = ""; }
+    });
+  });
+  // A question that was answered is done with; anything else that is typed waits for the next visit.
+  onDestroy(() => { if (asked && !awake) draft.text = ""; });
+
+  // ----------------------------------------------------------------- his voice
+  /** What is heard was begun here. */
+  let mine = $state(false);
+  const speaking = $derived(mine && rika.voice.mode === "command");
+  const heard = $derived(mine && ["loading", "listening"].includes(rika.voice.phase));
+  /** The dots are on their way or in their line. */
+  let gathers = $state(false);
+  $effect(() => { if (heard) gathers = true; });
+  const hold = new SpaceHold({
+    // Nothing begins with a space.
+    type: () => {},
+    start: () => {
+      wrong = "";
+      if (!voiceEnabled(activeModules)) { wrong = "Speaking needs the Voice module. Turn it on in Settings, then restart rika!."; return; }
+      asked = done = null;
+      draft.text = words = "";
+      mine = true;
+      void rika.listen("command");
+    },
+    latch: () => rika.latch(),
+    stop: () => rika.finish(),
+  });
+  $effect(() => {
+    if (rika.listening) { if (rika.voice.mode === "dump") hold.adopt(); return; }
+    hold.reset();
+    // Nothing was heard, or there is no microphone.
+    untrack(() => { if (mine && !asked) wrong = rika.error; mine = false; });
+  });
+  onDestroy(() => hold.reset());
+  // What was said stands in the line, and she has it already.
+  $effect(() => rika.subscribe((event) => {
+    if (event.type !== "voice.final" || !speaking) return;
+    const text = (event as { type: string; text: string }).text.trim();
+    if (!text) return;
+    if (awake) words = text;
+    else draft.text = text;
+    asked = { text, after: last() };
+  }));
+  const said = $derived(speaking && rika.voice.phase === "finishing" ? rika.voice.partial : undefined);
+  const notice = $derived(mine && rika.model ? `Getting the voice model ready, ${downloadLabel(rika.model.received, rika.model.total)}` : wrong);
+
+  // ------------------------------------------------------------------- keys
+  const focus = () => (awake ? small : line)?.focus();
+  function key(event: KeyboardEvent) {
+    if (event.isComposing) return;
+    saying?.stir();
+    const text = awake ? words : draft.text, plain = !event.ctrlKey && !event.metaKey && !event.altKey, chord = (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey ? event.key.toLowerCase() : "";
+    if (event.key === " " && plain && !event.shiftKey && (!text || asked || hold.state !== "idle")) {
+      event.preventDefault();
+      hold.down(event.repeat);
+      return;
+    }
+    hold.typing();
+    if (rika.listening && mine) {
+      if (event.key === "Escape") { hold.reset(); rika.cancel(); }
+      if (plain && (event.key.length === 1 || ["Escape", "Enter", "Backspace"].includes(event.key))) event.preventDefault();
+      return;
+    }
+    if (chord === "z" && (done || (waiting.back && !text))) {
+      event.preventDefault();
+      void takeBack();
+      return;
+    }
+    // Something new takes the place of what was answered.
+    if (asked && ((plain && event.key.length === 1) || chord === "v")) (awake ? small : line)?.replace();
+    if (event.key === "Escape" && (awake || text || done || wrong)) {
+      event.preventDefault();
+      if (awake) return void wake(false);
+      done = null;
+      wrong = "";
+      line?.clear();
+    } else if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      if (!awake) void (text.trim() ? act() : saying?.act());
+      else if (words.trim() && !asked) void ask(words.trim());
+    } else if (!awake && event.key === "Tab" && plain && !event.shiftKey && all.length && !asked) {
+      event.preventDefault();
+      other();
+    } else if (!awake && event.key === "ArrowDown" && plain && shown.length && !text.includes("\n")) {
+      event.preventDefault();
+      found?.focus();
+    } else if (!awake && !text && plain && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+      event.preventDefault();
+      saying?.step(event.key === "ArrowDown" ? 1 : -1);
     }
   }
-  function paste(event: ClipboardEvent) {
-    const data = event.clipboardData;
-    if (!editing || !pane.active || !data) return;
-    const files = pastedPictures(data);
-    if (files.length) { event.preventDefault(); void show(files); }
+  /** A letter typed with the keyboard elsewhere on the page goes into the line; the window's own keys stay the window's. */
+  function typed(event: KeyboardEvent) {
+    const target = event.target as HTMLElement;
+    if (!pane.active || event.defaultPrevented) return;
+    if (event.key === "Escape" && lettersOpen) {
+      event.preventDefault();
+      lettersOpen = false;
+      focus();
+      return;
+    }
+    if ( event.ctrlKey || event.metaKey || event.altKey || event.key.length !== 1 || [" ", "/", "[", "?"].includes(event.key)) return;
+    if (home?.contains(target) && !target.matches("input, textarea")) focus();
   }
-  // A picture let go here is always meant for the board; one pasted, only while it is edited.
-  $effect(() => onFiles((files, at) => { if (pane.active && (at || editing)) void show(files, at && board?.under(at)); }));
-  const brings = (event: DragEvent) => pane.active && (bringsAddress(event) || (editing && event.dataTransfer!.types.includes("text/plain") && !inField(event)));
-  function over(event: DragEvent) {
-    if (!brings(event)) return;
-    event.preventDefault();
-    event.dataTransfer!.dropEffect = "copy";
-  }
-  function drop(event: DragEvent) {
-    if (!brings(event)) return;
-    event.preventDefault();
-    const data = event.dataTransfer!, at = board?.under(event);
-    if (data.files.length) return void show([...data.files], at);
-    // A picture is always meant for the board; a link may have been dragged by accident.
-    const text = editing ? draggedText(data) : "";
-    if (!text || text.startsWith("file:")) return;
-    const address = linkOf(text)?.href ?? "", own = address.startsWith(`${location.origin}/`) ? addressId(new URL(address).hash.slice(1)) : null;
-    if (!own || !pieceFor(own)) void write(text, at);
-    else if (!on.has(own)) add(own, undefined, at);
-  }
+  /** The page itself has the keyboard: the line takes it. */
+  const rests = (target: EventTarget | null) => target === document.body || (target instanceof Element && target.matches("main, .view") && target.contains(home!));
+  $effect(() => { if (pane.active) void tick().then(() => { if (rests(document.activeElement)) focus(); }); });
+  const shown = $derived(meaning?.does === "ask" || asked || done ? [] : rows);
 
-  // ------------------------------------------------------------------ modes
-  /** The name while it is typed. */
-  let typed = $state<string | null>(null);
-  function rename() {
-    const label = modeName(typed ?? "");
-    typed = null;
-    if (label && label !== mode.name) change({ name: label });
+  // -------------------------------------------------------------- what waits
+  let saying = $state<Saying>();
+  let letters = $state<Letters>();
+  /** What the line says now: it is not at its edge meanwhile. */
+  let saysNow = $state<string | null>(null);
+  let lettersOpen = $state(false);
+  /** The pointer is at an edge. */
+  let pointed = $state(false);
+  let reading = $state.raw<RikaDraft | null>(null);
+  /** Nothing is typed and nothing answered: what waits has the page. */
+  const quiet = $derived(!(awake ? words : draft.text) && !done && !asked && !gathers);
+  $effect(() => { if (!quiet) lettersOpen = false; });
+  async function follow(thing: Thing) {
+    if (thing.kind === "due") return waiting.tick(thing.key);
+    if (thing.kind === "ask") return acts.view("rika");
+    if (thing.kind === "job") return openNews(waiting.news.find((one) => one.key === thing.key)!);
+    lettersOpen = true;
+    await tick();
+    letters?.focus();
   }
-  /** A new mode's name is typed first; Enter goes on to what it shows. */
-  let naming = $state(false);
-  function addNew(from: HomeMode) {
+  function openNews({ key, job }: News) {
+    if (job === null) acts.view("pipeline");
+    else acts.job(job);
+    jobNews.open(key);
+  }
+  function shut(send: boolean) {
+    if (send && reading) void waiting.send([reading]);
+    reading = null;
+    focus();
+  }
+  const dayOf = (at: number) => { const day = new Date(at); return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`; };
+  const openDue = (row: Row) => { if (row.task) location.hash = `#calendar/${dayOf(row.at)}`; else acts.view(row.view); };
+
+  // ----------------------------------------------------------------- modes
+  /** The strip of modes: to switch, or to add one. */
+  let strip = $state<"switch" | "add" | null>(null);
+  export function showModes() { strip = "switch"; }
+  /** The mode whose name is being written. */
+  let naming = $state<string | null>(null);
+  const select = (node: HTMLInputElement) => { node.focus(); node.select(); };
+  function name(event: Event & { currentTarget: HTMLInputElement }) {
+    const label = modeName(event.currentTarget.value), id = naming;
+    naming = null;
+    if (label) void saveModes(modes.list.map((mode) => (mode.id === id ? { ...mode, name: label } : mode)));
+  }
+  function add(from: HomeMode) {
     strip = null;
     const next = addMode(modes.list, from);
     if (next === modes.list) return;
-    save(next, next[next.length - 1].id);
-    // An empty one is named and filled at once.
-    if (!from.cards.length) editing = naming = true;
+    const { id } = next[next.length - 1];
+    void saveModes(next, id);
+    if (!from.id) naming = id;
   }
-  function dropMode(gone: HomeMode) {
+  function drop(gone: HomeMode) {
     const next = removeMode(modes.list, gone.id);
-    save(next, gone.id === mode.id ? next[0].id : mode.id);
-  }
-  function name(node: HTMLInputElement) {
-    if (naming) node.select();
-  }
-  function keydown(event: KeyboardEvent) {
-    if (!editing || !pane.active || holding || strip || event.defaultPrevented) return;
-    const text = event.target instanceof HTMLElement && event.target.matches("input, textarea") && (event.target as HTMLInputElement).value;
-    if (event.key === "Escape") void edit();
-    else if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "z" && !text) { event.preventDefault(); undo(); }
+    void saveModes(next, gone.id === modes.mode.id ? next[0].id : modes.mode.id);
   }
 </script>
 
-<svelte:window onkeydown={keydown} onpaste={paste} ondragover={over} ondrop={drop} />
+<svelte:window onkeydown={typed} onpointerdown={(event) => { if (home?.contains(event.target as Node)) saying?.stir(); }} onkeyup={(event) => { if (event.key === " " && hold.state !== "idle") hold.up(); }} onfocusin={(event) => { if (pane.active && rests(event.target)) focus(); }} />
 
-<div class="home" bind:this={root}>
+<div class="home" bind:this={home} data-fills-window data-writes>
   <header>
     <nav aria-label="Modes">
       {#each modes.list as item (item.id)}
-        {#if editing && item.id === mode.id}
-          <span class="mode name"><span aria-hidden="true">{typed ?? item.name}</span><input use:name value={typed ?? item.name} maxlength={MODE_NAME_MAX} aria-label="This mode's name"
-            oninput={(event) => (typed = event.currentTarget.value)} onchange={rename} onkeydown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); bar?.focus(); } }} /></span>
+        {#if item.id === naming}
+          <input use:select value={item.name} maxlength={MODE_NAME_MAX} aria-label="This mode's name" onblur={name}
+            onkeydown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); else if (event.key === "Escape") naming = null; else return; event.preventDefault(); }} />
         {:else}
           <!-- The one you are in is this page's name. -->
-          <button type="button" class="mode choice" aria-current={item.id === mode.id ? "true" : undefined} data-calls-sidebar={item.id === mode.id || undefined}
-            onclick={(event) => (item.id === mode.id ? pane.callSidebar(!event.detail) : void useMode(item.id))}>{item.name}</button>
+          <button type="button" class="mode choice" aria-current={item.id === modes.mode.id ? "true" : undefined} data-calls-sidebar={item.id === modes.mode.id || undefined}
+            onclick={(event) => (item.id === modes.mode.id ? pane.callSidebar(!event.detail) : void useMode(item.id))}>{item.name}</button>
         {/if}
       {/each}
       <button type="button" class="icon-button" aria-label="More modes" title="Modes · Ctrl Shift M" onclick={() => (strip = "add")}><Icon name="plus" size={16} /></button>
     </nav>
-    {#if error}<p role="alert">{error}</p>{/if}
-    {#if editing}<button type="button" class="button primary" title="Esc" onclick={edit}>Done</button>
-    {:else}<button type="button" class="icon-button" aria-label="Edit home" title="Edit · Ctrl Shift Space" onclick={edit}><Icon name="customise" size={17} /></button>{/if}
   </header>
 
-  <Board bind:this={board} bind:holding {items} {editing} {keyOf} label={(id) => pieceFor(id)?.label ?? ""} least={(id) => pieceFor(id)!.least}
-    onplace={place} onorder={reorder} onremove={remove} onwrite={start} onpress={(id) => void press(id)}>
-    {#snippet piece(id, rows)}
-      {@const one = pieceFor(id)}
-      {#if one?.kind === "written" && one.view === "quick-notes"}
-        <div class="piece" class:editing><Sticky id={one.item} tint={tint()} writing={writing === id} {revision} onkept={(note) => settle(NEW_NOTE, writtenId("quick-notes", note))} onwriting={(on) => (writing = on ? id : null)} onempty={() => remove(NEW_NOTE)} /></div>
-      {:else if one}
-        <div class="piece" inert={editing}>
-          {#if one.kind === "ask"}
-            <section class="ask">
-              <h1>What do you want to do?</h1>
-              <RikaInput bind:this={field} large onsent={() => onview("rika")} />
-              <div class="notes">
-                {#if waiting}<button type="button" class="button" onclick={() => onview("rika")}>Rika is waiting for you</button>{/if}
-                <BriefChip />
-              </div>
-            </section>
-          {:else if one.kind === "card"}
-            {@const View = CARD_VIEWS[one.card.id]}
-            <View card={one.card} {rows} {revision} {onview} {onopenjob} />
-          {:else if one.kind === "picture"}<Picture image={one.image} given={given.get(keyOf(id))} />
-          {:else if one.kind === "go"}<Shortcut icon={one.page.icon} label={one.page.label} href={`#${one.page.id}`} />
-          {:else if one.item !== null}<Paper view={one.view} item={one.item} tone={one.tone} {rows} {revision} />{/if}
-        </div>
-      {/if}
-    {/snippet}
-  </Board>
+  <div class="room">
+    <div class="stand" class:away={awake} inert={awake}>
+      <Line bind:this={line} bind:text={draft.text} label="Find, write down, plan or ask" describedby="home-says" steps={SIZES} shown={done?.text ?? (awake ? undefined : said)} away={awake || !!done || gathers}
+        word={meaning && !asked ? meaningWord(meaning, now) : ""} onword={() => { other(); focus(); }} onkeydown={key} />
+      <Saying bind:this={saying} bind:said={saysNow} things={waiting.things} steps={SIZES} silent={!quiet || awake || lettersOpen || !!reading} held={pointed} hasty={!!draft.text} onact={follow} />
+      <div class="below">
+        {#if done?.plan}<Placed plan={done.plan} onopen={() => { location.hash = `#calendar/${done!.plan!.day}`; }} />
+        {:else if done}<p class="kept" role="status" data-on-art><span>{noteTitle(done.text)}</span> Note <span>now</span></p>
+        {:else if !awake && blocks.length}<Answer {blocks} onopen={() => acts.view("rika")} />
+        {:else if shown.length}<Found bind:this={found} rows={shown} {today} onleave={focus} onpick={(row) => { draft.text = ""; row.run(); }} />{/if}
+        {#if notice && !awake}<p class="notice" role="alert" data-on-art>{notice}</p>{/if}
+      </div>
+    </div>
 
-  {#if editing}
-    <AddBar bind:this={bar} {on} dragging={holding} quiet={naming} onwrite={(text) => void write(text)} onadd={add} onpictures={(files) => void show(files)} ontake={(event, id) => board?.bring(event, id, pieceFor(id)!.size)}
-      onundo={past.length ? undo : undefined} ondone={edit} />
-  {/if}
+    {#if awake}
+      <div class="talk">
+        {#if blocks.length}<Answer {blocks} middle onopen={() => acts.view("rika")} />{/if}
+        {#if notice}<p class="notice" role="alert" data-on-art>{notice}</p>{/if}
+        <Line bind:this={small} bind:text={words} label="Ask Rika" steps={SMALL} shown={said} middle quiet={!!asked} away={gathers} onkeydown={key} />
+      </div>
+    {/if}
+    <button type="button" class="cat" aria-label="Rika" aria-pressed={awake} title={awake ? "Esc" : "Ctrl R"} onclick={askRika}><Cat mood={rika.streaming ? "working" : awake || waits || heard ? "awake" : "asleep"} /></button>
+
+    <!-- svelte-ignore a11y_no_static_element_interactions (it only notes that the pointer is there) -->
+    <div class="edges" class:away={!quiet} inert={!quiet} onpointerover={() => (pointed = true)} onpointerleave={() => (pointed = false)}>
+      <div class="upper"><Due {waiting} said={saysNow} onopen={openDue} /></div>
+      <div class="left"><JobNews {waiting} said={saysNow} onopen={openNews} /></div>
+      <div class="beside"><Letters bind:this={letters} bind:open={lettersOpen} {waiting} said={saysNow} onread={(letter) => (reading = letter)} onask={() => acts.view("rika")} /></div>
+    </div>
+  </div>
+  {#if reading}<Letter letter={reading} onsend={() => shut(true)} onclose={() => shut(false)} />{/if}
+  {#if gathers}<Voice held={heard} foot={awake ? 168 : null} ongone={() => (gathers = false)} />{/if}
 </div>
-{#if strip}<ModeStrip adding={strip === "add"} onuse={(id) => { strip = null; void useMode(id); }} onadd={addNew} onremove={dropMode} onclose={() => (strip = null)} />{/if}
+{#if strip}<ModeStrip adding={strip === "add"} onuse={(id) => { strip = null; void useMode(id); }} onadd={add} onname={(id) => { strip = null; naming = id; }} onremove={drop} onclose={() => (strip = null)} />{/if}
 
 <style>
   .home {
-    display: flex;
-    flex-direction: column;
-    max-width: 1640px;
-    min-height: 100%;
-    margin-inline: auto;
-    padding: 0 var(--home-edge, 12px) 16px;
+    position: relative;
+    container-type: size;
+    overflow: hidden auto;
   }
-  header,
+  /* Black is black here: its dust is for the pages behind glass. */
+  :global(:root[data-theme="kitty"]) .home {
+    background: var(--solid-void);
+  }
+  header {
+    position: absolute;
+    top: 16px;
+    left: 24px;
+    z-index: 3;
+    max-width: calc(100% - 48px);
+  }
   nav {
     display: flex;
     align-items: center;
     gap: 4px;
-  }
-  header {
-    justify-content: space-between;
-    min-height: 48px;
-    padding-inline: calc(var(--gap) / 2);
-  }
-  nav {
-    min-width: 0;
     overflow-x: auto;
     scrollbar-width: none;
-  }
-  header p {
-    flex: 1;
-    margin: 0;
-    color: var(--danger, var(--accent));
-    text-align: right;
   }
   .mode {
     height: 32px;
@@ -321,75 +442,171 @@
   .mode:is(:hover, [aria-current="true"]) {
     color: var(--ink);
   }
-  /* The name is typed over where it stands: the field lies over the word and has its size. */
-  .name {
-    position: relative;
-    flex: none;
-    min-width: 34px;
-    line-height: 32px;
-  }
-  .name span {
-    visibility: hidden;
-    white-space: pre;
-  }
-  :global(:root body) .name input {
-    position: absolute;
-    inset: 0;
-    width: 100%;
+  :global(:root body) nav input {
+    width: 112px;
     height: 32px;
     padding: 0 11px;
     border: 0;
-    outline: none;
     background: var(--chosen);
-    box-shadow: none;
-    color: var(--ink);
     font: 500 var(--fs-control) / 1 var(--font-ui);
   }
-  :global(:root body) .name input:focus {
-    box-shadow: inset 0 0 0 1.5px var(--br-lineHot);
+  /* The cat lies at the foot of the window, or under what is longer than it. */
+  .room {
+    position: relative;
+    min-height: 100cqh;
+    padding: 43.86cqh 36px 170px calc(100cqw / 3 - 2px);
   }
-  .piece {
-    height: 100%;
+  .stand {
+    position: relative;
+    transition: opacity 300ms ease;
   }
-  /* A note's text, or the link it is, is taken by its card until it is pressed, so the whole note can be dragged. */
-  .piece.editing :global(:is(textarea:not(:focus), a)) {
-    pointer-events: none;
+  .edges {
+    transition: opacity 300ms ease;
   }
-  .ask {
-    display: grid;
-    align-content: center;
-    justify-items: center;
-    gap: 20px;
-    height: 100%;
-    padding-inline: 8px;
+  .away {
+    opacity: 0;
   }
-  :global(:root body) .ask h1 {
+  .below {
+    margin: 24px 0 0 2px;
+  }
+  p {
     margin: 0;
-    font-size: clamp(27px, 3vw, 40px);
-    font-weight: 500;
-    line-height: 1.15;
-    text-align: center;
-    text-wrap: balance;
+    color: var(--ink);
+    font: 400 20px / 28px var(--font-ui);
   }
-  .ask > :global(.rika-compose) {
-    width: min(760px, 100%);
+  .kept {
+    display: flex;
+    gap: 14px;
+    align-items: baseline;
+    padding: 5px 0;
+    animation: come 700ms ease;
   }
-  .notes {
+  .kept span {
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 17px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .notice {
+    padding: 5px 0;
+    color: var(--muted);
+    font-size: 17px;
+    line-height: 24px;
+  }
+  /* Hers grows upwards from over her head. */
+  .talk {
+    position: absolute;
+    right: 64px;
+    bottom: 148px;
+    left: 64px;
+    display: grid;
+    gap: 8px;
+    animation: come 500ms ease;
+  }
+  .talk > :global(.answer),
+  .talk .notice {
+    justify-self: center;
+    max-height: calc(100cqh - 280px);
+    overflow-y: auto;
+  }
+  .cat {
+    position: absolute;
+    bottom: 28px;
+    left: calc(50% - 75px);
+    padding: 0;
+    background: none;
+  }
+
+  /* At the edges, each kind in its own corner: small, and out of the way of the line. */
+  .edges > div {
+    position: absolute;
+  }
+  .upper {
+    top: 17px;
+    right: 36px;
+    width: min(406px, 40%);
+  }
+  .left {
+    bottom: 32px;
+    left: 32px;
+    max-width: calc(50% - 130px);
+  }
+  .beside {
+    bottom: 32px;
+    left: calc(50% + 104px);
+    max-width: calc(50% - 140px);
+  }
+  .edges :global(ul) {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .edges :global(.thing-row) {
+    display: flex;
+    align-items: center;
+    max-width: 100%;
+    height: 30px;
+    transition: opacity 900ms ease;
+  }
+  .edges :global(.thing-row.said) {
+    opacity: 0;
+  }
+  .edges :global(button:not(.button)) {
     display: flex;
     align-items: center;
     gap: 14px;
-    min-height: 32px;
+    min-width: 0;
+    max-width: 100%;
+    padding: 0;
+    background: none;
+    color: var(--ink);
+    font: 400 15px / 20px var(--font-ui);
+    text-align: left;
+    white-space: nowrap;
   }
-  .notes:empty {
-    display: none;
+  .edges :global(b) {
+    overflow: hidden;
+    font-weight: 400;
+    text-overflow: ellipsis;
   }
+  .edges :global(small) {
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 13px;
+    text-overflow: ellipsis;
+    transition: color 200ms;
+  }
+  .edges :global(button:hover small) {
+    color: var(--ink);
+  }
+  @keyframes come {
+    from { opacity: 0; }
+  }
+  /* No corners on a phone: what is due stands over the line, the rest under it. */
   @media (max-width: 760px) {
-    .home {
-      padding-inline: 6px;
+    .room {
+      padding: 34cqh 20px 320px;
     }
-    .ask {
-      gap: 18px;
-      padding-block: 4vh 3vh;
+    .talk {
+      right: 20px;
+      left: 20px;
+    }
+    .edges .upper {
+      top: 64px;
+      right: 20px;
+      left: 0;
+      width: auto;
+    }
+    .edges :is(.left, .beside) {
+      left: 20px;
+      max-width: calc(100% - 40px);
+    }
+    .edges .left {
+      bottom: 190px;
+    }
+    .edges .beside {
+      bottom: 150px;
     }
   }
 </style>

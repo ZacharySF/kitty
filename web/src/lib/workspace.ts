@@ -45,8 +45,8 @@ export type AnyView = View | ExternalViewId;
 export type Externals = readonly ExternalView[];
 /** Pages that bring their own panes: rika! draws no header and no pane around them. */
 export const BARE: readonly AnyView[] = ["today", "study", "calendar"];
-/** Pages that are nothing but themselves: black to the edges of the window. */
-export const ALONE: readonly AnyView[] = ["calendar"];
+/** Pages that are nothing but themselves, to the edges of the window. */
+export const ALONE: readonly AnyView[] = ["today", "calendar"];
 /** One navigable page, built-in or add-on. */
 export type NavItem = { id: AnyView; label: string; icon: string };
 
@@ -150,10 +150,11 @@ const shortcutGroups: ShortcutGroup[] = [
     title: "Home",
     shortcuts: [
       ["Ctrl + Space", "Math"],
-      ["Ctrl + Shift + Space", "Edit the board; again when done"],
-      ["Two presses on a free spot", "Write a note there, while editing"],
-      ["Arrows · Shift + arrows", "Move · size the card in focus, while editing"],
-      ["Delete · Ctrl + Z", "Take it off · undo, while editing"],
+      ["Enter", "What the grey word says: note, ask, or put it into the calendar"],
+      ["Tab", "Something else"],
+      ["↓", "What was found"],
+      ["Space, held", "Speak to Rika"],
+      ["Escape · Ctrl + Z", "Empty the line · take the last thing back"],
       ["Ctrl + Shift + M", "Every mode, and more to add"],
     ],
   },

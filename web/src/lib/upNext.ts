@@ -8,7 +8,7 @@ import type { View } from "./workspace";
  */
 export type CalendarEvent = { id: string; occurrence?: string; title: string; start: string; end?: string | null; all_day: boolean; calendar_id: string; source_key?: string | null };
 export type Task = { id: string; title: string; due: string; status: string; revision: number; completed_at?: string | null };
-export type Reminder = { id: number; kind: string; due_at: string; label: string };
+export type Reminder = { id: number; kind: string; due_at: string; label: string; job_id?: number | null };
 export type Sources = {
   calendar?: { events: CalendarEvent[]; tasks: Task[] } | null;
   cards?: { due: number } | null;

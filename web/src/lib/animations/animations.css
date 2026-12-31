@@ -19,19 +19,10 @@
   :root[data-anim="on"]:not([data-motion="reduced"]) {
     --anim-glide: cubic-bezier(0.16, 1, 0.3, 1);
 
-    /* A page rises into place when it is drawn; home's cards follow one another. */
+    /* A page rises into place when it is drawn. */
     .page-body > :not(.kitty-loader) {
       animation: anim-rise 340ms var(--anim-glide) backwards;
     }
-    .home-card {
-      animation: anim-rise 380ms var(--anim-glide) backwards;
-      animation-delay: calc(var(--i, 5) * 35ms);
-    }
-    .slot:nth-child(1) { --i: 0; }
-    .slot:nth-child(2) { --i: 1; }
-    .slot:nth-child(3) { --i: 2; }
-    .slot:nth-child(4) { --i: 3; }
-    .slot:nth-child(5) { --i: 4; }
 
     /* What opens eases in: dialogs, drawers and Rika's dock from below, menus from their edge. */
     :is(dialog[open], [role="dialog"], .dock) {

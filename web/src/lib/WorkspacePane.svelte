@@ -1,6 +1,7 @@
 <script lang="ts">
   import { provideWorkspaceContext, type PageHeadParts, type SaveStatus, type WorkspaceTrail } from "./workspaceContext.svelte";
   import type { Bootstrap } from "./api";
+  import type { Acts } from "./finding.svelte";
   import { isNoteKind, type NoteKind } from "./notes/place";
   import { BARE, externalViewFor, missingPack, navItem, viewEnabled, type AnyView, type NoteId, type NoteLink, type View } from "./workspace";
   import { activeModules } from "./modules.svelte";
@@ -12,7 +13,7 @@
   import Loader from "./Loader.svelte";
 
   /** One tab's page: the header the app draws for it (PageHead.svelte), then the page itself, which scrolls inside the pane. */
-  let { tabId, view, place, active, workspace, revision, epoch, initialJobId, open, onchange, onadd, onview, onopenjob, onitem, ontab, onpanel }: {
+  let { tabId, view, place, active, workspace, revision, acts, epoch, initialJobId, open, onchange, onadd, onview, onopenjob, onitem, ontab, onpanel }: {
     tabId: string;
     view: AnyView;
     /** The place the view belongs to (places.ts); null for Settings. */
@@ -20,6 +21,7 @@
     active: boolean;
     workspace: Bootstrap | null;
     revision: number;
+    acts: Acts;
     epoch: number;
     initialJobId: number | null;
     /** What this tab shows of Notes (its page, sheet, map …). */
@@ -73,7 +75,7 @@
     callSidebar: (byKey) => onpanel(byKey),
   });
 
-  let home: { focusSearch: () => void; edit: () => void; showModes: () => void } | undefined = $state();
+  let home: { askRika: () => void; showModes: () => void } | undefined = $state();
   let find: { handleKey: (event: KeyboardEvent) => boolean } | undefined = $state();
   let pipeline: { handleKey: (event: KeyboardEvent) => Promise<boolean> } | undefined = $state();
   let math: { handleKey: (event: KeyboardEvent) => boolean } | undefined = $state();
@@ -97,17 +99,16 @@
     if (isNoteKind(view)) return notes?.hasUnsavedChanges() ?? false;
     return false;
   }
-  /** Ctrl + Shift + Space: home's board is edited. Ctrl + Shift + M: its modes are shown. */
-  export function editHome() { home?.edit(); }
+  /** Ctrl + Shift + M: home's modes are shown. */
   export function showModes() { home?.showModes(); }
   /** Ctrl + T in full screen in Notes makes another one there; false anywhere else. */
   export async function makeInFull(): Promise<boolean> { return active && (await notes?.makeInFull() ?? false); }
   export async function handleKey(event: KeyboardEvent): Promise<boolean> {
     if (!active) return false;
-    // "/" asks Rika, whose field is home's own.
+    // "/" asks Rika, who sleeps on home.
     if (event.key === "/" && view === "today") {
       event.preventDefault();
-      home?.focusSearch();
+      home?.askRika();
       return true;
     }
     if (event.key === "]" && head.list?.toggle) {
@@ -123,7 +124,7 @@
 </script>
 
 {#snippet pending()}<Loader bind:this={loader} kind="view" label="rika! is waking up…" />{/snippet}
-<!-- Home's cards and Cram's panes stand on the backdrop itself. -->
+<!-- Home's words and Cram's panes stand on the backdrop itself. -->
 {#if !BARE.includes(view)}
   <PageHead {view} {place} {title} {trail} {status} {head} {onview} {onpanel} counts={{ queue: workspace?.counts?.queued, pipeline: workspace?.counts?.applications }} onrika={view === "rika" ? undefined : () => rika.show()} />
 {/if}
@@ -146,7 +147,7 @@
     <!-- The module is on but its pack is not loaded: its routes answer 409; say how to get it. -->
     <PackMissing id={view} label={navItem(view)?.label ?? view} {onview} />
   {:else if view === "today"}
-    <Home bind:this={home} {revision} {onview} {onopenjob} />
+    <Home bind:this={home} {revision} {acts} />
   {:else if view === "brain"}
     {#await import("./BrainPage.svelte")}{@render pending()}{:then { default: BrainPage }}
       <BrainPage {revision} {onview} />

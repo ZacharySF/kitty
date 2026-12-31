@@ -57,11 +57,11 @@ pub fn ident(path: &str, prefix: &str, suffix: &str) -> Option<i64> {
     (!bytes.is_empty() && bytes.len() <= 18 && bytes[0] != b'0' && bytes.iter().all(u8::is_ascii_digit)).then(|| digits.parse().ok()).flatten()
 }
 
-/// `/api/reminders/<id>[/complete|snooze|delete]`: the id and the action ("" for an edit).
+/// `/api/reminders/<id>[/complete|reopen|snooze|delete]`: the id and the action ("" for an edit).
 pub fn reminder_route(path: &str) -> Option<(i64, &str)> {
     let rest = path.strip_prefix("/api/reminders/")?;
     let (id, action) = match rest.split_once('/') {
-        Some((id, action)) if matches!(action, "complete" | "snooze" | "delete") => (id, action),
+        Some((id, action)) if matches!(action, "complete" | "reopen" | "snooze" | "delete") => (id, action),
         Some(_) => return None,
         None => (rest, ""),
     };

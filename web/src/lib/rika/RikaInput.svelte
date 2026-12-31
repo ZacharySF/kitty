@@ -5,21 +5,20 @@
   import { still } from "../motion";
   import { emptyDocument } from "../notesCanvas";
   import { bringsAddress, draggedText, onFiles } from "../dragged";
-  import { pastedPictures } from "../home/picture";
-  import Icon from "../Icon.svelte";
+    import Icon from "../Icon.svelte";
   import Select from "../ui/Select.svelte";
   import { SpaceHold } from "./hold";
   import { activeModules } from "../modules.svelte";
   import { brain, THINKING_LABELS, type Thinking } from "./brain.svelte";
   import { blindModel, modelOptions, nearestThinking, thinkingChoices } from "./models";
-  import { MOST, readFor, WORKS } from "./pictures";
+  import { MOST, pastedPictures, readFor, WORKS } from "./pictures";
   import { downloadLabel, voiceEnabled } from "./rika";
   import RikaMark from "./RikaMark.svelte";
   import RikaPictures from "./RikaPictures.svelte";
   import { rika } from "./session.svelte";
 
   /**
-   * Rika's field, at the foot of her page and of her dock, and home's. Type and press Enter (or the arrow) to ask;
+   * Rika's field, at the foot of her page and of her dock. Type and press Enter (or the arrow) to ask;
    * Shift Enter makes a line. It is one line and grows with its text to eight, then it scrolls. Pictures and text files
    * pasted or dropped on it come along: a picture small above the words, a text file as its words. Hold
    * Space to talk (a tap types a space): Rika listens while it is held and sends what you said when you let go; a very
@@ -27,15 +26,12 @@
    * pressed again; the microphone starts one directly. Both are the voice module's: without it Space types and there is
    * no microphone. Escape drops what is being said. While Rika listens or writes, the mark turns and the field's edge
    * takes the accent. Two quiet menus choose the model Rika talks on (Auto, the tier models by request, or one model of
-   * her brain's catalog) and how hard she thinks (the levels that model accepts). `large` is home's: taller, with the
-   * grain of the theme's colours; `onsent` runs once a request (typed or spoken) is on its way.
+   * her brain's catalog) and how hard she thinks (the levels that model accepts).
    *
    * When the pen comes over the words the field opens to a strip to draw on. The drawing goes along like a picture. An empty
    * strip closes once the pen has gone or something is typed.
    */
-  let { large = false, onsent }: { large?: boolean; onsent?: () => void } = $props();
   onMount(() => {
-    if (large) rika.error = "";
     brain.load().catch(() => {});
     brain.models().catch(() => {});
   });
@@ -105,10 +101,7 @@
       void rika.listen("command", typed);
     },
     latch: () => rika.latch(),
-    stop: () => {
-      rika.finish();
-      onsent?.();
-    },
+    stop: () => rika.finish(),
   });
   // Listening that ends elsewhere (Done in the transcript, an error) frees the next Space; a
   // dump started from the conversation or Ctrl K ends with the next Space like a latched one.
@@ -143,7 +136,7 @@
   // ------------------------------------------------ what is pasted, and what is dropped here
   /** Why something was not taken, until the next word or try. */
   let refused = $state("");
-  const said = $derived((rika.pictures.length || drawn ? blindModel(brain.catalog, current?.model ?? "") : "") || refused || (large ? rika.error : ""));
+  const said = $derived((rika.pictures.length || drawn ? blindModel(brain.catalog, current?.model ?? "") : "") || refused);
   function insert(text: string) {
     if (!input) return;
     input.setRangeText(text, input.selectionStart, input.selectionEnd, "end");
@@ -204,9 +197,7 @@
     refused = "";
     rika.draft = "";
     shut();
-    const sending = rika.say(text);
-    onsent?.();
-    if (!(await sending) && !rika.draft) rika.draft = text;
+    if (!(await rika.say(text)) && !rika.draft) rika.draft = text;
   }
   async function keydown(event: KeyboardEvent) {
     if (event.isComposing) return;
@@ -242,38 +233,33 @@
 </script>
 
 <svelte:window onkeyup={keyup} />
-<div class="rika-compose" class:large class:narrow class:stacked={narrow || tall} bind:clientWidth={width}><div class="room">
+<div class="rika-compose" class:narrow class:stacked={narrow || tall} bind:clientWidth={width}>
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div bind:this={box} class="rika-field" data-focus-box data-takes-files class:working={rika.streaming || listening} class:drawing={shown} class:wordless={shown && !rika.draft && !listening} data-streaming={String(rika.streaming)}
     data-listening={listening ? rika.voice.mode : undefined} onclick={(event) => { if (event.target === event.currentTarget) input?.focus(); }}
     onpaste={paste} ondragover={over} ondrop={drop}>
-    {#if large && !tall && !rika.pictures.length}<i class="grain" aria-hidden="true"></i>{/if}
     {#if rika.pictures.length}<div class="shown"><RikaPictures pictures={rika.pictures} onremove={remove} /></div>{/if}
-    {#if strip}<div class="strip" in:grows={{ from: rika.draft ? 0 : large ? 58 : 46 }} out:grows={{ from: rika.draft ? 0 : large ? 58 : 46 }} onintrostart={() => (shown = true)} onoutroend={() => (shown = false)}>
+    {#if strip}<div class="strip" in:grows={{ from: rika.draft ? 0 : 46 }} out:grows={{ from: rika.draft ? 0 : 46 }} onintrostart={() => (shown = true)} onoutroend={() => (shown = false)}>
         <Pad bind:doc={() => rika.drawing ?? EMPTY, (doc) => (rika.drawing = doc.elements.length ? doc : null)} label="Draw for Rika" onchange={() => input?.focus({ preventScroll: true })} ontap={() => { shut(); input?.focus(); return true; }} />
       </div>{/if}
-    <span class="mark"><RikaMark size={large ? 20 : 16} active={rika.streaming || listening} /></span>
+    <span class="mark"><RikaMark size={16} active={rika.streaming || listening} /></span>
     <textarea bind:this={input} bind:clientHeight={height} class="words" rows="1" bind:value={rika.draft} placeholder={heard} aria-label="Ask Rika" aria-busy={listening} spellcheck="false" autocomplete="off" oninput={() => { refused = ""; if (strip && !drawn) shut(); }} onkeydown={keydown}></textarea>
     <div class="tools">
       {#if current}
         <span class="choice model" class:auto={!current.model}><Select kind={models.length > 8 ? "search" : "list"} label="Model" value={current.model} options={models} onchange={setModel} /></span>
         <span class="choice thinking"><Select kind="list" label="Thinking" value={current.thinking} placeholder={THINKING_LABELS[current.thinking]} options={thinkingOptions} onchange={setThinking} /></span>
       {/if}
-      {#if voiceOn}<button type="button" class="icon-button" disabled={listening} aria-label="Brain dump" title="Brain dump: talk, then approve the plan" onclick={() => { void rika.listen("dump"); onsent?.(); }}><Icon name="voice" size={18} /></button>{/if}
-      <button type="button" class="button primary send" aria-label="Send" disabled={listening} onclick={() => void submit()}><Icon name="up" size={large ? 18 : 16} /></button>
+      {#if voiceOn}<button type="button" class="icon-button" disabled={listening} aria-label="Brain dump" title="Brain dump: talk, then approve the plan" onclick={() => void rika.listen("dump")}><Icon name="voice" size={18} /></button>{/if}
+      <button type="button" class="button primary send" aria-label="Send" disabled={listening} onclick={() => void submit()}><Icon name="up" size={16} /></button>
     </div>
     {#if said}<p class="wrong" role="alert">{said}</p>{/if}
   </div>
-</div></div>
+</div>
 
 <style>
   .rika-compose {
     --line: 22px;
     --one: 46px;
-  }
-  .large {
-    --line: 24px;
-    --one: 58px;
   }
   /* The mark, the words and the tools stand on one line; pictures above it and what went wrong under it take their own. */
   .rika-field {
@@ -306,14 +292,6 @@
     font-size: var(--fs-control);
     line-height: 1.4;
   }
-  /* On home it keeps the room of one line: longer, it lies over what is under it, so nothing there moves. */
-  .large .room {
-    height: calc(var(--one) + 2px);
-  }
-  .large .rika-field {
-    padding-left: 20px;
-    background: var(--solid-void);
-  }
   .rika-field:focus-within {
     border-color: var(--br-lineHot);
   }
@@ -329,7 +307,7 @@
     border-color: var(--hairline);
   }
   /* A little wider than her page's column. */
-  .rika-compose:not(.large, .narrow) .drawing {
+  .rika-compose:not(.narrow) .drawing {
     margin-inline: calc((100% - 760px) / 2);
   }
   .strip {
@@ -339,10 +317,7 @@
     margin: 0 -7px 0 -15px;
     border-radius: inherit;
   }
-  .large .strip {
-    margin-left: -20px;
-  }
-  .wordless > :is(.mark, .grain),
+  .wordless > .mark,
   .wordless .tools > :not(.send) {
     display: none;
   }
@@ -363,16 +338,6 @@
   .stacked .wordless {
     padding-bottom: 0;
   }
-  /* Home's: grain behind the words, fading out before the field's ends and its menus. */
-  .grain {
-    position: absolute;
-    inset: 0 38% 0 3%;
-    z-index: -1;
-    background: linear-gradient(90deg, transparent, var(--tile-1) 22%, var(--tile-5) 50%, var(--tile-2) 78%, transparent);
-    mask: var(--dither-grain);
-    opacity: 0.5;
-    pointer-events: none;
-  }
   /* The field box is the label, not the input, so the words never sit in a second box: this outranks the app's shared
      field styles. */
   :global(:root:root body) .rika-field textarea.words {
@@ -387,9 +352,6 @@
     font: var(--fs-subheading) / var(--line) var(--font-ui);
     field-sizing: content;
     resize: none;
-  }
-  :global(:root:root body) .large textarea.words {
-    font-size: 16px;
   }
   /* One line, whatever is heard. */
   textarea::placeholder {
@@ -448,10 +410,6 @@
     margin-left: 2px;
     padding: 0;
   }
-  :global(:root body) .large .button.send {
-    width: 48px;
-    height: 44px;
-  }
   /* In a narrow place (her dock, a phone), and once there are more words than a line, the words keep the whole line; the
      rest stands under them. */
   .stacked .rika-field {
@@ -459,9 +417,6 @@
   }
   .narrow {
     --one: 44px;
-  }
-  .large.narrow .room {
-    height: 87px;
   }
   :global(:root:root body) .stacked textarea.words {
     flex-basis: calc(100% - 40px);
@@ -476,9 +431,6 @@
   }
   .stacked .tools > :global(button:first-of-type) {
     margin-left: auto;
-  }
-  .narrow .grain {
-    inset: 0 3% 40%;
   }
   :global(:root body) .stacked .button.send {
     width: 36px;
