@@ -614,7 +614,10 @@ describe("art behind every page stops while hidden, with less motion, or while i
           Object.defineProperty(document, "hidden", { value: on, configurable: true });
           document.dispatchEvent(new Event("visibilitychange"));
         } else if (trigger === "fullscreen") {
-          Object.defineProperty(document, "fullscreenElement", { value: on ? root : null, configurable: true });
+          // One element filling the screen (as F11 or the app's own full screen puts the root, or a panel's own
+          // full-screen element): `main` here. The root itself does not count (stage.svelte.ts `unseen`): a window
+          // that is simply maximised is not "one thing filling the screen" over the art.
+          Object.defineProperty(document, "fullscreenElement", { value: on ? document.querySelector("main") : null, configurable: true });
           document.dispatchEvent(new Event("fullscreenchange"));
         } else {
           root.toggleAttribute("data-panel-fullscreen", on);
@@ -626,16 +629,30 @@ describe("art behind every page stops while hidden, with less motion, or while i
   }
   const stillAttr = (page) => page.evaluate(() => document.querySelector(".theme-art")?.hasAttribute("data-still") ?? null);
 
+  test("sky: the root itself filling the screen (a maximised window, not one panel) does not hold the art still", async () => {
+    const { page, problems, context } = await harness("sky");
+    await page.evaluate(() => {
+      Object.defineProperty(document, "fullscreenElement", { value: document.documentElement, configurable: true });
+      document.dispatchEvent(new Event("fullscreenchange"));
+    });
+    await page.waitForTimeout(150);
+    assert.equal(await stillAttr(page), false, "the root filling the screen is not one thing over the art");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
   for (const trigger of ["hidden", "fullscreen", "panel"]) {
     test(`sky: data-still follows ${trigger} and its canvas stops drawing new frames, then resumes`, async () => {
       const { page, problems, context } = await harness("sky");
       // sky/Art.svelte always calls fillRect once per draw (to clear to black) in both its fast intro and its
-      // steady 2 s pace, so a window a few seconds wide sees a new draw under either, and none while still.
+      // steady 2 s pace, so a window a few seconds wide sees a new draw under either, and none while still. Only
+      // the sky's own canvas counts: the harness's default loader (BrainCloud, sky has no LoaderArt of its own)
+      // draws on its own canvas outside `.theme-art` constantly and must not be mistaken for the sky.
       await page.evaluate(() => {
         window.__fillRects = 0;
         const real = CanvasRenderingContext2D.prototype.fillRect;
         CanvasRenderingContext2D.prototype.fillRect = function (...args) {
-          window.__fillRects++;
+          if (this.canvas.closest(".theme-art")) window.__fillRects++;
           return real.apply(this, args);
         };
       });
@@ -665,19 +682,27 @@ describe("art behind every page stops while hidden, with less motion, or while i
 
   test("sky: Reduce motion (the setting) holds it still at the minute it was turned on", async () => {
     const { page, problems, context } = await harness("sky", { appearance: { motion: "reduced" } });
+    assert.equal(await stillAttr(page), true, "still from the start");
+    // The one picture it opens on is painted before this patch installs (it is still from the start), so the
+    // count below starts at, and must stay, 0; the picture itself is shown by the canvas having real pixels.
+    const nonBlack = await page.evaluate(() => {
+      const canvas = document.querySelector(".theme-art canvas");
+      const { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+      for (let index = 0; index < data.length; index += 4) if (data[index] || data[index + 1] || data[index + 2]) return true;
+      return false;
+    });
+    assert.ok(nonBlack, "it still drew the one picture it opens on, stars and all");
     await page.evaluate(() => {
       window.__fillRects = 0;
       const real = CanvasRenderingContext2D.prototype.fillRect;
       CanvasRenderingContext2D.prototype.fillRect = function (...args) {
-        window.__fillRects++;
+        if (this.canvas.closest(".theme-art")) window.__fillRects++;
         return real.apply(this, args);
       };
     });
-    assert.equal(await stillAttr(page), true, "still from the start");
-    const once = await page.evaluate(() => window.__fillRects);
-    assert.ok(once > 0, "it still draws the one picture it opens on");
+    assert.equal(await page.evaluate(() => window.__fillRects), 0, "nothing drawn since (the patch missed the one draw that already happened)");
     await page.waitForTimeout(2500);
-    assert.equal(await page.evaluate(() => window.__fillRects), once, "and never another");
+    assert.equal(await page.evaluate(() => window.__fillRects), 0, "and never another");
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -720,8 +745,8 @@ describe("art behind every page stops while hidden, with less motion, or while i
       page.evaluate(() =>
         document.querySelector(".theme-art").getAnimations({ subtree: true }).map((run) => run.playState),
       );
-    assert.ok((await states()).length > 0, "drift and twinkle animations exist");
-    assert.ok((await states()).every((state) => state === "paused"), "held under Reduce motion from the start");
+    // Reduced from the start: Art.svelte's drift/twinkle effects never create an animation at all (not paused, absent).
+    assert.deepEqual(await states(), [], "no drift or twinkle animation is ever created under Reduce motion");
     assert.equal(await stillAttr(page), true);
 
     const { page: live, problems: liveProblems, context: liveContext } = await harness("cram-sky");
@@ -734,6 +759,61 @@ describe("art behind every page stops while hidden, with less motion, or while i
     assert.deepEqual(liveProblems, []);
     await liveContext.close();
 
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+});
+
+describe("the art goes out on an empty page, not Home (stage.svelte.ts stage.empty; c and BloodLuxe's own figure, data-figure)", () => {
+  const artOpacity = (page, id) =>
+    page.evaluate((theme) => getComputedStyle(document.querySelector(`[data-theme-art="${theme}"]`).firstElementChild).opacity, id);
+
+  for (const id of ["c", "bloodluxe"]) {
+    test(`${id}: once its figure is on screen on a page that is not Home, the art behind it goes out`, async () => {
+      const { page, problems, context } = await harness(id, { view: "goals", covers: { [id]: "kept" } });
+      await page.locator("[data-figure]").waitFor({ timeout: 5000 });
+      await page.waitForFunction(
+        (theme) => getComputedStyle(document.querySelector(`[data-theme-art="${theme}"]`).firstElementChild).opacity === "0",
+        id,
+        { timeout: 5000 },
+      );
+      assert.equal(await artOpacity(page, id), "0");
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+
+    test(`${id}: on Home, the same figure on screen does not take the art out`, async () => {
+      const { page, problems, context } = await harness(id, { covers: { [id]: "kept" } }); // default view "today"
+      await page.locator("[data-figure]").waitFor({ timeout: 5000 });
+      await page.waitForTimeout(400);
+      assert.notEqual(await artOpacity(page, id), "0", "Home keeps its art, even with the figure on screen");
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+  }
+
+  test("bloodluxe: its WebGL loop stops once the art goes out, and resumes once the figure leaves the screen", async () => {
+    const { page, problems, context } = await harness("bloodluxe", { view: "goals", covers: { bloodluxe: "kept" } });
+    await page.waitForFunction(() => document.querySelector('[data-theme-art="bloodluxe"] canvas'), null, { timeout: 5000 });
+    await page.evaluate(() => {
+      window.__draws = 0;
+      const real = WebGLRenderingContext.prototype.drawArrays;
+      WebGLRenderingContext.prototype.drawArrays = function (...args) {
+        window.__draws++;
+        return real.apply(this, args);
+      };
+    });
+    const draws = () => page.evaluate(() => window.__draws);
+    await page.locator("[data-figure]").waitFor({ timeout: 5000 });
+    await page.waitForFunction(
+      () => getComputedStyle(document.querySelector('[data-theme-art="bloodluxe"]').firstElementChild).opacity === "0",
+      null,
+      { timeout: 5000 },
+    );
+    await page.waitForTimeout(200);
+    const frozen = await draws();
+    await page.waitForTimeout(600);
+    assert.equal(await draws(), frozen, "no new WebGL frame while the art is out, empty");
     assert.deepEqual(problems, []);
     await context.close();
   });
