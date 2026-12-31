@@ -35,9 +35,12 @@
     at = here;
   }
   function left() { near = false; at = ""; }
-  /** After a choice at the foot he writes on. */
+  /** A list or menu of the foot that closes gives the keyboard to its button; here he writes on. */
   let page: HTMLElement;
-  const write = () => tick().then(() => page.querySelector("textarea")?.focus());
+  function back(event: FocusEvent) {
+    if ((event.relatedTarget as Element | null)?.closest(".kitty-popover") && !(event.target as Element).closest(".kitty-popover"))
+      void tick().then(() => page.querySelector("textarea")?.focus());
+  }
 
   /** What could not be saved says so once and stays; asked again, it is let go. */
   let told: QuickDraft | null = null;
@@ -131,12 +134,12 @@
             {/each}
           </div>
         {/if}
-        <footer class:near class:filed={open.subject !== null}>
-          <ClassPicker value={open.subject} onchange={(subject_id) => { void open.set({ subject_id }); write(); }} variant="chip" />
+        <footer onfocusin={back} class:near class:filed={open.subject !== null}>
+          <ClassPicker value={open.subject} onchange={(subject_id) => void open.set({ subject_id })} variant="chip" />
           <OverflowMenu label="Note actions" items={[
-            { label: open.pinned ? "Unpin" : "Pin to top", onselect: () => { void open.set({ pinned: !open.pinned }); write(); } },
+            { label: open.pinned ? "Unpin" : "Pin to top", onselect: () => void open.set({ pinned: !open.pinned }) },
             { separator: true, label: "Colour" },
-            ...TINTS.map((tint) => ({ label: tint[0].toUpperCase() + tint.slice(1), checked: open.tint === tint, onselect: () => { void open.set({ tint }); write(); } })),
+            ...TINTS.map((tint) => ({ label: tint[0].toUpperCase() + tint.slice(1), checked: open.tint === tint, onselect: () => void open.set({ tint }) })),
             { separator: true },
             { label: "Delete…", danger: true, onselect: () => void remove() },
           ]} />
