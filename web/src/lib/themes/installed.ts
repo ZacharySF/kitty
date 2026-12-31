@@ -5,9 +5,12 @@
  */
 import { DEFAULT_THEME, THEMES } from "./catalog.ts";
 
+/** Every theme this computer can wear: Your desktop only where the `desktop` says how it looks. */
+export const themesHere = (desktop: object | null) => THEMES.filter((theme) => theme.id !== "desktop" || desktop);
+
 /** The themes to offer, in the catalogue's order. */
-export function shownThemes(installed: readonly string[], active: string) {
-  return THEMES.filter((theme) => theme.id === DEFAULT_THEME || theme.id === active || installed.includes(theme.id));
+export function shownThemes(installed: readonly string[], active: string, desktop: object | null = null) {
+  return themesHere(desktop).filter((theme) => theme.id === DEFAULT_THEME || theme.id === active || installed.includes(theme.id));
 }
 
 /** `installed` with `id` added or taken out, in the catalogue's order; names this build does not know are kept. */

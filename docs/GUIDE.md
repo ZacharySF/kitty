@@ -330,10 +330,27 @@ but the module selection and the model form saves as you change it.
 
 Settings → Look shows the themes you keep; **Choose themes** picks which. The kept ones
 are also what Ctrl + Y slides through. **Black** is the default and needs no download;
-turning on another downloads the Themes pack once. SPEED and BloodLuxe are light, the rest
+turning on another downloads the Themes pack once. SPEED is light, the rest
 dark. A theme changes colours, surfaces, corners and art, never the layout, and its text
 stays readable (WCAG AA) over its own backdrop. **Theme ornaments** turns off its marks and
 window frame but keeps its colours.
+
+Five themes show behind every page, not only behind Home:
+
+- **CRAM's sky**: the night sky of CRAM, with Saturn turning and a shooting star now and then.
+- **The sky outside**: the stars as they stand at this minute, looking north, turning round
+  Polaris. **Seen from**, under the themes while this one is worn, takes a city or
+  `latitude, longitude`; left empty it is the city your computer's time zone is named after. A
+  shared build never carries it.
+- **Your desktop**: the colours and the transparency that skwd-theme gives your terminal, the
+  moment the terminal has them, over your wallpaper. It is offered only where those files are
+  (`~/.local/state/skwd-theme/`).
+- **c** and **BloodLuxe**: the albums' own covers. rika! does not come with them: the first time
+  you turn one on, your computer fetches its cover from Apple Music and keeps it in `data/looks/`
+  in your workspace. Without a connection the theme wears its colours alone and says so.
+
+What moves in them stops while the window is hidden, while one thing fills the screen, and with
+Motion off.
 
 **Motion** is Off, Calm or Lively. Lively downloads the Animations pack: pages rise into
 place and the marker of where you are slides. Off stops every animation, and so does the

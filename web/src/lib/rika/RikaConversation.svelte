@@ -11,6 +11,7 @@
   import RikaPictures from "./RikaPictures.svelte";
   import RikaPlan from "./RikaPlan.svelte";
   import { conversationBlocks, costLabel, difference, saysOnlyWhatItDid, talkClock, usageReadout, voiceEnabled, type RikaMessage } from "./rika";
+  import { themeMotif } from "../themes/motif.svelte";
   import { rika } from "./session.svelte";
 
   /**
@@ -92,6 +93,10 @@
       {#if !rikaFocus.item}<div role="group" aria-label="Suggestions">
           {#each SUGGESTIONS as suggestion (suggestion)}<button type="button" class="button" disabled={rika.streaming} onclick={() => void rika.send(suggestion)}>{suggestion}</button>{/each}
         </div>{/if}
+      {#if themeMotif.module?.figure && themeMotif.module.EmptyArt}
+        {@const Figure = themeMotif.module.EmptyArt}
+        <span class="figure-art" aria-hidden="true"><Figure /></span>
+      {/if}
     </div>
   {/if}
   <ol>
@@ -247,6 +252,10 @@
     gap: 14px;
     padding-block: 9vh 4vh;
     text-align: center;
+  }
+  /* In the middle of the page, well below what can be pressed. */
+  .figure-art {
+    margin-top: calc(18.7vh - 14px);
   }
   .empty div {
     display: flex;

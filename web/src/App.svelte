@@ -35,6 +35,7 @@
   import { buildStore, previewLook, setTheme } from "./lib/build.svelte";
   import ThemeCarousel from "./lib/themes/ThemeCarousel.svelte";
   import { getTheme } from "./lib/themes/catalog";
+  import { desktop } from "./lib/themes/desktopLook.svelte";
   import { shownThemes } from "./lib/themes/installed";
   import PetalDrift from "./lib/PetalDrift.svelte";
   import ThemeLayer from "./lib/themes/ThemeLayer.svelte";
@@ -440,7 +441,7 @@
     event.preventDefault();
     event.dataTransfer!.dropEffect = "none";
   }
-  const carouselThemes = $derived(shownThemes(buildStore.build.ui.themes.installed, getTheme(buildStore.build.theme.base).id));
+  const carouselThemes = $derived(shownThemes(buildStore.build.ui.themes.installed, getTheme(buildStore.build.theme.base).id, desktop.look));
   /** Ctrl + O: every tab as a card to pick from. Ctrl + Y: the theme carousel. */
   let overview = $state(false);
   let carousel = $state(false);
@@ -522,7 +523,7 @@
 
 <svelte:window onpopstate={readRoute} onhashchange={readRoute} onkeydown={keyboard} ondragover={refuseDrop} />
 <svelte:head><title>{tabLabels.find(tab => tab.id === activeId)?.label} · rika!</title></svelte:head>
-<ThemeLayer />
+<ThemeLayer {view} />
 {#if view === "today" && buildStore.build.ui.appearance.background === "petals"}<PetalDrift />{/if}
 <a href="#main-content" class="skip-link">Skip to content</a>
 <div class="shell" style:margin-right={buildStore.editorRoom ? `${buildStore.editorRoom}px` : undefined}>

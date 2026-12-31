@@ -1,0 +1,57 @@
+/* Black's type, sizes and card colours, for Black itself and for every theme drawn on it (contract.ts `through`).
+   Type is TeX Gyre Heros, an open Helvetica. */
+@font-face {
+  font-family: "TeX Gyre Heros";
+  src: url("./fonts/heros-regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "TeX Gyre Heros";
+  src: url("./fonts/heros-bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Helvetica draws small: every size is a step over the shared ones. */
+:root:is([data-theme="kitty"], [data-theme-through]) {
+  --font-ui: "TeX Gyre Heros", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --fs-title: 19px;
+  --fs-heading: 17px;
+  --fs-subheading: 15.5px;
+  --fs-label: 13px;
+  --fs-control: 14px;
+  --fs-chrome: 12px;
+}
+:root:is([data-theme="kitty"], [data-theme-through]) body {
+  font-size: 15px;
+}
+/* Text size: Larger is one step up from Standard. */
+:root:is([data-theme="kitty"], [data-theme-through])[data-density="comfortable"] {
+  --fs-title: 20px;
+  --fs-heading: 18px;
+  --fs-subheading: 16.5px;
+  --fs-label: 14px;
+  --fs-control: 15px;
+  --fs-chrome: 13px;
+}
+:root:is([data-theme="kitty"], [data-theme-through])[data-density="comfortable"] body {
+  font-size: 16px;
+}
+/* Blossom, sky, mint, violet, amber, coral: Black's, and of the skies that have no six of their own. */
+:root:is([data-theme="kitty"], [data-theme="cram-sky"], [data-theme="sky"]) {
+  --tile-1: #ff7eb6;
+  --tile-2: #6cc8ff;
+  --tile-3: #5ee6a8;
+  --tile-4: #b18cff;
+  --tile-5: #ffc15e;
+  --tile-6: #ff8a65;
+  --hue-1: var(--tile-1);
+  --hue-2: var(--tile-2);
+  --hue-3: var(--tile-3);
+  --hue-4: var(--tile-4);
+  --hue-5: var(--tile-5);
+  --hue-6: var(--tile-6);
+}

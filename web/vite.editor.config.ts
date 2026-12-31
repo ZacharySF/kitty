@@ -27,7 +27,7 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: /^\.\.\/live$/, replacement: at("src/editor/live.ts") },
-      { find: /^\.\/(?:aero|blossom|bloodluxe|c|halfblood|liquid-glass|pretti|red|scythe|speed)$/, replacement: at("src/editor/noTheme.ts") },
+      { find: /^\.\/(?:aero|blossom|bloodluxe|c|halfblood|liquid-glass|pretti|red|scythe|speed|cram-sky|sky|desktop)$/, replacement: at("src/editor/noTheme.ts") },
       { find: /^(?:\.\.\/)+vendor\/internships\/index\.js$/, replacement: at("src/editor/kit.js") },
     ],
   },

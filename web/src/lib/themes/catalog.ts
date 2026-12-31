@@ -1,10 +1,33 @@
-import type { Surface, ThemeId, ThemeTokens } from "./contract";
+import type { Palette, Surface, ThemeId, ThemeTokens } from "./contract";
 
 /* Theme tokens and lookup only: no DOM, so it loads in Node tests. The contract lives in
    contract.ts; applying a theme and loading its motif module live in index.ts. */
 export type { Palette, ThemeId, ThemeTokens } from "./contract";
 
 const OPAQUE: Surface["alpha"] = { panel: 100, inset: 100, raised: 100 };
+
+/** Black's roles and its lightness ramp: what the themes drawn on Black begin from. */
+const BLACK: Palette = {
+  void: "#000000",
+  panel: "#161617",
+  inset: "#0b0b0c",
+  raised: "#1d1d1f",
+  line: "#2c2c2e",
+  lineHot: "#f5f5f7",
+  ink: "#f5f5f7",
+  mute: "#a1a1a6",
+  dim: "#86868b",
+  structure: "#d2d2d7",
+  signal: "#f5f5f7",
+  go: "#d2d2d7",
+  reference: "#d2d2d7",
+  caution: "#d2d2d7",
+  alternate: "#a1a1a6",
+  danger: "#ff6961",
+};
+const GREYS: ThemeTokens["graph"] = ["#f5f5f7", "#d2d2d7", "#a1a1a6", "#86868b", "#6e6e73", "#48484a"];
+/** Smoked glass: a card holds this much of its colour, so what lies behind it stays sharp (engine.css `--smoke`). */
+const SMOKE: Surface["alpha"] = { panel: 72, inset: 55, raised: 86 };
 
 /**
  * Editor accents/backgrounds follow their upstream palettes; secondary UI text
@@ -239,25 +262,8 @@ export const THEMES: readonly ThemeTokens[] = [
     id: "kitty",
     label: "Black",
     scheme: "dark",
-    roles: {
-      void: "#000000",
-      panel: "#161617",
-      inset: "#0b0b0c",
-      raised: "#1d1d1f",
-      line: "#2c2c2e",
-      lineHot: "#f5f5f7",
-      ink: "#f5f5f7",
-      mute: "#a1a1a6",
-      dim: "#86868b",
-      structure: "#d2d2d7",
-      signal: "#f5f5f7",
-      go: "#d2d2d7",
-      reference: "#d2d2d7",
-      caution: "#d2d2d7",
-      alternate: "#a1a1a6",
-      danger: "#ff6961",
-    },
-    graph: ["#f5f5f7", "#d2d2d7", "#a1a1a6", "#86868b", "#6e6e73", "#48484a"],
+    roles: BLACK,
+    graph: GREYS,
     shadow: "#000000",
     surface: { style: "glass", alpha: { panel: 78, inset: 66, raised: 86 }, radius: 12 },
     focus: "ring",
@@ -431,37 +437,38 @@ export const THEMES: readonly ThemeTokens[] = [
     backdrop: "grain",
   },
   {
-    // c (c/): an engraving on black. Bone-white hairlines, rope and knot borders,
-    // blood red as the accent and a rare muted teal.
+    // Lucy Bedroque's c (c/): its cover behind every page, as wide as the window and two screens tall. Every colour is
+    // measured from it; the six data colours are as light as black words on them need.
     id: "c",
     label: "c",
     scheme: "dark",
     roles: {
-      void: "#0b0a0c",
-      panel: "#151215",
-      inset: "#0e0c0f",
-      raised: "#1e1a1e",
-      line: "#5a5257",
-      lineHot: "#ece6e2",
-      ink: "#efeae6",
-      mute: "#c2b9b6",
-      dim: "#a09593",
-      structure: "#ddd5d1",
-      signal: "#c42f3d",
-      go: "#7fa7a0",
-      reference: "#a9b8c9",
-      caution: "#cfa86c",
-      alternate: "#b0708c",
-      danger: "#e65a66",
+      void: "#0b0b0b",
+      panel: "#171616",
+      inset: "#0b0b0b",
+      raised: "#1f1d1d",
+      line: "#2b2a2a",
+      lineHot: "#f1eded",
+      ink: "#f1eded",
+      mute: "#a89f9f",
+      dim: "#a89f9f",
+      structure: "#f1eded",
+      signal: "#f1eded",
+      go: "#f1eded",
+      reference: "#f1eded",
+      caution: "#f1eded",
+      alternate: "#a89f9f",
+      danger: "#ff6961",
     },
-    // Blood, bone, old gold, the one teal, rose, ash.
-    graph: ["#d6404d", "#ece6e2", "#c9a86a", "#7fa7a0", "#b0708c", "#8d8582"],
+    graph: ["#d9d4d4", "#988787", "#bb5551", "#a7615e", "#597c6b", "#93668d"],
     shadow: "#000000",
-    surface: { style: "frame", alpha: OPAQUE, radius: 1 },
-    focus: "glow",
-    selection: "wash",
+    one: { fill: "#842324", ink: "#f1eded" },
+    surface: { style: "glass", alpha: { panel: 82, inset: 68, raised: 86 }, radius: 12 },
+    focus: "ring",
+    selection: "pill",
     motion: "calm",
-    backdrop: "nebula",
+    backdrop: "plain",
+    through: true,
   },
   {
     // red (red/): stark black and white, one blood-red brush. Black blocks inside a
@@ -531,37 +538,38 @@ export const THEMES: readonly ThemeTokens[] = [
     backdrop: "nebula",
   },
   {
-    // BloodLuxe: cream luxe paper rimmed in black over a marbled red, white and blue sky
-    // and a grass field, inside a barbed-wire frame; blood-red accent and drips (bloodluxe/).
+    // slayr's BloodLuxe (bloodluxe/): the upper half of its cover on every page, its marbled sky flowing. Every colour is
+    // measured from it, the one button is the red of its title.
     id: "bloodluxe",
     label: "BloodLuxe",
-    scheme: "light",
+    scheme: "dark",
     roles: {
-      void: "#f7ede1",
-      panel: "#fffaf2",
-      inset: "#f3e6d8",
-      raised: "#fffdf8",
-      line: "#b98d8a",
-      lineHot: "#120708",
-      ink: "#1f0b0e",
-      mute: "#5a3338",
-      dim: "#74494f",
-      structure: "#8e0a1f",
-      signal: "#c8102e",
-      go: "#23801a",
-      reference: "#2546c4",
-      caution: "#a34a06",
-      alternate: "#c03f7c",
-      danger: "#a3001a",
+      void: "#0a0708",
+      panel: "#171314",
+      inset: "#0a0708",
+      raised: "#1f1a1b",
+      line: "#2b2827",
+      lineHot: "#f7efe6",
+      ink: "#f7efe6",
+      mute: "#b3a59c",
+      dim: "#b3a59c",
+      structure: "#f7efe6",
+      signal: "#f7efe6",
+      go: "#f7efe6",
+      reference: "#f7efe6",
+      caution: "#f7efe6",
+      alternate: "#b3a59c",
+      danger: "#ff6961",
     },
-    // Blood red, royal blue, grass green, flame orange, rose pink, tan.
-    graph: ["#d3203b", "#2546c4", "#2f9e1f", "#f2771a", "#e8609c", "#9a6a3a"],
-    shadow: "#3a0a12",
-    surface: { style: "paper", alpha: OPAQUE, radius: 16 },
-    focus: "bracket",
+    graph: ["#fe0103", "#f38414", "#e95797", "#855cdd", "#56b404", "#2e69ff"],
+    shadow: "#000000",
+    one: { fill: "#d2020e", ink: "#ffffff" },
+    surface: { style: "glass", alpha: { panel: 80, inset: 66, raised: 86 }, radius: 12 },
+    focus: "ring",
     selection: "pill",
     motion: "calm",
-    backdrop: "grain",
+    backdrop: "plain",
+    through: true,
   },
   {
     // half blood: storybook heraldry in flat bold colour. Night-navy panels edged in bone
@@ -596,7 +604,92 @@ export const THEMES: readonly ThemeTokens[] = [
     motion: "snappy",
     backdrop: "plain",
   },
+  {
+    // The night sky of the owner's CRAM (cram-sky/): Saturn, a far black hole, stars that drift. Black on CRAM's ground.
+    id: "cram-sky",
+    label: "CRAM's sky",
+    scheme: "dark",
+    roles: { ...BLACK, void: "#000103" },
+    graph: GREYS,
+    shadow: "#000000",
+    surface: { style: "glass", alpha: SMOKE, radius: 12 },
+    focus: "ring",
+    selection: "pill",
+    motion: "calm",
+    backdrop: "plain",
+    through: true,
+  },
+  {
+    // The real stars over a chosen place at this minute (sky/), turning round Polaris. Black, but for them.
+    id: "sky",
+    label: "The sky outside",
+    scheme: "dark",
+    roles: BLACK,
+    graph: GREYS,
+    shadow: "#000000",
+    surface: { style: "glass", alpha: SMOKE, radius: 12 },
+    focus: "ring",
+    selection: "pill",
+    motion: "calm",
+    backdrop: "plain",
+    through: true,
+  },
+  // The wallpaper's colours the moment the terminal has them, over the wallpaper itself (desktop/). These are one
+  // wallpaper's, until the desktop says what it looks like now (desktopLook.svelte.ts).
+  dressed({
+    surface: "#111318", surfaceLow: "#1a1c20", surfaceHigh: "#282a2f", text: "#e2e2e8", textMuted: "#c3c6d2", secondary: "#b8c7e6", outlineVariant: "#434750",
+    accent: "#a9c7ff", accentText: "#003063", error: "#ffb4ab", warning: "#f6ff8f", success: "#8fffbe", info: "#8ff6ff", magenta: "#ff8fe3", red: "#ffa28f", blue: "#8fa2ff",
+    opacity: 0.78, wallpaper: null,
+  }),
 ];
+
+/** How the desktop looks now, as the server reads it: the bar's and the terminal's colours and how see-through they are. */
+export type DesktopLook = Record<
+  "surface" | "surfaceLow" | "surfaceHigh" | "text" | "textMuted" | "secondary" | "outlineVariant" | "accent" | "accentText"
+  | "error" | "warning" | "success" | "info" | "magenta" | "red" | "blue", string
+> & { opacity: number; /** Another value for another picture; null without one. */ wallpaper: string | null };
+
+/** Your desktop in the colours of `look`. */
+function dressed(look: DesktopLook): ThemeTokens {
+  const [, r, g, b] = /^#(..)(..)(..)$/.exec(look.surface)!.map((part) => parseInt(part, 16));
+  return {
+    id: "desktop",
+    label: "Your desktop",
+    scheme: 0.299 * r + 0.587 * g + 0.114 * b > 127 ? "light" : "dark",
+    roles: {
+      void: look.surface,
+      panel: look.surfaceLow,
+      inset: look.surface,
+      raised: look.surfaceHigh,
+      line: look.outlineVariant,
+      lineHot: look.text,
+      ink: look.text,
+      mute: look.textMuted,
+      dim: look.textMuted,
+      structure: look.secondary,
+      signal: look.text,
+      go: look.success,
+      reference: look.secondary,
+      caution: look.warning,
+      alternate: look.textMuted,
+      danger: look.error,
+    },
+    graph: [look.info, look.warning, look.red, look.magenta, look.success, look.blue],
+    shadow: "#000000",
+    one: { fill: look.accent, ink: look.accentText },
+    // Corners as his windows have them.
+    surface: { style: "glass", alpha: SMOKE, radius: 8 },
+    focus: "ring",
+    selection: "pill",
+    motion: "calm",
+    backdrop: "plain",
+    through: true,
+  };
+}
+/** Your desktop takes the colours of `look` from now on: a new entry in the old one's place, so what holds the old one sees that it is another. */
+export function wearDesktop(look: DesktopLook): void {
+  (THEMES as ThemeTokens[])[THEMES.findIndex((theme) => theme.id === "desktop")] = dressed(look);
+}
 
 /** First launch, and any saved id that no longer exists, open on Kitty. */
 export const DEFAULT_THEME: ThemeId = "kitty";

@@ -14,7 +14,10 @@ import type { RoleToken } from "../buildCore";
  *      opacity over the backdrop and its corner radius;
  *    - `focus`, `selection`, `motion`: which focus ring, selection fill and motion style
  *      the theme uses;
- *    - `backdrop`: the generic ground under every surface (nebula, grain or plain).
+ *    - `backdrop`: the generic ground under every surface (nebula, grain or plain);
+ *    - `through`: the art shows behind every page. Pages then have no ground of their own (or the
+ *      `--page-fill` the theme gives them), words that stand straight on the art get darkness
+ *      from behind (`--halo`), and the type is Black's.
  *    The tokens become `--*` custom properties and `data-theme-*` attributes on `<html>`;
  *    `engine.css` (imported by main.ts right after styles.css) turns those into the shared
  *    presets, so a theme without a module is already more than a colour swap.
@@ -32,27 +35,32 @@ import type { RoleToken } from "../buildCore";
  *      `engine.css` (`--font-title`, `--place-fill`, `--primary-fill`, `--overlay-fill`,
  *      `--bullet`…). Then what no token says: an ornament on every pane
  *      (`.pane::after`), checkbox ticks, the focus ornament (`.theme-focus`);
- *    - `Art`: background art drawn once behind every surface (`ThemeLayer.svelte`);
+ *    - `Art`: background art drawn once behind every surface (`ThemeLayer.svelte`). It learns
+ *      which page is open and whether it may move from `stage` (`stage.svelte.ts`);
  *    - `EmptyArt`: the illustration in every `EmptyState` (default: the sleeping cat);
  *    - `LoaderArt`: the art in view-level `Loader`s (default: the cat's glowing eyes).
  *    Once loaded, `<html data-theme-motif="<id>">` is set.
  *
  * Hard rules:
  * - **One text face.** A theme may name a display face of its own for page titles
- *   (`--font-title`) and nothing else; what you read stays in the app's face. Kitty, the default, alone replaces it (its Helvetica, design labs).
+ *   (`--font-title`) and nothing else; what you read stays in the app's face. Black, the default, alone replaces it (its
+ *   Helvetica, design labs), and the themes drawn on it (`through`) keep Black's.
  * - **The layout stays.** A drawn window frame steps the shell inside it (`--shell-inset`,
  *   not on a phone); nothing else a theme does moves, covers or hides anything, a focus ring
  *   least of all.
  * - **Motion yields.** Every animation and transition a theme adds runs on `--motion-ms`
  *   / `--motion-ease` or stops under `:root[data-motion="reduced"]` and
  *   `prefers-reduced-motion: reduce` (`engine.css` zeroes the tokens and the global rule in
- *   `styles.css` stops animations). No filter or blur animates, and art behind an open page
- *   is paused (ThemeLayer).
+ *   `styles.css` stops animations). What a script moves stops while `stage.still`: with less
+ *   motion, while the window is hidden and while one thing fills the screen. No filter or blur
+ *   animates, and art that shows behind Home alone is paused behind an open page (ThemeLayer).
  * - **Contrast budget.** Surfaces keep at least `MIN_SURFACE_ALPHA`% fill, and backdrop art
  *   stays quiet enough that `ink`, `mute` and `dim` text, selected and pressed controls
  *   pass WCAG AA on every surface over the brightest backdrop pixel
  *   (tests/themes.browser.test.mjs checks each theme).
- * - **Original art only.** Motifs are drawn for rika!, as CSS and SVG; never traced.
+ * - **Real art or our own, never a redrawing.** Motifs are drawn for rika!, as CSS and SVG, and never
+ *   traced. The owner lets c and BloodLuxe wear their album covers (Dec 29, 2026): the computer fetches
+ *   the cover once and cuts it there; the repository holds places, masks and colours, no pixel of a cover.
  */
 
 export type ThemeId =
@@ -73,7 +81,10 @@ export type ThemeId =
   | "pretti"
   | "bloodluxe"
   | "halfblood"
-  | "aero";
+  | "aero"
+  | "cram-sky"
+  | "sky"
+  | "desktop";
 
 export type Palette = Record<RoleToken, string>;
 
@@ -127,6 +138,10 @@ export type ThemeTokens = {
   selection: SelectionStyle;
   motion: MotionStyle;
   backdrop: Backdrop;
+  /** The one button and where you are, where that is a colour of its own and not the accent. */
+  one?: { fill: string; ink: string };
+  /** Its art shows behind every page, not behind Home alone: a page has no ground of its own (engine.css). */
+  through?: true;
 };
 
 /** What a lazily loaded theme module default-exports (its CSS comes in as a side effect). */
@@ -135,6 +150,8 @@ export type ThemeModule = {
   Art?: Component;
   /** Empty-state illustration (decorative; rendered aria-hidden). */
   EmptyArt?: Component;
+  /** `EmptyArt` stands on Rika's page too while nothing has been said there. */
+  figure?: true;
   /** View-level loader art (decorative; the Loader keeps its caption and role). */
   LoaderArt?: Component;
   /** Window frame ornament above all content; must stay at the edges and pass the pointer through. */
