@@ -10,7 +10,7 @@
 //! Every search has a deadline and says when it stopped early.
 
 mod chats;
-mod files;
+pub mod files;
 mod logs;
 mod prompts;
 mod typos;
@@ -28,11 +28,11 @@ pub struct Deadline {
 }
 
 impl Deadline {
-    fn new(milliseconds: u64) -> Self {
+    pub fn new(milliseconds: u64) -> Self {
         Self { at: Instant::now() + Duration::from_millis(milliseconds), passed: AtomicBool::new(false) }
     }
 
-    fn over(&self) -> bool {
+    pub fn over(&self) -> bool {
         if self.passed.load(Ordering::Relaxed) {
             return true;
         }

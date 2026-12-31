@@ -13,7 +13,7 @@ const BRIDGE = readFileSync(new URL("../../server/src/cram/bridge.js", import.me
 const CRAM = `<!doctype html><html><head><script src="/_rika/bridge.js"></script><meta name="color-scheme" content="dark"><title>CRAM</title><style>
   .dx { --dx-solid: 0; --dx-clear: 0; --dx-ground: rgb(1, 2, 3); --dx-pane-solid: rgb(4, 5, 6); }
   body { margin: 0; } .root { min-height: 100vh; background: var(--dx-ground); color: var(--dx-accent); }
-</style></head><body><div class="dx root"><a href="/">Home</a><a href="/c/phys206">PHYS 206</a><input aria-label="Ask"><button>Begin</button></div><script>
+</style></head><body><div class="dx root"><h1 class="mark">CRAM</h1><a href="/">Home</a><a href="/c/phys206">PHYS 206</a><input aria-label="Ask"><button>Begin</button></div><script>
   window.loads = (Number(sessionStorage.getItem("loads")) || 0) + 1;
   sessionStorage.setItem("loads", window.loads);
   const root = document.querySelector(".root");
@@ -348,6 +348,28 @@ describe("Study is Cram", () => {
     await page.mouse.click(900, 400);
     await list.waitFor({ state: "detached" });
     await page.waitForFunction(() => !document.querySelector(".side.out"));
+    await context.close();
+  });
+
+  test("a press on Cram's name brings the bar, as a page's name does, and the next one sends it off", async () => {
+    const { page, cram, problems, context } = await study();
+    const name = cram.getByRole("heading", { name: "CRAM" });
+    await name.waitFor();
+    assert.equal(await name.evaluate((node) => getComputedStyle(node).cursor), "pointer");
+    // The bar would lie over the name here: it is pressed where it still shows.
+    const press = () => page.mouse.click(700, 30);
+    await press();
+    await page.waitForFunction(() => document.querySelector(".side.out"));
+    await page.waitForTimeout(500);
+    assert.equal(await page.locator(".side.out").count(), 1, "it went by itself before the pointer had come to it");
+    await press();
+    await page.waitForFunction(() => !document.querySelector(".side.out"));
+    // A press beside the name sends it off too.
+    await press();
+    await page.waitForFunction(() => document.querySelector(".side.out"));
+    await page.mouse.click(700, 500);
+    await page.waitForFunction(() => !document.querySelector(".side.out"));
+    assert.deepEqual(problems, []);
     await context.close();
   });
 

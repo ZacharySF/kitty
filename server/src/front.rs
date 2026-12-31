@@ -524,6 +524,11 @@ impl Front {
             response.headers_mut().insert("content-disposition", HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")).expect("ASCII download name"));
             return Ok(response);
         }
+        if !upgrade && crate::computer::owns(&target.path, mutation) {
+            let target = parse_target(&forward_target)?;
+            let body = if mutation { crate::ported::no_query(&target)?; let length = content_length(request.headers())?; Some(json_object(&read_body(request.into_body(), length).await?)?) } else { None };
+            return Ok(send_json(StatusCode::OK, &crate::computer::answer(&target, body).await?, method == Method::HEAD));
+        }
         // The module routes ported to Rust over the workspace database (crate::ported).
         if !upgrade && crate::ported::owns(&target.path, mutation) {
             let target = parse_target(&forward_target)?;

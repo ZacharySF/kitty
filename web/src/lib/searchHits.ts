@@ -71,8 +71,18 @@ export function hitTarget(hit: SearchHit):
   return { view: hit.view };
 }
 
-/** One line of what was found. `rank` is how well its name fits what was typed (`nameRank`); a found record has none. */
-export type Row = { group: "Pages" | "Your things" | "Actions"; label: string; meta: string; icon: string; run: () => void; marks: Segment[]; snippet?: Segment[]; rank?: number };
+/**
+ * One line of what was found. `rank` is how well its name fits what was typed (`nameRank`); a found record has none. `id`
+ * says which line it is while others come and go around it.
+ */
+export type Row = { group: "Pages" | "Your things" | "Actions"; id: string; label: string; meta: string; icon: string; run: () => void; marks: Segment[]; snippet?: Segment[]; rank?: number };
+
+/** One program, file or folder of this computer (`GET /api/computer`, server/src/computer): `place` is the folder it lies in, and `open` what `POST /api/computer/open` takes. */
+export type ComputerHit = { kind: "program" | "folder" | "file"; name: string; place: string; open: string };
+const PICTURE = /\.(?:png|jpe?g|gif|webp|svg|bmp|heic|avif)$/i;
+export const computerIcon = ({ kind, name }: ComputerHit): string => (kind === "program" ? "program" : kind === "folder" ? "folder" : PICTURE.test(name) ? "picture" : "documents");
+/** Where it lies, as short as says something: the last two folders. */
+export const computerPlace = ({ kind, place }: ComputerHit): string => (kind === "program" ? "Program" : place.split("/").slice(-2).join("/"));
 
 /** How well a name fits: 0 it starts with the text, 1 one of its words does, 2 it holds it, -1 not at all. */
 export function nameRank(name: string, text: string): number {

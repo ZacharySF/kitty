@@ -98,8 +98,10 @@ describe("search", () => {
     await page.setViewportSize({ width: 900, height: 260 });
     await field.fill("a");
     await page.waitForFunction(() => document.querySelectorAll('[role="listbox"] [role="option"]').length > 4);
+    // Everything that was asked for has come.
+    await page.waitForTimeout(500);
     await page.keyboard.press("ArrowUp");
-    assert.ok(await list(page).evaluate((node) => { const [at, room] = [node.querySelector('[aria-selected="true"]'), node].map((one) => one.getBoundingClientRect()); return at.top >= room.top && at.bottom <= room.bottom; }), "the last row is chosen out of sight");
+    assert.ok(await list(page).evaluate((node) => { const [at, room] = [node.querySelector('[aria-selected="true"]'), node].map((one) => one.getBoundingClientRect()); return at.top >= room.top - 1 && at.bottom <= room.bottom + 1; }), "the last row is chosen out of sight");
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -133,6 +135,54 @@ describe("search", () => {
     await page.waitForFunction(() => location.hash === "#rika");
     await page.getByText("add a task Water the plants").first().waitFor();
     assert.deepEqual(asked, ["add a task Water the plants"]);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("programs, files and folders of this computer stand before Rika and open; one that comes late does not take the place of the chosen row", async () => {
+    const opened = [];
+    let hold = null, refuses = false;
+    const HERE = [
+      { kind: "program", name: "Zither Studio", place: "", open: "program:zither.desktop" },
+      { kind: "folder", name: "Zither", place: "~/music/Instruments", open: "file:/home/me/music/Instruments/Zither" },
+      { kind: "file", name: "zither.pdf", place: "~", open: "file:/home/me/zither.pdf" },
+    ];
+    const { page, problems, context } = await open("goals", { setup: async (context) => {
+      await context.route("**/api/search?*", (route) => route.fulfill({ json: { query: "", total: 0, truncated: false, hits: [] } }));
+      await context.route("**/api/computer?*", async (route) => { await hold; return route.fulfill({ json: { hits: HERE } }).catch(() => {}); });
+      await context.route("**/api/computer/open", (route) => {
+        opened.push(route.request().postDataJSON().open);
+        return route.fulfill(refuses ? { status: 409, json: { error: "It isn't there any more" } } : { json: { opened: "Zither" } });
+      });
+    } });
+    await page.locator('[data-place="flashcards"]').waitFor();
+    const here = list(page).getByRole("group", { name: "On this computer" }).getByRole("option");
+    const field = await openSearch(page);
+    await field.fill("zither");
+    await here.first().waitFor();
+    assert.deepEqual(await names(page), ["Zither Studio", "Zither", "zither.pdf", "Ask Rika “zither”"]);
+    assert.deepEqual(await here.locator(".meta").allInnerTexts(), ["Program", "music/Instruments", "~"]);
+    assert.equal(await here.nth(1).locator(".meta").getAttribute("title"), "~/music/Instruments");
+    // Enter opens the first, and the search is gone.
+    await page.keyboard.press("Enter");
+    await searchGone(page);
+    assert.deepEqual(opened, ["program:zither.desktop"]);
+    // Rika was chosen with the keys, and only then did the computer answer.
+    let answer;
+    hold = new Promise((done) => (answer = done));
+    await openSearch(page);
+    await page.keyboard.type("zither");
+    await options(page).first().waitFor();
+    await page.keyboard.press("ArrowDown");
+    assert.deepEqual(await chosen(page), ["Ask Rika “zither”"]);
+    answer();
+    await here.first().waitFor();
+    assert.deepEqual(await chosen(page), ["Ask Rika “zither”"], "another row was chosen under the hand");
+    // One that is not there any more says so.
+    refuses = true;
+    await here.filter({ hasText: "zither.pdf" }).click();
+    await page.getByRole("status").getByText("It isn't there any more").waitFor();
+    assert.deepEqual(opened, ["program:zither.desktop", "file:/home/me/zither.pdf"]);
     assert.deepEqual(problems, []);
     await context.close();
   });

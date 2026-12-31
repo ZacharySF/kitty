@@ -276,7 +276,7 @@ describe("the bar, away", () => {
     const { page, problems, context } = await open("calendar");
     const name = page.locator("#main-content .view:not([hidden]) h1 button").last();
     const views = await page.evaluate(async () => { const { BARE, navigation } = await import("/src/lib/workspace.ts"); return navigation.map((item) => item.id).filter((id) => !BARE.includes(id)); });
-    // Home and Study are pages without a name.
+    // Home and Study have no head: what their name is, their own tests press.
     for (const view of ["calendar", ...views]) {
       await page.evaluate((view) => (location.hash = view), view);
       await at(page, `#${view}`);
@@ -424,7 +424,7 @@ describe("the bar, beside the page", () => {
 });
 
 describe("what is in it", () => {
-  test("the field, the next step, then the places in four groups apart by space; each once, and nothing at the foot", async () => {
+  test("the search, the next step, the places in four groups apart by space, and Settings; each once", async () => {
     const { page, problems, context } = await open("calendar", { storage: PINNED });
     await place(page, "Calendar").waitFor();
     assert.deepEqual((await places(page).getByRole("link").allInnerTexts()).map((text) => text.trim()),
@@ -435,10 +435,10 @@ describe("what is in it", () => {
       const box = (node) => node.getBoundingClientRect();
       const groups = [...document.querySelectorAll(".places .group")].map(box);
       return { parts: [...document.querySelector(".side").children].map((node) => [...node.classList].find((name) => !name.startsWith("svelte-"))),
-        tops: [".field", ".next", '[data-place="home"]', '[data-place="calendar"]'].map((part) => box(document.querySelector(part)).top),
+        tops: [".find", ".next", '[data-place="home"]', '[data-place="calendar"]'].map((part) => box(document.querySelector(part)).top),
         apart: groups.slice(1).map((group, index) => group.top - groups[index].bottom), links: document.querySelectorAll('.side a[href="#today"]').length };
     });
-    assert.deepEqual(seen, { parts: ["find", "next", "places"], tops: [18, 52, 100, 135], apart: [18, 18, 18], links: 1 });
+    assert.deepEqual(seen, { parts: ["find", "next", "places", "place"], tops: [18, 52, 100, 135], apart: [18, 18, 18], links: 1 });
     assert.deepEqual(await current(page), ["Calendar"]);
     await place(page, "Flashcards").click();
     await at(page, "#flashcards");
@@ -997,8 +997,7 @@ describe("small windows", () => {
     await place(page, "Goals").click();
     await at(page, "#goals");
     await place(page, "Goals").waitFor({ state: "hidden" });
-    // The place already on screen closes the sheet too, and so does what its field finds.
-    const field = page.getByRole("combobox", { name: "Search", exact: true });
+    // The place already on screen closes the sheet too, and so do its search and Settings.
     const press = async (run) => {
       await bar.getByRole("button", { name: "More" }).click();
       await place(page, "Goals").waitFor();
@@ -1007,11 +1006,17 @@ describe("small windows", () => {
     };
     await press(() => place(page, "Goals").tap());
     await press(async () => {
-      await field.tap();
-      const list = await rect(page.getByRole("listbox", { name: "Results" }));
-      assert.ok(list.left >= 0 && list.right <= PHONE.width, JSON.stringify(list));
-      await page.getByRole("option", { name: "Settings" }).tap();
+      await page.locator(".side").getByRole("button", { name: "Search" }).tap();
+      await (await searchField(page)).fill("resu");
+      const result = page.getByRole("option", { name: "Resumes" });
+      await result.waitFor();
+      const box = await rect(page.locator("dialog.search"));
+      assert.ok(box.left >= 0 && box.right <= PHONE.width && box.bottom <= PHONE.height, JSON.stringify(box));
+      await result.tap();
+      await searchGone(page);
     });
+    await at(page, "#workshop");
+    await press(() => page.locator(".side").getByRole("link", { name: "Settings", exact: true }).tap());
     await page.waitForFunction(() => location.hash.startsWith("#settings"));
     await page.evaluate(() => (location.hash = "goals"));
     await at(page, "#goals");

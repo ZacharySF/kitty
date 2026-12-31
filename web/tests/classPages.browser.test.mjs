@@ -263,11 +263,13 @@ test("his pages stand along the edge: the pen brings them, runs along them, and 
   await page.mouse.move(500, 300);
   await lines(page).waitFor({ state: "detached" });
   assert.equal(await page.evaluate(() => location.hash), `#notes/${ids[2]}`);
-  // By key, from the page he is on; arrows and the wheel step, Escape leaves, Enter opens. The next key is theirs already,
-  // however late the next frame comes.
-  await page.evaluate(() => { const soon = window.requestAnimationFrame; window.requestAnimationFrame = (run) => setTimeout(() => soon(run), 150); });
-  await page.keyboard.press("g");
-  assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Pages");
+  // By key, from the page he is on; arrows and the wheel step, Escape leaves, Enter opens. The key after it is theirs already,
+  // also when it comes before the next frame.
+  assert.equal(await page.evaluate(async () => {
+    document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "g", bubbles: true, cancelable: true }));
+    await new Promise((soon) => setTimeout(soon));
+    return document.activeElement.getAttribute("aria-label");
+  }), "Pages");
   await lines(page).waitFor();
   const shows = (text) => page.waitForFunction((text) => document.querySelector(".edge")?.getAttribute("aria-valuetext") === text, text);
   await shows("CHEM 107, Wed Sep 8");
