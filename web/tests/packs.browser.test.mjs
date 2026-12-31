@@ -158,7 +158,7 @@ async function shot(page, name) {
 describe("module packs", () => {
   test("a base install has no Brain files; home shows no Brain and Settings → Modules offers it", async () => {
     const { page, context, problems } = await open();
-    await page.getByRole("heading", { name: "What do you want to do?" }).waitFor();
+    await page.getByRole("textbox", { name: "Find, write down, plan or ask" }).waitFor();
     assert.equal(await page.getByRole("heading", { name: "Brain isn't installed" }).count(), 0, "home offers the Brain's download");
     assert.equal(await page.getByRole("navigation", { name: "Places" }).getByRole("link", { name: "Brain" }).count(), 0, "the Brain is in the navigation");
     if (shots) await page.screenshot({ path: join(shots, "home-brain-not-installed.png") });

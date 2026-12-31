@@ -259,6 +259,17 @@ def test_reminders_edit_snooze_delete_and_restore(app, workspace):
     assert snoozed["previous"] == edited["due_at"] and parse(snoozed["due_at"]).date().isoformat() == "2030-01-08"
     app.mutate(conn, f"/api/reminders/{ident}", {"date": snoozed["previous"]})
     assert row(ident)["due_at"] == edited["due_at"]
+    # Completing it sets done_at; completing it again changes nothing; reopening clears it.
+    app.mutate(conn, f"/api/reminders/{ident}/complete", {})
+    done_at = row(ident)["done_at"]
+    assert done_at is not None
+    app.mutate(conn, f"/api/reminders/{ident}/complete", {})
+    assert row(ident)["done_at"] == done_at
+    app.mutate(conn, f"/api/reminders/{ident}/reopen", {})
+    assert row(ident)["done_at"] is None
+    # Reopening one never completed, or twice, changes nothing.
+    app.mutate(conn, f"/api/reminders/{ident}/reopen", {})
+    assert row(ident)["done_at"] is None
     # An overdue reminder snoozes to a day from now, not a day after its old date.
     late = app.mutate(conn, "/api/reminders", {"date": "2020-01-01", "note": "Synthetic overdue"})["id"]
     result = app.mutate(conn, f"/api/reminders/{late}/snooze", {})
@@ -275,7 +286,10 @@ def test_reminders_edit_snooze_delete_and_restore(app, workspace):
     for path, body, status in (
         ("/api/reminders/999999", {"note": "Synthetic"}, 404),
         ("/api/reminders/999999/snooze", {}, 404),
+        ("/api/reminders/999999/complete", {}, 404),
+        ("/api/reminders/999999/reopen", {}, 404),
         ("/api/reminders/999999/delete", {}, 404),
+        (f"/api/reminders/{ident}/reopen", {"x": 1}, 400),
         (f"/api/reminders/{ident}", {"colour": "red"}, 400),
         (f"/api/reminders/{ident}", {}, 400),
         (f"/api/reminders/{ident}", {"date": "not a date"}, 400),

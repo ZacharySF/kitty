@@ -15,13 +15,13 @@ test('Ctrl+Space goes to Math on home only; search everywhere else', () => {
 test('Home Ctrl+Space keeps search available when Math is disabled', () => {
   const noMath = { ...free, mathEnabled: false };
   assert.equal(noteChord(key(), 'today', noMath), 'search');
-  assert.equal(noteChord(key({ shiftKey: true }), 'today', noMath), 'edit-home');
+  assert.equal(noteChord(key({ shiftKey: true }), 'today', noMath), null);
   assert.equal(noteChord(key(), 'today', { ...free, mathEnabled: true }), 'math');
 });
 
-test('Ctrl+Shift+Space edits home from anywhere', () => {
-  assert.equal(noteChord(key({ shiftKey: true }), 'today', free), 'edit-home');
-  assert.equal(noteChord(key({ shiftKey: true }), 'notes', free), 'edit-home');
+test('Ctrl+Shift+Space does nothing: there is no board left to edit', () => {
+  assert.equal(noteChord(key({ shiftKey: true }), 'today', free), null);
+  assert.equal(noteChord(key({ shiftKey: true }), 'notes', free), null);
 });
 
 test('Ctrl+K is search everywhere, home included', () => {
