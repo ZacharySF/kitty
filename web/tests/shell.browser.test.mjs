@@ -90,7 +90,7 @@ describe("the bar, away", () => {
     await place(page, "Home").waitFor();
     assert.equal(await shown(page), false);
     const main = await rect(page.locator("main"));
-    assert.deepEqual([main.left, main.right], [8, DESKTOP.width - 8]);
+    assert.deepEqual([main.left, main.right], [0, DESKTOP.width], "Home goes to the edges of the window");
     const drawn = await line(page).evaluate((node) => {
       const box = node.getBoundingClientRect(), mark = getComputedStyle(node, "::before");
       return { left: box.left + parseFloat(mark.left), width: mark.width, height: mark.height, middle: box.top + parseFloat(mark.top) + parseFloat(mark.height) / 2, wide: box.width, tall: box.height };
@@ -624,7 +624,7 @@ describe("page header", () => {
   test("links from before the pages were merged still land", async () => {
     const { page, problems, context } = await open("career");
     await place(page, "Jobs").waitFor();
-    for (const [old, now] of [["career", "Jobs"], ["inbox", "Jobs"], ["mail", "Jobs"], ["ai", "Settings"], ["opportunities", "What do you want to do?"]]) {
+    for (const [old, now] of [["career", "Jobs"], ["inbox", "Jobs"], ["mail", "Jobs"], ["ai", "Settings"], ["opportunities", "Home"]]) {
       await page.evaluate((old) => (location.hash = old), old);
       await page.waitForFunction((now) => document.querySelector("#main-content h1")?.textContent === now, now);
     }

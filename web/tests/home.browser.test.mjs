@@ -2,6 +2,7 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { DESKTOP, prefIs, startApp } from "./app.mjs";
+import { patchReply } from "./buildRoutes.mjs";
 
 let app;
 before(async () => { app = await startApp(); });
@@ -10,7 +11,41 @@ after(() => app?.stop());
 const open = (options = {}) => app.open("today", { viewport: DESKTOP, ...options });
 const line = (page) => page.getByRole("textbox", { name: "Find, write down, plan or ask" });
 const rikaLine = (page) => page.getByRole("textbox", { name: "Ask Rika" });
-const cat = (page) => page.getByRole("button", { name: "Rika" });
+const cat = (page) => page.getByRole("button", { name: "Rika", exact: true });
+/** What the line says while nothing is typed; the one before it may still be fading. */
+const says = (page) => page.locator("#home-says button:not([inert])");
+const saying = (page, text) => page.waitForFunction((text) => document.querySelector("#home-says button:not([inert]) b")?.textContent === text, text);
+const list = (page, name) => page.getByRole("list", { name });
+/** The page with this and nothing else waiting. Ticks and letters are answered as the server does. */
+function waiting({ tasks = [], letters = [], proposals = [], jobs = [] } = {}) {
+  const open = new Map(tasks.map((task) => [task.id, { revision: 1, status: "todo", subject_id: null, ...task }]));
+  const history = letters.map((letter) => ({ kind: "mail", reply_kind: "thanks", status: "draft", auto: false, send_after: null, sent_at: null, error: null, body: "Hi,\n\nThank you!", created_at: new Date().toISOString(), ...letter }));
+  const sent = [];
+  const setup = (context) => Promise.all([
+    context.route("**/api/rika/history*", (route) => route.fulfill({ json: { items: history, has_more: false, next_before: null } })),
+    context.route(/\/api\/calendar(\?|$)/, (route) => patchReply(route, (body) => ({ ...body, events: [], tasks: [...open.values()] }))),
+    context.route("**/api/calendar/tasks", (route) => {
+      const { id, status } = route.request().postDataJSON();
+      open.set(id, { ...open.get(id), status });
+      return route.fulfill({ json: { ...open.get(id), undo_id: 7 } });
+    }),
+    context.route("**/api/calendar/undo", (route) => { for (const [id, task] of open) open.set(id, { ...task, status: "todo" }); return route.fulfill({ json: { ok: true } }); }),
+    context.route("**/api/reminders", (route) => route.fulfill({ json: { due: [], upcoming: [] } })),
+    context.route("**/api/mail", (route) => route.fulfill({ json: { client_present: true, token_present: true, ready: true, last_check: null, proposals } })),
+    context.route("**/api/jobs?*", (route) => (new URL(route.request().url()).searchParams.get("view") === "inbox" ? route.fulfill({ json: { jobs, total: jobs.length } }) : route.continue())),
+    context.route("**/api/rika/mail/drafts/*/*", (route) => {
+      const [id, verb] = new URL(route.request().url()).pathname.split("/").slice(-2), letter = history.find((one) => one.id === id);
+      sent.push(`${verb} ${id}`);
+      return route.fulfill({ json: { draft: { ...letter, status: verb === "send" ? "scheduled" : "cancelled", send_after: new Date(Date.now() + 10_000).toISOString() } } });
+    }),
+  ]);
+  return { setup, sent };
+}
+const day = (by) => { const now = new Date(); now.setDate(now.getDate() + by); return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10); };
+const LATE = { id: "t1", title: "Return the library books", due: day(-1) }, DUE = { id: "t2", title: "Email the lab report", due: day(2) };
+const LETTERS = [{ id: "m1", to: "jordan.lee@studygroup.example", subject: "Re: Problem set" }, { id: "m2", to: "maya@northwind.example", subject: "Re: Pick a time" }];
+const ANSWER = { event_id: 1, job_id: 2, company: "Globex", title: "Backend Intern", to_status: "oa" };
+const JOB = { id: 5, title: "Trading Intern", company: "Copper Fox", location: "New York", is_remote: false };
 const found = (page) => page.getByRole("list", { name: "Found" });
 const word = (page) => page.locator(".drawn button");
 /** A Thursday, so "tue" and "tuesday" both fall after it and resolve the same way every run. */
@@ -45,16 +80,16 @@ test("Enter puts an entry in the calendar, keeps a note, or opens what was found
   // A note: kept as one, and Ctrl Z takes it back too.
   await line(page).fill("ask about late credit");
   await page.keyboard.press("Enter");
-  await page.getByText("ask about late credit").waitFor();
-  await page.getByText("Note").waitFor();
+  await page.getByRole("status").getByText("ask about late credit").waitFor();
   await page.keyboard.press("Control+z");
   assert.equal(await line(page).inputValue(), "ask about late credit");
   // Open: the line empties and the found page's own address is opened.
   await line(page).fill("agenda page");
   await found(page).getByText("Synthetic agenda page").waitFor();
   await page.keyboard.press("Enter");
-  await at(page, `#notes/${paper.id}`);
-  assert.equal(await line(page).inputValue(), "");
+  await at(page, `#documents/${paper.id}`);
+  await page.goBack();
+  assert.equal(await line(page).inputValue(), "", "what was opened is done with");
   assert.deepEqual(problems, []);
   await context.close();
 });
@@ -75,7 +110,7 @@ test("Tab changes the meaning shown; asking Rika gets her answer under the line"
   const sent = page.waitForRequest((request) => request.url().endsWith("/api/rika/messages"));
   await page.keyboard.press("Enter");
   assert.equal((await sent).postDataJSON().text, "add a task buy milk");
-  await page.getByText("Added the task buy milk.").waitFor({ timeout: 15_000 });
+  await page.getByText("Added the task buy milk").waitFor({ timeout: 15_000 });
   assert.deepEqual(problems, []);
   await context.close();
 });
@@ -90,7 +125,7 @@ test("holding Space with nothing typed listens, and letting go sends what was he
   await page.waitForFunction(() => document.querySelector(".stand .line")?.classList.contains("away"), null, { timeout: 15_000 });
   assert.equal(await line(page).inputValue(), "", "holding Space typed into the line");
   await page.keyboard.up(" ");
-  await page.getByText("Added the task Read chapter 3.").waitFor({ timeout: 15_000 });
+  await page.getByText("Added the task Read chapter 3").waitFor({ timeout: 15_000 });
   assert.equal(await line(page).inputValue(), "Add a task Read chapter 3 tomorrow", "what was heard did not stand in the line");
   assert.deepEqual(problems, []);
   await context.close();
@@ -107,7 +142,7 @@ test("Rika's cat wakes for her own line and sleeps again; what is typed there go
   const sent = page.waitForRequest((request) => request.url().endsWith("/api/rika/messages"));
   await page.keyboard.press("Enter");
   assert.equal((await sent).postDataJSON().text, "add a task buy stamps");
-  await page.getByText("Added the task buy stamps.").waitFor({ timeout: 15_000 });
+  await page.getByText("Added the task buy stamps").waitFor({ timeout: 15_000 });
   await cat(page).click();
   assert.equal(await cat(page).getAttribute("aria-pressed"), "false");
   await rikaLine(page).waitFor({ state: "detached" });
@@ -115,18 +150,106 @@ test("Rika's cat wakes for her own line and sleeps again; what is typed there go
   await context.close();
 });
 
-test("ticking a due thing takes it away, and Ctrl Z brings it back", async () => {
-  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const created = await app.kitty.request("/calendar/tasks", { title: "Synthetic errand", due: new Date().toISOString(), timezone, priority: "normal", status: "todo" });
-  const { page, problems, context } = await open();
-  const box = page.getByRole("checkbox", { name: "Done: Synthetic errand" });
+test("the line says one waiting thing at a time, late first, and it is gone from its corner meanwhile", async () => {
+  const { setup } = waiting({ tasks: [DUE, LATE], letters: LETTERS, proposals: [ANSWER], jobs: [JOB] });
+  const { page, problems, context } = await open({ setup, build: { ui: { home: { mode: "work" } } } });
+  await saying(page, LATE.title);
+  const due = list(page, "Due"), stood = await due.locator("li").nth(1).boundingBox();
+  assert.equal(await due.getByText(LATE.title).count(), 1);
+  assert.equal(await due.getByRole("button", { name: LATE.title }).count(), 0, "it stands in its corner too");
+  await due.getByRole("button", { name: DUE.title }).waitFor();
+  const order = [];
+  for (let i = 0; i < 5; i++) {
+    order.push(await says(page).locator("b").innerText());
+    await page.keyboard.press("ArrowDown");
+  }
+  assert.deepEqual(order, [LATE.title, "2 letters to send", DUE.title, ANSWER.title, JOB.title]);
+  await saying(page, LATE.title);
+  await page.keyboard.press("ArrowUp");
+  await saying(page, JOB.title);
+  await due.getByRole("button", { name: LATE.title }).waitFor();
+  assert.deepEqual(await due.locator("li").nth(1).boundingBox(), stood, "a row moved");
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("by itself it goes on after six seconds, not while something is typed, and rests on the first after two rounds", async () => {
+  const { setup } = waiting({ tasks: [LATE, DUE] });
+  const { page, problems, context } = await open({ setup: async (context) => { await context.clock.install(); await setup(context); } });
+  await saying(page, LATE.title);
+  await page.keyboard.type("x");
+  await context.clock.runFor(13_000);
+  assert.equal(await says(page).count(), 0);
+  await page.keyboard.press("Backspace");
+  const next = [];
+  for (let i = 0; i < 6; i++) {
+    next.push(await says(page).locator("b").innerText());
+    await context.clock.runFor(6_100);
+  }
+  assert.deepEqual(next, [LATE.title, DUE.title, LATE.title, DUE.title, LATE.title, LATE.title]);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("Enter ticks what the line says and Ctrl Z brings it back; so does its box in the corner", async () => {
+  const { setup } = waiting({ tasks: [LATE, DUE] });
+  const { page, problems, context } = await open({ setup });
+  await saying(page, LATE.title);
+  await page.keyboard.press("Enter");
+  await saying(page, DUE.title);
+  await list(page, "Due").getByText(LATE.title).waitFor({ state: "detached" });
+  await page.keyboard.press("Control+z");
+  const box = page.getByRole("checkbox", { name: `Done: ${LATE.title}` });
   await box.waitFor();
   await box.click();
-  await box.waitFor({ state: "detached" });
+  await list(page, "Due").getByText(LATE.title).waitFor({ state: "detached" });
   await page.keyboard.press("Control+z");
   await box.waitFor();
   assert.equal(await box.isChecked(), false);
-  await app.kitty.request("/calendar/tasks", { id: created.id, revision: created.revision, delete: true });
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("Enter on the letters only opens them; one is read before it goes, Send all sends the rest, Ctrl Z holds them back", async () => {
+  const { setup, sent } = waiting({ letters: LETTERS });
+  const { page, problems, context } = await open({ setup });
+  await saying(page, "2 letters to send");
+  assert.equal(await page.locator(".edges").getByRole("button").count(), 0, "one thing only leaves the corners empty");
+  await page.keyboard.press("Enter");
+  const letters = list(page, "Letters to send");
+  await letters.getByRole("button", { name: "jordan.lee Problem set" }).waitFor();
+  assert.deepEqual(sent, []);
+  await page.keyboard.press("Enter");
+  const letter = page.getByRole("region", { name: "Letter to jordan.lee@studygroup.example" });
+  await letter.getByText("Thank you!").waitFor();
+  await page.keyboard.press("Enter");
+  assert.deepEqual(sent, [], "Enter sent a letter");
+  await page.keyboard.press("Escape");
+  await letter.waitFor({ state: "detached" });
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Send all" }).click();
+  await letters.waitFor({ state: "detached" });
+  assert.deepEqual(sent, ["send m1", "send m2"]);
+  await page.keyboard.press("Control+z");
+  await saying(page, "2 letters to send");
+  assert.deepEqual(sent.slice(2), ["undo m1", "undo m2"]);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("new jobs show in a mode that tells them, an answer in every mode, and news is gone once it was opened", async () => {
+  const { setup } = waiting({ proposals: [ANSWER], jobs: [JOB] });
+  const { page, problems, context } = await open({ setup });
+  await saying(page, ANSWER.title);
+  assert.equal(await page.getByText(JOB.title).count(), 0, "Student does not tell new jobs");
+  await page.getByRole("navigation", { name: "Modes" }).getByRole("button", { name: "Work", exact: true }).click();
+  await list(page, "News about jobs").getByText(JOB.title).waitFor();
+  await line(page).focus();
+  await page.keyboard.press("Enter");
+  await at(page, "#pipeline");
+  await page.goBack();
+  await saying(page, JOB.title);
+  assert.equal(await page.getByText(ANSWER.title).count(), 0);
   assert.deepEqual(problems, []);
   await context.close();
 });
@@ -148,43 +271,22 @@ test("pressing a mode changes what Home may tell; pressing the one you are in br
   await context.close();
 });
 
-test("what waits for his yes and news about jobs stand only while there is some; an empty day has only the line and the cat; typing fades all of it", async () => {
-  const empty = (context) => Promise.all([
-    context.route("**/api/rika/history*", (route) => route.fulfill({ json: { items: [], has_more: false, next_before: null } })),
-    context.route("**/api/calendar?*", (route) => route.fulfill({ json: { events: [], tasks: [] } })),
-    context.route("**/api/reminders", (route) => route.fulfill({ json: { due: [], upcoming: [] } })),
-    context.route("**/api/mail", (route) => route.fulfill({ json: { client_present: false, token_present: false, ready: false, last_check: null, proposals: [] } })),
-    context.route("**/api/jobs?*", (route) => (new URL(route.request().url()).searchParams.get("view") === "inbox" ? route.fulfill({ json: { jobs: [], total: 0 } }) : route.continue())),
-  ]);
-  const bare = await open({ build: { ui: { home: { mode: "work" } } }, setup: empty });
+test("an empty day has the line and the cat; while something waits, typing takes all of it away and an empty line brings it back", async () => {
+  const bare = await open({ build: { ui: { home: { mode: "work" } } }, setup: waiting().setup });
   await cat(bare.page).waitFor();
-  await line(bare.page).waitFor();
-  for (const label of ["Due", "News about jobs", "Letters to send"]) assert.equal(await bare.page.getByRole("list", { name: label }).getByRole("listitem").count(), 0, label);
-  assert.equal(await bare.page.locator(".edges button").count(), 0, "something stands at the edges on an empty day");
+  await bare.page.waitForFunction(() => !document.querySelector(".edges.away"));
+  assert.equal(await bare.page.locator(".home .room").innerText().then((text) => text.replace(/[\sz\u200b]/g, "")), "", "an empty day has words");
   assert.deepEqual(bare.problems, []);
   await bare.context.close();
 
-  const full = (context) => Promise.all([
-    context.route("**/api/rika/history*", (route) => route.fulfill({ json: { items: [
-      { kind: "approval", id: 9, message_id: 8, tool: "start_agent", summary: "Start omp in a herdr pane", detail: "", cost_usd: 0.1, status: "pending", created_at: new Date().toISOString() },
-    ], has_more: false, next_before: null } })),
-    context.route("**/api/calendar?*", (route) => route.fulfill({ json: { events: [], tasks: [] } })),
-    context.route("**/api/reminders", (route) => route.fulfill({ json: { due: [], upcoming: [] } })),
-    context.route("**/api/mail", (route) => route.fulfill({ json: { client_present: true, token_present: true, ready: true, last_check: null, proposals: [
-      { event_id: 1, job_id: 2, company: "Globex", title: "Backend Intern", to_status: "oa" },
-    ] } })),
-    context.route("**/api/jobs?*", (route) => (new URL(route.request().url()).searchParams.get("view") === "inbox" ? route.fulfill({ json: { jobs: [], total: 0 } }) : route.continue())),
-  ]);
-  const { page, problems, context } = await open({ build: { ui: { home: { mode: "work" } } }, setup: full });
-  await line(page).waitFor();
-  await page.getByRole("button", { name: "Start omp in a herdr pane" }).waitFor();
-  await page.getByRole("list", { name: "News about jobs" }).getByText("Backend Intern").waitFor();
-  const edges = page.locator(".edges");
-  assert.equal(await edges.evaluate((node) => node.classList.contains("away")), false);
-  await page.mouse.click(700, 500);
+  const { page, problems, context } = await open({ setup: waiting({ tasks: [LATE, DUE] }).setup });
+  await saying(page, LATE.title);
   await page.keyboard.type("x");
-  await page.waitForFunction(() => document.querySelector(".edges")?.classList.contains("away"));
-  assert.equal(await edges.getAttribute("inert"), "");
+  await page.waitForFunction(() => document.querySelector(".edges.away") && !document.querySelector("#home-says button"));
+  await page.keyboard.press("Escape");
+  assert.equal(await line(page).inputValue(), "");
+  await saying(page, LATE.title);
+  await list(page, "Due").getByRole("button", { name: DUE.title }).waitFor();
   assert.deepEqual(problems, []);
   await context.close();
 });
