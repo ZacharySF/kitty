@@ -739,28 +739,42 @@ describe("art behind every page stops while hidden, with less motion, or while i
     await context.close();
   });
 
-  test("CRAM's sky: its drift and twinkle (Web Animations) pause under Reduce motion and while hidden, and its workers are told hidden", async () => {
-    const { page, problems, context } = await harness("cram-sky", { appearance: { motion: "reduced" } });
-    const states = () =>
+  test("CRAM's sky: its drift and twinkle move by a beat moving their currentTime on, not by playing; that beat (and the shooting star and comet, which do play) stop under Reduce motion and while hidden", async () => {
+    // Drift and twinkle carry no `id` and stay `paused` by playState even while they move (Art.svelte: a 20/s beat
+    // moves their `currentTime` on instead, half the processor cost); only the shooting star and comet (`id` set)
+    // play and pause in the ordinary way.
+    const slowTime = (page) =>
       page.evaluate(() =>
-        document.querySelector(".theme-art").getAnimations({ subtree: true }).map((run) => run.playState),
+        document.querySelector(".theme-art").getAnimations({ subtree: true }).filter((run) => !run.id).reduce((sum, run) => sum + (run.currentTime ?? 0), 0),
       );
-    // Reduced from the start: Art.svelte's drift/twinkle effects never create an animation at all (not paused, absent).
-    assert.deepEqual(await states(), [], "no drift or twinkle animation is ever created under Reduce motion");
+    const slowCount = (page) => page.evaluate(() => document.querySelector(".theme-art").getAnimations({ subtree: true }).filter((run) => !run.id).length);
+
+    const { page, problems, context } = await harness("cram-sky", { appearance: { motion: "reduced" } });
+    // Reduced from the start: drift and twinkle are never created at all (not paused, absent), as sky's canvas is.
+    assert.equal(await slowCount(page), 0, "no drift or twinkle exists under Reduce motion");
     assert.equal(await stillAttr(page), true);
-
-    const { page: live, problems: liveProblems, context: liveContext } = await harness("cram-sky");
-    const runningStates = await live.evaluate(() => document.querySelector(".theme-art").getAnimations({ subtree: true }).map((run) => run.playState));
-    assert.ok(runningStates.length > 0 && runningStates.every((state) => state === "running"), "running without Reduce motion");
-    await stand(live, "hidden", true);
-    await live.waitForTimeout(200);
-    const heldStates = await live.evaluate(() => document.querySelector(".theme-art").getAnimations({ subtree: true }).map((run) => run.playState));
-    assert.ok(heldStates.every((state) => state === "paused"), "paused once the window is hidden");
-    assert.deepEqual(liveProblems, []);
-    await liveContext.close();
-
     assert.deepEqual(problems, []);
     await context.close();
+
+    const { page: live, problems: liveProblems, context: liveContext } = await harness("cram-sky");
+    assert.ok((await slowCount(live)) > 0, "drift and twinkle exist without Reduce motion");
+    const before = await slowTime(live);
+    await live.waitForTimeout(300);
+    assert.ok((await slowTime(live)) > before, "the beat moves them on while shown");
+
+    await stand(live, "hidden", true);
+    await live.waitForTimeout(200);
+    const frozen = await slowTime(live);
+    await live.waitForTimeout(300);
+    assert.equal(await slowTime(live), frozen, "the beat stops moving them once the window is hidden");
+
+    await stand(live, "hidden", false);
+    await live.waitForTimeout(200);
+    const resumed = await slowTime(live);
+    await live.waitForTimeout(300);
+    assert.ok((await slowTime(live)) > resumed, "and moves them on again once shown");
+    assert.deepEqual(liveProblems, []);
+    await liveContext.close();
   });
 });
 

@@ -6,6 +6,7 @@
  * page painting at full rate even when Saturn had nothing new. Each job (a new size, colours, or motion setting)
  * rebuilds the model and posts back the frame's layout, so the sky can put the canvas in its place.
  */
+import { onBeat } from "./beat.ts";
 import { TURN, saturnModel, type SaturnFrame, type SaturnJob, type SaturnModel } from "./saturn.ts";
 
 /** What the sky sends: its canvas once, then jobs, and whether the tab is hidden. */
@@ -14,7 +15,7 @@ export type SaturnMessage = { canvas: OffscreenCanvas } | SaturnJob | { hidden: 
 let g: OffscreenCanvasRenderingContext2D | null = null;
 let frame: { model: SaturnModel; image: ImageData; still: boolean } | null = null;
 let hidden = false;
-let timer = 0;
+let stop: (() => void) | null = null;
 
 function draw(ms: number) {
   if (!g || !frame) return;
@@ -23,10 +24,11 @@ function draw(ms: number) {
 }
 
 function run() {
-  clearInterval(timer);
+  stop?.();
+  stop = null;
   if (!frame || frame.still || hidden) return;
   draw(performance.now());
-  timer = self.setInterval(() => draw(performance.now()), 1000 / TURN.fps);
+  stop = onBeat(TURN.fps, () => draw(performance.now()));
 }
 
 self.onmessage = (e: MessageEvent<SaturnMessage>) => {

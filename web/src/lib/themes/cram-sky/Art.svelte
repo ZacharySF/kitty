@@ -1,6 +1,7 @@
 <script lang="ts">
   import { SKY_SEED, comet, cometAt, dotGrid, driftLoop, paintBand, paintComet, paintStars, paintStreak, shootingInk, shootingStar, twinkleSprites, type Rgb, type SkyColours, type Twinkle } from "./sky.ts";
-  import type { SaturnFrame, SaturnJob } from "./saturn.ts";
+  import { onBeat } from "./beat.ts";
+  import { TURN, type SaturnFrame, type SaturnJob } from "./saturn.ts";
   import type { SaturnMessage } from "./saturn.worker.ts";
   import { skyPlaces, type BlackHoleFrame, type BlackHoleJob } from "./blackhole.ts";
   import type { BlackHoleMessage } from "./blackhole.worker.ts";
@@ -16,7 +17,7 @@
    * Each depth is painted once per window size, one canvas pixel per dot, every dot the same whole number
    * of device pixels (`dotGrid`) so a fractional screen scale can't stretch them into stripes. The moving depths slide
    * by transform one whole dot at a time, a twinkling star is its own tiny sprite, a few to a beat that fades by
-   * opacity, so the browser's compositor does all of that and nothing on the page is redrawn while the sky moves;
+   * opacity, so nothing on the page is redrawn while the sky moves;
    * Saturn's turn and the black hole's swirl are each painted a few times a second by a worker straight onto its own
    * canvas, off the main thread. While nobody sees it all of that waits; with less motion the sky holds still.
    */
@@ -231,11 +232,25 @@
     return () => runs.forEach((a) => a.cancel());
   });
 
-  // while nobody sees it everything waits where it is; a tick later, when the stars just painted have begun to twinkle
+  // Drift and twinkle are slow: Saturn's beat moves them on instead of every frame, which costs the computer half as
+  // much. While nobody sees it everything waits where it is. A tick later, when the stars just painted twinkle.
   $effect(() => {
     const { unseen } = stage;
-    if (!painted) return;
-    queueMicrotask(() => box?.getAnimations({ subtree: true }).forEach((run) => (unseen ? run.pause() : run.play())));
+    if (!painted || stage.reduced) return;
+    let stop: (() => void) | undefined;
+    queueMicrotask(() => {
+      const all = box?.getAnimations({ subtree: true }) ?? [], slow = all.filter((run) => !run.id);
+      // A shooting star and a comet pass at the screen's own rate.
+      for (const run of all) if (run.id && !unseen) run.play(); else run.pause();
+      if (unseen) return;
+      let before = performance.now();
+      stop = onBeat(TURN.fps, () => {
+        const now = performance.now(), passed = now - before;
+        before = now;
+        for (const run of slow) run.currentTime = ((run.currentTime as number | null) ?? 0) + passed;
+      });
+    });
+    return () => stop?.();
   });
 
   // a shooting star every 8-25 s, in the theme's accent and chat colour by turns; none while the tab is
@@ -315,8 +330,8 @@
           }));
         flight = [
           across.animate(keys(0), { duration: c.ms, id: "comet" }),
-          down.animate(keys(1), { duration: c.ms }),
-          el.animate([{ opacity: 0 }, { opacity: 1, offset: 0.12 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], { duration: c.ms })
+          down.animate(keys(1), { duration: c.ms, id: "comet" }),
+          el.animate([{ opacity: 0 }, { opacity: 1, offset: 0.12 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], { duration: c.ms, id: "comet" })
         ];
       }
       next();

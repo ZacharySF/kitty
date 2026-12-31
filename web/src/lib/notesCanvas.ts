@@ -733,6 +733,8 @@ export type Lively = {
   age?(e: CanvasElement): number;
   /** Strokes whose ink looks different than when it was last drawn. */
   again?: readonly CanvasElement[];
+  /** The paper is see-through: a theme's art shows behind it. */
+  open?: boolean;
 };
 const NOTHING: readonly Shown[] = [];
 /** The same list while nothing in it changed, so the scene knows at once. */
@@ -744,7 +746,7 @@ function itemsOf(doc: CanvasDocument, slides: readonly Shown[]): readonly PageIt
   return listed.items;
 }
 /** The page for the scene that draws it. `ink` and `paper`: the theme's text and void colours; `epoch` counts loaded pictures. */
-export function pagePainter(doc: CanvasDocument, images: Map<string, HTMLImageElement>, ink: string, paper: string, epoch = 0, { slides = NOTHING, shade, turn = 0, age, again }: Lively = {}): Painter<PageItem> {
+export function pagePainter(doc: CanvasDocument, images: Map<string, HTMLImageElement>, ink: string, paper: string, epoch = 0, { slides = NOTHING, shade, turn = 0, age, again, open = false }: Lively = {}): Painter<PageItem> {
   const pattern = paperPattern(doc);
   return {
     items: itemsOf(doc, slides),
@@ -760,13 +762,16 @@ export function pagePainter(doc: CanvasDocument, images: Map<string, HTMLImageEl
       ctx.globalAlpha = 1;
     },
     ground: (ctx, view, width, height) => {
-      ctx.fillStyle = paper;
-      ctx.fillRect(0, 0, width, height);
+      if (open) ctx.clearRect(0, 0, width, height);
+      else {
+        ctx.fillStyle = paper;
+        ctx.fillRect(0, 0, width, height);
+      }
       if (pattern === "engineering") paintPad(ctx, view, width, height, paper);
       else paintPaper(ctx, pattern, view, width, height, ink);
     },
     // The lines of Cornell paper stand still while the page moves: it is drawn whole each time.
-    look: [pattern === "cornell" ? {} : pattern, ink, paper, epoch, turn],
+    look: [pattern === "cornell" ? {} : pattern, ink, paper, epoch, turn, open],
   };
 }
 /** The page as it may leave the app, as a picture or a file: without what Rika put on it. */

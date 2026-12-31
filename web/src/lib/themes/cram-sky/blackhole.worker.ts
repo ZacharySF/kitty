@@ -7,6 +7,7 @@
  * too small to show it.
  */
 import { blackHoleModel, type BlackHoleFrame, type BlackHoleJob, type BlackHoleModel } from "./blackhole.ts";
+import { onBeat } from "./beat.ts";
 import { TURN } from "./saturn.ts";
 
 /** What the sky sends: its canvas once, then jobs, whether the tab is hidden, and `off` when it isn't shown at all. */
@@ -15,7 +16,7 @@ export type BlackHoleMessage = { canvas: OffscreenCanvas } | BlackHoleJob | { hi
 let g: OffscreenCanvasRenderingContext2D | null = null;
 let frame: { model: BlackHoleModel; image: ImageData; still: boolean } | null = null;
 let hidden = false;
-let timer = 0;
+let stop: (() => void) | null = null;
 
 function draw(ms: number) {
   if (!g || !frame) return;
@@ -24,10 +25,11 @@ function draw(ms: number) {
 }
 
 function run() {
-  clearInterval(timer);
+  stop?.();
+  stop = null;
   if (!frame || frame.still || hidden) return;
   draw(performance.now());
-  timer = self.setInterval(() => draw(performance.now()), 1000 / TURN.fps);
+  stop = onBeat(TURN.fps, () => draw(performance.now()));
 }
 
 self.onmessage = (e: MessageEvent<BlackHoleMessage>) => {
