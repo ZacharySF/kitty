@@ -484,7 +484,6 @@ fn desktop_command(app: &tauri::AppHandle, notices: Option<&notifications::Notic
         }
         owner::Command::CheckUpdates => updates::check(app),
         owner::Command::NewQuickNote => note::press(app),
-        owner::Command::QuickNoteAway => note::away(app),
         owner::Command::KeepRunning(enabled) => set_background(app, enabled),
         owner::Command::Autostart(enabled) => set_autostart(app, enabled),
         owner::Command::Fullscreen(on) => {
@@ -841,5 +840,14 @@ mod tests {
         assert!(!wants_safe_mode(&args(&["--safe"])));
         assert!(wants_sheet(&args(&["kitty-workspace", "--workspace", "/w", "--sheet"])));
         assert!(!wants_sheet(&args(&["--sheet"])) && !wants_sheet(&args(&["kitty-workspace", "--sheets"])));
+    }
+    #[test]
+    fn starts_hidden_needs_a_tray_and_a_hiding_flag() {
+        let args = |values: &[&str]| values.iter().map(|value| value.to_string()).collect::<Vec<_>>();
+        assert!(starts_hidden(&args(&["kitty-workspace", "--background"]), true));
+        assert!(starts_hidden(&args(&["kitty-workspace", "--sheet"]), true));
+        assert!(starts_hidden(&args(&["kitty-workspace", "--quick-note"]), true));
+        assert!(!starts_hidden(&args(&["kitty-workspace", "--quick-note"]), false), "no tray, no hiding: the window could not come back");
+        assert!(!starts_hidden(&args(&["kitty-workspace"]), true));
     }
 }

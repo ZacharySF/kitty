@@ -31,8 +31,6 @@ pub fn window_script(origin: &Url, secret: &str) -> String {
 pub enum Command {
     CheckUpdates,
     NewQuickNote,
-    /// The key's quick note has saved its words and may be hidden (note.rs).
-    QuickNoteAway,
     KeepRunning(bool),
     /// Start at login, hidden in the tray (autostart.rs).
     Autostart(bool),
@@ -100,7 +98,6 @@ pub fn parse(line: &str) -> Option<Command> {
     match command {
         "check-updates" => Some(Command::CheckUpdates),
         "new-quick-note" => Some(Command::NewQuickNote),
-        "quick-note-away" => Some(Command::QuickNoteAway),
         "keep-running-on" => Some(Command::KeepRunning(true)),
         "keep-running-off" => Some(Command::KeepRunning(false)),
         "autostart-on" => Some(Command::Autostart(true)),

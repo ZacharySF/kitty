@@ -9,7 +9,10 @@ use crate::{local_url, open_external, Desktop, TRANSPARENT_MARKER};
 
 /// Saves and goes; a page that does not listen yet has nothing to save.
 const AWAY: &str = "if (dispatchEvent(new Event('kitty:away', { cancelable: true }))) window.close();";
-/// Tells the page that its window is the key's: it asks to be hidden (`quick-note-away`) instead of closing.
+/// Where the key's page goes when its words are saved: nowhere, its window is hidden. It has no other way to say so without the
+/// worker, which starts seconds after the first note is there.
+const HIDE: &str = "/quick-note-away";
+/// Tells the page that its window is the key's: it asks to be hidden (`HIDE`) instead of closing.
 const STAYS: &str = "document.documentElement.dataset.stays = '';";
 
 /// Where the key's window is.
@@ -53,7 +56,7 @@ pub fn press(app: &AppHandle) {
 }
 
 /// The page has saved: its window waits for the next press.
-pub fn away(app: &AppHandle) {
+fn away(app: &AppHandle) {
     let state = app.state::<Desktop>();
     let mut note = state.note.lock();
     if note.key != Key::Up { return; }
@@ -106,7 +109,7 @@ fn build(app: &AppHandle, label: &str, fragment: &str, keys: bool) -> tauri::Res
     let state = app.state::<Desktop>();
     let mut url = state.origin.clone();
     url.set_fragment(Some(fragment));
-    let (origin, frames) = (state.origin.clone(), state.frames.clone());
+    let (origin, frames, shell) = (state.origin.clone(), state.frames.clone(), app.clone());
     let (width, height) = if keys { (420.0, 560.0) } else { (380.0, 460.0) };
     let window = WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
         .title("rika! quick note").inner_size(width, height).min_inner_size(260.0, 220.0)
@@ -118,6 +121,7 @@ fn build(app: &AppHandle, label: &str, fragment: &str, keys: bool) -> tauri::Res
         .devtools(cfg!(debug_assertions))
         .data_directory(state.root.join(".private/webview"))
         .on_navigation(move |url| {
+            if keys && url.path() == HIDE && url.origin() == origin.origin() { away(&shell); return false; }
             if local_url(url, &origin, &frames.lock()) { true } else { open_external(url); false }
         })
         .on_new_window(|url, _features| {
@@ -130,16 +134,17 @@ fn build(app: &AppHandle, label: &str, fragment: &str, keys: bool) -> tauri::Res
         let _ = page.eval(AWAY);
     });
     #[cfg(target_os = "linux")]
-    goes_with_its_page(&window)?;
+    follow(&window)?;
     Ok(window)
 }
 
 /// `window.close()` ends only the web view, and a crash only its process: an empty, see-through window would stay on top.
+/// And WebKitGTK never tells a page that the pointer left the window (`kitty:left`).
 #[cfg(target_os = "linux")]
-fn goes_with_its_page(window: &WebviewWindow) -> tauri::Result<()> {
-    use gtk::prelude::WidgetExt;
+fn follow(window: &WebviewWindow) -> tauri::Result<()> {
+    use gtk::{gdk::CrossingMode, glib::Propagation, prelude::WidgetExt};
     use webkit2gtk::WebViewExt;
-    let (closed, broken) = (window.clone(), window.clone());
+    let (closed, broken, page) = (window.clone(), window.clone(), window.clone());
     window.with_webview(move |webview| {
         let view = webview.inner();
         view.connect_destroy(move |_| {
@@ -148,5 +153,29 @@ fn goes_with_its_page(window: &WebviewWindow) -> tauri::Result<()> {
             gtk::glib::idle_add_local_once(move || { let _ = window.destroy(); });
         });
         view.connect_web_process_terminated(move |_, _| { let _ = broken.destroy(); });
+        view.connect_leave_notify_event(move |_, event| {
+            if event.mode() == CrossingMode::Normal { let _ = page.eval("dispatchEvent(new Event('kitty:left'));"); }
+            Propagation::Proceed
+        });
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_key_makes_once_then_puts_away_until_its_window_is_let_go() {
+        let mut key = Key::default();
+        assert_eq!(key.press(), Turn::Make, "nothing was there: a window is made");
+        assert_eq!(key.press(), Turn::Away, "it is already up: put it away");
+        assert_eq!(key.press(), Turn::Away, "still up: its window has not been destroyed yet");
+    }
+    #[test]
+    fn a_window_waiting_out_of_sight_is_shown_at_once() {
+        // `away()` puts a window here once the page's save has come back; a unit test stays clear of the AppHandle it needs.
+        let mut key = Key::Waits;
+        assert_eq!(key.press(), Turn::Show, "preloaded out of sight: show it without delay, not made again");
+        assert_eq!(key.press(), Turn::Away, "now up: put it away");
+    }
 }
