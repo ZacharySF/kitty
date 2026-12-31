@@ -1,14 +1,16 @@
 //! Quick notes in small windows of their own (web/src/QuickNoteWindow.svelte): the one a key of the desktop brings and puts
-//! away (`--quick-note`, and the tray), and those popped out of the app. No window goes by itself: the page is asked, saves
-//! its last words, and closes. The key's next window is then made at once and waits out of sight, so it comes without loading.
+//! away (`--quick-note`, and the tray), and those popped out of the app. No window goes by itself: the page is asked, and goes
+//! once its last words are saved. The key's window is only hidden, so it is there again without loading.
 use std::{sync::atomic::Ordering, thread};
 
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, webview::NewWindowResponse};
 
 use crate::{local_url, open_external, Desktop, TRANSPARENT_MARKER};
 
-/// Saves and closes; a page that does not listen yet has nothing to save.
+/// Saves and goes; a page that does not listen yet has nothing to save.
 const AWAY: &str = "if (dispatchEvent(new Event('kitty:away', { cancelable: true }))) window.close();";
+/// Tells the page that its window is the key's: it asks to be hidden (`quick-note-away`) instead of closing.
+const STAYS: &str = "document.documentElement.dataset.stays = '';";
 
 /// Where the key's window is.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -31,11 +33,9 @@ impl Key {
             Self::Up => Turn::Away,
         }
     }
-    /// Its window is gone; true when the next one is to be made. One that broke while it waited is not: the next press makes it.
-    pub fn gone(&mut self) -> bool { std::mem::take(self) == Self::Up }
 }
 
-/// The key's window, by its label.
+/// The key's window, by its label: a new one each time, since a window that is gone keeps its label for a moment.
 #[derive(Default)]
 pub struct KeyWindow { key: Key, label: String }
 
@@ -50,6 +50,15 @@ pub fn press(app: &AppHandle) {
         Turn::Show => if let Some(window) = app.get_webview_window(&note.label) { show(&window) },
         Turn::Away => if let Some(window) = app.get_webview_window(&note.label) { let _ = window.eval(AWAY); },
     }
+}
+
+/// The page has saved: its window waits for the next press.
+pub fn away(app: &AppHandle) {
+    let state = app.state::<Desktop>();
+    let mut note = state.note.lock();
+    if note.key != Key::Up { return; }
+    note.key = Key::Waits;
+    if let Some(window) = app.get_webview_window(&note.label) { let _ = window.hide(); }
 }
 
 /// Has a window wait for the key, where there is none.
@@ -74,37 +83,37 @@ fn make(app: &AppHandle, note: &mut KeyWindow) {
     // Window creation from event/menu callbacks must not block the main loop.
     thread::spawn(move || {
         let state = app.state::<Desktop>();
-        let Ok(window) = build(&app, &label, "quick-note", (420.0, 560.0), false) else {
+        let Ok(window) = build(&app, &label, "quick-note", true) else {
             state.note.lock().key = Key::None;
             return;
         };
         let left = app.clone();
-        window.on_window_event(move |event| if let WindowEvent::Destroyed = event {
-            let again = left.state::<Desktop>().note.lock().key.gone();
-            if again { ready(&left); }
-        });
+        // Its page broke: the next press makes another.
+        window.on_window_event(move |event| if let WindowEvent::Destroyed = event { left.state::<Desktop>().note.lock().key = Key::None; });
         if state.note.lock().key == Key::Up { show(&window); }
     });
 }
 
-/// A window for a note popped out of the app, or for a new one.
+/// A window for a note popped out of the app.
 pub fn open(app: &AppHandle, fragment: String) {
     let app = app.clone();
-    thread::spawn(move || { let _ = build(&app, &label(&app), &fragment, (380.0, 460.0), true); });
+    thread::spawn(move || { let _ = build(&app, &label(&app), &fragment, false); });
 }
 
-/// A small transparent, undecorated, always-on-top note window. Same private
+/// A small transparent, undecorated, always-on-top note window; the key's (`keys`) starts out of sight. Same private
 /// webview profile and navigation guard as the main window; never IPC.
-fn build(app: &AppHandle, label: &str, fragment: &str, (width, height): (f64, f64), visible: bool) -> tauri::Result<WebviewWindow> {
+fn build(app: &AppHandle, label: &str, fragment: &str, keys: bool) -> tauri::Result<WebviewWindow> {
     let state = app.state::<Desktop>();
     let mut url = state.origin.clone();
     url.set_fragment(Some(fragment));
     let (origin, frames) = (state.origin.clone(), state.frames.clone());
+    let (width, height) = if keys { (420.0, 560.0) } else { (380.0, 460.0) };
     let window = WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
         .title("rika! quick note").inner_size(width, height).min_inner_size(260.0, 220.0)
-        .visible(visible)
+        .visible(!keys)
         .transparent(true).decorations(false).always_on_top(true)
         .initialization_script(TRANSPARENT_MARKER)
+        .initialization_script(if keys { STAYS } else { "" })
         .initialization_script(state.window_script.as_str())
         .devtools(cfg!(debug_assertions))
         .data_directory(state.root.join(".private/webview"))

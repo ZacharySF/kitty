@@ -1,13 +1,14 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import { noteTitle } from "../quickNotes";
   import type { QuickDraft } from "./quickDraft.svelte";
 
   /**
    * A quick note's words on a soft card in its colour, and what went wrong if they could not be saved. `small`: on Home's board.
-   * `onkey` has every key first; `active` is the row it chose in a list that the caret stays out of.
+   * `children` stands under the words; `onkey` has every key first, and `active` is the row it chose there: the caret stays in the words.
    */
-  let { draft, small = false, autofocus = false, onescape, onkey, active }: {
-    draft: QuickDraft; small?: boolean; autofocus?: boolean; onescape?: () => void; onkey?: (event: KeyboardEvent) => void; active?: string;
+  let { draft, small = false, autofocus = false, onescape, onkey, active, children }: {
+    draft: QuickDraft; small?: boolean; autofocus?: boolean; onescape?: () => void; onkey?: (event: KeyboardEvent) => void; active?: string; children?: Snippet;
   } = $props();
 
   function focus(node: HTMLTextAreaElement) {
@@ -32,6 +33,7 @@
   {:else if draft.status === "error"}
     <div class="problem" role="alert"><span>{draft.message}</span><button type="button" class="button" onclick={() => void draft.retry()}>Retry</button></div>
   {/if}
+  {@render children?.()}
 </article>
 
 <style>

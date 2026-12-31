@@ -217,6 +217,17 @@ fn starts_hidden(args: &[String], tray: bool) -> bool {
     tray && (wants_background(args) || wants_sheet(args) || wants_quick_note(args))
 }
 
+/// A key's press goes to the rika! that runs straight away, as tauri-plugin-single-instance would hand it over once GTK and
+/// Tauri are up, which takes longer than the rest together. False where none runs: this one starts.
+#[cfg(target_os = "linux")]
+fn handed_over(args: &[String]) -> bool {
+    let folder = std::env::current_dir().unwrap_or_default().to_string_lossy().into_owned();
+    zbus::blocking::Connection::session()
+        .and_then(|bus| bus.call_method(Some("com.zacharysf.kitty.SingleInstance"), "/com/zacharysf/kitty/SingleInstance",
+                                        Some("org.SingleInstance.DBus"), "ExecuteCallback", &(args, folder)))
+        .is_ok()
+}
+
 /// `--safe`: every window opens without the build's custom CSS and theme overrides
 /// (docs/platform-design.md, Q9); the backend announces it to the page.
 fn wants_safe_mode(args: &[String]) -> bool {
@@ -473,6 +484,7 @@ fn desktop_command(app: &tauri::AppHandle, notices: Option<&notifications::Notic
         }
         owner::Command::CheckUpdates => updates::check(app),
         owner::Command::NewQuickNote => note::press(app),
+        owner::Command::QuickNoteAway => note::away(app),
         owner::Command::KeepRunning(enabled) => set_background(app, enabled),
         owner::Command::Autostart(enabled) => set_autostart(app, enabled),
         owner::Command::Fullscreen(on) => {
@@ -523,6 +535,11 @@ fn main() {
     // no umask: files under the user's profile are already the user's alone.)
     #[cfg(unix)]
     unsafe { libc::umask(0o077); }
+    #[cfg(target_os = "linux")]
+    {
+        let args = std::env::args().collect::<Vec<_>>();
+        if (wants_sheet(&args) || wants_quick_note(&args)) && handed_over(&args) { return; }
+    }
     let context = tauri::generate_context!();
     if resumes::wanted(std::env::args()) { return resumes::run(context); }
     let app = tauri::Builder::default()

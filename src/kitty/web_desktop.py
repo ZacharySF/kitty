@@ -19,6 +19,8 @@ typed "f".
 ``sight`` has the shell make a picture of what the window shows and hand it to the page in it
 (a ``kitty:sight`` event): a note from the corner keeps what was open under it.
 
+``quick-note-away`` hides the quick note a key brought, once its page has saved what was written.
+
 ``wall-on``/``wall-off`` show the drawing page large on the other screen, in a window of its own, and take it away.
 
 ``notify`` asks the shell to show one system notification (``actions`` adds Snooze and
@@ -42,7 +44,7 @@ import threading
 from collections.abc import Callable
 
 #: The only lines that ever reach the desktop shell, each as ``{"command": name}``.
-COMMANDS = ("check-updates", "new-quick-note", "keep-running-on", "keep-running-off", "autostart-on", "autostart-off",
+COMMANDS = ("check-updates", "new-quick-note", "quick-note-away", "keep-running-on", "keep-running-off", "autostart-on", "autostart-off",
             "fullscreen-on", "fullscreen-off", "sight", "wall-on", "wall-off", "quit", "restart")
 #: The commands that flip a preference the shell keeps: the state field and the value each asks for.
 SWITCHES = {"keep-running-on": ("keep_running", True), "keep-running-off": ("keep_running", False),

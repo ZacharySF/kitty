@@ -811,6 +811,7 @@ window-rule {
     open-floating true
     open-focused true
     default-floating-position x=16 y=0 relative-to="right"
+    draw-border-with-background false
 }
 ```
 
