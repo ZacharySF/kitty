@@ -22,6 +22,8 @@ const at = (day, hour, minute = 0) => {
   return d.toISOString();
 };
 const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+/** `beside()`, flipped when it would land in another month: a day a test zooms to or reads the year of must stay in today's month. */
+const closeBy = (day = beside()) => (localDay(day).slice(0, 7) === localDay(0).slice(0, 7) ? day : -day);
 const addEvent = (title, start, end, extra = {}) =>
   app.kitty.request("/calendar/events", { calendar_id: "personal", timezone, title, start, end, reminders: [], ...extra });
 const addTask = (title, extra = {}) => app.kitty.request("/calendar/tasks", { title, timezone, priority: "normal", status: "todo", ...extra });
@@ -268,7 +270,7 @@ describe("the line", () => {
 
 describe("closer, farther, on in time", () => {
   test("the wheel with Ctrl goes one view at a time, coming closer to the day under the pointer", () => calendar({ viewport: DESKTOP }, async (page) => {
-    const day = localDay(beside()), [x] = await spot(page, day);
+    const day = localDay(closeBy()), [x] = await spot(page, day);
     await wheel(page, 25, [x, 400], true);
     await view(page, "Month").waitFor();
     await atRest(page);
@@ -515,7 +517,9 @@ describe("the days", () => {
     const created = await addEvent("Move me", at(0, 9), at(0, 10));
     const saved = () => app.kitty.request(`/calendar/events/${created.id}`);
     await calendar({ viewport: DESKTOP }, async (page) => {
-      const day = localDay(beside()), event = block(page, "Move me"), took = async () => { const box = await rect(event); return [box.left + 34, box.top + 1]; };
+      // Right after a drop the thing can measure 0,0 for a moment, before it is laid out again.
+      const laid = async (locator) => { await until(async () => (await rect(locator)).height > 0, "it is laid out"); return rect(locator); };
+      const day = localDay(beside()), event = block(page, "Move me"), took = async () => { const box = await laid(event); return [box.left + 34, box.top + 1]; };
       await dragTo(page, event, await spot(page, day, 12 + 5 / 60), { from: await took() });
       await settled(page);
       await event.getByText("12:05 – 1:05").waitFor();
@@ -524,7 +528,7 @@ describe("the days", () => {
       assert.equal(await page.getByRole("dialog", { name: "Event" }).count(), 0, "the drop opened the event");
       await event.waitFor();
       await until(async () => (await page.getByRole("alert").count()) === 0, "nothing failed");
-      const foot = await rect(event.locator(".resize"));
+      const foot = await laid(event.locator(".resize"));
       await dragTo(page, event, await spot(page, day, 14.5), { from: [foot.left + 20, foot.top + 4] });
       await event.getByText("12:05 – 2:30").waitFor();
       await until(async () => Date.parse((await saved()).end) - Date.parse((await saved()).start) === 145 * 60_000, "the end is saved");
@@ -535,7 +539,7 @@ describe("the days", () => {
       await event.getByText("12:05 – 2:30").waitFor();
       await dragTo(page, event, await spot(page, day), { from: await took() });
       await until(async () => (await saved()).all_day === true, "it lasts all day again");
-      await dragTo(page, event, await spot(page, day, 10), {});
+      await dragTo(page, event, await spot(page, day, 10), { from: await took() });
       await until(async () => (await saved()).all_day === false, "it has a time again");
       assert.equal(Date.parse((await saved()).end) - Date.parse((await saved()).start), 3_600_000);
       const before = await saved();
@@ -724,7 +728,7 @@ describe("beside the page", () => {
 
   test("a press opens a thing where it stands: it grows, what it would cover steps back, and small again it is as it was", async () => {
     await clear();
-    const day = beside();
+    const day = closeBy();
     await addEvent("Lunch with Mira", at(day, 12, 30), at(day, 13, 20), { location: "Café Rose" });
     await addEvent("Under it", at(day, 14), at(day, 15));
     await addEvent("Far from it", at(day, 9), at(day, 10));

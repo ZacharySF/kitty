@@ -196,12 +196,31 @@
   let upper: number | null = null;
   const downTo = ({ hours, height, room }: Sheet) => (!hours ? 0 : upper === null ? hours.opens : Math.round(Math.min(upper * hours.high, height - room) * ratio) / ratio);
   const stand = () => { if (scroller && sheet?.hours) scroller.scrollTop = downTo(sheet); };
+  /** Lays the page out for what is on it; while one looks at other hours it stays so, whatever is written there. */
+  async function settle() {
+    if (dragging) return;
+    hours = undefined;
+    await tick();
+    if (upper !== null) hours = sheet?.hours?.shown;
+    stand();
+  }
   const high = $derived(sheet?.hours?.high);
   const opens = $derived(sheet?.hours?.opens);
   $effect(() => {
-    void [scroller, high, opens, anchor, known];
+    void [scroller, high, opens];
     const timed = section === "calendar" && (view === "day" || view === "week");
     untrack(() => { if (timed) stand(); else { upper = null; hours = undefined; } });
+  });
+  $effect(() => { if (known) untrack(settle); });
+  // What is being written comes in sight.
+  $effect(() => {
+    const start = faint?.start;
+    if (!start || start.length === 10) return;
+    untrack(() => {
+      if (upper === null || !scroller || !sheet?.hours) return;
+      const y = sheet.at(start.slice(0, 10), Number(start.slice(11, 13)) * 60 + Number(start.slice(14))) - sheet.top + ACROSS + sheet.hours.over;
+      if (y < scroller.scrollTop || y > scroller.scrollTop + scroller.clientHeight - 60) scroller.scrollTo({ top: y - scroller.clientHeight / 3, behavior: still() ? "auto" : "smooth" });
+    });
   });
   function scrolled() {
     if (!scroller || !sheet?.hours || Math.abs(scroller.scrollTop - downTo(sheet)) < 2) return;
@@ -255,10 +274,9 @@
       moving: (at) => (depth = at),
       arrive: async (one, day) => {
         anchor = day;
-        if (one !== view) hours = undefined;
         view = one;
         farther = false;
-        await tick();
+        await settle();
         // The page is painted under the canvas before the canvas goes.
         await new Promise(requestAnimationFrame);
       },
@@ -274,8 +292,7 @@
     void card?.close(acted);
     const old = sheet, down = scroller?.scrollTop ?? 0;
     change();
-    hours = undefined;
-    void tick().then(stand);
+    void settle();
     if (old && depth === null && section === "calendar" && isSheet(view)) stage?.step(stands(old, down), old.hours ? 0 : down);
   }
   /** Another view: the four distances grow out of each other, the lists take the page's place. */
@@ -311,7 +328,8 @@
     void card?.close(acted);
     stage?.by(depthOf(view), by > 0 && depth === null ? dayUnder(x, y) : anchor, by, gripped);
   }
-  let slid = 0, slidAt = 0;
+  /** How far a swipe has come, when its last event was, and which way it has gone on already. */
+  let slid = 0, slidAt = 0, swiped = 0;
   function wheel(event: WheelEvent) {
     if (section !== "calendar") return;
     const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1;
@@ -334,10 +352,17 @@
       }
     }
     event.preventDefault();
-    if (event.timeStamp - slidAt > 300 || by * slid < 0) slid = 0;
+    if (event.timeStamp - slidAt > 200 || by * (slid || swiped) < 0) slid = swiped = 0;
     slidAt = event.timeStamp;
+    // A swipe is one step, however far it runs out; every notch of a wheel is one.
+    const { wheelDeltaX = 0, wheelDeltaY = 0 } = event as WheelEvent & { wheelDeltaX?: number; wheelDeltaY?: number }, turns = (wheelDeltaY || wheelDeltaX) / 120;
+    const notch = turns !== 0 && Number.isInteger(turns);
+    if (swiped && !notch) return;
     slid += by;
-    if (Math.abs(slid) > 90) { step(Math.sign(slid)); slid = 0; }
+    if (!notch && Math.abs(slid) <= 90) return;
+    slid = 0;
+    swiped = Math.sign(by);
+    step(swiped);
   }
 
   /* ── The line at the foot ──────────────────────────────────────────────── */
