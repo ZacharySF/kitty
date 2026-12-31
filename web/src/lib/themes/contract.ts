@@ -28,7 +28,7 @@ import type { RoleToken } from "../buildCore";
  *    imports its own CSS, which must be scoped to `:root[data-theme="<id>"]` (Vite never
  *    unloads a loaded stylesheet; the scope is what swaps it out on a theme switch).
  *    Marks (bullets, ticks, dividers, corners, cat ears) are further scoped to
- *    `:not([data-motif="off"])`, and pieces of art and frame that are only ornament carry
+ *    `:not([data-motif="off"])`, and pieces of art that are only ornament carry
  *    `data-ornament`, so Settings → Look → Theme ornaments can turn them off.
  *    Its parts, all optional:
  *    - CSS, first of all tokens: the surface (`--surface-fill`, `--surface-edge`,
@@ -46,8 +46,7 @@ import type { RoleToken } from "../buildCore";
  * - **One text face.** A theme may name a display face of its own for page titles
  *   (`--font-title`) and nothing else; what you read stays in the app's face. Black, the default, alone replaces it (its
  *   Helvetica, design labs), and the themes drawn on it (`through`) keep Black's.
- * - **The layout stays.** A drawn window frame steps the shell inside it (`--shell-inset`,
- *   not on a phone); nothing else a theme does moves, covers or hides anything, a focus ring
+ * - **The layout stays.** Nothing a theme does moves, covers or hides anything, a focus ring
  *   least of all.
  * - **Motion yields.** Every animation and transition a theme adds runs on `--motion-ms`
  *   / `--motion-ease` or stops under `:root[data-motion="reduced"]` and
@@ -60,7 +59,7 @@ import type { RoleToken } from "../buildCore";
  *   pass WCAG AA on every surface over the brightest backdrop pixel
  *   (tests/themes.browser.test.mjs checks each theme).
  * - **Real art or our own, never a redrawing.** Motifs are drawn for rika!, as CSS and SVG, and never
- *   traced. The owner lets c and BloodLuxe wear their album covers (Dec 29, 2026): the computer fetches
+ *   traced. The owner lets the album themes wear their covers (Dec 29, 2026): the computer fetches
  *   the cover once and cuts it there; the repository holds places, masks and colours, no pixel of a cover.
  */
 
@@ -141,8 +140,13 @@ export type ThemeTokens = {
   backdrop: Backdrop;
   /** The one button and where you are, where that is a colour of its own and not the accent. */
   one?: { fill: string; ink: string };
-  /** Its art shows behind every page, not behind Home alone: a page has no ground of its own (engine.css). */
-  through?: true;
+  /** Its art shows behind every page, not behind Home alone: a page has no ground of its own (engine.css). Over a
+   *  loud cover (cover/cover.css) cards and pages are smoked glass of `smoke`% of the ground, and words that stand
+   *  straight on the cover get `veil`% of it from behind. */
+  through?: true | { smoke: number; veil: number };
+  /** A class is shown in one of the six data colours, not in its own (worn.ts). They stand in one order in all these
+   *  themes: for white, yellow, pink, violet, green and blue. */
+  wears?: true;
 };
 
 /** What a lazily loaded theme module default-exports (its CSS comes in as a side effect). */
@@ -155,6 +159,4 @@ export type ThemeModule = {
   figure?: true;
   /** View-level loader art (decorative; the Loader keeps its caption and role). */
   LoaderArt?: Component;
-  /** Window frame ornament above all content; must stay at the edges and pass the pointer through. */
-  Frame?: Component;
 };

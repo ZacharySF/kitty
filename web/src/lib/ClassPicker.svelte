@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import Select from "./ui/Select.svelte";
   import { createClass, loadClasses, newCourses, type NoteClass } from "./noteClasses";
+  import { wardrobe } from "./themes/wardrobe.svelte";
 
   /**
    * A note's class: the themed list with "No class" first, your classes, then the courses in Cram that are not among them
@@ -15,9 +16,11 @@
   let classes = $state<NoteClass[]>([]);
   let courses = $state<string[]>([]);
   let error = $state("");
+  /** The classes as the theme shows them. */
+  const shown = $derived(wardrobe.dress(classes));
   const options = $derived([
     { value: "", label: "No class" },
-    ...classes.map(item => ({ value: String(item.id), label: item.name, color: item.color })),
+    ...shown.map(item => ({ value: String(item.id), label: item.name, color: item.color })),
     ...courses.map((title) => ({ value: `cram ${title}`, label: title, hint: "Cram" })),
   ]);
   onMount(() => { loadClasses().then(found => { classes = found; }).catch(() => { /* Only "No class" to offer. */ }); });
@@ -44,7 +47,7 @@
   }
 </script>
 
-<div class="class-picker {variant}" class:none={value === null} style:--class={classes.find((item) => item.id === value)?.color}>
+<div class="class-picker {variant}" class:none={value === null} style:--class={shown.find((item) => item.id === value)?.color}>
   <Select label="Class" kind="search" bind:value={() => value === null ? "" : String(value), choose} {options}
     onopen={() => void opened()} oncreate={(name) => void make(name)} createLabel={(name) => `Add “${name}”`} />
   {#if error}<small role="alert">{error}</small>{/if}

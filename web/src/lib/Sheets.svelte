@@ -3,6 +3,7 @@
   import EmptyState from "./EmptyState.svelte";
   import Loader from "./Loader.svelte";
   import { loadClasses, type NoteClass } from "./noteClasses";
+  import { wardrobe } from "./themes/wardrobe.svelte";
   import type { KindProps } from "./notes/place";
   import type { OverflowItem } from "./ui/OverflowMenu.svelte";
   import type { SelectOption } from "./ui/Select.svelte";
@@ -25,7 +26,7 @@
 
   const classes = $derived<SelectOption[]>([
     { value: "none", label: "No class" },
-    ...subjects.map(subject => ({ value: String(subject.id), label: subject.name, color: subject.color })),
+    ...wardrobe.dress(subjects).map(subject => ({ value: String(subject.id), label: subject.name, color: subject.color })),
   ]);
   /** What starts another sheet: under the open one's own menu, or alone when none is open. */
   const starts = $derived<OverflowItem[]>([
