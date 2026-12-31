@@ -566,8 +566,9 @@ describe("the days", () => {
     await calendar({ viewport: DESKTOP }, async (page) => {
       // Right after a drop the thing can measure 0,0 for a moment, before it is laid out again.
       const laid = async (locator) => { await until(async () => (await rect(locator)).height > 0, "it is laid out"); return rect(locator); };
-      const day = localDay(beside()), event = block(page, "Move me"), took = async () => { const box = await laid(event); return [box.left + 34, box.top + 1]; };
-      await dragTo(page, event, await spot(page, day, 12 + 5 / 60), { from: await took() });
+      const day = localDay(beside()), event = block(page, "Move me"), top = async () => { const box = await laid(event); return [box.left + 34, box.top + 1]; };
+      // Grabbed close to the event's own top edge, so the drop lands on the exact five minutes below.
+      await dragTo(page, event, await spot(page, day, 12 + 5 / 60), { from: await top() });
       await settled(page);
       await event.getByText("12:05 – 1:05").waitFor();
       await until(async () => new Date((await saved()).start).getHours() === 12, "the drop is saved");
@@ -579,14 +580,14 @@ describe("the days", () => {
       await dragTo(page, event, await spot(page, day, 14.5), { from: [foot.left + 20, foot.top + 4] });
       await event.getByText("12:05 – 2:30").waitFor();
       await until(async () => Date.parse((await saved()).end) - Date.parse((await saved()).start) === 145 * 60_000, "the end is saved");
-      await dragTo(page, event, await spot(page, day), { from: await took() });
+      await dragTo(page, event, await spot(page, day));
       await until(async () => (await saved()).all_day === true, "it lasts all day");
       assert.deepEqual([(await saved()).start, await event.locator(".when").count()], [day, 0]);
       await menu(page, /^Undo last change/);
       await event.getByText("12:05 – 2:30").waitFor();
-      await dragTo(page, event, await spot(page, day), { from: await took() });
+      await dragTo(page, event, await spot(page, day));
       await until(async () => (await saved()).all_day === true, "it lasts all day again");
-      await dragTo(page, event, await spot(page, day, 10), { from: await took() });
+      await dragTo(page, event, await spot(page, day, 10));
       await until(async () => (await saved()).all_day === false, "it has a time again");
       assert.equal(Date.parse((await saved()).end) - Date.parse((await saved()).start), 3_600_000);
       const before = await saved();
