@@ -22,6 +22,8 @@ const at = (day, hour, minute = 0) => {
   return d.toISOString();
 };
 const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+/** `beside()`, flipped when it would land in another month: a day a test zooms to or reads the year of must stay in today's month. */
+const closeBy = (day = beside()) => (localDay(day).slice(0, 7) === localDay(0).slice(0, 7) ? day : -day);
 const addEvent = (title, start, end, extra = {}) =>
   app.kitty.request("/calendar/events", { calendar_id: "personal", timezone, title, start, end, reminders: [], ...extra });
 const addTask = (title, extra = {}) => app.kitty.request("/calendar/tasks", { title, timezone, priority: "normal", status: "todo", ...extra });
@@ -54,8 +56,14 @@ async function calendar(options, body, hash = "calendar") {
   await context.close();
 }
 /** Turns the wheel over a point, with Ctrl as a pinch on the touchpad does. */
-const wheel = (page, deltaY, [x, y] = [800, 400], ctrlKey = false) => page.locator(".main").evaluate((node, event) =>
-  void node.dispatchEvent(new WheelEvent("wheel", { ...event, bubbles: true, cancelable: true })), { deltaY, ctrlKey, clientX: x, clientY: y });
+const wheel = (page, deltaY, [x, y] = [800, 400], ctrlKey = false, deltaX = 0) => page.locator(".main").evaluate((node, event) =>
+  void node.dispatchEvent(new WheelEvent("wheel", { ...event, bubbles: true, cancelable: true })), { deltaX, deltaY, ctrlKey, clientX: x, clientY: y });
+/** The hours one sees, as they are written: the first and the last. */
+const hoursSeen = (page) => page.locator(".sheet .part").evaluate((part) => {
+  const box = part.getBoundingClientRect();
+  const seen = [...part.querySelectorAll("[data-hour]")].filter((node) => { const { top, bottom } = node.getBoundingClientRect(); return top >= box.top - 1 && bottom <= box.bottom + 1; });
+  return [seen[0], seen.at(-1)].map((node) => Number(node.dataset.hour));
+});
 
 describe("the page alone", () => {
   // Seven columns cannot be read on a phone.
@@ -262,7 +270,7 @@ describe("the line", () => {
 
 describe("closer, farther, on in time", () => {
   test("the wheel with Ctrl goes one view at a time, coming closer to the day under the pointer", () => calendar({ viewport: DESKTOP }, async (page) => {
-    const day = localDay(beside()), [x] = await spot(page, day);
+    const day = localDay(closeBy()), [x] = await spot(page, day);
     await wheel(page, 25, [x, 400], true);
     await view(page, "Month").waitFor();
     await atRest(page);
@@ -310,38 +318,180 @@ describe("closer, farther, on in time", () => {
     assert.equal(await faint(page).count(), 0, "a finger also picked a time");
   }));
 
-  test("the wheel alone goes on in time, one step a notch", () => calendar({}, async (page) => {
+  test("the wheel to the side goes on in time, one step a notch; a month goes on either way", () => calendar({}, async (page) => {
     const first = () => page.locator(".sheet .day").first().getAttribute("data-date");
+    // A touchpad's run-out: many small events, the last ones smaller, never a multiple of 120.
+    const swipe = (dir) => page.locator(".main").evaluate((node, dir) => {
+      for (let n = 0; n < 40; n += 1) node.dispatchEvent(new WheelEvent("wheel", { deltaX: dir * Math.max(1, 20 - Math.floor(n / 3)), bubbles: true, cancelable: true }));
+    }, dir);
     const here = await first();
-    await wheel(page, 100);
+    await wheel(page, 0, undefined, false, 100);
     assert.equal(Date.parse(await first()) - Date.parse(here), 7 * 864e5);
-    await wheel(page, -100);
+    await wheel(page, 0, undefined, false, -100);
     assert.equal(await first(), here);
-    await wheel(page, 30);
+    await wheel(page, 0, undefined, false, 30);
     assert.equal(await first(), here, "a nudge stepped");
+    await wheel(page, 200);
+    assert.equal(await first(), here, "up and down is for the hours");
+    // However long its run-out goes on, a swipe is one step; the other way goes back at once.
+    await swipe(1);
+    assert.equal(Date.parse(await first()) - Date.parse(here), 7 * 864e5, "the run-out stayed one step");
+    await swipe(-1);
+    assert.equal(await first(), here, "the other way went back at once");
+    // After a pause, the same way steps again.
+    await swipe(1);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    await swipe(1);
+    assert.equal(Date.parse(await first()) - Date.parse(here), 14 * 864e5, "a swipe after the pause stepped again");
+    await swipe(-1);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    await swipe(-1);
+    assert.equal(await first(), here, "back to where it started");
+    await show(page, "Month");
+    const month = await title(page).textContent();
+    await wheel(page, 100);
+    await until(async () => (await title(page).textContent()) !== month, "the month went on");
+    const monthName = (offset) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + offset); return new Intl.DateTimeFormat("en-US", { month: "long" }).format(d); };
+    // Three notches in quick succession are three months, not one.
+    await wheel(page, 120);
+    await wheel(page, 120);
+    await wheel(page, 120);
+    await until(async () => (await title(page).textContent()) === monthName(4), "three notches went on three months");
   }));
 });
 
 describe("the days", () => {
-  test("a day is 8 to 5 and as long as what is on it, always whole; a very low window scrolls through it", async () => {
+  /** Five past twelve, whatever time it is: the number of an hour gives way to the time beside it. */
+  const pinned = { setup: async (context) => { const d = new Date(); d.setHours(12, 5, 0, 0); await context.clock.setFixedTime(d); } };
+
+  test("a day opens on 8 to 5 and as long as what is on it, always whole but in a very low window", async () => {
     await clear();
-    const hours = (page) => page.locator("[data-hour]").evaluateAll((all) => [Number(all[0].dataset.hour), Number(all.at(-1).dataset.hour)]);
-    const fits = (page) => page.locator(".sheet .part").evaluate((node) => node.scrollHeight <= node.clientHeight + 1);
-    const pinned = { setup: async (context) => { const d = new Date(); d.setHours(12, 5, 0, 0); await context.clock.setFixedTime(d); } };
     await calendar(pinned, async (page) => {
-      assert.deepEqual(await hours(page), [8, 17]);
+      assert.deepEqual(await hoursSeen(page), [8, 17]);
       await page.locator(".hour").getByText("12:05", { exact: true }).waitFor();
     });
     await addEvent("Early", at(0, 6, 30), at(0, 7, 30));
     await addEvent("Late", at(0, 21), at(0, 22, 15));
     await calendar(pinned, async (page) => {
       await block(page, "Late").waitFor();
-      assert.deepEqual(await hours(page), [6, 23]);
-      assert.ok(await fits(page));
+      await until(async () => (await hoursSeen(page)).join() === "6,23", "all that is on it is seen");
     });
     await calendar({ ...pinned, viewport: { width: 1280, height: 420 } }, async (page) => {
       await block(page, "Late").waitFor();
-      assert.equal(await fits(page), false);
+      const [first, last] = await hoursSeen(page);
+      assert.ok(first >= 6 && last < 23, `a low window shows ${first} to ${last}`);
+    });
+  });
+
+  test("every hour is reached, 12 am to midnight: with the wheel over the hours or beside them, by key and with a finger; Today brings them back", async () => {
+    await clear();
+    await calendar({ ...pinned, viewport: DESKTOP, touch: true }, async (page, context) => {
+      assert.deepEqual(await hoursSeen(page), [8, 17]);
+      await page.mouse.move(800, 400);
+      await page.mouse.wheel(0, -3000);
+      await until(async () => (await hoursSeen(page))[0] === 0, "up to midnight");
+      const [night, part] = [await rect(page.locator('[data-hour="0"]')), await rect(page.locator(".sheet .part"))];
+      assert.ok(night.top >= part.top - 1, "12 am is cut");
+      assert.equal(await page.locator('[data-hour="0"]').textContent(), "12 am");
+      // Over the days' names the wheel means the hours too.
+      await page.mouse.move(800, 50);
+      await page.mouse.wheel(0, 6000);
+      await until(async () => (await hoursSeen(page))[1] === 24, "down to midnight");
+      assert.ok(await page.locator('[data-hour="24"]').isVisible());
+      // The next week stands at the same hours, and Today opens as the calendar does.
+      const down = () => page.locator(".sheet .part").evaluate((node) => node.scrollTop);
+      const there = await down();
+      await page.keyboard.press("ArrowRight");
+      await until(async () => Math.abs((await down()) - there) < 2, "the next week forgot the hours");
+      await say(page, "today");
+      await until(async () => (await hoursSeen(page)).join() === "8,17", "Today brings them back");
+      await say(page, "today");
+      await page.keyboard.press("ArrowUp");
+      await until(async () => (await hoursSeen(page))[0] === 7, "a key goes up an hour");
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("PageDown");
+      await until(async () => (await hoursSeen(page))[1] >= 23, "and a page down");
+      const cdp = await context.newCDPSession(page), touch = (type, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: y === undefined ? [] : [{ x: 1300, y, id: 1 }] });
+      await page.evaluate(() => new MutationObserver(() => { if (document.querySelector(".thing.faint")) window.picked = true; }).observe(document.querySelector(".sheet"), { childList: true, subtree: true }));
+      const before = await down();
+      await touch("touchStart", 300);
+      for (let y = 303; y <= 600; y += 9) await touch("touchMove", y);
+      await touch("touchEnd");
+      await until(async () => (await down()) < before - 200, "a finger moves them");
+      assert.equal(await page.evaluate(() => window.picked), undefined, "the finger picked a time");
+    });
+  });
+
+  test("what is being written comes in sight even when the hours are scrolled to midnight's end", async () => {
+    await clear();
+    await calendar({ ...pinned, viewport: DESKTOP }, async (page) => {
+      await page.mouse.move(800, 400);
+      await page.mouse.wheel(0, 3000);
+      await until(async () => (await hoursSeen(page))[1] === 24, "down to midnight's end");
+      await page.keyboard.type("gym today 9am");
+      await faint(page).first().waitFor();
+      await until(async () => {
+        const [part, thing] = [await rect(page.locator(".sheet .part")), await rect(faint(page).first())];
+        return thing.top >= part.top - 1 && thing.bottom <= part.bottom + 1;
+      }, "9 am came into the visible hours");
+      await page.keyboard.press("Escape");
+    });
+  });
+
+  test("a time picked in the evening moves nothing: it stands where it was pressed, and so does what is written there", async () => {
+    await clear();
+    await calendar({ ...pinned, viewport: DESKTOP }, async (page) => {
+      await page.mouse.move(800, 400);
+      await page.mouse.wheel(0, 3000);
+      await until(async () => (await hoursSeen(page))[1] === 24, "down to midnight");
+      const eight = await rect(page.locator('[data-hour="20"]')), day = localDay();
+      await page.mouse.click(...await spot(page, day, 20.1));
+      await faint(page).first().waitFor();
+      assert.deepEqual(await rect(page.locator('[data-hour="20"]')), eight, "the hours jumped under the hand");
+      await say(page, "band practice");
+      await until(async () => (await stored()).events.some((one) => one.title === "Band practice" && new Date(one.start).getHours() === 20), "it is at 8 pm");
+      await block(page, "Band practice").waitFor();
+      const [band, now] = [await rect(block(page, "Band practice")), await rect(page.locator('[data-hour="20"]'))];
+      assert.deepEqual(now, eight, "the hours jumped when it was added");
+      assert.ok(Math.abs(band.top - (now.top + 8)) <= 2);
+      // Another week: the hours stay exactly where they were, and a press there moves nothing too.
+      const seenBefore = await hoursSeen(page);
+      await page.keyboard.press("ArrowRight");
+      await until(async () => (await hoursSeen(page)).join() === seenBefore.join(), "the next week keeps the hours in sight");
+      const there = await rect(page.locator('[data-hour="20"]'));
+      await page.mouse.click(...await spot(page, localDay(7), 20.1));
+      await faint(page).first().waitFor();
+      assert.deepEqual(await rect(page.locator('[data-hour="20"]')), there, "the hours jumped after another week");
+      await page.keyboard.press("Escape");
+      await say(page, "today");
+      await until(async () => (await hoursSeen(page)).join() === "8,21", "the page takes it in");
+    });
+  });
+
+  test("what is carried to the lower edge goes on into the evening, and the zoom out begins where one looks", async () => {
+    await clear();
+    const created = await addEvent("Carry me", at(0, 14), at(0, 15));
+    await calendar({ ...pinned, viewport: DESKTOP }, async (page) => {
+      const event = block(page, "Carry me"), part = await rect(page.locator(".sheet .part")), box = await rect(event);
+      await dragTo(page, event, [box.left + 34, part.bottom - 6], { drop: false });
+      await until(async () => (await hoursSeen(page))[1] >= 22, "the hours go on under it");
+      await page.mouse.move(box.left + 34, part.bottom - 120, { steps: 3 });
+      await page.mouse.up();
+      await settled(page);
+      await until(async () => new Date((await app.kitty.request(`/calendar/events/${created.id}`)).start).getHours() >= 19, "it is in the evening");
+      // Nothing of the hours that are out of sight is painted over the days' names while the page moves.
+      const names = () => page.evaluate(() => {
+        const canvas = document.querySelector(".main canvas"), k = canvas.width / canvas.clientWidth, over = document.querySelector(".sheet .part").offsetTop;
+        const { data } = canvas.getContext("2d").getImageData(0, 0, Math.round(60 * k), Math.round((over - 2) * k));
+        return data.some((value, n) => n % 4 === 3 && value > 0);
+      });
+      await pill(page).getByRole("button", { name: "Month", exact: true }).click();
+      await page.waitForFunction(() => !document.querySelector(".main canvas").hidden);
+      assert.equal(await names(), false, "hours are painted beside the days' names");
+      await view(page, "Month").waitFor();
+      await atRest(page);
+      await show(page, "Week");
+      await until(async () => (await hoursSeen(page))[0] === 8, "a week opened from the month opens as ever");
     });
   });
 
@@ -414,8 +564,11 @@ describe("the days", () => {
     const created = await addEvent("Move me", at(0, 9), at(0, 10));
     const saved = () => app.kitty.request(`/calendar/events/${created.id}`);
     await calendar({ viewport: DESKTOP }, async (page) => {
-      const day = localDay(beside()), event = block(page, "Move me"), took = async () => { const box = await rect(event); return [box.left + 34, box.top + 1]; };
-      await dragTo(page, event, await spot(page, day, 12 + 5 / 60), { from: await took() });
+      // Right after a drop the thing can measure 0,0 for a moment, before it is laid out again.
+      const laid = async (locator) => { await until(async () => (await rect(locator)).height > 0, "it is laid out"); return rect(locator); };
+      const day = localDay(beside()), event = block(page, "Move me"), top = async () => { const box = await laid(event); return [box.left + 34, box.top + 1]; };
+      // Grabbed close to the event's own top edge, so the drop lands on the exact five minutes below.
+      await dragTo(page, event, await spot(page, day, 12 + 5 / 60), { from: await top() });
       await settled(page);
       await event.getByText("12:05 – 1:05").waitFor();
       await until(async () => new Date((await saved()).start).getHours() === 12, "the drop is saved");
@@ -423,18 +576,18 @@ describe("the days", () => {
       assert.equal(await page.getByRole("dialog", { name: "Event" }).count(), 0, "the drop opened the event");
       await event.waitFor();
       await until(async () => (await page.getByRole("alert").count()) === 0, "nothing failed");
-      const foot = await rect(event.locator(".resize"));
+      const foot = await laid(event.locator(".resize"));
       await dragTo(page, event, await spot(page, day, 14.5), { from: [foot.left + 20, foot.top + 4] });
       await event.getByText("12:05 – 2:30").waitFor();
       await until(async () => Date.parse((await saved()).end) - Date.parse((await saved()).start) === 145 * 60_000, "the end is saved");
-      await dragTo(page, event, await spot(page, day), { from: await took() });
+      await dragTo(page, event, await spot(page, day));
       await until(async () => (await saved()).all_day === true, "it lasts all day");
       assert.deepEqual([(await saved()).start, await event.locator(".when").count()], [day, 0]);
       await menu(page, /^Undo last change/);
       await event.getByText("12:05 – 2:30").waitFor();
-      await dragTo(page, event, await spot(page, day), { from: await took() });
+      await dragTo(page, event, await spot(page, day));
       await until(async () => (await saved()).all_day === true, "it lasts all day again");
-      await dragTo(page, event, await spot(page, day, 10), {});
+      await dragTo(page, event, await spot(page, day, 10));
       await until(async () => (await saved()).all_day === false, "it has a time again");
       assert.equal(Date.parse((await saved()).end) - Date.parse((await saved()).start), 3_600_000);
       const before = await saved();
@@ -623,7 +776,7 @@ describe("beside the page", () => {
 
   test("a press opens a thing where it stands: it grows, what it would cover steps back, and small again it is as it was", async () => {
     await clear();
-    const day = beside();
+    const day = closeBy();
     await addEvent("Lunch with Mira", at(day, 12, 30), at(day, 13, 20), { location: "Café Rose" });
     await addEvent("Under it", at(day, 14), at(day, 15));
     await addEvent("Far from it", at(day, 9), at(day, 10));

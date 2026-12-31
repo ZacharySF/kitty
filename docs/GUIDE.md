@@ -419,6 +419,9 @@ note, Enter saves and Shift + Enter breaks the line.
 
 The page is your days and nothing else: the month's name, 8 to 5 (longer only where something is), and one row at
 the foot with a line to write in at the left and a pill at the right. The short line under the pill folds it away.
+The other hours are over and under these, 12 am to midnight: scroll, or press `↑` and `↓`. The hours stay where you
+left them from one week to the next; **Today** brings the page back as it opens. What you drag to the upper or lower
+edge, and hold there, takes them along.
 
 **Adding.** Start typing anywhere, or press an empty time or drag over several, and write a phrase such as
 `physics lab wed 8`, `gym tue 6pm 1h` or `lunch with Mira fri 12:30 at Café Rose every week`. It stands faintly
@@ -429,7 +432,8 @@ event, else a task.
 A class has the word **Page** beside More: it opens [the page of that class](#the-page-of-a-class).
 
 **Going somewhere.** The same line takes `day`, `week`, `month`, `year`, `agenda`, `plan`, `today`, `next`, `back`, a
-month (`march`) or a date (`mar 10`). `←` and `→` step, and so does the wheel.
+month (`march`) or a date (`mar 10`). `←` and `→` step, and so does the wheel to the side; in a month, which has no
+hours to go through, also up and down.
 
 **Zoom.** Pinch, turn the wheel with Ctrl, or press `+` and `-`: the year, the month, the week and the day grow out of
 each other, towards the day under the pointer. In the month every day keeps the shape its week gives it, without names;

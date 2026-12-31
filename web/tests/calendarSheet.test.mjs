@@ -2,7 +2,7 @@
 // Run with Node >=22.6: node --experimental-strip-types --test tests/calendarSheet.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { hoursInSight, sheet } from "../src/lib/calendar/sheet.ts";
+import { hoursInSight, sheet, stands } from "../src/lib/calendar/sheet.ts";
 import { itemsByDay } from "../src/lib/calendar/items.ts";
 import { fitWords, wrap } from "../src/lib/calendar/words.ts";
 import { carried } from "../src/lib/calendar/drag.ts";
@@ -32,18 +32,46 @@ test("the page is 8 to 5, and longer only where something in sight begins earlie
   assert.deepEqual(hoursInSight(days([], [task("due", "Due at five", at(26, "17:00"))]).get("2027-01-26")), [8, 17], "a to-do due at 5 stands under the last hour");
 });
 
-test("a week fits the height exactly as drawn, whatever its hours, and scrolls only in a very low window", () => {
+const hour = (sheet, h) => sheet.labels.find((label) => label.key === `hour ${h}`);
+/** Whether the hours the page is made for are all seen as it opens. */
+const whole = ({ hours, top, room }) => hours.opens === hours.over && top + (hours.shown[1] - hours.shown[0]) * hours.high <= top + room;
+
+test("a week opens on its hours exactly as drawn, whatever they are; only in a very low window they are not all seen", () => {
   const week = sheet("week", "2027-01-26", on(days(WEEK)), page());
-  assert.deepEqual([week.labels.find((l) => l.key === "hour 8").y, week.labels.find((l) => l.key === "hour 17").y], [92, 728], "8 stands at 100, 5 at 736");
-  assert.equal(week.room, week.height);
+  assert.deepEqual([hour(week, 8).y, hour(week, 17).y], [92, 728], "8 stands at 100, 5 at 736");
+  assert.ok(whole(week));
   const lab = week.boxes.find((box) => box.item.of.startsWith("lab"));
   assert.deepEqual([lab.x, lab.y], [Math.round(72 + 2 * (1204 / 7)), 100]);
   assert.equal(lab.h, Math.round(100 + (170 / 60) * (636 / 9) - 1) - 100);
   const long = sheet("week", "2027-01-26", on(days([event("a", "Early", at(26, "00:10"), at(26, "00:40")), event("b", "Late", at(26, "23:00"), at(26, "23:50"))])), page());
   assert.equal(long.room, long.height, "24 hours still fit");
   const low = sheet("week", "2027-01-26", on(days(WEEK)), page({ h: 360 }));
-  assert.ok(low.height > low.room, "a very low window does not scroll");
-  assert.ok(low.labels.find((l) => l.key === "hour 9").y - low.labels.find((l) => l.key === "hour 8").y >= 26);
+  assert.equal(whole(low), false, "a very low window shows them all");
+  assert.ok(hour(low, 9).y - hour(low, 8).y >= 26);
+  // It opens on its first thing, or on now, a little under the top.
+  const later = sheet("day", "2027-01-26", on(days([event("a", "Seminar", at(26, "14:00"), at(26, "15:00"))])), page({ h: 360, minute: 900 })), { opens, over } = later.hours;
+  assert.equal(Math.round(later.boxes[0].y - (opens - over)), later.top + 60);
+});
+
+test("every hour is there, midnight to midnight, over and under the ones the page opens on", () => {
+  for (const [view, h] of [["week", 830], ["day", 830], ["week", 360]]) {
+    const one = sheet(view, "2027-01-26", on(days(WEEK)), page({ h, today: "2027-02-26" })), { over, high } = one.hours;
+    assert.deepEqual([hour(one, 0).text, hour(one, 12).text, hour(one, 24).text], ["12 am", "12", "12 am"]);
+    assert.equal(one.labels.filter((label) => label.look === "hour").length, 25);
+    assert.ok(over === Math.round(8 * high) && one.height >= 24 * high, `${view} at ${h} ends before midnight, or stands between two pixels`);
+    assert.equal(sheet(view, "2027-01-26", on(days(WEEK)), page({ h, minute: 1290 })).now.y, one.at("2027-01-26", 1290), "now is missing in the evening");
+    // Where they stand, a point says the time that lies there.
+    assert.ok(one.spot(400, one.top, -over).minute < 1);
+    assert.ok(one.spot(400, one.top + one.room - 40, one.height - one.room - over).minute > 1439);
+  }
+});
+
+test("a page whose hours went on is drawn as it stands: what has no time stays where it is", () => {
+  const week = sheet("week", "2027-01-26", on(days(WEEK)), page()), { over, high } = week.hours, later = stands(week, over + 3 * high);
+  assert.equal(stands(week, over), week);
+  assert.deepEqual([hour(later, 11).y, later.at("2027-01-26", 11 * 60), later.now.y], [92, 100, week.now.y - 3 * high]);
+  for (const [n, box] of week.boxes.entries()) assert.equal(later.boxes[n].y, box.timed ? box.y - 3 * high : box.y, box.item.title);
+  assert.deepEqual(later.labels.filter((label) => !label.timed), week.labels.filter((label) => !label.timed));
 });
 
 test("every width from a phone to the whole screen keeps its columns inside the page", () => {

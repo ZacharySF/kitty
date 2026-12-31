@@ -44,13 +44,18 @@ export type Sheet = {
   /** How many of a day's things there was no room for. */
   more: { day: string; count: number; x: number; y: number }[];
   now: { x: number; y: number; w: number } | null;
-  /** Where the hours begin, and how high the part that scrolls is: more than there is room for only in a low window. */
+  /** Where the part that scrolls begins, how much of it there is room for, and how high the whole of it is. */
   top: number;
   room: number;
   height: number;
+  /**
+   * A day's or a week's hours. `shown` are the ones the page is made for, the first of them at `top`; the others lie over
+   * and under them. `high` is one hour, `over` what lies over the first shown, `opens` how far down they stand at first.
+   */
+  hours: { shown: [number, number]; high: number; over: number; opens: number } | null;
   /** Nothing stands on any of these days. */
   bare: boolean;
-  /** What lies at a point, `scrolled` px down. */
+  /** What lies at a point, once the hours went on by `scrolled` px. */
   spot: (x: number, y: number, scrolled?: number) => Spot;
   /** How far down a day's minute stands, where hours are drawn. */
   at: (day: string, minute: number) => number;
@@ -74,7 +79,7 @@ export const insetOf = (room: number) => (room < 80 ? 4 : room < BESIDE ? 6 : 9)
 /** How much of a month's band is solid. */
 const SMALL_SOLID = 6;
 
-/** The first and the last hour drawn: at least 8 to 5, longer only where something in sight begins earlier or ends later. */
+/** The first and the last hour a page is made for: at least 8 to 5, longer only where something in sight begins earlier or ends later. */
 export function hoursInSight(items: Item[]): [number, number] {
   let [first, last] = [8, 17];
   for (const { from, to } of items) if (from !== null) {
@@ -83,13 +88,15 @@ export function hoursInSight(items: Item[]): [number, number] {
   }
   return [first, last];
 }
-/** An hour is never lower than this, one line of words and a hair; where the window is too low for that, the hours scroll. */
+/** An hour is never lower than this, one line of words and a hair; in a window too low for that, not all of the page's hours are seen at once. */
 const LOWEST_HOUR = 26;
+/** The hours' own box begins this much over the first of them, whose number stands across its line. */
+export const ACROSS = 12;
 /** A day's things with a time, side by side where they overlap; `high` is the least each takes, in px of `hour`. */
 const lanesOf = (items: Item[], hour: number, high: (item: Item) => number) =>
   inLanes(items.filter((item) => item.from !== null).map((item) => ({ item, start: item.from!, end: item.to ?? item.from!, column: 0, columns: 1 })), ({ item }) => (high(item) / hour) * 60);
 
-/** Days side by side. `hours` keeps the page as long as it was while something is moved. */
+/** Days side by side, made for `hours`. */
 export function columns(view: "day" | "week", days: string[], items: Items, page: Page, hours = hoursInSight(days.flatMap(items))): Sheet {
   const { w, ratio, measure, today, minute } = page, size = type(page.large);
   const snap = (value: number) => Math.round(value * ratio) / ratio;
@@ -123,10 +130,11 @@ export function columns(view: "day" | "week", days: string[], items: Items, page
   });
 
   const [first, last] = hours, hour = Math.max(LOWEST_HOUR, (bottom - top) / (last - first)), y = (minutes: number) => top + (minutes / 60 - first) * hour;
-  const n = days.indexOf(today), shown = n >= 0 && minute >= first * 60 && minute <= last * 60;
-  for (let h = first; h <= last; h += 1) if (!shown || Math.abs(y(h * 60) - y(minute)) > 14)
-    labels.push({ key: `hour ${h}`, text: String((h + 11) % 12 + 1), x: pad(w), y: y(h * 60) - 8, look: "hour", tone: "subtle", timed: true });
-  if (shown) labels.push({ key: "now", text: clockOf(minute), x: pad(w), y: y(minute) - 8, look: "hour", tone: "ink", timed: true });
+  const n = days.indexOf(today), now = n < 0 ? null : { x: at(n), y: y(minute), w: wide - gap };
+  // Of three twelves the two at midnight say so.
+  for (let h = 0; h <= 24; h += 1) if (!now || Math.abs(y(h * 60) - now.y) > 14)
+    labels.push({ key: `hour ${h}`, text: h % 24 ? String((h + 11) % 12 + 1) : "12 am", x: pad(w), y: y(h * 60) - 8, look: "hour", tone: "subtle", timed: true });
+  if (now) labels.push({ key: "now", text: clockOf(minute), x: pad(w), y: now.y - 8, look: "hour", tone: "ink", timed: true });
   days.forEach((day, n) => {
     const name = format(day, { weekday: wide < 44 ? "narrow" : "short" }, page.locale);
     labels.push({ key: day, name: `${name} `, text: String(Number(day.slice(8))), x: at(n), y: 46, look: "day", tone: day === today ? "ink" : "subtle", day });
@@ -139,16 +147,29 @@ export function columns(view: "day" | "week", days: string[], items: Items, page
     }
   });
   // Room under the last hour for a to-do due then.
-  const height = (last - first) * hour + 2 * size.line + 2 * OVER, room = Math.max(LOWEST_HOUR, page.h - page.foot - top + 2 * size.line + 2 * OVER);
+  // On whole pixels too: a page that scrolled by them has its blocks on whole ones.
+  const under = 2 * size.line + 2 * OVER, over = snap(first * hour), low = (last - first) * hour > bottom - top + 1;
+  // Where they are not all seen, the page opens on now, or on its first thing.
+  const opens = over + (low ? snap(Math.max(0, Math.min(now?.y ?? Infinity, ...boxes.filter((box) => box.timed).map((box) => box.y)) - top - 60)) : 0);
   return {
-    view, boxes, labels, cells: [], more, top, height, room: height <= room + 1 ? height : room,
-    now: shown ? { x: at(n), y: y(minute), w: wide - gap } : null,
+    view, boxes, labels, cells: [], more, top, room: Math.max(LOWEST_HOUR, bottom - top + under), height: 24 * hour + under, now,
+    hours: { shown: [first, last], high: hour, over, opens: Number.isFinite(opens) ? opens : over },
     bare: !days.some((day) => items(day).length),
     spot: (px, py, scrolled = 0) => ({ day: days[clamp(Math.floor((px - left) / wide), 0, days.length - 1)], minute: clamp((first + (py + scrolled - top) / hour) * 60, 0, 1440), whole: py < top - 6 }),
     at: (_, minute) => y(minute),
     rect: (day) => ({ x: at(Math.max(0, days.indexOf(day))), y: 40, w: wide, h: bottom - 30 }),
   };
 }
+
+/** The same page with its hours `down` px down: what has a time moves, the rest stays. */
+export function stands(sheet: Sheet, down: number): Sheet {
+  const by = sheet.hours ? down - sheet.hours.over : 0;
+  if (Math.abs(by) < 0.5) return sheet;
+  const lift = <T extends { y: number; timed?: boolean }>(one: T): T => (one.timed ? { ...one, y: one.y - by } : one);
+  return { ...sheet, boxes: sheet.boxes.map(lift), labels: sheet.labels.map(lift), now: sheet.now && { ...sheet.now, y: sheet.now.y - by }, at: (day, minute) => sheet.at(day, minute) - by };
+}
+/** The box the hours are seen through, from its upper edge to its lower one; a page without hours scrolls whole. */
+export const seenThrough = ({ hours, top, room }: Sheet): [number, number] => (hours ? [top - ACROSS, top + room] : [0, room]);
 
 /** A small day: its date over its hours, a gap under them; a week is never lower than this. */
 const DATE_ROW = 22, UNDER = 12, LOWEST_WEEK = 70;
@@ -196,7 +217,7 @@ export function month(day: string, items: Items, page: Page): Sheet {
   }
   const height = top + rows * tall, [early, late] = today >= first && today <= last ? hours[Math.floor(daysApart(start, today) / 7)] : [1, 0];
   return {
-    view: "month", boxes, labels, cells, more, top: 0, height, room: Math.min(height, bottom + 12), bare: false,
+    view: "month", boxes, labels, cells, more, top: 0, height, room: Math.min(height, bottom + 12), hours: null, bare: false,
     now: minute >= 60 * early && minute <= 60 * late ? { x: left + (daysApart(start, today) % 7) * wide, y: at(today, minute), w: wide - gap } : null,
     at,
     spot: (px, py, scrolled = 0) => {
@@ -223,7 +244,7 @@ export function year(day: string, items: Items, page: Page): Sheet {
   }
   const height = top + (down - 1) * tall + high;
   return {
-    view: "year", boxes: [], labels, cells: [], more: [], now: null, top: 0, height, room: Math.min(height, bottom), bare: false,
+    view: "year", boxes: [], labels, cells: [], more: [], now: null, top: 0, height, room: Math.min(height, bottom), hours: null, bare: false,
     at: () => 0,
     spot: (px, py, scrolled = 0) => {
       const n = clamp(Math.floor((px - left) / wide), 0, across - 1) + across * clamp(Math.floor((py + scrolled - top) / tall), 0, down - 1);
