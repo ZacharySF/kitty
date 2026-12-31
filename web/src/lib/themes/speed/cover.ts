@@ -1,12 +1,13 @@
 import { Cover, FULL, canvas, image, piece, wide, type Canvas } from "../cover/cover.svelte";
-import { keep, patch, patches, turnedOver } from "../cover/pieces";
+import { smooth } from "../colour";
+import { inked, keep, patch, patches, turnedOver } from "../cover/pieces";
 import axleMask from "./axle-mask.webp";
 import clockFrom from "./clock-from.webp";
 import bigMask from "./gear-big-mask.webp";
 import smallMask from "./gear-small-mask.webp";
 import gearsFrom from "./gears-from.webp";
 import handMask from "./hand-mask.webp";
-import riderMask from "./rider-mask.webp";
+import riderRegion from "./rider-region.webp";
 import wheelFrom from "./wheel-from.webp";
 
 /** Everything round on the cover, lifted off it: where it stands, `[left, top, side or width, height]` in the 1536 px grid. */
@@ -53,6 +54,12 @@ async function straight(whole: ImageBitmap): Promise<Canvas> {
   return made.sheet;
 }
 
+/** The rider is a pink line: as much of a pixel as is pink in it. */
+function line(r: number, g: number, b: number): number[] {
+  const pink = Math.max(0, Math.min(1, (r - Math.max(g, b) - 22) / 50));
+  return [r * 1.08, g * 1.08, b * 1.08, 255 * pink * smooth(0.22, 0.4, pink)];
+}
+
 /** The wheel small enough for a loader: its light turned up and its line thicker, or it would not read. */
 function lit(wheel: Canvas): Canvas {
   const side = 266, made = canvas(side);
@@ -79,7 +86,7 @@ export const cover = new Cover<Sleeves>("speed", async (whole) => {
   const cut = ([x, y, w, h]: readonly number[], width = at(w), height = at(h)) => piece(whole, [x * FULL, y * FULL, w * FULL, h * FULL], width, height);
   // The small print and the horned sign: paint from above them.
   patch(ground, [at(1116), at(1366), at(1530), at(1530)], [at(1116), at(1098)], at(22));
-  const [axle, small, big, hand, rider] = await Promise.all([axleMask, smallMask, bigMask, handMask, riderMask].map(image));
+  const [axle, small, big, hand, rider] = await Promise.all([axleMask, smallMask, bigMask, handMask, riderRegion].map(image));
   // Under the gears and the clock's hand: the ground and the clock's face from beside them.
   for (const [box, map] of [[[1080, 80, 360, 360], gearsFrom], [[432, 380, 100, 100], clockFrom]] as const)
     ground.pen.drawImage(await patches(cut(box, box[2], box[3]), map), box[0] * scale, box[1] * scale, box[2] * scale, box[3] * scale);
@@ -89,7 +96,7 @@ export const cover = new Cover<Sleeves>("speed", async (whole) => {
   const wheel = await straight(whole);
   return new Sleeves(
     { ground: ground.sheet, wheel, small: keep(cut(PLACES.small), small), big: keep(cut(PLACES.big), big), hand: keep(pointer, hand), axle: keep(cut(PLACES.axle), axle) },
-    keep(cut([452, 262, 630, 1190], 445, 840), rider),
+    piece(inked(cut([452, 262, 630, 1190], 890, 1680), line, rider), [0, 0, 890, 1680], 445, 840).sheet,
     lit(wheel),
   );
 });
