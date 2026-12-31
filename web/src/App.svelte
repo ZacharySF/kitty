@@ -13,6 +13,7 @@
   import KeyboardHelp from "./lib/KeyboardHelp.svelte";
   import NextUp from "./lib/NextUp.svelte";
   import SearchDialog from "./lib/SearchDialog.svelte";
+  import type { Acts } from "./lib/finding.svelte";
   import Sidebar from "./lib/Sidebar.svelte";
   import TabOverview from "./lib/TabOverview.svelte";
   import NotificationToasts from "./lib/NotificationToasts.svelte";
@@ -55,7 +56,6 @@
     saveStatus: () => SaveStatus | null;
     ownList: () => "none" | "open" | "folded";
     hasUnsavedChanges: () => boolean;
-    editHome: () => void;
     showModes: () => void;
     makeInFull: () => Promise<boolean>;
     handleKey: (event: KeyboardEvent) => Promise<boolean>;
@@ -192,6 +192,11 @@
     focusPage();
     return true;
   }
+  /** What the window does for what is found, in the search and on home. */
+  const acts = $derived<Acts>({
+    view: navigate, job: openJob, problem: (why) => (said = why), newTab: () => newTab(), help: () => (help = true), reload: () => void reloadConfig(), theme: () => (carousel = true),
+    addJob: applyai ? () => (addJob = true) : undefined, newCard: cards ? () => (quickCard = { deck: null }) : undefined, terminal: terminal ? () => navigate("herdr") : undefined,
+  });
   /** Ctrl + K: the search, over whatever is open. */
   function find() {
     sidebar?.close(true);
@@ -426,7 +431,7 @@
   async function quickNote() {
     if (workspace && viewEnabled("quick-notes", enabled, external)) await quickCapture?.open();
   }
-  /** Ctrl + Shift + Space edits home, Ctrl + Shift + M shows its modes; home opens first when it is not the page. */
+  /** Ctrl + Shift + M shows home's modes; home opens first when it is not the page. */
   async function atHome(run: (pane: PaneHandle | undefined) => void) {
     if (view !== "today") {
       if (!navigate("today")) return;
@@ -458,7 +463,7 @@
     const context = focusContext(event.target as HTMLElement | null);
     if (context === "terminal") return;
     const action = noteChord(event, view, { terminal: false, modal: false, mathEnabled: viewEnabled("math", enabled, external) });
-    if (action) return claim(event, { search: find, math: () => navigate("math"), "edit-home": () => atHome((pane) => pane?.editHome()), "new-note": newNotePage, "quick-note": quickNote }[action]);
+    if (action) return claim(event, { search: find, math: () => navigate("math"), "new-note": newNotePage, "quick-note": quickNote }[action]);
     if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
     const key = event.key.toLowerCase();
     if (event.ctrlKey && ["tab", "pageup", "pagedown"].includes(key))
@@ -552,7 +557,7 @@
         {#if (workspace && viewEnabled(tab.view, enabled, external)) || tab.view === "settings"}
         <WorkspacePane
           bind:this={tab.pane} tabId={tab.id} view={tab.view} place={placeOf(tab.view, enabled, external)}
-          active={tab.id === activeId} {workspace} {revision}
+          active={tab.id === activeId} {workspace} {revision} {acts}
           epoch={tab.epoch} initialJobId={tab.initialJobId} open={tab.item?.id ?? null}
           onchange={refresh}
           onview={next => { if (tab.id === activeId) navigate(next); }}
@@ -569,14 +574,7 @@
   {#if workspace}<Rika onpage={view === "rika"} onnavigate={next => { if (isView(next) && next !== view) navigate(next); }} />{/if}
 </div>
 {#if searching}
-  <SearchDialog {enabled} tabs={tabLabels.filter(tab => tab.id !== activeId)} onclose={() => (searching = false)} onproblem={(why) => (said = why)}
-    onview={navigate} onopenjob={openJob} onnotice={openNotice} ontab={selectTab} onclosetab={closeTab} onnewtab={() => newTab()}
-    onadd={applyai ? () => (addJob = true) : undefined}
-    onhelp={() => (help = true)}
-    onreload={() => void reloadConfig()}
-    onnewcard={cards ? () => (quickCard = { deck: null }) : undefined}
-    onterminal={terminal ? () => navigate("herdr") : undefined}
-    ontheme={() => (carousel = true)} />
+  <SearchDialog {acts} tabs={tabLabels.filter(tab => tab.id !== activeId)} onclose={() => (searching = false)} onnotice={openNotice} ontab={selectTab} onclosetab={closeTab} />
 {/if}
 {#if notifySources}<NotificationToasts onopen={openNotice} onlist={find} />{/if}
 {#if studyTools}<TimerToasts />{/if}

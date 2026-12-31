@@ -174,7 +174,7 @@ pub fn synced(conn: &Connection) -> Result<()> {
 ///
 /// `once` is for a list of `limit` lines (Rust only): events of one name, as a class's weekly series and its odd day are,
 /// are one hit where the name holds the words, the one that comes next (`next_event`); found by their text, they are
-/// where that is the same. Two notes of one name stay two.
+/// where that is the same. Two notes of one name stay two. Events and tasks also say their day and colour (`when`).
 pub fn search(conn: &Connection, text: &str, limit: i64, kinds: Option<&[String]>, modules: &[String], once: bool) -> std::result::Result<Value, Error> {
     check_text(text)?;
     check_limit(limit)?;
@@ -279,6 +279,13 @@ pub fn search(conn: &Connection, text: &str, limit: i64, kinds: Option<&[String]
                 hits.push(Value::Object(hit));
             }
         }
+        if once {
+            for hit in &mut hits {
+                if let Some(when) = when(conn, hit, modules)? {
+                    hit["when"] = when;
+                }
+            }
+        }
         let mut total = hits.len() as i64;
         if more {
             let union: Vec<String> = plans.iter().map(|plan| format!(
@@ -303,16 +310,36 @@ fn next_event(conn: &Connection, plan: &Plan, title: &str, allowed: &str, module
     if alike.len() < 2 {
         return Ok(None);
     }
+    let place = |event: &Obj| alike.iter().position(|(_, reference)| event["id"].as_str() == Some(reference));
+    let found = within(conn, title, modules, 0, 740).iter().find_map(place).or_else(|| within(conn, title, modules, -740, 0).iter().rev().find_map(place));
+    Ok(found.map(|at| alike.swap_remove(at)))
+}
+
+/// What is called `title` between two days counted from now, in the order it comes. A calendar that cannot be read says so
+/// on its own page; here there is nothing then.
+fn within(conn: &Connection, title: &str, modules: &[String], from: i64, to: i64) -> Vec<Obj> {
     let now = Dt::now_utc();
     let range = Range { search: title, calendar_id: None, include_hidden: true, applyai: modules.iter().any(|module| module == "applyai") };
-    let place = |event: &Obj| alike.iter().position(|(_, reference)| event["id"].as_str() == Some(reference));
-    let within = |from: i64, to: i64| {
-        let [from, to] = [from, to].map(|days| s(&now.add(days * DAY).expect("in range").isoformat()));
-        // A calendar that cannot be read says so on its own page; here the best match stands.
-        occurrences(conn, &from, &to, &range).unwrap_or_default()
+    let [from, to] = [from, to].map(|days| s(&now.add(days * DAY).expect("in range").isoformat()));
+    occurrences(conn, &from, &to, &range).unwrap_or_default()
+}
+
+/// When a found event or task is (a series: the one going on or coming next, else the first), and what gives it its colour.
+fn when(conn: &Connection, hit: &Value, modules: &[String]) -> Result<Option<Value>> {
+    let (table, at) = match hit["kind"].as_str() {
+        Some("calendar_event") => ("calendar_events", "start"),
+        Some("calendar_task") => ("calendar_tasks", "due"),
+        _ => return Ok(None),
     };
-    let found = within(0, 740).iter().find_map(place).or_else(|| within(-740, 0).iter().rev().find_map(place));
-    Ok(found.map(|at| alike.swap_remove(at)))
+    let data: String = conn.query_row(&format!("SELECT data FROM {table} WHERE id=?"), [hit["id"].as_str()], |row| row.get(0))?;
+    let Ok(data) = serde_json::from_str::<Value>(&data) else { return Ok(None) };
+    let title = data["title"].as_str().unwrap_or_default();
+    let next = data["rrule"].as_str().filter(|rule| !rule.is_empty())
+        .and_then(|_| within(conn, title, modules, 0, 370).into_iter().find(|event| event["id"] == hit["id"]));
+    Ok(Some(json!({
+        "at": next.as_ref().map_or(&data[at], |event| &event["start"]), "calendar_id": data["calendar_id"],
+        "subject_id": data["subject_id"], "color": data["color"],
+    })))
 }
 
 const BLOCK_WHERE: &str = "d.kind='block' AND r.deleted_at IS NULL AND r.type IN ('page','document','quick_note','sheet')";
