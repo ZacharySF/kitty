@@ -1,10 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { hexOf } from "../calendar/palette";
+  import { subjectOf } from "../calendar/palette";
   import { still } from "../motion";
   import { rika } from "../rika/session.svelte";
-  import { currentTheme } from "../themes";
-  import { getTheme } from "../themes/catalog";
   import { upNext } from "../upNext.svelte";
   import { drawVoice } from "./voice";
 
@@ -12,9 +10,11 @@
   let { held, foot, ongone }: { held: boolean; /** How far its line stands from the foot of the page, in px; null: where the large line is. */ foot: number | null; ongone: () => void } = $props();
   let canvas: HTMLCanvasElement;
   onMount(() => {
-    const { graph } = getTheme(currentTheme()), classes = upNext.sources.calendar?.subjects.map((one) => hexOf(one.color, graph)) ?? [];
+    const { subjects = [] } = upNext.sources.calendar ?? {}, classes = subjects.slice(0, 6).map((one) => subjectOf({ subject_id: one.id }, subjects)!.color);
+    /** A colour as the theme has it, for a canvas that knows no variables. */
+    const drawn = (color: string) => { canvas.style.color = color; return getComputedStyle(canvas).color; };
     const { clientWidth: w, clientHeight: h } = canvas;
-    return drawVoice(canvas, { w, h, y: foot === null ? h * 0.475 : h - foot, colours: classes.length > 1 ? classes.slice(0, 6) : graph, level: rika.loudness, held: () => held, still: still(), done: ongone });
+    return drawVoice(canvas, { w, h, y: foot === null ? h * 0.475 : h - foot, colours: (classes.length > 1 ? classes : [1, 2, 4, 5].map((n) => `var(--tile-${n})`)).map(drawn), level: rika.loudness, held: () => held, still: still(), done: ongone });
   });
 </script>
 

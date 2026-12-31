@@ -13,7 +13,7 @@
 
 <ul class="due" aria-label="Due">
   {#each waiting.due as { row, done } (row.key)}
-    <li class="thing-row" class:said={said === row.key} class:done inert={said === row.key} data-on-art animate:flip={{ duration: still() ? 0 : 700 }} transition:fade={{ duration: still() ? 0 : 400 }}>
+    <li class="thing-row" class:said={said === row.key} class:done inert={said === row.key} aria-hidden={said === row.key || undefined} data-on-art animate:flip={{ duration: still() ? 0 : 700 }} transition:fade={{ duration: still() ? 0 : 400 }}>
       <input type="checkbox" aria-label={`Done: ${row.title}`} checked={done} disabled={done} onchange={() => void waiting.tick(row.key)} />
       <button type="button" title={dueName(row)} onclick={() => onopen(row)}><b>{dueName(row)}</b><small>{dueWord(row, upNext.now)}</small></button>
     </li>

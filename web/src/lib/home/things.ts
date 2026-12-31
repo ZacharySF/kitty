@@ -17,9 +17,9 @@ export function dueWord({ at, allDay, overdue }: Pick<Due, "at" | "allDay" | "ov
   if (left === 1) return "tomorrow";
   return day.toLocaleDateString("en-US", left < 7 ? { weekday: "short" } : { month: "short", day: "numeric" });
 }
-/** A reminder of a job comes as "Company - Title"; the title says more. */
+/** A reminder of a job comes as "Company - Title" or "Company — Title"; the title says more. */
 export function dueName({ title, reminder }: Pick<Due, "title" | "reminder">): string {
-  const cut = reminder?.job_id ? title.indexOf(" - ") : -1;
+  const cut = reminder?.job_id ? title.search(/ [-—] /) : -1;
   return cut < 0 ? title : `${title.slice(cut + 3)}, ${title.slice(0, cut)}`;
 }
 export const lettersWord = (count: number) => `${count} ${count === 1 ? "letter" : "letters"} to send`;

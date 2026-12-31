@@ -46,8 +46,9 @@
     const focusIn = (event: FocusEvent) => {
       const element = event.target;
       // Top-layer dialogs and popovers paint above any page layer; their ring stays plain. The page
-      // itself (`main`, focused after a jump from search) takes no ring, as its CSS says.
-      const shown = element instanceof HTMLElement && element.matches(":focus-visible") && element.tagName !== "MAIN" && !element.closest("dialog, [popover]");
+      // itself (`main`, focused after a jump from search) takes no ring, as its CSS says; nor does a line that says by its
+      // own caret where one types (`data-own-caret`).
+      const shown = element instanceof HTMLElement && element.matches(":focus-visible") && !element.matches("main, [data-own-caret]") && !element.closest("dialog, [popover]");
       // A field drawn as one box around its input (`data-focus-box`, as Rika's) takes the ornament on that box.
       const control = shown ? element.closest<HTMLElement>("[data-focus-box]") ?? element : null;
       queueMicrotask(() => {

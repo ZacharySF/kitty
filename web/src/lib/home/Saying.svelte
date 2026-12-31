@@ -94,6 +94,7 @@
     position: absolute;
     inset: 0 0 auto 12px;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     pointer-events: none;
   }
   button {
@@ -133,5 +134,13 @@
   .taken b {
     text-decoration: line-through;
     text-decoration-thickness: 2px;
+  }
+  /* A phone has no room for it in one line. */
+  @media (max-width: 760px) {
+    button {
+      flex-wrap: wrap;
+      row-gap: 4px;
+      white-space: normal;
+    }
   }
 </style>

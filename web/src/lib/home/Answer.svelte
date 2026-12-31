@@ -52,6 +52,7 @@
   p {
     position: relative;
     margin: 0;
+    color: var(--ink);
     font-size: 24px;
     line-height: 34px;
     white-space: pre-wrap;

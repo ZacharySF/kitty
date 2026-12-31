@@ -8,5 +8,5 @@
 </script>
 
 <ul class="news" aria-label="News about jobs">
-  {#each waiting.news as line, place (place)}<li class="thing-row" class:said={said === line.key} inert={said === line.key} data-on-art><Flap news={line} onopen={() => onopen(line)} /></li>{/each}
+  {#each waiting.news as line, place (place)}<li class="thing-row" class:said={said === line.key} inert={said === line.key} aria-hidden={said === line.key || undefined} data-on-art><Flap news={line} onopen={() => onopen(line)} /></li>{/each}
 </ul>

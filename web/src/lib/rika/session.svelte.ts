@@ -44,6 +44,8 @@ export class RikaSession {
   agents = $state<RikaAgent[]>([]);
   toasts = $state<RikaToast[]>([]);
   hasMore = $state(false);
+  /** The conversation was read once, or could not be. */
+  loaded = $state(false);
   error = $state("");
   /** What is typed to her and not sent yet, the same in every field of hers: her page's, her dock's. */
   draft = $state("");
@@ -84,8 +86,6 @@ export class RikaSession {
 
   readonly pending = $derived(this.entries.filter((entry): entry is Entry & { kind: "approval" } => entry.kind === "approval" && entry.status === "pending"));
   readonly pendingPlans = $derived(this.entries.filter((entry): entry is Entry & { kind: "plan" } => entry.kind === "plan" && entry.status === "pending"));
-  /** Replies she wrote that wait to be sent. */
-  readonly letters = $derived(this.entries.filter((entry): entry is RikaDraft => entry.kind === "mail" && entry.status === "draft"));
   /** Replies still being written (not those paused on an approval), or requests not yet answered. */
   readonly streaming = $derived(
     this.waiting.length > 0 ||
@@ -174,6 +174,8 @@ export class RikaSession {
       }
     } catch (cause) {
       this.error = (cause as Error).message;
+    } finally {
+      this.loaded = true;
     }
   }
 

@@ -47,6 +47,7 @@
   }
   p {
     margin: 0 0 26px;
+    color: var(--ink);
     font-size: 19px;
     line-height: 30px;
     white-space: pre-line;

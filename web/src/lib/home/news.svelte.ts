@@ -19,6 +19,8 @@ class JobNews {
   #answers = $state.raw<Proposal[]>([]);
   #jobs = $state.raw<Job[]>([]);
   #opened = $state.raw<string[]>(kept());
+  /** It was read once, or could not be. */
+  loaded = $state(false);
   readonly #all = $derived([
     ...this.#answers.map((one): News => ({ key: `answer ${one.event_id}`, title: one.title, company: one.company, said: stageLabel(one.to_status), job: null })),
     ...this.#jobs.map((one): News => ({ key: `job ${one.id}`, title: one.title, company: one.company, said: one.location ?? (one.is_remote ? "Remote" : ""), job: one.id })),
@@ -44,13 +46,14 @@ class JobNews {
     };
   }
   async #load() {
-    if (!viewEnabled("jobs", activeModules.enabled)) return;
     try {
+      if (!viewEnabled("jobs", activeModules.enabled)) return;
       const since = new Date(Date.now() - FRESH).toISOString();
       const [mail, found] = await Promise.all([api<Mail>("/mail"), api<{ jobs: Job[] }>(`/jobs?${new URLSearchParams({ view: "inbox", tier: "A", since, limit: "12" })}`)]);
       this.#answers = mail.proposals;
       this.#jobs = found.jobs;
     } catch { /* Jobs says on its own page what is wrong; here there is no news then. */ }
+    finally { this.loaded = true; }
   }
 }
 function kept(): string[] {

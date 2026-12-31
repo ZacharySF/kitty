@@ -165,7 +165,7 @@
     asked = null;
     wrong = rika.error;
   }
-  const waits = $derived(rika.letters.length + waiting.asks.length > 0);
+  const waits = $derived(waiting.letters.length + waiting.asks.length > 0);
   async function wake(on: boolean) {
     awake = on;
     words = wrong = "";
@@ -279,6 +279,12 @@
   function typed(event: KeyboardEvent) {
     const target = event.target as HTMLElement;
     if (!pane.active || event.defaultPrevented) return;
+    // What had the keyboard is gone (a letter that was sent).
+    if (rests(target) && !document.querySelector("dialog[open]")) {
+      focus();
+      key(event);
+      return;
+    }
     if (event.key === "Escape" && lettersOpen) {
       event.preventDefault();
       lettersOpen = false;
@@ -303,7 +309,7 @@
   let pointed = $state(false);
   let reading = $state.raw<RikaDraft | null>(null);
   /** Nothing is typed and nothing answered: what waits has the page. */
-  const quiet = $derived(!(awake ? words : draft.text) && !done && !asked && !gathers);
+  const quiet = $derived(waiting.ready && !(awake ? words : draft.text) && !done && !asked && !gathers);
   $effect(() => { if (!quiet) lettersOpen = false; });
   async function follow(thing: Thing) {
     if (thing.kind === "due") return waiting.tick(thing.key);
@@ -355,6 +361,7 @@
 <svelte:window onkeydown={typed} onpointerdown={(event) => { if (home?.contains(event.target as Node)) saying?.stir(); }} onkeyup={(event) => { if (event.key === " " && hold.state !== "idle") hold.up(); }} onfocusin={(event) => { if (pane.active && rests(event.target)) focus(); }} />
 
 <div class="home" bind:this={home} data-fills-window data-writes>
+  <h1 class="sr-only">Home</h1>
   <header>
     <nav aria-label="Modes">
       {#each modes.list as item (item.id)}
@@ -395,7 +402,7 @@
     <button type="button" class="cat" aria-label="Rika" aria-pressed={awake} title={awake ? "Esc" : "Ctrl R"} onclick={askRika}><Cat mood={rika.streaming ? "working" : awake || waits || heard ? "awake" : "asleep"} /></button>
 
     <!-- svelte-ignore a11y_no_static_element_interactions (it only notes that the pointer is there) -->
-    <div class="edges" class:away={!quiet} inert={!quiet} onpointerover={() => (pointed = true)} onpointerleave={() => (pointed = false)}>
+    <div class="edges" class:away={!quiet} inert={!quiet} aria-hidden={!quiet || undefined} onpointerover={() => (pointed = true)} onpointerleave={() => (pointed = false)}>
       <div class="upper"><Due {waiting} said={saysNow} onopen={openDue} /></div>
       <div class="left"><JobNews {waiting} said={saysNow} onopen={openNews} /></div>
       <div class="beside"><Letters bind:this={letters} bind:open={lettersOpen} {waiting} said={saysNow} onread={(letter) => (reading = letter)} onask={() => acts.view("rika")} /></div>
@@ -595,7 +602,7 @@
     .edges .upper {
       top: 64px;
       right: 20px;
-      left: 0;
+      left: 20px;
       width: auto;
     }
     .edges :is(.left, .beside) {
