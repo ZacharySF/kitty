@@ -1,4 +1,4 @@
-/** What the bar's field looks for among the handwriting, between the field and the page that shows it. */
+/** What the search looks for among the handwriting, between it and the page that shows it. */
 export type HandHit = { line: number; page: number; title: string; text: string };
 type Room = { l: number; t: number; r: number; b: number };
 class Sought {

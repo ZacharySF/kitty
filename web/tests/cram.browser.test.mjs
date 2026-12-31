@@ -6,7 +6,7 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { DESKTOP, goTo, openSearch, reachBar, rect, startApp } from "./app.mjs";
+import { DESKTOP, goTo, openSearch, reachBar, rect, searchField, searchGone, startApp } from "./app.mjs";
 
 const DOOR = "http://127.0.0.1:65123";
 const BRIDGE = readFileSync(new URL("../../server/src/cram/bridge.js", import.meta.url), "utf8");
@@ -241,9 +241,9 @@ describe("Study is Cram", () => {
     const { page, cram, context } = await study();
     await cram.getByRole("button", { name: "Begin" }).focus();
     await page.keyboard.press("Control+Space");
-    await page.waitForFunction(() => document.activeElement?.matches(".side .field input"));
+    await searchField(page);
     await page.keyboard.press("Escape");
-    await page.waitForFunction(() => !document.querySelector(".side.out"));
+    await searchGone(page);
     const field = cram.getByRole("textbox", { name: "Ask" });
     // Clicked and then typed in, a moment later, as a hand does.
     await field.click();

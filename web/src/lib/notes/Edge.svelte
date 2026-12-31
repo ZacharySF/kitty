@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import { longDay } from "../classes/meeting";
   import { still } from "../motion";
   import { watchPen } from "../ink/nativePen";
@@ -57,7 +57,9 @@
     out = true;
     void leaves.unpack(pages, at);
     void drawn.load().catch(() => { /* Those that are there show. */ });
-    requestAnimationFrame(() => { shown = out; root?.focus({ preventScroll: true }); });
+    // The next key is theirs, also when it comes before the next frame.
+    void tick().then(() => root?.focus({ preventScroll: true }));
+    requestAnimationFrame(() => { shown = out; });
   }
   export function toggle() {
     if (out) return leave(true);

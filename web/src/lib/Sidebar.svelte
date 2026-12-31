@@ -1,19 +1,22 @@
 <script lang="ts">
   import { onMount, tick, type Snippet } from "svelte";
+  import BrandMark from "./BrandMark.svelte";
+  import { caretIn } from "./caret";
   import Icon from "./Icon.svelte";
   import { FULLSCREEN_ATTRIBUTE } from "./panelFullscreen";
   import { onPageEdge } from "./notes/semester";
-  import { landing, type Place, type PlaceSection } from "./places";
+  import { landing, SETTINGS, type Place, type PlaceSection } from "./places";
   import type { AnyView } from "./workspace";
 
   /**
-   * The app's one navigation: the search field, the next step, then every place in four short groups. The page has the whole
-   * window; a short line at its left edge says where this is. It comes over the page when the pointer reaches that edge (or
-   * leaves the window there), when the line is pressed and when the keyboard comes to it, and goes when nothing holds it any
-   * more. `[` stands it beside the page. A page with a list of its own (usePageList) has it step back while it is open. On a
-   * phone it is a sheet behind the bar at the bottom. `marks` puts a dot on a place that waits for you, with why.
+   * The app's one navigation: the line that opens the search, the next step, every place in four short groups, and Settings at
+   * its foot. The page has the whole window; a short line at its left edge says where this is. It comes over the page when the
+   * pointer reaches that edge (or leaves the window there), when the line or the page's name is pressed and when the keyboard
+   * comes to it, and goes when nothing holds it any more. `[` stands it beside the page. A page with a list of its own
+   * (usePageList) has it step back while it is open. On a phone it is a sheet behind the bar at the bottom. `marks` puts a dot
+   * on a place that waits for you, with why, and `unread` one on the search, which lists what is new.
    */
-  let { sections, current, list, held, marks, onplace, find, next }: {
+  let { sections, current, list, held, marks, unread, onplace, onsearch, next }: {
     sections: PlaceSection[];
     /** The place on screen. */
     current: string | null;
@@ -22,8 +25,10 @@
     /** Something of it is open or is being shown: it stays. */
     held: boolean;
     marks: Record<string, string>;
+    /** How many things are new. */
+    unread: number;
     onplace: (view: AnyView, newTab: boolean) => void;
-    find: Snippet;
+    onsearch: () => void;
     next: Snippet;
   } = $props();
 
@@ -54,6 +59,8 @@
   /** The keyboard is in it. */
   let typed = $state(false);
   let dragging = $state(false);
+  /** The page's name was pressed, which may stand beside it: it waits until the mouse was over it. */
+  let called = $state(false);
   /** The pointer has been away from the edge since the bar was sent off: only going there again brings it back. */
   let armed = true;
   let near = false;
@@ -63,9 +70,9 @@
   /** It flies to the left and may be out of the window by now. */
   let flown: ReturnType<typeof setTimeout> | undefined;
   let pen = -Infinity;
-  /** What had the keyboard before it came here, and where in its words the caret stood. */
+  /** What had the keyboard before it came here, and the caret in its words. */
   let from: HTMLElement | null = null;
-  let caret: Range | null = null;
+  let caret: (() => void) | null = null;
   /** The pointer is over a frame that reaches the edge: a page in a frame keeps its pointer to itself, so a strip stands before it. */
   let framed = $state(false);
 
@@ -76,23 +83,22 @@
   $effect.pre(() => { if (beside) out = false; });
   $effect.pre(() => { if (held && !beside) out = true; });
   $effect(() => {
-    if (!out || phone || over || typed || held || dragging) return;
+    if (!out || phone || over || typed || held || dragging || called) return;
     const timer = setTimeout(() => leave(), LINGER);
     return () => clearTimeout(timer);
   });
 
   function leave(back = false) {
-    out = false;
-    over = false;
+    out = over = called = false;
     armed = !near;
     const words = caret;
     caret = null;
     if (!side.contains(document.activeElement)) return;
     if (!back || !from?.isConnected) return document.getElementById("main-content")?.focus({ preventScroll: true });
     from.focus({ preventScroll: true });
-    // Nothing had it: the body takes no focus, and what is typed next would land in the hidden field.
+    // Nothing had it, and the body takes no focus: what is typed next is for the page.
     if (side.contains(document.activeElement)) return document.getElementById("main-content")?.focus({ preventScroll: true });
-    if (words && from.contains(words.startContainer)) document.getSelection()?.setBaseAndExtent(words.startContainer, words.startOffset, words.endContainer, words.endOffset);
+    words?.();
   }
   /** Puts it away for what was chosen in it; `back` gives the keyboard to what had it before. */
   export function close(back = false) {
@@ -100,16 +106,18 @@
   }
   /** The keyboard is about to come here. */
   function remember() {
-    const now = document.activeElement as HTMLElement | null, said = document.getSelection();
-    if (side.contains(now)) return;
-    from = now;
-    caret = now?.isContentEditable && said?.rangeCount ? said.getRangeAt(0).cloneRange() : null;
+    if (side.contains(document.activeElement)) return;
+    from = document.activeElement as HTMLElement | null;
+    caret = caretIn(from);
   }
-  /** Brings it out, for the keyboard to come to it. */
-  export async function show() {
+  /** The page's name was pressed: brings it, or sends it off again. `byKey`, the keyboard comes to the place you are at. */
+  export async function call(byKey: boolean) {
+    if (out) return leave(true);
     remember();
-    if (!beside) out = true;
+    if (!beside) out = called = true;
+    if (!byKey) return;
     await tick();
+    (side.querySelector<HTMLElement>('[aria-current="page"]') ?? side.querySelector<HTMLElement>(".place"))?.focus();
   }
   /** Stands it beside the page, or takes it away again. */
   export function toggle() {
@@ -138,6 +146,7 @@
     const frame = event.target instanceof HTMLIFrameElement ? event.target : null;
     if (out) over = !frame && event.clientX < 2 * side.offsetLeft + side.offsetWidth;
     if (!mouse(event)) return;
+    if (over) called = false;
     if (frame) framed = frame.getBoundingClientRect().left < reach();
     else if (framed && event.clientX > reach()) framed = false;
     // Two steps, each long enough to be out of the window with one more, and then none: the desktop app's engine does not
@@ -166,10 +175,11 @@
   }
   function pressed(event: PointerEvent) {
     clearTimeout(flown);
-    if (out && !phone && !side.contains(event.target as Node) && !dialog()) leave();
+    // The page's name sends it off itself.
+    if (out && !phone && !side.contains(event.target as Node) && !(event.target as Element).closest("[data-calls-sidebar]") && !dialog()) leave();
   }
   function escape(event: KeyboardEvent) {
-    if (event.key !== "Escape" || event.defaultPrevented || held || dialog() || !(out || (event.target as Element).matches?.(".side input"))) return;
+    if (event.key !== "Escape" || event.defaultPrevented || held || dialog() || !out) return;
     event.preventDefault();
     event.stopPropagation();
     leave(true);
@@ -199,13 +209,16 @@
 <aside bind:this={side} class="side pane" class:beside class:out aria-label="Sidebar"
   onpointerdowncapture={remember}
   onfocusin={(event) => {
-    if (event.relatedTarget !== from && !side.contains(event.relatedTarget as Node | null)) from = event.relatedTarget as HTMLElement | null;
+    if (event.relatedTarget !== from && !side.contains(event.relatedTarget as Node | null)) { from = event.relatedTarget as HTMLElement | null; caret = null; }
     typed = (event.target as Element).matches(":focus-visible");
     if (!beside && !phone) out = true;
   }}
   onfocusout={(event) => { if (document.hasFocus() && !side.contains(event.relatedTarget as Node | null)) typed = false; }}
   ondragstart={() => (dragging = true)} ondragend={() => (dragging = false)}>
-  {@render find()}
+  <button type="button" class="find" aria-label="Search" aria-describedby={unread ? "search-news" : undefined} title="Ctrl K" onclick={onsearch}>
+    <span class="cat"><BrandMark size={22} /></span><span class="label">Search</span>
+    {#if unread}<i class="waits"></i><span class="sr-only" id="search-news">{unread} new</span>{/if}
+  </button>
   {@render next()}
   <nav class="places" aria-label="Places">
     {#each sections as section (section.label)}
@@ -214,6 +227,7 @@
       </div>
     {/each}
   </nav>
+  {@render row(SETTINGS)}
 </aside>
 
 {#snippet row(place: Place)}
@@ -295,13 +309,37 @@
   .line:hover::before {
     background: var(--ink);
   }
+  .find {
+    display: flex;
+    align-items: center;
+    flex: none;
+    gap: 9px;
+    height: 34px;
+    padding: 0 10px 0 5px;
+    border-radius: min(9px, var(--r-panel));
+    background: color-mix(in srgb, var(--ink) 9%, transparent);
+    color: var(--subtle);
+    font: 400 var(--fs-control) / 1 var(--font-ui);
+    text-align: left;
+  }
+  .find:hover {
+    color: var(--ink);
+  }
+  .cat {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 24px;
+    height: 24px;
+    color: var(--solid-void);
+  }
   .places {
     display: flex;
     flex: 1;
     flex-direction: column;
     gap: 18px;
     min-height: 0;
-    margin-top: 14px;
+    margin-block: 14px 8px;
     overflow: hidden auto;
     scrollbar-width: none;
   }
@@ -313,6 +351,7 @@
     position: relative;
     display: flex;
     align-items: center;
+    flex: none;
     gap: 11px;
     min-height: 34px;
     padding: 0 10px;

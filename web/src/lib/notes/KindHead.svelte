@@ -15,6 +15,7 @@
     get status() { return pane.status; },
     setStatus: pane.setStatus,
     openTab: pane.openTab,
+    callSidebar: pane.callSidebar,
   });
 </script>
 

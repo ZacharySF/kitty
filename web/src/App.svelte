@@ -12,7 +12,7 @@
   import Icon from "./lib/Icon.svelte";
   import KeyboardHelp from "./lib/KeyboardHelp.svelte";
   import NextUp from "./lib/NextUp.svelte";
-  import SearchField from "./lib/SearchField.svelte";
+  import SearchDialog from "./lib/SearchDialog.svelte";
   import Sidebar from "./lib/Sidebar.svelte";
   import TabOverview from "./lib/TabOverview.svelte";
   import NotificationToasts from "./lib/NotificationToasts.svelte";
@@ -113,8 +113,8 @@
   /** The quick-add card popover (Q66), opened by N on Flashcards or Ctrl K "New card". */
   let quickCard = $state<{ deck: number | null } | null>(null);
   let revision = $state(0);
-  let sidebar: { show: () => Promise<void>; toggle: () => void; close: (back?: boolean) => void } | undefined = $state();
-  let search: { focus: () => void } | undefined = $state();
+  let sidebar: { call: (byKey: boolean) => Promise<void>; toggle: () => void; close: (back?: boolean) => void } | undefined = $state();
+  let searching = $state(false);
   /** The next step's list is open; the first-run tour points at the sidebar. */
   let nextOpen = $state(false), shown = $state(false);
   const tabLabels = $derived(tabs.map(tab => ({
@@ -192,10 +192,10 @@
     focusPage();
     return true;
   }
-  /** Ctrl + K: the sidebar's field, wherever the sidebar is. */
-  async function find() {
-    await sidebar?.show();
-    search?.focus();
+  /** Ctrl + K: the search, over whatever is open. */
+  function find() {
+    sidebar?.close(true);
+    searching = true;
   }
   /** `[`: the page is laid out once, at its new place, and drawn from where it was. */
   async function pin() {
@@ -526,20 +526,8 @@
 {#if view === "today" && buildStore.build.ui.appearance.background === "petals"}<PetalDrift />{/if}
 <a href="#main-content" class="skip-link">Skip to content</a>
 <div class="shell" style:margin-right={buildStore.editorRoom ? `${buildStore.editorRoom}px` : undefined}>
-  <Sidebar bind:this={sidebar} {sections} current={place?.id ?? null} list={activeTab.pane?.ownList() ?? "none"} held={nextOpen || shown} {marks}
-    onplace={(next, inNewTab) => { if (inNewTab) newTab(next); else navigate(next); }}>
-    {#snippet find()}
-      <SearchField bind:this={search} {enabled} tabs={tabLabels.filter(tab => tab.id !== activeId)}
-        onview={navigate} onopenjob={openJob} onnotice={openNotice} ontab={selectTab} onclosetab={closeTab} onnewtab={() => newTab()}
-        onadd={applyai ? () => (addJob = true) : undefined}
-        onhelp={() => (help = true)}
-        onreload={() => void reloadConfig()}
-        onnewcard={cards ? () => (quickCard = { deck: null }) : undefined}
-        onterminal={terminal ? () => navigate("herdr") : undefined}
-        ontheme={() => (carousel = true)}
-        ondone={() => sidebar?.close(true)}
-      />
-    {/snippet}
+  <Sidebar bind:this={sidebar} {sections} current={view === "settings" ? view : place?.id ?? null} list={activeTab.pane?.ownList() ?? "none"} held={nextOpen || shown} {marks} unread={notifier.unread}
+    onplace={(next, inNewTab) => { if (inNewTab) newTab(next); else navigate(next); }} onsearch={find}>
     {#snippet next()}{#if workspace}<NextUp bind:open={nextOpen} study={studyTools} {revision} onview={navigate} />{/if}{/snippet}
   </Sidebar>
   <main id="main-content" tabindex="-1" class:pane={!BARE.includes(view)} class:alone={ALONE.includes(view)}>
@@ -572,6 +560,7 @@
           onadd={() => { if (tab.id === activeId && applyai) addJob = true; }}
           onitem={(next, id, title) => showsItem(tab, next, id, title)}
           ontab={(link: NoteLink) => newTab(link.view, { id: link.id, title: "" })}
+          onpanel={(byKey) => void sidebar?.call(byKey)}
         />
         {/if}
       </div>
@@ -579,7 +568,17 @@
   </main>
   {#if workspace}<Rika onpage={view === "rika"} onnavigate={next => { if (isView(next) && next !== view) navigate(next); }} />{/if}
 </div>
-{#if notifySources}<NotificationToasts onopen={openNotice} onlist={() => void find()} />{/if}
+{#if searching}
+  <SearchDialog {enabled} tabs={tabLabels.filter(tab => tab.id !== activeId)} onclose={() => (searching = false)}
+    onview={navigate} onopenjob={openJob} onnotice={openNotice} ontab={selectTab} onclosetab={closeTab} onnewtab={() => newTab()}
+    onadd={applyai ? () => (addJob = true) : undefined}
+    onhelp={() => (help = true)}
+    onreload={() => void reloadConfig()}
+    onnewcard={cards ? () => (quickCard = { deck: null }) : undefined}
+    onterminal={terminal ? () => navigate("herdr") : undefined}
+    ontheme={() => (carousel = true)} />
+{/if}
+{#if notifySources}<NotificationToasts onopen={openNotice} onlist={find} />{/if}
 {#if studyTools}<TimerToasts />{/if}
 {#if overview}
   <TabOverview tabs={tabLabels} {activeId} onclose={() => (overview = false)}

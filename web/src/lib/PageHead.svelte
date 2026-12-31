@@ -7,10 +7,11 @@
   import type { AnyView } from "./workspace";
 
   /**
-   * The one header every page has: its name (or the path to what is open in it), its tabs, the page's own controls,
-   * a ⋯ menu for the rarer things, and Rika. The tabs are the place's pages; a place with one page shows the page's own.
+   * The one header every page has: its name (or the path to what is open in it), which brings the sidebar, its tabs, the page's
+   * own controls, a ⋯ menu for the rarer things, and Rika. The tabs are the place's pages; a place with one page shows the
+   * page's own.
    */
-  let { view, place, title, trail, status, head, counts = {}, onview, onrika }: {
+  let { view, place, title, trail, status, head, counts = {}, onview, onpanel, onrika }: {
     view: AnyView;
     place: Place | null;
     title: string;
@@ -20,6 +21,8 @@
     /** How many things a tab of the place holds, by view. */
     counts?: Partial<Record<string, number>>;
     onview: (view: AnyView) => void;
+    /** The page's name was pressed, `byKey` or with a pointer; absent where there is no sidebar. */
+    onpanel?: (byKey: boolean) => void;
     onrika?: () => void;
   } = $props();
 
@@ -33,6 +36,10 @@
   });
 </script>
 
+{#snippet name(label: string, cut = false)}
+  <h1 title={cut ? label : undefined}>{#if onpanel}<button type="button" class="open" data-calls-sidebar onclick={(event) => onpanel(!event.detail)}>{label}</button>{:else}{label}{/if}</h1>
+{/snippet}
+
 <header class="page-head">
   <div class="where">
     {#if head.list?.toggle}
@@ -40,18 +47,18 @@
       <button type="button" class="icon-button" aria-label={does} aria-keyshortcuts="]" title={`${does} · ]`} onclick={head.list.toggle}><Icon name={head.list.folded ? "sidebar-open" : "sidebar-close"} size={16} /></button>
     {/if}
     {#if quiet && place}
-      <button type="button" class="crumb" onclick={() => onview(place.tabs[0].view)}>{place.label}</button><span class="slash" aria-hidden="true">/</span><h1>{quiet.label}</h1>
+      <button type="button" class="crumb" onclick={() => onview(place.tabs[0].view)}>{place.label}</button><span class="slash" aria-hidden="true">/</span>{@render name(quiet.label)}
     {:else if nodes.length}
       <button type="button" class="crumb" onclick={() => trail.root?.()}>{title}</button>
       {#each nodes as node, index (index)}
         <span class="slash" aria-hidden="true">/</span>
         {#if node.onclick && index < nodes.length - 1}<button type="button" class="crumb" onclick={node.onclick}>{node.label}</button>
-        {:else}<h1 title={node.label}>{node.label}</h1>{/if}
+        {:else}{@render name(node.label, true)}{/if}
       {/each}
     {:else if head.list?.folded && head.list.open}
-      <button type="button" class="crumb" onclick={head.list.toggle}>{title}</button><span class="slash" aria-hidden="true">/</span>
+      <button type="button" class="crumb" data-calls-sidebar onclick={(event) => (onpanel ? onpanel(!event.detail) : head.list?.toggle?.())}>{title}</button><span class="slash" aria-hidden="true">/</span>
       <h1><button type="button" class="open" title={head.list.open} onclick={head.list.toggle}>{head.list.open}</button></h1>
-    {:else}<h1>{title}</h1>{/if}
+    {:else}{@render name(title)}{/if}
     {#if status && status.state !== "saved"}<StatusDot state={status.state} detail={status.detail} />{/if}
   </div>
   {#if placeTabs.length && !quiet && !nodes.length}

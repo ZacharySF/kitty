@@ -1,7 +1,7 @@
 // The window every page stands in: the sidebar, the page header, the next step, Rika over any page, tabs and keys.
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { DESKTOP, goTo, openSearch, PHONE, reachBar, rect, startApp } from "./app.mjs";
+import { DESKTOP, goTo, openSearch, PHONE, reachBar, rect, searchField, searchGone, startApp } from "./app.mjs";
 import { patchReply } from "./buildRoutes.mjs";
 
 let app;
@@ -202,7 +202,7 @@ describe("the bar, away", () => {
     await page.evaluate(() => document.getElementById("main-content").focus());
     await page.keyboard.press("Shift+Tab");
     await out(page);
-    assert.equal(await page.evaluate(() => document.activeElement.dataset.place), "terminal");
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.place), "settings");
     await page.waitForTimeout(500);
     assert.equal(await shown(page), true, "it went from under the keyboard");
     await page.keyboard.press("Escape");
@@ -210,23 +210,22 @@ describe("the bar, away", () => {
     assert.equal(await page.evaluate(() => document.activeElement.id), "main-content");
     await opener.focus();
     await openSearch(page);
-    await out(page);
+    assert.equal(await shown(page), false, "the bar came with the search");
     await page.keyboard.press("Escape");
-    await gone(page);
+    await searchGone(page);
     assert.ok(await opener.evaluate((node) => node === document.activeElement), "focus did not return");
     assert.deepEqual(problems, []);
     await context.close();
   });
 
-  test("Escape in the field gives the keyboard to the page when nothing had it before", async () => {
+  test("Escape in the search gives the keyboard to the page when nothing had it before", async () => {
     const { page, problems, context } = await open("calendar");
     await place(page, "Calendar").waitFor();
     await page.evaluate(() => document.activeElement?.blur());
-    await page.keyboard.press("Control+k");
-    await page.waitForFunction(() => document.activeElement?.matches(".side .field input"));
+    await openSearch(page);
     await page.keyboard.press("Escape");
-    await gone(page);
-    assert.equal(await page.evaluate(() => document.activeElement.id), "main-content", "what is typed next lands in the hidden field");
+    await searchGone(page);
+    assert.equal(await page.evaluate(() => document.activeElement.id), "main-content", "what is typed next is lost");
     const heard = page.evaluate(() => new Promise((done) => document.getElementById("main-content").addEventListener("keydown", (event) => done(event.key), { once: true })));
     await page.keyboard.press("n");
     assert.equal(await heard, "n", "the page does not hear what is typed");
@@ -263,13 +262,76 @@ describe("the bar, away", () => {
     await moment(page);
     assert.equal(await page.locator(".side.out").count(), 0, "it came in full screen");
     assert.equal(await line(page).isVisible(), false);
-    // Asked for, it comes there too.
+    // The search comes there too, by itself.
     await openSearch(page);
+    assert.equal(await shown(page), false);
+    await page.keyboard.press("Escape");
+    await searchGone(page);
+    assert.equal(await page.evaluate(() => document.documentElement.hasAttribute("data-panel-fullscreen")), true, "Escape left full screen with it");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("a press on a page's name brings it, on every page: it waits there for the pointer, and a key leads into it", async () => {
+    const { page, problems, context } = await open("calendar");
+    const name = page.locator("#main-content .view:not([hidden]) h1 button").last();
+    const views = await page.evaluate(async () => { const { BARE, navigation } = await import("/src/lib/workspace.ts"); return navigation.map((item) => item.id).filter((id) => !BARE.includes(id)); });
+    // Home and Study are pages without a name.
+    for (const view of ["calendar", ...views]) {
+      await page.evaluate((view) => (location.hash = view), view);
+      await at(page, `#${view}`);
+      await page.locator(".view:not([hidden]) .page-body > :not(.kitty-loader)").first().waitFor();
+      await page.mouse.move(700, 500);
+      await name.click();
+      await out(page);
+      await page.keyboard.press("Escape");
+      await gone(page);
+    }
+    // At the end of a long path the name stands beside the bar: that waits until the pointer was there.
+    await page.evaluate(() => (location.hash = "goals"));
+    await title(page).filter({ hasText: "Goals" }).waitFor();
+    const press = () => name.dispatchEvent("click", { detail: 1 });
+    await page.mouse.move(700, 500);
+    await press();
     await out(page);
-    assert.equal(await page.locator(".side .field").isVisible(), true);
+    await page.mouse.move(720, 500);
+    await page.waitForTimeout(600);
+    assert.equal(await shown(page), true, "it went before the pointer had come to it");
+    await page.mouse.move(120, 300);
+    await page.mouse.move(700, 500);
+    await gone(page);
+    // The same press again sends it off.
+    await press();
+    await out(page);
+    await press();
+    await gone(page);
+    // By key the place he is at has the keyboard, and Escape gives it back to the name.
+    await name.focus();
+    await page.keyboard.press("Enter");
+    await out(page);
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.place), "goals");
     await page.keyboard.press("Escape");
     await gone(page);
-    assert.equal(await page.evaluate(() => document.documentElement.hasAttribute("data-panel-fullscreen")), true, "Escape left full screen with it");
+    assert.ok(await name.evaluate((node) => node === document.activeElement), "the name lost the keyboard");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("Settings stands at its foot, in sight however short the window is, and is marked while it is open", async () => {
+    const { page, problems, context } = await open("today", { viewport: { width: 1280, height: 420 } });
+    await place(page, "Home").waitFor();
+    await reachBar(page);
+    await out(page);
+    const side = page.locator(".side"), row = side.getByRole("link", { name: "Settings", exact: true });
+    const [bar, at_, home] = [await rect(side), await rect(row), await rect(place(page, "Home"))];
+    assert.deepEqual([at_.left, at_.height, bar.bottom - at_.bottom], [home.left, home.height, 8], "it is not a row like the others, at the foot");
+    assert.equal(await row.locator("svg").count(), 1);
+    assert.equal(await row.getAttribute("aria-current"), null);
+    await row.click();
+    await at(page, "#settings");
+    await gone(page);
+    assert.equal(await row.getAttribute("aria-current"), "page");
+    assert.deepEqual(await current(page), []);
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -473,7 +535,7 @@ describe("what is in it", () => {
     // Ctrl + Space on Home is search, as anywhere.
     await onPage(page);
     await page.keyboard.press("Control+Space");
-    await page.waitForFunction(() => document.activeElement?.matches(".side .field input"));
+    await searchField(page);
     assert.deepEqual(asked, []);
     assert.deepEqual(problems, []);
     await context.close();
@@ -804,7 +866,7 @@ describe("tabs and themes", () => {
     }
   }
 
-  test("the other open tabs are under the field: a press switches, the x or Delete closes one", async () => {
+  test("the search lists the other open tabs: a press switches, the x or Delete closes one", async () => {
     const { page, problems, context } = await open("today");
     await threeTabs(page);
     await openSearch(page);
@@ -813,7 +875,7 @@ describe("tabs and themes", () => {
     assert.deepEqual(await names(), ["Home", "Calendar"]);
     await others.getByRole("option", { name: "Calendar" }).click();
     await at(page, "#calendar");
-    await gone(page);
+    await searchGone(page);
     await openSearch(page);
     assert.deepEqual(await names(), ["Home", "Goals"]);
     await others.getByRole("option", { name: "Home" }).hover();

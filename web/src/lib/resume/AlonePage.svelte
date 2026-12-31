@@ -9,7 +9,7 @@
   const trail: WorkspaceTrail = { section: null, root: null, nodes: [] };
   const place = { id: "resumes", label: "Resumes", icon: "resumes", tabs: [{ view: "workshop" as const, label: "Resumes" }], more: [], inside: [] };
   provideWorkspaceContext({
-    id: "resume-window", active: true, head, trail, setTrail: () => {}, clearTrail: () => {}, status: null, setStatus: () => {}, openTab: () => {},
+    id: "resume-window", active: true, head, trail, setTrail: () => {}, clearTrail: () => {}, status: null, setStatus: () => {}, openTab: () => {}, callSidebar: () => {},
   });
 </script>
 

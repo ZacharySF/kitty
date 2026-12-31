@@ -12,7 +12,7 @@
   import Loader from "./Loader.svelte";
 
   /** One tab's page: the header the app draws for it (PageHead.svelte), then the page itself, which scrolls inside the pane. */
-  let { tabId, view, place, active, workspace, revision, epoch, initialJobId, open, onchange, onadd, onview, onopenjob, onitem, ontab }: {
+  let { tabId, view, place, active, workspace, revision, epoch, initialJobId, open, onchange, onadd, onview, onopenjob, onitem, ontab, onpanel }: {
     tabId: string;
     view: AnyView;
     /** The place the view belongs to (places.ts); null for Settings. */
@@ -31,6 +31,8 @@
     /** Notes shows another thing, or its title changed. */
     onitem: (view: NoteKind, id: number | "class" | null, title: string) => void;
     ontab: (link: NoteLink) => void;
+    /** The page's name was pressed, `byKey` or with a pointer: the sidebar comes. */
+    onpanel: (byKey: boolean) => void;
   } = $props();
   const trail = $state<WorkspaceTrail>({ section: null, root: null, nodes: [] });
   let status = $state<SaveStatus | null>(null);
@@ -68,6 +70,7 @@
       status = next;
     },
     openTab: (link) => ontab(link),
+    callSidebar: (byKey) => onpanel(byKey),
   });
 
   let home: { focusSearch: () => void; edit: () => void; showModes: () => void } | undefined = $state();
@@ -122,7 +125,7 @@
 {#snippet pending()}<Loader bind:this={loader} kind="view" label="rika! is waking up…" />{/snippet}
 <!-- Home's cards and Cram's panes stand on the backdrop itself. -->
 {#if !BARE.includes(view)}
-  <PageHead {view} {place} {title} {trail} {status} {head} {onview} counts={{ queue: workspace?.counts?.queued, pipeline: workspace?.counts?.applications }} onrika={view === "rika" ? undefined : () => rika.show()} />
+  <PageHead {view} {place} {title} {trail} {status} {head} {onview} {onpanel} counts={{ queue: workspace?.counts?.queued, pipeline: workspace?.counts?.applications }} onrika={view === "rika" ? undefined : () => rika.show()} />
 {/if}
 <div class="page-body" class:bare={BARE.includes(view)}>
 {#key `${isNoteKind(view) ? "notes" : view}:${epoch}:${initialJobId}`}

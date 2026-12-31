@@ -12,7 +12,7 @@
     id: "harness", active: true, head, trail, status: null,
     setTrail: (section, nodes, root) => Object.assign(trail, { section, nodes, root: root ?? null }),
     clearTrail: () => Object.assign(trail, { section: null, nodes: [], root: null }),
-    setStatus: () => {}, openTab: () => {},
+    setStatus: () => {}, openTab: () => {}, callSidebar: () => {},
   });
 </script>
 

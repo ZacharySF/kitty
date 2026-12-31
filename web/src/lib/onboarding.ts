@@ -32,7 +32,7 @@ export function tutorialSteps(enabled: ModuleId[], phone = false): TutorialStep[
     { id: "cards", title: "Your home", text: "The button on the right lets you drag things anywhere and add more. + adds another board.",
       tip: phone ? "" : "Ctrl + Shift + M shows every mode.", view: "today", selector: ".home > header" },
     { id: "modules", title: "Modules", text: "Turn off what you don't use. Its data stays.",
-      tip: phone ? "" : "Ctrl + K finds Settings.", view: "settings", selector: '[data-tutorial="modules"]' },
+      tip: phone ? "" : "Settings is at the foot of the sidebar.", view: "settings", selector: '[data-tutorial="modules"]' },
   ];
   return steps.filter((step) => step !== false);
 }

@@ -1,6 +1,6 @@
 /**
  * Notifications: every reminder source becomes a
- * notice that toasts once, is listed under the search field until it is read, and is held during quiet
+ * notice that toasts once, is listed in the search until it is read, and is held during quiet
  * hours until a morning digest hands it over. Delivery state is remembered per browser
  * profile, so a reload never re-toasts what you have already seen.
  */
