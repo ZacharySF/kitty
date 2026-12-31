@@ -983,11 +983,14 @@ def preview_ics(conn, content, tz='UTC', calendar_id='personal'):
                     exdates.append(v.isoformat())
             attendees = component.get('ATTENDEE', [])
             attendees = attendees if isinstance(attendees, list) else [attendees]
+            # RFC 7986 names a colour; what `export_ics` and hand-made files write is the colour itself.
+            shade = str(component.get('COLOR') or '')
             data = normalize_event(conn, {'title': str(component.get('SUMMARY') or 'Untitled event'), 'calendar_id': calendar_id,
                                           'start': a.isoformat(), 'end': b.isoformat(), 'all_day': all_day, 'timezone': timezone_name,
                                           'rrule': component['RRULE'].to_ical().decode() if component.get('RRULE') else '', 'exdates': exdates,
                                           'description': str(component.get('DESCRIPTION') or ''), 'location': str(component.get('LOCATION') or ''),
                                           'url': str(component.get('URL') or ''), 'source_key': 'ics:' + uid,
+                                          'color': shade if COLOR.fullmatch(shade) else None,
                                           'privacy': str(component.get('CLASS') or 'default').lower(), 'busy': str(component.get('TRANSP') or '') != 'TRANSPARENT',
                                           'attendees': [{'email': str(v).removeprefix('mailto:').removeprefix('MAILTO:'), 'name': str(v.params.get('CN', '')),
                                                          'response': {'ACCEPTED': 'accepted', 'DECLINED': 'declined', 'TENTATIVE': 'tentative'}.get(str(v.params.get('PARTSTAT', '')), 'needsAction')} for v in attendees]})
@@ -1054,7 +1057,7 @@ def export_ics(conn, calendar_id=None, *, applyai=True):
             if cancelled:
                 event.add('status', 'CANCELLED')
                 return event
-            for prop, key in [('summary', 'title'), ('description', 'description'), ('location', 'location'), ('url', 'url')]:
+            for prop, key in [('summary', 'title'), ('description', 'description'), ('location', 'location'), ('url', 'url'), ('color', 'color')]:
                 if item.get(key):
                     event.add(prop, item[key])
             for prop, key in [('dtstart', 'start'), ('dtend', 'end')]:

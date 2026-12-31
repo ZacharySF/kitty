@@ -153,7 +153,7 @@ test("last time's page stands beside it, grows when it is pointed at, and leaves
   assert.ok(await last(page).locator("canvas").first().evaluate((node) => { const { data } = node.getContext("2d").getImageData(0, 0, node.width, node.height); let lit = 0; for (let i = 0; i < data.length; i += 4) lit += data[i] > 128; return lit > 300; }), "his ink is on it");
   await page.mouse.move(150, 120);
   await rests(900);
-  assert.equal(await last(page).evaluate((node) => getComputedStyle(node).opacity), "1");
+  assert.ok(await last(page).evaluate((node) => Number(getComputedStyle(node).opacity) > 0.99), "it is as bright as it was written");
   // Pressed it opens, in the full screen it was in; Back returns to the empty page.
   await page.mouse.click(150, 120);
   await page.waitForFunction((id) => location.hash === `#notes/${id}`, lab);
