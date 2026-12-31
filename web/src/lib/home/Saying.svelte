@@ -140,6 +140,7 @@
     button {
       flex-wrap: wrap;
       row-gap: 4px;
+      text-align: left;
       white-space: normal;
     }
   }
