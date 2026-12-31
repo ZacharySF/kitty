@@ -52,7 +52,7 @@ Stage 1: done.
 - Build order inside Stage 2:
   * Checkpoint A: Simplify + NUFT + watchlist ATS adapters (Greenhouse, Lever, Ashby, SmartRecruiters, Workday), dedupe, track routing, eligibility filter, Inbox and Sources screens. Run a real discover and show: new jobs by source, by track, by eligibility, and the top 10 filtered-out reasons with one example posting each.
   * Checkpoint B: JobSpy, USAJOBS, HN, one at a time, each with a fixture test.
-  * Verify each checkpoint and report applications by source once there's data. Commit/push only when explicitly authorized, after the full pytest suite passes.
+  * Verify each checkpoint and report applications by source once there's data. Commit/push only when explicitly authorized.
 - Inbox screen: keyboard triage with batch keys - space to multi-select, then set tier / track / skip on all selected. Skipped jobs set queue_state, never create application rows.
 
 ### ELIGIBILITY (Stage 2, rules only, runs before any LLM call)

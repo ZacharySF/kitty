@@ -96,8 +96,10 @@ The private checkpoint records progress, not new authorization.
   with `provider='outlook'` and never drafted or sent; Slack only reads reactions.
 - Tests must use isolated public examples and synthetic data, never the user's
   runtime YAML, saved jobs, mail or resumes. Do not report checks that were not run.
-- Before committing, run the full pytest suite and resolve failures. Record only
-  exercised verification in the checkpoint; keep personal runtime observations local.
+- Before committing, run the tests that exercise the change and resolve failures. The
+  full pytest suite must pass once before merging: in the pull request's checks, or
+  locally for a branch without them. Record only exercised verification in the
+  checkpoint; keep personal runtime observations local.
 
 ## Development autonomy
 
