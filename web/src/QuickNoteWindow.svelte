@@ -51,7 +51,8 @@
     return false;
   }
   async function close() { if (await leave()) go(); }
-  /** The window goes. The one a key brings is only hidden, by a way that leads nowhere (desktop/src/note.rs), and out of sight it gets a new note. */
+  /** The window goes. The one a key brings is only hidden, by a way that leads nowhere (desktop/src/note.rs), and out of sight it gets a new note.
+   *  It says in the same way when it can be written in. */
   const stays = document.documentElement.dataset.stays !== undefined;
   function go() {
     if (stays) location.assign("/quick-note-away");
@@ -103,6 +104,7 @@
     // The desktop app never closes this window itself: it asks, and the window goes once its words are kept (desktop/src/note.rs).
     const away = (event: Event) => { event.preventDefault(); void close(); };
     document.addEventListener("visibilitychange", seen);
+    if (stays) location.assign("/quick-note-ready");
     window.addEventListener("pagehide", gone);
     window.addEventListener("kitty:away", away);
     window.addEventListener("kitty:left", left);

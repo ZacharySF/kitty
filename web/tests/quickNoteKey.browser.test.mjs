@@ -28,8 +28,8 @@ async function openAlone(hash) {
   return page;
 }
 /**
- * As the key's own window has it (desktop/src/note.rs's `STAYS` init script): the page saves, then asks to be hidden by a
- * navigation that leads nowhere (`/quick-note-away`, refused by the real shell's navigation guard; stubbed here so the
+ * As the key's own window has it (desktop/src/note.rs's `STAYS` init script): the page says that it can be written in, and once it
+ * has saved asks to be hidden, by navigations that lead nowhere (`/quick-note-ready`, `/quick-note-away`; refused by the real shell's navigation guard; stubbed here so the
  * page stays put). The fresh note only comes once the window is actually hidden, which we simulate with `hide`.
  */
 async function openStaying(hash) {
@@ -41,7 +41,7 @@ async function openStaying(hash) {
         if (document.documentElement) mark();
         else new MutationObserver((_entries, observer) => { if (document.documentElement) { mark(); observer.disconnect(); } }).observe(document, { childList: true });
       });
-      return context.route("**/quick-note-away", (route) => route.fulfill({ status: 204 }));
+      return context.route(/\/quick-note-(ready|away)$/, (route) => route.fulfill({ status: 204 }));
     },
   });
   return page;

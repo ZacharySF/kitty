@@ -9,10 +9,11 @@ use crate::{local_url, open_external, Desktop, TRANSPARENT_MARKER};
 
 /// Saves and goes; a page that does not listen yet has nothing to save.
 const AWAY: &str = "if (dispatchEvent(new Event('kitty:away', { cancelable: true }))) window.close();";
-/// Where the key's page goes when its words are saved: nowhere, its window is hidden. It has no other way to say so without the
-/// worker, which starts seconds after the first note is there.
+/// Where the key's page goes when it can be written in, and when its words are saved: nowhere, its window is shown and hidden.
+/// It has no other way to say so without the worker, which starts seconds after the first note is there.
+const READY: &str = "/quick-note-ready";
 const HIDE: &str = "/quick-note-away";
-/// Tells the page that its window is the key's: it asks to be hidden (`HIDE`) instead of closing.
+/// Tells the page that its window is the key's: it asks to be hidden instead of closing.
 const STAYS: &str = "document.documentElement.dataset.stays = '';";
 
 /// Where the key's window is.
@@ -38,9 +39,10 @@ impl Key {
     }
 }
 
-/// The key's window, by its label: a new one each time, since a window that is gone keeps its label for a moment.
+/// The key's window, by its label: a new one each time, since a window that is gone keeps its label for a moment. `written`:
+/// its page can be written in; before that it is not shown, or his first words would be lost.
 #[derive(Default)]
-pub struct KeyWindow { key: Key, label: String }
+pub struct KeyWindow { key: Key, label: String, written: bool }
 
 /// The key: brings an empty note, or puts it away.
 pub fn press(app: &AppHandle) {
@@ -49,8 +51,7 @@ pub fn press(app: &AppHandle) {
     let mut note = state.note.lock();
     match note.key.press() {
         Turn::Make => make(app, &mut note),
-        // Where it is still being made, its maker shows it.
-        Turn::Show => if let Some(window) = app.get_webview_window(&note.label) { show(&window) },
+        Turn::Show => show(app, &note),
         Turn::Away => if let Some(window) = app.get_webview_window(&note.label) { let _ = window.eval(AWAY); },
     }
 }
@@ -73,15 +74,27 @@ pub fn ready(app: &AppHandle) {
     make(app, &mut note);
 }
 
-fn show(window: &WebviewWindow) {
-    let _ = window.show();
-    let _ = window.set_focus();
+/// The page is there: from now on its window can be shown, and is where the key was pressed meanwhile.
+fn written(app: &AppHandle) {
+    let state = app.state::<Desktop>();
+    let mut note = state.note.lock();
+    note.written = true;
+    if note.key == Key::Up { show(app, &note); }
+}
+
+fn show(app: &AppHandle, note: &KeyWindow) {
+    if !note.written { return; }
+    if let Some(window) = app.get_webview_window(&note.label) {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
 }
 
 fn label(app: &AppHandle) -> String { format!("quick-note-{}", app.state::<Desktop>().next_note.fetch_add(1, Ordering::SeqCst)) }
 
 fn make(app: &AppHandle, note: &mut KeyWindow) {
     note.label = label(app);
+    note.written = false;
     let (app, label) = (app.clone(), note.label.clone());
     // Window creation from event/menu callbacks must not block the main loop.
     thread::spawn(move || {
@@ -93,7 +106,6 @@ fn make(app: &AppHandle, note: &mut KeyWindow) {
         let left = app.clone();
         // Its page broke: the next press makes another.
         window.on_window_event(move |event| if let WindowEvent::Destroyed = event { left.state::<Desktop>().note.lock().key = Key::None; });
-        if state.note.lock().key == Key::Up { show(&window); }
     });
 }
 
@@ -121,7 +133,13 @@ fn build(app: &AppHandle, label: &str, fragment: &str, keys: bool) -> tauri::Res
         .devtools(cfg!(debug_assertions))
         .data_directory(state.root.join(".private/webview"))
         .on_navigation(move |url| {
-            if keys && url.path() == HIDE && url.origin() == origin.origin() { away(&shell); return false; }
+            if keys && url.origin() == origin.origin() {
+                match url.path() {
+                    READY => { written(&shell); return false; }
+                    HIDE => { away(&shell); return false; }
+                    _ => {}
+                }
+            }
             if local_url(url, &origin, &frames.lock()) { true } else { open_external(url); false }
         })
         .on_new_window(|url, _features| {
