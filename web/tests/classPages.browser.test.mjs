@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { after, before, test as run } from "node:test";
 import { startApp } from "./app.mjs";
 import { at, deck, meets, notes, wrote, ZONE } from "./classHands.mjs";
+import { along, lifted } from "./notesPen.js";
 
 const VIEW = { width: 1536, height: 830 };
 /** One that hangs says so by itself. */
@@ -25,6 +26,16 @@ async function stroke(page, [x, y] = [700, 600]) {
   await page.mouse.down();
   for (const [dx, dy] of [[30, 20], [60, 40], [90, 20], [120, 0]]) await page.mouse.move(x + dx, y + dy, { steps: 4 });
   await page.mouse.up();
+}
+/** The page `id` once it is saved with so many strokes. */
+async function written(id, strokes) {
+  let document;
+  for (let i = 0; i < 100; i++) {
+    ({ document } = await app.kitty.request(`/notes/pages/${id}`));
+    if (document.elements.length === strokes) return document;
+    await new Promise((next) => setTimeout(next, 50));
+  }
+  assert.fail(`${document.elements.length} strokes are kept, not ${strokes}`);
 }
 const settled = (page) => page.waitForFunction(() => !document.querySelector(".gives-way"));
 /** The page of the class is there, and what was there is gone. */
@@ -160,9 +171,36 @@ test("last time's page stands beside it, grows when it is pointed at, and leaves
   await page.waitForFunction(() => /^#notes\/\d+$/.test(location.hash));
   const mine = Number(await page.evaluate(() => location.hash.split("/")[1]));
   assert.notEqual(mine, lab);
-  const { elements } = (await app.kitty.request(`/notes/pages/${mine}`)).document;
-  assert.equal(elements.length, 1);
+  const { elements } = await written(mine, 1);
   assert.ok(Math.abs(elements[0].x - 500) < 4 && Math.abs(elements[0].y - 300) < 4, `${elements[0].x}, ${elements[0].y}`);
+  assert.deepEqual(problems, []);
+  await page.context().close();
+});
+
+test("in the app the pen writes over last time's page from the first point on, and a tap opens it", async () => {
+  await meets(app.kitty, "MATH 251", "2027-04-21", "10:20", "11:10", { repeats: "WE" });
+  const older = await wrote(app.kitty, { course: "MATH 251", meeting: at("10:20", "2027-04-14"), title: "MATH 251, Apr 14", elements: notes(["older"]) });
+  const { page, problems } = await openAt("10:20", "2027-04-21");
+  /** What desktop/src/pen.rs hands the page. */
+  const give = (samples) => page.evaluate((samples) => { const now = performance.now(); dispatchEvent(new CustomEvent("kitty:pen", { detail: { width: innerWidth, samples: samples.map(([t, ...more]) => [now + t, ...more]) } })); }, samples);
+  await begins(page);
+  await last(page).waitFor();
+  const there = await pages();
+  await give([[0, 150, 120, 0, 0, 0, 0]]);
+  await page.waitForFunction(() => Math.round(document.querySelector(".last").getBoundingClientRect().width) === 900);
+  await give([[0, 150, 120, 0.4, 0, 0, 1], [60, 151, 121, 0.4, 0, 0, 1], [70, 151, 121, 0, 0, 0, 0]]);
+  await page.waitForFunction((id) => location.hash === `#notes/${id}`, older);
+  assert.equal((await pages()).length, there.length, "a tap writes nothing");
+  await page.goBack();
+  await page.waitForFunction(() => location.hash === "#notes/class");
+  await last(page).waitFor();
+  // An F, as quickly as it is written: right where one begins, and where last time's page lies.
+  await give([[0, 100, 135, 0, 0, 0, 0]]);
+  for (const [from, to] of [[[100, 135], [160, 132]], [[106, 136], [98, 200]], [[101, 168], [140, 166]]]) { await give(lifted(along(from, to, 16))); await page.waitForTimeout(90); }
+  await page.waitForFunction(() => /^#notes\/\d+$/.test(location.hash));
+  await page.waitForFunction(() => document.querySelector(".last").getBoundingClientRect().right < 0);
+  const [first] = (await written(await page.evaluate(() => location.hash.split("/")[1]), 3)).elements;
+  assert.ok(Math.abs(first.x - 100) < 4 && Math.abs(first.w - 60) < 6, `the first from where it began: ${first.x}, ${first.w}`);
   assert.deepEqual(problems, []);
   await page.context().close();
 });
