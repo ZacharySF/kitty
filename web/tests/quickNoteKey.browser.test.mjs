@@ -119,6 +119,8 @@ describe("the quick note window", () => {
     const page = await openAlone("quick-note");
     await text(page).fill("Carried over by Ctrl+N");
     await page.keyboard.press("Control+n");
+    // The address is "#quick-note" before it is saved too: the emptied words say that the new one is there.
+    await page.waitForFunction(() => document.querySelector('[aria-label="Quick note text"]')?.value === "" && location.hash === "#quick-note");
     await list(page).getByRole("option", { name: /Carried over by Ctrl\+N/ }).waitFor();
     assert.equal((await app.kitty.request("/quick-notes")).notes.some((one) => one.body === "Carried over by Ctrl+N"), true);
   });
