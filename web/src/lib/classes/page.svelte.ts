@@ -7,7 +7,8 @@ import type { Slide } from "../ink/slides";
 import { createClass, loadClasses } from "../noteClasses";
 import { drawn } from "../notes/drawn.svelte";
 import { dayOfPage, type DrawnPage } from "../notes/semester";
-import { before, codeOf, titleOf, type Data, type Meeting } from "./meeting";
+import { courseIn, sameCourse, type Data } from "./course";
+import { before, titleOf, type Meeting } from "./meeting";
 
 const KEY = "kitty.class";
 class Standing {
@@ -26,8 +27,8 @@ export const openClassPage = (meeting: Meeting) => window.dispatchEvent(new Cust
 
 /** The class of a meeting; made now if there is none of this name. */
 async function classOf(meeting: Meeting): Promise<number> {
-  const classes = await loadClasses(true), code = codeOf(meeting.course);
-  return (classes.find((one) => one.id === meeting.subject) ?? classes.find((one) => one.name.toLowerCase() === meeting.course.toLowerCase() || (code && codeOf(one.name) === code)) ?? (await createClass(meeting.course))).id;
+  const classes = await loadClasses(true), code = courseIn(meeting.course);
+  return (classes.find((one) => one.id === meeting.subject) ?? classes.find((one) => one.name.toLowerCase() === meeting.course.toLowerCase() || (code && courseIn(one.name) === code)) ?? (await createClass(meeting.course))).id;
 }
 /** Makes the page, in its class and with its slides. */
 export async function makeClassPage<P>(meeting: Meeting, notebook: number, slides: readonly Slide[] = []): Promise<P> {
@@ -40,7 +41,9 @@ export async function makeClassPage<P>(meeting: Meeting, notebook: number, slide
 /** The last page of the course with ink on it, lecture or lab. */
 export async function lastTime(meeting: Meeting): Promise<DrawnPage | null> {
   if (meeting.subject === null) return null;
-  const start = Date.parse(meeting.start), pages = (await drawn.load()).filter((page) => page.ink > 0 && page.subject_id === meeting.subject && dayOfPage(page) < start);
+  const start = Date.parse(meeting.start), all = await drawn.load(), own = drawn.classes.find((one) => one.id === meeting.subject);
+  const classes = own ? sameCourse(own, drawn.classes).map((one) => one.id) : [];
+  const pages = all.filter((page) => page.ink > 0 && page.subject_id !== null && classes.includes(page.subject_id) && dayOfPage(page) < start);
   return pages.length ? pages.reduce((a, b) => (dayOfPage(b) >= dayOfPage(a) ? b : a)) : null;
 }
 
@@ -60,7 +63,7 @@ export function watchSlides(meeting: Meeting, found: (slides: Found) => void): (
       const data = await api<Data>(`/calendar?${new URLSearchParams({ start: new Date(start - 28 * DAY).toISOString(), end: new Date(start).toISOString(), timezone: zone })}`);
       since = before(meeting, data)?.end ?? since;
     } catch { /* A week, then. */ }
-    const query = new URLSearchParams({ course: codeOf(meeting.course) ?? meeting.course, since });
+    const query = new URLSearchParams({ course: meeting.course, since });
     if (attached) query.set("attachment", attached);
     while (!gone) {
       const slides = document.hidden ? null : await api<Partial<Found>>(`/notes/slides/class?${query}`).catch(() => null);

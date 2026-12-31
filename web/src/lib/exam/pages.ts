@@ -3,7 +3,8 @@ import { api } from "../api.ts";
 import type { CalendarEvent } from "../calendar/types.ts";
 import type { CanvasElement } from "../notesCanvas.ts";
 import type { Slide } from "../ink/slides.ts";
-import { reach, scopeOf, type Data, type Scope } from "./exam.ts";
+import type { Data } from "../classes/course.ts";
+import { reach, scopeOf, type Scope } from "./exam.ts";
 
 /** What was read of a line, by its strokes; `latex` is null for words. */
 export type ReadLine = { id: number; strokes: string[]; text: string; latex: string | null };

@@ -3,7 +3,7 @@
  * when it is left, and those that are missing while nothing else goes on, so that they are there when he looks for one.
  */
 import { api, apiFetch } from "../api";
-import { isClass, type Data } from "../classes/meeting";
+import { isClass, type Data } from "../classes/course";
 import { loadClasses, type NoteClass } from "../noteClasses";
 import { sixDigits, type CanvasDocument } from "../notesCanvas";
 import { base64 } from "./importFile";

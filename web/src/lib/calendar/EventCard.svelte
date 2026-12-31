@@ -1,7 +1,8 @@
 <script lang="ts">
   import Select from "../ui/Select.svelte";
   import { safeUrl } from "../api";
-  import { isClass, meetingOf, pageOf } from "../classes/meeting";
+  import { isClass } from "../classes/course";
+  import { meetingOf, pageOf } from "../classes/meeting";
   import { openClassPage } from "../classes/page.svelte";
   import { drawn } from "../notes/drawn.svelte";
   import { examOf } from "../exam/exam";

@@ -1,7 +1,8 @@
 // Which class is on now, and whether its page may come by itself: the rules, with a set clock.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { before, codeOf, mayCome, meetingAt, meetingOf, pageOf, titleOf } from "../src/lib/classes/meeting.ts";
+import { codeOf } from "../src/lib/classes/course.ts";
+import { before, mayCome, meetingAt, meetingOf, pageOf, titleOf } from "../src/lib/classes/meeting.ts";
 
 const at = (time, day = 28) => new Date(2027, 0, day, ...time.split(":").map(Number)).getTime();
 const event = (title, from, to, more = {}) => ({ id: title, title, start: new Date(at(from, more.day)).toISOString(), end: new Date(at(to, more.day)).toISOString(), all_day: false, rrule: "FREQ=WEEKLY;BYDAY=TU,TH",
@@ -35,6 +36,16 @@ test("only what repeats is a class, unless it has one; an exam, a day off and a 
   for (const title of ["Spring break", "Holiday: no classes", "Reading day"]) assert.equal(on("14:20", [math, whole(title)]), null, title);
   assert.equal(on("14:20", [math, whole("Last day to add or drop")]), "MATH 152");
   assert.equal(on("14:20", [math, whole("Final project due")]), "MATH 152");
+});
+test("what is only about an exam or a class is neither", () => {
+  assert.equal(on("14:20", [math, event("MATH 152 Exam 1 review", "14:20", "15:35", { rrule: "" })]), "MATH 152", "a review is held in the class");
+  assert.equal(on("14:20", [math, whole("MATH 152 exam grades")]), "MATH 152");
+  const subjects = [{ id: 3, name: "Optics", color: "#4c9be8" }];
+  for (const title of ["Study group", "Optics quiz", "Optics homework"]) assert.equal(on("14:20", [{ ...math, title, subject_id: 3 }], { subjects }), null, title);
+});
+test("a class with a longer name is the course whose code is in it", () => {
+  const meeting = meetingAt(data([math], { subjects: [{ id: 5, name: "MATH 152: Engineering Math II", color: "#8ab4f8" }] }), at("14:20"));
+  assert.deepEqual([meeting.course, meeting.subject, titleOf(meeting)], ["MATH 152", 5, "MATH 152, Jan 28"]);
 });
 test("a class that is still going on keeps its time from the next one", () => {
   const next = event("PHYS 206", "15:35", "16:25");
