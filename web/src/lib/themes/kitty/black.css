@@ -48,6 +48,9 @@
   --tile-4: #b18cff;
   --tile-5: #ffc15e;
   --tile-6: #ff8a65;
+}
+/* Names are told apart by the same six. */
+:root:is([data-theme="kitty"], [data-theme-through]) {
   --hue-1: var(--tile-1);
   --hue-2: var(--tile-2);
   --hue-3: var(--tile-3);

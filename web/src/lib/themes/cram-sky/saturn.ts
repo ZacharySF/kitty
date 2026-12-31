@@ -392,7 +392,8 @@ export function saturnModel(R: number, c: LookColours, seed = SKY_SEED): SaturnM
         const row = ring[rRow[i]];
         const at = rAt[i] + ringShift[rRow[i]];
         const a = Math.floor(at);
-        const t = at - a;
+        // Not `at - a`: WebKitGTK 2.54 compiles that wrongly once it runs hot, and the planet goes dark.
+        const t = at % 1;
         const tex = rTex[row.at + (a % row.period)] * (1 - t) + rTex[row.at + ((a + 1) % row.period)] * t;
         const val = rLight[i] * tex;
         veil = rLight[i];
@@ -407,7 +408,7 @@ export function saturnModel(R: number, c: LookColours, seed = SKY_SEED): SaturnM
         const row = lat[pRow[i]];
         const at = pAt[i] + latShift[pRow[i]];
         const a = Math.floor(at);
-        const t = at - a;
+        const t = at % 1;
         const p = row.at + (a % row.period);
         const q = row.at + ((a + 1) % row.period);
         // seen through the near rings, the planet is a little dimmer; a glimmer of light off the rings shows its

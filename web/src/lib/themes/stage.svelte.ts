@@ -8,6 +8,8 @@ import type { AnyView } from "../workspace";
 class ThemeStage {
   /** The open page (ThemeLayer.svelte keeps it). */
   view = $state<AnyView>("today");
+  /** How many figures of the theme stand on what is seen now. */
+  #figures = $state(0);
   #changes = createSubscriber((update) => {
     document.addEventListener("visibilitychange", update);
     document.addEventListener("fullscreenchange", update);
@@ -22,6 +24,24 @@ class ThemeStage {
   get home(): boolean {
     return this.view === "today";
   }
+  /** The open page is empty and the theme's figure stands there: the art behind it goes out, so nothing is seen twice. */
+  get empty(): boolean {
+    return !this.home && this.#figures > 0;
+  }
+  /** For `{@attach}` on such a figure: it counts while it is on the screen, not in a tab that is hidden. */
+  figure = (picture: Element) => {
+    let seen = false;
+    const count = (now: boolean) => {
+      if (now !== seen) this.#figures += now ? 1 : -1;
+      seen = now;
+    };
+    const watch = new IntersectionObserver((all) => count(all.at(-1)!.isIntersecting));
+    watch.observe(picture);
+    return () => {
+      watch.disconnect();
+      count(false);
+    };
+  };
   /** Nobody sees the art: the window is hidden, or one thing fills the screen (a page, a study timer in Cram). */
   get unseen(): boolean {
     this.#changes();

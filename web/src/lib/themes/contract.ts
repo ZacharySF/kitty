@@ -17,7 +17,8 @@ import type { RoleToken } from "../buildCore";
  *    - `backdrop`: the generic ground under every surface (nebula, grain or plain);
  *    - `through`: the art shows behind every page. Pages then have no ground of their own (or the
  *      `--page-fill` the theme gives them), words that stand straight on the art get darkness
- *      from behind (`--halo`), and the type is Black's.
+ *      from behind: `--halo` everywhere, or, over a loud cover, behind what a page marks with `data-on-art` (the
+ *      smallest element round such words; its `::before` is taken). The type is Black's.
  *    The tokens become `--*` custom properties and `data-theme-*` attributes on `<html>`;
  *    `engine.css` (imported by main.ts right after styles.css) turns those into the shared
  *    presets, so a theme without a module is already more than a colour swap.

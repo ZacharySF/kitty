@@ -438,7 +438,8 @@ export const THEMES: readonly ThemeTokens[] = [
   },
   {
     // Lucy Bedroque's c (c/): its cover behind every page, as wide as the window and two screens tall. Every colour is
-    // measured from it; the six data colours are as light as black words on them need.
+    // measured from it; the six data colours are as light as black words on them need, its oxblood lighter still, to be
+    // told from its blood.
     id: "c",
     label: "c",
     scheme: "dark",
@@ -460,7 +461,7 @@ export const THEMES: readonly ThemeTokens[] = [
       alternate: "#a89f9f",
       danger: "#ff6961",
     },
-    graph: ["#d9d4d4", "#988787", "#bb5551", "#a7615e", "#597c6b", "#93668d"],
+    graph: ["#d9d4d4", "#988787", "#bb5551", "#cf8f89", "#597c6b", "#93668d"],
     shadow: "#000000",
     one: { fill: "#842324", ink: "#f1eded" },
     surface: { style: "glass", alpha: { panel: 82, inset: 68, raised: 86 }, radius: 12 },

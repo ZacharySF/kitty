@@ -9,7 +9,7 @@
 </script>
 
 {#if cover.pieces}
-  <div class:below={!stage.home} class:behind={stage.view === "calendar"} {@attach holds(cover.pieces.picture)}></div>
+  <div class:below={!stage.home} class:behind={stage.view === "calendar"} class:out={stage.empty} {@attach holds(cover.pieces.picture)}></div>
 {/if}
 
 <style>
@@ -35,5 +35,8 @@
   /* The week leads. */
   .behind {
     opacity: 0.38;
+  }
+  .out {
+    opacity: 0;
   }
 </style>

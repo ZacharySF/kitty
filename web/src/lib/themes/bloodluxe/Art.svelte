@@ -17,12 +17,12 @@
     return () => { made?.end(); sky = null; };
   };
   $effect(() => { if (width && height) sky?.resize(width, height, Math.max(width, height)); });
-  $effect(() => sky?.play(!stage.still));
+  $effect(() => sky?.play(!stage.still && !stage.empty));
 </script>
 
 <svelte:window bind:innerWidth={width} bind:innerHeight={height} />
 {#if cover.pieces}
-  <div class:behind={!stage.home}>
+  <div class:behind={!stage.home} class:out={stage.empty}>
     <div class="cover" {@attach holds(cover.pieces.picture)}></div>
     <canvas {@attach flows}></canvas>
   </div>
@@ -39,6 +39,9 @@
   }
   .behind {
     opacity: 0.35;
+  }
+  .out {
+    opacity: 0;
   }
   .cover {
     --side: max(100vw, 100vh);
