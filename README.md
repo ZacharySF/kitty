@@ -25,7 +25,7 @@ The thing you're looking for is always in the other app. The note is in one plac
 
 In rika!, a paragraph can belong to a project, a question and next Tuesday's study session all at once. You don't have to file it right the first time. Write it down, link it when you know where it goes, and **home shows you what's next**:
 
-<img src="docs/screenshots/readme/home.jpg" width="100%" alt="The rika! home on black: one large line with a caret, in which the next thing to do stands in grey; what is due small at the top right, news about jobs at the bottom left, and a cat at the foot with three letters to send beside her.">
+<img src="docs/screenshots/readme/home.jpg" width="100%" alt="The rika! home on black among still stars: one large line with a caret, in which the next thing to do stands in grey; what is due small at the top right, news about jobs at the bottom left, and at the foot a cat of white dots, her head up, with three letters to send beside her.">
 
 <table>
   <tr>
@@ -38,7 +38,7 @@ In rika!, a paragraph can belong to a project, a question and next Tuesday's stu
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/screenshots/readme/rika.jpg" width="100%" alt="Rika's page: Chat, Agents, Memory and Usage as tabs, and a conversation in which three drafted email replies wait for Send."><br><b>Replies, already drafted.</b> Rika writes them and watches your coding agents. No reply is sent until you say so.</td>
-    <td width="50%" valign="top"><img src="docs/screenshots/readme/aero.jpg" width="100%" alt="The same home in the Kitty theme: blue over a blurred film still of an empty road."><br><b>Make it yours.</b> A home for class, one for work, in any of twenty-one themes.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/readme/aero.jpg" width="100%" alt="The same home in the Kitty theme, over a blurred film still."><br><b>Make it yours.</b> A home for class, one for work, in any of twenty-one themes.</td>
   </tr>
 </table>
 

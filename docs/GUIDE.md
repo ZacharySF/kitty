@@ -408,7 +408,8 @@ nothing stands there.
 line and sent to Rika. Held for eight seconds it becomes a [brain dump](#voice-and-brain-dumps). This needs the Voice module.
 
 **The cat** is Rika. Press her, or Ctrl + R, and she lifts her head: what you type or say then always goes to her. Escape or
-another press, and she sleeps. When something waits for your yes her head is up, and while she works for you her tail moves.
+another press, and she sleeps. When something waits for your yes, or while she works for you, her head is up. The stars around
+her are the real ones around Felis, the cat that was once a constellation; they stand on a dark look without pictures of its own.
 
 **Modes.** A mode says what Home tells you. Student and Work are there at first, and you can have eight. Ctrl + Shift + M
 slides through them and on to ready-made ones (Exams, Job hunt, Focus, Day off) and a new one; Enter picks, the pen beside a

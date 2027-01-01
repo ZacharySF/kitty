@@ -65,25 +65,28 @@
     bottom: 100%;
     left: 0;
     width: max-content;
-    max-width: calc(50cqw - 140px);
+    max-width: calc(50cqw - 74.5 * var(--dot) - 88px);
     padding-top: 10px;
     opacity: 0;
     transform: translateY(10px);
     transition: opacity 400ms, transform 500ms cubic-bezier(0.4, 0, 0.2, 1);
     pointer-events: none;
   }
+  /* The clear ground behind what opens over it ends at it. */
+  .head {
+    position: relative;
+  }
   .open .up {
     opacity: 1;
     transform: none;
     pointer-events: auto;
   }
-  ul {
+  /* Wider than its words, or it would cut the ring around them. */
+  .letters .up ul {
     max-height: calc(100cqh - 260px);
+    margin-inline: -4px;
+    padding-inline: 4px;
     overflow: hidden auto;
-  }
-  /* The list would cut a ring around them. */
-  li button {
-    outline-offset: -2px;
   }
   :global(:root body) .up .button.primary {
     height: 26px;
