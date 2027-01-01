@@ -141,7 +141,10 @@ export function changePage(main: HTMLElement, view: HTMLElement, pressed: Elemen
       const name = nameIn(next), to = name ? wordOf(name) : next.getAttribute("data-view") === "today" ? caretIn(next) : null;
       if (!to) {
         if (performance.now() - since > LATE || !next.isConnected) return drop();
-        if (!walker) stand(word);
+        if (!walker) {
+          stand(word);
+          if (!barStays) hidden = [hide(pressed!, LATE)];
+        }
         requestAnimationFrame(find);
         return;
       }
