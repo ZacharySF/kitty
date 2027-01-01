@@ -329,12 +329,12 @@ but the module selection and the model form saves as you change it.
 
 Settings → Look shows the themes you keep; **Choose themes** picks which. The kept ones
 are also what Ctrl + Y slides through. **Black** is the default and needs no download;
-turning on another downloads the Themes pack once. SPEED is light, the rest
+turning on another downloads the Themes pack once. SPEED is light by day, the rest
 dark. A theme changes colours, surfaces, corners and art, never the layout, and its text
-stays readable (WCAG AA) over its own backdrop. **Theme ornaments** turns off its marks and
-window frame but keeps its colours.
+stays readable (WCAG AA) over its own backdrop. **Theme ornaments** turns off its marks
+but keeps its colours.
 
-Five themes show behind every page, not only behind Home:
+Nine themes show behind every page, not only behind Home:
 
 - **CRAM's sky**: the night sky of CRAM, with Saturn turning and a shooting star now and then.
 - **The sky outside**: the stars as they stand at this minute, looking north, turning round
@@ -344,9 +344,14 @@ Five themes show behind every page, not only behind Home:
 - **Your desktop**: the colours and the transparency that skwd-theme gives your terminal, the
   moment the terminal has them, over your wallpaper. It is offered only where those files are
   (`~/.local/state/skwd-theme/`).
-- **c** and **BloodLuxe**: the albums' own covers. rika! does not come with them: the first time
-  you turn one on, your computer fetches its cover from Apple Music and keeps it in `data/looks/`
-  in your workspace. Without a connection the theme wears its colours alone and says so.
+- **SPEED**, **c**, **red**, **pretti**, **BloodLuxe** and **half blood**: the albums' own covers.
+  rika! does not come with them: the first time you turn one on, your computer fetches its cover
+  from Apple Music and keeps it in `data/looks/` in your workspace. Without a connection the theme
+  wears its colours alone and says so. SPEED is the album's light sleeve by day and the dark one by
+  night, changing over ten minutes at sunrise and sunset where the sky is **seen from**.
+
+In the album themes and in Your desktop a class is shown in the theme's version of its colour. Its
+own colour stays as you chose it and is what every other theme shows.
 
 What moves in them stops while the window is hidden, while one thing fills the screen, and with
 Motion off.

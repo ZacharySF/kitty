@@ -3,7 +3,8 @@
   import { stage } from "../stage.svelte";
   import catalogue from "./catalogue.json";
   import { homeOf, placeOf } from "../place";
-  import { lens, place, readStar, sidereal, type Row } from "./stars";
+  import { sidereal } from "../sun";
+  import { lens, place, readStar, type Row } from "./stars";
 
   /**
    * The sky outside: the stars as they stand over the chosen place at this minute, looking north, turning round Polaris.

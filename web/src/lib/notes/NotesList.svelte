@@ -4,6 +4,7 @@
   import { loadClasses, type NoteClass } from "../noteClasses";
   import { BLOCK_DRAG_TYPE } from "../BlockEditor.svelte";
   import OverflowMenu, { type OverflowItem } from "../ui/OverflowMenu.svelte";
+  import { wardrobe } from "../themes/wardrobe.svelte";
   import { toneOf } from "../ui/tile";
   import { useWorkspaceContext } from "../workspaceContext.svelte";
   import { Picked } from "./picked.svelte";
@@ -36,14 +37,15 @@
     onblocks: (page: number, event: DragEvent) => void;
   } = $props();
 
-  let classes = $state.raw<Map<number, NoteClass>>(new Map());
+  let found = $state.raw<NoteClass[]>([]);
+  const classes = $derived(new Map(wardrobe.dress(found).map((one) => [one.id, one])));
   // Asked for once per class that a row names and is not known yet: it may have been made since, here or elsewhere.
   const asked = new Set<number>();
   $effect(() => {
     const fresh = items.flatMap(({ subject }) => (subject === null || classes.has(subject) || asked.has(subject) ? [] : [subject]));
     if (!fresh.length) return;
     for (const id of fresh) asked.add(id);
-    loadClasses(true).then((found) => (classes = new Map(found.map((one) => [one.id, one])))).catch(() => { /* Rows go without a class colour. */ });
+    loadClasses(true).then((all) => (found = all)).catch(() => { /* Rows go without a class colour. */ });
   });
 
   const KINDS = [["all", "All notes"], ["quick-notes", "Quick notes"], ["sheets", "Sheets"], ["schema", "Maps"], ["documents", "Documents"]] as const;

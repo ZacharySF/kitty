@@ -2294,10 +2294,12 @@
     window.addEventListener("kitty:handwriting",rereadHand);
     const syncColors=()=>{
       const previous=ink,style=getComputedStyle(document.documentElement);
-      ink=style.getPropertyValue("--ink").trim()||CANVAS_INK;
-      paper=style.getPropertyValue("--solid-void").trim();
+      // Over a cover a drawn page is plain black (themes/cover/cover.css), by day too.
+      const through=document.documentElement.dataset.themeThrough,black=through==="loud";
+      ink=black&&document.documentElement.dataset.scheme==="light"?CANVAS_INK:style.getPropertyValue("--ink").trim()||CANVAS_INK;
+      paper=black?"#000000":style.getPropertyValue("--solid-void").trim();
       accent=style.getPropertyValue("--accent").trim();
-      seeThrough=document.documentElement.hasAttribute("data-theme-through");
+      seeThrough=through==="";
       if(color===previous||color===CANVAS_INK)color=ink;
     };
     syncColors();window.addEventListener("kitty:theme",syncColors);

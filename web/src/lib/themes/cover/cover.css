@@ -1,7 +1,7 @@
-/* The themes with an album's cover: pages and cards are smoked glass over it, and words that stand straight on it get
-   darkness from behind, soft and without an edge. Measured: over c 16% of black is enough for white words, over
-   BloodLuxe's brightest twentieth 52%. */
-:root:is([data-theme="c"], [data-theme="bloodluxe"]) {
+/* The themes with an album's cover: pages and cards are smoked glass over it (`--smoke`), and words that stand straight on
+   it get darkness from behind, soft and without an edge (`--veil`); by day SPEED's is light. Measured: over c 16% of black
+   is enough for white words, over BloodLuxe's brightest twentieth 52%. */
+:root[data-theme-through="loud"] {
   --page-line: var(--hairline);
   --page-fill: var(--surface-fill);
   --list-shade: none;
@@ -12,23 +12,15 @@
   --shade-small: color-mix(in srgb, var(--solid-void) calc(var(--veil) + 16%), transparent);
   --hairline: color-mix(in srgb, var(--ink) 14%, transparent);
 }
-:root[data-theme="c"] {
-  --smoke: 82%;
-  --veil: 66%;
-}
-:root[data-theme="bloodluxe"] {
-  --smoke: 80%;
-  --veil: 70%;
-}
 /* The cover is faint on some pages and out on an empty one: the desktop does not shine through then. */
-:root:is([data-theme="c"], [data-theme="bloodluxe"])[data-window="transparent"]:not([data-surface="quick-note"]) {
+:root[data-theme-through="loud"][data-window="transparent"]:not([data-surface="quick-note"]) {
   background: var(--solid-void);
 }
-:root:is([data-theme="c"], [data-theme="bloodluxe"]):not([data-panel-fullscreen]) main {
-  /* A drawn page stays nearly black: what is written on it leads. */
-  & .canvas-stage {
-    background: color-mix(in srgb, var(--solid-void) 88%, transparent);
-  }
+/* A drawn page is plain black: what is written on it leads. */
+:root[data-theme-through="loud"] main .canvas-stage {
+  background: #000000;
+}
+:root[data-theme-through="loud"]:not([data-panel-fullscreen]) main {
   & .calendar {
     background:
       linear-gradient(90deg, var(--shade-small) 0 58px, transparent 150px),
