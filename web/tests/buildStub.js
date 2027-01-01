@@ -26,9 +26,9 @@ export function createBuildStub(initial = {}) {
      * "broken" (served but not a decodable picture, even once "kept"), or "offline" (posting it always refuses).
      * `window.__coverStub` (set by an init script before the page loads) overrides the default per theme.
      */
-    covers: { c: "missing", bloodluxe: "missing", ...window.__coverStub?.covers },
+    covers: { ...window.__coverStub?.covers },
     /** How many times `/api/looks/cover` was posted for each theme ("a second start that asks nobody"). */
-    coverPosts: { c: 0, bloodluxe: 0 },
+    coverPosts: {},
     get build() { return read(); },
     /** Change the stand-in file as another window or editor would (then reload the build). */
     write(patch) { sessionStorage.setItem(KEY, JSON.stringify(deepMerge(read(), patch))); },
@@ -82,13 +82,13 @@ export function createBuildStub(initial = {}) {
 /**
  * For harnesses that answer the API themselves: the build routes come from a stub whose
  * first build is the defaults plus whatever old per-browser preferences a test seeded in
- * localStorage (moved once, as `POST /api/build/local` does), and the build is loaded so
+ * localStorage (moved once, as `POST /api/build/local` does) and `window.__buildSeed`, and the build is loaded so
  * the look and its motif are in before the harness mounts. Call it after the harness's own
  * `window.fetch`, which it chains to.
  */
 export async function installBuild() {
   const { collectLegacy } = await import("/src/lib/buildCore.ts");
-  const stub = createBuildStub(collectLegacy(localStorage).patch);
+  const stub = createBuildStub({ ...collectLegacy(localStorage).patch, ...window.__buildSeed });
   const next = window.fetch.bind(window);
   window.fetch = (input, init) => stub.fetch(input, init) ?? next(input, init);
   const build = await import("/src/lib/build.svelte.ts");

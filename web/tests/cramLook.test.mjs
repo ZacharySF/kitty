@@ -4,11 +4,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { contrast } from "../src/lib/calendar/palette.ts";
-import { THEMES } from "../src/lib/themes/catalog.ts";
+import { THEMES, speedAt } from "../src/lib/themes/catalog.ts";
 import { RIKA_KEYS, cramLook, tint } from "../src/lib/cram/look.ts";
 
 const look = (theme) => cramLook({ scheme: theme.scheme, radius: theme.surface.radius, through: theme.through, colours: { ...theme.roles, onSignal: contrast(theme.roles.signal, "#000000") > contrast(theme.roles.signal, "#ffffff") ? "#000000" : "#ffffff" } });
 const of = (id) => look(THEMES.find((theme) => theme.id === id));
+/** The one light theme: SPEED by day. */
+const day = look(speedAt(1));
 /** What the sheet sets `name` to, the last rule that does. */
 const value = (css, name) => [...css.matchAll(new RegExp(`(?:^|[;{])${name}:([^;}]+)!important`, "g"))].at(-1)?.[1].trim();
 
@@ -42,7 +44,7 @@ test("the accent is the theme's, and reads as text on its panes", () => {
 
 test("canvases take the world nearest the accent, and its hue", () => {
   const worlds = Object.fromEntries(THEMES.map((theme) => [theme.id, look(theme).cram.world]));
-  assert.deepEqual([worlds.nord, worlds.gruvbox, worlds["tokyo-night"], worlds.aero, worlds.blossom, worlds.red, worlds["liquid-glass"]], ["tide", "moss", "plum", "ember", "cherry", "cherry", "tide"]);
+  assert.deepEqual([worlds.nord, worlds.gruvbox, worlds["tokyo-night"], worlds.aero, worlds.blossom, worlds["liquid-glass"]], ["tide", "moss", "plum", "ember", "cherry", "tide"]);
   const nord = of("nord").cram;
   assert.equal(nord.accent, "custom");
   assert.equal(nord.chat, "match");
@@ -58,7 +60,7 @@ test("no rule looks at the style Cram gives its elements: it changes at every st
 
 test("a theme of greys greys what Cram paints; the others leave its colours", () => {
   assert.match(of("kitty").css, /cram-mark[^{]*\{filter:grayscale\(1\)/);
-  for (const id of ["nord", "blossom", "speed"]) assert.doesNotMatch(of(id).css, /grayscale/, id);
+  for (const id of ["nord", "blossom"]) assert.doesNotMatch(of(id).css, /grayscale/, id);
   // A course with a look of its own keeps it: its canvases are not greyed.
   assert.match(of("kitty").css, /\.dx\.root\[data-rika\] \.dx canvas\{filter:none!important\}/);
 });
@@ -66,9 +68,8 @@ test("a theme of greys greys what Cram paints; the others leave its colours", ()
 test("the night sky keeps to dark themes, on their ground; themes drawn through every page bring no ground of Cram's own", () => {
   assert.doesNotMatch(of("kitty").css, /\.sky\{mix-blend-mode/, "the Black theme's ground is the sky's own");
   assert.match(of("nord").css, /\.sky\{mix-blend-mode:screen!important\}/);
-  // SPEED is the one light theme now.
-  assert.match(of("speed").css, /\.sky\{display:none!important\}/);
-  assert.match(of("speed").css, /:root\{color-scheme:light!important\}/);
+  assert.match(day.css, /\.sky\{display:none!important\}/);
+  assert.match(day.css, /:root\{color-scheme:light!important\}/);
   // Themes whose art shows behind every page (c, BloodLuxe, CRAM's sky, the sky outside, Your desktop): no sky of
   // Cram's own either, and Cram's ground turns transparent so the theme's own art shows through it too.
   for (const theme of THEMES.filter((entry) => entry.through)) {
@@ -79,17 +80,17 @@ test("the night sky keeps to dark themes, on their ground; themes drawn through 
 });
 
 test("where Cram's own marks would not fit, greys and paper, they are the theme's and read as text", () => {
-  for (const id of ["kitty", "speed", "bloodluxe"]) {
-    const { roles } = THEMES.find((theme) => theme.id === id);
-    for (const name of ["--dx-a1", "--dx-a2", "--dx-a3"]) assert.ok(contrast(value(of(id).css, name), roles.panel) >= 4.5, `${id} ${name}`);
-    assert.match(of(id).css, /text\.module\{fill:/, `${id}: the names on the map`);
+  for (const theme of [...THEMES.filter(({ id }) => ["kitty", "bloodluxe"].includes(id)), speedAt(1)]) {
+    const { id, roles } = theme, { css } = look(theme);
+    for (const name of ["--dx-a1", "--dx-a2", "--dx-a3"]) assert.ok(contrast(value(css, name), roles.panel) >= 4.5, `${id} ${name}`);
+    assert.match(css, /text\.module\{fill:/, `${id}: the names on the map`);
   }
   assert.ok(["--dx-a1", "--dx-a2", "--dx-a3"].every((name) => tint(value(of("kitty").css, name)).strength < 0.02), "the Black theme's marks are greys");
   assert.equal(value(of("nord").css, "--dx-a2"), undefined, "a tinted theme keeps the world its canvases are painted in");
 });
 
 test("dark shadows behind Cram's words stay with dark themes", () => {
-  assert.match(of("speed").css, /\.dx \.secondary \.in,\.dx \.unit \.title\{text-shadow:none!important\}/);
+  assert.match(day.css, /\.dx \.secondary \.in,\.dx \.unit \.title\{text-shadow:none!important\}/);
   assert.doesNotMatch(of("nord").css, /text-shadow/);
 });
 

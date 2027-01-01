@@ -1,4 +1,4 @@
-// A test first: worn.ts (web/src/lib/themes/worn.ts) is not written yet, so this fails for want of the file.
+// The colours classes are shown in (web/src/lib/themes/worn.ts).
 // wornColours(own, graph) picks, for each of `own`'s classes (every class's own colour, #rrggbb, in the classes'
 // order), which of a theme's six `graph` colours it is shown in. A theme's six have a fixed meaning, the same in
 // every theme: white, yellow, pink, violet (c calls it rose), green, blue, in that order — graph[0] is always
@@ -8,7 +8,7 @@
 // Run: node --experimental-strip-types --test tests/worn.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { wornColours } from "../src/lib/themes/worn.ts";
+import { dressed, wornColours } from "../src/lib/themes/worn.ts";
 
 /** His six classes' own colours, in the themes' own order of places: white, yellow, pink, violet, green, blue. */
 const OWN = ["#f2f2f2", "#f3d27a", "#ee9ab0", "#b9b0f0", "#86cbb0", "#8ab4f8"];
@@ -90,4 +90,15 @@ test("an empty list of classes is an empty list of colours", () => {
 test("the same input always gives the same answer", () => {
   const shuffled = [PINK, BLUE, WHITE, GREEN, YELLOW, VIOLET];
   assert.deepEqual(wornColours(shuffled, C), wornColours(shuffled, C));
+});
+
+test("a class keeps its colour whatever order a list has it in, and what was given is not touched", () => {
+  const six = ["#111111", "#222222", "#333333", "#444444", "#555555", "#666666"];
+  const classes = [{ id: 1, color: "#8ab4f8", name: "a" }, { id: 2, color: "#86a4f8", name: "b" }, { id: 3, color: "#f3d27a", name: "c" }], given = structuredClone(classes);
+  const byId = (list) => Object.fromEntries(list.map((one) => [one.id, one.color]));
+  const shown = dressed(classes, six);
+  assert.equal(shown[0].color, "#666666", "the oldest blue one has blue");
+  assert.deepEqual(byId(dressed([...classes].reverse(), six)), byId(shown));
+  assert.deepEqual(shown.map((one) => one.name), ["a", "b", "c"], "in the order they came in");
+  assert.deepEqual(classes, given);
 });

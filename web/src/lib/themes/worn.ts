@@ -39,3 +39,10 @@ export function wornColours(own: readonly string[], graph: readonly string[]): s
   }
   return worn;
 }
+
+/** `classes`, all there are, in the colours of `graph` they are shown in. The oldest choose first, wherever the list comes from. */
+export function dressed<T extends { id: number; color: string }>(classes: readonly T[], graph: readonly string[]): T[] {
+  const oldest = [...classes].sort((a, b) => a.id - b.id), worn = wornColours(oldest.map((one) => one.color), graph);
+  const color = new Map(oldest.map((one, n) => [one.id, worn[n]]));
+  return classes.map((one) => ({ ...one, color: color.get(one.id)! }));
+}

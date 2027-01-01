@@ -146,7 +146,8 @@
   background: var(--page-fill, none);
   box-shadow: none;
 }
-:root[data-theme-through]:not([data-panel-fullscreen]) main :is(.calendar, .canvas-stage) {
+:root[data-theme-through]:not([data-panel-fullscreen]) main .calendar,
+:root[data-theme-through=""]:not([data-panel-fullscreen]) main .canvas-stage {
   background: transparent;
 }
 /* A page's own list at its left stands in the dark, which thins out past it. */

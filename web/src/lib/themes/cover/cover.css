@@ -16,11 +16,11 @@
 :root[data-theme-through="loud"][data-window="transparent"]:not([data-surface="quick-note"]) {
   background: var(--solid-void);
 }
+/* A drawn page is plain black: what is written on it leads. */
+:root[data-theme-through="loud"] main .canvas-stage {
+  background: #000000;
+}
 :root[data-theme-through="loud"]:not([data-panel-fullscreen]) main {
-  /* A drawn page stays nearly black: what is written on it leads. */
-  & .canvas-stage {
-    background: color-mix(in srgb, var(--solid-void) 88%, transparent);
-  }
   & .calendar {
     background:
       linear-gradient(90deg, var(--shade-small) 0 58px, transparent 150px),

@@ -2,19 +2,18 @@
 // and page header round a page of shared controls (tests/themeHarness.js; synthetic content
 // only). Per theme it checks AA contrast of text, the current place and tab, and selected and
 // pressed controls over the theme's brightest backdrop pixel, that the theme's surface style
-// really applies, and the focus ornament; that only a drawn frame moves the layout; then that
+// really applies, and the focus ornament; that no ornament moves the layout; then that
 // Reduce motion (setting and OS) stops theme motion and that switching themes swaps the
 // motif layer without a reload. Last, every theme's frame rate and scrolling stay within
-// Blossom's budget (the former default) measured in the same run, and SPEED's painted art renders in WebKit (the
-// desktop app's engine; skipped when Playwright has no WebKit).
-// Run from web/ with Node >=22 and a matching Playwright Chromium (and WebKit):
+// Blossom's budget (the former default) measured in the same run.
+// Run from web/ with Node >=22 and a matching Playwright Chromium:
 // PLAYWRIGHT_BROWSERS_PATH=<Nix playwright-driver.browsers store path> \
 // PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=true node --test tests/themes.browser.test.mjs
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
-import { chromium, webkit } from "playwright-core";
+import { chromium } from "playwright-core";
 import { THEMES } from "../src/lib/themes/catalog.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -25,6 +24,9 @@ const MODULES = ["kitty", "blossom", "liquid-glass", "scythe", "speed", "c", "re
 const THROUGH = THEMES.filter((theme) => theme.through).map((theme) => theme.id);
 /** Through themes with no `--page-fill` of their own (cover.css gives c and BloodLuxe one): plain text in `main`
  *  stands on the art itself, read only by the halo (engine.css `--halo`, a dark text-shadow). */
+const ALBUMS = ["speed", "c", "red", "pretti", "bloodluxe", "halfblood"];
+/** Every cover is on this computer already. */
+const KEPT = Object.fromEntries(ALBUMS.map((id) => [id, "kept"]));
 const HALO_ONLY = ["cram-sky", "sky", "desktop"];
 let server;
 let browser;
@@ -45,19 +47,21 @@ after(async () => {
  * Opens the harness on `theme` (saved before the first load, as a returning user).
  * `view`: the open page ("today", "calendar", "notes" or "rika" for Chat), forwarded to ThemeLayer as `?page=`.
  * `covers`/`desktopLook`: seed `window.__coverStub`, read by buildStub.js, so a cover theme or Your desktop
- * never reaches a real network in a test (tests/buildStub.js).
+ * never reaches a real network in a test (tests/buildStub.js). `place` and `now`: where the sky is seen from, and when.
  */
-async function harness(theme, { reducedMotion = "no-preference", appearance, query = "", engine = browser, view, covers, desktopLook } = {}) {
+async function harness(theme, { reducedMotion = "no-preference", appearance, query = "", engine = browser, view, covers, desktopLook, place, now } = {}) {
   const context = await engine.newContext({ viewport: VIEWPORT, reducedMotion });
   await context.addInitScript(
-    ([id, look, coverStub]) => {
+    ([id, look, coverStub, from]) => {
       localStorage.setItem("kitty.theme", id);
       if (look) localStorage.setItem("kitty.appearance", JSON.stringify(look));
       if (coverStub) window.__coverStub = coverStub;
+      if (from) window.__buildSeed = { ui: { themes: { place: from } } };
     },
-    [theme, appearance, covers || desktopLook ? { covers, desktopLook } : null],
+    [theme, appearance, covers || desktopLook ? { covers, desktopLook } : null, place],
   );
   const page = await context.newPage();
+  if (now) await page.clock.setFixedTime(new Date(now));
   page.setDefaultTimeout(10_000);
   const problems = [];
   page.on("pageerror", (error) => problems.push(error.message));
@@ -92,8 +96,7 @@ async function switchTheme(page, id) {
  * hidden, the page screenshotted, and the image scanned in the page.
  */
 async function backdropExtremes(page) {
-  // The frame paints above content at the window's edges, never behind text: it is not backdrop.
-  const hide = (opacity) => page.evaluate((value) => document.querySelectorAll("#specimen, .theme-frame").forEach((node) => (node.style.opacity = value)), opacity);
+  const hide = (opacity) => page.evaluate((value) => document.querySelectorAll("#specimen").forEach((node) => (node.style.opacity = value)), opacity);
   await hide("0");
   const shot = (await page.screenshot()).toString("base64");
   await hide("");
@@ -182,18 +185,21 @@ describe("every theme keeps text and selections readable and owns its surfaces",
   // Halo-only through themes (cram-sky, sky, desktop) have no `--page-fill`: plain text in `main` is read by a
   // text-shadow over the art's own pixels, which this algorithmic (computed-style) check cannot see. They get their
   // own painted measurement below ("art behind every page reads over itself").
-  for (const theme of THEMES.filter((entry) => !HALO_ONLY.includes(entry.id))) {
-    test(`${theme.label}: AA text, selected and pressed controls over its brightest backdrop`, async () => {
-      const { page, problems, context } = await harness(theme.id);
-      const grounds = await backdropExtremes(page);
-      const results = await sampleContrasts(page, grounds);
-      assert.ok(results.length >= 13, `only ${results.length} samples`);
-      const failing = results.filter((result) => result.ratio < 4.5);
-      assert.deepEqual(failing, [], `${theme.label}: below 4.5:1 over backdrop ${JSON.stringify(grounds)}`);
-      assert.deepEqual(problems, []);
-      await context.close();
-    });
+  for (const theme of THEMES.filter((entry) => !HALO_ONLY.includes(entry.id)))
+    for (const now of theme.id === "speed" ? ["2026-06-21T00:00:00Z", "2026-06-21T12:00:00Z"] : [undefined]) {
+      test(`${theme.label}${now ? ` at ${now.slice(11, 16)}` : ""}: AA text, selected and pressed controls over its brightest backdrop`, async () => {
+        const { page, problems, context } = await harness(theme.id, { place: "51.48, 0", now });
+        const grounds = await backdropExtremes(page);
+        const results = await sampleContrasts(page, grounds);
+        assert.ok(results.length >= 13, `only ${results.length} samples`);
+        const failing = results.filter((result) => result.ratio < 4.5);
+        assert.deepEqual(failing, [], `${theme.label}: below 4.5:1 over backdrop ${JSON.stringify(grounds)}`);
+        assert.deepEqual(problems, []);
+        await context.close();
+      });
+    }
 
+  for (const theme of THEMES.filter((entry) => !HALO_ONLY.includes(entry.id))) {
     test(`${theme.label}: its ${theme.surface.style} surface, ${theme.focus} focus and ${theme.selection} selection apply`, async () => {
       const { page, problems, context } = await harness(theme.id);
       const html = await page.evaluate(() => ({ ...document.documentElement.dataset }));
@@ -256,7 +262,7 @@ describe("every theme keeps text and selections readable and owns its surfaces",
 });
 
 describe("a theme leaves the layout alone", () => {
-  /** Where the harness's page parts stand, from the main pane's corner; a frame may only move the pane itself. */
+  /** Where the harness's page parts stand, from the main pane's corner. */
   const boxes = (page) =>
     page.evaluate(() => {
       const main = document.querySelector("main").getBoundingClientRect();
@@ -264,23 +270,13 @@ describe("a theme leaves the layout alone", () => {
       return { head: at(".page-head"), tick: at("[data-tick]"), task: at("main label"), primary: at("main .button.primary"), option: at('[role="option"]') };
     });
 
-  test("ornaments, marks and frames move nothing inside a pane; a phone has no frame", async () => {
+  test("ornaments and marks move nothing", async () => {
     const { page, problems, context } = await harness("harness");
     const plain = await boxes(page);
     // Kitty, and every through theme (which keeps Black's type and sizes too, contract.ts), are their own rows.
     for (const id of MODULES.filter((id) => id !== "kitty" && !THROUGH.includes(id))) {
       await switchTheme(page, id);
       assert.deepEqual(await boxes(page), plain, id);
-    }
-    for (const id of ["red", "halfblood"]) {
-      await switchTheme(page, id);
-      const inset = () => page.locator("#specimen").evaluate((node) => parseFloat(getComputedStyle(node).paddingLeft));
-      await page.setViewportSize(VIEWPORT);
-      assert.ok((await inset()) > 8, `${id} steps inside its frame`);
-      await page.setViewportSize({ width: 390, height: 844 });
-      assert.equal(await inset(), 8, `${id} on a phone`);
-      assert.equal(await page.locator(".theme-frame").evaluate((node) => getComputedStyle(node).display), "none");
-      await page.setViewportSize(VIEWPORT);
     }
     assert.deepEqual(problems, []);
     await context.close();
@@ -290,6 +286,7 @@ describe("a theme leaves the layout alone", () => {
 describe("theme motion yields to Reduce motion", () => {
   /** Motion probes: the motion token, a fresh bloom on the tick, the art's ambient animation. */
   async function motion(page) {
+    await page.waitForFunction((albums) => !albums.includes(document.documentElement.dataset.theme) || document.querySelector(".theme-art canvas"), ALBUMS);
     await page.locator("[data-tick]").uncheck();
     await page.locator("[data-tick]").check();
     return page.evaluate(() => {
@@ -390,171 +387,45 @@ describe("switching themes swaps the motif layer without a reload", () => {
   });
 });
 
-describe("Q12 themes: SPEED and red own their motif layers", () => {
-  // c no longer has a frame, bullet or tick of its own (it wears its album cover instead, checked below in
-  // "c and BloodLuxe wear their album covers"): what is left of this case is SPEED and red.
-  /** The motif as the harness shows it now: art, frame, bullet, tick, empty and loader art. */
-  const marks = (page) =>
-    page.evaluate(() => {
-      const tick = getComputedStyle(document.querySelector("[data-tick]"), "::after");
-      const dot = getComputedStyle(document.querySelector("span.dot"));
-      const visible = (node) => !!node && getComputedStyle(node).display !== "none" && getComputedStyle(node).visibility !== "hidden";
-      return {
+describe("an album theme swaps its art, figure and loader without a reload", () => {
+  test("SPEED → red → pretti → half blood → Blossom", async () => {
+    const { page, problems, context } = await harness("speed", { covers: KEPT });
+    await page.evaluate(() => (window.__sameDocument = true));
+    for (const id of ["speed", "red", "pretti", "halfblood", "blossom"]) {
+      if (id !== "speed") await switchTheme(page, id);
+      const now = await page.evaluate(() => ({
         art: document.querySelector(".theme-art")?.dataset.themeArt ?? null,
-        frame: document.querySelector(".theme-frame")?.dataset.themeFrame ?? null,
-        ornaments: [...document.querySelectorAll(".theme-art [data-ornament], .theme-frame [data-ornament]")].filter(visible).length,
-        bullet: dot.maskImage,
-        tick: `${tick.backgroundImage} ${tick.maskImage}`,
         empty: document.querySelector(".kitty-empty [data-empty-art]")?.dataset.emptyArt ?? null,
         loader: document.querySelector(".kitty-loader [data-loader-art]")?.dataset.loaderArt ?? null,
-      };
-    });
-  const FRAMED = { speed: null, red: "red" };
-
-  test("SPEED → red → SPEED swaps art, frame, bullets, ticks, empty and loader art without a reload", async () => {
-    const { page, problems, context } = await harness("speed");
-    await page.evaluate(() => (window.__sameDocument = true));
-    const seen = {};
-    for (const id of ["speed", "red", "speed"]) {
-      if ((await page.evaluate(() => document.documentElement.dataset.theme)) !== id) await switchTheme(page, id);
-      const now = await marks(page);
-      assert.equal(now.art, id, `${id} background art`);
-      assert.equal(now.frame, FRAMED[id], `${id} frame`);
-      assert.ok(now.ornaments > 0, `${id} ornaments`);
-      assert.match(now.bullet, /url\(/, `${id} bullet`);
-      assert.match(now.tick, new RegExp(`themes/${id}`), `${id} tick`);
-      assert.equal(now.empty, id, `${id} empty-state art`);
-      assert.equal(now.loader, id, `${id} loader art`);
-      if (seen[id]) assert.deepEqual(now, seen[id], `${id} looks the same after the round trip`);
-      seen[id] = now;
+      }));
+      assert.deepEqual(now, { art: id, empty: id, loader: id });
     }
-    // Two different worlds, not one motif recoloured.
-    for (const key of ["bullet", "tick"]) assert.equal(new Set(["speed", "red"].map((id) => seen[id][key])).size, 2, `${key} differs per theme`);
     assert.equal(await page.evaluate(() => window.__sameDocument), true, "the page did not reload");
     assert.deepEqual(problems, []);
     await context.close();
   });
 
-  for (const id of ["speed", "red"]) {
-    test(`${id}: Theme motif off hides its marks and ornaments but keeps its surfaces and art`, async () => {
-      const { page, problems, context } = await harness(id, { appearance: { motif: false } });
-      const off = await marks(page);
-      const theme = THEMES.find((entry) => entry.id === id);
-      assert.doesNotMatch(off.bullet, /url\(/);
-      assert.doesNotMatch(off.tick, /themes\//);
-      assert.equal(off.ornaments, 0, "ornaments hidden");
-      assert.equal(off.art, id, "the background art stays");
-      const surface = await page.locator("[data-surface-sample]").evaluate((panel) => getComputedStyle(panel).borderTopLeftRadius);
-      assert.equal(parseFloat(surface), theme.surface.radius, "the surface stays");
-      assert.equal(await page.evaluate(() => document.documentElement.dataset.themeSurface), theme.surface.style);
+  for (const [hour, scheme] of [["12:00", "light"], ["00:00", "dark"]])
+    test(`SPEED over Greenwich at ${hour} is ${scheme}, native controls too`, async () => {
+      const { page, problems, context } = await harness("speed", { covers: KEPT, place: "51.48, 0", now: `2026-06-21T${hour}:00Z` });
+      const look = await page.evaluate(() => [document.documentElement.dataset.scheme, getComputedStyle(document.documentElement).colorScheme]);
+      assert.deepEqual(look, [scheme, scheme]);
       assert.deepEqual(problems, []);
       await context.close();
     });
-  }
-
-  test("SPEED is a light theme: dark ink, light panels, a light colour scheme for native controls", async () => {
-    const { page, problems, context } = await harness("speed");
-    const look = await page.evaluate(() => {
-      const lin = (value) => ((value /= 255) <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
-      const lum = (css) => {
-        const [r, g, b] = css.match(/[\d.]+/g).map(Number);
-        return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
-      };
-      const panel = document.querySelector("[data-surface-sample]");
-      return {
-        scheme: getComputedStyle(document.documentElement).colorScheme,
-        ink: lum(getComputedStyle(panel.querySelector("[data-sample=body]")).color),
-        panel: lum(getComputedStyle(panel, "::before").backgroundColor),
-      };
-    });
-    assert.equal(look.scheme, "light");
-    assert.ok(look.ink < 0.05, `ink luminance ${look.ink}`);
-    assert.ok(look.panel > 0.8, `panel luminance ${look.panel}`);
-    assert.deepEqual(problems, []);
-    await context.close();
-  });
 });
 
-describe("pretti, BloodLuxe and half blood own their motif layers", () => {
-  const layers = (page) =>
-    page.evaluate(() => {
-      const frame = document.querySelector(".theme-frame");
-      const dot = getComputedStyle(document.querySelector("span.dot"));
-      return {
-        art: document.querySelector(".theme-art")?.dataset.themeArt ?? null,
-        frame: frame && getComputedStyle(frame.querySelector("[data-ornament]")).display !== "none" ? frame.dataset.themeFrame : null,
-        bullet: dot.maskImage ?? dot.webkitMaskImage,
-        empty: document.querySelector(".kitty-empty [data-empty-art]")?.dataset.emptyArt ?? null,
-        loader: document.querySelector(".kitty-loader [data-loader-art]")?.dataset.loaderArt ?? null,
-        surface: getComputedStyle(document.querySelector("[data-surface-sample]"), "::before").background,
-      };
-    });
-
-  test("pretti → BloodLuxe → half blood → Blossom swaps art, frame, bullets, loader and empty art", async () => {
-    const { page, problems, context } = await harness("pretti");
-    await page.evaluate(() => (window.__sameDocument = true));
-
-    const pretti = await layers(page);
-    assert.equal(pretti.art, "pretti", "airbrushed graffiti ground");
-    assert.equal(pretti.frame, null, "pretti closes in with a vignette, not a frame");
-    assert.match(pretti.bullet, /url\(/, "heart and star bullets");
-    assert.equal(pretti.loader, "pretti", "spiral loader");
-    assert.equal(pretti.empty, "pretti", "butterfly empty state");
-    assert.ok(await page.locator('[data-loader-art="pretti"] .spiral').count(), "the loader is a spiral");
-
-    await switchTheme(page, "bloodluxe");
-    const luxe = await layers(page);
-    assert.equal(luxe.art, "bloodluxe", "the cover, not a drawn mountain");
-    assert.equal(luxe.frame, null, "no barbed wire any more: the cover is the ground now");
-    assert.doesNotMatch(luxe.bullet ?? "", /url\(/, "no pretti hearts, and no bullet mark of its own either");
-    assert.equal(luxe.empty, "bloodluxe");
-    assert.equal(luxe.loader, "bloodluxe");
-
-    await switchTheme(page, "halfblood");
-    const half = await layers(page);
-    assert.equal(half.art, "halfblood", "ultramarine cloud field");
-    assert.equal(half.frame, "halfblood", "bone filigree frame");
-    assert.equal(half.empty, "halfblood");
-    assert.equal(half.loader, "halfblood");
-    assert.ok(await page.locator('[data-theme-art="halfblood"] :is(.sun, .moon)').count() >= 2, "sun-eye and crescent-moon ornaments");
-
-    await switchTheme(page, "blossom");
-    const back = await layers(page);
-    assert.deepEqual([back.art, back.frame, back.empty], ["blossom", null, "blossom"]);
-
-    assert.equal(await page.evaluate(() => window.__sameDocument), true, "the page did not reload");
-    assert.deepEqual(problems, []);
-    await context.close();
-  });
-
-  for (const id of ["pretti", "bloodluxe", "halfblood"]) {
-    test(`${id}: Theme motif off hides its frame and marks but keeps its surfaces`, async () => {
-      const on = await harness(id);
-      const marked = await layers(on.page);
-      await on.context.close();
-      const { page, problems, context } = await harness(id, { appearance: { motif: false } });
-      const plain = await layers(page);
-      assert.equal(plain.frame, null, "no frame");
-      assert.ok(!/url\(/.test(plain.bullet ?? ""), "plain bullets");
-      assert.equal(plain.surface, marked.surface, "surfaces keep their fill");
-      assert.equal(plain.art, id, "the backdrop stays (it is the ground, not a mark)");
-      assert.deepEqual(problems, []);
-      await context.close();
-    });
-  }
-});
-
-describe("c and BloodLuxe wear their album covers (server/src/looks/covers.rs; here, a fetch never reaches a real network: tests/buildStub.js stands in for it with a made-up 1x1 picture)", () => {
+describe("the album themes wear their covers (server/src/looks/covers.rs; here, a fetch never reaches a real network: tests/buildStub.js stands in for it with a made-up 1x1 picture)", () => {
   /** Whether the theme's own art has something painted: a canvas inside its `.theme-art` layer. */
   const hasArt = (page, id) => page.evaluate((theme) => !!document.querySelector(`[data-theme-art="${theme}"] canvas`), id);
 
-  for (const id of ["c", "bloodluxe"]) {
+  for (const id of ALBUMS) {
     test(`${id}: the right cover is fetched once (GET 404, POST, GET 200) and shown as its art`, async () => {
       const { page, problems, context } = await harness(id, { covers: { [id]: "missing" } });
       await page.waitForFunction((theme) => document.querySelector(`[data-theme-art="${theme}"] canvas`), id, { timeout: 5000 });
       assert.ok(await hasArt(page, id), `${id}: the cover is painted`);
       const posts = await page.evaluate(() => window.harnessBuild.coverPosts);
-      assert.deepEqual(posts, { c: id === "c" ? 1 : 0, bloodluxe: id === "bloodluxe" ? 1 : 0 }, "fetched exactly once");
+      assert.deepEqual(Object.entries(posts).filter(([, times]) => times), [[id, 1]], "fetched exactly once, and no other");
       assert.equal(await page.evaluate(() => window.themeHarness.error()), "", "no error shown");
       assert.deepEqual(problems, []);
       await context.close();
@@ -778,11 +649,11 @@ describe("art behind every page stops while hidden, with less motion, or while i
   });
 });
 
-describe("the art goes out on an empty page, not Home (stage.svelte.ts stage.empty; c and BloodLuxe's own figure, data-figure)", () => {
+describe("the art goes out on an empty page, not Home (stage.svelte.ts stage.empty; an album theme's own figure, data-figure)", () => {
   const artOpacity = (page, id) =>
     page.evaluate((theme) => getComputedStyle(document.querySelector(`[data-theme-art="${theme}"]`).firstElementChild).opacity, id);
 
-  for (const id of ["c", "bloodluxe"]) {
+  for (const id of ALBUMS) {
     test(`${id}: once its figure is on screen on a page that is not Home, the art behind it goes out`, async () => {
       const { page, problems, context } = await harness(id, { view: "goals", covers: { [id]: "kept" } });
       await page.locator("[data-figure]").waitFor({ timeout: 5000 });
@@ -974,50 +845,4 @@ describe("every theme paints within Blossom's budget, measured in the same run",
       assert.deepEqual(run.problems, []);
     });
   }
-});
-
-describe("SPEED's painted art renders in WebKit, the desktop app's engine", () => {
-  test("the paper decodes and its washes, ink and crimson wheel show", async (t) => {
-    let engine;
-    try {
-      engine = await webkit.launch();
-    } catch (error) {
-      t.skip(`no Playwright WebKit here: ${error.message.split("\n")[0]}`);
-      return;
-    }
-    try {
-      const { page, problems, context } = await harness("speed", { engine });
-      const paper = await page.evaluate(() => {
-        const image = document.querySelector('[data-theme-art="speed"] img.paper');
-        return { width: image?.naturalWidth ?? 0, source: image?.currentSrc ?? "" };
-      });
-      assert.ok(paper.width > 0 && /paper-\d+.*\.webp/.test(paper.source), `the painted paper decoded (${JSON.stringify(paper)})`);
-      await page.evaluate(() => (document.getElementById("specimen").style.opacity = "0"));
-      const shot = (await page.screenshot()).toString("base64");
-      const counts = await page.evaluate(async (data) => {
-        const image = new Image();
-        image.src = `data:image/png;base64,${data}`;
-        await image.decode();
-        const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
-        const context = canvas.getContext("2d");
-        context.drawImage(image, 0, 0);
-        const { data: pixels } = context.getImageData(0, 0, image.width, image.height);
-        const seen = { ink: 0, teal: 0, crimson: 0 };
-        for (let index = 0; index < pixels.length; index += 4) {
-          const [r, g, b] = [pixels[index], pixels[index + 1], pixels[index + 2]];
-          if (r < 70 && g < 70 && b < 70) seen.ink++;
-          else if (g - r > 40 && g > b) seen.teal++;
-          else if (r - g > 60 && r - b > 30) seen.crimson++;
-        }
-        return seen;
-      }, shot);
-      assert.ok(counts.ink > 2000, `black ink pools and drips (${counts.ink} px)`);
-      assert.ok(counts.teal > 2000, `teal washes (${counts.teal} px)`);
-      assert.ok(counts.crimson > 300, `the crimson wheel (${counts.crimson} px)`);
-      assert.deepEqual(problems, []);
-      await context.close();
-    } finally {
-      await engine.close();
-    }
-  });
 });
