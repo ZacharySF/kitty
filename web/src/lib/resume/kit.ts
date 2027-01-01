@@ -38,11 +38,11 @@ export class Reading {
   }
 
   /** 400 simulated recruiters, each looking for that long. */
-  scans(seconds = SECONDS): Kit.Scan[] {
+  scans = (seconds = SECONDS): Kit.Scan[] => {
     let scans = this.#scans.get(seconds);
     if (!scans) this.#scans.set(seconds, (scans = this.kit.simulate(this.layout, { seconds })));
     return scans;
-  }
+  };
   /** The part of the resume a line belongs to: the smallest one around it. */
   partOf(line: number | undefined): string | null {
     const around = Object.entries(this.rows).filter(([, rows]) => line !== undefined && rows.includes(line));

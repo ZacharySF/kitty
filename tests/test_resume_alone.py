@@ -42,7 +42,7 @@ sys.path.insert(0, {str(alone)!r})
 from pathlib import Path
 from engine import requests, studio
 desk = studio.Studio(Path({str(folder)!r}))
-print(json.dumps([len(requests.get(desk, "open", {{"id": "first.yaml"}})["doc"]["sections"]), len(requests.get(desk, "page", {{"id": "first.yaml"}})["pages"])]))
+print(json.dumps([len(requests.get(desk, "open", {{"id": "first.yaml"}})["doc"]["sections"]), requests.get(desk, "page", {{"id": "first.yaml"}})["pages"]]))
 """], capture_output=True, text=True, timeout=120)
     assert said.returncode == 0, said.stderr[-1500:]
     sections, pages = json.loads(said.stdout)

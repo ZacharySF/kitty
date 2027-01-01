@@ -85,7 +85,7 @@
   });
   $effect(() => {
     const { id } = desk;
-    void desk.drawn?.page.mark; // the finished page is what a form reads
+    void desk.own?.page.mark; // the finished page is what a form reads
     let old = false;
     const timer = setTimeout(() => ask<Read>("reads", { id }).then((found) => { if (!old) read = found; }, (error) => { if (!old) desk.warn(error); }), 400);
     return () => {
@@ -142,10 +142,10 @@
     saving = true;
     try {
       const { page } = desk.own!;
-      const { picture } = eyes.simulate(await desk.reading(), SECONDS);
+      const picture = eyes.simulate(await desk.reading(), SECONDS);
       const told = feedback({
         heading: title, said, fit, built: built!, lines: lines ?? [], eligibility: qualify, found, first,
-        heat: page.pages.map((_, at) => eyes.png(picture, page.size, at)),
+        heat: Array.from({ length: page.pages }, (_, at) => eyes.png(picture, page.size, at)),
       });
       const file = await tell<{ data: string; mime: string; filename: string }>("feedback", { id: desk.id, ...told });
       const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(file.data), (letter) => letter.charCodeAt(0))], { type: file.mime }));

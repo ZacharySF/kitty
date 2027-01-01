@@ -29,7 +29,7 @@
 
 <style>
   .history {
-    padding: 18px 20px 48px;
+    padding: 4px 20px 48px;
   }
   h2 {
     margin: 22px 0 4px;

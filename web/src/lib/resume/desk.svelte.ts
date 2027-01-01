@@ -1,16 +1,32 @@
 import { ApiError, openApi } from "../api";
 import { onLive } from "../live";
 import { ask, pdfPath, tell } from "./api";
-import * as eyes from "./eyes";
+import { bits, inHead, isLine, spanOf, twin, type Bit } from "./bits";
 import { load, Reading } from "./kit";
-import { addressed, allLines, count, flipped, freshName, homeOf, layBoard, printed, sameOrder, titleAt, titled, UNKNOWN, type Block, type Board } from "./parts";
+import { addressed, count, homeOf, sameOrder, split, titleAt, titled, UNKNOWN } from "./parts";
 import { Pen } from "./pen";
 import type { Fact, Known } from "./score";
-import type { At, Card, Doc, Entry, Finding, Idea, JobRef, Line, Opened, Page, Place, Section, Standing, Start, Step } from "./types";
+import { below, copied, shifted, twins, without, type Done } from "./steps";
+import type { At, Card, Doc, Entry, Finding, Idea, JobRef, Line, Opened, Page, Standing, Start, Step } from "./types";
 
-export type Tab = "lines" | "review" | "board" | "files" | "history";
-/** The one part that is open for writing. */
-export type Selection = { kind: "head" | "line" | "group" | "top" | "about"; id: string; place?: "list" | "page"; caret?: number };
+/** What opens beside the sheet. */
+export type Panel = "review" | "format" | "files" | "history" | "add";
+/** One resume and its drawing, both of the same text. */
+export type Sheet = { doc: Doc; page: Page };
+/** The one piece that is open for writing. `caret` counts printed letters; `all` takes the whole text. */
+export type Selection = {
+  /** Another number for every opening. */
+  n: number;
+  id: string;
+  caret?: number;
+  all?: boolean;
+  /** Its text when it was opened. */
+  was: string;
+  /** Where else the same words stand, in other resumes: they change with it. */
+  also: At[];
+  /** A new line, until the files have it, and the piece it follows. */
+  made?: { bit: Bit; after: string };
+};
 /** One sentence about what just happened. */
 export type Note = { text: string; kind: "info" | "warn"; act?: { said: string; then: () => void } };
 /**
@@ -22,8 +38,6 @@ export type Against =
   | { kind: "posting"; text: string; without?: string[]; before?: Against }
   | { kind: "track" | "role"; name: string }
   | { kind: "counted"; id: string; name: string };
-export type Look = { seconds: number; seen?: eyes.Look; eye?: eyes.Eye | null; picture?: eyes.Picture; stop?: () => void };
-
 const kept = <T>(name: string, start: T): T => {
   try {
     return (JSON.parse(localStorage.getItem(`kitty.resume.${name}`) ?? "null") as T | null) ?? start;
@@ -46,18 +60,24 @@ export class Desk {
   id = $state("");
   doc = $state.raw<Doc | null>(null);
   mark = $state("");
-  /** The last drawing with the text it was made from; both stay while a newer one is on its way. */
-  drawn = $state.raw<{ doc: Doc; page: Page } | null>(null);
+  /** Every resume with its last drawing; it stays while a newer one is on its way. */
+  sheets = $state.raw<Record<string, Sheet>>({});
   /** Why there is no drawing, or no text. */
   undrawn = $state("");
   broken = $state("");
   standing = $state.raw<Record<string, Standing>>({});
   found = $state.raw<Finding[]>([]);
   sel = $state.raw<Selection | null>(null);
-  tab = $state<Tab>("lines");
-  board = $state.raw<Board | null>(null);
+  /** Every resume side by side. */
+  every = $state(false);
+  /** What the job asks for is lit on the sheet. */
+  lit = $state(false);
+  /** The soft light that goes over the sheet as a recruiter's eyes do. */
+  light = $state(false);
+  /** The line that was just written from outside the sheet, or pulled over from another: it shows for a moment. */
+  fresh = $state("");
+  panel = $state<Panel | null>(null);
   note = $state.raw<Note | null>(null);
-  look = $state.raw<Look | null>(null);
   undoable = $state(false);
   redoable = $state(false);
   against = $state.raw<Record<string, Against>>(kept("against", {}));
@@ -66,31 +86,19 @@ export class Desk {
   /** The part of the page something under the pointer is about. */
   pointed = $state<string | null>(null);
 
-  /** The drawing of the open resume; null while the one from before still stands there. */
-  readonly own = $derived(this.drawn?.doc.id === this.id ? this.drawn : null);
-  /** Where each part of the text stands on the drawing, by its address. */
-  readonly places = $derived.by(() => {
-    const places = new Map<string, Place>();
-    if (this.own) for (const part of printed(this.own.doc)) places.set(part.id, this.own.page.places[part.key]);
-    return places;
+  /** The open resume as it was last drawn. */
+  readonly own = $derived<Sheet | null>(this.sheets[this.id] ?? null);
+  /** Every piece of the text as it is now, the open one among them while it is empty. */
+  readonly pieces = $derived.by(() => {
+    if (!this.doc) return [];
+    const found = bits(this.doc, this.sel?.id);
+    const made = this.sel?.made;
+    if (made) found.splice(found.findIndex((one) => one.id === made.after) + 1, 0, made.bit);
+    return found;
   });
-  /** What the checks say about each part, by its address. */
-  readonly flags = $derived.by(() => {
-    const flags = new Map<string, Finding[]>();
-    if (!this.doc) return flags;
-    const parts = new Map(printed(this.doc).map((part) => [part.key, part.id]));
-    for (const one of this.found) {
-      const id = one.key && parts.get(one.key);
-      if (id) flags.set(id, [...(flags.get(id) ?? []), one]);
-    }
-    return flags;
-  });
-  /** How many simulated recruiters read each part, by its address. */
-  readonly seen = $derived.by(() => {
-    const seen = new Map<string, number>();
-    if (this.look?.seen && this.drawn) for (const part of printed(this.drawn.doc)) seen.set(part.id, this.look.seen.lines[part.key] ?? 0);
-    return seen;
-  });
+  /** The piece that is open, and its place among them. */
+  readonly openAt = $derived(this.sel ? this.pieces.findIndex((one) => (this.sel!.made ? one === this.sel!.made.bit : one.id === this.sel!.id)) : -1);
+  readonly piece = $derived<Bit | null>(this.pieces[this.openAt] ?? null);
   readonly unsaved = $derived((this.start?.versions ?? []).map((one) => one.id).filter((id) => this.standing[id]?.saved === false && !this.standing[id]?.problem));
 
   /** This page's name, so it ignores the news of its own changes; two tabs of one window have two. */
@@ -101,6 +109,10 @@ export class Desk {
   #timers: Record<string, ReturnType<typeof setTimeout>> = {};
   /** Typing in one place in one go has one number, and is undone together. */
   #go = 1;
+  #typedAt = 0;
+  #opened = 0;
+  /** What is typed but not written yet: dates, which are read when they are done, and a text that may not stay empty. */
+  #held: { bit: Bit; text: string } | null = null;
   #opening = 0;
   #drawing = false;
   #checked = "";
@@ -145,7 +157,7 @@ export class Desk {
       if (ids.length && !this.id) await this.open(ids.includes(last) ? last : ids[0]);
       begun = true;
       if (missed) await this.refresh();
-      else await this.#stands(ids);
+      else await this.#gather(ids.filter((id) => id !== this.id));
     } catch (error) {
       this.broken = said(error);
       begun = true;
@@ -156,8 +168,7 @@ export class Desk {
   end(): void {
     for (const off of this.#off) off();
     for (const timer of Object.values(this.#timers)) clearTimeout(timer);
-    this.look?.stop?.();
-    void this.#pen.settled();
+    void this.leave().then(() => this.#pen.settled());
   }
 
   get busy(): boolean {
@@ -169,21 +180,26 @@ export class Desk {
     for (const one of start.versions) this.#stand(one.id, { saved: one.saved, problem: one.problem });
   }
 
-  async open(id: string, sel: Selection | null = null): Promise<void> {
+  /** Open a resume, and in it the piece at this address. What was drawn of it shows at once. */
+  async open(id: string, piece?: string, caret?: number): Promise<void> {
     const turn = ++this.#opening;
-    await this.leave();
+    const left = this.leave();
+    const ready = this.sheets[id];
+    if (ready && id !== this.id) {
+      this.#turn(id);
+      this.doc = ready.doc;
+      this.mark = ready.page.mark;
+      if (piece) this.select(piece, { caret });
+    }
+    await left;
     await this.#pen.settled();
     try {
       const answer = await ask<Opened>("open", { id });
       if (turn !== this.#opening) return; // another one was opened meanwhile
-      if (id !== this.id) {
-        this.id = id;
-        this.found = [];
-        this.#checked = "";
-      }
+      if (id !== this.id) this.#turn(id);
       this.broken = "";
-      this.sel = sel;
       this.#take(answer);
+      if (piece && !this.sel) this.select(piece, { caret });
     } catch (error) {
       if (turn !== this.#opening) return;
       this.id = id;
@@ -193,16 +209,32 @@ export class Desk {
     }
     keep("last", id);
   }
+  #turn(id: string): void {
+    this.id = id;
+    this.sel = null;
+    this.lit = this.light = false;
+    this.found = [];
+    this.#checked = "";
+  }
 
   /** Take in what the server says the text is now; the drawing follows. */
   #take(answer: Opened): void {
     this.undoable = answer.undo;
     this.redoable = answer.redo;
+    for (const id of answer.reached ?? []) if (id !== this.id) this.#reached(id);
     if (answer.doc.id !== this.id) return;
+    const { sel, piece, openAt, pieces } = this;
     this.doc = answer.doc;
+    if (sel && !sel.made) {
+      // An address counts the lines before it, and there may be more or fewer now, or in another order.
+      const next = bits(answer.doc, sel.id);
+      const near = piece ? twin(next, pieces, openAt) : -1;
+      const at = next[near]?.text === piece?.text ? near : next.findIndex((one) => one.kind === piece?.kind && one.text === piece.text);
+      const found = next[at < 0 ? near : at];
+      this.sel = found ? { ...sel, id: found.id } : null;
+    }
     this.mark = answer.mark;
     this.#stand(this.id, { saved: answer.saved, problem: "" });
-    for (const id of answer.reached ?? []) this.#reached(id);
     void this.#draw();
     if (this.#checked !== answer.mark) this.#later("checks", 650, () => void this.#check());
   }
@@ -211,7 +243,7 @@ export class Desk {
   #reached(id: string): void {
     if (!this.start?.versions.some((one) => one.id === id)) return void this.refresh(); // an undo brought it back
     this.#stand(id, { saved: false });
-    this.#later(`stand ${id}`, 900, () => void this.#stands([id]));
+    this.#later(`gather ${id}`, this.every ? 120 : 600, () => void this.#gather([id]));
   }
 
   /** One drawing at a time, always of the newest text. */
@@ -220,15 +252,14 @@ export class Desk {
     this.#drawing = true;
     let last = "";
     try {
-      while (this.id && this.doc && (this.drawn?.page.mark !== this.mark || this.drawn.doc.id !== this.id)) {
+      while (this.id && this.doc && this.own?.page.mark !== this.mark) {
         const { id, doc, mark } = this;
         const page = await ask<Page>("page", { id });
         if (id !== this.id) continue;
         if (page.mark === mark || page.mark === this.mark) {
-          this.drawn = { doc: page.mark === mark ? doc : this.doc!, page };
+          this.sheets = { ...this.sheets, [id]: { doc: page.mark === mark ? doc : this.doc!, page } };
           this.undrawn = "";
           this.#stand(id, { fits: page.fits, over: page.over, room: page.room });
-          if (this.look?.seen) this.#later("look", 250, () => void this.lookFor(this.look?.seconds ?? 7));
         } else if (page.mark === last) break; // the files moved on; the news of it brings the new text
         last = page.mark;
       }
@@ -243,10 +274,14 @@ export class Desk {
     this.standing = { ...this.standing, [id]: { ...this.standing[id], ...now } };
   }
 
-  async #stands(ids: string[]): Promise<void> {
+  /** The newest text and drawing of other resumes. */
+  async #gather(ids: string[]): Promise<void> {
     for (const id of ids) {
       try {
-        this.#stand(id, { ...(await ask<Standing>("status", { id })), problem: "" });
+        const [{ doc, mark, saved }, page] = await Promise.all([ask<Opened>("open", { id }), ask<Page>("page", { id })]);
+        if (page.mark === mark) this.sheets = { ...this.sheets, [id]: { doc, page } };
+        else this.#later(`gather ${id}`, 300, () => void this.#gather([id])); // it changed between the two answers
+        this.#stand(id, { saved, problem: "", fits: page.fits, over: page.over, room: page.room });
       } catch (error) {
         this.#stand(id, { problem: said(error) });
       }
@@ -296,8 +331,7 @@ export class Desk {
         }
       }
     }
-    if (this.board) await this.layBoard();
-    await this.#stands(ids.filter((id) => id !== this.id));
+    await this.#gather(ids.filter((id) => id !== this.id));
   }
 
   /** While the server is away, typed text waits here and is sent again: setting a text twice does no harm, anything else might. */
@@ -307,7 +341,7 @@ export class Desk {
         return await this.change<Opened>(name, given);
       } catch (error) {
         const away = !(error instanceof ApiError) || [502, 503, 504].includes(error.status);
-        if (!away || !given.step || Array.isArray(given.step) || given.step.do !== "set") throw error;
+        if (!away || !given.step || [given.step].flat().some((one) => one.do !== "set")) throw error;
         this.warn("No answer yet. Your text is kept here until there is one.");
         await new Promise((done) => setTimeout(done, pause));
       }
@@ -316,10 +350,22 @@ export class Desk {
 
   /* ---- changing ---- */
 
-  write = (at: At, value: unknown): void => {
-    this.#pen.write(at, value, this.#go, { id: this.id });
+  write = (at: At, value: unknown, also: At[] = []): void => {
+    if (Date.now() - this.#typedAt > 1200) this.#go++; // after a pause, what follows is taken back by itself
+    this.#typedAt = Date.now();
+    this.#pen.write(at, value, this.#go, { id: this.id }, also);
     this.#beat++;
   };
+  /** What is typed into the open piece. */
+  type(text: string): void {
+    const { sel, piece } = this;
+    if (!sel || !piece) return;
+    const needed = ["name", "section", "title", "label", "skills"].includes(piece.kind) || Boolean(piece.line?.also.length);
+    this.#held = (piece.kind === "dates" && !piece.entry!.dates_at) || (needed && !text.trim()) ? { bit: piece, text } : null;
+    if (this.#held) return;
+    const list = piece.kind === "tags" || piece.kind === "skills";
+    this.write(piece.kind === "dates" ? piece.entry!.dates_at! : piece.at, list ? split(text) : text, sel.also);
+  }
   /** Text typed here is still on its way to the server. */
   waiting = (at: At): boolean => (void this.#beat, this.#pen.waiting(at));
   /** A text as the person last typed it, also before the server has it. */
@@ -336,11 +382,10 @@ export class Desk {
   redo = (): Promise<void> => this.#back("redo", () => this.redoable);
   async #back(way: "undo" | "redo", can: () => boolean): Promise<void> {
     await this.#pen.settled();
-    const { mark } = this;
+    const before = JSON.stringify(this.doc);
     const answer = can() ? await this.#pen.tell(way, { id: this.id }) : null;
-    const elsewhere = answer?.mark === mark ? answer.reached?.[0] : undefined;
-    if (elsewhere && !this.board) this.say(`${way === "undo" ? "Undone" : "Done again"} in ${titled(elsewhere)}`);
-    if (this.board) await this.layBoard();
+    const elsewhere = answer && JSON.stringify(answer.doc) === before ? answer.reached?.[0] : undefined;
+    if (elsewhere && !this.every) this.say(`${way === "undo" ? "Undone" : "Done again"} in ${titled(elsewhere)}`);
   }
 
   async restore(moment: string): Promise<void> {
@@ -354,49 +399,98 @@ export class Desk {
     await this.#check();
   }
 
-  /** Put a line on the page or take it off; false when that could not be saved. */
-  async toggle(entry: Entry, line: Line): Promise<boolean> {
-    const on = entry.lines.filter((one) => one.on).map((one) => one.name);
-    const next = line.on ? on.filter((name) => name !== line.name) : [...on, line.name];
-    if (next.length) return (await this.step({ do: "set", at: entry.chosen, value: next })) !== null;
-    this.say(`${entry.title} is off this resume`, { said: "Undo", then: () => void this.undo() });
-    return (await this.step({ do: "remove", at: entry.at })) !== null;
+  /** Carry out what a key or a pull means. */
+  async #do({ steps, open, made, said }: Done, after = ""): Promise<void> {
+    const n = made || !this.sel ? ++this.#opened : this.sel.n;
+    if (made) this.sel = { n, id: made.id, was: "", also: [], made: { bit: made, after } };
+    const step = steps.length === 1 ? steps[0] : steps;
+    const answer = await this.#pen.tell("do", { id: this.id, step }, () => {
+      if (this.sel?.n !== n && (this.sel || !open)) return; // another piece was opened meanwhile
+      if (made) this.sel = { ...this.sel!, made: undefined };
+      else if (open) this.#show(open, { all: !this.sel });
+    });
+    if (!answer && made && this.sel?.n === n) this.sel = null;
+    if (answer && said) this.say(said, { said: "Undo", then: () => void this.undo() });
   }
-
-  dropEntry(section: Section, entry: Entry): void {
+  /** Enter: a new line after the open one. False where there can be none. */
+  below(): boolean {
+    const { doc, piece, pieces, openAt } = this;
+    const done = doc && piece && below(doc, piece);
+    if (!done) return false;
+    const of = piece.line ? openAt : pieces.findLastIndex((one) => one.entry === piece.entry && one.group === piece.group && one.kind === piece.kind || (one.entry !== undefined && one.entry === piece.entry && !one.line));
+    void this.leave();
+    void this.#do(done, pieces[Math.max(openAt, of)].id);
+    return true;
+  }
+  /** Take the open piece off this resume and go to the one before it. */
+  drop(empty = false): void {
+    const { doc, piece, pieces, openAt } = this;
+    if (!doc || !piece || this.sel!.made) return;
+    const done = without(doc, piece, empty);
+    if (typeof done === "string") return this.warn(done);
+    this.#held = null;
     this.sel = null;
-    if (section.entries.length === 1) return this.warn("A section needs at least one.");
-    void this.step({ do: "remove", at: entry.at });
+    if (!done.said) this.#show(pieces[Math.max(0, openAt - 1)].id);
+    void this.#do(done);
   }
-
-  async addLine(entry: Entry, text: string, from: string[]): Promise<void> {
-    const value = { text, from };
-    if (!entry.block) {
-      await this.step({ do: "insert", at: entry.bullets, index: entry.lines.length, value });
-      return this.select({ kind: "line", id: addressed([...entry.bullets, entry.lines.length, "text"]), place: "list" });
+  /** Move the open line one place; with its heading a whole project, job or section. */
+  shift(by: -1 | 1): void {
+    const { doc, piece } = this;
+    const step = doc && piece && shifted(doc, piece, by);
+    if (step?.do === "move" && piece?.kind === "section") void this.moveSection(step.from, step.to);
+    else if (step) void this.step(step);
+  }
+  /** One more part from the list of what could be on the page. */
+  put(step: Step | Step[], open?: string): void {
+    void this.leave();
+    void this.#do({ steps: [step].flat(), open });
+  }
+  /** Print a piece of one resume on another too. */
+  async copyTo(from: string, bit: Bit, to: string): Promise<boolean> {
+    const steps = copied(this.sheets[from].doc, bit, this.sheets[to].doc);
+    if (typeof steps === "string") {
+      this.warn(steps);
+      return false;
     }
-    const name = freshName(entry.lines);
-    const lines = entry.lines[0].whole.slice(0, -1);
-    await this.step([{ do: "insert", at: lines, index: name, value }, { do: "set", at: entry.chosen, value: [...entry.lines.filter((line) => line.on).map((line) => line.name), name] }]);
-    this.select({ kind: "line", id: addressed([...lines, name, "text"]), place: "list" });
+    if (!(await this.#pen.tell("do", { id: to, step: steps.length === 1 ? steps[0] : steps }))) return false;
+    await this.#gather([to]);
+    this.flash(bit.id);
+    return true;
   }
 
-  deleteLine(entry: Entry | null, line: Line): void {
-    if (this.is("line", line.at)) this.sel = null;
-    if (!entry || !line.name) return void this.step({ do: "remove", at: line.whole });
-    const left = entry.lines.filter((one) => one.on && one !== line).map((one) => one.name);
-    if (!left.length) return this.warn("A project needs at least one line.");
-    void this.step([{ do: "set", at: entry.chosen, value: left }, { do: "remove", at: line.whole }]);
+  flash(id: string): void {
+    this.fresh = id;
+    this.#later("fresh", 2800, () => (this.fresh = ""));
   }
 
   /** Leave whatever is open. It closes at once, also when its text is still on its way; a line left empty goes away. */
   async leave(): Promise<void> {
-    const { sel } = this;
+    const { sel, piece } = this;
+    const held = this.#held;
+    this.#held = null;
     this.sel = null;
-    if (sel?.kind !== "line" || !this.doc) return;
+    if (!sel || !piece) return;
+    if (held?.bit.kind === "dates") return this.date(held.bit.entry!, held.text);
+    const text = this.newest(piece.at, piece.text);
+    if (held && !piece.line) {
+      if (text !== sel.was) this.write(piece.at, piece.kind === "skills" ? split(sel.was) : sel.was, sel.also); // it may not be empty: what stood there comes back
+      return;
+    }
+    if (!(isLine(piece) || piece.kind === "contact") || (!held && text.trim())) return;
+    if (held && text !== sel.was) this.write(piece.at, sel.was, sel.also); // the other resumes that print it keep their words
     await this.#pen.settled();
-    const left = this.doc && allLines(this.doc).find(({ line }) => addressed(line.at) === sel.id);
-    if (left?.entry && !left.line.text.trim() && !this.is("line", left.line.at)) this.deleteLine(left.entry, left.line);
+    const now = this.doc && bits(this.doc, sel.id).find((one) => one.id === sel.id);
+    if (!now || (!held && now.text.trim()) || (this.sel as Selection | null)?.id === sel.id) return;
+    const done = without(this.doc!, now, true);
+    if (typeof done !== "string") await this.#do(done);
+  }
+  /** The dates of a project, a job or a school, as somebody writes them. */
+  async date(entry: Entry, text: string): Promise<void> {
+    if (text.trim() === entry.dates) return;
+    const home = entry.fields.start.slice(0, -1);
+    const { start, end, expected } = spanOf(text);
+    const was = /expected/i.test(entry.dates);
+    await this.step([...(["start", "end"] as const).map((key): Step => ({ do: "set", at: entry.fields[key], value: { start, end }[key] })), ...(was !== expected ? [{ do: "set", at: [...home, "expected"], value: expected } as Step] : [])]);
   }
 
   /** Move a section of this resume; the others keep their order unless told to follow. */
@@ -408,7 +502,7 @@ export class Desk {
   async #orderAll(): Promise<void> {
     this.note = null;
     try {
-      const docs = await Promise.all(this.#sound().filter((one) => one.id !== this.id).map(async (one) => (await ask<Opened>("open", { id: one.id })).doc));
+      const docs = await Promise.all(this.start!.versions.filter((one) => one.id !== this.id && !this.standing[one.id]?.problem).map(async (one) => (await ask<Opened>("open", { id: one.id })).doc));
       const steps = docs.flatMap((doc) => sameOrder(this.doc!, doc));
       if (steps.length) await this.step(steps);
       this.say(steps.length ? "Every resume has this order now" : "The others have this order already");
@@ -441,7 +535,7 @@ export class Desk {
     const made = await this.#made(() => this.change<{ id: string }>("tailor", from ? { job: job.id, id: from } : { job: job.id }));
     if (!made) return;
     this.holdAgainst({ kind: "job", job });
-    this.tab = "review";
+    this.lit = true;
   }
   async #made(make: () => Promise<{ id: string }>): Promise<string | null> {
     await this.#pen.settled();
@@ -480,113 +574,47 @@ export class Desk {
     keep("folds", this.folds);
   }
 
-  /* ---- every line against every resume ---- */
-
-  #sound = (): Card[] => this.start!.versions.filter((one) => !this.standing[one.id]?.problem);
-
-  async layBoard(): Promise<void> {
-    try {
-      this.board = layBoard(await Promise.all(this.#sound().map(async (one) => (await ask<Opened>("open", { id: one.id })).doc)));
-    } catch (error) {
-      this.warn(error);
-    }
-  }
-
-  async flip(id: string, block: Block, line: Line, on: boolean): Promise<void> {
-    const step = flipped(this.board!, id, block.name, line.name, on);
-    if (typeof step === "string") return this.warn(step);
-    await this.#pen.settled();
-    try {
-      const answer = await this.change<Opened>("do", { id, step });
-      this.#take(answer);
-      if (id !== this.id) for (const other of [id, ...(answer.reached ?? [])]) if (other !== this.id) this.#reached(other);
-      if (answer.reached?.includes(this.id)) this.#take(await ask<Opened>("open", { id: this.id }));
-      await this.layBoard();
-    } catch (error) {
-      this.warn(error);
-    }
-  }
-
-  openLine(block: Block, line: Line): void {
-    const docs = Object.values(this.board!.docs);
-    const home = docs.find((one) => one.entries[block.name]?.names.includes(line.name)) ?? docs.find((one) => one.entries[block.name]);
-    if (!home) return;
-    this.tab = "lines";
-    void this.open(home.doc.id, { kind: "line", id: addressed(line.at), place: "list" });
-  }
-
   /* ---- the drawing as a reader sees it ---- */
 
   #read: { page: Page; reading: Reading } | null = null;
   /** The drawing on screen, read for the score. */
   async reading(): Promise<Reading> {
     const kit = await load();
-    const { page } = this.drawn!;
+    const { page } = this.own!;
     if (this.#read?.page !== page) this.#read = { page, reading: new Reading(kit, page) };
     return this.#read.reading;
   }
   /** The facts, and which part of the page each is about. */
   async known(): Promise<Known> {
     const { facts } = await ask<{ facts: Fact[] }>("facts", { id: this.id });
-    const { doc } = this.drawn!;
+    const { doc } = this.own!;
     return { facts, home: (fact) => homeOf(doc, fact), title: (key) => titleAt(doc, key) };
-  }
-
-  async toggleLook(): Promise<void> {
-    if (this.look) {
-      this.look.stop?.();
-      this.look = null;
-      return;
-    }
-    this.sel = null;
-    this.look = { seconds: 7 };
-    await this.lookFor(7);
-  }
-  async lookFor(seconds: number): Promise<void> {
-    if (!this.look || !this.drawn) return;
-    try {
-      const reading = await this.reading();
-      if (!this.look) return; // closed meanwhile
-      this.look.stop?.();
-      this.look = { seconds, seen: eyes.simulate(reading, seconds) };
-    } catch (error) {
-      this.look = null;
-      this.warn(error);
-    }
-  }
-  async watch(): Promise<void> {
-    const reading = await this.reading();
-    if (!this.look?.seen) return;
-    this.look.stop?.();
-    const { seconds, seen } = this.look;
-    const stop = eyes.play(reading, seen, seconds, (eye, picture) => {
-      this.look = { seconds, seen, stop, eye, picture };
-    }, () => {
-      this.look = { seconds, seen };
-    });
-    this.look = { seconds, seen, stop, eye: null };
   }
 
   /* ---- small answers for the parts ---- */
 
-  is = (kind: Selection["kind"], at: At): boolean => this.sel?.kind === kind && this.sel.id === addressed(at);
-  place = (at: At): Place | undefined => this.places.get(addressed(at));
-  about = (at: At): Finding[] => this.flags.get(addressed(at)) ?? [];
+  /** What the checks say about one part of the page. */
+  about = (part: string): Finding[] => this.found.filter((one) => one.key === part);
   /** Whether the person can settle one of these by saying that the line is true. */
   unknown = (found: Finding[]): boolean => found.some((one) => one.level !== "info" && UNKNOWN.has(one.rule));
 
-  select(sel: Selection | null): void {
+  /** Open a piece for writing, or none. */
+  select(id: string | null, how: Pick<Selection, "caret" | "all"> = {}): void {
     void this.leave();
-    this.sel = sel;
+    if (id) this.#show(id, how);
+  }
+  #show(id: string, how: Pick<Selection, "caret" | "all"> = {}): void {
+    const bit = this.doc && bits(this.doc, id).find((one) => one.id === id);
+    if (!bit) return;
     this.#go++;
-    if (sel) this.tab = "lines";
+    const others = Object.values(this.sheets).filter((one) => one.doc.id !== this.id).map((one) => one.doc);
+    this.sel = { n: ++this.#opened, id, was: bit.text, also: twins(bit, others), ...how };
   }
   /** Open the part of the resume a finding is about. */
   selectKey(key: string): void {
     this.pointed = null;
-    const part = this.doc && printed(this.doc).find((one) => one.key === key);
-    if (part) this.select({ kind: part.kind, id: part.id, place: "list" });
-    else this.tab = "lines";
+    const part = this.pieces.find((one) => one.part === key && !inHead(one)) ?? this.pieces.find((one) => one.part === key);
+    if (part) this.select(part.id);
   }
 
   say(text: string, act?: Note["act"]): void {
