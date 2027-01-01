@@ -1,4 +1,4 @@
-//! The covers two themes wear. They are not rika!'s to give away, so they are in no repository and in no download: the
+//! The covers six themes wear. They are not rika!'s to give away, so they are in no repository and in no download: the
 //! first time such a theme is turned on, this computer fetches its cover from Apple Music's own picture server, once, and
 //! keeps it in the workspace's private data (`data/looks/`). A page cuts and colours everything from that file.
 
@@ -11,7 +11,9 @@ use serde_json::Value;
 use crate::front::{refuse, Refusal};
 
 /// The themes with a cover, and its album's number at Apple Music.
-const ALBUMS: [(&str, &str); 2] = [("c", "6811154278"), ("bloodluxe", "1882124562")];
+const ALBUMS: [(&str, &str); 6] = [
+    ("speed", "6826384553"), ("c", "6811154278"), ("red", "1546163603"), ("pretti", "1802238546"), ("bloodluxe", "1882124562"), ("halfblood", "1870439849"),
+];
 const CATALOGUE: &str = "https://itunes.apple.com";
 /// Pictures come from `is1-ssl.mzstatic.com` and its siblings.
 const PICTURES: &str = ".mzstatic.com";

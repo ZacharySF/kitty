@@ -84,12 +84,11 @@
 </script>
 
 <div class="place" id="home-says" bind:clientWidth={wide}>
-  {#if now}
-    {#key now.key}
-      <button type="button" class="{now.kind}" class:taken={taken === now.key} tabindex="-1" data-on-art style:--size={`${size}px`} onpointerdown={(event) => event.preventDefault()} onclick={() => void act()}
-        in:fade|global={{ duration: still() ? 0 : speed }} out:fade|global={{ duration: still() ? 0 : hasty ? 120 : speed }}><b>{now.name}</b>{#if now.fact}<small>{now.fact}</small>{/if}<small class="does">{now.word}</small></button>
-    {/key}
-  {/if}
+  <!-- A list of one: its words come and go with what is said, and not with the page, which would wait for them. -->
+  {#each now ? [now] : [] as thing (thing.key)}
+    <button type="button" class="{thing.kind}" class:taken={taken === thing.key} tabindex="-1" data-on-art style:--size={`${size}px`} onpointerdown={(event) => event.preventDefault()} onclick={() => void act()}
+      in:fade={{ duration: still() ? 0 : speed }} out:fade={{ duration: still() ? 0 : hasty ? 120 : speed }}><b>{thing.name}</b>{#if thing.fact}<small>{thing.fact}</small>{/if}<small class="does">{thing.word}</small></button>
+  {/each}
 </div>
 
 <style>
@@ -109,14 +108,14 @@
     max-width: 100%;
     padding: 0;
     background: none;
-    color: color-mix(in srgb, var(--ink) 30%, transparent);
+    color: color-mix(in srgb, var(--ink) var(--said, 30%), transparent);
     font: 400 var(--size) / calc(1.273 * var(--size)) var(--font-ui);
     white-space: nowrap;
     pointer-events: auto;
     transition: color 300ms;
   }
   button:not(.taken):hover {
-    color: color-mix(in srgb, var(--ink) 46%, transparent);
+    color: color-mix(in srgb, var(--ink) calc(var(--said, 30%) + 16%), transparent);
   }
   b {
     overflow: hidden;

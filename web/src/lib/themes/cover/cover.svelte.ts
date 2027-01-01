@@ -1,5 +1,6 @@
 import { api, apiFetch } from "../../api";
 import { buildStore } from "../../build.svelte";
+import type { ThemeId } from "../contract";
 
 /** The side of the kept cover, 3000 px (server/src/looks/covers.rs), over the 1536 px that every place below is written in. */
 export const FULL = 3000 / 1536;
@@ -12,7 +13,7 @@ export function canvas(width: number, height = width): { sheet: Canvas; pen: Can
   return { sheet, pen };
 }
 /** A piece of the cover, `[x, y, width, height]` in the kept file's pixels, at a size of its own. */
-export function piece(cover: ImageBitmap, [x, y, w, h]: readonly [number, number, number, number], width: number, height: number) {
+export function piece(cover: CanvasImageSource, [x, y, w, h]: readonly [number, number, number, number], width: number, height: number) {
   const made = canvas(width, height);
   made.pen.drawImage(cover, x, y, w, h, 0, 0, width, height);
   return made;
@@ -47,7 +48,7 @@ export const wide = () => Math.min(3000, Math.ceil(Math.max(innerWidth, innerHei
 export class Cover<Pieces> {
   pieces = $state.raw<Pieces | null>(null);
   #asked = false;
-  constructor(private theme: "c" | "bloodluxe", private cut: (cover: ImageBitmap) => Promise<Pieces>) {}
+  constructor(private theme: ThemeId, private cut: (cover: ImageBitmap) => Promise<Pieces>) {}
 
   async load(): Promise<void> {
     if (this.#asked) return;

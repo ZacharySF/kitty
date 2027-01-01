@@ -7,7 +7,7 @@
 
   /**
    * The theme's layers outside any one component (contract.ts): its background art behind
-   * every surface, its window frame above everything, and the focus ornament that petal,
+   * every surface, and the focus ornament that petal,
    * bracket and glow focus styles draw around the keyboard-focused control (the 2px ring
    * itself is plain CSS on the control). Mounted once at the app root.
    */
@@ -18,7 +18,6 @@
   let target = $state<HTMLElement | null>(null);
   let box = $state({ left: 0, top: 0, width: 0, height: 0, radius: "0px" });
   const Art = $derived(themeMotif.module?.Art);
-  const Frame = $derived(themeMotif.module?.Frame);
   const showFocus = $derived(!!target && ORNAMENTED.includes(focusStyle));
 
   /** Measures the control; `fresh` (a new control) always writes, since its radius may differ. */
@@ -77,9 +76,6 @@
 {#if Art}
   <div class="theme-art" data-theme-art={themeMotif.id} data-still={stage.still ? "" : undefined} aria-hidden="true"><Art /></div>
 {/if}
-{#if Frame}
-  <div class="theme-frame" data-theme-frame={themeMotif.id} aria-hidden="true"><Frame /></div>
-{/if}
 <div
   class="theme-focus"
   data-focus-style={focusStyle}
@@ -111,13 +107,6 @@
   /* A page covers nearly all of it, unless it shows behind every page: there it holds still and costs nothing. */
   :global(:root:not([data-theme-through]):has(main.pane)) .theme-art :global(*) {
     animation-play-state: paused;
-  }
-  /* Above everything, edges only, never in the pointer's way. */
-  .theme-frame {
-    position: fixed;
-    inset: 0;
-    z-index: 900;
-    pointer-events: none;
   }
   /* The ornament's shape comes from engine.css and the theme's module, per data-focus-style. */
   .theme-focus {

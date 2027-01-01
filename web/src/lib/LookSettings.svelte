@@ -49,7 +49,7 @@
   {:else}
     <ThemeTiles themes={shownThemes(installed, theme, desktop.look)} selected={[theme]} kind="radio" name="look-theme" label="Theme" onpick={(id) => void setTheme(id as ThemeId)} />
   {/if}
-  {#if theme === "sky" && !choosing}
+  {#if (theme === "sky" || theme === "speed") && !choosing}
     <div class="set-row">
       <label class="set-label" for="look-place">Seen from</label>
       <span class="set-end"><input id="look-place" autocomplete="off" spellcheck="false" placeholder={homeOf(zone).name} value={ui.themes.place} onchange={(event) => seeFrom(event.currentTarget)} /></span>

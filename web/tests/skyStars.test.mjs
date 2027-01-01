@@ -5,7 +5,8 @@
 // Run: node --experimental-strip-types --test tests/skyStars.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { lens, place, sidereal } from "../src/lib/themes/sky/stars.ts";
+import { lens, place } from "../src/lib/themes/sky/stars.ts";
+import { sidereal } from "../src/lib/themes/sun.ts";
 import { placeOf, homeOf } from "../src/lib/themes/place.ts";
 import catalogue from "../src/lib/themes/sky/catalogue.json" with { type: "json" };
 

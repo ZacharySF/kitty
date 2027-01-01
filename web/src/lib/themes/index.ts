@@ -3,6 +3,7 @@ import { contrast } from "../calendar/palette";
 import { getTheme } from "./catalog";
 import type { ThemeId, ThemeModule, ThemeTokens } from "./contract";
 import { themeMotif } from "./motif.svelte";
+import { wardrobe } from "./wardrobe.svelte";
 
 /*
  * Applying a look: the build's base theme (catalog.ts) with its tokens and custom CSS
@@ -52,7 +53,10 @@ const DEFAULTS: Pick<ThemeTokens, "surface" | "focus" | "selection" | "motion" |
 
 function applyTokens(theme: ThemeTokens): void {
   const root = document.documentElement;
-  root.toggleAttribute("data-theme-through", !!theme.through);
+  // Nothing in the way of the art, or, over a loud cover, smoked glass and darkness as thick as the theme says.
+  const { through } = theme, loud = typeof through === "object" ? through : null;
+  if (through) root.dataset.themeThrough = loud ? "loud" : "";
+  else delete root.dataset.themeThrough;
   const { surface, focus, selection, motion, backdrop } = { ...DEFAULTS, ...theme };
   for (const [role, color] of Object.entries(theme.roles)) root.style.setProperty(`--br-${role}`, color);
   // What is read on a fill of the accent.
@@ -61,13 +65,15 @@ function applyTokens(theme: ThemeTokens): void {
     root.style.setProperty(`--solid-${role}`, theme.roles[role]);
     if (role !== "void") root.style.setProperty(`--br-${role}`, `color-mix(in srgb, ${theme.roles[role]} ${surface.alpha[role]}%, transparent)`);
   }
-  // The one button and where you are, for a theme that names them; other themes leave them to engine.css.
+  // What only some themes name; the others leave it to engine.css.
   for (const [name, colour] of Object.entries({
     "--primary-fill": theme.one?.fill, "--primary-ink": theme.one?.ink, "--place-fill": theme.one?.fill, "--place-ink": theme.one?.ink, "--place-mark": theme.one?.ink,
+    "--smoke": loud && `${loud.smoke}%`, "--veil": loud && `${loud.veil}%`,
     "--primary-hover": theme.one && `color-mix(in srgb, ${theme.one.fill} 86%, ${theme.roles.ink})`,
   }))
     if (colour) root.style.setProperty(name, colour);
     else root.style.removeProperty(name);
+  wardrobe.wear(theme);
   theme.graph.forEach((color, index) => root.style.setProperty(`--c${index + 1}`, color));
   root.style.setProperty("--shadow-tint", theme.shadow);
   root.style.setProperty("--border-fine", `color-mix(in srgb, ${theme.roles.line} 70%, transparent)`);

@@ -16,15 +16,7 @@ const themes = fileURLToPath(new URL("../src/lib/themes/", import.meta.url));
  * viewBox (srcset picks one); a heavily blurred ground needs only 1x; noise tiles are drawn
  * at their CSS size. Every output is `<source name>-<width>.webp`.
  */
-const ART = [
-  ["speed/paper.source.svg", [1600, 3200], 0.84],
-  ["pretti/air.source.svg", [1440], 0.86],
-  ["red/brush.source.svg", [680], 0.9],
-  ["grain.source.svg", [140], 0.9],
-  ["speed/grain.source.svg", [160], 0.9],
-  ["speed/fibres.source.svg", [200], 0.9],
-  ["pretti/spray.source.svg", [256], 0.9],
-];
+const ART = [["grain.source.svg", [140], 0.9]];
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, args: ["--disable-gpu"] });
 const page = await browser.newPage();

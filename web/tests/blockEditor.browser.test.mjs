@@ -423,7 +423,7 @@ test("History gives every actor kind its own theme colour and icon, AA on every 
     await page.evaluate(() => Promise.all(document.getAnimations().filter((animation) => animation instanceof CSSTransition)
       .map((animation) => animation.finished.catch(() => {}))));
     // Kitty and the themes with its roles have no accent: their kinds are told apart by icon (asserted above), not by hue.
-    if (["blossom", "liquid-glass", "speed"].includes(theme.id)) await distinct(theme.label);
+    if (["blossom", "liquid-glass"].includes(theme.id)) await distinct(theme.label);
     const ratios = await sessions.locator(".who").evaluateAll((items, [measure, grounds]) => {
       const contrast = new Function(`return (${measure})`)();
       return items.map((item) => ({ look: item.dataset.actor, ratio: contrast(item, grounds) }));
