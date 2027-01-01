@@ -1,6 +1,6 @@
 import { api } from "../api";
 import { onLive } from "../live";
-import { wearDesktop, type DesktopLook } from "./catalog";
+import { dressed, wear, type DesktopLook } from "./catalog";
 
 /**
  * How the computer's desktop looks now (server/src/looks/desktop.rs), for the theme Your desktop: null where the desktop
@@ -14,7 +14,7 @@ class Desktop {
   follow(changed: () => void): Promise<void> {
     const take = (look: DesktopLook | null) => {
       this.look = look;
-      if (look) wearDesktop(look);
+      if (look) wear(dressed(look));
       changed();
     };
     const ask = () => api<{ look: DesktopLook | null }>("/looks/desktop").then(({ look }) => take(look), () => { /* It stays as it was. */ });

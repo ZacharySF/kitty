@@ -93,7 +93,8 @@
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
     outline: none;
-    overflow: hidden;
+    /* Not hidden: the browser would still scroll it to a card past the edge. */
+    overflow: clip;
   }
   .carousel[open] {
     display: grid;

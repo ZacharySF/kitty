@@ -4,6 +4,7 @@ import { EVENT_MINUTES } from "./drag";
 import { deleteBody, lockedCalendars, type DeleteScope } from "./eventDelete";
 import { spanOf, type Span } from "./items";
 import type { Subject } from "./palette";
+import { wardrobe } from "../themes/wardrobe.svelte";
 import { wallAt, type QuickPlan } from "./quickAdd";
 import type { Cal, CalendarEvent, CalendarTask } from "./types";
 import { seriesSpan, type When } from "./when";
@@ -17,7 +18,9 @@ export type EventChange = Partial<Omit<CalendarEvent, "id" | "revision" | "occur
 
 /** The calendar's records as the server has them, every change to them, and what the last one left to undo. */
 export class Records {
-  data = $state.raw<Snapshot>({ calendars: [], events: [], tasks: [], subjects: [] });
+  private read = $state.raw<Snapshot>({ calendars: [], events: [], tasks: [], subjects: [] });
+  /** With the classes in the colours they are shown in. */
+  data = $derived<Snapshot>({ ...this.read, subjects: wardrobe.dress(this.read.subjects) });
   /** The days `data` holds; null before the first answer. */
   loaded = $state.raw<{ from: string; to: string } | null>(null);
   error = $state("");
@@ -46,7 +49,7 @@ export class Records {
     try {
       const [start, end] = await Promise.all([this.resolveTime(`${from}T00:00`), this.resolveTime(`${to}T00:00`)]);
       const result = await api<Snapshot>(`/calendar?${new URLSearchParams({ start, end, timezone: zone, search })}`);
-      if (serial === this.loads) [this.data, this.loaded] = [result, { from, to }];
+      if (serial === this.loads) [this.read, this.loaded] = [result, { from, to }];
     } catch (cause) {
       if (serial === this.loads) this.error = cause instanceof Error ? cause.message : String(cause);
     }

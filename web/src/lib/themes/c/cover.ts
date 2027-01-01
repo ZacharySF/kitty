@@ -1,5 +1,5 @@
 import { Cover, FULL, disc, piece, wide, type Canvas } from "../cover/cover.svelte";
-import { feather, lch, smooth } from "../cover/colour";
+import { feather, lch, smooth } from "../colour";
 
 /** The cover as wide as the window, the mansion's clock, and one of the paper dolls at its foot: only her lines, in bone and red. */
 type Pieces = { picture: Canvas; clock: string; doll: string };

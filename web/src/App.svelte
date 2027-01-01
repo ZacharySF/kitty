@@ -610,8 +610,7 @@
 
 <style>
   /* The window: the page and (docked, in a column of her own) Rika, one gap apart; the sidebar in the page's own cell, over
-     it or, when it stands beside, in the room the page leaves it. Only what is inside a pane scrolls. A theme with a window
-     frame steps the shell inside it (--shell-inset). */
+     it or, when it stands beside, in the room the page leaves it. Only what is inside a pane scrolls. */
   .shell {
     display: grid;
     grid-auto-flow: column;
@@ -619,7 +618,7 @@
     grid-template-rows: minmax(0, 1fr);
     gap: var(--gap);
     height: 100dvh;
-    padding: var(--shell-inset, var(--gap));
+    padding: var(--gap);
     /* The sidebar waits out of sight at the left. */
     overflow: clip;
   }

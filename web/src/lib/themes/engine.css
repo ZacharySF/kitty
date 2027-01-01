@@ -121,10 +121,6 @@
   border-radius: inherit;
   pointer-events: none;
 }
-/* A drawn window frame steps the shell inside it (--shell-inset); her card, floating over the page, steps too. */
-.dock.pane:not(.side) {
-  margin: var(--dock-inset, 0);
-}
 /* Home's cards scroll, and a blur under something that scrolls is redrawn on every frame. */
 .home-card.pane::before {
   backdrop-filter: none;
@@ -150,7 +146,8 @@
   background: var(--page-fill, none);
   box-shadow: none;
 }
-:root[data-theme-through]:not([data-panel-fullscreen]) main :is(.calendar, .canvas-stage) {
+:root[data-theme-through]:not([data-panel-fullscreen]) main .calendar,
+:root[data-theme-through=""]:not([data-panel-fullscreen]) main .canvas-stage {
   background: transparent;
 }
 /* A page's own list at its left stands in the dark, which thins out past it. */

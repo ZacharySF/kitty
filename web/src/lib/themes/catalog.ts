@@ -29,6 +29,44 @@ const GREYS: ThemeTokens["graph"] = ["#f5f5f7", "#d2d2d7", "#a1a1a6", "#86868b",
 /** Smoked glass: a card holds this much of its colour, so what lies behind it stays sharp (engine.css `--smoke`). */
 const SMOKE: Surface["alpha"] = { panel: 72, inset: 55, raised: 86 };
 
+/** The colours an album's theme has: its ground made dark, its words, the one button, and the six data colours. */
+type Album = { ground: string; panel: string; raised: string; line: string; ink: string; soft: string; button: string; onButton: string; six: ThemeTokens["graph"] };
+/** An album's theme, in Black's shapes: the colours are the cover's, and what has a meaning alone is the ink. */
+function album(id: ThemeId, label: string, colours: Album, through: { smoke: number; veil: number }, scheme: ThemeTokens["scheme"] = "dark"): ThemeTokens {
+  const { ground, panel, raised, line, ink, soft, button, onButton, six } = colours;
+  return {
+    id, label, scheme,
+    roles: {
+      void: ground, panel, inset: ground, raised, line, lineHot: ink, ink, mute: soft, dim: soft, structure: ink, signal: ink, go: ink, reference: ink, caution: ink, alternate: soft,
+      danger: scheme === "dark" ? "#ff6961" : "#a8102a",
+    },
+    graph: six, shadow: "#000000", one: { fill: button, ink: onButton },
+    surface: { style: "glass", alpha: { panel: through.smoke, inset: Math.max(40, through.smoke - 14), raised: 86 }, radius: 12 },
+    focus: "ring", selection: "pill", motion: "calm", backdrop: "plain", through, wears: true,
+  };
+}
+
+const SPEED_SIX: Album["six"] = ["#8abb98", "#c1dac6", "#d9707c", "#7fa89d", "#97a598", "#b98a7f"];
+const NIGHT: Album = { ground: "#101110", panel: "#191b19", raised: "#202320", line: "#2f312f", ink: "#eef2ee", soft: "#9aa89f", button: "#d9536a", onButton: "#000000", six: SPEED_SIX };
+const DAY: Album = { ground: "#f0f0ec", panel: "#f0f0ec", raised: "#fafaf7", line: "#d2d3cf", ink: "#1b1f1c", soft: "#56615a", button: "#b3364b", onButton: "#ffffff", six: SPEED_SIX };
+/**
+ * Lucy Bedroque's SPEED while `light` of its light sleeve is there, 0 by night to 1 by day (daylight.svelte.ts). The
+ * surfaces change over near the middle and the words within a moment there, so none stands grey on grey for longer.
+ */
+export function speedAt(light: number): ThemeTokens {
+  const night = 1 - light;
+  const over = (from: number, to: number) => { const t = Math.max(0, Math.min(1, (night - from) / (to - from))); return t * t * (3 - 2 * t); };
+  const mix = (day: string, dark: string, share: number) =>
+    `#${[1, 3, 5].map((i) => Math.round(parseInt(day.slice(i, i + 2), 16) * (1 - share) + parseInt(dark.slice(i, i + 2), 16) * share).toString(16).padStart(2, "0")).join("")}`;
+  const surface = over(0.4, 0.6), word = over(0.485, 0.515), close = over(0.3, 0.42) * (1 - over(0.58, 0.7));
+  const part = (name: Exclude<keyof Album, "six">) => mix(DAY[name], NIGHT[name], name === "ink" || name === "soft" || name === "onButton" ? word : surface);
+  const ink = part("ink");
+  return album("speed", "SPEED", {
+    ground: part("ground"), panel: part("panel"), raised: part("raised"), line: part("line"), ink, soft: mix(part("soft"), ink, close), button: part("button"), onButton: part("onButton"), six: SPEED_SIX,
+  }, { smoke: Math.round(80 - 8 * surface), veil: 74 }, light > 0.5 ? "light" : "dark");
+}
+const SPEED = speedAt(0);
+
 /**
  * Editor accents/backgrounds follow their upstream palettes; secondary UI text
  * is lifted where editor comment colors would be too dim for small controls.
@@ -401,210 +439,33 @@ export const THEMES: readonly ThemeTokens[] = [
     motion: "fluid",
     backdrop: "nebula",
   },
-  {
-    // SPEED, the one light theme (speed/): hand-inked on watercolour paper. Ink on
-    // off-white rag, crimson-magenta sketch lines for accent and focus, teal-green structure.
-    // Mute and dim stay dark enough to read over the paler washes of the art.
-    id: "speed",
-    label: "SPEED",
-    scheme: "light",
-    roles: {
-      void: "#ebeae5",
-      panel: "#f8f7f3",
-      inset: "#e6e5df",
-      raised: "#ffffff",
-      line: "#a9aca6",
-      lineHot: "#c3164f",
-      ink: "#141716",
-      mute: "#363c3b",
-      dim: "#4a504f",
-      structure: "#1f6f5c",
-      signal: "#c3164f",
-      go: "#1a6b50",
-      reference: "#25707c",
-      caution: "#8f5605",
-      alternate: "#6e3a86",
-      danger: "#a8102a",
-    },
-    // Crimson, teal, ink, ochre, violet, steel: watercolour pigments, all dark enough for paper.
-    graph: ["#c3164f", "#1f7a62", "#2a2e2d", "#a86a12", "#6e3a86", "#2d6a8f"],
-    shadow: "#26302d",
-    // Square paper sheets with an inked edge and a crimson misprint (speed/).
-    surface: { style: "paper", alpha: OPAQUE, radius: 2 },
-    focus: "bracket",
-    selection: "bar",
-    motion: "snappy",
-    backdrop: "grain",
-  },
-  {
-    // Lucy Bedroque's c (c/): its cover behind every page, as wide as the window and two screens tall. Every colour is
-    // measured from it; the six data colours are as light as black words on them need, its oxblood lighter still, to be
-    // told from its blood.
-    id: "c",
-    label: "c",
-    scheme: "dark",
-    roles: {
-      void: "#0b0b0b",
-      panel: "#171616",
-      inset: "#0b0b0b",
-      raised: "#1f1d1d",
-      line: "#2b2a2a",
-      lineHot: "#f1eded",
-      ink: "#f1eded",
-      mute: "#a89f9f",
-      dim: "#a89f9f",
-      structure: "#f1eded",
-      signal: "#f1eded",
-      go: "#f1eded",
-      reference: "#f1eded",
-      caution: "#f1eded",
-      alternate: "#a89f9f",
-      danger: "#ff6961",
-    },
-    graph: ["#d9d4d4", "#988787", "#bb5551", "#cf8f89", "#597c6b", "#93668d"],
-    shadow: "#000000",
-    one: { fill: "#842324", ink: "#f1eded" },
-    surface: { style: "glass", alpha: { panel: 82, inset: 68, raised: 86 }, radius: 12 },
-    focus: "ring",
-    selection: "pill",
-    motion: "calm",
-    backdrop: "plain",
-    through: true,
-  },
-  {
-    // red (red/): stark black and white, one blood-red brush. Black blocks inside a
-    // white paper margin; every saturated role is the same red.
-    id: "red",
-    label: "red",
-    scheme: "dark",
-    roles: {
-      void: "#0a0a0a",
-      panel: "#0c0c0c",
-      inset: "#000000",
-      raised: "#161616",
-      line: "#8f8c86",
-      lineHot: "#f4f1ea",
-      ink: "#f4f1ea",
-      mute: "#c4c0b8",
-      dim: "#9a968f",
-      structure: "#f4f1ea",
-      signal: "#d90d1a",
-      go: "#f4f1ea",
-      reference: "#c4c0b8",
-      caution: "#f4f1ea",
-      alternate: "#9a968f",
-      danger: "#d90d1a",
-    },
-    // Paper, blood and greys a print run can tell apart, plus pale and deep red for the brain's tints.
-    graph: ["#f4f1ea", "#d90d1a", "#bdb9b1", "#f0a0a4", "#85827c", "#a3202b"],
-    shadow: "#000000",
-    surface: { style: "flat", alpha: OPAQUE, radius: 0 },
-    focus: "bracket",
-    selection: "bar",
-    motion: "snappy",
-    backdrop: "plain",
-  },
-  {
-    // pretti: glossy airbrushed graffiti on purple-black under a dark vignette (pretti/).
-    // Acid green is the accent; magenta and purple carry structure and data.
-    id: "pretti",
-    label: "pretti",
-    scheme: "dark",
-    roles: {
-      void: "#120a1c",
-      panel: "#1f1131",
-      inset: "#170c26",
-      raised: "#2c1847",
-      line: "#5f3d84",
-      lineHot: "#b6ff3b",
-      ink: "#fdf5ff",
-      mute: "#dfcdee",
-      dim: "#c7b0da",
-      structure: "#ff4fb4",
-      signal: "#b6ff3b",
-      go: "#4ff0b0",
-      reference: "#7fd4ff",
-      caution: "#ffd84a",
-      alternate: "#b57bff",
-      danger: "#ff5a6e",
-    },
-    // Magenta, acid green, violet, sky, butter, candy pink.
-    graph: ["#ff4fb4", "#b6ff3b", "#b57bff", "#7fd4ff", "#ffd84a", "#ffa3dc"],
-    shadow: "#05000a",
-    // Thick candy glass: the ground is loud, so the fill stays high enough for dim text.
-    surface: { style: "glass", alpha: { panel: 88, inset: 84, raised: 92 }, radius: 20 },
-    focus: "glow",
-    selection: "pill",
-    motion: "fluid",
-    backdrop: "nebula",
-  },
-  {
-    // slayr's BloodLuxe (bloodluxe/): the upper half of its cover on every page, its marbled sky flowing. Every colour is
-    // measured from it, the one button is the red of its title.
-    id: "bloodluxe",
-    label: "BloodLuxe",
-    scheme: "dark",
-    roles: {
-      void: "#0a0708",
-      panel: "#171314",
-      inset: "#0a0708",
-      raised: "#1f1a1b",
-      line: "#2b2827",
-      lineHot: "#f7efe6",
-      ink: "#f7efe6",
-      mute: "#b3a59c",
-      dim: "#b3a59c",
-      structure: "#f7efe6",
-      signal: "#f7efe6",
-      go: "#f7efe6",
-      reference: "#f7efe6",
-      caution: "#f7efe6",
-      alternate: "#b3a59c",
-      danger: "#ff6961",
-    },
-    graph: ["#fe0103", "#f38414", "#e95797", "#855cdd", "#56b404", "#2e69ff"],
-    shadow: "#000000",
-    one: { fill: "#d2020e", ink: "#ffffff" },
-    surface: { style: "glass", alpha: { panel: 80, inset: 66, raised: 86 }, radius: 12 },
-    focus: "ring",
-    selection: "pill",
-    motion: "calm",
-    backdrop: "plain",
-    through: true,
-  },
-  {
-    // half blood: storybook heraldry in flat bold colour. Night-navy panels edged in bone
-    // over an ultramarine cloud field, a bone filigree frame, red drips (halfblood/).
-    id: "halfblood",
-    label: "half blood",
-    scheme: "dark",
-    roles: {
-      void: "#1b2fa0",
-      panel: "#10207a",
-      inset: "#0b1656",
-      raised: "#18288a",
-      line: "#8a9ce8",
-      lineHot: "#f7f1e3",
-      ink: "#fbf8f0",
-      mute: "#d3defe",
-      dim: "#b4c3f4",
-      structure: "#c9dcff",
-      signal: "#ffa31a",
-      go: "#5ad23c",
-      reference: "#a9c8ff",
-      caution: "#ffe14d",
-      alternate: "#ff93c2",
-      danger: "#ff6a5c",
-    },
-    // Sun orange, grass green, moon blue, drip red, rose, bone.
-    graph: ["#ffa31a", "#5ad23c", "#c9dcff", "#ff5a4f", "#ff93c2", "#f7f1e3"],
-    shadow: "#070c38",
-    surface: { style: "flat", alpha: OPAQUE, radius: 8 },
-    focus: "bracket",
-    selection: "bar",
-    motion: "snappy",
-    backdrop: "plain",
-  },
+  // The album themes: their covers' own colours, measured, and the covers behind every page.
+  SPEED,
+  // Lucy Bedroque's c: as wide as the window and two screens tall. Its oxblood is lighter than on the cover, to be told from its blood.
+  album("c", "c", {
+    ground: "#0b0b0b", panel: "#171616", raised: "#1f1d1d", line: "#2b2a2a", ink: "#f1eded", soft: "#a89f9f", button: "#842324", onButton: "#f1eded",
+    six: ["#d9d4d4", "#988787", "#bb5551", "#cf8f89", "#597c6b", "#93668d"],
+  }, { smoke: 82, veil: 66 }),
+  // Playboi Carti's Whole Lotta Red: black, white and the red of its script; the cover's cross on its chain.
+  album("red", "red", {
+    ground: "#000000", panel: "#131313", raised: "#1b1b1b", line: "#222222", ink: "#f4f4f4", soft: "#a5a5a5", button: "#e00b0c", onButton: "#ffffff",
+    six: ["#f2f2f2", "#c4c4c4", "#8f8f8f", "#e7211a", "#ff7a70", "#ffb9b3"],
+  }, { smoke: 78, veil: 40 }),
+  // prettifun's Pretti: its beating heart on Home, the wall's marker drawings behind every other page.
+  album("pretti", "pretti", {
+    ground: "#080507", panel: "#171216", raised: "#1f191e", line: "#2a2629", ink: "#fbf4fb", soft: "#b5a6b4", button: "#e00de4", onButton: "#000000",
+    six: ["#30ee1e", "#d9e434", "#de18e1", "#ff4fb0", "#0df1f6", "#ff4a45"],
+  }, { smoke: 60, veil: 40 }),
+  // slayr's BloodLuxe: the upper half of the cover on every page, its marbled sky flowing.
+  album("bloodluxe", "BloodLuxe", {
+    ground: "#0a0708", panel: "#171314", raised: "#1f1a1b", line: "#2b2827", ink: "#f7efe6", soft: "#b3a59c", button: "#d2020e", onButton: "#ffffff",
+    six: ["#fe0103", "#f38414", "#e95797", "#855cdd", "#56b404", "#2e69ff"],
+  }, { smoke: 80, veil: 70 }),
+  // slayr's Half Blood: the sun's flames turn, the painted sky drifts.
+  album("halfblood", "half blood", {
+    ground: "#070c24", panel: "#0f1533", raised: "#161d40", line: "#292d41", ink: "#f9f9f7", soft: "#a9afc9", button: "#d32331", onButton: "#ffffff",
+    six: ["#fca51e", "#dd333c", "#559f1e", "#6f8fe0", "#a57fbb", "#d78e8f"],
+  }, { smoke: 74, veil: 88 }),
   {
     // The night sky of the owner's CRAM (cram-sky/): Saturn, a far black hole, stars that drift. Black on CRAM's ground.
     id: "cram-sky",
@@ -651,7 +512,7 @@ export type DesktopLook = Record<
 > & { opacity: number; /** Another value for another picture; null without one. */ wallpaper: string | null };
 
 /** Your desktop in the colours of `look`. */
-function dressed(look: DesktopLook): ThemeTokens {
+export function dressed(look: DesktopLook): ThemeTokens {
   const [, r, g, b] = /^#(..)(..)(..)$/.exec(look.surface)!.map((part) => parseInt(part, 16));
   return {
     id: "desktop",
@@ -685,11 +546,12 @@ function dressed(look: DesktopLook): ThemeTokens {
     motion: "calm",
     backdrop: "plain",
     through: true,
+    wears: true,
   };
 }
-/** Your desktop takes the colours of `look` from now on: a new entry in the old one's place, so what holds the old one sees that it is another. */
-export function wearDesktop(look: DesktopLook): void {
-  (THEMES as ThemeTokens[])[THEMES.findIndex((theme) => theme.id === "desktop")] = dressed(look);
+/** A theme has other colours from now on: a new entry in the old one's place, so what holds the old one sees that it is another. */
+export function wear(theme: ThemeTokens): void {
+  (THEMES as ThemeTokens[])[THEMES.findIndex(({ id }) => id === theme.id)] = theme;
 }
 
 /** First launch, and any saved id that no longer exists, open on Kitty. */

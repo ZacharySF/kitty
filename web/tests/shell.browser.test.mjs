@@ -946,7 +946,7 @@ describe("tabs and themes", () => {
   });
 
   test("Ctrl + Y slides to the next theme and shows it live; Escape puts the old one back, Enter keeps it after a reload", async () => {
-    const { page, problems, context } = await open("goals", { build: { ui: { themes: { installed: ["aero", "blossom", "nord"] } } } });
+    const { page, problems, context } = await open("goals", { build: { theme: { base: "nord" }, ui: { themes: { installed: ["aero", "blossom", "nord", "gruvbox", "tokyo-night", "scythe", "liquid-glass"] } } } });
     await title(page).waitFor();
     const theme = () => page.evaluate(() => document.documentElement.dataset.theme);
     const changes = (from) => page.waitForFunction((from) => document.documentElement.dataset.theme !== from, from);
@@ -956,6 +956,11 @@ describe("tabs and themes", () => {
     const carousel = page.getByRole("dialog", { name: "Themes" });
     await carousel.waitFor();
     await changes(first);
+    await page.waitForFunction(() => {
+      const box = document.querySelector('dialog.carousel [aria-current="true"]').getBoundingClientRect();
+      return Math.abs(box.left + box.width / 2 - innerWidth / 2) < 1;
+    });
+    assert.equal(await carousel.evaluate((node) => node.scrollLeft), 0, "the strip stands scrolled to one side");
     const second = await theme();
     assert.equal(await carousel.locator('[aria-current="true"]').count(), 1);
     await page.keyboard.press("Control+y");

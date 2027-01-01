@@ -14,6 +14,7 @@ import { onLive, type LiveMessage } from "./live";
 import { applyAppearance } from "./appearance";
 import { applyBuildLook } from "./themes";
 import type { ThemeId } from "./themes/catalog";
+import { daylight } from "./themes/daylight.svelte";
 import { desktop } from "./themes/desktopLook.svelte";
 
 class BuildStore {
@@ -65,6 +66,8 @@ function applyLook(anew = false) {
   applyAppearance(buildStore.build.ui.appearance);
   void setAnimations(buildStore.build.ui.animations.on);
   const look = buildStore.preview ?? buildStore.build.theme;
+  // SPEED is light by day: its colours are right before they are put on, and follow the hour.
+  if (daylight.follow(look.base === "speed" ? buildStore.build.ui.themes.place : null, () => applyLook(true))) anew = true;
   const key = JSON.stringify([look, buildStore.safe]);
   if (key === appliedLook && !anew) return;
   appliedLook = key;
