@@ -26,7 +26,7 @@
     const a = Math.min(r, w / 2, h / 2), arc = (dx: number, dy: number) => `a${a} ${a} 0 0 1 ${dx} ${dy}`;
     return `M${x + a} ${y}h${w - 2 * a}${arc(a, a)}v${h - 2 * a}${arc(-a, a)}h${2 * a - w}${arc(-a, -a)}v${2 * a - h}${arc(a, -a)}z`;
   };
-  const around = $derived(`path(evenodd, "M0 0H99999V99999H0z${(seen?.boxes ?? []).map(round).join("")}")`);
+  const around = $derived(`path(evenodd, "M0 0H99999V99999H0z${(seen?.boxes ?? []).map((box) => round(box) + (box.more ?? "")).join("")}")`);
 
   function take(event: Event) {
     event.preventDefault();
@@ -51,8 +51,11 @@
   {#each seen.boxes as { x, y, w, day } (day?.date ?? `${x} ${y}`)}{#if day}<b class="day" class:going={!now} class:still={still()} style:left={`${x}px`} style:top={`${y}px`} style:max-width={`${w}px`}><i>{day.date}</i>{day.name}</b>{/if}{/each}
   <div class="veil" class:over={now} class:dark={now?.dark} class:still={still()} data-shown={now?.dark ? "" : undefined} aria-hidden="true">
     <i class="around" style:clip-path={around}></i>
-    {#if several && now}{#each seen.boxes as box, turn (turn)}<i class="not-yet" style:left={`${box.x}px`} style:top={`${box.y}px`} style:width={`${box.w}px`} style:height={`${box.h}px`}
-      style:border-radius={`${box.r}px`} style:animation-delay={`${300 + turn * TURN}ms`}></i>{/each}{/if}
+    {#if several && now}{#each seen.boxes as box, turn (turn)}
+      {@const delay = `${300 + turn * TURN}ms`}
+      {#if box.more}<i class="not-yet around" style:clip-path={`path("${round(box)}${box.more}")`} style:animation-delay={delay}></i>
+      {:else}<i class="not-yet" style:left={`${box.x}px`} style:top={`${box.y}px`} style:width={`${box.w}px`} style:height={`${box.h}px`}
+        style:border-radius={`${box.r}px`} style:animation-delay={delay}></i>{/if}{/each}{/if}
   </div>
   <p class="asked" class:going={!now} class:still={still()} role="status">{seen.question}</p>
 {/if}

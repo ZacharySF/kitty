@@ -23,8 +23,6 @@ from kitty.core.rika.tools import Context, Result, Tool, ToolError, integer, obj
 AHEAD, BACK = timedelta(days=370), timedelta(days=180)
 #: At most so many things are lit.
 MOST = 40
-#: The stages that have a column on Track (web/src/lib/track/board.ts); what ended has none.
-OPEN_STAGES = ("applied", "oa", "interview", "offer")
 
 
 @dataclass(frozen=True)
@@ -99,7 +97,7 @@ def on_page(page: dict, lit: list[str]) -> Result:
 
 
 def in_jobs(conn, ids: list[int]) -> Result:
-    """On Track when all of them were applied to and are still open, else among the jobs."""
+    """On Track when all of them were applied to, else among the jobs."""
     marks = ",".join("?" * len(ids))
     rows = {row["id"]: row for row in conn.execute(
         f"SELECT j.id,c.display_name AS company,j.title,a.status FROM jobs j JOIN companies c ON c.id=j.company_id"
@@ -107,7 +105,7 @@ def in_jobs(conn, ids: list[int]) -> Result:
     missing = [ident for ident in ids if ident not in rows]
     if missing:
         raise ToolError(f"No job has the id {missing[0]}")
-    tracked = all(row["status"] in OPEN_STAGES for row in rows.values())
+    tracked = all(row["status"] is not None for row in rows.values())
     named = [rows[ident] for ident in ids]
     return _result("pipeline" if tracked else "jobs", [f"job {ident}" for ident in ids],
                    f"Showed {_names(row['company'] for row in named) if len(named) > 1 else named[0]['title'] + ', ' + named[0]['company']}")

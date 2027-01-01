@@ -6,7 +6,7 @@
  */
 export type Place = { at: string; lit: string[]; names?: Record<string, string> };
 /** Where something stands in the window; a day of the month, which has no names of its own, also says what is on it. */
-export type Box = { x: number; y: number; w: number; h: number; r: number; day?: { date: number; name: string } };
+export type Box = { x: number; y: number; w: number; h: number; r: number; /** More of it that stays lit, as the outline of a path. */ more?: string; day?: { date: number; name: string } };
 type Now = { question: string; boxes: Box[]; dark: boolean };
 
 /** So long a page that is still loading is waited for, and one that lacks some of what answers, in ms. */
@@ -19,7 +19,7 @@ const WHERE: Record<string, (id: string) => string> = {
   task: (id) => `[data-event=${JSON.stringify(`task ${id}`)}]`,
   day: (id) => `[data-date=${JSON.stringify(id)}]`,
   block: (id) => `[data-block-id=${JSON.stringify(id)}]`,
-  job: (id) => `[data-job-id=${JSON.stringify(id)}], [data-job=${JSON.stringify(id)}]`,
+  job: (id) => `[data-job-id=${JSON.stringify(id)}]`,
 };
 const split = (name: string) => { const at = name.indexOf(" "); return [name.slice(0, at), name.slice(at + 1)]; };
 const frame = () => new Promise(requestAnimationFrame);
@@ -49,11 +49,12 @@ class Shown {
   asked = $state.raw<(Place & { question: string }) | null>(null);
   /** What is shown now: the question stands, and once all is found the page is dark around the boxes. */
   now = $state.raw<Now | null>(null);
+  /** The names of what stays lit. */
+  lit = $state.raw<string[]>([]);
   /** What a page of Notes has to bring into sight: its drawing has no elements to look for. */
   page = $state.raw<{ page: number; lit: string[] } | null>(null);
-  /** That page's answer: where one of them stands in the window. */
+  /** What is drawn and not an element, here or on Track's river: where one of them stands in the window. */
   spot: ((name: string) => Omit<Box, "r"> | null) | null = null;
-  #lit: string[] = [];
   #names: Record<string, string> = {};
   #watch: (() => void) | null = null;
   #over: (back: boolean) => void = () => {};
@@ -61,7 +62,7 @@ class Shown {
   /** The question goes to the foot. The promise is kept when he goes on: true where Escape leads him back. */
   begin({ question, lit, names = {} }: Place & { question: string }): Promise<boolean> {
     this.now = { question, boxes: [], dark: false };
-    this.#lit = lit;
+    this.lit = lit;
     this.#names = names;
     return new Promise((resolve) => { this.#over = resolve; });
   }
@@ -72,10 +73,10 @@ class Shown {
     const found = (name: string) => this.#elements(pane, name).length > 0 || !!this.spot?.(name);
     while (this.now && !past(READY)) {
       // A page that is the answer itself only has to stand.
-      if (!this.#lit.length ? pane.querySelector("[data-block-id], canvas[data-ink]") : this.#lit.every(found) || (past(REST) && this.#lit.some(found))) break;
+      if (!this.lit.length ? pane.querySelector("[data-block-id], canvas[data-ink]") : this.lit.every(found) || (past(REST) && this.lit.some(found))) break;
       await frame();
     }
-    const first = this.#lit.flatMap((name) => this.#elements(pane, name))[0];
+    const first = this.lit.flatMap((name) => this.#elements(pane, name))[0];
     if (first && !this.#whole(first)) first.scrollIntoView({ block: "center" });
     // A page that was only just laid out may still settle.
     let boxes = this.#boxes(pane);
@@ -114,8 +115,9 @@ class Shown {
     return !!box && box.w > width - 2 && box.h > height - 2;
   }
   #boxes(pane: HTMLElement): Box[] {
-    return this.#lit.flatMap((name) => {
+    return this.lit.flatMap((name) => {
       const drawn = this.spot?.(name);
+      if (drawn?.more) return [{ ...drawn, r: AROUND }];
       if (drawn) return [{ x: drawn.x - AROUND, y: drawn.y - AROUND, w: drawn.w + 2 * AROUND, h: drawn.h + 2 * AROUND, r: AROUND }];
       const day = this.#names[name] && { date: Number(name.slice(-2)), name: this.#names[name] };
       return this.#elements(pane, name).flatMap((one) => { const box = boxOf(one); return box ? [day ? { ...box, day } : box] : []; });

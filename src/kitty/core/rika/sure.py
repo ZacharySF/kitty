@@ -284,7 +284,7 @@ def _among_jobs(conn: sqlite3.Connection, ask: Question) -> Result | None:
                         " LEFT JOIN applications a ON a.job_id=j.id WHERE a.id IS NOT NULL OR j.closed_at IS NULL"
                         " ORDER BY COALESCE(j.posted_at,j.first_seen_at) DESC").fetchall()
     if ask.kind == "sent":
-        jobs = [row for row in jobs if row["status"] in show_tools.OPEN_STAGES]
+        jobs = [row for row in jobs if row["status"] is not None]
     found = _named(list(ask.name), [(row, {*words(row["company"]), *words(row["title"])}) for row in jobs])
     if not ask.kind or len({row["company"] for row in found}) > 1:
         # Without the word "job" only a company's name is one.

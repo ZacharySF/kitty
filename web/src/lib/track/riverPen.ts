@@ -49,11 +49,11 @@ export class RiverPen {
   }
 
   /** `all`, the innermost first: the nearer to the offer, the later it is laid, so nothing covers it. */
-  courses(all: readonly Drawn[], lit: number | null) {
+  courses(all: readonly Drawn[], lit: ReadonlySet<number>) {
     const { width, height } = this.#picture, out = this.#cells, cell = this.#cell, { at } = PATTERNS.ordered, inks = this.inks.courses.map(word);
     out.fill(0);
     for (const { place, way, n, x, y } of [...all].reverse()) {
-      const strong = place.id === lit ? LIT : DENSE;
+      const strong = lit.has(place.id) ? LIT : DENSE;
       for (let k = 1; k <= n; k++) {
         const leg = way.leg[k], [fromX, fromY, toX, toY] = [way.x[k - 1], way.y[k - 1], k === n ? x : way.x[k], k === n ? y : way.y[k]];
         const steep = Math.abs(toY - fromY) > Math.abs(toX - fromX), steps = Math.ceil(Math.hypot(toX - fromX, toY - fromY) / cell);
@@ -71,26 +71,27 @@ export class RiverPen {
   }
 
   /** `dot` cells across. `opening`: who waits is not told from who goes yet; `bright` ones stand out; `now` null: nothing breathes. */
-  dots(all: readonly Drawn[], dot: number, { opening, bright, lit, now }: { opening: boolean; bright: ReadonlySet<number>; lit: number | null; now: number | null }) {
+  dots(all: readonly Drawn[], dot: number, { opening, bright, lit, now }: { opening: boolean; bright: ReadonlySet<number>; lit: ReadonlySet<number>; now: number | null }) {
     const pen = this.#dots, { inks } = this;
     pen.clearRect(0, 0, pen.canvas.width, pen.canvas.height);
     this.#round = cellsOf(dot);
     this.#out = [];
     for (const { place, way, n, x, y } of all) {
-      if (place.id === lit) continue;
+      if (lit.has(place.id)) continue;
       const leg = way.leg[n], waits = !opening && way.s.length === 1, shines = !opening && bright.has(place.id);
       const ink = shines ? inks.bright[leg] : opening ? inks.dots[leg] : place.dim ? inks.dim(leg) : waits ? inks.quiet : inks.dots[leg];
       const one = { ...this.#corner(x, y, dot), ink: css(ink), phase: shines ? -1 : (place.id * 0.618) % 1, full: leg === OUT ? 0.8 : 1, count: 0 };
       this.#show(one, this.#open(one, now));
       this.#out.push(one);
     }
-    const held = all.find(({ place }) => place.id === lit);
-    if (!held) return;
-    const { x, y } = this.#corner(held.x, held.y, dot + MORE);
-    pen.fillStyle = css(inks.lit);
-    for (const [cx, cy] of cellsOf(dot + MORE)) pen.fillRect(x + cx, y + cy, 1, 1);
-    // Its neighbours do not breathe into it.
-    this.#out = this.#out.filter((one) => Math.abs(one.x - x) > dot + MORE || Math.abs(one.y - y) > dot + MORE);
+    for (const held of all) {
+      if (!lit.has(held.place.id)) continue;
+      const { x, y } = this.#corner(held.x, held.y, dot + MORE);
+      pen.fillStyle = css(inks.lit);
+      for (const [cx, cy] of cellsOf(dot + MORE)) pen.fillRect(x + cx, y + cy, 1, 1);
+      // Its neighbours do not breathe into it.
+      this.#out = this.#out.filter((one) => Math.abs(one.x - x) > dot + MORE || Math.abs(one.y - y) > dot + MORE);
+    }
   }
   breathe(now: number) {
     for (const one of this.#out) this.#show(one, this.#open(one, now));

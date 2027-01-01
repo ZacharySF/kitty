@@ -92,7 +92,11 @@ describe("she shows him", () => {
     await ask(page, "where is my blue harbor application");
     await lit(page);
     assert.equal(await view(page), "#pipeline");
-    assert.equal(await page.locator("[data-job]").filter({ hasText: "Blue Harbor" }).count(), 1);
+    // The river: its dot with its name over it, and its course up to there.
+    assert.match((await page.locator(".says").allTextContents()).join(), /^Blue Harbor Trading/);
+    const inside = (x, y) => page.locator(".around").first().evaluate((one, [x, y]) => document.createElement("canvas").getContext("2d").isPointInPath(new Path2D(one.style.clipPath.match(/"(.*)"/)[1]), x, y, "evenodd"), [x, y]);
+    const dot = await page.getByRole("button", { name: /^Blue Harbor/ }).boundingBox(), name = await page.locator(".says").boundingBox();
+    assert.deepEqual([await inside(dot.x + 12, dot.y + 12), await inside(name.x + 20, name.y + 10), await inside(dot.x + 200, dot.y + 12)], [false, false, true]);
   });
 
   test("asked beside another page, she comes back with it", async (t) => {

@@ -8,6 +8,7 @@
   import { devicePixelRatio } from "svelte/reactivity/window";
   import { still } from "../motion";
   import { beginDrag } from "../pointerDrag";
+  import { shown } from "../rika/shown.svelte";
   import { THEME_EVENT } from "../themes";
   import { wardrobe } from "../themes/wardrobe.svelte";
   import { cardLine, isOpen, nextStep, STAGES, stageLabel, type Card, type Reminder } from "./board";
@@ -45,7 +46,6 @@
   let page: HTMLElement;
   let under: HTMLCanvasElement;
   let over: HTMLCanvasElement;
-  let label = $state<HTMLElement>();
   let width = $state(0), height = $state(0);
   let pen = $state.raw<RiverPen>();
   let memory: Memory | undefined;
@@ -66,8 +66,10 @@
   let hovered = $state<number | null>(null), focused = $state<number | null>(null);
   let held = $state.raw<{ id: number; from: number; to: number; x: number; y: number } | null>(null);
   const pointed = $derived(held ? held.id : hovered ?? focused);
-  const lit = $derived(pointed ?? opened);
-  const said = $derived(pointed === null ? undefined : byId.get(pointed));
+  /** Those Rika shows (rika/shown.svelte.ts): they look as if each was pointed at. */
+  const told = $derived(active && shown.now ? shown.lit.flatMap((name) => (name.startsWith("job ") ? [Number(name.slice(4))] : [])).filter((id) => byId.has(id)) : []);
+  const named = $derived(pointed === null ? told : [pointed]);
+  const lit = $derived(new Set(named.length ? named : opened === null ? [] : [opened]));
   /** How many came as far as each stop, while they run too. */
   let counts = $state([0, 0, 0, 0]);
   /** The numbers go aside with the dots. */
@@ -134,7 +136,7 @@
   }
   const breath = () => (still() ? null : performance.now());
   /** Whose course is laid brighter. */
-  let laid: number | null = null;
+  let laid: ReadonlySet<number> = new Set();
   /** The courses are laid again only while they move, and where another one is to be seen. */
   function paint(courses = !!moves || lit !== laid) {
     if (!pen || !stands) return;
@@ -143,13 +145,30 @@
     pen.dots(drawn, stands.dot, { opening: opening(), bright, lit, now: breath() });
     place();
   }
-  /** The name stands over its dot. */
+  /** Each name stands over its dot. */
   function place() {
-    const one = pointed !== null && label && drawn.find((one) => one.place.id === pointed);
-    if (!one) return;
-    const wide = label!.offsetWidth, x = Math.max(16, Math.min(width - beside - wide - 16, one.x - wide / 2)), y = one.y - 38 - stands!.dot * cell * 0.2;
-    label!.style.translate = `${Math.round(x)}px ${Math.round(y)}px`;
+    for (const label of page.querySelectorAll<HTMLElement>(".says")) {
+      const one = drawn.find((one) => one.place.id === Number(label.dataset.of));
+      if (!one) continue;
+      const wide = label.offsetWidth, x = Math.max(16, Math.min(width - beside - wide - 16, one.x - wide / 2)), y = one.y - 38 - stands!.dot * cell * 0.2;
+      label.style.translate = `${Math.round(x)}px ${Math.round(y)}px`;
+    }
   }
+  // What stays lit of one that Rika shows: its dot, its course and its name. Nothing while it still moves.
+  $effect(() => {
+    if (!told.length) return;
+    shown.spot = (name) => {
+      const id = Number(name.slice(4)), one = moves ? undefined : drawn.find((one) => one.place.id === id), label = page.querySelector(`.says[data-of="${id}"]`);
+      if (!one || !label || !stands) return null;
+      const own = page.getBoundingClientRect(), says = label.getBoundingClientRect(), half = Math.ceil(((stands.dot + 2) / 2) * cell) + 2, { way } = one;
+      const [x, y] = [own.left + one.x, own.top + one.y], from = x - half, foot = (at: number) => (at > says.left - 2 && at < says.right + 2 ? says.bottom : -Infinity);
+      // Its course ends where its dot begins, and passes under its name: nothing is counted twice.
+      const course = [...way.x.keys()].filter((k) => way.s.length > 1 && own.left + way.x[k] < from)
+        .map((k) => { const at = own.left + way.x[k], wing = (way.wing[k] + 1) * cell, top = Math.max(own.top + way.y[k] - wing, foot(at)); return [at, top, Math.max(top, own.top + way.y[k] + wing)]; });
+      const edge = [...course.map(([at, top]) => `${at} ${top}`), ...course.reverse().map(([at, , low]) => `${at} ${low}`)];
+      return { x: from, y: y - half, w: 2 * half, h: 2 * half, more: `M${says.left} ${says.top}H${says.right}V${says.bottom}H${says.left}z${edge.length ? `M${edge.join("L")}z` : ""}` };
+    };
+  });
   /** Goes on: the next picture of what moves, or the next breath. Nothing while nobody can see it. */
   function go() {
     cancelAnimationFrame(frame);
@@ -173,7 +192,8 @@
       stands = next;
       size = now;
       aside = panel && !resized;
-      if (!before) moves = ran ? null : { opening: true, began: performance.now() };
+      // What is shown has to stand: the first run waits for the next time.
+      if (!before) moves = ran || told.length ? null : { opening: true, began: performance.now() };
       else if (moves?.opening) { /* Goes on, wherever they end now. */ }
       else if (resized) moves = null;
       else {
@@ -182,7 +202,7 @@
         if (next.places.some((place) => { const old = was.get(place.id); return old?.x !== place.x || old.y !== place.y || old.way.s.length !== place.way.s.length; }))
           moves = { opening: false, began: performance.now(), ms: panel ? ASIDE : ON, was: snapshot() };
       }
-      ran = true;
+      ran ||= !told.length;
       step(performance.now());
       paint(true);
       go();
@@ -190,7 +210,7 @@
   });
   // Another one is pointed at, or stands out.
   $effect(() => {
-    void lit; void held; void bright; void said;
+    void lit; void held; void bright; void named;
     untrack(() => { if (!moves) paint(); else place(); });
   });
   $effect(() => { void active; untrack(go); });
@@ -298,7 +318,7 @@
           onclick={(event) => { if (!event.detail) onopen(id); }}></button>{/if}
     {/each}
   {/if}
-  {#if said}<span class="says" bind:this={label}>{said.company_name}<small>{lines.get(said.job_id)!.text}</small></span>{/if}
+  {#each named as id (id)}{@const card = byId.get(id)}{#if card}<span class="says" data-of={id}>{card.company_name}<small>{lines.get(id)!.text}</small></span>{/if}{/each}
 </section>
 
 <style>
