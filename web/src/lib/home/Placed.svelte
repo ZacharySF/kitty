@@ -12,8 +12,8 @@
   const read = (node: HTMLElement) => { ink = getComputedStyle(node).color; };
 </script>
 
-<div class="placed" use:read>
-  <span data-on-art>{day}</span>
+<div class="placed" data-on-art use:read>
+  <span>{day}</span>
   <button type="button" title="Undo · Ctrl Z" style:width={`${WIDE}px`} style:height={`${HIGH}px`} style:background={ink && fade(HIGH, HIGH / 4, ink).css} onclick={onopen}><b>{plan.title}</b>{#if plan.start !== null}<time>{clockOf(plan.start)}</time>{/if}</button>
 </div>
 

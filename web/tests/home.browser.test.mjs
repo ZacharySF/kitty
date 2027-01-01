@@ -299,6 +299,32 @@ test("an empty day has the line and the cat; while something waits, typing takes
   await context.close();
 });
 
+test("her stars stand still on a plain dark page and not under another look; she breathes, and lies still with less motion", async () => {
+  const { page, problems, context } = await open({ setup: waiting().setup });
+  const sky = page.locator(".room > canvas"), her = cat(page).locator("canvas");
+  /** What a canvas shows, as one number. */
+  const picture = (canvas) => canvas.evaluate((canvas) => canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data.reduce((sum, value, i) => (sum * 31 + value * (i % 251)) % 2147483647, 7));
+  const changes = async (canvas) => { const before = await picture(canvas); await page.waitForTimeout(1200); return (await picture(canvas)) !== before; };
+  await page.waitForFunction(() => { const canvas = document.querySelector(".home .cat canvas"); return canvas?.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data.some(Boolean); });
+  assert.ok(await picture(sky) !== 7, "no stars");
+  assert.equal(await changes(sky), false, "the sky moves");
+  assert.equal(await changes(her), true, "she does not breathe");
+  assert.deepEqual(problems, []);
+  await context.close();
+  const quiet = await open({ theme: "speed", setup: waiting().setup, reducedMotion: "reduce" });
+  const still = cat(quiet.page).locator("canvas");
+  await quiet.page.waitForFunction(() => { const canvas = document.querySelector(".home .cat canvas"); return canvas?.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data.some(Boolean); });
+  assert.equal(await quiet.page.locator(".room > canvas").isVisible(), false, "stars on paper");
+  const before = await picture(still);
+  await quiet.page.waitForTimeout(1200);
+  assert.equal(await picture(still), before, "she moves with less motion");
+  await cat(quiet.page).click();
+  await rikaLine(quiet.page).waitFor();
+  assert.notEqual(await picture(still), before, "pressed, she does not look up");
+  assert.deepEqual(quiet.problems, []);
+  await quiet.context.close();
+});
+
 describe("petals", () => {
   test("they fall behind Home; a page's pane would hide them, so none are drawn there", async () => {
     const { page, problems, context } = await open({ build: { ui: { appearance: { background: "petals" } } } });

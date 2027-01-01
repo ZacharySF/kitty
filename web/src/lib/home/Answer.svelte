@@ -11,12 +11,12 @@
   let { blocks, onopen, middle = false }: { blocks: readonly Block[]; onopen: () => void; middle?: boolean } = $props();
 </script>
 
-<div class="answer" class:middle aria-live="polite">
+<div class="answer" class:middle data-on-art aria-live="polite">
   {#each blocks as block (block.key)}
     {#if block.kind === "message" && block.message.role === "rika"}
       {@const { message, actions } = block}
       {#if message.text && !saysOnlyWhatItDid(message, actions)}
-        <div class="said" data-on-art><button type="button" aria-label="Open the conversation" onclick={onopen}></button><p><ReplyText text={message.text} /></p></div>
+        <div class="said"><button type="button" aria-label="Open the conversation" onclick={onopen}></button><p><ReplyText text={message.text} /></p></div>
       {/if}
       {#if message.status === "failed"}<p class="failed">This reply did not finish.</p>{/if}
       {#if actions.length}<div class="card"><RikaActions {actions} /></div>{/if}
