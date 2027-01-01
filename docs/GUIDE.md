@@ -387,7 +387,7 @@ A line that waits. Whatever you type on Home lands in it, and a grey word after 
 | You type | Enter |
 | --- | --- |
 | `gym tue 9am` | puts it into the calendar: an event with a time, a to-do without (`Tue 9:00`) |
-| `when is my next exam` | asks Rika; her answer stands under the line (`Ask`) |
+| `when do i have physics` | asks Rika; she [shows you](#rika), or her answer stands under the line (`Ask`) |
 | `phys test 1` | opens the first thing found; the grey word is gone |
 | anything else | keeps it as a quick note (`Note`) |
 
@@ -1138,6 +1138,19 @@ the corner; **Dock to the side** stands her beside the page instead. Ctrl + R, E
 **Close** puts her away. While the conversation is not on screen, a reply arrives as a short
 notice with **Undo**. Her page also has **Agents**, **Memory** and **Usage**.
 
+**She shows you.** When what you ask is somewhere in rika!, she says nothing: the place comes up, dark but for what answers,
+and your question stands small at the foot. "When do i have physics" is the week with its three hours lit, "when are my exams
+in february" the month with its days, "find the page with the rocket equation" that page with the line lit; jobs come up in
+**Find**, companies you applied to in **Track**. Any key or press lights the page again and does nothing else: you are where the
+thing is. **Escape** leads back to where you asked. Where the words name one thing without doubt (when, where or find, and a name
+from your calendar, notes or jobs), the app shows it by itself, at once and at no cost; anything else goes to Rika, who shows or
+says it.
+
+**In the bar of your desktop.** The desktop app keeps `$XDG_RUNTIME_DIR/rika-state.json` while Rika works on something you asked
+for longer than two seconds (`walk`; `run` with two things or a coding agent of hers under way) or has something you have not seen
+yet (`sit`). A bar may show it; the file is gone when nothing goes on. `kitty-workspace --home` brings the window to Home, where
+what she has waits.
+
 **Texts and pictures.** Paste a text of up to 100,000 characters with its lines; Shift + Enter
 makes a line, Enter sends. Paste or drop up to eight pictures, with words or alone: press one to
 see it large, **×** leaves it out. A text file comes as its words. Pictures are
@@ -1347,7 +1360,8 @@ logs carry their own cost. Claude Code and Codex are estimated at list price
 Header-protected like the rest of the site; none is open to paired apps.
 
 - `POST /api/rika/messages {text, tier?, spoken?}`, `POST /api/rika/dumps {transcript, segments,
-  duration}`, `GET /api/rika/history?before=`
+  duration}`, `GET /api/rika/history?before=`, `POST /api/rika/seen` (the window is in front). A question the app
+  answers itself comes back with `show: {at, lit}`: the page's address and what stays lit on it
 - `POST /api/rika/plans/<id> {decision: approve, items, choices?}` or `{decision: dismiss}` (a date
   question or check-in is a plan too), `POST /api/rika/approvals/<id> {decision}`,
   `POST /api/rika/actions/<id>/undo`
