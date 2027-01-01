@@ -33,7 +33,7 @@
   let all = $state(false);
   useFocus(() => ({ kind: "application", id: card.job_id, title: `${card.title} at ${card.company_name}`, detail: stageLabel(card.status) }));
 
-  // The columns load again after every change, and with them what is shown here.
+  // The applications load again after every change, and with them what is shown here.
   $effect(() => {
     void card;
     let gone = false;

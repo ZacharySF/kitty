@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
   import { api, type Bootstrap } from "./lib/api";
-  import { ALONE, BARE, isView, moduleOf, navItem, navigation, noteLink, viewEnabled, viewFromHash, type AnyView, type NoteId, type NoteLink, type View } from "./lib/workspace";
+  import { ALONE, BARE, PLAIN, isView, moduleOf, navItem, navigation, noteLink, viewEnabled, viewFromHash, type AnyView, type NoteId, type NoteLink, type View } from "./lib/workspace";
   import { isNoteKind, type NoteKind } from "./lib/notes/place";
   import { placeOf, placeSections, stepPlace } from "./lib/places";
   import { activeModules, setActiveModules } from "./lib/modules.svelte";
@@ -59,6 +59,7 @@
     hasUnsavedChanges: () => boolean;
     showModes: () => void;
     makeInFull: () => Promise<boolean>;
+    goesRight: () => boolean;
     handleKey: (event: KeyboardEvent) => Promise<boolean>;
   };
   type WorkspaceTab = {
@@ -510,7 +511,7 @@
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key === "?") { event.preventDefault(); help = true; return; }
-    if (arrow && !event.shiftKey && !target?.closest(ARROW_OWNERS) && !document.querySelector('[role="dialog"], :popover-open') && stepPageTab(arrow)) {
+    if (arrow && !event.shiftKey && !target?.closest(ARROW_OWNERS) && !document.querySelector('[role="dialog"], :popover-open') && !(arrow > 0 && activeTab.pane?.goesRight()) && stepPageTab(arrow)) {
       event.preventDefault();
       return;
     }
@@ -536,7 +537,7 @@
     onplace={(next, inNewTab) => { if (inNewTab) newTab(next); else navigate(next); }} onsearch={find}>
     {#snippet next()}{#if workspace}<NextUp bind:open={nextOpen} study={studyTools} {revision} onview={navigate} />{/if}{/snippet}
   </Sidebar>
-  <main id="main-content" tabindex="-1" class:pane={!BARE.includes(view)} class:alone={ALONE.includes(view)}>
+  <main id="main-content" tabindex="-1" class:pane={![...BARE, ...PLAIN].includes(view)} class:alone={ALONE.includes(view)} class:plain={PLAIN.includes(view)}>
     {#if workspace && view !== "settings"}<PairingPrompt />{/if}
     {#if workspace}<EffectsPrompt />{/if}
     {#if workspace?.modules.restart_required && view !== "settings"}<div class="demo-notice" role="status">
@@ -634,9 +635,21 @@
   main.alone {
     margin: calc(-1 * var(--gap));
   }
+  /* Such a page with its header, which stands where it does on every other page. */
+  main.plain {
+    margin: calc(-1 * var(--gap));
+    background: var(--solid-void);
+  }
+  main.plain :global(.page-head) {
+    margin: var(--gap) var(--gap) 0;
+    border-color: transparent;
+  }
   @media (min-width: 761px) {
     :global(.side.beside) + main {
       margin-left: calc(236px + var(--gap));
+    }
+    :global(.side.beside) + main.plain :global(.page-head) {
+      margin-left: 0;
     }
   }
   .view {
