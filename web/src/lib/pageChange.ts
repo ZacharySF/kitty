@@ -7,8 +7,8 @@ import { still } from "./motion";
  * engine, and nothing of it is left afterwards.
  */
 const WALK = 320, GONE = 140, COMES = { delay: 90, duration: 200 };
-/** A page whose code is still on its way may say its name this much later, in ms. */
-const LATE = 400;
+/** A page whose code is still on its way may say its name this much later, in ms; the word waits where it was pressed. */
+const LATE = 1000;
 /** Quick at first, then it settles. */
 const SETTLES = "cubic-bezier(0.215, 0.61, 0.355, 1)";
 
@@ -36,7 +36,26 @@ function drop() {
   for (const one of hidden) one.cancel();
   hidden = [];
 }
-/** Sends `from` to where `to` stands; to null it goes to the caret of a page without a name, and is gone there. */
+const layerOf = (word: Word) => {
+  const element = document.createElement("span");
+  // Not as text: it is the name of nothing one could find or hear.
+  element.dataset.word = word.text;
+  Object.assign(element.style, { font: word.font, letterSpacing: word.space, textTransform: word.transform, color: word.colour });
+  return element;
+};
+function host(layers: HTMLElement[]): HTMLElement {
+  walker = Object.assign(document.createElement("div"), { className: "walking-word", ariaHidden: "true" });
+  walker.append(...layers);
+  (document.querySelector(".shell") ?? document.body).append(walker);
+  return walker;
+}
+const at = ({ x, y }: { x: number; y: number }) => `translate(${x}px, ${y}px)`;
+/** The word waits where it is. */
+function stand(word: Word) {
+  Object.assign(host([layerOf(word)]).style, { transform: at(word), width: `${word.wide}px`, height: `${word.high}px` });
+  says = () => word;
+}
+/** Sends `from` to where `to` stands; on a page without a name to the caret, where it is gone. */
 function walk(from: Word, to: Word | { x: number; y: number; high: number }): Promise<unknown> {
   // One that is on its way goes on from where it is.
   const on = walker && says?.(), box = walker?.getBoundingClientRect();
@@ -45,29 +64,23 @@ function walk(from: Word, to: Word | { x: number; y: number; high: number }): Pr
   const start = on && box ? { ...on, x: box.x, y: box.y } : from;
   const named = "text" in to, end = named ? to : { ...to, x: to.x - start.wide, wide: start.wide };
   const layer = (word: Word, seen: Keyframe[]) => {
-    const element = document.createElement("span");
-    // Not as text: it is the name of nothing one could find or hear.
-    element.dataset.word = word.text;
-    Object.assign(element.style, { font: word.font, letterSpacing: word.space, textTransform: word.transform, color: word.colour });
+    const element = layerOf(word);
     element.animate({ transform: [start, end].map((at) => `scale(${at.wide / word.wide}, ${at.high / word.high})`) }, { duration: WALK, easing: SETTLES, fill: "both" });
     element.animate(seen, { duration: WALK, fill: "both" });
     return element;
   };
-  const host = (walker = Object.assign(document.createElement("div"), { className: "walking-word", ariaHidden: "true" }));
-  Object.assign(host.style, { width: `${start.wide}px`, height: `${start.high}px` });
   // The same word in another weight covers itself; another word comes as the first goes.
   const same = named && to.text === from.text;
   const goes = (begin: number, over: number): Keyframe[] => [{ opacity: 1 }, { opacity: 1, offset: begin, easing: "ease-in-out" }, { opacity: 0, offset: over }, { opacity: 0 }];
   const comes = (begin: number, over: number): Keyframe[] => [{ opacity: 0 }, { opacity: 0, offset: begin, easing: "ease-in-out" }, { opacity: 1, offset: over }, { opacity: 1 }];
-  host.append(layer(from, !named ? goes(0.4, 0.99) : same ? goes(0.45, 0.99) : goes(0.1, 0.6)));
-  if (named) host.append(layer(to, same ? comes(0.01, 0.55) : comes(0.1, 0.6)));
-  (document.querySelector(".shell") ?? document.body).append(host);
-  const way = host.animate({ transform: [start, end].map(({ x, y }) => `translate(${x}px, ${y}px)`) }, { duration: WALK, easing: SETTLES, fill: "both" });
+  const layers = [layer(from, !named ? goes(0.4, 0.99) : same ? goes(0.45, 0.99) : goes(0.1, 0.6))];
+  if (named) layers.push(layer(to, same ? comes(0.01, 0.55) : comes(0.1, 0.6)));
+  const mine = host(layers), way = mine.animate({ transform: [at(start), at(end)] }, { duration: WALK, easing: SETTLES, fill: "both" });
   says = () => {
-    const { progress } = way.effect!.getComputedTiming(), share = progress ?? 1, at = named && share > 0.5 ? to : from;
-    return { ...at, wide: start.wide + (end.wide - start.wide) * share, high: start.high + (end.high - start.high) * share };
+    const { progress } = way.effect!.getComputedTiming(), share = progress ?? 1, more = named && share > 0.5 ? to : from;
+    return { ...more, wide: start.wide + (end.wide - start.wide) * share, high: start.high + (end.high - start.high) * share };
   };
-  return way.finished.then(() => { if (walker === host) drop(); }, () => {});
+  return way.finished.then(() => { if (walker === mine) drop(); }, () => {});
 }
 
 /** The element that says the name of the page in `view`, once it is drawn; Home has none. */
@@ -113,7 +126,7 @@ function picture(main: HTMLElement, view: HTMLElement): HTMLElement {
  */
 export function changePage(main: HTMLElement, view: HTMLElement, pressed: Element | null, barStays: boolean): ((next: HTMLElement) => void) | null {
   if (still() || document.hidden) { rest(); return null; }
-  const word = pressed && wordOf(pressed), seen = getComputedStyle(view).opacity;
+  const word = pressed && wordOf(pressed), seen = Number(getComputedStyle(view).opacity);
   const old = picture(main, view);
   if (inBar) { const name = nameIn(old.firstElementChild!); if (name instanceof HTMLElement) name.style.opacity = "0"; }
   inBar?.cancel();
@@ -127,8 +140,9 @@ export function changePage(main: HTMLElement, view: HTMLElement, pressed: Elemen
     (function find() {
       const name = nameIn(next), to = name ? wordOf(name) : next.getAttribute("data-view") === "today" ? caretIn(next) : null;
       if (!to) {
-        if (performance.now() - since < LATE && next.isConnected) requestAnimationFrame(find);
-        else drop();
+        if (performance.now() - since > LATE || !next.isConnected) return drop();
+        if (!walker) stand(word);
+        requestAnimationFrame(find);
         return;
       }
       const hides = [name && hide(name, WALK), !barStays && pressed && hide(pressed, WALK)].filter((one): one is Animation => !!one);
