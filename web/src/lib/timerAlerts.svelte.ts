@@ -3,6 +3,9 @@ import { sendSystem } from "./systemNotify";
 
 const SOUND_KEY = "kitty-study-last-sound";
 const NOTICE_KEY = "kitty-study-last-notification";
+const LIGHT_KEY = "kitty-study-last-light";
+/** Every window that shows a focus on Home shares this lock; it is free as soon as none does, also when one is closed. */
+const LIGHT = "kitty-study-light";
 const claimed = (key: string, phase: string) => { try { return localStorage.getItem(key) === phase; } catch { return false; } };
 /** The in-memory phase still keeps this window from repeating itself where storage is off. */
 const claim = (key: string, phase: string) => { try { localStorage.setItem(key, phase); } catch { /* Optional storage. */ } };
@@ -10,13 +13,15 @@ const claim = (key: string, phase: string) => { try { localStorage.setItem(key, 
 /**
  * What happens when a study phase ends: a toast (TimerToasts.svelte), a beep and a system
  * notification, once across every open window. Browsers only play sound after a gesture, so any
- * press readies it; when it still can't play, `silent` says so and `ready` retries.
+ * press readies it; when it still can't play, `silent` says so and `ready` retries. Where Home shows the focus that ends, its
+ * light is the sign (home/Focus.svelte), and no window tells of it.
  */
 class TimerAlerts {
   message = $state("");
   silent = $state(false);
   #audio: AudioContext | null = null;
   #phase = "";
+  #lights = 0;
 
   start(): () => void {
     const ready = () => this.ready();
@@ -50,11 +55,25 @@ class TimerAlerts {
     return true;
   }
 
+  /** Home shows the focus in this window, and the window is seen: its light will be the sign. Returns the release. */
+  light(): () => void {
+    let release = () => {};
+    const over = new Promise<void>((done) => { release = done; });
+    this.#lights += 1;
+    void navigator.locks?.request(LIGHT, { mode: "shared" }, () => over);
+    return () => { this.#lights -= 1; release(); };
+  }
+  async #lit(phase: string): Promise<boolean> {
+    if (this.#lights) { claim(LIGHT_KEY, phase); return true; }
+    return claimed(LIGHT_KEY, phase) || !!(await navigator.locks?.query())?.held?.some(({ name }) => name === LIGHT);
+  }
+
   /** Tells of the phase `result` says just ended, unless this window already did. */
   async announce({ timer, settings }: TimerResult): Promise<void> {
     const phase = timer.completed_phase_id;
     if (!phase || phase === this.#phase) return;
     this.#phase = phase;
+    if (timer.completed_phase === "focus" && (await this.#lit(phase))) return;
     this.message = timer.completed_phase === "focus" ? "Focus saved. Take your break."
       : "Break over. Back to focus.";
     const tell = () => {

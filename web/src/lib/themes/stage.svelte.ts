@@ -8,6 +8,8 @@ import { PLAIN, type AnyView } from "../workspace";
 class ThemeStage {
   /** The open page (ThemeLayer.svelte keeps it). */
   view = $state<AnyView>("today");
+  /** Home is black while a focus runs, and lies over the art (home/Focus.svelte). */
+  covered = $state(false);
   /** How many figures of the theme stand on what is seen now. */
   #figures = $state(0);
   #changes = createSubscriber((update) => {
@@ -42,11 +44,11 @@ class ThemeStage {
       count(false);
     };
   };
-  /** Nobody sees the art: the window is hidden, the page stands on plain ground, or one thing fills the screen (a page, a study timer in Cram). */
+  /** Nobody sees the art: the window is hidden, the page stands on plain ground, one thing fills the screen (a page, a study timer in Cram), or a focus runs on Home. */
   get unseen(): boolean {
     this.#changes();
     const { documentElement: root, fullscreenElement: full, hidden } = document;
-    return hidden || PLAIN.includes(this.view) || root.hasAttribute(FULLSCREEN_ATTRIBUTE) || (!!full && full !== root);
+    return this.covered || hidden || PLAIN.includes(this.view) || root.hasAttribute(FULLSCREEN_ATTRIBUTE) || (!!full && full !== root);
   }
   /** Less motion, by Settings or by the system. */
   get reduced(): boolean {

@@ -76,6 +76,7 @@ test("laterWord: how many, and the day of the last one", () => {
 
 test("actsOf: what can be done with a to-do, a job's date and an event", () => {
   assert.deepEqual(actsOf({ task: {} }, false), ["done", "tomorrow", "change", "delete"]);
+  assert.deepEqual(actsOf({ task: {} }, false, true), ["done", "focus", "tomorrow", "change", "delete"]);
   assert.deepEqual(actsOf({ reminder: {} }, true), ["done", "today", "open", "delete"]);
   assert.deepEqual(actsOf({}, false), ["open"]);
 });

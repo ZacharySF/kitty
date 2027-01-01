@@ -244,7 +244,7 @@ test("with the keyboard: up to the last row, over its words, done and back; a le
   await page.keyboard.press("ArrowUp");
   assert.deepEqual(await lit(), ["done", PAPER.title]);
   await page.keyboard.press("ArrowRight");
-  assert.deepEqual(await lit(), ["tomorrow", PAPER.title]);
+  assert.deepEqual(await lit(), ["focus", PAPER.title]);
   await page.keyboard.press("ArrowUp");
   assert.deepEqual(await lit(), ["done", LATE.title]);
   await page.keyboard.press("Enter");

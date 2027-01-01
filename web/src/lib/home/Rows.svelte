@@ -11,11 +11,13 @@
    * Things to do, one in a row: its name, what the list does not say already, and, while one is at it, what can be done with it
    * in words. A to-do's name is written anew where it stands.
    */
-  let { rows, label, later = false, now, reads, onact, onwrite, onleave }: {
+  let { rows, label, later = false, timed = false, now, reads, onact, onwrite, onleave }: {
     rows: readonly Listed[];
     label: string;
     /** They come after today: dimmer, with their day. */
     later?: boolean;
+    /** A focus can begin on a to-do. */
+    timed?: boolean;
     now: number;
     /** The day and time in words that are typed for a name, in words; nothing when there is none. */
     reads: (text: string) => string;
@@ -81,7 +83,7 @@
 <ul bind:this={list} aria-label={label} class:later onkeydown={key}>
   {#each rows as one (one.id)}
     {@const { id, row, done } = one}
-    {@const words = row.task || row.reminder || row.once ? actsOf(row, later) : []}
+    {@const words = row.task || row.reminder || row.once ? actsOf(row, later, timed) : []}
     {@const fact = later ? dueWord(row, now) : todayWord(row, now)}
     <li class:done class:tapped={tapped === id} inert={done} onpointerdown={(event) => press(event, id)} animate:flip={{ duration: still() ? 0 : 300 }} out:fade={{ duration: still() ? 0 : 200 }}>
       {#if writing?.id === id}

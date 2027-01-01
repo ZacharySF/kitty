@@ -390,6 +390,7 @@ word after it says what Enter does:
 | `gym tue 9am` | puts it into the calendar: an event with a time, a to-do without (`Tue 9 am`) |
 | `when do i have physics` | asks Rika; she [shows you](#rika), or her answer stands under the line (`Ask`) |
 | `phys test 1` | opens the first thing found; the grey word is gone |
+| `focus`, `focus 50`, `study math 152`, `25 min` | starts a focus, on that class if it is one of yours (`25 min`) |
 | `water the plants` | stays there as something to do today (`Today`) |
 
 **Tab**, or a press on the word, takes the next meaning; the last one keeps the words as a quick note (`Note`). What the search finds stands under the line, with its day if it has
@@ -399,8 +400,8 @@ Rika's answer to go on in **Chat**.
 
 **Today.** The list holds the to-dos and the dates of jobs that are late or due today, and today's appointments and exams, not
 your classes: late ones first, then what has a time, then the rest. More than eight are behind **4 more**. Point at one, tap it,
-or walk to it with ↑ from the empty line, and its words come: **done**, **tomorrow**, **change**, **delete**, and **open** for a
-job's date or an appointment. ← → choose a word, Enter does it, Escape or any letter is back in the line. Change, or a press on a
+or walk to it with ↑ from the empty line, and its words come: **done**, **focus** (the study timer runs on it), **tomorrow**,
+**change**, **delete**, and **open** for a job's date or an appointment. ← → choose a word, Enter does it, Escape or any letter is back in the line. Change, or a press on a
 to-do's name, lets you write it anew where it stands; a day in it moves it (`buy paper fri 5pm`). What comes in the next days is
 one grey line, **2 by Saturday**: press it, or ↓, to unfold it. **Ctrl + Z** takes the last of these back.
 
@@ -408,6 +409,13 @@ one grey line, **2 by Saturday**: press it, or ↓, to unfold it. **Ctrl + Z** t
 until you open it; beside the cat is how many letters Rika wrote. Point at those, or press them, to see whom they go to and **Send
 all**; press one to read it first. Ctrl + Z takes back a letter while Rika still holds it. When nothing waits, nothing stands
 there.
+
+**While you study.** When the [focus timer](#study) runs, Home is black and Rika comes out of the dark: a few of her dots every
+second, until she is whole when the time is up. Move the pointer to see the minutes. Tap **Space** to pause and go on;
+**Escape** ends it, and for four seconds **Ctrl + Z** goes on where it was. What you type still lands in the line. In the last
+minute it gets light in the window, and at the end she lifts her head and looks at you. That is the sign: no sound and no
+message, as long as Home is on screen. Any key or press makes it dark again, and she stays awake for the break. A length you
+type becomes your setting. Every other page stays as it is, and there the end is told with the sound and the message.
 
 **Speak.** With an empty line hold **Space**: dots gather and move with your voice. Let go, and what you said is written into the
 line and sent to Rika. Held for eight seconds it becomes a [brain dump](#voice-and-brain-dumps). This needs the Voice module.
@@ -570,7 +578,7 @@ new version; rika! never updates it for you.
 
 **The focus timer** is rika!'s, the next step's line in the sidebar. A focus is followed by a break, then
 the next focus. Only a focus you finish counts as study time, and so does what you tell Rika you
-did; stopping early, breaks and pauses do not. The line's round button pauses it, its words hold **Stop**.
+did; stopping early, breaks and pauses do not. You can also start one from [Home](#home), which then shows it. The line's round button pauses it, its words hold **Stop**.
 The gear beside **Start focus** has both lengths, the sound and notifications; a change applies from
 the next phase. Math and a topic of a mind map start the same timer.
 

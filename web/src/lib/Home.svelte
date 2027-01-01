@@ -14,12 +14,14 @@
   import { Finder, type Acts, type Found as FoundRow } from "./finding.svelte";
   import Answer from "./home/Answer.svelte";
   import Cat from "./home/Cat.svelte";
+  import Focus from "./home/Focus.svelte";
   import Found from "./home/Found.svelte";
+  import { homeFocus } from "./home/homeFocus.svelte";
   import JobNews from "./home/JobNews.svelte";
   import Letter from "./home/Letter.svelte";
   import Letters from "./home/Letters.svelte";
   import Line from "./home/Line.svelte";
-  import { asks, entryIn, fits, meanings, meaningWord, type Meaning } from "./home/meaning";
+  import { asks, entryIn, fits, focusIn, meanings, meaningWord, type Meaning } from "./home/meaning";
   import { addMode, MODE_NAME_MAX, modeName, removeMode, tells, type HomeMode } from "./home/modes";
   import { homeModes, saveModes, useMode } from "./home/modes.svelte";
   import ModeStrip from "./home/ModeStrip.svelte";
@@ -47,7 +49,8 @@
    * word says (home/meaning.ts): into the calendar, to Rika, open what was found, or keep it as a note. Held, Space speaks to
    * Rika. She sleeps at the foot; pressed she lifts her head, and a small line over her is hers alone. What there is to do
    * today stands over the line, which is that list's next row (home/Rows.svelte); what comes after today is one grey line
-   * under it. The letters Rika wrote and news about jobs stand at the edges.
+   * under it. The letters Rika wrote and news about jobs stand at the edges. While the study timer runs all
+   * of that is gone, and she comes out of the dark (home/Focus.svelte); the line still takes what is typed.
    */
   let { revision, acts }: { revision: number; acts: Acts } = $props();
   const pane = useWorkspaceContext();
@@ -91,11 +94,14 @@
     const all = finder.groups.flatMap((group) => group.rows), fit = (row: FoundRow) => fits(row.label, draft.text);
     return [...all.filter(fit), ...all.filter((row) => !fit(row))].slice(0, MOST);
   });
-  const all = $derived(meanings(draft.text, rows[0]?.label, now));
+  const focusSaid = $derived(homeFocus.minutes === null ? null : focusIn(draft.text, homeFocus.minutes, upNext.sources.calendar?.subjects ?? []));
+  const all = $derived(meanings(draft.text, rows[0]?.label, now, focusSaid));
   /** Another meaning was chosen, by Tab or a press on the word. */
   let chosen = $state<Meaning["does"] | null>(null);
   const meaning = $derived(all.find((one) => one.does === chosen) ?? all[0]);
   const other = () => { if (meaning) chosen = all[(all.indexOf(meaning) + 1) % all.length].does; };
+  /** The words a focus began with, while they fade. */
+  let begun = $state<string>();
   /** What went wrong with the last thing done here. */
   let wrong = $state("");
 
@@ -159,6 +165,11 @@
         if (!saved) { wrong = records.error; return; }
         stands({ text, plan: means.plan, undo: () => records.undo(saved.undo_id!) }, PLACED);
         void upNext.load();
+      } else if (means.does === "focus") {
+        if (!(await homeFocus.begin(means, text))) return;
+        begun = text;
+        draft.text = "";
+        setTimeout(() => (begun = undefined), 700);
       } else {
         const note = await createQuickNote(text, "rose");
         stands({ text, undo: () => deleteQuickNote(note).catch((cause: Error) => { wrong = cause.message; }) }, KEPT);
@@ -206,7 +217,7 @@
     untrack(() => {
       chosen = null;
       if (asked && text !== asked.text) asked = null;
-      if (text) { done = null; wrong = ""; }
+      if (text) { done = null; wrong = ""; begun = undefined; }
     });
   });
   // A question that was answered is done with; anything else that is typed waits for the next visit.
@@ -269,6 +280,11 @@
       if (plain && (event.key.length === 1 || ["Escape", "Enter", "Backspace"].includes(event.key))) event.preventDefault();
       return;
     }
+    if (chord === "z" && homeFocus.held && !text) {
+      event.preventDefault();
+      void homeFocus.back().then((words) => { if (words) draft.text = words; });
+      return;
+    }
     if (chord === "z" && (done || (waiting.back && !text))) {
       event.preventDefault();
       void takeBack();
@@ -285,6 +301,9 @@
       done = null;
       wrong = "";
       line?.clear();
+    } else if (event.key === "Escape" && homeFocus.shown) {
+      event.preventDefault();
+      void homeFocus.end();
     } else if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       if (!awake) void act();
@@ -295,7 +314,7 @@
     } else if (!awake && event.key === "ArrowDown" && plain && shown.length && !text.includes("\n")) {
       event.preventDefault();
       found?.focus();
-    } else if (!awake && !text && plain && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+    } else if (!awake && !text && plain && !homeFocus.shown && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       event.preventDefault();
       if (event.key === "ArrowUp") list?.focus("last");
       else if (after.length) void showLater(true);
@@ -334,7 +353,7 @@
   let lettersOpen = $state(false);
   let reading = $state.raw<RikaDraft | null>(null);
   /** Nothing is typed and nothing answered: the page is his list's and what stands at the edges. */
-  const free = $derived(!(awake ? words : draft.text) && !done && !asked && !gathers);
+  const free = $derived(!(awake ? words : draft.text) && !done && !asked && !gathers && !homeFocus.shown);
   const quiet = $derived(waiting.ready && free);
   $effect(() => { if (!quiet) lettersOpen = false; });
   function openNews({ key, job }: News) {
@@ -373,7 +392,7 @@
     return Math.max(HEAD, Math.min(at, foot - (rows + 1) * ROW_HIGH - LATER - (before.length > fit ? MORE : 0)));
   });
   let laterOpen = $state(false);
-  $effect(() => { if (!after.length) laterOpen = false; });
+  $effect(() => { if (!after.length || homeFocus.shown) laterOpen = false; });
   async function showLater(walk: boolean) {
     laterOpen = walk || !laterOpen;
     if (!walk) return focus();
@@ -382,7 +401,10 @@
   }
   function does(act: Act, row: Row) {
     if (act === "done") void waiting.tick(row);
-    else if (act === "delete") void waiting.does(upNext.remove(row));
+    else if (act === "focus") {
+      void homeFocus.begin({ minutes: homeFocus.minutes!, typed: false, subject: null }, "", row.title);
+      focus();
+    } else if (act === "delete") void waiting.does(upNext.remove(row));
     else if (act === "open") {
       if (row.reminder?.job_id) acts.job(row.reminder.job_id);
       else if (row.reminder) acts.view(row.view);
@@ -421,7 +443,7 @@
   }
 </script>
 
-<svelte:window onkeydown={typed} onkeyup={(event) => { if (event.key === " " && hold.state !== "idle") hold.up(); }} onfocusin={(event) => { if (pane.active && rests(event.target)) focus(); }} />
+<svelte:window onkeydown={typed} onkeyup={(event) => { if (event.key === " " && hold.state !== "idle") { if (hold.state === "pressed" && homeFocus.shown) void homeFocus.pause(); hold.up(); } }} onfocusin={(event) => { if (pane.active && rests(event.target)) focus(); }} />
 
 <div class="home" bind:this={home} bind:clientHeight={high} bind:clientWidth={across} data-fills-window data-writes style:--dot={`${dot}px`} style:--top={`${top}px`}>
   <h1 class="sr-only">Home</h1>
@@ -443,16 +465,17 @@
 
   <div class="room">
     <Sky foot={FEET} />
+    {#if homeFocus.shown}<Focus seen={pane.active} aside={awake || gathers || !!(draft.text || asked || done || notice)} />{/if}
     <div class="stand" class:away={awake || !known} inert={awake}>
       {#if before.length}
         <div class="today" class:dim={!free} data-on-art>
           <div class:scrolls={unfolded} style:max-height={unfolded ? `${fit * ROW_HIGH + MORE}px` : undefined}>
-            <Rows bind:this={list} rows={shownRows} label="Today" now={upNext.now} {reads} onact={does} onwrite={write} onleave={focus} />
+            <Rows bind:this={list} rows={shownRows} label="Today" now={upNext.now} {reads} timed={homeFocus.minutes !== null} onact={does} onwrite={write} onleave={focus} />
           </div>
           {#if before.length > shownRows.length}<button type="button" class="more" onclick={() => { unfolded = true; focus(); }}>{before.length - shownRows.length} more</button>{/if}
         </div>
       {/if}
-      <Line bind:this={line} bind:text={draft.text} label="Find, write down, plan or ask" steps={before.length ? ROW : SIZES} row={!!before.length} shown={done?.text ?? (awake ? undefined : said)} away={awake || !!done || gathers}
+      <Line bind:this={line} bind:text={draft.text} label="Find, write down, plan or ask" steps={before.length ? ROW : SIZES} row={!!before.length} shown={done?.text ?? begun ?? (awake ? undefined : said)} away={awake || !!done || gathers || (homeFocus.shown && !draft.text && !said)}
         word={meaning && !asked ? meaningWord(meaning, now) : ""} onword={() => { other(); focus(); }} onkeydown={key} />
       {#if free && after.length}
         <div class="after" data-on-art>
@@ -476,7 +499,7 @@
         <Line bind:this={small} bind:text={words} label="Ask Rika" steps={SMALL} shown={said} middle quiet={!!asked} away={gathers} onkeydown={key} />
       </div>
     {/if}
-    <button type="button" class="cat" aria-label="Rika" aria-pressed={awake} title={awake ? "Esc" : "Ctrl R"} onclick={askRika}><Cat awake={awake || waits || heard || rika.streaming} seen={pane.active} /></button>
+    <button type="button" class="cat" aria-label="Rika" aria-pressed={awake} title={awake ? "Esc" : "Ctrl R"} onclick={askRika}><Cat awake={awake || waits || heard || rika.streaming} seen={pane.active && !homeFocus.shown} /></button>
 
     <div class="edges" class:away={!quiet} inert={!quiet} aria-hidden={!quiet || undefined}>
       {#if waiting.ready}
