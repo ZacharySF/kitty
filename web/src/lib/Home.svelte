@@ -6,27 +6,27 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
   import { devicePixelRatio } from "svelte/reactivity/window";
-  import { addDays, wallParts } from "./calendar/dates";
-  import type { QuickPlan } from "./calendar/quickAdd";
+  import { addDays, dateAt, wallParts } from "./calendar/dates";
+  import { wallAt, type QuickPlan } from "./calendar/quickAdd";
   import { Records } from "./calendar/records.svelte";
+  import type { CalendarEvent } from "./calendar/types";
   import { DOT } from "./dither";
   import { Finder, type Acts, type Found as FoundRow } from "./finding.svelte";
   import Answer from "./home/Answer.svelte";
   import Cat from "./home/Cat.svelte";
-  import Due from "./home/Due.svelte";
   import Found from "./home/Found.svelte";
   import JobNews from "./home/JobNews.svelte";
   import Letter from "./home/Letter.svelte";
   import Letters from "./home/Letters.svelte";
   import Line from "./home/Line.svelte";
-  import { asks, fits, meanings, meaningWord, type Meaning } from "./home/meaning";
+  import { asks, entryIn, fits, meanings, meaningWord, type Meaning } from "./home/meaning";
   import { addMode, MODE_NAME_MAX, modeName, removeMode, tells, type HomeMode } from "./home/modes";
   import { homeModes, saveModes, useMode } from "./home/modes.svelte";
   import ModeStrip from "./home/ModeStrip.svelte";
   import { jobNews } from "./home/news.svelte";
   import Placed from "./home/Placed.svelte";
-  import Saying from "./home/Saying.svelte";
-  import type { News, Thing } from "./home/things";
+  import Rows from "./home/Rows.svelte";
+  import { laterWord, type Act, type News } from "./home/things";
   import Sky from "./home/Sky.svelte";
   import Voice from "./home/Voice.svelte";
   import { Waiting } from "./home/waiting.svelte";
@@ -44,13 +44,13 @@
   /**
    * Home: a line that waits (home/Line.svelte). What is typed anywhere on the page lands in it, and Enter does what the grey
    * word says (home/meaning.ts): into the calendar, to Rika, open what was found, or keep it as a note. Held, Space speaks to
-   * Rika. She sleeps at the foot; pressed she lifts her head, and a small line over her is hers alone. While nothing is typed
-   * the line says what waits, one thing at a time (home/Saying.svelte), and the rest of it stands at the edges: what is due,
-   * the letters Rika wrote, news about jobs.
+   * Rika. She sleeps at the foot; pressed she lifts her head, and a small line over her is hers alone. What there is to do
+   * today stands over the line, which is that list's next row (home/Rows.svelte); what comes after today is one grey line
+   * under it. The letters Rika wrote and news about jobs stand at the edges.
    */
   let { revision, acts }: { revision: number; acts: Acts } = $props();
   const pane = useWorkspaceContext();
-  const SIZES = [44, 34, 28], SMALL = [28, 22];
+  const SIZES = [44, 34, 28], ROW = [28], SMALL = [28, 22];
   /** One of the cat's dots, in px; how many of them she is high, awake; and how far her feet are from the foot of the page, in px. */
   const dot = $derived(DOT / (devicePixelRatio.current ?? 1));
   const CAT_HIGH = 95, FEET = 24;
@@ -122,10 +122,15 @@
 
   const records = new Records(() => ({ from: today, to: addDays(today, 1), zone, search: "" }));
   let busy = false;
+  /** Into the calendar: the first that is seen. */
+  async function enter({ plan, event }: Extract<Meaning, { does: "add" }>) {
+    if (!records.loaded) await records.load();
+    return records.add(plan, event);
+  }
   async function act() {
     const text = draft.text.trim(), means = meaning;
     if (!text || !means || busy || asked) return;
-    if (means.does === "note" && !chosen && finder.asking) { entered = true; return; }
+    if (means.does === "add" && means.plain && !chosen && finder.asking) { entered = true; return; }
     entered = false;
     wrong = "";
     if (means.does === "ask") return ask(text);
@@ -138,9 +143,22 @@
     busy = true;
     try {
       if (means.does === "add") {
-        // The calendar it goes into is the first that is seen.
-        if (!records.loaded) await records.load();
-        const saved = await records.add(means.plan, means.event);
+        const { plan, event } = means;
+        // What is for today stays where it was typed; what has another day is seen going there.
+        if (tells(modes.mode, activeModules.enabled).due && plan.day === today && !plan.rrule && plan.endDay <= addDays(today, 1)) {
+          // The next one can be typed meanwhile.
+          busy = false;
+          draft.text = "";
+          const put = await waiting.type(plan.title, plan.start === null ? dateAt(today).getTime() : Date.parse(wallAt(today, plan.start)), plan.start === null, async () => {
+            const saved = await enter(means);
+            if (!saved) return;
+            waiting.back = async () => { await records.undo(saved.undo_id!); if (!draft.text) draft.text = text; };
+            return event ? `event:${saved.id}:${(saved as CalendarEvent).occurrence ?? (saved as CalendarEvent).start}` : `task:${saved.id}`;
+          });
+          if (!put) { wrong = records.error || "It was not saved"; if (!draft.text) draft.text = text; }
+          return;
+        }
+        const saved = await enter(means);
         if (!saved) { wrong = records.error; return; }
         stands({ text, plan: means.plan, undo: () => records.undo(saved.undo_id!) }, PLACED);
         void upNext.load();
@@ -241,7 +259,6 @@
   const focus = () => (awake ? small : line)?.focus();
   function key(event: KeyboardEvent) {
     if (event.isComposing) return;
-    saying?.stir();
     const text = awake ? words : draft.text, plain = !event.ctrlKey && !event.metaKey && !event.altKey, chord = (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey ? event.key.toLowerCase() : "";
     if (event.key === " " && plain && !event.shiftKey && (!text || asked || hold.state !== "idle")) {
       event.preventDefault();
@@ -261,7 +278,10 @@
     }
     // Something new takes the place of what was answered.
     if (asked && ((plain && event.key.length === 1) || chord === "v")) (awake ? small : line)?.replace();
-    if (event.key === "Escape" && (awake || text || done || wrong)) {
+    if (event.key === "Escape" && !awake && !text && laterOpen) {
+      event.preventDefault();
+      laterOpen = false;
+    } else if (event.key === "Escape" && (awake || text || done || wrong)) {
       event.preventDefault();
       if (awake) return void wake(false);
       done = null;
@@ -269,7 +289,7 @@
       line?.clear();
     } else if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      if (!awake) void (text.trim() ? act() : saying?.act());
+      if (!awake) void act();
       else if (words.trim() && !asked) void ask(words.trim());
     } else if (!awake && event.key === "Tab" && plain && !event.shiftKey && all.length && !asked) {
       event.preventDefault();
@@ -279,7 +299,8 @@
       found?.focus();
     } else if (!awake && !text && plain && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       event.preventDefault();
-      saying?.step(event.key === "ArrowDown" ? 1 : -1);
+      if (event.key === "ArrowUp") list?.focus("last");
+      else if (after.length) void showLater(true);
     }
   }
   /** A letter typed with the keyboard elsewhere on the page goes into the line; the window's own keys stay the window's. */
@@ -298,6 +319,11 @@
       focus();
       return;
     }
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "z" && waiting.back && home?.contains(target) && !target.matches("input, textarea")) {
+      event.preventDefault();
+      void takeBack();
+      return;
+    }
     if (event.ctrlKey || event.metaKey || event.altKey || event.key.length !== 1 || [" ", "/", "[", "?"].includes(event.key)) return;
     if (home?.contains(target) && !target.matches("input, textarea")) focus();
   }
@@ -307,25 +333,12 @@
   const shown = $derived(meaning?.does === "ask" || asked || done ? [] : rows);
 
   // -------------------------------------------------------------- what waits
-  let saying = $state<Saying>();
-  let letters = $state<Letters>();
-  /** What the line says now: it is not at its edge meanwhile. */
-  let saysNow = $state<string | null>(null);
   let lettersOpen = $state(false);
-  /** The pointer is at an edge. */
-  let pointed = $state(false);
   let reading = $state.raw<RikaDraft | null>(null);
-  /** Nothing is typed and nothing answered: what waits has the page. */
-  const quiet = $derived(waiting.ready && !(awake ? words : draft.text) && !done && !asked && !gathers);
+  /** Nothing is typed and nothing answered: the page is his list's and what stands at the edges. */
+  const free = $derived(!(awake ? words : draft.text) && !done && !asked && !gathers);
+  const quiet = $derived(waiting.ready && free);
   $effect(() => { if (!quiet) lettersOpen = false; });
-  async function follow(thing: Thing) {
-    if (thing.kind === "due") return waiting.tick(thing.key);
-    if (thing.kind === "ask") return acts.view("rika");
-    if (thing.kind === "job") return openNews(waiting.news.find((one) => one.key === thing.key)!);
-    lettersOpen = true;
-    await tick();
-    letters?.focus();
-  }
   function openNews({ key, job }: News) {
     if (job === null) acts.view("pipeline");
     else acts.job(job);
@@ -337,7 +350,52 @@
     focus();
   }
   const dayOf = (at: number) => { const day = new Date(at); return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`; };
-  const openDue = (row: Row) => { if (row.task) location.hash = `#calendar/${dayOf(row.at)}`; else acts.view(row.view); };
+
+  // --------------------------------------------------------- what is to be done today, and later
+  let list = $state<Rows>();
+  let afterwards = $state<Rows>();
+  const before = $derived(waiting.today), after = $derived(waiting.later);
+  /** The list is known; until then the line does not stand where it would have to leave. */
+  const known = $derived(upNext.loaded || !!upNext.error || !!draft.text);
+  let high = $state(0), across = $state(0);
+  /** One row, the line for what does not fit, and the one for later; the modes' room, and the cat's air. In px. */
+  const ROW_HIGH = 44, MORE = 36, LATER = 40, HEAD = 72, AIR = 20, MOST_ROWS = 8;
+  /** Where the middle of it all is, and how far down it may go. */
+  const middle = $derived(high * (across <= 760 ? 0.38 : 0.4386)), foot = $derived(high - FEET - CAT_HIGH * dot - AIR);
+  const fit = $derived(Math.max(3, Math.min(MOST_ROWS, Math.floor((2 * Math.min(middle - HEAD, foot - middle) - ROW_HIGH - LATER) / ROW_HIGH))));
+  let unfolded = $state(false);
+  const shownRows = $derived(unfolded || before.length <= fit ? before : before.slice(0, fit));
+  /** So many rows were there when he came: the list stays where it stands while rows come and go. */
+  let stood = $state<number | null>(null);
+  $effect(() => { void modes.mode.id; stood = null; unfolded = laterOpen = false; });
+  $effect(() => { if (known && upNext.loaded && (stood === null || !before.length)) stood = Math.min(before.length, fit); });
+  const top = $derived.by(() => {
+    const rows = Math.min(before.length, fit), from = stood ?? rows;
+    const at = from ? middle - ((from + 1) * ROW_HIGH) / 2 : middle;
+    return Math.max(HEAD, Math.min(at, foot - (rows + 1) * ROW_HIGH - LATER - (before.length > fit ? MORE : 0)));
+  });
+  let laterOpen = $state(false);
+  $effect(() => { if (!after.length) laterOpen = false; });
+  async function showLater(walk: boolean) {
+    laterOpen = walk || !laterOpen;
+    if (!walk) return focus();
+    await tick();
+    afterwards?.focus("first");
+  }
+  function does(act: Act, row: Row) {
+    if (act === "done") void waiting.tick(row);
+    else if (act === "delete") void waiting.does(upNext.remove(row));
+    else if (act === "open") {
+      if (row.reminder?.job_id) acts.job(row.reminder.job_id);
+      else if (row.reminder) acts.view(row.view);
+      else location.hash = `#calendar/${dayOf(row.at)}`;
+    } else void waiting.does(upNext.put(row, act === "today" ? 0 : 1));
+  }
+  const reads = (text: string) => { const said = entryIn(text, now); return said ? meaningWord(said, now) : ""; };
+  function write(row: Row, text: string) {
+    const said = entryIn(text, now), plan = said?.plan;
+    void waiting.does(upNext.write(row, plan ? { title: plan.title, due: plan.start === null ? plan.day : new Date(wallAt(plan.day, plan.start)).toISOString() } : { title: text }));
+  }
 
   // ----------------------------------------------------------------- modes
   /** The strip of modes: to switch, or to add one. */
@@ -365,9 +423,9 @@
   }
 </script>
 
-<svelte:window onkeydown={typed} onpointerdown={(event) => { if (home?.contains(event.target as Node)) saying?.stir(); }} onkeyup={(event) => { if (event.key === " " && hold.state !== "idle") hold.up(); }} onfocusin={(event) => { if (pane.active && rests(event.target)) focus(); }} />
+<svelte:window onkeydown={typed} onkeyup={(event) => { if (event.key === " " && hold.state !== "idle") hold.up(); }} onfocusin={(event) => { if (pane.active && rests(event.target)) focus(); }} />
 
-<div class="home" bind:this={home} data-fills-window data-writes style:--dot={`${dot}px`}>
+<div class="home" bind:this={home} bind:clientHeight={high} bind:clientWidth={across} data-fills-window data-writes style:--dot={`${dot}px`} style:--top={`${top}px`}>
   <h1 class="sr-only">Home</h1>
   <header>
     <nav aria-label="Modes">
@@ -387,16 +445,29 @@
 
   <div class="room">
     <Sky foot={FEET} />
-    <div class="stand" class:away={awake} inert={awake}>
-      <Line bind:this={line} bind:text={draft.text} label="Find, write down, plan or ask" describedby="home-says" steps={SIZES} shown={done?.text ?? (awake ? undefined : said)} away={awake || !!done || gathers}
+    <div class="stand" class:away={awake || !known} inert={awake}>
+      {#if before.length}
+        <div class="today" class:dim={!free} data-on-art>
+          <div class:scrolls={unfolded} style:max-height={unfolded ? `${fit * ROW_HIGH + MORE}px` : undefined}>
+            <Rows bind:this={list} rows={shownRows} label="Today" now={upNext.now} {reads} onact={does} onwrite={write} onleave={focus} />
+          </div>
+          {#if before.length > shownRows.length}<button type="button" class="more" onclick={() => { unfolded = true; focus(); }}>{before.length - shownRows.length} more</button>{/if}
+        </div>
+      {/if}
+      <Line bind:this={line} bind:text={draft.text} label="Find, write down, plan or ask" steps={before.length ? ROW : SIZES} row={!!before.length} shown={done?.text ?? (awake ? undefined : said)} away={awake || !!done || gathers}
         word={meaning && !asked ? meaningWord(meaning, now) : ""} onword={() => { other(); focus(); }} onkeydown={key} />
-      <Saying bind:this={saying} bind:said={saysNow} things={waiting.things} steps={SIZES} silent={!quiet} elsewhere={awake || lettersOpen || !!reading} held={pointed} hasty={!!draft.text} onact={follow} />
+      {#if free && after.length}
+        <div class="after" data-on-art>
+          <button type="button" class="more" aria-expanded={laterOpen} onclick={() => void showLater(false)}>{laterWord(after.map((one) => one.row), upNext.now)}</button>
+          {#if laterOpen}<Rows bind:this={afterwards} rows={after} label="Later" later now={upNext.now} {reads} onact={does} onwrite={write} onleave={(by) => { if (by > 0) return; if (!by) laterOpen = false; focus(); }} />{/if}
+        </div>
+      {/if}
       <div class="below">
         {#if done?.plan}<Placed plan={done.plan} onopen={() => { location.hash = `#calendar/${done!.plan!.day}`; }} />
         {:else if done}<p class="kept" role="status" data-on-art><span>{noteTitle(done.text)}</span> Note <span>now</span></p>
         {:else if !awake && blocks.length}<Answer {blocks} onopen={() => acts.view("rika")} />
         {:else if shown.length}<Found bind:this={found} rows={shown} {today} onleave={focus} onpick={(row) => { draft.text = ""; row.run(); }} />{/if}
-        {#if notice && !awake}<p class="notice" role="alert" data-on-art>{notice}</p>{/if}
+        {#if (notice || upNext.error) && !awake}<p class="notice" role="alert" data-on-art>{notice || upNext.error}</p>{/if}
       </div>
     </div>
 
@@ -409,12 +480,10 @@
     {/if}
     <button type="button" class="cat" aria-label="Rika" aria-pressed={awake} title={awake ? "Esc" : "Ctrl R"} onclick={askRika}><Cat awake={awake || waits || heard || rika.streaming} seen={pane.active} /></button>
 
-    <!-- svelte-ignore a11y_no_static_element_interactions (it only notes that the pointer is there) -->
-    <div class="edges" class:away={!quiet} inert={!quiet} aria-hidden={!quiet || undefined} onpointerover={() => (pointed = true)} onpointerleave={() => (pointed = false)}>
+    <div class="edges" class:away={!quiet} inert={!quiet} aria-hidden={!quiet || undefined}>
       {#if waiting.ready}
-        <div class="upper"><Due {waiting} said={saysNow} onopen={openDue} /></div>
-        <div class="left"><JobNews {waiting} said={saysNow} onopen={openNews} /></div>
-        <div class="beside"><Letters bind:this={letters} bind:open={lettersOpen} {waiting} said={saysNow} onread={(letter) => (reading = letter)} onask={() => acts.view("rika")} /></div>
+        <div class="left"><JobNews {waiting} onopen={openNews} /></div>
+        <div class="beside"><Letters bind:open={lettersOpen} {waiting} onread={(letter) => (reading = letter)} onask={() => acts.view("rika")} /></div>
       {/if}
     </div>
   </div>
@@ -446,6 +515,10 @@
       box-shadow: 0 0 4px 3px var(--solid-void);
       content: "";
       pointer-events: none;
+    }
+    /* Row under row: the ground of one is not over the words of the next. */
+    & .stand :global([data-on-art])::before {
+      inset: 0 -12px;
     }
   }
   header {
@@ -486,11 +559,44 @@
   .room {
     position: relative;
     min-height: 100cqh;
-    padding: 43.86cqh 36px calc(64px + 95 * var(--dot)) calc(100cqw / 3 - 2px);
+    padding: var(--top) 36px calc(64px + 95 * var(--dot));
   }
   .stand {
     position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+    /* A third of the window, whatever stands in it. */
+    margin-left: calc(100cqw / 3 - 38px);
     transition: opacity 300ms ease;
+  }
+  .stand > :global(.line) {
+    justify-self: stretch;
+  }
+  .today {
+    max-width: 100%;
+    transition: opacity 300ms ease;
+  }
+  .dim {
+    opacity: 0.35;
+  }
+  .scrolls {
+    overflow: hidden auto;
+  }
+  .more {
+    display: block;
+    height: 36px;
+    padding: 0;
+    background: none;
+    color: var(--muted);
+    font: 400 17px / 36px var(--font-ui);
+  }
+  .more:hover {
+    color: var(--ink);
+  }
+  .after {
+    max-width: 100%;
+    margin-top: 4px;
   }
   .edges {
     transition: opacity 300ms ease;
@@ -566,11 +672,6 @@
   .edges > div {
     position: absolute;
   }
-  .upper {
-    top: 17px;
-    right: 36px;
-    width: min(406px, 40%);
-  }
   .left {
     bottom: 32px;
     left: 32px;
@@ -593,7 +694,7 @@
     height: 30px;
     transition: opacity 900ms ease;
   }
-  .edges :global(.thing-row.said) {
+  .edges :global(.thing-row.covered) {
     opacity: 0;
   }
   /* Nobody sees it go: it is gone when they come back. */
@@ -631,20 +732,17 @@
   @keyframes come {
     from { opacity: 0; }
   }
-  /* No corners on a phone: what is due stands over the line, the rest under it. */
+  /* No corners on a phone: they stand over the cat. */
   @media (max-width: 760px) {
     .room {
-      padding: 34cqh 20px calc(230px + 95 * var(--dot));
+      padding: var(--top) 20px calc(130px + 95 * var(--dot));
+    }
+    .stand {
+      margin-left: 0;
     }
     .talk {
       right: 20px;
       left: 20px;
-    }
-    .edges .upper {
-      top: 64px;
-      right: 20px;
-      left: 20px;
-      width: auto;
     }
     .edges :is(.left, .beside) {
       left: 20px;

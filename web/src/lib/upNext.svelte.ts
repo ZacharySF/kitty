@@ -7,6 +7,8 @@ import type { Cal, CalendarEvent } from "./calendar/types";
 import { midnight, nextRows, type Reminder, type Row, type Sources, type Task } from "./upNext";
 import { viewEnabled, type View } from "./workspace";
 
+/** Takes a change back. */
+export type Undo = () => Promise<void>;
 const REFRESH_MS = 60_000;
 const DAY = 86_400_000;
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -20,8 +22,6 @@ class UpNext {
   error = $state("");
   now = $state(Date.now());
   rows = $derived(nextRows(this.sources, this.now));
-  /** What can be ticked off. */
-  due = $derived(this.rows.filter((row) => row.task || row.reminder));
   /** Rows whose change is on its way to the server. */
   busy = new SvelteSet<string>();
   #users = 0;
@@ -78,28 +78,54 @@ class UpNext {
     if (row.launch) launchMath(row.launch);
     onview(row.view);
   }
-  /** Ticks off a task or a reminder; the next read brings back whatever the server kept. Answers with what takes it back. */
-  async finish({ key, task, reminder }: Row): Promise<(() => Promise<void>) | undefined> {
+  /** Makes one change to a row; the next read shows what the server kept. Answers with what takes it back. */
+  async #change({ key }: Row, work: () => Promise<() => Promise<unknown>>): Promise<Undo | undefined> {
     if (this.busy.has(key)) return;
     this.busy.add(key);
     try {
-      const { undo_id } = task ? await api<{ undo_id?: number }>("/calendar/tasks", { id: task.id, revision: task.revision, status: "done" })
-        : await api<{ undo_id?: undefined }>(`/reminders/${reminder!.id}/complete`, {});
+      const undo = await work();
       await this.load();
       return async () => {
-        try {
-          await (task ? api("/calendar/undo", { id: undo_id }) : api(`/reminders/${reminder!.id}/reopen`, {}));
-        } catch (cause) { this.error = (cause as Error).message; }
+        try { await undo(); } catch (cause) { this.error = (cause as Error).message; }
         await this.load();
       };
     } catch (cause) {
-      // Another window may have changed it: the list as it is now, and why the tick did not hold.
+      // Another window may have changed it: the list as it is now, and why this one did not hold.
       await this.load();
       this.error = (cause as Error).message;
     } finally {
       this.busy.delete(key);
     }
   }
+  #task = async (task: Task, change: Record<string, unknown>) => {
+    const { undo_id } = await api<{ undo_id?: number }>("/calendar/tasks", { id: task.id, revision: task.revision, ...change });
+    return () => api("/calendar/undo", { id: undo_id });
+  };
+  /** Ticks off a task or a reminder. */
+  finish = (row: Row) => this.#change(row, async () => {
+    if (row.task) return this.#task(row.task, { status: "done" });
+    const at = `/reminders/${row.reminder!.id}`;
+    await api(`${at}/complete`, {});
+    return () => api(`${at}/reopen`, {});
+  });
+  /** Puts it on the day `by` days after today; a task keeps its time. */
+  put = (row: Row, by: number) => this.#change(row, async () => {
+    const day = new Date(), was = new Date(row.at);
+    day.setDate(day.getDate() + by);
+    const date = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+    if (row.task) return this.#task(row.task, { due: row.allDay ? date : new Date(day.setHours(was.getHours(), was.getMinutes(), 0, 0)).toISOString() });
+    const at = `/reminders/${row.reminder!.id}`, { due_at } = row.reminder!;
+    await api(at, { date: new Date(`${date}T12:00`).toISOString() });
+    return () => api(at, { date: due_at });
+  });
+  /** Writes a task anew: its words, and its day or instant when one was said. */
+  write = (row: Row, change: { title: string; due?: string }) => this.#change(row, () => this.#task(row.task!, change));
+  /** Deletes it; of a repeating task, this one. */
+  remove = (row: Row) => this.#change(row, async () => {
+    if (row.task) return this.#task(row.task, { delete: true, ...(row.task.repeat_frequency ? { scope: "this" } : {}) });
+    const { reminder } = await api<{ reminder: unknown }>(`/reminders/${row.reminder!.id}/delete`, {});
+    return () => api("/reminders/restore", { reminder });
+  });
 }
 
 export const upNext = new UpNext();

@@ -10,9 +10,8 @@
    * What Rika needs a yes for, beside the cat: her questions, a line each, and how many letters she wrote. Pointed at or pressed,
    * the letters open upwards: who gets each, what about, and Send all.
    */
-  let { waiting, said, open = $bindable(), onread, onask }: {
+  let { waiting, open = $bindable(), onread, onask }: {
     waiting: Waiting;
-    said: string | null;
     open: boolean;
     /** One is to be read. */
     onread: (letter: RikaDraft) => void;
@@ -33,7 +32,7 @@
 
 <div data-on-art={waiting.asks.length || waiting.letters.length ? "" : undefined}>
   {#each waiting.asks as ask (ask.key)}
-    <button type="button" class="thing-row" class:said={said === ask.key || open} inert={said === ask.key || open} aria-hidden={said === ask.key || open || undefined} title={ask.name} onclick={onask}><b>{ask.name}</b></button>
+    <button type="button" class="thing-row" class:covered={open} inert={open} aria-hidden={open || undefined} title={ask.name} onclick={onask}><b>{ask.name}</b></button>
   {/each}
   {#if waiting.letters.length}
     <!-- svelte-ignore a11y_no_static_element_interactions (the button in it opens it by key) -->
@@ -50,7 +49,7 @@
           <button type="button" class="button primary" disabled={waiting.busy} onclick={() => void waiting.send(waiting.letters)}>Send all</button>
         </div>
       </div>
-      <button type="button" class="thing-row head" class:said={said === "letters" && !open} inert={said === "letters" && !open} aria-hidden={(said === "letters" && !open) || undefined} aria-expanded={open} onpointerenter={() => point(true)} onclick={() => { clearTimeout(timer); open = true; }}>{lettersWord(waiting.letters.length)}</button>
+      <button type="button" class="thing-row head" aria-expanded={open} onpointerenter={() => point(true)} onclick={() => { clearTimeout(timer); open = true; }}>{lettersWord(waiting.letters.length)}</button>
     </div>
   {/if}
 </div>
