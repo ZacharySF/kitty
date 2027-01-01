@@ -24,6 +24,7 @@
   import type { Notice } from "./lib/notify";
   import WorkspacePane from "./lib/WorkspacePane.svelte";
   import type { SaveStatus } from "./lib/workspaceContext.svelte";
+  import { changePage } from "./lib/pageChange";
   import { focusContext, FULLSCREEN_ATTRIBUTE, installPanelFullscreen, PANEL_FULLSCREEN_EVENT, type PanelFullscreen } from "./lib/panelFullscreen";
   import { isCloseTabShortcut } from "./lib/tabShortcut";
   import Onboarding from "./lib/Onboarding.svelte";
@@ -247,6 +248,24 @@
     let stop: (() => void) | undefined, gone = false;
     void import("./lib/ink/oldPages").then(({ readOldPages }) => { if (!gone) stop = readOldPages(); });
     return () => { gone = true; stop?.(); };
+  });
+  // ── From page to page (lib/pageChange.ts) ────────────────────────────────
+  /** The word in the sidebar that leads to the next page. */
+  let pressed: { word: Element | null; barStays: boolean } | null = null;
+  const page = $derived(`${activeId} ${isNoteKind(view) ? "notes" : view}`);
+  let pageWas = untrack(() => page), tabWas = untrack(() => activeId), stands = false;
+  // The page the window opens on does not come from another one.
+  $effect(() => { stands = !!workspace; });
+  // Before anything is drawn anew: the old page still stands.
+  $effect.pre(() => {
+    if (page === pageWas) return;
+    pageWas = page;
+    untrack(() => {
+      const main = document.getElementById("main-content"), old = paneOf(tabWas);
+      tabWas = activeId;
+      const come = stands && main && old && !leaving ? changePage(main, old, pressed?.word ?? null, pressed?.barStays ?? false) : null;
+      if (come) void tick().then(() => { const next = paneOf(activeId); if (next) come(next); });
+    });
   });
   // ── A class begins (lib/classes) ─────────────────────────────────────────
   /** The tab that gives way to the page of a class; for as long as it is seen it lies over that. */
@@ -534,7 +553,7 @@
 <a href="#main-content" class="skip-link">Skip to content</a>
 <div class="shell" style:margin-right={buildStore.editorRoom ? `${buildStore.editorRoom}px` : undefined}>
   <Sidebar bind:this={sidebar} {sections} current={view === "settings" ? view : place?.id ?? null} list={activeTab.pane?.ownList() ?? "none"} held={nextOpen || shown} {marks} unread={notifier.unread}
-    onplace={(next, inNewTab) => { if (inNewTab) newTab(next); else navigate(next); }} onsearch={find}>
+    onplace={(next, inNewTab, word, barStays) => { pressed = { word, barStays }; if (inNewTab) newTab(next); else navigate(next); void tick().then(() => (pressed = null)); }} onsearch={find}>
     {#snippet next()}{#if workspace}<NextUp bind:open={nextOpen} study={studyTools} {revision} onview={navigate} />{/if}{/snippet}
   </Sidebar>
   <main id="main-content" tabindex="-1" class:pane={![...BARE, ...PLAIN].includes(view)} class:alone={ALONE.includes(view)} class:plain={PLAIN.includes(view)}>
