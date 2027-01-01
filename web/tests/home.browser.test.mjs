@@ -338,3 +338,49 @@ describe("petals", () => {
     await context.close();
   });
 });
+
+/** Which look is on. */
+const look = (page) => page.evaluate(() => document.documentElement.dataset.theme);
+const wears = (page, id) => page.waitForFunction((id) => document.documentElement.dataset.theme === id, id, { timeout: 15_000 });
+const LOOKS = { theme: { base: "nord" }, ui: { themes: { installed: ["nord", "gruvbox", "aero"] } } };
+
+test("a look's name typed alone puts it on and the line is empty again; with more around it, it is no name", async () => {
+  const { page, problems, context } = await open({ build: LOOKS });
+  await line(page).waitFor();
+  let asked = 0;
+  page.on("request", (request) => { if (request.url().endsWith("/api/rika/messages")) asked += 1; });
+  await line(page).fill("put on gruvbox");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.documentElement.dataset.change === "rise");
+  await wears(page, "gruvbox");
+  assert.equal(await line(page).inputValue(), "");
+  await page.waitForFunction(() => !document.documentElement.dataset.change);
+  await line(page).fill("gruvbox at nine");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(300);
+  assert.equal(await look(page), "gruvbox");
+  assert.equal(asked, 0, "the name went to Rika");
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("each mode has its look: it comes out of the pressed word, and the one left remembers what it wore", async () => {
+  const { page, problems, context, prefs } = await open({ build: LOOKS });
+  const mode = (name) => page.getByRole("navigation", { name: "Modes" }).getByRole("button", { name, exact: true });
+  await mode("Work").click();
+  await prefIs(() => prefs.ui.home.mode, "work");
+  assert.equal(await look(page), "nord", "a mode that never had a look changed it");
+  await line(page).fill("kitty");
+  await page.keyboard.press("Enter");
+  await wears(page, "aero");
+  await page.waitForFunction(() => !document.documentElement.dataset.change);
+  await mode("Student").click();
+  await page.waitForFunction(() => document.documentElement.dataset.change === "spread");
+  await wears(page, "nord");
+  await page.waitForFunction(() => !document.documentElement.dataset.change);
+  await mode("Work").click();
+  await wears(page, "aero");
+  await prefIs(() => prefs.theme.base, "aero");
+  assert.deepEqual(problems, []);
+  await context.close();
+});

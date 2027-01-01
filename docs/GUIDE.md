@@ -294,7 +294,7 @@ Links you kept to a page that is now part of another still open the right one: `
 | [ · ] | The sidebar beside the page or away · the same for the page's list |
 | Ctrl + ← / → · ← / → | Next place · next tab of the page |
 | Ctrl + Tab · Ctrl + T · Ctrl + W · Ctrl + O | Next tab · new · close · every open tab |
-| Ctrl + Y | Slide through your themes; Enter keeps one, Escape goes back |
+| Ctrl + Y | Leaf through your themes; Enter keeps one, Escape goes back |
 | Ctrl + Shift + M | Every mode of Home, and more to add |
 | Ctrl + Space | Math from Home; search from anywhere else |
 
@@ -328,7 +328,10 @@ but the module selection and the model form saves as you change it.
 ### Themes
 
 Settings → Look shows the themes you keep; **Choose themes** picks which. The kept ones
-are also what Ctrl + Y slides through. **Black** is the default and needs no download;
+are also what Ctrl + Y brings up, one behind the other like records in a crate: Ctrl + Y, the
+arrows, the wheel or a drag leaf through them, the page wears the one in front, Enter keeps it and
+Escape goes back. On Home you can also say or type a theme's name, with nothing else in the
+sentence: "half blood", "put on red". Each of Home's modes keeps the theme you wore in it. **Black** is the default and needs no download;
 turning on another downloads the Themes pack once. SPEED is light by day, the rest
 dark. A theme changes colours, surfaces, corners and art, never the layout, and its text
 stays readable (WCAG AA) over its own backdrop. **Theme ornaments** turns off its marks
@@ -346,7 +349,8 @@ Nine themes show behind every page, not only behind Home:
   (`~/.local/state/skwd-theme/`).
 - **SPEED**, **c**, **red**, **pretti**, **BloodLuxe** and **half blood**: the albums' own covers.
   rika! does not come with them: the first time you turn one on, your computer fetches its cover
-  from Apple Music and keeps it in `data/looks/` in your workspace. Without a connection the theme
+  from Apple Music and keeps it in `data/looks/` in your workspace. The first time they stand in the
+  crate it fetches small ones too, for their sleeves. Without a connection the theme
   wears its colours alone and says so. SPEED is the album's light sleeve by day and the dark one by
   night, changing over ten minutes at sunrise and sunset where the sky is **seen from**.
 

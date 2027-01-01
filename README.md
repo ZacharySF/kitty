@@ -122,7 +122,7 @@ rika! opens in **Black**: white type and hairlines. There are twenty more, from 
 and Gruvbox to **Kitty**, a record sleeve from about 1999 with a different film still
 behind it every time you open it, and **The sky outside**, the real stars over you at this
 minute, behind every page. Choose the ones you like in **Settings › Look**, then
-press **Ctrl + Y** to slide through them live; Enter keeps one, Esc puts yours back.
+press **Ctrl + Y** to leaf through them live; Enter keeps one, Esc puts yours back.
 
 Set **Motion** to Lively and pages rise into place while the marker of where you are glides
 over. Everything stops if your system asks for less motion.

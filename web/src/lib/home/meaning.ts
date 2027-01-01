@@ -11,6 +11,8 @@ export type Meaning =
   | { does: "ask" }
   /** The first thing found opens. */
   | { does: "open" }
+  /** The theme of that name is put on. */
+  | { does: "wear"; look: string }
   | { does: "note" };
 
 /** Only a question or Rika's name begins like this, whatever day is in it: "what did we do in math on tuesday". */
@@ -43,20 +45,20 @@ function entryIn(text: string, now: string): Extract<Meaning, { does: "add" }> |
 
 /**
  * What `text` may mean, first what Enter does with it; Tab goes on to the next. `first` is the name of the first thing the
- * search found, `now` the wall time "YYYY-MM-DDTHH:MM".
+ * search found, `now` the wall time "YYYY-MM-DDTHH:MM", `look` the theme `text` is the name of.
  */
-export function meanings(text: string, first: string | undefined, now: string): Meaning[] {
+export function meanings(text: string, first: string | undefined, now: string, look: string | null = null): Meaning[] {
   if (!text.trim()) return [];
   const add = entryIn(text, now), open = first !== undefined && fits(first, text);
   const all: Meaning[] = [...(add ? [add] : []), { does: "ask" }, ...(open ? [{ does: "open" } as const] : []), { does: "note" }];
   const does = asks(text) ? "ask" : add ? "add" : MAY_ASK.test(text.trim()) ? "ask" : open ? "open" : "note";
-  return [...all.filter((one) => one.does === does), ...all.filter((one) => one.does !== does)];
+  return [...(look ? [{ does: "wear", look } as const] : []), ...all.filter((one) => one.does === does), ...all.filter((one) => one.does !== does)];
 }
 
 const inWords = (day: string, options: Intl.DateTimeFormatOptions) => dateAt(day).toLocaleDateString("en-US", { ...options, timeZone: "UTC" });
 /** The grey word after the caret: "Note", "Ask", "Tue 9:00"; nothing when the first thing found opens. */
 export function meaningWord(meaning: Meaning, now: string): string {
-  if (meaning.does !== "add") return { ask: "Ask", note: "Note", open: "" }[meaning.does];
+  if (meaning.does !== "add") return { ask: "Ask", note: "Note", open: "", wear: "" }[meaning.does];
   const { day, start } = meaning.plan, near = daysApart(now.slice(0, 10), day) < 7, time = start === null ? "" : clockOf(start);
   return near ? [inWords(day, { weekday: "short" }), time].filter(Boolean).join(" ") : [inWords(day, { month: "short", day: "numeric" }), time].filter(Boolean).join(", ");
 }
