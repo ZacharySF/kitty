@@ -32,8 +32,8 @@ export class Waiting {
   readonly #days = $derived.by(() => (this.#tells().due ? daysOf(upNext.rows, upNext.now) : { today: [], later: [] }));
   /** What there is to do today; one that was ticked keeps its place while it is seen. */
   readonly today = $derived.by(() => {
-    const typed = (row: Row) => !!this.#typed[row.key], rows = this.#days.today;
-    const all = this.#listed([...rows.filter((row) => !typed(row)), ...rows.filter(typed)], false), here = new Set(all.map((one) => one.id));
+    const typed = (row: Row) => !!this.#typed[row.key], order = (row: Row) => Number(this.#typed[row.key].slice(6)), rows = this.#days.today;
+    const all = this.#listed([...rows.filter((row) => !typed(row)), ...rows.filter(typed).sort((a, b) => order(a) - order(b))], false), here = new Set(all.map((one) => one.id));
     return [...all, ...(this.#tells().due ? this.#coming : []).filter((row) => !here.has(row.key)).map((row) => ({ id: row.key, row, done: false }))];
   });
   /** What can be done after today. */
