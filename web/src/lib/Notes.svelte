@@ -196,6 +196,7 @@
   import { placesOf } from "./ink/places";
   import { bendsOf, setOver } from "./ink/print";
   import { sought } from "./ink/sought.svelte";
+  import { shown } from "./rika/shown.svelte";
   import type { Room } from "./ink/marks";
   import { Asking } from "./ink/asking.svelte";
   import AskLayer from "./ink/AskLayer.svelte";
@@ -2133,6 +2134,29 @@
     if (noteMode !== "canvas") untrack(() => void setMode("canvas"));
     // While the drawing is not laid out yet it is 1 px wide. He only looks: the page stays as he left it, and Back leads out at once.
     else if (width > 1 && height > 1) untrack(() => { sought.place = null; toRoom(place.room); });
+  });
+  // Rika shows something on this page: its text or its drawing comes up, and a drawing says where the things on it stand.
+  $effect(() => {
+    const wanted = shown.page;
+    if (!wanted?.lit.length || wanted.page !== pageId || loading || !pane.active) return;
+    const mode = wanted.lit.some((name) => name.startsWith("block ")) ? "text" : "canvas";
+    if (noteMode !== mode) return untrack(() => void setMode(mode));
+    if (mode === "text" || width <= 1 || height <= 1) return;
+    const rooms = new Map(wanted.lit.flatMap((name) => {
+      const [kind, id] = name.split(" "), box = kind === "node" ? bounds(doc.elements.filter((e) => e.id === id)) : null;
+      const room = box ? { l: box.x, t: box.y, r: box.x + box.w, b: box.y + box.h } : hand.shown.find(({ line }) => String(line.id) === id)?.room;
+      return room ? [[name, room] as const] : [];
+    }));
+    if (rooms.size < wanted.lit.length) return;
+    untrack(() => {
+      const all = [...rooms.values()];
+      shown.page = null;
+      toRoom({ l: Math.min(...all.map(({ l }) => l)), t: Math.min(...all.map(({ t }) => t)), r: Math.max(...all.map(({ r }) => r)), b: Math.max(...all.map(({ b }) => b)) });
+      shown.spot = (name) => {
+        const room = rooms.get(name), own = canvas?.getBoundingClientRect();
+        return room && own ? { x: own.left + room.l * view.zoom + view.x, y: own.top + room.t * view.zoom + view.y, w: (room.r - room.l) * view.zoom, h: (room.b - room.t) * view.zoom } : null;
+      };
+    });
   });
   // What the search found on this page: while it is typed it lights up, and once it is opened the page goes to the spot.
   $effect(() => {
