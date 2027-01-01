@@ -9,7 +9,7 @@
     rows: readonly Found[];
     today: string;
     onpick: (row: Found) => void;
-    /** Up from the first one, or a letter: back to the line. */
+    /** Up from the first one, or Escape: back to the line. */
     onleave: () => void;
   } = $props();
   let list = $state<HTMLElement>();
@@ -21,6 +21,7 @@
     return calendar_id ? itemPaint({ calendar_id, subject_id, color }, calendars, subjects).color : subjectOf({ subject_id }, subjects)?.color ?? "var(--subtle)";
   };
   function key(event: KeyboardEvent) {
+    if (event.key === "Escape") { event.preventDefault(); onleave(); return; }
     const by = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
     if (!by) return;
     event.preventDefault();

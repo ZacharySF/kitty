@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { sizeFor } from "./size";
 
   /**
@@ -52,8 +52,19 @@
     if (!field || document.activeElement !== field) return;
     at = field.selectionStart === field.selectionEnd ? field.selectionEnd : null;
   }
-  // Words that come from elsewhere put the caret at their end.
-  $effect(() => { if (at !== null && at > text.length) at = text.length; });
+  /** The words as they were typed last. */
+  let typed = "";
+  function input() {
+    typed = field!.value;
+    look();
+  }
+  // Words that come from elsewhere have the caret at their end: an engine may leave it at their start.
+  $effect(() => {
+    if (text === typed) return;
+    typed = text;
+    untrack(() => { at = text.length; });
+    void tick().then(() => field?.setSelectionRange(text.length, text.length));
+  });
   onMount(() => {
     const read = () => { family = getComputedStyle(field!).fontFamily; };
     read();
@@ -68,7 +79,7 @@
 </script>
 
 <div class="line" class:middle class:quiet class:away style:--size={`${size}px`} bind:clientWidth={wide}>
-  <textarea bind:this={field} bind:value={text} rows="1" aria-label={label} aria-describedby={describedby} autocomplete="off" spellcheck="false" enterkeyhint="go" data-own-caret data-waits={text ? undefined : ""} oninput={look} {onkeydown}></textarea>
+  <textarea bind:this={field} bind:value={text} rows="1" aria-label={label} aria-describedby={describedby} autocomplete="off" spellcheck="false" enterkeyhint="go" data-own-caret data-waits={text ? undefined : ""} oninput={input} {onkeydown}></textarea>
   <div class="drawn" data-on-art={words ? "" : undefined}>
     <span class="words" aria-hidden="true">{#if caret === null}{words}{:else}{words.slice(0, caret)}{#key caret}<u></u>{/key}{words.slice(caret)}{/if}{"\u200b"}</span>{#if word}<button type="button" tabindex="-1" aria-live="polite" title="Tab" onpointerdown={(event) => event.preventDefault()} onclick={onword}>{word}</button>{/if}
   </div>

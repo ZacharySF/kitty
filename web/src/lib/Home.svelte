@@ -383,7 +383,7 @@
     <div class="stand" class:away={awake} inert={awake}>
       <Line bind:this={line} bind:text={draft.text} label="Find, write down, plan or ask" describedby="home-says" steps={SIZES} shown={done?.text ?? (awake ? undefined : said)} away={awake || !!done || gathers}
         word={meaning && !asked ? meaningWord(meaning, now) : ""} onword={() => { other(); focus(); }} onkeydown={key} />
-      <Saying bind:this={saying} bind:said={saysNow} things={waiting.things} steps={SIZES} silent={!quiet || awake || lettersOpen || !!reading} held={pointed} hasty={!!draft.text} onact={follow} />
+      <Saying bind:this={saying} bind:said={saysNow} things={waiting.things} steps={SIZES} silent={!quiet} elsewhere={awake || lettersOpen || !!reading} held={pointed} hasty={!!draft.text} onact={follow} />
       <div class="below">
         {#if done?.plan}<Placed plan={done.plan} onopen={() => { location.hash = `#calendar/${done!.plan!.day}`; }} />
         {:else if done}<p class="kept" role="status" data-on-art><span>{noteTitle(done.text)}</span> Note <span>now</span></p>
@@ -404,9 +404,11 @@
 
     <!-- svelte-ignore a11y_no_static_element_interactions (it only notes that the pointer is there) -->
     <div class="edges" class:away={!quiet} inert={!quiet} aria-hidden={!quiet || undefined} onpointerover={() => (pointed = true)} onpointerleave={() => (pointed = false)}>
-      <div class="upper"><Due {waiting} said={saysNow} onopen={openDue} /></div>
-      <div class="left"><JobNews {waiting} said={saysNow} onopen={openNews} /></div>
-      <div class="beside"><Letters bind:this={letters} bind:open={lettersOpen} {waiting} said={saysNow} onread={(letter) => (reading = letter)} onask={() => acts.view("rika")} /></div>
+      {#if waiting.ready}
+        <div class="upper"><Due {waiting} said={saysNow} onopen={openDue} /></div>
+        <div class="left"><JobNews {waiting} said={saysNow} onopen={openNews} /></div>
+        <div class="beside"><Letters bind:this={letters} bind:open={lettersOpen} {waiting} said={saysNow} onread={(letter) => (reading = letter)} onask={() => acts.view("rika")} /></div>
+      {/if}
     </div>
   </div>
   {#if reading}<Letter letter={reading} onsend={() => shut(true)} onclose={() => shut(false)} />{/if}
@@ -559,6 +561,10 @@
   }
   .edges :global(.thing-row.said) {
     opacity: 0;
+  }
+  /* Nobody sees it go: it is gone when they come back. */
+  .away :global(.thing-row) {
+    transition: none;
   }
   .edges :global(button:not(.button)) {
     display: flex;

@@ -8,13 +8,16 @@
   /**
    * What waits, said by the line itself: one thing at a time, in its own size, where one types. It goes on to the next by itself
    * while the window is in front; after two rounds it rests on the most urgent one until one does something. `said` is the one
-   * that stands there now.
+   * that stands there, or
+   * will as soon as the line is free.
    */
-  let { things, steps, silent, held, hasty, said = $bindable(), onact }: {
+  let { things, steps, silent, elsewhere, held, hasty, said = $bindable(), onact }: {
     things: readonly Thing[];
     steps: readonly number[];
     /** The place is taken: something is typed, or stands there. */
     silent: boolean;
+    /** One is at the things at the edges, or with Rika: all of them stand at their edges. */
+    elsewhere: boolean;
     /** The pointer is at the things at the edges: none of them goes now. */
     held: boolean;
     /** It makes room for a letter that is typed. */
@@ -32,8 +35,8 @@
   let taken = $state<string | null>(null);
   let front = $state(document.hasFocus() && !document.hidden);
   let wide = $state(0), family = $state("");
-  const now = $derived(silent ? null : things[Math.max(0, onward(things, key, at, 0))] ?? null);
-  $effect(() => { said = now?.key ?? null; });
+  const next = $derived(elsewhere ? null : things[Math.max(0, onward(things, key, at, 0))] ?? null), now = $derived(silent ? null : next);
+  $effect(() => { said = next?.key ?? null; });
   function go(by: 1 | -1, ms: number) {
     at = Math.max(0, onward(things, now?.key ?? key, at, by));
     key = things[at]?.key ?? null;
