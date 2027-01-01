@@ -95,8 +95,6 @@
   let chosen = $state<Meaning["does"] | null>(null);
   const meaning = $derived(all.find((one) => one.does === chosen) ?? all[0]);
   const other = () => { if (meaning) chosen = all[(all.indexOf(meaning) + 1) % all.length].does; };
-  /** Enter was pressed before everything had answered: a thing of that name comes before a note. */
-  let entered = $state(false);
   /** What went wrong with the last thing done here. */
   let wrong = $state("");
 
@@ -130,8 +128,6 @@
   async function act() {
     const text = draft.text.trim(), means = meaning;
     if (!text || !means || busy || asked) return;
-    if (means.does === "add" && means.plain && !chosen && finder.asking) { entered = true; return; }
-    entered = false;
     wrong = "";
     if (means.does === "ask") return ask(text);
     if (means.does === "open") {
@@ -169,7 +165,6 @@
     } catch (cause) { wrong = (cause as Error).message; }
     finally { busy = false; }
   }
-  $effect(() => { if (entered && !finder.asking) untrack(() => void act()); });
 
   // ------------------------------------------------------------------ Rika
   /** She is up, and her small line takes what is typed. */
@@ -206,7 +201,6 @@
     const text = awake ? words : draft.text;
     untrack(() => {
       chosen = null;
-      entered = false;
       if (asked && text !== asked.text) asked = null;
       if (text) { done = null; wrong = ""; }
     });

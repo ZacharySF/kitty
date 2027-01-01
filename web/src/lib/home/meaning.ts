@@ -6,8 +6,8 @@ import { parseQuickEvent } from "../calendar/quickParse.ts";
 import { timeWord } from "./things.ts";
 
 export type Meaning =
-  /** Into the calendar: an event, or a to-do when it has no time. `plain` words name no day: they are for today. */
-  | { does: "add"; plan: QuickPlan; event: boolean; plain?: true }
+  /** Into the calendar: an event, or a to-do when it has no time. Words that name no day are for today. */
+  | { does: "add"; plan: QuickPlan; event: boolean }
   /** To Rika. */
   | { does: "ask" }
   /** The first thing found opens. */
@@ -52,7 +52,7 @@ export function meanings(text: string, first: string | undefined, now: string): 
   const words = text.trim(), today = now.slice(0, 10);
   // Several lines are no name of something to do.
   const plain: Meaning | null = add || words.includes("\n") ? null
-    : { does: "add", plain: true, event: false, plan: { title: words, day: today, start: null, end: null, whole: false, endDay: addDays(today, 1), where: "", rrule: "", repeat: "" } };
+    : { does: "add", event: false, plan: { title: words, day: today, start: null, end: null, whole: false, endDay: addDays(today, 1), where: "", rrule: "", repeat: "" } };
   const entry = add ?? plain;
   const all: Meaning[] = [...(entry ? [entry] : []), { does: "ask" }, ...(open ? [{ does: "open" } as const] : []), { does: "note" }];
   const does = asks(text) ? "ask" : add ? "add" : MAY_ASK.test(words) ? "ask" : open ? "open" : plain ? "add" : "note";

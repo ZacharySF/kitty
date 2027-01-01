@@ -262,16 +262,14 @@ test("the letters open at a press; one is read before it goes, Send all sends th
   const { page, problems, context } = await open({ setup });
   await page.getByRole("button", { name: "2 letters to send" }).click();
   const letters = list(page, "Letters to send");
-  await letters.getByRole("button", { name: "jordan.lee Problem set" }).waitFor();
+  await letters.getByRole("button", { name: "jordan.lee Problem set" }).click();
   assert.deepEqual(sent, []);
-  await page.keyboard.press("Enter");
   const letter = page.getByRole("region", { name: "Letter to jordan.lee@studygroup.example" });
   await letter.getByText("Thank you!").waitFor();
   await page.keyboard.press("Enter");
   assert.deepEqual(sent, [], "Enter sent a letter");
   await page.keyboard.press("Escape");
   await letter.waitFor({ state: "detached" });
-  await page.keyboard.press("Enter");
   await page.getByRole("button", { name: "Send all" }).click();
   await letters.waitFor({ state: "detached" });
   assert.deepEqual(sent, ["send m1", "send m2"]);
