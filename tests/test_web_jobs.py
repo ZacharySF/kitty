@@ -150,7 +150,7 @@ def test_pipeline_funnel_counts_stages_reached_and_closed_per_track(app, workspa
     tracks = {entry["track"]: entry for entry in app.get_json(workspace.conn, "/api/pipeline/funnel", {})["tracks"]}
     assert set(tracks) == {first, second, None}
     assert [(stage["label"], stage["reached"], stage["now"]) for stage in tracks[first]["stages"]] == [
-        ("Applied", 2, 0), ("Assessment", 1, 0), ("Interview", 1, 1), ("Offer", 0, 0),
+        ("Applied", 2, 0), ("Test", 1, 0), ("Interview", 1, 1), ("Offer", 0, 0),
     ]
     assert tracks[first]["closed"] == {"rejected": 1, "ghosted": 0, "withdrawn": 0}
     assert [stage["reached"] for stage in tracks[second]["stages"]] == [1, 0, 0, 0]

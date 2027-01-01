@@ -231,7 +231,7 @@ fn funnel(conn: &Connection, track: Option<&str>) -> Done<Value> {
     }))
 }
 
-/// `GET /api/pipeline`: `pipeline.board` (stalest first; withdrawn is a column only when there are any) and the funnel.
+/// `GET /api/pipeline`: `pipeline.board` (stalest first, each with its moves; withdrawn is a column only when there are any) and the funnel.
 fn pipeline(env: &Env, call: &Call) -> Done<Value> {
     if !call.only(&["track"]) {
         return Err(fail(400, "Unknown pipeline parameter"));
@@ -267,6 +267,18 @@ SELECT a.id            AS application_id,
         Some(track) => rows(env.conn, &sql, [track])?,
         None => rows(env.conn, &sql, [])?,
     };
+    // Every move that happened: a waiting mail proposal never did, nor did what was undone.
+    let mut moves: std::collections::HashMap<i64, Vec<Value>> = std::collections::HashMap::new();
+    for found in rows(env.conn, "
+SELECT application_id, to_status, occurred_at FROM status_events
+ WHERE state = 'confirmed' AND undoes_event_id IS NULL
+   AND id NOT IN (SELECT undoes_event_id FROM status_events
+                   WHERE state = 'confirmed' AND undoes_event_id IS NOT NULL)
+ ORDER BY occurred_at, id", [])? {
+        let get = |key: &str| found.get(key).cloned().ok_or_else(internal);
+        let id = get("application_id")?.as_i64().ok_or_else(internal)?;
+        moves.entry(id).or_default().push(json!({"to_status": get("to_status")?, "occurred_at": get("occurred_at")?}));
+    }
     let mut columns: Map<String, Value> = PIPELINE_STATUSES.iter().map(|status| ((*status).to_owned(), json!([]))).collect();
     for card in found {
         let get = |key: &str| card.get(key).cloned().ok_or_else(internal);
@@ -281,6 +293,7 @@ SELECT a.id            AS application_id,
             "title": get("title")?, "status": get("status")?, "track": get("track")?, "resume_label": get("resume_label")?,
             "applied_at": get("applied_at")?, "last_activity_at": activity, "days_since_change": days,
             "next_action_at": get("next_action_at")?, "has_proposals": crate::ported::py::truthy(&get("has_proposals")?),
+            "moves": moves.remove(&get("application_id")?.as_i64().ok_or_else(internal)?).unwrap_or_default(),
         });
         let status = get("status")?.as_str().ok_or_else(internal)?.to_owned();
         columns.entry(status).or_insert_with(|| json!([])).as_array_mut().ok_or_else(internal)?.push(value);

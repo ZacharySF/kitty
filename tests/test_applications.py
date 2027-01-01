@@ -114,6 +114,27 @@ def test_board_and_funnel_reflect_current_status(workspace):
     assert funnel.total == 3 and funnel.advance_rate == 2 / 3
 
 
+def test_a_card_lists_the_moves_that_happened(workspace):
+    job = _job(workspace)
+    application = applications_core.record_application(workspace.conn, job.id, applied_at="2026-09-01T12:00:00Z")
+    day = iter(range(2, 10))
+
+    def move(status, **extra):
+        applications_core.set_status(workspace.conn, application.id, status, occurred_at=f"2026-09-{next(day):02}T12:00:00Z", **extra)
+
+    move("oa")
+    move("offer")
+    applications_core.undo_last_status(workspace.conn, application.id)  # the offer was a slip
+    move("interview")
+    move("rejected", source="gmail", state="proposed")  # an email nobody has confirmed
+    card = pipeline_core.board(workspace.conn)["interview"][0]
+    assert card.moves == [
+        {"to_status": "applied", "occurred_at": "2026-09-01T12:00:00Z"},
+        {"to_status": "oa", "occurred_at": "2026-09-02T12:00:00Z"},
+        {"to_status": "interview", "occurred_at": "2026-09-04T12:00:00Z"},
+    ]
+
+
 def test_stage_reach_counts_how_far_each_application_got(workspace):
     def apply(index, *moves, track="embedded"):
         job = _job(workspace, company=f"Reach Co {index}", url=f"https://example.invalid/reach/{index}")
