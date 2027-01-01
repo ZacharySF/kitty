@@ -81,13 +81,12 @@
     transform: none;
     pointer-events: auto;
   }
-  ul {
+  /* Wider than its words, or it would cut the ring around them. */
+  .letters .up ul {
     max-height: calc(100cqh - 260px);
+    margin-inline: -4px;
+    padding-inline: 4px;
     overflow: hidden auto;
-  }
-  /* The list would cut a ring around them. */
-  li button {
-    outline-offset: -2px;
   }
   :global(:root body) .up .button.primary {
     height: 26px;
