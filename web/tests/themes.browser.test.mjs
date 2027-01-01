@@ -286,7 +286,7 @@ describe("a theme leaves the layout alone", () => {
 describe("theme motion yields to Reduce motion", () => {
   /** Motion probes: the motion token, a fresh bloom on the tick, the art's ambient animation. */
   async function motion(page) {
-    await page.waitForFunction((albums) => !albums.includes(document.documentElement.dataset.theme) || document.querySelector(".theme-art canvas"), ALBUMS);
+    await page.waitForFunction((albums) => !albums.includes(document.documentElement.dataset.theme) || document.querySelector(".theme-art :is(canvas, img)"), ALBUMS);
     await page.locator("[data-tick]").uncheck();
     await page.locator("[data-tick]").check();
     return page.evaluate(() => {
@@ -416,13 +416,13 @@ describe("an album theme swaps its art, figure and loader without a reload", () 
 });
 
 describe("the album themes wear their covers (server/src/looks/covers.rs; here, a fetch never reaches a real network: tests/buildStub.js stands in for it with a made-up 1x1 picture)", () => {
-  /** Whether the theme's own art has something painted: a canvas inside its `.theme-art` layer. */
-  const hasArt = (page, id) => page.evaluate((theme) => !!document.querySelector(`[data-theme-art="${theme}"] canvas`), id);
+  /** Whether the theme's own art has something painted: a canvas or a picture inside its `.theme-art` layer. */
+  const hasArt = (page, id) => page.evaluate((theme) => !!document.querySelector(`[data-theme-art="${theme}"] :is(canvas, img)`), id);
 
   for (const id of ALBUMS) {
     test(`${id}: the right cover is fetched once (GET 404, POST, GET 200) and shown as its art`, async () => {
       const { page, problems, context } = await harness(id, { covers: { [id]: "missing" } });
-      await page.waitForFunction((theme) => document.querySelector(`[data-theme-art="${theme}"] canvas`), id, { timeout: 5000 });
+      await page.waitForFunction((theme) => document.querySelector(`[data-theme-art="${theme}"] :is(canvas, img)`), id, { timeout: 5000 });
       assert.ok(await hasArt(page, id), `${id}: the cover is painted`);
       const posts = await page.evaluate(() => window.harnessBuild.coverPosts);
       assert.deepEqual(Object.entries(posts).filter(([, times]) => times), [[id, 1]], "fetched exactly once, and no other");
@@ -433,7 +433,7 @@ describe("the album themes wear their covers (server/src/looks/covers.rs; here, 
 
     test(`${id}: a cover already kept from a run before is read once and never posted ("asks nobody")`, async () => {
       const { page, problems, context } = await harness(id, { covers: { [id]: "kept" } });
-      await page.waitForFunction((theme) => document.querySelector(`[data-theme-art="${theme}"] canvas`), id, { timeout: 5000 });
+      await page.waitForFunction((theme) => document.querySelector(`[data-theme-art="${theme}"] :is(canvas, img)`), id, { timeout: 5000 });
       const posts = await page.evaluate(() => window.harnessBuild.coverPosts);
       assert.equal(posts[id] ?? 0, 0, `${id}: never posted, it was already kept`);
       assert.deepEqual(problems, []);
@@ -466,7 +466,7 @@ describe("the album themes wear their covers (server/src/looks/covers.rs; here, 
       // Switching away and back remounts Art/EmptyArt/LoaderArt, so their effect calls `cover.load()` again.
       await switchTheme(page, "blossom");
       await switchTheme(page, id);
-      await page.waitForFunction((theme) => document.querySelector(`[data-theme-art="${theme}"] canvas`), id, { timeout: 5000 });
+      await page.waitForFunction((theme) => document.querySelector(`[data-theme-art="${theme}"] :is(canvas, img)`), id, { timeout: 5000 });
       assert.ok(await hasArt(page, id), `${id}: the retry painted the cover`);
       assert.deepEqual(problems, []);
       await context.close();
@@ -557,7 +557,7 @@ describe("art behind every page stops while hidden, with less motion, or while i
     // The one picture it opens on is painted before this patch installs (it is still from the start), so the
     // count below starts at, and must stay, 0; the picture itself is shown by the canvas having real pixels.
     const nonBlack = await page.evaluate(() => {
-      const canvas = document.querySelector(".theme-art canvas");
+      const canvas = document.querySelector(".theme-art :is(canvas, img)");
       const { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
       for (let index = 0; index < data.length; index += 4) if (data[index] || data[index + 1] || data[index + 2]) return true;
       return false;

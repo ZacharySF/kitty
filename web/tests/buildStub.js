@@ -69,7 +69,7 @@ export function createBuildStub(initial = {}) {
         const { theme } = JSON.parse(init.body);
         stub.coverPosts[theme] = (stub.coverPosts[theme] ?? 0) + 1;
         if (stub.covers[theme] === "offline") return json({ error: "The cover could not be fetched: Apple Music cannot be reached" }, 502);
-        if (stub.covers[theme] === "missing") stub.covers[theme] = "kept";
+        if (stub.covers[theme] !== "broken") stub.covers[theme] = "kept";
         return json({ kept: true });
       }
       return null;

@@ -8,7 +8,7 @@
 // Run: node --experimental-strip-types --test tests/worn.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { dressed, wornColours } from "../src/lib/themes/worn.ts";
+import { dressed, wornColour, wornColours } from "../src/lib/themes/worn.ts";
 
 /** His six classes' own colours, in the themes' own order of places: white, yellow, pink, violet, green, blue. */
 const OWN = ["#f2f2f2", "#f3d27a", "#ee9ab0", "#b9b0f0", "#86cbb0", "#8ab4f8"];
@@ -101,4 +101,8 @@ test("a class keeps its colour whatever order a list has it in, and what was giv
   assert.deepEqual(byId(dressed([...classes].reverse(), six)), byId(shown));
   assert.deepEqual(shown.map((one) => one.name), ["a", "b", "c"], "in the order they came in");
   assert.deepEqual(classes, given);
+});
+
+test("an event with a colour of its own and no class is shown as a class of that colour would be", () => {
+  assert.deepEqual(OWN.map((own) => wornColour(own, C)), C);
 });

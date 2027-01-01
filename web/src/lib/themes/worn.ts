@@ -40,6 +40,9 @@ export function wornColours(own: readonly string[], graph: readonly string[]): s
   return worn;
 }
 
+/** The colour of `graph` a thing with a colour of its own (`#rrggbb`) and no class is shown in: the one a class of that colour alone would have. */
+export const wornColour = (own: string, graph: readonly string[]): string => wornColours([own], graph)[0];
+
 /** `classes`, all there are, in the colours of `graph` they are shown in. The oldest choose first, wherever the list comes from. */
 export function dressed<T extends { id: number; color: string }>(classes: readonly T[], graph: readonly string[]): T[] {
   const oldest = [...classes].sort((a, b) => a.id - b.id), worn = wornColours(oldest.map((one) => one.color), graph);
