@@ -386,7 +386,7 @@ describe("Goals view", () => {
 describe("Morning brief", () => {
   test("Ctrl K offers Morning brief, whose lines open their goals, and Goals", async () => {
     const { page, problems, context } = await open("#today");
-    await page.locator(".home .stand").waitFor({ timeout: 60_000 });
+    await page.locator("#main-content .home .stand").waitFor({ timeout: 60_000 });
     await (await openSearch(page)).fill("Morning brief");
     await page.keyboard.press("Enter");
     const { brief } = await call("/rika/brief");
@@ -394,7 +394,7 @@ describe("Morning brief", () => {
     await page.getByRole("heading", { name: brief.items[0].goal_title, level: 2 }).waitFor({ timeout: 30_000 });
     assert.ok(page.url().includes(`#goals/${brief.items[0].goal_id}`), page.url());
     await page.evaluate(() => { location.hash = "#today"; });
-    await page.locator(".home .stand").waitFor();
+    await page.locator("#main-content .home .stand").waitFor();
     await (await openSearch(page)).fill("Goals");
     await page.keyboard.press("Enter");
     await goalList(page).waitFor();
