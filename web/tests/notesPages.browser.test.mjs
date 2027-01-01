@@ -37,11 +37,14 @@ async function makePage(page, name) {
   await page.keyboard.press("Control+s");
   await row(page, name).waitFor();
 }
-/** Notes on the day's page, which every fresh workspace can make. */
-async function onPage(options = {}) {
+/** The day's page, which every fresh workspace can make. */
+async function dayPage() {
   const day = new Date(), date = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
-  const { id } = await app.kitty.request("/notes/daily", { date });
-  const opened = await open(`notes/${id}`, { viewport: DESKTOP, ...options });
+  return (await app.kitty.request("/notes/daily", { date })).id;
+}
+/** Notes on it. */
+async function onPage(options = {}) {
+  const opened = await open(`notes/${await dayPage()}`, { viewport: DESKTOP, ...options });
   await title(opened.page).waitFor();
   return opened;
 }
@@ -433,6 +436,23 @@ describe("nothing is lost or in the way", () => {
   const hash = (page) => page.evaluate(() => location.hash);
   /** Every save fails from now on. */
   const failSaves = (page) => page.route("**/api/**", (route) => route.request().method() === "POST" ? route.fulfill({ status: 500, json: { error: "Synthetic failure" } }) : route.fallback());
+
+  test("left while its page is on its way, Notes does not bring the window back when it arrives", async () => {
+    const id = await dayPage(), asked = Promise.withResolvers(), held = Promise.withResolvers();
+    const { page, problems, context } = await open(`notes/${id}`, { viewport: DESKTOP, setup: (context) =>
+      context.route(`**/api/notes/pages/${id}`, async (route) => { asked.resolve(); await held.promise; await route.continue(); }) });
+    await asked.promise;
+    await page.evaluate(() => { location.hash = "#calendar"; });
+    await list(page).waitFor({ state: "detached" });
+    const arrived = page.waitForResponse(`**/api/notes/pages/${id}/blocks`);
+    held.resolve();
+    await (await arrived).finished();
+    await page.waitForTimeout(300);
+    assert.equal(await hash(page), "#calendar", "Notes took the window back");
+    assert.equal(await list(page).count(), 0);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
 
   test("a quick note that can never be saved asks once, and Discard lets the move go on", async () => {
     const gone = await quick("Gone elsewhere"), { page, problems, context } = await onPage();
