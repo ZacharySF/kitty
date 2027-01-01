@@ -74,6 +74,8 @@
   let moving = false;
   /** What App was last told, which comes back as the address. */
   let told = "";
+  /** It has gone from the screen: what was still on its way then opens nowhere, and the address is another page's. */
+  let left = false;
   /** What was asked for last; it is where a move under way ends. */
   let wanted: Shown | null = null;
   async function go(next: Shown) {
@@ -120,6 +122,7 @@
   $effect(() => { if (stuck && !page?.hasUnsavedChanges()) stuck("stay"); });
   const titleOf = (kind: NoteKind, id: number | "class" | null) => written.items.find((item) => item.kind === kind && item.id === id)?.title ?? "";
   function report(kind: NoteKind, id: number | "class" | null, title = titleOf(kind, id)) {
+    if (left) return;
     told = `${kind}/${id}`;
     if (typeof id === "number") try { localStorage.setItem(LAST, `${kind}/${id}`); } catch { /* Opens the newest next time. */ }
     onitem(kind, id, shownTitle(title));
@@ -336,7 +339,7 @@
     const stop = written.follow(onBlockChange);
     const screen = () => (full = stage?.hasAttribute(FULLSCREEN_ATTRIBUTE) ?? false);
     window.addEventListener(PANEL_FULLSCREEN_EVENT, screen);
-    return () => { clearInterval(day); clearTimeout(undoTimer); stop(); window.removeEventListener(PANEL_FULLSCREEN_EVENT, screen); };
+    return () => { left = true; clearInterval(day); clearTimeout(undoTimer); stop(); window.removeEventListener(PANEL_FULLSCREEN_EVENT, screen); };
   });
   const changed = (kind: NoteKind) => () => void written.load(kind);
   const given = (at: Shown) => ({ open: at.open, fresh: at.fresh, onopened: (id: number | null, title: string) => opened(at.kind, id, title), onchanged: changed(at.kind) });
