@@ -1,0 +1,63 @@
+/* The themes with an album's cover: pages and cards are smoked glass over it, and words that stand straight on it get
+   darkness from behind, soft and without an edge. Measured: over c 16% of black is enough for white words, over
+   BloodLuxe's brightest twentieth 52%. */
+:root:is([data-theme="c"], [data-theme="bloodluxe"]) {
+  --page-line: var(--hairline);
+  --page-fill: var(--surface-fill);
+  --list-shade: none;
+  --halo: none;
+  --study-fill: color-mix(in srgb, var(--solid-void) var(--smoke), transparent);
+  --shade: color-mix(in srgb, var(--solid-void) var(--veil), transparent);
+  /* Small words in a corner need more of it. */
+  --shade-small: color-mix(in srgb, var(--solid-void) calc(var(--veil) + 16%), transparent);
+  --hairline: color-mix(in srgb, var(--ink) 14%, transparent);
+}
+:root[data-theme="c"] {
+  --smoke: 82%;
+  --veil: 66%;
+}
+:root[data-theme="bloodluxe"] {
+  --smoke: 80%;
+  --veil: 70%;
+}
+/* The cover is faint on some pages and out on an empty one: the desktop does not shine through then. */
+:root:is([data-theme="c"], [data-theme="bloodluxe"])[data-window="transparent"]:not([data-surface="quick-note"]) {
+  background: var(--solid-void);
+}
+:root:is([data-theme="c"], [data-theme="bloodluxe"]):not([data-panel-fullscreen]) main {
+  /* A drawn page stays nearly black: what is written on it leads. */
+  & .canvas-stage {
+    background: color-mix(in srgb, var(--solid-void) 88%, transparent);
+  }
+  & .calendar {
+    background:
+      linear-gradient(90deg, var(--shade-small) 0 58px, transparent 150px),
+      linear-gradient(180deg, var(--shade) 0 92px, transparent 170px),
+      linear-gradient(0deg, var(--shade) 0 52px, transparent 120px);
+  }
+  /* What a page marks as words that stand straight on the art (contract.ts `through`). */
+  & [data-on-art] {
+    position: relative;
+    isolation: isolate;
+  }
+  & [data-on-art]::before {
+    position: absolute;
+    inset: 8px 0;
+    z-index: -1;
+    border-radius: 30px;
+    background: var(--shade);
+    box-shadow: 0 0 44px 40px var(--shade);
+    content: "";
+    pointer-events: none;
+  }
+  /* Home's modes. The corner's darkness keeps to the window, past the edge of what scrolls. */
+  & .home > header::before {
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: -1;
+    height: 120px;
+    background: radial-gradient(250px 80px at 100px 30px, var(--shade-small) 0 62%, transparent 100%);
+    content: "";
+    pointer-events: none;
+  }
+}

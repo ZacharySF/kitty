@@ -31,25 +31,29 @@
   const who = ({ to }: RikaDraft) => to.split("@")[0];
 </script>
 
-{#each waiting.asks as ask (ask.key)}
-  <button type="button" class="thing-row" class:said={said === ask.key || open} inert={said === ask.key || open} aria-hidden={said === ask.key || open || undefined} data-on-art title={ask.name} onclick={onask}><b>{ask.name}</b></button>
-{/each}
-{#if waiting.letters.length}
-  <!-- svelte-ignore a11y_no_static_element_interactions (the button in it opens it by key) -->
-  <div class="letters" class:open onpointerenter={() => { if (open) point(true); }} onpointerleave={() => point(false)}>
-    <div class="up" inert={!open} aria-hidden={!open || undefined} bind:this={list}>
-      <ul aria-label="Letters to send">
-        {#each waiting.letters as letter (letter.id)}
-          <li class="thing-row" animate:flip={{ duration: still() ? 0 : 500 }} in:fade={{ duration: still() ? 0 : 400 }} out:fly={{ x: 60, duration: still() ? 0 : 500 }}>
-            <button type="button" title={letter.to} onclick={() => onread(letter)}><b>{who(letter)}</b><small>{letter.subject.replace(/^Re:\s*/i, "")}</small></button>
-          </li>
-        {/each}
-      </ul>
-      <button type="button" class="button primary" disabled={waiting.busy} onclick={() => void waiting.send(waiting.letters)}>Send all</button>
+<div data-on-art={waiting.asks.length || waiting.letters.length ? "" : undefined}>
+  {#each waiting.asks as ask (ask.key)}
+    <button type="button" class="thing-row" class:said={said === ask.key || open} inert={said === ask.key || open} aria-hidden={said === ask.key || open || undefined} title={ask.name} onclick={onask}><b>{ask.name}</b></button>
+  {/each}
+  {#if waiting.letters.length}
+    <!-- svelte-ignore a11y_no_static_element_interactions (the button in it opens it by key) -->
+    <div class="letters" class:open onpointerenter={() => { if (open) point(true); }} onpointerleave={() => point(false)}>
+      <div class="up" inert={!open} aria-hidden={!open || undefined} bind:this={list}>
+        <div data-on-art>
+          <ul aria-label="Letters to send">
+            {#each waiting.letters as letter (letter.id)}
+              <li class="thing-row" animate:flip={{ duration: still() ? 0 : 500 }} in:fade={{ duration: still() ? 0 : 400 }} out:fly={{ x: 60, duration: still() ? 0 : 500 }}>
+                <button type="button" title={letter.to} onclick={() => onread(letter)}><b>{who(letter)}</b><small>{letter.subject.replace(/^Re:\s*/i, "")}</small></button>
+              </li>
+            {/each}
+          </ul>
+          <button type="button" class="button primary" disabled={waiting.busy} onclick={() => void waiting.send(waiting.letters)}>Send all</button>
+        </div>
+      </div>
+      <button type="button" class="thing-row head" class:said={said === "letters" && !open} inert={said === "letters" && !open} aria-hidden={(said === "letters" && !open) || undefined} aria-expanded={open} onpointerenter={() => point(true)} onclick={() => { clearTimeout(timer); open = true; }}>{lettersWord(waiting.letters.length)}</button>
     </div>
-    <button type="button" class="thing-row head" class:said={said === "letters" && !open} inert={said === "letters" && !open} aria-hidden={(said === "letters" && !open) || undefined} aria-expanded={open} data-on-art onpointerenter={() => point(true)} onclick={() => { clearTimeout(timer); open = true; }}>{lettersWord(waiting.letters.length)}</button>
-  </div>
-{/if}
+  {/if}
+</div>
 
 <style>
   .letters {

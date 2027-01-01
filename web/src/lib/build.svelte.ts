@@ -14,6 +14,7 @@ import { onLive, type LiveMessage } from "./live";
 import { applyAppearance } from "./appearance";
 import { applyBuildLook } from "./themes";
 import type { ThemeId } from "./themes/catalog";
+import { desktop } from "./themes/desktopLook.svelte";
 
 class BuildStore {
   /** False until the first load answered (or failed). */
@@ -59,12 +60,13 @@ export function onBuildChange(listener: (next: Build, previous: Build) => void):
 
 let appliedLook = "";
 let lookReady: Promise<void> = Promise.resolve();
-function applyLook() {
+/** `anew`: the theme's own colours are other ones, though the build names the same theme. */
+function applyLook(anew = false) {
   applyAppearance(buildStore.build.ui.appearance);
   void setAnimations(buildStore.build.ui.animations.on);
   const look = buildStore.preview ?? buildStore.build.theme;
   const key = JSON.stringify([look, buildStore.safe]);
-  if (key === appliedLook) return;
+  if (key === appliedLook && !anew) return;
   appliedLook = key;
   lookReady = applyBuildLook(look, buildStore.safe);
 }
@@ -138,9 +140,12 @@ export async function loadBuild(): Promise<void> {
         reloadBuild().catch((cause) => { buildStore.error = `Could not load the build: ${(cause as Error).message}`; });
     });
   }
+  // Asked beside the build: the theme Your desktop is right at the first paint, and is offered only where there is a look.
+  const look = desktop.follow(() => { if ((buildStore.preview ?? buildStore.build.theme).base === "desktop") applyLook(true); });
   try {
     const data = await api<BuildResponse>("/build");
     adopt(data);
+    if (data.build.theme.base === "desktop") await look;
     buildStore.history = data.history;
     buildStore.error = "";
     await moveLegacy(data.local_preferences_moved);

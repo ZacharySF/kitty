@@ -436,7 +436,7 @@
   let saving: Promise<void> | null = null,
     viewSaving: Promise<void> | null = null;
   // The page is the theme's flat void colour; syncColors follows theme switches.
-  let ink = $state(CANVAS_INK), paper = $state(getComputedStyle(document.documentElement).getPropertyValue("--solid-void").trim()), accent = $state("");
+  let ink = $state(CANVAS_INK), paper = $state(getComputedStyle(document.documentElement).getPropertyValue("--solid-void").trim()), accent = $state(""), seeThrough = $state(false);
   const images = new Map<string, HTMLImageElement>(),
     pointers = new Map<number, Point>();
   // Pen mode is the build's `ui.notes.pen_only`.
@@ -2297,6 +2297,7 @@
       ink=style.getPropertyValue("--ink").trim()||CANVAS_INK;
       paper=style.getPropertyValue("--solid-void").trim();
       accent=style.getPropertyValue("--accent").trim();
+      seeThrough=document.documentElement.hasAttribute("data-theme-through");
       if(color===previous||color===CANVAS_INK)color=ink;
     };
     syncColors();window.addEventListener("kitty:theme",syncColors);
@@ -2435,7 +2436,7 @@
       scene ??= new Scene(canvas, requestPaint);
       slides.take(doc.slides ?? NO_SLIDES, !lightPaper(paper));
       slides.look(shown, width, height, ratio);
-      scene.paint(pagePainter(show?.doc ?? doc, images, ink, paper, imageEpoch, { slides: slides.shown, shade: shadeOf, turn, age: ageOf, again }), shown, width, height, ratio);
+      scene.paint(pagePainter(show?.doc ?? doc, images, ink, paper, imageEpoch, { slides: slides.shown, shade: shadeOf, turn, age: ageOf, again, open: seeThrough }), shown, width, height, ratio);
       again = undefined;
       if (wetCanvas.width !== canvas.width || wetCanvas.height !== canvas.height) { wetCanvas.width = canvas.width; wetCanvas.height = canvas.height; }
     }
@@ -2456,7 +2457,7 @@
   });
   $effect(() => {
     // Every change to the page is another `doc`; the wet stroke asks for pictures itself.
-    void [doc, view, width, height, ink, paper, imageEpoch, canvas, wetCanvas, pageId, noteMode, pane.active];
+    void [doc, view, width, height, ink, paper, seeThrough, imageEpoch, canvas, wetCanvas, pageId, noteMode, pane.active];
     requestPaint();
   });
   /** What is picked, and the loop that is being drawn, over the page in screen pixels. */

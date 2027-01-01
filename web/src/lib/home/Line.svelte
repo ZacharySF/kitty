@@ -69,7 +69,7 @@
 
 <div class="line" class:middle class:quiet class:away style:--size={`${size}px`} bind:clientWidth={wide}>
   <textarea bind:this={field} bind:value={text} rows="1" aria-label={label} aria-describedby={describedby} autocomplete="off" spellcheck="false" enterkeyhint="go" data-own-caret data-waits={text ? undefined : ""} oninput={look} {onkeydown}></textarea>
-  <div class="drawn" data-on-art>
+  <div class="drawn" data-on-art={words ? "" : undefined}>
     <span class="words" aria-hidden="true">{#if caret === null}{words}{:else}{words.slice(0, caret)}{#key caret}<u></u>{/key}{words.slice(caret)}{/if}{"\u200b"}</span>{#if word}<button type="button" tabindex="-1" aria-live="polite" title="Tab" onpointerdown={(event) => event.preventDefault()} onclick={onword}>{word}</button>{/if}
   </div>
 </div>

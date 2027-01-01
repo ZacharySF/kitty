@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { THEME_EVENT } from "./index";
+  import type { AnyView } from "../workspace";
   import { themeMotif } from "./motif.svelte";
+  import { stage } from "./stage.svelte";
 
   /**
    * The theme's layers outside any one component (contract.ts): its background art behind
@@ -9,6 +11,8 @@
    * bracket and glow focus styles draw around the keyboard-focused control (the 2px ring
    * itself is plain CSS on the control). Mounted once at the app root.
    */
+  let { view = "today" }: { view?: AnyView } = $props();
+  $effect.pre(() => { stage.view = view; });
   const ORNAMENTED = ["petal", "bracket", "glow"];
   let focusStyle = $state(document.documentElement.dataset.themeFocus ?? "ring");
   let target = $state<HTMLElement | null>(null);
@@ -71,7 +75,7 @@
 </script>
 
 {#if Art}
-  <div class="theme-art" data-theme-art={themeMotif.id} aria-hidden="true"><Art /></div>
+  <div class="theme-art" data-theme-art={themeMotif.id} data-still={stage.still ? "" : undefined} aria-hidden="true"><Art /></div>
 {/if}
 {#if Frame}
   <div class="theme-frame" data-theme-frame={themeMotif.id} aria-hidden="true"><Frame /></div>
@@ -101,8 +105,11 @@
     contain: strict;
     will-change: transform;
   }
-  /* A page covers nearly all of it, so there it holds still and costs nothing. */
-  :global(:root:has(main.pane)) .theme-art :global(*) {
+  .theme-art[data-still] :global(*) {
+    animation-play-state: paused;
+  }
+  /* A page covers nearly all of it, unless it shows behind every page: there it holds still and costs nothing. */
+  :global(:root:not([data-theme-through]):has(main.pane)) .theme-art :global(*) {
     animation-play-state: paused;
   }
   /* Above everything, edges only, never in the pointer's way. */

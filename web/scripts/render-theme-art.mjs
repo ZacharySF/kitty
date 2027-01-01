@@ -18,14 +18,11 @@ const themes = fileURLToPath(new URL("../src/lib/themes/", import.meta.url));
  */
 const ART = [
   ["speed/paper.source.svg", [1600, 3200], 0.84],
-  ["c/bleed.source.svg", [1600], 0.86],
-  ["bloodluxe/marble.source.svg", [1440, 2880], 0.84],
   ["pretti/air.source.svg", [1440], 0.86],
   ["red/brush.source.svg", [680], 0.9],
   ["grain.source.svg", [140], 0.9],
   ["speed/grain.source.svg", [160], 0.9],
   ["speed/fibres.source.svg", [200], 0.9],
-  ["c/scratch.source.svg", [256], 0.9],
   ["pretti/spray.source.svg", [256], 0.9],
 ];
 

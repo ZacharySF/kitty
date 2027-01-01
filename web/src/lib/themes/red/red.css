@@ -83,7 +83,7 @@
 
 /* Page titles: a dry red brush swash through the foot of the first word, with short drips under it. The drips
    hang in padding the margin takes back, so the line stays where it was. */
-:root[data-theme="red"]:not([data-motif="off"]) body :is(.page-head, .ask) h1 {
+:root[data-theme="red"]:not([data-motif="off"]) body .page-head h1 {
   margin-bottom: -0.4em;
   padding-bottom: 0.4em;
   background: url("./swash.svg") left bottom / min(100%, 4.2em) 0.95em no-repeat;

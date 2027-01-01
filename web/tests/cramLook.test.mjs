@@ -7,7 +7,7 @@ import { contrast } from "../src/lib/calendar/palette.ts";
 import { THEMES } from "../src/lib/themes/catalog.ts";
 import { RIKA_KEYS, cramLook, tint } from "../src/lib/cram/look.ts";
 
-const look = (theme) => cramLook({ scheme: theme.scheme, radius: theme.surface.radius, colours: { ...theme.roles, onSignal: contrast(theme.roles.signal, "#000000") > contrast(theme.roles.signal, "#ffffff") ? "#000000" : "#ffffff" } });
+const look = (theme) => cramLook({ scheme: theme.scheme, radius: theme.surface.radius, through: theme.through, colours: { ...theme.roles, onSignal: contrast(theme.roles.signal, "#000000") > contrast(theme.roles.signal, "#ffffff") ? "#000000" : "#ffffff" } });
 const of = (id) => look(THEMES.find((theme) => theme.id === id));
 /** What the sheet sets `name` to, the last rule that does. */
 const value = (css, name) => [...css.matchAll(new RegExp(`(?:^|[;{])${name}:([^;}]+)!important`, "g"))].at(-1)?.[1].trim();
@@ -63,12 +63,18 @@ test("a theme of greys greys what Cram paints; the others leave its colours", ()
   assert.match(of("kitty").css, /\.dx\.root\[data-rika\] \.dx canvas\{filter:none!important\}/);
 });
 
-test("the night sky keeps to dark themes, on their ground", () => {
+test("the night sky keeps to dark themes, on their ground; themes drawn through every page bring no ground of Cram's own", () => {
   assert.doesNotMatch(of("kitty").css, /\.sky\{mix-blend-mode/, "the Black theme's ground is the sky's own");
   assert.match(of("nord").css, /\.sky\{mix-blend-mode:screen!important\}/);
-  for (const id of ["speed", "bloodluxe"]) {
-    assert.match(of(id).css, /\.sky\{display:none!important\}/, id);
-    assert.match(of(id).css, /:root\{color-scheme:light!important\}/, id);
+  // SPEED is the one light theme now.
+  assert.match(of("speed").css, /\.sky\{display:none!important\}/);
+  assert.match(of("speed").css, /:root\{color-scheme:light!important\}/);
+  // Themes whose art shows behind every page (c, BloodLuxe, CRAM's sky, the sky outside, Your desktop): no sky of
+  // Cram's own either, and Cram's ground turns transparent so the theme's own art shows through it too.
+  for (const theme of THEMES.filter((entry) => entry.through)) {
+    assert.match(of(theme.id).css, /\.sky\{display:none!important\}/, theme.id);
+    assert.match(of(theme.id).css, /html,body\{background:transparent!important\}/, theme.id);
+    assert.doesNotMatch(of(theme.id).css, /\.sky\{mix-blend-mode/, `${theme.id}: no blend mode without a ground of Cram's own`);
   }
 });
 

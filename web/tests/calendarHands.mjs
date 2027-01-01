@@ -66,7 +66,11 @@ export const spot = (page, day, hour) => page.evaluate(([day, hour]) => {
 export const settled = (page) => page.waitForFunction(() => !document.querySelector(".dragging"));
 /** Drags `source` with the mouse, by its name's first letters, to a point. */
 export async function dragTo(page, source, [x, y], { drop = true, from } = {}) {
-  const box = await source.boundingBox();
+  let box;
+  if (!from) {
+    // Right after a drop the thing can measure 0,0 for a moment, before it is laid out again.
+    await until(async () => ((box = await source.boundingBox()), box && box.height > 0), "its source is laid out");
+  }
   const [a, b] = from ?? [box.x + 34, box.y + Math.min(10, box.height / 2)];
   await page.mouse.move(a, b);
   await page.mouse.down();

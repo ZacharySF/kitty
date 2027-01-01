@@ -7,6 +7,6 @@
   let { waiting, said, onopen }: { waiting: Waiting; said: string | null; onopen: (news: News) => void } = $props();
 </script>
 
-<ul class="news" aria-label="News about jobs">
-  {#each waiting.news as line, place (place)}<li class="thing-row" class:said={said === line.key} inert={said === line.key} aria-hidden={said === line.key || undefined} data-on-art><Flap news={line} onopen={() => onopen(line)} /></li>{/each}
+<ul class="news" aria-label="News about jobs" data-on-art={waiting.news.length ? "" : undefined}>
+  {#each waiting.news as line, place (place)}<li class="thing-row" class:said={said === line.key} inert={said === line.key} aria-hidden={said === line.key || undefined}><Flap news={line} onopen={() => onopen(line)} /></li>{/each}
 </ul>

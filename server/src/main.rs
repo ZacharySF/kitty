@@ -31,6 +31,7 @@ mod flashcards;
 mod front;
 mod keys;
 mod live;
+mod looks;
 mod math;
 mod migrations;
 mod modules;
@@ -196,6 +197,7 @@ async fn run(options: Options) -> Result<(), String> {
     });
     keys::start(database.paths.root.clone(), database.demo.is_some());
     computer::start(&database.paths.root, database.demo.is_some());
+    looks::start(&database.paths.root, database.demo.is_some());
     effects::start(database.paths.db_path.clone(), worker.ui_session.clone());
     math::start(worker.math_textbook.take());
     terminal::start(worker.terminal.take());

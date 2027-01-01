@@ -31,9 +31,9 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions (the arrows walk its buttons) -->
-<ul bind:this={list} aria-label="Found" onkeydown={key}>
+<ul bind:this={list} aria-label="Found" data-on-art onkeydown={key}>
   {#each rows as row (row.id)}
-    <li><button type="button" data-on-art onclick={() => onpick(row)}><i style:background={colour(row)}></i><b>{row.label}</b><span>{row.day ? dayWords(row.day, today) : row.meta}</span></button></li>
+    <li><button type="button" onclick={() => onpick(row)}><i style:background={colour(row)}></i><b>{row.label}</b><span>{row.day ? dayWords(row.day, today) : row.meta}</span></button></li>
   {/each}
 </ul>
 

@@ -1,0 +1,11 @@
+/* The window is as see-through as the terminal; cards are the bar's own low surface. Scoped to :root[data-theme="desktop"]. */
+:root[data-theme="desktop"] {
+  --surface-fill:
+    linear-gradient(165deg, color-mix(in srgb, var(--ink) 5%, transparent), transparent 46%),
+    color-mix(in srgb, var(--solid-panel) var(--smoke), transparent);
+  --hairline: var(--br-line);
+}
+/* The desktop itself is behind the app's own window: nothing but its ground lies over it. */
+:root[data-theme="desktop"][data-window="transparent"]:not([data-surface="quick-note"]) {
+  background: color-mix(in srgb, var(--solid-void) var(--desk-fill, 78%), transparent);
+}

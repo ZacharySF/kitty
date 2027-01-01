@@ -108,6 +108,7 @@ def resolve(current: dict[str, Any], incoming_text: str, *, accept_sensitive: bo
     final = copy.deepcopy(incoming)
     for change in held:
         _set(final, change["path"], change["before"])
+    final["ui"]["themes"]["place"] = current["ui"]["themes"]["place"]
     changes = diff(current, final)
     return {
         "build": final, "changes": changes, "held": held,
@@ -118,9 +119,10 @@ def resolve(current: dict[str, Any], incoming_text: str, *, accept_sensitive: bo
 
 
 def export_text(active: dict[str, Any]) -> str:
-    """The shareable file for an active build: complete but for home's cards of things written here, stamped with this
-    rika! version."""
+    """The shareable file for an active build: complete but for home's cards of things written here and where its owner
+    sees the sky from, stamped with this rika! version."""
     build = copy.deepcopy(active)
+    build["ui"]["themes"]["place"] = ""
     build["kitty_version"] = __version__
     for mode in build["ui"]["home"]["modes"]:
         mode["cards"] = [card for card in mode["cards"] if not WRITTEN_CARD.fullmatch(card)]

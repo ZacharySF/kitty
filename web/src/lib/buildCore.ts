@@ -40,7 +40,7 @@ export type BuildUi = {
   brain: BrainPreference;
   notifications: { quiet: QuietPreference };
   /** The Themes module: the extra themes kept in the picker (themes/installed.ts). */
-  themes: { installed: string[] };
+  themes: { installed: string[]; /** Where The sky outside is seen from (themes/place.ts); "" is the time zone's city. */ place: string };
   /** The Animations module (motion.ts, the `animations` pack). */
   animations: { on: boolean };
 };
@@ -106,7 +106,7 @@ export const DEFAULT_BUILD: Build = {
       scaffold: true, point_size: 1, background: "transparent", colors: { section: {}, group: {}, type: {} },
     },
     notifications: { quiet: { enabled: false, from: 1320, to: 450, let_calendar: true, digest: true } },
-    themes: { installed: [] },
+    themes: { installed: [], place: "" },
     animations: { on: false },
   },
 };

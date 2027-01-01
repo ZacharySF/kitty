@@ -320,6 +320,10 @@ describe("closer, farther, on in time", () => {
 
   test("the wheel to the side goes on in time, one step a notch; a month goes on either way", () => calendar({}, async (page) => {
     const first = () => page.locator(".sheet .day").first().getAttribute("data-date");
+    // A touchpad's run-out: many small events, the last ones smaller, never a multiple of 120.
+    const swipe = (dir) => page.locator(".main").evaluate((node, dir) => {
+      for (let n = 0; n < 40; n += 1) node.dispatchEvent(new WheelEvent("wheel", { deltaX: dir * Math.max(1, 20 - Math.floor(n / 3)), bubbles: true, cancelable: true }));
+    }, dir);
     const here = await first();
     await wheel(page, 0, undefined, false, 100);
     assert.equal(Date.parse(await first()) - Date.parse(here), 7 * 864e5);
@@ -329,10 +333,30 @@ describe("closer, farther, on in time", () => {
     assert.equal(await first(), here, "a nudge stepped");
     await wheel(page, 200);
     assert.equal(await first(), here, "up and down is for the hours");
+    // However long its run-out goes on, a swipe is one step; the other way goes back at once.
+    await swipe(1);
+    assert.equal(Date.parse(await first()) - Date.parse(here), 7 * 864e5, "the run-out stayed one step");
+    await swipe(-1);
+    assert.equal(await first(), here, "the other way went back at once");
+    // After a pause, the same way steps again.
+    await swipe(1);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    await swipe(1);
+    assert.equal(Date.parse(await first()) - Date.parse(here), 14 * 864e5, "a swipe after the pause stepped again");
+    await swipe(-1);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    await swipe(-1);
+    assert.equal(await first(), here, "back to where it started");
     await show(page, "Month");
     const month = await title(page).textContent();
     await wheel(page, 100);
     await until(async () => (await title(page).textContent()) !== month, "the month went on");
+    const monthName = (offset) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + offset); return new Intl.DateTimeFormat("en-US", { month: "long" }).format(d); };
+    // Three notches in quick succession are three months, not one.
+    await wheel(page, 120);
+    await wheel(page, 120);
+    await wheel(page, 120);
+    await until(async () => (await title(page).textContent()) === monthName(4), "three notches went on three months");
   }));
 });
 
@@ -398,6 +422,22 @@ describe("the days", () => {
     });
   });
 
+  test("what is being written comes in sight even when the hours are scrolled to midnight's end", async () => {
+    await clear();
+    await calendar({ ...pinned, viewport: DESKTOP }, async (page) => {
+      await page.mouse.move(800, 400);
+      await page.mouse.wheel(0, 3000);
+      await until(async () => (await hoursSeen(page))[1] === 24, "down to midnight's end");
+      await page.keyboard.type("gym today 9am");
+      await faint(page).first().waitFor();
+      await until(async () => {
+        const [part, thing] = [await rect(page.locator(".sheet .part")), await rect(faint(page).first())];
+        return thing.top >= part.top - 1 && thing.bottom <= part.bottom + 1;
+      }, "9 am came into the visible hours");
+      await page.keyboard.press("Escape");
+    });
+  });
+
   test("a time picked in the evening moves nothing: it stands where it was pressed, and so does what is written there", async () => {
     await clear();
     await calendar({ ...pinned, viewport: DESKTOP }, async (page) => {
@@ -414,8 +454,15 @@ describe("the days", () => {
       const [band, now] = [await rect(block(page, "Band practice")), await rect(page.locator('[data-hour="20"]'))];
       assert.deepEqual(now, eight, "the hours jumped when it was added");
       assert.ok(Math.abs(band.top - (now.top + 8)) <= 2);
-      // Another week and back: made for the evening now.
+      // Another week: the hours stay exactly where they were, and a press there moves nothing too.
+      const seenBefore = await hoursSeen(page);
       await page.keyboard.press("ArrowRight");
+      await until(async () => (await hoursSeen(page)).join() === seenBefore.join(), "the next week keeps the hours in sight");
+      const there = await rect(page.locator('[data-hour="20"]'));
+      await page.mouse.click(...await spot(page, localDay(7), 20.1));
+      await faint(page).first().waitFor();
+      assert.deepEqual(await rect(page.locator('[data-hour="20"]')), there, "the hours jumped after another week");
+      await page.keyboard.press("Escape");
       await say(page, "today");
       await until(async () => (await hoursSeen(page)).join() === "8,21", "the page takes it in");
     });
@@ -519,8 +566,9 @@ describe("the days", () => {
     await calendar({ viewport: DESKTOP }, async (page) => {
       // Right after a drop the thing can measure 0,0 for a moment, before it is laid out again.
       const laid = async (locator) => { await until(async () => (await rect(locator)).height > 0, "it is laid out"); return rect(locator); };
-      const day = localDay(beside()), event = block(page, "Move me"), took = async () => { const box = await laid(event); return [box.left + 34, box.top + 1]; };
-      await dragTo(page, event, await spot(page, day, 12 + 5 / 60), { from: await took() });
+      const day = localDay(beside()), event = block(page, "Move me"), top = async () => { const box = await laid(event); return [box.left + 34, box.top + 1]; };
+      // Grabbed close to the event's own top edge, so the drop lands on the exact five minutes below.
+      await dragTo(page, event, await spot(page, day, 12 + 5 / 60), { from: await top() });
       await settled(page);
       await event.getByText("12:05 – 1:05").waitFor();
       await until(async () => new Date((await saved()).start).getHours() === 12, "the drop is saved");
@@ -532,14 +580,14 @@ describe("the days", () => {
       await dragTo(page, event, await spot(page, day, 14.5), { from: [foot.left + 20, foot.top + 4] });
       await event.getByText("12:05 – 2:30").waitFor();
       await until(async () => Date.parse((await saved()).end) - Date.parse((await saved()).start) === 145 * 60_000, "the end is saved");
-      await dragTo(page, event, await spot(page, day), { from: await took() });
+      await dragTo(page, event, await spot(page, day));
       await until(async () => (await saved()).all_day === true, "it lasts all day");
       assert.deepEqual([(await saved()).start, await event.locator(".when").count()], [day, 0]);
       await menu(page, /^Undo last change/);
       await event.getByText("12:05 – 2:30").waitFor();
-      await dragTo(page, event, await spot(page, day), { from: await took() });
+      await dragTo(page, event, await spot(page, day));
       await until(async () => (await saved()).all_day === true, "it lasts all day again");
-      await dragTo(page, event, await spot(page, day, 10), { from: await took() });
+      await dragTo(page, event, await spot(page, day, 10));
       await until(async () => (await saved()).all_day === false, "it has a time again");
       assert.equal(Date.parse((await saved()).end) - Date.parse((await saved()).start), 3_600_000);
       const before = await saved();

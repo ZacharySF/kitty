@@ -155,6 +155,10 @@
     border: 0;
     background: var(--solid-void);
   }
+  /* Where the theme's art shows behind every page Cram has no ground (cram/look.ts), but what the theme lays over it. */
+  :global(:root[data-theme-through]:not([data-panel-fullscreen])) iframe {
+    background: var(--study-fill, transparent);
+  }
   section {
     display: grid;
     place-items: center;

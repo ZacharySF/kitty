@@ -1,44 +1,8 @@
 /* Kitty, the default theme: Apple's product-page black. No accent, so the primary is inverted (white on
    black); the only colour is what a card's band and a count are drawn in, and the same colours, very faint, in
-   the nebula behind the glass (Art.svelte). Type is TeX Gyre Heros, an open Helvetica. Scoped to
+   the nebula behind the glass (Art.svelte). Its type and colours are in black.css. Scoped to
    :root[data-theme="kitty"] (theme contract). */
-@font-face {
-  font-family: "TeX Gyre Heros";
-  src: url("./fonts/heros-regular.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "TeX Gyre Heros";
-  src: url("./fonts/heros-bold.woff2") format("woff2");
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
-}
-
 :root[data-theme="kitty"] {
-  --font-ui: "TeX Gyre Heros", "Helvetica Neue", Helvetica, Arial, sans-serif;
-  /* Helvetica draws small: every size is a step over the shared ones. */
-  --fs-title: 19px;
-  --fs-heading: 17px;
-  --fs-subheading: 15.5px;
-  --fs-label: 13px;
-  --fs-control: 14px;
-  --fs-chrome: 12px;
-  /* Blossom, sky, mint, violet, amber, coral. */
-  --tile-1: #ff7eb6;
-  --tile-2: #6cc8ff;
-  --tile-3: #5ee6a8;
-  --tile-4: #b18cff;
-  --tile-5: #ffc15e;
-  --tile-6: #ff8a65;
-  --hue-1: var(--tile-1);
-  --hue-2: var(--tile-2);
-  --hue-3: var(--tile-3);
-  --hue-4: var(--tile-4);
-  --hue-5: var(--tile-5);
-  --hue-6: var(--tile-6);
   --hairline: rgb(245 245 247 / 0.15);
   --backdrop:
     radial-gradient(58vmax 44vmax at 82% -6%, color-mix(in srgb, var(--tile-4) 13%, transparent), transparent 70%),
@@ -47,22 +11,6 @@
   /* The dust behind it is meant to be seen through the panes, so nothing is blurred. */
   --surface-blur: none;
 }
-:root[data-theme="kitty"] body {
-  font-size: 15px;
-}
-/* Text size: Larger is one step up from Standard. */
-:root[data-theme="kitty"][data-density="comfortable"] {
-  --fs-title: 20px;
-  --fs-heading: 18px;
-  --fs-subheading: 16.5px;
-  --fs-label: 14px;
-  --fs-control: 15px;
-  --fs-chrome: 13px;
-}
-:root[data-theme="kitty"][data-density="comfortable"] body {
-  font-size: 16px;
-}
-
 /* The welcome's Brain still was rendered in Blossom's colours; here it is shown in greys. */
 :root[data-theme="kitty"] body img.brain {
   filter: grayscale(1) contrast(1.08);
