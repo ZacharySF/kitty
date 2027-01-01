@@ -10,6 +10,9 @@ POST /api/rika/messages {text, images?, tier?, conversation_id?, spoken?, contex
     ``images`` ``[{data, width, height, drawn?}]`` are pictures the page has shrunk, base64 PNG or JPEG
     (kitty.core.rika.pictures); ``text`` may then be empty. 409 when her model reads none.
     The answer names them, and rika-server shows them: GET /api/rika/pictures/<name>.
+    ``show`` is there when the app answers by itself (kitty.core.rika.sure): ``{at, lit}``, the place
+    that comes up and what stays lit on it (kitty.core.rika.show_tools). Her own such answer is a ``show`` event.
+POST /api/rika/seen {}  ->  {ok}; the window is in front: what waited for the person is in sight (kitty.core.rika.presence)
 POST /api/rika/dumps {transcript, segments: [{start, end, text}], duration, conversation_id?}
     ->  {conversation_id, message_id}
     A brain dump: its dump note is saved and its plan arrives as a ``plan`` event.
@@ -50,7 +53,7 @@ GET  /api/rika/models  ->  {provider, models: [{id, label, pictures, thinking: [
     reads pictures and the thinking levels it accepts, and the levels Auto's tier models share.
 GET  /api/rika/stream  (WebSocket upgrade)
     Server-to-page JSON text messages: token, message, action, approval, plan, tier,
-    navigate, agents and voice.model events. Like every upgrade it is guarded by the
+    navigate, show, agents and voice.model events. Like every upgrade it is guarded by the
     exact Host and Origin and the UI secret as a subprotocol (kitty.web_auth); a page
     that falls behind is dropped and reloads history on reconnect. The page may send
     voice input on it, and nothing else:
@@ -152,6 +155,10 @@ def post(app, conn, path, body):
         return _call(app.rika.submit, conn, body["text"], tier=body.get("tier"),
                      conversation_id=body.get("conversation_id"), spoken=body.get("spoken", False),
                      context=body.get("context"), images=body.get("images", []))
+    if path == PREFIX + "/seen":
+        _keys(body, set())
+        app.rika.presence.seen()
+        return {"ok": True}
     if path == PREFIX + "/dumps":
         _keys(body, {"transcript", "segments", "duration", "conversation_id"}, {"transcript", "segments", "duration"})
         return _call(app.rika.dump, conn, body["transcript"], body["segments"], body["duration"],

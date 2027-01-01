@@ -82,6 +82,8 @@ class Agents:
         self._demo = _demo_roster() if app.settings.demo else []
         #: herdr pane -> the brief Rika handed it, shown while herdr reports no title.
         self._briefs: dict[str, str] = {}
+        #: The panes of those that are still at it, or about to begin: looked at also while no page is open.
+        self.out: set[str] = set()
 
     @property
     def _herdr(self):
@@ -139,6 +141,18 @@ class Agents:
                 found.append({**agent, "now": self._now(agent, signals), "usage": self._usage(agent, signals)})
         return found
 
+    def started(self, agents: list[dict[str, Any]]) -> dict[str, str]:
+        """Of a roster, how those are that Rika started since rika! did."""
+        found = {agent["where"]["herdr_pane"]: agent for agent in agents if agent["where"]["herdr_pane"] in self._briefs}
+        for pane in self._briefs:
+            agent = found.get(pane)
+            if agent is not None and agent["status"] == "working":
+                self.out.add(pane)
+            # One that was only just started has not begun to work yet.
+            elif agent is None or _now_ms() - agent["since"] > 30_000 or agent["status"] in ("blocked", "done"):
+                self.out.discard(pane)
+        return {pane: agent["status"] for pane, agent in found.items()}
+
     # Starting -----------------------------------------------------------------
 
     def start(self, kind: str, task: str, cwd: Path, skills_off: tuple[str, ...] | list[str] = ()) -> dict[str, Any]:
@@ -179,6 +193,7 @@ class Agents:
         except (TerminalUnavailable, LaunchError) as exc:
             raise AgentError(str(exc)) from None
         self._briefs[started["pane"]] = task
+        self.out.add(started["pane"])
         agent = {"id": f"herdr:{started['pane']}", "kind": kind, "name": started["name"], "status": "working",
                  "task": task[:200], "line": "", "since": _now_ms(), "where": {"herdr_pane": started["pane"]},
                  "guarantee": mediation["guarantee"]}
