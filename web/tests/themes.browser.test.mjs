@@ -578,6 +578,27 @@ describe("art behind every page stops while hidden, with less motion, or while i
     await context.close();
   });
 
+  for (const id of ["speed", "halfblood", "red"])
+    test(`${id}: what moves is moved on by a beat, not by playing, and stands while hidden`, async () => {
+      const { page, problems, context } = await harness(id, { covers: KEPT });
+      const runs = () => page.evaluate(() => document.querySelector(".theme-art").getAnimations({ subtree: true }).filter((run) => run instanceof CSSAnimation).map((run) => [run.playState, run.currentTime]));
+      await page.waitForFunction(() => document.querySelector(".theme-art").getAnimations({ subtree: true }).some((run) => run instanceof CSSAnimation));
+      const first = await runs();
+      await page.waitForTimeout(400);
+      const later = await runs();
+      assert.ok(later.every(([state, at], n) => state === "paused" && at > first[n][1]), JSON.stringify([first, later]));
+      await stand(page, "hidden", true);
+      await page.waitForTimeout(100);
+      const held = await runs();
+      await page.waitForTimeout(300);
+      assert.deepEqual(await runs(), held, "nothing moves while hidden");
+      await stand(page, "hidden", false);
+      await page.waitForTimeout(300);
+      assert.ok((await runs()).every(([, at], n) => at > held[n][1]), "and goes on after");
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+
   test("bloodluxe: its flowing sky (WebGL) stops drawing while hidden and resumes once shown again", async () => {
     const { page, problems, context } = await harness("bloodluxe", { covers: { bloodluxe: "kept" } });
     await page.waitForFunction(() => document.querySelector('[data-theme-art="bloodluxe"] canvas'), null, { timeout: 5000 });

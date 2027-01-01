@@ -1,5 +1,6 @@
 <script lang="ts">
   import { holds } from "../cover/cover.svelte";
+  import { slowly } from "../cover/slowly.svelte";
   import { stage } from "../stage.svelte";
   import { FLAMES, cover } from "./cover";
 
@@ -9,7 +10,7 @@
 </script>
 
 {#if cover.pieces}
-  <div class="all" class:behind={!stage.home} class:out={stage.empty}>
+  <div class="all" class:behind={!stage.home} class:out={stage.empty} {@attach slowly}>
     <div class="cover">
       <div class="sky" {@attach holds(cover.pieces.sky)}></div>
       <div class="flames" style="left: calc({FLAMES[0]} * var(--u)); top: calc({FLAMES[1]} * var(--u)); width: calc({FLAMES[2]} * var(--u))" {@attach holds(cover.pieces.flames)}></div>

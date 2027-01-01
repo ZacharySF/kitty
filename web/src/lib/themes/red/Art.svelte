@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { slowly } from "../cover/slowly.svelte";
   import { stage } from "../stage.svelte";
   import { CROSS, cover } from "./cover";
 
@@ -15,7 +16,7 @@
 </script>
 
 {#if cover.pieces}
-  <div class="place" class:home={stage.home} class:out={stage.empty}>
+  <div class="place" class:home={stage.home} class:out={stage.empty} {@attach slowly}>
     <div class="line">
       {#each links as y, n (y)}<img src={cover.pieces.link} alt="" style="left: {-long / 2}px; top: {y + (long - wide) / 2}px; width: {long}px; height: {wide}px; transform: rotate(90deg) scaleY({n % 2 ? -1 : 1})" />{/each}
       <img src={cover.pieces.cross} alt="" style="left: {-CROSS.pin * scale}px; top: {top}px; width: {CROSS.width * scale}px; height: {CROSS.height * scale}px" />
