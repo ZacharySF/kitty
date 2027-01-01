@@ -207,7 +207,7 @@ class Desk:
     def do(self, step: dict | list[dict]) -> list[str]:
         """Carry out one step, or several that belong together, and return the versions they may have changed."""
         new, open_ = self._carried_out(step if isinstance(step, list) else [step])
-        self._write(new, step if isinstance(step, dict) else {"do": "several", "at": []})
+        self._write(new, step if isinstance(step, dict) else {"do": "several", "at": [one["at"] for one in step], "typed": step[0].get("typed")})
         self._trees |= {name: (self.texts[name], tree, reader) for name, (tree, reader) in open_.items()}
         return list(dict.fromkeys(version for name in new for version in self.affected(name)))
 
@@ -347,7 +347,7 @@ class Desk:
             block, home = self._block(base, node, at)
             where = {key: at if block is None or key in node else home for key in ("title", "entries", "groups", "items", "text")}
             whole = (block or {}) | dict(node) if block is not None else node
-            section = {"at": at, "title": str(whole.get("title") or ""), "shared": block is not None,
+            section = {"at": at, "title": str(whole.get("title") or ""), "title_at": [*where["title"], "title"], "shared": block is not None,
                        "entries_at": [*where["entries"], "entries"], "entries": [], "groups": [], "items": [], "text": None}
             for j, entry in enumerate(whole.get("entries") or []):
                 section["entries"].append(self._entry(base, entry, [*where["entries"], "entries", j]))
@@ -366,7 +366,7 @@ class Desk:
         fields = {key: [*(home if block is not None and key not in node else at), key] for key in FIELDS}
         entry = {"at": at, "block": node["use"] if block is not None else "", "title": str(whole.get("title") or whole.get("org") or ""), "fields": fields,
                  "values": {key: [str(tag) for tag in whole.get(key) or []] if key == "tags" else str(whole.get(key) or "") for key in FIELDS},
-                 "chosen": [*at, "lines"], "bullets": [*at, "bullets"], "lines": [], "roles": []}
+                 "dates_at": [*(home if block is not None and "dates" not in node else at), "dates"] if whole.get("dates") else None, "chosen": [*at, "lines"], "bullets": [*at, "bullets"], "lines": [], "roles": []}
         if block is not None and "lines" in block:
             chosen = list(node.get("lines") or block["lines"])
             entry["lines"] = [self._line(block["lines"][name], [*home, "lines", name], name, name in chosen) for name in [*chosen, *(name for name in block["lines"] if name not in chosen)]]

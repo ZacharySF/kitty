@@ -5,7 +5,7 @@ import type { At, Step } from "./types";
  * while one is on its way, only the newest wording of a place is kept to be sent next.
  */
 type Given = Record<string, unknown> & { step?: Step | Step[] };
-type Queued<Answer> = { name: string; given: Given; typed?: { at: At; value: unknown }; left?: boolean; done?: (answer: Answer | null) => void };
+type Queued<Answer> = { name: string; given: Given; typed?: { at: At; value: unknown }; left?: boolean; landed?: () => void; done?: (answer: Answer | null) => void };
 const same = (a: At, b: At) => JSON.stringify(a) === JSON.stringify(b);
 
 export class Pen<Answer> {
@@ -25,10 +25,11 @@ export class Pen<Answer> {
     this.#delay = delay;
   }
 
-  /** Typed text for one place. What is typed there in one go, under the same `typed`, is undone together. */
-  write(at: At, value: unknown, typed: number, given: Given = {}): void {
+  /** Typed text for one place, and for the `also` places that say the same. What is typed there in one go, under the same `typed`, is undone together. */
+  write(at: At, value: unknown, typed: number, given: Given = {}, also: At[] = []): void {
     const last = this.#queue.at(-1);
-    const step: Step = { do: "set", at, value, typed };
+    const steps = [at, ...also].map((at): Step => ({ do: "set", at, value, typed }));
+    const step = also.length ? steps : steps[0];
     if (last?.typed && !last.left && same(last.typed.at, at)) {
       last.given.step = step;
       last.typed = { at, value };
@@ -36,10 +37,10 @@ export class Pen<Answer> {
     this.#timer ??= setTimeout(() => void this.#run(), this.#delay);
   }
 
-  /** Any other change. Resolves with its own answer, or null when it was refused. */
-  tell(name: string, given: Given = {}): Promise<Answer | null> {
+  /** Any other change. Resolves with its own answer, or null when it was refused. `landed` runs as soon as the answer is taken in, before the page shows it. */
+  tell(name: string, given: Given = {}, landed?: () => void): Promise<Answer | null> {
     return new Promise((done) => {
-      this.#queue.push({ name, given, done });
+      this.#queue.push({ name, given, landed, done });
       void this.#run();
     });
   }
@@ -97,7 +98,10 @@ export class Pen<Answer> {
       }
       this.#queue.shift();
       if (refusal) this.#failed(refusal instanceof Error ? refusal : new Error(String(refusal)));
-      else this.#took(answer as Answer);
+      else {
+        this.#took(answer as Answer);
+        one.landed?.();
+      }
       one.done?.(answer);
     }
   }

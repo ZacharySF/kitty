@@ -5,10 +5,10 @@
   import type { Desk } from "./desk.svelte";
   import { read64 } from "./files";
   import { titled } from "./parts";
-  import type { Start, Track } from "./types";
+  import type { Doc, Start, Track } from "./types";
 
   /** The finished PDFs: which one each kind of job is sent, how often each went out, and where the resumes themselves are kept. */
-  let { desk, alone }: { desk: Desk; alone: boolean } = $props();
+  let { desk, doc, alone }: { desk: Desk; doc: Doc; alone: boolean } = $props();
   const start = $derived(desk.start!);
   const own = $derived(start.pdfs.filter((one) => !Object.values(start.filed).includes(one.id)));
   /** Resumes by their file, other PDFs by their number: a resume that has no PDF yet gets one when it is chosen. */
@@ -60,8 +60,10 @@
     <h2>PDFs</h2>
     {#each start.versions as one (one.id)}
       {@const count = start.outcomes[one.id]}
+      {@const problem = desk.standing[one.id]?.problem}
       <div class="row">
-        <span>{one.title}</span>
+        <button type="button" class="name" aria-current={one.id === desk.id || undefined} title={problem || `Open ${one.title}`} onclick={() => void desk.open(one.id)}>{one.title}</button>
+        {#if problem}<small class="stale">{problem}</small>{/if}
         <small>{count?.sent ? `sent ${count.sent}, answered ${count.answered}` : ""}</small>
         {#if desk.standing[one.id]?.saved}<button type="button" class="button" onclick={() => void openApi(pdfPath(one.id))}>Open</button>
         {:else}<small class="stale">not exported</small>{/if}
@@ -73,6 +75,10 @@
     {#if start.tracks}
       <label class="add" title="A finished PDF, sent as it is"><input type="file" accept="application/pdf,.pdf" onchange={(event) => { void add(event.currentTarget.files?.[0]); event.currentTarget.value = ""; }} /><span class="button">Add a PDF</span></label>
     {/if}
+  </section>
+  <section class="slab">
+    <h2>{doc.title} is for</h2>
+    <input type="text" aria-label={`What ${doc.title} is for`} title="Not printed" placeholder="A kind of job" value={desk.newest(doc.top.about, doc.about)} oninput={(event) => desk.write(doc.top.about, event.currentTarget.value)} />
   </section>
   <section class="slab">
     <h2>Kept in</h2>
@@ -95,8 +101,7 @@
   .files {
     display: grid;
     gap: 14px;
-    max-width: 700px;
-    padding: 14px 14px 48px;
+    padding: 0 12px 48px;
   }
   .files > section {
     padding: 16px 20px 12px;
@@ -117,6 +122,18 @@
     flex: 1;
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+  .name {
+    padding: 0;
+    background: none;
+    color: inherit;
+    text-align: start;
+  }
+  .name:is(:hover, [aria-current]) {
+    font-weight: 600;
+  }
+  input[type="text"] {
+    width: 100%;
   }
   small {
     color: var(--muted);

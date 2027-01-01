@@ -91,7 +91,7 @@ def test_it_opens_the_folder_it_is_given(editor):
     assert status == 200 and start["folder"] == str(editor.folder.resolve()) and start["versions"]
     assert start["tracks"] is None and start["rika"] is None, "there are no jobs and no Rika here"
     first = start["versions"][0]["id"]
-    assert editor.ask(f"/api/resume/page?id={first}")[1]["pages"][0].startswith("<svg")
+    assert editor.ask(f"/api/resume/page?id={first}")[1]["pages"] == 1
 
 
 def test_only_its_own_page_may_ask(editor):

@@ -18,15 +18,17 @@ from statistics import median
 import pymupdf
 
 from . import bank as facts
-from . import build, certificates, check, claims, extract, lint, match, model, roles, written
+from . import build, certificates, check, claims, extract, lint, match, model, roles, terms, written
 from .finding import Finding, order
 from .model import ResumeError, plain
 from .source import Desk, add_fact
 
 LISTS = "recruiter-roles.json"
-_PAPER = {"house": "texgyretermes-regular.otf", "office": "word/Carlito-Regular.ttf",
-          **dict.fromkeys(("modern", "executive", "plain"), "SourceSans3-Regular.otf")}
-PAPERS = frozenset({*_PAPER.values(), "SourceSerif4-Regular.otf"})  # what the page is set in, for writing on it
+_TIMES, _OFFICE, _SANS, _SERIF = (("texgyretermes-regular.otf", "texgyretermes-bold.otf", "texgyretermes-italic.otf"), ("word/Carlito-Regular.ttf", "word/Carlito-Bold.ttf", "word/Carlito-Italic.ttf"),
+                                  ("SourceSans3-Regular.otf", "SourceSans3-Bold.otf", "SourceSans3-It.otf"), ("SourceSerif4-Regular.otf", "SourceSerif4-Bold.otf", "SourceSerif4-It.otf"))
+_HAND = {"house": _TIMES, "office": _OFFICE, **dict.fromkeys(("modern", "executive", "plain"), _SANS)}  # plain, bold and italic, to write with on the page
+_FACES = {re.sub(r"[^a-z0-9]", "", path.stem.lower()): path.relative_to(build.FONTS).as_posix() for path in sorted(build.FONTS.rglob("*.?tf"))}
+PAPERS = frozenset(_FACES.values())  # what the pages are set in
 _IDEAS, _PAST, _SNAPSHOTS = ".suggestions.json", ".history", 80
 _SCENES = {  # what on a page answers a trait that recruiters ask interns for
     "Working with others": re.compile(r"\b(?:work(?:ed|ing)?|met|pair(?:ed)?) (?:\w+ )?with\b|\b(?:taught|coached|helped|mentored) |\bothers\b|\bteam", re.I),
@@ -39,8 +41,12 @@ _SCENES = {  # what on a page answers a trait that recruiters ask interns for
 class Drawing:
     mark: str
     data: bytes
-    pages: int
     view: dict
+
+    def pictures(self) -> list[str]:
+        """Each page as an SVG."""
+        with pymupdf.open(stream=self.data, filetype="pdf") as doc:
+            return [sheet.get_svg_image(text_as_path=True) for sheet in doc]
 
 
 def titled(version: str) -> str:
@@ -59,7 +65,9 @@ def _number(view: dict) -> None:
     """Give every printed part the key its place on the page is known by."""
     for i, section in enumerate(view["sections"]):
         section["key"] = f"s{i}"
-        for j, item in enumerate(section["items"]):
+        for item in section["items"]:
+            item["key"] = None
+        for j, item in enumerate(item for item in section["items"] if item["text"].strip()):  # an empty one is not printed
             item["key"] = f"s{i}.i{j}"
         for j, group in enumerate(section["groups"]):
             group["key"] = f"s{i}.g{j}"
@@ -71,16 +79,31 @@ def _number(view: dict) -> None:
                     at += line["key"] is not None
 
 
+def _dates(view: dict, resume: model.Resume) -> None:
+    """Say of every project, job and school how its dates read on the page."""
+    for section, printed in zip(view["sections"], resume.sections):
+        for entry, whole in zip(section["entries"], printed.entries):
+            entry["dates"] = whole.dates
+            for role, one in zip(entry["roles"], whole.roles):
+                role["dates"] = one.dates
+
+
+def _face(name: str) -> str | None:
+    """The file of a typeface by what a PDF calls it, which cuts a long name short; None for one that came with Typst."""
+    said = re.sub(r"[^a-z0-9]", "", name.lower())
+    return _FACES.get(said) or _FACES.get(f"{said}regular") or next((file for stem, file in _FACES.items() if len(said) > 20 and stem.startswith(said)), None)
+
+
 def _spans(page) -> list[list]:
-    """Each word with its box and font, for the reading simulation."""
+    """Each word with its box and font, in points: the page is shown and its reading simulated from them."""
     found = []
     for block in page.get_text("rawdict")["blocks"]:
         for span in (span for line in block.get("lines", []) for span in line["spans"]):
             text = "".join(char["c"] for char in span["chars"])
             for word in re.finditer(r"\S+", text):
                 first, last = span["chars"][word.start()], span["chars"][word.end() - 1]
-                found.append([word[0], round(first["bbox"][0], 1), round(span["origin"][1] - span["size"] * 0.8, 1),
-                              round(last["bbox"][2] - first["bbox"][0], 1), round(span["size"], 1), span["font"]])
+                found.append([word[0], round(first["bbox"][0], 2), round(span["origin"][1] - span["size"] * 0.8, 2),
+                              round(last["bbox"][2] - first["bbox"][0], 2), round(span["size"], 2), span["font"]])
     return found
 
 
@@ -93,13 +116,16 @@ def _draw(resume: model.Resume, mark: str) -> Drawing:
         spans, ends = [_spans(sheet) for sheet in doc], sorted({round(word[3], 1) for word in boxes})
         sizes = [span[4] for sheet in spans for span in sheet]
         view = {
-            "mark": mark, "pages": [sheet.get_svg_image(text_as_path=True) for sheet in doc], "size": [width, height], "ratio": width / height,
-            "font": _PAPER.get(resume.layout.template, "SourceSerif4-Regular.otf"), "type": max(set(sizes), key=sizes.count),
+            "mark": mark, "pages": len(doc), "allowed": resume.layout.pages, "size": [width, height], "ratio": width / height,
+            "look": resume.layout.template, "faces": {name: _face(name) for name in sorted({span[5] for sheet in spans for span in sheet})},
+            "hand": _HAND.get(resume.layout.template, _SERIF), "type": max(set(sizes), key=sizes.count),
+            "margin": min(span[1] for sheet in spans for span in sheet),  # as wide at the right, where the lines end
+            "rules": [[[round(edge, 2) for edge in (line["rect"].x0, line["rect"].y0, line["rect"].x1, line.get("width") or 0.5)] for line in sheet.get_drawings() if line["rect"].width > 20] for sheet in doc],
             "pitch": round(median([b - a for a, b in zip(ends, ends[1:]) if b - a > 6] or [14]), 2),
             "right": round(max(word[2] for word in boxes) / width, 4), "end": round(end / height, 4), "limit": round(1 - top / height, 4),
             "fits": made.pages <= resume.layout.pages, "over": made.lines_over, "room": made.room, "places": build.places(resume, doc), "spans": spans,
         }
-    return Drawing(mark, made.data, made.pages, view)
+    return Drawing(mark, made.data, view)
 
 
 class Studio:
@@ -183,6 +209,7 @@ class Studio:
         with self.lock:
             resume, view = self.desk.load(version), self.desk.view(version)
             _number(view)
+            _dates(view, resume)
             known, ideas = self.bank(resume), self._ideas()
             entries = known.entries if known else {}
             for line in _lines(view):
@@ -197,7 +224,7 @@ class Studio:
                                   if f"{key}.{name}" not in used and name != "limits" and not fact.confidential]
                 entry["careful"] = " ".join(entries[key].facts["limits"].text for key in about if "limits" in entries[key].facts)
             layout, mark = resume.layout, build.mark(resume)
-            doc = view | {"name": resume.name, "about": resume.about, "title": titled(version), "blocks": self._blocks(version),
+            doc = view | {"name": resume.name, "headline": resume.headline, "about": resume.about, "title": titled(version), "blocks": self._blocks(version),
                           "look": {"template": layout.template, "spacing": layout.spacing, "dates": str(view["layout"].get("dates") or "")}}
             return {"doc": doc, "mark": mark, "undo": self.desk.can_undo, "redo": self.desk.can_redo, "saved": self._saved(version, mark)}
 
@@ -235,11 +262,11 @@ class Studio:
                 "found": [{"rule": f.rule, "level": f.level, "message": f.message} for f in order(check.findings(doc))], "text": "\n".join(line.text for line in doc.lines)}
 
     def match(self, version: str, posting: str, company: str = "") -> dict:
-        """A posting as a checklist: what the page shows, only lists, could show from the facts, or cannot show."""
+        """A posting as a checklist: what the page shows, only lists, could show from the facts, or cannot show; `said` is how the page writes it."""
         with self.lock:
             resume = self.desk.load(version)
-        sheet = match.compare(posting, match.Page.of(resume), self.bank(resume), company)
-        return {"lines": [{"text": line.text, "want": want, "terms": [{"name": term.name, "state": term.state, "where": term.where} for term in line.terms]}
+        sheet, printed = match.compare(posting, match.Page.of(resume), self.bank(resume), company), [text for _, text in model.texts(resume)]
+        return {"lines": [{"text": line.text, "want": want, "terms": [{"name": term.name, "state": term.state, "where": term.where, "said": terms.spelled(term.name, printed) if term.state in ("shown", "listed", "either") else []} for term in line.terms]}
                           for want, part in (("must", sheet.must), ("preferred", sheet.preferred), ("other", sheet.other)) for line in part.lines],
                 "eligibility": list(dict.fromkeys(text for _, text in sheet.eligibility))}
 

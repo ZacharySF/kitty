@@ -25,6 +25,7 @@
   import WorkspacePane from "./lib/WorkspacePane.svelte";
   import type { SaveStatus } from "./lib/workspaceContext.svelte";
   import { changePage } from "./lib/pageChange";
+  import type { OverflowItem } from "./lib/ui/OverflowMenu.svelte";
   import { focusContext, FULLSCREEN_ATTRIBUTE, installPanelFullscreen, PANEL_FULLSCREEN_EVENT, type PanelFullscreen } from "./lib/panelFullscreen";
   import { isCloseTabShortcut } from "./lib/tabShortcut";
   import Onboarding from "./lib/Onboarding.svelte";
@@ -60,6 +61,7 @@
   type PaneHandle = {
     saveStatus: () => SaveStatus | null;
     ownList: () => "none" | "open" | "folded";
+    pageMenu: () => readonly OverflowItem[];
     hasUnsavedChanges: () => boolean;
     showModes: () => void;
     makeInFull: () => Promise<boolean>;
@@ -202,6 +204,7 @@
   const acts = $derived<Acts>({
     view: navigate, job: openJob, problem: (why) => (said = why), newTab: () => newTab(), help: () => (help = true), reload: () => void reloadConfig(), theme: () => (crate += 1),
     addJob: applyai ? () => (addJob = true) : undefined, newCard: cards ? () => (quickCard = { deck: null }) : undefined, terminal: terminal ? () => navigate("herdr") : undefined,
+    page: () => activeTab.pane?.pageMenu() ?? [],
   });
   /** Ctrl + K: the search, over whatever is open. */
   function find() {

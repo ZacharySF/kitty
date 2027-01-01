@@ -88,6 +88,12 @@ def mentions(term: str, text: str) -> bool:
     return re.search(pattern, text, 0 if len(term) <= 2 else re.I) is not None
 
 
+def spelled(name: str, texts: Iterable[str]) -> list[str]:
+    """How these texts write a term, or a narrower thing that proves it: each spelling once."""
+    patterns = [found[name] for found in (vocabulary(), narrower()) if name in found] or [re.compile(rf"(?<![\w+#]){re.escape(name)}s?(?![\w+#])", 0 if len(name) <= 2 else re.I)]
+    return list(dict.fromkeys(said for text in texts for pattern in patterns for found in pattern.finditer(text) if (said := found[0].strip())))
+
+
 def _stem(word: str) -> str:
     """Enough of a word to match its other forms: denials/denied, scheduling/scheduled, reconciliation/reconcile."""
     word = word.lower()

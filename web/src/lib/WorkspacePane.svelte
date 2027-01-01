@@ -90,6 +90,8 @@
   export function breadcrumbs() { return trail; }
   export function saveStatus() { return status; }
   export function ownList() { return list; }
+  /** What a page without a header can do: the search offers it. */
+  export function pageMenu() { return BARE.includes(view) ? head.menu : []; }
   export function hasUnsavedChanges(): boolean {
     if (view === "profile") return profile?.hasUnsavedChanges() ?? false;
     if (view === "workshop") return workshop?.hasUnsavedChanges() ?? false;

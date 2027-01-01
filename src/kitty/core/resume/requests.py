@@ -128,7 +128,7 @@ def change(desk: Studio, name: str, body: dict) -> Done | None:
     if name == "feedback":
         version, heat, *told = given(body, "id", "heat", *_TOLD, heat=list, brief=list, scores=list, todo=list, rest=list)
         title = f"Feedback on {studio.titled(version)}"
-        made = feedback.pdf(title, desk.page(version), dict(zip(_TOLD, told)), [_picture(one) for one in heat])
+        made = feedback.pdf(title, desk.drawing(version), dict(zip(_TOLD, told)), [_picture(one) for one in heat])
         return Done({"data": base64.b64encode(made).decode(), "mime": "application/pdf", "filename": f"{title}.pdf"}, [])
     before, fields, noted = desk.desk.texts, dict(body), None
     window = fields.pop("window", "")

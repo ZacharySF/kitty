@@ -2,19 +2,41 @@ import type { Kit, Reading } from "./kit";
 
 /** Simulated recruiters on a page, from eye-tracking studies. It predicts looking, not callbacks, and single lines are not validated. */
 export type Picture = { heat: Kit.Heat; mask: Float32Array; cell: number; tops: number[] };
-export type Look = {
-  /** The share of recruiters who read part of each place, by its key. */
-  lines: Record<string, number>;
-  picture: Picture;
-  scans: Kit.Scan[];
-};
-export type Eye = { page: number; x: number; y: number };
+/** Where they look in that time, all of them together. */
+export function simulate({ kit, layout, tops }: Reading, seconds: number): Picture {
+  return { heat: kit.heatmap(layout, kit.simulate(layout, { seconds })), mask: kit.textMask(layout), cell: kit.CELL, tops };
+}
 
-export function simulate({ kit, layout, rows, tops }: Reading, seconds: number): Look {
-  const scans = kit.simulate(layout, { seconds });
-  const read = scans.map((fixations) => new Set(fixations.map((one) => one.line)));
-  const lines = Object.fromEntries(Object.entries(rows).map(([key, own]) => [key, read.filter((seen) => own.some((row) => seen.has(row))).length / scans.length]));
-  return { lines, scans, picture: { heat: kit.heatmap(layout, scans), mask: kit.textMask(layout), cell: kit.CELL, tops } };
+/** A place the eyes rest at, in points on its page, from `at` for `dwell` milliseconds. */
+export type Rest = { at: number; dwell: number; page: number; x: number; y: number };
+/** The way one of them goes in that time: the reader who reads what most of the others read. */
+export function gaze({ layout, tops, scans }: Reading, seconds: number): Rest[] {
+  const all = scans(seconds);
+  const read = all.map((one) => new Set(one.map((rest) => rest.line)));
+  const share = layout.lines.map((_, line) => read.filter((seen) => seen.has(line)).length / all.length - 0.5);
+  const like = read.map((seen) => [...seen].reduce((sum, line) => sum + share[line], 0));
+  return all[like.indexOf(Math.max(...like))].map((one) => {
+    const { page } = layout.lines[one.line];
+    return { at: one.start * 1000, dwell: one.duration * 1000, page, x: one.x, y: one.y - tops[page] };
+  });
+}
+
+/** Where the light is that long after the start: it rests and drifts a little to the right, then jumps. Places count points down all pages. */
+export function spot(path: Rest[], tops: number[], ms: number): [number, number] {
+  const i = Math.max(0, path.findLastIndex((one) => one.at <= ms));
+  const now = path[i];
+  const next = path[i + 1] ?? now;
+  const jump = Math.min(110, now.dwell * 0.4);
+  const t = Math.max(0, Math.min(1, (ms - (next.at > now.at ? next.at : now.at + now.dwell) + jump) / jump));
+  const go = t * t * (3 - 2 * t);
+  const x = now.x + Math.max(0, Math.min(1, (ms - now.at) / now.dwell)) * 22;
+  const y = tops[now.page] + now.y;
+  return [x + (next.x - x) * go, y + (tops[next.page] + next.y - y) * go];
+}
+/** How well a word is read while the light is that far beside and above or below it: from 0 to 1. */
+export function legible(beside: number, above: number): number {
+  const far = Math.hypot(beside, above * 2.2);
+  return far < 37 ? 1 : far < 60 ? 1 - (far - 37) / 37 : 0;
 }
 
 const COLD = [58, 124, 196];
@@ -47,30 +69,4 @@ export function png(picture: Picture, [wide, tall]: [number, number], at: number
   Object.assign(large, { width: 2 * wide, height: 2 * tall });
   large.getContext("2d")!.drawImage(cells, 0, 0, 2 * picture.cell * cells.width, 2 * picture.cell * cells.height);
   return large.toDataURL("image/png").split(",")[1];
-}
-
-/** Plays one simulated reader in real time; returns how to stop. `show` gets each fixation and the heat so far. */
-export function play({ kit, layout }: Reading, { scans, picture }: Look, seconds: number, show: (eye: Eye, picture: Picture) => void, end: () => void): () => void {
-  const scan = scans[Math.floor(Math.random() * scans.length)];
-  const heat = kit.emptyHeat(layout);
-  heat.peak = picture.heat.peak * 3;
-  const start = performance.now();
-  let next = 0;
-  let stopped = false;
-  const step = (now: number) => {
-    if (stopped) return;
-    const time = (now - start) / 1000;
-    let eye: Eye | null = null;
-    while (next < scan.length && scan[next].start <= time) {
-      const one = scan[next++];
-      const page = layout.lines[one.line].page;
-      kit.addFixation(heat, one, one.duration * 3);
-      eye = { page, x: one.x, y: one.y - picture.tops[page] };
-    }
-    if (eye) show(eye, { ...picture, heat: { ...heat } });
-    if (time < seconds) requestAnimationFrame(step);
-    else end();
-  };
-  requestAnimationFrame(step);
-  return () => (stopped = true);
 }
