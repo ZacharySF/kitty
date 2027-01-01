@@ -58,7 +58,7 @@
   /* The fill of the current row, place or choice. */
   --chosen: color-mix(in srgb, var(--accent) 14%, transparent);
   --border: var(--border-fine, color-mix(in srgb, var(--br-structure) 20%, var(--br-line)));
-  /* Six colours a page may tell things apart with (home's cards, tags); a theme may name its own. */
+  /* Six colours a page may tell things apart with (cards, tags); a theme may name its own. */
   --tile-1: var(--c1);
   --tile-2: var(--c2);
   --tile-3: var(--c3);
@@ -102,7 +102,7 @@
   --r-panel: 12px;
   /* A soft card or a big button inside a pane. */
   --r-card: min(14px, calc(var(--r-panel) * 1.4));
-  /* The space between the window's panes, and between a home's cards. */
+  /* The space between the window's panes. */
   --gap: 8px;
   --page-x: 24px;
 
@@ -403,7 +403,7 @@ kbd {
   background: color-mix(in srgb, var(--ink) 4.5%, transparent);
 }
 
-/* ── The dither: home's bands, meters, figures ────────────────────────────── */
+/* ── The dither: bands, meters, figures ────────────────────────────── */
 /* A card's band: its colour as dots, solid at the foot. `--tone` and `--tone-2` are its two ends. */
 .band {
   height: 34px;

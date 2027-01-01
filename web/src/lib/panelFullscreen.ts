@@ -14,8 +14,10 @@ export const PANEL_ATTRIBUTE = "data-kitty-panel";
  */
 export const TERMINAL_ATTRIBUTE = "data-kitty-terminal";
 export const FULLSCREEN_ATTRIBUTE = "data-panel-fullscreen";
-/** On a page whose every letter is written into it (the calendar's line): bare F is a letter there. */
+/** On a page whose every letter is written into it (the calendar's line, home's): bare F is a letter there. */
 export const WRITES_ATTRIBUTE = "data-writes";
+/** On a field that has the keyboard before anything is typed (home's line): while it is empty the window's own keys work. */
+export const WAITS_ATTRIBUTE = "data-waits";
 
 type FocusTarget = {
   tagName: string;
@@ -36,6 +38,7 @@ export function focusContext(target: unknown): FocusContext {
   for (let node = target.parentElement; node; node = node.parentElement)
     if (node.hasAttribute(TERMINAL_ATTRIBUTE)) return "terminal";
   const tag = target.tagName.toLowerCase();
+  if (target.hasAttribute(WAITS_ATTRIBUTE)) return "other";
   if (tag === "textarea" || tag === "select" || target.isContentEditable) return "text";
   if (tag === "input" && !NON_TEXT_INPUTS[(target.type || "text").toLowerCase()]) return "text";
   return "other";

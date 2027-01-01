@@ -6,11 +6,12 @@
   import { rikaFocus } from "./focus.svelte";
   import ReplyText from "./ReplyText.svelte";
   import RikaActions from "./RikaActions.svelte";
+  import RikaApproval from "./RikaApproval.svelte";
   import RikaConfirm from "./RikaConfirm.svelte";
   import RikaMail from "./RikaMail.svelte";
   import RikaPictures from "./RikaPictures.svelte";
   import RikaPlan from "./RikaPlan.svelte";
-  import { conversationBlocks, costLabel, difference, saysOnlyWhatItDid, talkClock, usageReadout, voiceEnabled, type RikaMessage } from "./rika";
+  import { conversationBlocks, saysOnlyWhatItDid, talkClock, usageReadout, voiceEnabled, type RikaMessage } from "./rika";
   import { themeMotif } from "../themes/motif.svelte";
   import { rika } from "./session.svelte";
 
@@ -22,7 +23,6 @@
    */
   let { brief = false }: { brief?: boolean } = $props();
   const SUGGESTIONS = ["Plan my day", "What's due this week?", "What should I study next?"];
-  const APPROVAL = { pending: "", approved: "Approved", rejected: "Rejected", expired: "Expired" } as const;
   let root = $state<HTMLElement>();
   const blocks = $derived(conversationBlocks(rika.entries, new Date()));
   const dumping = $derived(rika.listening && rika.voice.mode === "dump");
@@ -122,25 +122,7 @@
         {:else if block.kind === "mail"}<RikaMail drafts={block.drafts} />
         {:else if block.kind === "plan"}
           {#if block.plan.plan_kind === "confirm" || block.plan.plan_kind === "checkin"}<RikaConfirm plan={block.plan} />{:else}<RikaPlan plan={block.plan} />{/if}
-        {:else}
-          {@const approval = block.approval}
-          {@const lines = difference(approval)}
-          {#if (approval.status ?? "pending") === "pending"}
-            <article class="rika-ask" aria-label={approval.summary}>
-              <header><h3>{approval.summary}</h3></header>
-              {#if approval.detail || costLabel(approval.cost_usd)}<div class="detail">
-                  {#if lines}<pre>{#each lines as line, index (index)}<span class={line.kind}>{line.text}{"\n"}</span>{/each}</pre>
-                  {:else if approval.detail}<p>{approval.detail}</p>{/if}
-                  {#if costLabel(approval.cost_usd)}<p>Estimated cost {costLabel(approval.cost_usd)}</p>{/if}
-                </div>{/if}
-              <footer>
-                <button type="button" class="button" onclick={() => void rika.decide(approval.id, "reject")}>Reject</button>
-                <button type="button" class="button primary" onclick={() => void rika.decide(approval.id, "approve")}>Approve</button>
-              </footer>
-            </article>
-          {:else}
-            <article class="rika-settled" aria-label={approval.summary}><span>{approval.summary}</span><span>{APPROVAL[approval.status ?? "pending"]}</span></article>
-          {/if}
+        {:else}<RikaApproval approval={block.approval} />
         {/if}
       </li>
     {/each}
@@ -262,34 +244,6 @@
     flex-wrap: wrap;
     justify-content: center;
     gap: 6px;
-  }
-  .detail {
-    display: grid;
-    gap: 2px;
-    margin-top: -6px;
-    padding: 0 14px 12px;
-  }
-  .detail p {
-    color: var(--muted);
-    font-size: var(--fs-control);
-    line-height: 1.5;
-    white-space: pre-wrap;
-  }
-  /* What a file loses and gains, whole: it is what Approve says yes to. */
-  .detail pre {
-    max-height: 46vh;
-    margin: 0;
-    overflow: auto;
-    color: var(--muted);
-    font: var(--fs-label) / 1.6 var(--font-code);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-  .detail .added {
-    color: var(--success);
-  }
-  .detail .removed {
-    color: var(--error);
   }
   .transcript ol {
     gap: 6px;

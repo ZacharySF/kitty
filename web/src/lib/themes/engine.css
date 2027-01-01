@@ -121,11 +121,6 @@
   border-radius: inherit;
   pointer-events: none;
 }
-/* Home's cards scroll, and a blur under something that scrolls is redrawn on every frame. */
-.home-card.pane::before {
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
 /* A theme whose art shows behind every page (contract.ts `through`): the page has no ground of its own, only the fill
    the theme gives it; cards are its ground colour, see-through and sharp. In full screen a page stands on plain ground. */
 :root[data-theme-through] {
@@ -160,7 +155,7 @@
 :root[data-theme-through]:not([data-panel-fullscreen]) main {
   text-shadow: var(--halo);
 }
-:root[data-theme-through] main :is(.home-card, .thing, .slab, .button, .pill, .rika-compose, input, textarea, select, dialog, [role="dialog"], [role="menu"], [role="listbox"], [popover]) {
+:root[data-theme-through] main :is(.thing, .slab, .button, .pill, .rika-compose, input, textarea, select, dialog, [role="dialog"], [role="menu"], [role="listbox"], [popover]) {
   text-shadow: none;
 }
 /* On a pane a group is a hairlined card, with no fill, blur or shadow of its own; a card in a card is
@@ -311,11 +306,11 @@
   --overlay-fill: color-mix(in srgb, var(--solid-panel) 94%, transparent);
   --overlay-line: var(--hairline);
 }
-:root body :is(.page-head, .ask) h1,
+:root body .page-head h1,
 :root .page-head .crumb {
   font-family: var(--font-title);
 }
-:root body :is(.page-head, .ask) h1 {
+:root body .page-head h1 {
   color: var(--title-ink);
 }
 :root body .place[aria-current="page"] {

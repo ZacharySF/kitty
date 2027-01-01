@@ -44,7 +44,7 @@ If this file disagrees with those docs, the docs win. Say so in your report.
 - Where you are is `.choice`: a soft fill in the accent (`--chosen`), never a line, a glow or dots. The primary button is the
   accent; `.button.big` is a page's one main thing to press.
 - Colour comes from the things on the page: a class's own colour, `ui/Tile.svelte` for a company or a name.
-- The dither belongs to Home and to amounts: `.band`, `.meter`, the `--dither-*` masks, `.figure`. Never in the sidebar, page
+- The dither belongs to the calendar and to amounts: `.band`, `.meter`, the `--dither-*` masks, `.figure`. Never in the sidebar, page
   headers, buttons or lists, nor in Study, Notes and Jobs. Never on an element that holds text.
 - Theme CSS is scoped to `:root[data-theme="<id>"]`; decorative motif rules also `:not([data-motif="off"])`.
 

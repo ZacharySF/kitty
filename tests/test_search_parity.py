@@ -222,13 +222,20 @@ def test_events_of_one_name_are_one_hit_in_a_list(workspace):
     conn.execute("UPDATE calendar_events SET deleted=1 WHERE id=?", (series,))
     assert [hit["id"] for hit in ask("phys")] == [later]
     event("PHYS 206 exam", 3)
-    calendar.save_task(conn, {"title": "PHYS 206"})
+    task = calendar.save_task(conn, {"title": "PHYS 206"})
     for title in ("PHYS sheet", "PHYS notes"):
         event(title, 1)
     hits = ask("phys", limit=5)
     assert len(hits) == 5, "one line for several events leaves no line empty"
     assert sorted((hit["kind"], hit["title"]) for hit in hits) == [("calendar_event", title) for title in ("PHYS 206", "PHYS 206 exam", "PHYS notes", "PHYS sheet")] + [("calendar_task", "PHYS 206")]
     assert odd not in [hit["id"] for hit in hits]
+    # once=1 also tells when a found event or task is, and its colour (Rust only: search/query.rs `when`); never without once.
+    assert all("when" not in hit for hit in ask("phys", once=False))
+    later_data = json.loads(conn.execute("SELECT data FROM calendar_events WHERE id=?", (later,)).fetchone()[0])
+    later_hit = next(hit for hit in hits if hit["id"] == later)
+    assert later_hit["when"] == {"at": later_data["start"], "calendar_id": later_data["calendar_id"], "subject_id": later_data["subject_id"], "color": later_data["color"]}
+    task_hit = next(hit for hit in hits if hit["kind"] == "calendar_task")
+    assert task_hit["when"] == {"at": task["due"], "calendar_id": task["calendar_id"], "subject_id": task["subject_id"], "color": None}, "a task has no colour of its own"
     # Two notes of one name are two notes: both are found.
     book = notes.create_notebook(conn, "Spring")["id"]
     pages = {notes.create_page(conn, book, "PHYS lecture 4")["id"] for _ in range(2)}

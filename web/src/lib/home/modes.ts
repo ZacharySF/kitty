@@ -1,32 +1,25 @@
 import { DEFAULT_BUILD, type BuildUi, type HomeMode } from "../buildCore.ts";
-import { viewEnabled, type View } from "../workspace.ts";
+import { viewEnabled } from "../workspace.ts";
 
 /**
- * Home's modes (Student, Work, …), each a board of its own, kept in the build's `ui.home`. Ctrl + Shift + M shows them
- * all, with ready-made ones to add. Pure, so Node tests can import it; modes.svelte.ts reads and saves them.
+ * Home's modes (Student, Work, …), kept in the build's `ui.home`. A mode says what Home may tell while it is used: that is
+ * in its `cards`, which were cards on a board once. Whatever else a mode was saved with stays as it is. Ctrl + Shift + M
+ * shows them all, with ready-made ones to add. Pure, so Node tests can import it; modes.svelte.ts reads and saves them.
  */
 export type { HomeMode } from "../buildCore.ts";
 
-/** Home's own cards, in the order they are offered. `view` is the page it opens and whose module it needs; `tone` its colours (`--tile-N`). */
-export const CARDS = [
-  { id: "today", label: "Today", view: "calendar", tone: [2, 3] },
-  { id: "todo", label: "To do", view: "calendar", tone: [1, 5] },
-  { id: "note", label: "Quick note", view: "quick-notes", tone: [5, 6] },
-  { id: "study", label: "Study", view: "study", tone: [3, 2] },
-  { id: "flashcards", label: "Flashcards", view: "flashcards", tone: [4, 1] },
-  { id: "goals", label: "Goals", view: "goals", tone: [6, 5] },
-  { id: "jobs", label: "New jobs", view: "jobs", tone: [2, 4] },
-  { id: "applications", label: "Applications", view: "pipeline", tone: [4, 2] },
-  { id: "agents", label: "Agents", view: "herdr", tone: [3, 5] },
-] as const satisfies readonly { id: string; label: string; view: View; tone: readonly [number, number] }[];
-export type Card = (typeof CARDS)[number];
+/** What Home may tell in `mode`: what is due, and new jobs that fit. */
+export const tells = ({ cards }: Pick<HomeMode, "cards">, enabled: readonly string[]): { due: boolean; jobs: boolean } => ({
+  due: cards.includes("todo") && viewEnabled("calendar", enabled),
+  jobs: (cards.includes("jobs") || cards.includes("applications")) && viewEnabled("jobs", enabled),
+});
 
 /** Modes to add with one press. */
 const READY: readonly HomeMode[] = [
-  { id: "exams", name: "Exams", cards: ["study", "flashcards", "todo", "today", "goals"] },
-  { id: "job-hunt", name: "Job hunt", cards: ["jobs", "applications", "todo", "note"] },
-  { id: "focus", name: "Focus", cards: ["study", "todo", "note"] },
-  { id: "day-off", name: "Day off", cards: ["today", "goals", "note"] },
+  { id: "exams", name: "Exams", cards: ["todo"] },
+  { id: "job-hunt", name: "Job hunt", cards: ["todo", "jobs"] },
+  { id: "focus", name: "Focus", cards: ["todo"] },
+  { id: "day-off", name: "Day off", cards: [] },
 ];
 export const MAX_MODES = 8;
 export const MODE_NAME_MAX = 24;
@@ -42,24 +35,10 @@ export function resolveModes(home: Partial<BuildUi["home"]> | undefined): { list
   const list = saved.length ? saved : DEFAULT_BUILD.ui.home.modes;
   return { list, mode: list.find((mode) => mode.id === home?.mode) ?? list[0] };
 }
-/** The ready-made modes not in `list`, with the cards whose module is on, while there is room for one more. */
+/** The ready-made modes not in `list`, while there is room for one more; the one for jobs only where there are jobs. */
 export function readyModes(list: readonly HomeMode[], enabled: readonly string[]): HomeMode[] {
   if (list.length >= MAX_MODES) return [];
-  return READY.filter((ready) => !list.some((mode) => mode.id === ready.id || mode.name === ready.name))
-    .map((ready) => ({ ...ready, cards: shownCards(ready.cards, enabled).map((card) => card.id) }))
-    .filter((ready) => ready.cards.length);
-}
-
-/** Home's own cards among `ids`: known ones whose module is on. */
-export function shownCards(ids: readonly string[], enabled: readonly string[]): Card[] {
-  return ids.flatMap((id) => CARDS.find((card) => card.id === id && viewEnabled(card.view, enabled)) ?? []);
-}
-/** `cards` with `id` put before `before` (null: at the end); a card not in the list joins it. */
-export function moveCard(cards: readonly string[], id: string, before: string | null): string[] {
-  if (id === before) return [...cards];
-  const rest = cards.filter((card) => card !== id);
-  const at = before === null ? -1 : rest.indexOf(before);
-  return at < 0 ? [...rest, id] : [...rest.slice(0, at), id, ...rest.slice(at)];
+  return READY.filter((ready) => !list.some((mode) => mode.id === ready.id || mode.name === ready.name) && (!ready.cards.includes("jobs") || viewEnabled("jobs", enabled)));
 }
 
 /** `name` on one line, single spaces, at most `MODE_NAME_MAX` characters. */

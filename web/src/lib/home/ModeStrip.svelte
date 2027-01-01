@@ -2,30 +2,30 @@
   import Icon from "../Icon.svelte";
   import { activeModules } from "../modules.svelte";
   import Carousel from "../ui/Carousel.svelte";
-  import { COLUMNS } from "./board";
-  import { isModeChord, MAX_MODES, readyModes, type HomeMode } from "./modes";
+  import { isModeChord, MAX_MODES, readyModes, tells, type HomeMode } from "./modes";
   import { homeModes } from "./modes.svelte";
-  import { standing } from "./pieces";
 
   /**
-   * Ctrl + Shift + M, and + beside the modes: every mode as a small picture of its board, then ready-made ones to add
-   * and an empty one. It opens on the mode after the one in use, or, to add one, on the first ready-made. One that is
+   * Ctrl + Shift + M, and + beside the modes: every mode with what Home tells in it, then ready-made ones to add and one
+   * without a name yet. It opens on the mode after the one in use, or, to add one, on the first ready-made. One that is
    * removed here can be added again, as it was, until the strip closes.
    */
-  let { adding, onuse, onadd, onremove, onclose }: { adding: boolean; onuse: (id: string) => void; onadd: (mode: HomeMode) => void; onremove: (mode: HomeMode) => void; onclose: () => void } = $props();
-  /** How many of a board's rows a picture shows: what a window does before it is scrolled. */
-  const ROWS = 40;
+  let { adding, onuse, onadd, onname, onremove, onclose }: {
+    adding: boolean;
+    onuse: (id: string) => void;
+    onadd: (mode: HomeMode) => void;
+    /** Its name is to be written anew. */
+    onname: (id: string) => void;
+    onremove: (mode: HomeMode) => void;
+    onclose: () => void;
+  } = $props();
   const list = $derived(homeModes().list);
   let removed = $state.raw<HomeMode[]>([]);
   const items = $derived.by(() => {
-    const { enabled, views } = activeModules;
-    const more = [...removed, ...readyModes([...list, ...removed], enabled)];
-    if (list.length < MAX_MODES) more.push({ id: "", name: "New mode", cards: [] });
-    return [...list.map((one) => ({ id: one.id, label: one.name, one, more: false })),
-      ...more.map((one) => ({ id: `+${one.id}`, label: one.id ? `Add ${one.name}` : one.name, one, more: true }))].map((item) => {
-      const { pieces, items: places } = standing(item.one, enabled, views);
-      return { ...item, pieces, places };
-    });
+    const more = [...removed, ...readyModes([...list, ...removed], activeModules.enabled)];
+    if (list.length < MAX_MODES) more.push({ id: "", name: "New mode", cards: ["todo"] });
+    return [...list.map((one) => ({ id: one.id, label: one.name, one, more: false })), ...more.map((one) => ({ id: `+${one.id}`, label: one.id ? `Add ${one.name}` : one.name, one, more: true }))]
+      .map((item) => ({ ...item, told: tells(item.one, activeModules.enabled) }));
   });
   function opening() {
     if (adding || list.length < 2) return Math.min(list.length, items.length - 1);
@@ -41,71 +41,42 @@
 <Carousel {items} start={opening()} label="Modes" chord={(event) => (isModeChord(event) ? 1 : 0)} {onclose}
   onpick={(item) => (item.more ? onadd(item.one) : onuse(item.id))} ondelete={remove}>
   {#snippet tool(item)}
+    {#if !item.more}<button type="button" class="icon-button" aria-label={`Rename ${item.label}`} title="Rename" onclick={() => onname(item.id)}><Icon name="tool-pen" size={16} /></button>{/if}
     {#if !item.more && list.length > 1}<button type="button" class="icon-button" aria-label={`Remove ${item.label}`} title="Remove · Delete" onclick={() => remove(item)}><Icon name="trash" size={16} /></button>{/if}
   {/snippet}
   {#snippet card(item)}
     <span class="window" class:more={item.more}>
-      {#each item.places as place, index (place.id)}
-        {@const piece = item.pieces[index]}
-        {@const tone = piece.kind === "card" ? piece.card.tone : piece.kind === "written" ? piece.tone : null}
-        {@const note = piece.kind === "written" && piece.view === "quick-notes"}
-        <span class="piece" class:note style:left={`${(place.x / COLUMNS) * 100}%`} style:top={`${(place.y / ROWS) * 100}%`} style:width={`${(place.w / COLUMNS) * 100}%`} style:height={`${(place.h / ROWS) * 100}%`}
-          style:--tone={tone && `var(--tile-${tone[0]})`} style:--tone-2={tone && `var(--tile-${tone[1]})`}>
-          {#if piece.kind === "ask"}<i></i>{:else}<span>{#if tone && !note}<b class="band"></b>{/if}<em>{piece.label}</em></span>{/if}
-        </span>
-      {/each}
+      <i></i>
+      {#if item.told.due}<em>What is due</em>{/if}
+      {#if item.told.jobs}<em>New jobs</em>{/if}
       {#if item.more}<span class="plus"><Icon name="plus" size={18} /></span>{/if}
     </span>
   {/snippet}
 </Carousel>
 
 <style>
+  /* Home, small: the caret at its left third, and under it what it tells. */
   .window {
     position: relative;
     display: block;
+    padding: 21% 12px 0 33.3%;
     background: var(--solid-void);
+    color: var(--muted);
+    text-align: left;
   }
   .more {
     border-style: dashed;
   }
-  .piece {
-    position: absolute;
-    display: grid;
-    padding: 3px;
-  }
-  .piece > span {
+  i {
     display: block;
-    overflow: hidden;
-    border: 1px solid var(--hairline);
-    border-radius: min(6px, var(--r-panel));
-    background: var(--solid-panel);
-  }
-  .note > span {
-    border-color: transparent;
-    background: color-mix(in srgb, var(--tone) 24%, var(--solid-panel));
-  }
-  .band {
-    display: block;
-    height: 12px;
+    width: 2px;
+    height: 20px;
+    margin-bottom: 10px;
+    background: var(--ink);
   }
   em {
     display: block;
-    padding: 5px 7px;
-    overflow: hidden;
-    color: var(--ink);
-    font: 500 10.5px / 1.2 var(--font-ui);
-    text-align: left;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  /* The question's field. */
-  .piece i {
-    place-self: center;
-    width: 88%;
-    height: 20px;
-    border: 1px solid var(--hairline);
-    border-radius: min(6px, var(--r-panel));
-    background: var(--solid-panel);
+    font: 400 var(--fs-label) / 1.7 var(--font-ui);
   }
   .plus {
     position: absolute;

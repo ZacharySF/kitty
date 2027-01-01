@@ -28,19 +28,13 @@
   --primary-line: var(--accent);
   --primary-ink: #0b0b06;
 }
-/* Beside home's board there is room for the name (Art.svelte draws it from this width on). */
-@media (min-width: 1511px) {
-  :root[data-theme="aero"] {
-    --home-edge: 36px;
-  }
-}
 :root[data-theme="aero"][data-aero-still="corridor"] {
   --aero-pane: rgb(3 26 22 / 0.82);
 }
 :root[data-theme="aero"][data-aero-still="beams"] {
   --aero-pane: rgb(3 14 66 / 0.8);
 }
-:root[data-theme="aero"] body :is(.page-head, .ask) h1 {
+:root[data-theme="aero"] body .page-head h1 {
   font-weight: 700;
   letter-spacing: -0.03em;
 }

@@ -51,10 +51,10 @@
     inset: 0;
     background: linear-gradient(180deg, rgb(0 0 0 / 0.6), rgb(0 0 0 / 0.64) 38%, rgb(0 0 0 / 0.68));
   }
-  /* The name runs down the gutter beside home's cards, like the spine of a sleeve. */
+  /* The name runs down the right edge, under what is due, like the spine of a sleeve. */
   .word {
     position: absolute;
-    top: 78px;
+    top: 124px;
     right: 3px;
     margin: 0;
     color: var(--aero-ink);

@@ -1,0 +1,69 @@
+/** What Enter does with the words in Home's line, decided and said before it is pressed. Pure: the clock is given. */
+import { addDays, clockOf, dateAt, daysApart } from "../calendar/dates.ts";
+import { readLine } from "../calendar/line.ts";
+import type { QuickPlan } from "../calendar/quickAdd.ts";
+import { parseQuickEvent } from "../calendar/quickParse.ts";
+
+export type Meaning =
+  /** Into the calendar: an event, or a to-do when it has no time. */
+  | { does: "add"; plan: QuickPlan; event: boolean }
+  /** To Rika. */
+  | { does: "ask" }
+  /** The first thing found opens. */
+  | { does: "open" }
+  | { does: "note" };
+
+/** Only a question or Rika's name begins like this, whatever day is in it: "what did we do in math on tuesday". */
+const ASKS = /^(?:what|when|where|who|why|how|which|is|are|does|did|can|could|should|would|rika|tell me|show me|plan my)(?![\w-])/i;
+/** So may something to do: "do laundry tue 9am" is an entry, "do I have class" a question. */
+const MAY_ASK = /^(?:do|will|explain|summarize|draft)(?![\w-])/i;
+/** A time said as one: "read ch 3-4" has none. */
+const CLOCK = /\d\s*[ap]m\b|\d:\d\d|\bat\s+\d/i;
+
+/** Surely a question: nothing needs to be looked for. */
+export const asks = (text: string): boolean => /\?\s*$/.test(text) || ASKS.test(text.trim());
+
+/** `name` starts with `text`, or every typed word starts a word of it: "phys test 1" is "PHYS 206 Test 1". */
+export function fits(name: string, text: string): boolean {
+  const low = name.toLowerCase(), said = text.trim().toLowerCase();
+  if (!said) return false;
+  if (low.startsWith(said)) return true;
+  const words = low.split(/[^\p{L}\p{N}]+/u);
+  return said.split(/\s+/).every((typed) => words.some((word) => word.startsWith(typed)));
+}
+
+/** The entry in `text`, when a day or a time is in it and words are left. A time alone is its next one. */
+function entryIn(text: string, now: string): Extract<Meaning, { does: "add" }> | null {
+  const today = now.slice(0, 10), tomorrow = addDays(today, 1), { title, date, start } = parseQuickEvent(text, today, tomorrow);
+  if (!title || (date === null && (start === null || !CLOCK.test(text)))) return null;
+  const over = date === null && start! <= Number(now.slice(11, 13)) * 60 + Number(now.slice(14, 16));
+  const said = readLine(text, today, { start: over ? tomorrow : today }, tomorrow);
+  return said?.does === "add" ? said : null;
+}
+
+/**
+ * What `text` may mean, first what Enter does with it; Tab goes on to the next. `first` is the name of the first thing the
+ * search found, `now` the wall time "YYYY-MM-DDTHH:MM".
+ */
+export function meanings(text: string, first: string | undefined, now: string): Meaning[] {
+  if (!text.trim()) return [];
+  const add = entryIn(text, now), open = first !== undefined && fits(first, text);
+  const all: Meaning[] = [...(add ? [add] : []), { does: "ask" }, ...(open ? [{ does: "open" } as const] : []), { does: "note" }];
+  const does = asks(text) ? "ask" : add ? "add" : MAY_ASK.test(text.trim()) ? "ask" : open ? "open" : "note";
+  return [...all.filter((one) => one.does === does), ...all.filter((one) => one.does !== does)];
+}
+
+const inWords = (day: string, options: Intl.DateTimeFormatOptions) => dateAt(day).toLocaleDateString("en-US", { ...options, timeZone: "UTC" });
+/** The grey word after the caret: "Note", "Ask", "Tue 9:00"; nothing when the first thing found opens. */
+export function meaningWord(meaning: Meaning, now: string): string {
+  if (meaning.does !== "add") return { ask: "Ask", note: "Note", open: "" }[meaning.does];
+  const { day, start } = meaning.plan, near = daysApart(now.slice(0, 10), day) < 7, time = start === null ? "" : clockOf(start);
+  return near ? [inWords(day, { weekday: "short" }), time].filter(Boolean).join(" ") : [inWords(day, { month: "short", day: "numeric" }), time].filter(Boolean).join(", ");
+}
+
+/** A day of something found, as it is said beside its name: "February 15, in 21 days". */
+export function dayWords(day: string, today: string): string {
+  const left = daysApart(today, day);
+  if (left < 0) return inWords(day, { month: "long", day: "numeric", ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" }) });
+  return `${inWords(day, { month: "long", day: "numeric" })}, ${left === 0 ? "today" : left === 1 ? "tomorrow" : `in ${left} days`}`;
+}

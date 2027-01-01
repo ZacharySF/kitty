@@ -134,7 +134,7 @@ for (const theme of ["kitty", "liquid-glass"]) {
     for (const screen of SCREENS) {
       test(`${screen}: no italic chrome, the theme's text face (and mono in code)`, async () => {
         const { page, problems, context } = await open(screen, theme);
-        await page.locator("#main-content h1").first().waitFor();
+        await page.locator("#main-content h1").first().or(page.getByRole("textbox", { name: "Find, write down, plan or ask" })).first().waitFor();
         await page.waitForTimeout(1200);
         const items = await inventory(page);
         assert.ok(items.length > 10, `only ${items.length} text elements found`);

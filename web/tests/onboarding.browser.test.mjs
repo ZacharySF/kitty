@@ -246,7 +246,7 @@ test("the tour points at one thing at a time, its card beside it, and Done goes 
   await tour.waitFor();
   assert.deepEqual(saved.at(-1), { welcome_completed: true });
   const titles = [];
-  const selectors = { "Everything is on the left": ".places", "Ask Rika": ".home .rika-compose", "What's next": ".next", "Your home": ".home > header", Modules: '[data-tutorial="modules"]' };
+  const selectors = { "Everything is on the left": ".places", "One line": ".home .line", "Rika": ".home .cat", "What's next": ".next", "Modes": ".home nav", Modules: '[data-tutorial="modules"]' };
   for (;;) {
     const title = await tour.getByRole("heading").innerText();
     titles.push(title);
@@ -266,7 +266,7 @@ test("the tour points at one thing at a time, its card beside it, and Done goes 
   }
   assert.deepEqual(titles, Object.keys(selectors));
   await tour.getByRole("button", { name: "Back" }).click();
-  await tour.getByRole("heading", { name: "Your home" }).waitFor();
+  await tour.getByRole("heading", { name: "Modes" }).waitFor();
   await tour.getByRole("button", { name: "Next" }).click();
   await tour.getByRole("button", { name: "Done" }).click();
   await card.waitFor({ state: "hidden" });
@@ -291,11 +291,13 @@ test("Escape leaves the tour; opened again from Settings it passes over what is 
   await page.addStyleTag({ content: ".next { display: none !important; }" });
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("kitty-onboarding", { detail: "tutorial" })));
   await card.getByRole("button", { name: "Next" }).click();
-  await card.getByRole("heading", { name: "Ask Rika" }).waitFor();
+  await card.getByRole("heading", { name: "One line" }).waitFor();
   await card.getByRole("button", { name: "Next" }).click();
-  await card.getByRole("heading", { name: "Your home" }).waitFor();
+  await card.getByRole("heading", { name: "Rika" }).waitFor();
+  await card.getByRole("button", { name: "Next" }).click();
+  await card.getByRole("heading", { name: "Modes" }).waitFor();
   await card.getByRole("button", { name: "Back" }).click();
-  await card.getByRole("heading", { name: "Ask Rika" }).waitFor();
+  await card.getByRole("heading", { name: "Rika" }).waitFor();
   assert.deepEqual(problems, []);
   await context.close();
 });
@@ -307,7 +309,7 @@ test("on a phone the window fits and the tour starts from the bar at the foot", 
   await toTour(card);
   await card.getByRole("button", { name: "Show me around" }).click();
   await card.getByRole("heading", { name: "Get around from here" }).waitFor();
-  for (const title of ["Get around from here", "Ask Rika", "Your home", "Modules"]) {
+  for (const title of ["Get around from here", "One line", "Rika", "Modes", "Modules"]) {
     await card.getByRole("heading", { name: title }).waitFor();
     await page.locator(".spotlight").waitFor();
     await page.waitForTimeout(400);

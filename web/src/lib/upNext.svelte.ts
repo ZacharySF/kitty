@@ -10,17 +10,18 @@ import { viewEnabled, type View } from "./workspace";
 const REFRESH_MS = 60_000;
 const DAY = 86_400_000;
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-const isoDay = (at: number) => new Date(at - new Date(at).getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 /** The next days as the calendar has them. */
 type Days = { events: CalendarEvent[]; tasks: Task[]; calendars: Cal[]; subjects: Subject[] };
 
-/** What comes next (upNext.ts), read once for everything that shows it: the sidebar's Next block and home's cards. */
+/** What comes next (upNext.ts), read once for everything that shows it: the sidebar's Next block and home. */
 class UpNext {
   sources = $state.raw<Sources & { calendar?: Days | null }>({});
   loaded = $state(false);
   error = $state("");
   now = $state(Date.now());
   rows = $derived(nextRows(this.sources, this.now));
+  /** What can be ticked off. */
+  due = $derived(this.rows.filter((row) => row.task || row.reminder));
   /** Rows whose change is on its way to the server. */
   busy = new SvelteSet<string>();
   #users = 0;
@@ -77,36 +78,26 @@ class UpNext {
     if (row.launch) launchMath(row.launch);
     onview(row.view);
   }
-  /** Ticks off a task or a reminder; the next read brings back whatever the server kept. */
-  async finish({ key, task, reminder }: Row): Promise<void> {
+  /** Ticks off a task or a reminder; the next read brings back whatever the server kept. Answers with what takes it back. */
+  async finish({ key, task, reminder }: Row): Promise<(() => Promise<void>) | undefined> {
     if (this.busy.has(key)) return;
     this.busy.add(key);
     try {
-      if (task) await api("/calendar/tasks", { id: task.id, revision: task.revision, status: "done" });
-      else if (reminder) await api(`/reminders/${reminder.id}/complete`, {});
+      const { undo_id } = task ? await api<{ undo_id?: number }>("/calendar/tasks", { id: task.id, revision: task.revision, status: "done" })
+        : await api<{ undo_id?: undefined }>(`/reminders/${reminder!.id}/complete`, {});
       await this.load();
+      return async () => {
+        try {
+          await (task ? api("/calendar/undo", { id: undo_id }) : api(`/reminders/${reminder!.id}/reopen`, {}));
+        } catch (cause) { this.error = (cause as Error).message; }
+        await this.load();
+      };
     } catch (cause) {
       // Another window may have changed it: the list as it is now, and why the tick did not hold.
       await this.load();
       this.error = (cause as Error).message;
     } finally {
       this.busy.delete(key);
-    }
-  }
-  /** A new task due today. */
-  async add(title: string): Promise<boolean> {
-    const calendars = this.sources.calendar?.calendars ?? [];
-    try {
-      await api("/calendar/tasks", {
-        title, description: "", due: isoDay(Date.now()), timezone: zone(), priority: "normal", status: "todo", tags: [], project: "",
-        subject_id: null, calendar_id: (calendars.find((item) => item.visible) ?? calendars[0])?.id ?? "personal",
-        repeat_frequency: "", repeat_interval: 1, repeat_until: "",
-      });
-      await this.load();
-      return true;
-    } catch (cause) {
-      this.error = (cause as Error).message;
-      return false;
     }
   }
 }

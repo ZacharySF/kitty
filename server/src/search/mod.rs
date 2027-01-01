@@ -3,7 +3,7 @@
 //! `GET /api/search?q=<text>[&limit=1-200][&kinds=note_page,job,...][&once=1]` answers
 //! `{query, hits: [{kind, id, title, view, match, title_marks, snippet}], total, truncated}`;
 //! `title_marks` and `snippet` are `[[text, is_hit], ...]` segments. `once=1` makes events of one name one
-//! hit. Only the kinds of the
+//! hit, and an event or a task says `when`: `{at, calendar_id, subject_id, color}`. Only the kinds of the
 //! active modules are searched (jobs and ApplyAI calendar copies need ApplyAI; everything else
 //! the workspace module). Every query first folds the `search_pending` queue (`sync`), so it
 //! covers every committed write, the worker's included. While Settings → Rika → Handwriting is on, a list (`once=1`) also

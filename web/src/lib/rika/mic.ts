@@ -64,6 +64,8 @@ export function littleEndian(pcm: Int16Array): ArrayBuffer {
 export class Mic {
   private stream: MediaStream | null = null;
   private context: AudioContext | null = null;
+  private ear: AnalyserNode | null = null;
+  private wave = new Float32Array(1024);
   private stopped = false;
 
   /** `far`: whoever speaks is across a room, and what a headset's filters take for noise is wanted. */
@@ -93,9 +95,21 @@ export class Mic {
       const pcm = resample.push(event.inputBuffer.getChannelData(0));
       if (pcm.length) frame(littleEndian(pcm));
     };
+    this.ear = context.createAnalyser();
+    this.ear.fftSize = this.wave.length;
+    source.connect(this.ear);
     source.connect(processor);
     processor.connect(sink);
     sink.connect(context.destination);
+  }
+
+  /** How loud it is at this moment, 0 to 1. */
+  level(): number {
+    if (!this.ear) return 0;
+    this.ear.getFloatTimeDomainData(this.wave);
+    let sum = 0;
+    for (const value of this.wave) sum += value * value;
+    return Math.min(1, Math.sqrt(sum / this.wave.length) * 9);
   }
 
   stop() {
@@ -104,5 +118,6 @@ export class Mic {
     void this.context?.close().catch(() => {});
     this.stream = null;
     this.context = null;
+    this.ear = null;
   }
 }

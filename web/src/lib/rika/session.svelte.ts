@@ -44,8 +44,10 @@ export class RikaSession {
   agents = $state<RikaAgent[]>([]);
   toasts = $state<RikaToast[]>([]);
   hasMore = $state(false);
+  /** The conversation was read once, or could not be. */
+  loaded = $state(false);
   error = $state("");
-  /** What is typed to her and not sent yet, the same in every field of hers: home's, her page's, her dock's. */
+  /** What is typed to her and not sent yet, the same in every field of hers: her page's, her dock's. */
   draft = $state("");
   /** The pictures that go along with it. */
   pictures = $state.raw<Picture[]>([]);
@@ -61,6 +63,8 @@ export class RikaSession {
   /** Her fields on screen, and the count bumped to ask the visible one to take focus. */
   private fields = $state(0);
   focusRequest = $state(0);
+  /** Places on screen that say by themselves what waits for a yes (home): her dock does not open for it there. */
+  private tellers = 0;
   voice = $state<VoiceState>({ ...IDLE });
   /** The Whisper model's first-use download, while it runs. */
   model = $state<{ received: number; total: number } | null>(null);
@@ -170,6 +174,8 @@ export class RikaSession {
       }
     } catch (cause) {
       this.error = (cause as Error).message;
+    } finally {
+      this.loaded = true;
     }
   }
 
@@ -355,6 +361,9 @@ export class RikaSession {
     if (!starting) this.socket?.send(JSON.stringify({ type: "voice.stop" }));
   }
 
+  /** How loud what she hears is at this moment, 0 to 1. */
+  loudness = (): number => this.mic?.level() ?? 0;
+
   /** Drop what is being said; nothing is sent. */
   cancel() {
     if (!this.listening) return;
@@ -485,6 +494,12 @@ export class RikaSession {
     return () => { this.fields -= 1; };
   }
 
+  /** A place that says what waits for a yes came into view. Returns its removal. */
+  showWaiting(): () => void {
+    this.tellers += 1;
+    return () => { this.tellers -= 1; };
+  }
+
   /** Brings Rika up: the field already on screen takes focus, else her dock opens in the corner. */
   show() {
     if (this.fields) this.focusRequest += 1;
@@ -514,7 +529,7 @@ export class RikaSession {
   /** Q20 A: a pending approval opens the dock by itself; deciding the last one closes what it opened. */
   private approval(approval: RikaApproval) {
     this.upsert({ kind: "approval", ...approval });
-    if (approval.status === "pending") this.openAuto();
+    if (approval.status === "pending") { if (!this.tellers) this.openAuto(); }
     else this.releaseAuto();
   }
 
@@ -523,7 +538,7 @@ export class RikaSession {
     this.upsert({ kind: "plan", ...plan, created_at: askedAt(plan, this.message(plan.message_id)) });
     // A plan or a date question answers something you just asked: it opens the dock. A
     // check-in is Rika's own question; it waits in the conversation and never opens anything.
-    if (plan.status === "pending" && plan.plan_kind !== "checkin") this.openAuto();
+    if (plan.status === "pending" && plan.plan_kind !== "checkin") { if (!this.tellers) this.openAuto(); }
     else this.releaseAuto();
   }
 

@@ -545,7 +545,7 @@ fn restore(env: &Env, body: &Map<String, Value>) -> Done<Value> {
     }
 }
 
-/// `POST /api/reminders/<id>[/complete|snooze|delete]`.
+/// `POST /api/reminders/<id>[/complete|reopen|snooze|delete]`.
 fn reminder(env: &Env, body: &Map<String, Value>, id: i64, action: &str) -> Done<Value> {
     let conn = env.conn;
     if !action.is_empty() && !body.is_empty() {
@@ -560,6 +560,10 @@ fn reminder(env: &Env, body: &Map<String, Value>, id: i64, action: &str) -> Done
     match action {
         "complete" => {
             conn.execute("UPDATE reminders SET done_at = ? WHERE id = ? AND done_at IS NULL", params![now_iso()?, id])?;
+            Ok(ok())
+        }
+        "reopen" => {
+            conn.execute("UPDATE reminders SET done_at = NULL WHERE id = ?", [id])?;
             Ok(ok())
         }
         "snooze" => {

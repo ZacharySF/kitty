@@ -6,9 +6,9 @@ import { cardSpot, spotlight, tutorialSteps } from '../src/lib/onboarding.ts';
 const ids = (...args) => tutorialSteps(...args).map((step) => step.id);
 
 test('the tour points at what is on: no next step without study tools, and none on a phone', () => {
-  assert.deepEqual(ids(['workspace']), ['places', 'rika', 'next', 'cards', 'modules']);
-  assert.deepEqual(ids([]), ['places', 'rika', 'cards', 'modules']);
-  assert.deepEqual(ids(['workspace'], true), ['places', 'rika', 'cards', 'modules']);
+  assert.deepEqual(ids(['workspace']), ['places', 'line', 'rika', 'next', 'modes', 'modules']);
+  assert.deepEqual(ids([]), ['places', 'line', 'rika', 'modes', 'modules']);
+  assert.deepEqual(ids(['workspace'], true), ['places', 'line', 'rika', 'modes', 'modules']);
 });
 
 test('a phone is told about the bar at its foot, and of no keys', () => {

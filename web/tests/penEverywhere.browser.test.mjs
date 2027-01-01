@@ -270,18 +270,9 @@ test("on the drawing page the corner is the page's own", async () => {
   await context.close();
 });
 
-test("in Home's field the strip lies over what is under it, and in her dock it is as wide as the dock", async () => {
-  const { page, problems, context } = await app.open("today", { viewport: SIZE }), pen = await PENS["the desktop's pen"](page);
+test("in her dock the drawing strip is as wide as the dock", async () => {
+  const { page, problems, context } = await app.open("calendar", { viewport: SIZE }), pen = await PENS["the desktop's pen"](page);
   const over = async (field) => { const { x, y, width, height } = await field.boundingBox(); await pen.to(x + width * 0.3, y + 20); await field.locator(".strip").waitFor(); await wait(page, 260); return { x, y, width, height }; };
-  const home = page.locator(".large .rika-field");
-  await home.waitFor();
-  const before = await page.locator(".large.rika-compose").boundingBox();
-  await over(home);
-  assert.equal(Math.round((await home.boundingBox()).height), 170);
-  assert.deepEqual(await page.locator(".large.rika-compose").boundingBox(), before, "what stands under it moved");
-  await pen.far();
-  await home.locator(".strip").waitFor({ state: "detached" });
-  await page.evaluate(() => { location.hash = "#calendar"; });
   await page.getByRole("region", { name: /^Calendar/ }).first().waitFor();
   await page.keyboard.press("Control+r");
   const dock = page.locator(".dock .rika-field");

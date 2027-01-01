@@ -1,8 +1,8 @@
 import { NOISE_SIDE, noise } from "./blueNoise.ts";
 
 /**
- * The dither behind every dotted thing. A card's band and a meter are an ordered 8×8 Bayer matrix; the grain in the
- * ask field is blue noise; the calendar's bands thin out on the same matrix as a card's. The tiles are drawn once at device pixels, so a dot never lands between two, and handed to
+ * The dither behind every dotted thing. A card's band and a meter are an ordered 8×8 Bayer matrix; fine grain is
+ * blue noise; the calendar's bands thin out on the same matrix as a card's. The tiles are drawn once at device pixels, so a dot never lands between two, and handed to
  * CSS as ready-made `mask` values on <html> (`--dither-band` and so on, used in styles.css): a theme only ever colours them.
  */
 const SIDE = 8;

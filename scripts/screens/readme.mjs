@@ -2,7 +2,7 @@
 // with Cram's own web server behind it for Study's (scripts/screens/README.md).
 // Usage: node scripts/screens/readme.mjs "<demo link>" docs/screenshots/readme
 import { mkdirSync } from "node:fs";
-import { board, go, openDemo, seed } from "./demo.mjs";
+import { go, openDemo, seed } from "./demo.mjs";
 
 const [link, out] = process.argv.slice(2);
 if (!out) throw new Error('usage: readme.mjs "<demo link>" <out dir>');
@@ -42,8 +42,7 @@ await go(page, "brain", 7000);
 await shot(page, "brain");
 await go(page, "settings/modules", 2600);
 await shot(page, "modules");
-// Two themes from the Themes module: one worn over a board of one's own, one in the carousel.
-await board(page, hashing);
+// Two themes from the Themes module: Home in one, and the carousel.
 await go(page, "settings/look", 1800);
 await page.getByRole("button", { name: "Choose themes" }).click();
 for (const id of ["aero", "blossom", "nord", "speed"]) await page.locator(`input[name="look-kept"][value="${id}"]`).check({ force: true });

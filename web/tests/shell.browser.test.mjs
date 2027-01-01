@@ -53,7 +53,7 @@ test("the first press after something was dragged is a press too, where the engi
   await context.close();
 });
 
-test("a file let go where nothing takes it does not open in place of the app; Home takes pictures", async () => {
+test("a file let go where nothing takes it does not open in place of the app", async () => {
   const { page, problems, context } = await open("calendar");
   await place(page, "Calendar").waitFor();
   // Chrome names a file as one; the desktop app's engine gives its address.
@@ -68,9 +68,6 @@ test("a file let go where nothing takes it does not open in place of the app; Ho
     return [event.defaultPrevented, data.dropEffect];
   }, named);
   for (const named of [true, false]) assert.deepEqual(await over(named), [true, "none"]);
-  await goTo(page, "Home");
-  await page.locator('[data-card="ask"]').waitFor();
-  for (const named of [true, false]) assert.deepEqual(await over(named), [true, "copy"]);
   assert.deepEqual(problems, []);
   await context.close();
 });
@@ -93,7 +90,7 @@ describe("the bar, away", () => {
     await place(page, "Home").waitFor();
     assert.equal(await shown(page), false);
     const main = await rect(page.locator("main"));
-    assert.deepEqual([main.left, main.right], [8, DESKTOP.width - 8]);
+    assert.deepEqual([main.left, main.right], [0, DESKTOP.width], "Home goes to the edges of the window");
     const drawn = await line(page).evaluate((node) => {
       const box = node.getBoundingClientRect(), mark = getComputedStyle(node, "::before");
       return { left: box.left + parseFloat(mark.left), width: mark.width, height: mark.height, middle: box.top + parseFloat(mark.top) + parseFloat(mark.height) / 2, wide: box.width, tall: box.height };
@@ -493,19 +490,13 @@ describe("what is in it", () => {
 
   test("with Flashcards and Math off nothing on the page offers either: sidebar, old links, search, next step, keys and Home", async () => {
     const modules = ["applyai", "resume", "workspace", "learnharness", "terminal", "voice", "brain"];
-    const home = { mode: "a", modes: [{ id: "a", name: "A", cards: ["today", "flashcards", "goals", "go-math"], places: { flashcards: [16, 13, 16, 14], "go-math": [0, 27, 10, 4] } }] };
     const asked = [];
     const setup = (context) => context.on("request", (request) => { if (/\/api\/(flashcards|math)/.test(request.url())) asked.push(request.url()); });
-    const { page, problems, context } = await open("flashcards", { modules, build: { ui: { home } }, setup });
+    const { page, problems, context } = await open("flashcards", { modules, setup });
     await at(page, "#today");
     await place(page, "Home").waitFor();
     const words = /flash|\bcards?\b|\bdecks?\b|\bmath|\blesson|\bsprint/i;
     assert.deepEqual((await places(page).getByRole("group", { name: "Study" }).getByRole("link").allInnerTexts()).map((text) => text.trim()), ["Study", "Notes"]);
-    // Home: their places are empty and Goals stands where it stood beside the card.
-    await page.locator('[data-card="goals"]').waitFor();
-    assert.deepEqual(await page.locator("[data-card]").evaluateAll((nodes) => nodes.map((node) => node.dataset.card)), ["ask", "today", "goals"]);
-    const column = (await rect(page.locator(".board"))).width / 48;
-    assert.equal(Math.round(((await rect(page.locator('[data-card="goals"]'))).x - (await rect(page.locator(".board"))).x) / column), 32);
     await page.evaluate(() => (location.hash = "math"));
     await at(page, "#today");
     assert.equal(await page.locator(".demo-notice").count(), 0);
@@ -633,7 +624,7 @@ describe("page header", () => {
   test("links from before the pages were merged still land", async () => {
     const { page, problems, context } = await open("career");
     await place(page, "Jobs").waitFor();
-    for (const [old, now] of [["career", "Jobs"], ["inbox", "Jobs"], ["mail", "Jobs"], ["ai", "Settings"], ["opportunities", "What do you want to do?"]]) {
+    for (const [old, now] of [["career", "Jobs"], ["inbox", "Jobs"], ["mail", "Jobs"], ["ai", "Settings"], ["opportunities", "Home"]]) {
       await page.evaluate((old) => (location.hash = old), old);
       await page.waitForFunction((now) => document.querySelector("#main-content h1")?.textContent === now, now);
     }
@@ -823,17 +814,13 @@ describe("Rika over a page", () => {
     await context.close();
   });
 
-  test("on home and on her page, Ctrl + R goes to the field already there", async () => {
-    const { page, problems, context } = await open("today");
-    for (const hash of ["today", "rika"]) {
-      await page.evaluate((hash) => (location.hash = hash), hash);
-      await at(page, `#${hash}`);
-      await field(page).waitFor();
-      await onPage(page);
-      await page.keyboard.press("Control+r");
-      await asking(page);
-      assert.equal(await page.getByRole("complementary", { name: /^Rika (side|floating) panel$/ }).count(), 0, `a second Rika over ${hash}`);
-    }
+  test("on her page, Ctrl + R goes to the field already there", async () => {
+    const { page, problems, context } = await open("rika");
+    await field(page).waitFor();
+    await onPage(page);
+    await page.keyboard.press("Control+r");
+    await asking(page);
+    assert.equal(await page.getByRole("complementary", { name: /^Rika (side|floating) panel$/ }).count(), 0, "a second Rika over rika");
     assert.deepEqual(problems, []);
     await context.close();
   });

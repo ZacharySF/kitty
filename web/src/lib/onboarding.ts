@@ -25,12 +25,14 @@ export function tutorialSteps(enabled: ModuleId[], phone = false): TutorialStep[
     phone
       ? { id: "places", title: "Get around from here", text: "More opens every place, search and Settings.", tip: "", view: "today", selector: ".phone-bar" }
       : { id: "places", title: "Everything is on the left", text: "Go to the left edge and it comes; leave it and it goes.", tip: "[ keeps it beside the page. Ctrl + K finds anything.", view: "today", selector: ".places", sidebar: true },
-    { id: "rika", title: "Ask Rika", text: "Say what you want done. She adds tasks and events and opens pages; anything that leaves this computer waits for your yes.",
-      tip: phone ? "" : "Ctrl + R brings her up on any page.", view: "today", selector: ".home .rika-compose" },
+    { id: "line", title: "One line", text: "Just type. It finds things, keeps a note, puts “gym tue 9am” into the calendar or asks Rika.",
+      tip: phone ? "" : "The grey word says which. Tab takes another.", view: "today", selector: ".home .line" },
+    { id: "rika", title: "Rika", text: "Press her and ask. She adds tasks and events and opens pages; anything that leaves this computer waits for your yes.",
+      tip: phone ? "" : "Ctrl + R brings her up on any page.", view: "today", selector: ".home .cat" },
     enabled.includes("workspace") && !phone && { id: "next", title: "What's next", text: "The one thing to do now. Press its words for what follows, or to start a focus.",
       tip: "It becomes the timer while you focus.", view: "today", selector: ".next", sidebar: true },
-    { id: "cards", title: "Your home", text: "The button on the right lets you drag things anywhere and add more. + adds another board.",
-      tip: phone ? "" : "Ctrl + Shift + M shows every mode.", view: "today", selector: ".home > header" },
+    { id: "modes", title: "Modes", text: "One for class, one for work: each tells you other things here. + adds one.",
+      tip: phone ? "" : "Ctrl + Shift + M shows every mode.", view: "today", selector: ".home nav" },
     { id: "modules", title: "Modules", text: "Turn off what you don't use. Its data stays.",
       tip: phone ? "" : "Settings is at the foot of the sidebar.", view: "settings", selector: '[data-tutorial="modules"]' },
   ];
