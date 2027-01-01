@@ -93,7 +93,7 @@ def test_check_drafts_then_send_holds_and_the_dispatcher_sends(demo, settings):
     status, checked = demo.request("/api/rika/mail/check", {})
     assert status == 200 and checked["new"] == 0
     drafts = {draft["reply_kind"]: draft for draft in checked["drafts"]}
-    assert set(drafts) == {"scheduling", "confirmation", "thanks"}
+    assert set(drafts) == {"scheduling", "confirmation", "question"}
     assert demo.request("/api/rika/mail/check", {})[1]["drafts"] == []
     scheduling = drafts["scheduling"]
     path = f"/api/rika/mail/drafts/{scheduling['id']}"
@@ -112,10 +112,10 @@ def test_check_drafts_then_send_holds_and_the_dispatcher_sends(demo, settings):
     assert status == 409 and late["error"] == "Already sent: Gmail can't unsend mail"
     overview = demo.request("/api/rika/mail")[1]
     assert overview["kinds"][0]["sent"] == 1 and overview["mailbox"]["last_check"]
-    thanks = drafts["thanks"]["id"]
-    status, discarded = demo.request(f"/api/rika/mail/drafts/{thanks}/discard", {})
+    question = drafts["question"]["id"]
+    status, discarded = demo.request(f"/api/rika/mail/drafts/{question}/discard", {})
     assert status == 200 and discarded["draft"]["status"] == "discarded"
-    assert thanks not in {draft["id"] for draft in demo.request("/api/rika/mail")[1]["drafts"]}
+    assert question not in {draft["id"] for draft in demo.request("/api/rika/mail")[1]["drafts"]}
     assert demo.request("/api/rika/mail/drafts/" + "0" * 32 + "/send", {})[0] == 404
     assert demo.request(path + "/send", {"now": True})[0] == 400
     with closing(connect(demo.app.settings.db_path)) as conn:  # GET /api/rika/history is rika-server's
@@ -128,7 +128,7 @@ def test_auto_send_holds_the_enabled_kind_only(demo, settings):
     demo.request("/api/rika/mail/settings", {"kind": "confirmation", "auto": True, "confirm": True})
     drafts = demo.request("/api/rika/mail/check", {})[1]["drafts"]
     statuses = {draft["reply_kind"]: (draft["status"], draft["auto"]) for draft in drafts}
-    assert statuses == {"scheduling": ("draft", False), "confirmation": ("scheduled", True), "thanks": ("draft", False)}
+    assert statuses == {"scheduling": ("draft", False), "confirmation": ("scheduled", True), "question": ("draft", False)}
 
 
 def test_a_restart_cancels_sends_still_held(settings):
