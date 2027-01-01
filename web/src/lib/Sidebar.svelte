@@ -3,8 +3,10 @@
   import BrandMark from "./BrandMark.svelte";
   import { caretIn } from "./caret";
   import Icon from "./Icon.svelte";
+  import { nameToBar } from "./pageChange";
   import { FULLSCREEN_ATTRIBUTE } from "./panelFullscreen";
   import { onPageEdge } from "./notes/semester";
+  import { still } from "./motion";
   import { landing, SETTINGS, type Place, type PlaceSection } from "./places";
   import type { AnyView } from "./workspace";
 
@@ -27,7 +29,8 @@
     marks: Record<string, string>;
     /** How many things are new. */
     unread: number;
-    onplace: (view: AnyView, newTab: boolean) => void;
+    /** A place was pressed: the word it says, if that is to go up to the page (pageChange.ts), and whether the bar stays. */
+    onplace: (view: AnyView, newTab: boolean, word: Element | null, stays: boolean) => void;
     onsearch: () => void;
     next: Snippet;
   } = $props();
@@ -61,6 +64,10 @@
   let dragging = $state(false);
   /** The page's name was pressed, which may stand beside it: it waits until the mouse was over it. */
   let called = $state(false);
+  /** The page's name is in its row here. */
+  let named = false;
+  /** It goes for a place that was pressed: aside, as its word goes up. */
+  let goes = $state(false);
   /** The pointer has been away from the edge since the bar was sent off: only going there again brings it back. */
   let armed = true;
   let near = false;
@@ -114,11 +121,16 @@
   export async function call(byKey: boolean) {
     if (out) return leave(true);
     remember();
-    if (!beside) out = called = true;
+    if (!beside) {
+      out = called = true;
+      if (!phone) { named = true; toBar(true); }
+    }
     if (!byKey) return;
     await tick();
     (side.querySelector<HTMLElement>('[aria-current="page"]') ?? side.querySelector<HTMLElement>(".place"))?.focus();
   }
+  const toBar = (come: boolean) => { const page = document.querySelector<HTMLElement>("#main-content > .view:not([hidden])"); if (page) nameToBar(page, side, side.offsetLeft, come); };
+  $effect(() => { if (!out && named) { named = false; toBar(false); } });
   /** Stands it beside the page, or takes it away again. */
   export function toggle() {
     if (phone) return;
@@ -127,8 +139,13 @@
   }
   function press(event: MouseEvent, to: AnyView) {
     event.preventDefault();
+    const word = phone ? null : (event.currentTarget as Element).querySelector(".label");
+    if (word && out && !still()) {
+      goes = true;
+      setTimeout(() => (goes = false), 320);
+    }
     close();
-    onplace(to, event.ctrlKey || event.metaKey);
+    onplace(to, event.ctrlKey || event.metaKey, word, beside);
   }
 
   const dialog = () => document.querySelector("dialog[open]") !== null;
@@ -206,7 +223,7 @@
   {#if framed && !out}<div class="rim" style:width={`${reach()}px`}></div>{/if}
 {/if}
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions (only holds it out while the keyboard or a drag is in it) -->
-<aside bind:this={side} class="side pane" class:beside class:out aria-label="Sidebar"
+<aside bind:this={side} class="side pane" class:beside class:out class:goes aria-label="Sidebar"
   onpointerdowncapture={remember}
   onfocusin={(event) => {
     if (event.relatedTarget !== from && !side.contains(event.relatedTarget as Node | null)) { from = event.relatedTarget as HTMLElement | null; caret = null; }
@@ -268,6 +285,10 @@
     opacity: 1;
     pointer-events: auto;
     transition: translate 140ms ease-out;
+  }
+  .side.goes:not(.out, .beside) {
+    translate: -40px;
+    transition: translate 320ms cubic-bezier(0.33, 1, 0.68, 1), opacity 160ms linear;
   }
   .side.out {
     box-shadow: 0 18px 60px color-mix(in srgb, var(--shadow-tint) 40%, transparent);

@@ -30,10 +30,11 @@ test("a zone that cannot be saved is tried once, and a focus names it itself", a
   await context.close();
 });
 
-test("a focus started from Home carries the device's zone, which the workspace keeps", async () => {
+test("a focus started from the next step carries the device's zone, which the workspace keeps", async () => {
   const { page, context } = await app.open("today", { viewport: DESKTOP, timezoneId: zone });
-  // The sidebar's own next step is called this too until its day has loaded.
-  await page.locator("#main-content").getByRole("button", { name: "Start focus", exact: true }).click();
+  await reachBar(page);
+  await page.getByRole("button", { name: "What's next" }).click();
+  await page.locator(".next-list").getByRole("button", { name: "Start focus" }).click();
   for (let tries = 0; (await app.kitty.request("/study/timer")).timer.status !== "running"; tries += 1) {
     assert.ok(tries < 50, "the focus did not start");
     await page.waitForTimeout(100);
