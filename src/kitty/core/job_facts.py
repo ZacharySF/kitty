@@ -14,7 +14,7 @@ import time
 from collections import defaultdict
 from collections.abc import Callable, Iterable
 
-from kitty.dates import parse
+from kitty.dates import now, parse
 from kitty.db.connection import transaction
 from kitty.vendor.internships import extract
 
@@ -26,6 +26,9 @@ _LISTS = ("seasons", "states", "years", "skills", "majors", "flags")
 _COLUMNS = ("job_id", "read_from", "pay", "pay_low", "pay_high", "deadline", "seasons", "place", "states", "years", "undergrad", "who", "field", "skills", "majors", "gpa",
             "weeks", "flags")
 _SEASON = re.compile(r"(?:Winter|Spring|Summer|Fall) 20\d\d")
+_YEAR = re.compile(r"\b20\d\d\b")
+#: The month a season ends in. A winter may begin in January or in December.
+_ENDS = {"Spring": 5, "Summer": 8, "Fall": 12, "Winter": 12}
 _US = re.compile(r"\s*(?:us|usa|united states(?: of america)?)\s*", re.I)
 _A = {"hour": "an hour", "day": "a day", "week": "a week", "month": "a month", "year": "a year"}
 
@@ -55,6 +58,20 @@ def _money(amount: float) -> str:
     return f"${amount:,.0f}" if amount == int(amount) or amount >= 250 else f"${amount:,.2f}"
 
 
+def _seasons(title: str, text: str) -> list[str]:
+    """The terms a posting names that are not over: its title's, else the first three of its text.
+
+    Not `extract.terms`: that takes only Winter and Fall of the running year, so on New Year it drops the coming summer."""
+    today = now()
+    season, year = extract.SEASON.search(title), _YEAR.search(title)
+    for words in (title, f"{season[0]} {year[0]}" if season and year else "", text):
+        named = [((found[1] or found[4]).capitalize().replace("Autumn", "Fall"), 2000 + int(found[2] or found[3])) for found in extract.TERM.finditer(words)]
+        coming = dict.fromkeys(f"{name} {of}" for name, of in named if (of, _ENDS[name]) >= (today.year, today.month))
+        if coming:
+            return list(coming)[:3]
+    return []
+
+
 def _facts(job: sqlite3.Row, raws: Iterable[str]) -> dict:
     title, location, text = job["title"], job["location"] or "", extract.plain(job["jd_text"])[:20000]
     country = job["country"]
@@ -70,7 +87,7 @@ def _facts(job: sqlite3.Row, raws: Iterable[str]) -> dict:
         "pay": (f"{_money(pay['lo'])}{'' if pay['hi'] == pay['lo'] else f' to {_money(pay['hi'])}'} {_A[pay['per']]}{'' if pay['cur'] == 'USD' else f' ({pay['cur']})'}") if pay else "",
         "pay_low": round(pay["lo"] / rate, 2) if pay else None, "pay_high": round(pay["hi"] / rate, 2) if pay else None,
         "deadline": deadline.isoformat() if deadline else None,
-        "seasons": [season[0]] if season else extract.terms(title, text),
+        "seasons": [season[0]] if season else _seasons(title, text),
         "place": extract.workplace({"is_remote": job["is_remote"], "location": location}, title, text), "states": extract.states(location),
         "years": [name for at, name in enumerate(extract.LEVELS) if who["lv"] >> at & 1], "undergrad": int(who["any_ug"]), "who": who["why"],
         "field": extract.category(title, None),
