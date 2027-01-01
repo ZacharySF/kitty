@@ -124,8 +124,9 @@
     wrong = "";
     if (means.does === "ask") return ask(text);
     if (means.does === "open") {
+      const [first] = rows;
       draft.text = "";
-      rows[0].run();
+      first.run();
       return;
     }
     busy = true;
@@ -291,7 +292,7 @@
       focus();
       return;
     }
-    if ( event.ctrlKey || event.metaKey || event.altKey || event.key.length !== 1 || [" ", "/", "[", "?"].includes(event.key)) return;
+    if (event.ctrlKey || event.metaKey || event.altKey || event.key.length !== 1 || [" ", "/", "[", "?"].includes(event.key)) return;
     if (home?.contains(target) && !target.matches("input, textarea")) focus();
   }
   /** The page itself has the keyboard: the line takes it. */
