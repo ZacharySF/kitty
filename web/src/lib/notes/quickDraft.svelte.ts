@@ -102,6 +102,11 @@ export class QuickDraft {
     try { if (this.note) await deleteQuickNote(this.note); return true; }
     catch (cause) { this.status = isConflict(cause) ? "conflict" : "error"; this.message = (cause as Error).message; return false; }
   }
+  /** Before something else takes its place: saves to the last word, and a note left without words is deleted. False when it could not. */
+  async leave(): Promise<boolean> {
+    do { if (!(await this.flush())) return false; } while (this.unsaved);
+    return !this.note || !!this.body.trim() || this.remove();
+  }
   /** The window or the page goes: what is typed is saved on the way out. */
   dispose() { clearTimeout(this.#timer); if (this.#dirty) void this.flush(); }
 }
