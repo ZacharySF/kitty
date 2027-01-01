@@ -90,12 +90,14 @@
   $effect(() => { void awake; void seen; go(); });
   onMount(() => {
     const look = () => { dye(); go(); };
+    let here = true;
     dye();
-    void cells().then((read) => { all = read; go(); });
+    // Another page may have come while her pictures were read.
+    void cells().then((read) => { if (here) { all = read; go(); } });
     document.addEventListener("visibilitychange", go);
     window.addEventListener(THEME_EVENT, look);
     return () => {
-      all = undefined;
+      here = false;
       clearTimeout(timer);
       cancelAnimationFrame(frame);
       document.removeEventListener("visibilitychange", go);
