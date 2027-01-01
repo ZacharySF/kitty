@@ -1,0 +1,64 @@
+name: App build
+
+# The desktop app of a commit, built on GitHub instead of on the owner's computer: a branch pushed to app/<name>.
+on:
+  push:
+    branches: ['app/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: Build the app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      UV_PYTHON: '3.12.14'
+      UV_PYTHON_PREFERENCE: only-managed
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.12.14'
+          enable-cache: true
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install --no-install-recommends -y -q build-essential pkg-config libssl-dev libgtk-3-dev \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils desktop-file-utils
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            server/target
+            desktop/target
+          key: app-${{ hashFiles('server/Cargo.lock', 'desktop/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: app-${{ hashFiles('server/Cargo.lock', 'desktop/Cargo.lock') }}-
+      - name: Website, packs, backend and server
+        run: |
+          uv sync --locked --group dev
+          bash scripts/build-desktop.sh --prepare-only
+      - name: The window's program
+        run: |
+          export KITTY_SOURCE_COMMIT="$(git rev-parse HEAD^)"
+          cd desktop && ../web/node_modules/.bin/tauri build --no-bundle -- --locked
+      - run: tar --zstd -cf app.tar.zst desktop/binaries desktop/target/release/kitty-workspace desktop/.build/packs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: app.tar.zst
+          compression-level: 0
+          retention-days: 3
