@@ -8,8 +8,8 @@ const HEARD: Record<string, readonly string[]> = {
   halfblood: ["halfbloods", "halfblooded"],
   red: ["read"],
   speed: ["speeds"],
-  "cram-sky": ["cramsky", "cramssky", "cramsskies", "cramskies"],
-  sky: ["skyoutside", "theskysoutside"],
+  "cram-sky": ["cramsskies", "cramskies"],
+  sky: ["theskysoutside"],
   desktop: ["mydesktop", "desktop"],
 };
 const plain = (text: string) => text.toLowerCase().normalize("NFKD").replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();
@@ -19,5 +19,5 @@ const joined = (text: string) => plain(text).replaceAll(" ", "");
 export function lookNamed(text: string, looks: readonly { id: string; label: string }[], heard = false): string | null {
   const said = plain(text.replaceAll("-", " ")), bare = said.replace(/^(?:put on|wear|(?:change|switch) to) /, "");
   const ways = [bare, bare.replace(/ (?:theme|look)$/, "")].flatMap((way) => [way, way.replace(/^the /, "")]).map(joined);
-  return looks.find(({ id, label }) => ways.some((way) => way === joined(label) || (heard && HEARD[id]?.includes(way))))?.id ?? null;
+  return looks.find(({ id, label }) => ways.some((way) => way === joined(label) || way === joined(label.replace(/^the |'s/i, "")) || (heard && HEARD[id]?.includes(way))))?.id ?? null;
 }

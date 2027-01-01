@@ -363,7 +363,7 @@ span.dot:not(.kitty-loader .dot) {
   }
 }
 
-/* From one look to the next (change.ts): the page as it was, and over it the page as it is. Nobody can touch a picture. */
+/* From one look to the next (change.svelte.ts): the page as it was, and over it the page as it is. Nobody can touch a picture. */
 ::view-transition {
   pointer-events: none;
 }

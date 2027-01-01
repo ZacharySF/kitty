@@ -3,6 +3,7 @@ import { createSubscriber } from "svelte/reactivity";
 import { buildStore } from "../build.svelte";
 import { FULLSCREEN_ATTRIBUTE, PANEL_FULLSCREEN_EVENT } from "../panelFullscreen";
 import type { AnyView } from "../workspace";
+import { changing } from "./change.svelte";
 
 /** What a theme's art goes by: the page that is open, and whether anything may move. */
 class ThemeStage {
@@ -55,6 +56,10 @@ class ThemeStage {
   /** Nothing of the art moves: it stands as it was last drawn. */
   get still(): boolean {
     return this.unseen || this.reduced;
+  }
+  /** Nothing moves now: it is still, or the look before it is on its way out, and two pictures of the window are enough to draw. */
+  get waits(): boolean {
+    return this.still || changing();
   }
 }
 

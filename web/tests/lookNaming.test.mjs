@@ -24,6 +24,8 @@ test("what is heard in place of a name is that look", () => {
 
 test("a sentence with more in it, a word typed that only sounds so, and a look that is not there name nothing", () => {
   for (const way of ["", "put on", "read chapter 3", "see you at nine", "black coffee with Mia", "what is half blood", "put on a red shirt", "wear"]) assert.equal(heard(way), null, way);
+  assert.equal(typed("cram sky"), "cram-sky");
+  assert.equal(typed("sky outside"), "sky");
   for (const way of ["see", "read", "pretty", "desktop"]) assert.equal(typed(way), null, way);
   assert.equal(lookNamed("half blood", THEMES.filter(({ id }) => id !== "halfblood"), true), null);
 });

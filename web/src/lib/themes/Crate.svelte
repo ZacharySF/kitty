@@ -23,8 +23,8 @@
   } = $props();
   /** The stage is drawn for 1536 x 830 and stands on the window's foot, smaller in a small window. */
   const WIDE = 1536, HIGH = 830, LEAST = 700, NARROW = 380;
-  /** How long he leafs before the look he is at is put on, in ms; how fast the crate settles, per second. */
-  const RESTS = 200, SPRING = 11, TURN = 160;
+  /** How long he rests on a look before it is put on, in ms: the sleeves stand by then. How fast they settle, per second. */
+  const RESTS = 420, SPRING = 11, TURN = 160;
   const ORDER = ["kitty", "cram-sky", "sky", "desktop", "c", "bloodluxe", "speed", "halfblood", "red", "pretti"];
   const place = (id: string) => (ORDER.indexOf(id) + ORDER.length + 1) % (ORDER.length + 1);
   const looks = $derived([...themes].sort((a, b) => place(a.id) - place(b.id)));

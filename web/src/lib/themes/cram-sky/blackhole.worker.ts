@@ -46,7 +46,7 @@ self.onmessage = (e: MessageEvent<BlackHoleMessage>) => {
     frame = { model, image: new ImageData(model.w, model.h), still: m.still };
     g!.canvas.width = model.w;
     g!.canvas.height = model.h;
-    if (m.still) draw(0);
+    if (m.still || hidden) draw(m.still ? 0 : performance.now());
     run();
     self.postMessage({ job: m, frame: { w: model.w, h: model.h, cx: model.cx, cy: model.cy } satisfies BlackHoleFrame });
   }

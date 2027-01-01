@@ -11,7 +11,7 @@ export type Movement = "fade" | "rise" | { spread: Element };
 type Change = { ready: () => Promise<unknown>; put: () => Promise<unknown>; how: Movement };
 
 let wanted: Change | null = null;
-let going: Promise<void> | null = null;
+let going = $state.raw<Promise<void> | null>(null);
 
 /** Goes over to what `put` puts on, once it is `ready`. One after the other, never a cut; of several that wait only the last is put on. */
 export function goOver(next: Change): Promise<void> {
@@ -27,7 +27,7 @@ export function goOver(next: Change): Promise<void> {
     going = null;
   })());
 }
-/** Whether one look is on its way out. */
+/** Whether one look is on its way out: what the next one has to draw can wait till then. */
 export const changing = () => going !== null;
 
 async function move({ put, how }: Change) {

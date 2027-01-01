@@ -1,5 +1,6 @@
 <script lang="ts">
   import { buildStore } from "../../build.svelte";
+  import { changing } from "../change.svelte";
   import { stage } from "../stage.svelte";
   import catalogue from "./catalogue.json";
   import { homeOf, placeOf } from "../place";
@@ -56,6 +57,9 @@
     pen.setTransform(ratio, 0, 0, ratio, 0, 0);
     const now = () => draw(pen, Date.now(), latitude, longitude);
     if (stage.still) return now();
+    // It begins to turn when the look before it is gone: two pictures of the window at once are enough to draw.
+    const first = () => draw(pen, Date.now() - BACK * 1000, latitude, longitude);
+    if (!ran && changing()) return first();
     let frame = 0, timer = 0;
     const goOn = () => { now(); timer = window.setInterval(now, PACE); };
     const run = (time: number) => {
@@ -69,7 +73,7 @@
     };
     if (ran) goOn();
     else {
-      draw(pen, Date.now() - BACK * 1000, latitude, longitude);
+      first();
       frame = requestAnimationFrame(run);
     }
     return () => { cancelAnimationFrame(frame); clearInterval(timer); };

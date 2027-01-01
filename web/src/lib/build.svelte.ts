@@ -14,7 +14,7 @@ import { onLive, type LiveMessage } from "./live";
 import { applyAppearance } from "./appearance";
 import { applyBuildLook, themeReady } from "./themes";
 import { getTheme, type ThemeId } from "./themes/catalog";
-import { changing, goOver, type Movement } from "./themes/change";
+import { changing, goOver, type Movement } from "./themes/change.svelte";
 import { daylight } from "./themes/daylight.svelte";
 import { desktop } from "./themes/desktopLook.svelte";
 
