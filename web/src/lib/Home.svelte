@@ -18,8 +18,9 @@
   import Found from "./home/Found.svelte";
   import { homeFocus } from "./home/homeFocus.svelte";
   import JobNews from "./home/JobNews.svelte";
-  import Letter from "./home/Letter.svelte";
+  import { letters } from "./home/letters.svelte";
   import Letters from "./home/Letters.svelte";
+  import LettersPage from "./home/LettersPage.svelte";
   import Line from "./home/Line.svelte";
   import { asks, entryIn, fits, focusIn, meanings, meaningWord, type Meaning } from "./home/meaning";
   import { addMode, MODE_NAME_MAX, modeName, removeMode, tells, type HomeMode } from "./home/modes";
@@ -36,7 +37,7 @@
   import { activeModules } from "./modules.svelte";
   import { createQuickNote, deleteQuickNote, noteTitle } from "./quickNotes";
   import { SpaceHold } from "./rika/hold";
-  import { conversationBlocks, downloadLabel, voiceEnabled, type Id, type RikaDraft } from "./rika/rika";
+  import { conversationBlocks, downloadLabel, voiceEnabled, type Id } from "./rika/rika";
   import { rika } from "./rika/session.svelte";
   import { shown as showing } from "./rika/shown.svelte";
   import { standsForRika } from "./rika/standIn.svelte";
@@ -134,6 +135,7 @@
     timer = setTimeout(() => (done = null), ms);
   }
   async function takeBack() {
+    if (!done && !waiting.back) { letters.undo(); return; }
     const { undo, text } = done ?? { undo: waiting.back, text: "" };
     if (done) draft.text = text;
     else waiting.back = null;
@@ -218,7 +220,7 @@
   }
   // It comes up: Escape leads back to the line as it was before the question.
   $effect(() => { if (showing.now) untrack(() => { if (asked) { asked = null; draft.text = words = ""; } }); });
-  const waits = $derived(waiting.letters.length + waiting.asks.length > 0);
+  const waits = $derived(letters.waiting.length + waiting.asks.length > 0);
   async function wake(on: boolean) {
     awake = on;
     words = wrong = "";
@@ -309,7 +311,7 @@
       void homeFocus.back().then((words) => { if (words) draft.text = words; });
       return;
     }
-    if (chord === "z" && (done || (waiting.back && !text))) {
+    if (chord === "z" && (done || ((waiting.back || letters.out) && !text))) {
       event.preventDefault();
       void takeBack();
       return;
@@ -347,20 +349,14 @@
   /** A letter typed with the keyboard elsewhere on the page goes into the line; the window's own keys stay the window's. */
   function typed(event: KeyboardEvent) {
     const target = event.target as HTMLElement;
-    if (!pane.active || event.defaultPrevented) return;
-    // What had the keyboard is gone (a letter that was sent).
+    if (!pane.active || event.defaultPrevented || letters.open) return;
+    // What had the keyboard is gone.
     if (rests(target) && !document.querySelector("dialog[open]")) {
       focus();
       key(event);
       return;
     }
-    if (event.key === "Escape" && lettersOpen) {
-      event.preventDefault();
-      lettersOpen = false;
-      focus();
-      return;
-    }
-    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "z" && waiting.back && home?.contains(target) && !target.matches("input, textarea")) {
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "z" && (waiting.back || letters.out) && home?.contains(target) && !target.matches("input, textarea")) {
       event.preventDefault();
       void takeBack();
       return;
@@ -370,25 +366,18 @@
   }
   /** The page itself has the keyboard: the line takes it. */
   const rests = (target: EventTarget | null) => target === document.body || (target instanceof Element && target.matches("main, .view") && target.contains(home!));
-  $effect(() => { if (pane.active) void tick().then(() => { if (rests(document.activeElement)) focus(); }); });
+  $effect(() => { if (pane.active) void tick().then(() => { if (!letters.open && rests(document.activeElement)) focus(); }); });
   const shown = $derived(meaning?.does === "ask" || asked || done ? [] : rows);
 
   // -------------------------------------------------------------- what waits
-  let lettersOpen = $state(false);
-  let reading = $state.raw<RikaDraft | null>(null);
   /** Nothing is typed and nothing answered: the page is his list's and what stands at the edges. */
   const free = $derived(!(awake ? words : draft.text) && !done && !asked && !gathers && !named && !homeFocus.shown);
   const quiet = $derived(waiting.ready && free);
-  $effect(() => { if (!quiet) lettersOpen = false; });
+  $effect(() => { if (pane.active) letters.settle(free); });
   function openNews({ key, job }: News) {
     if (job === null) acts.view("pipeline");
     else acts.job(job);
     jobNews.open(key);
-  }
-  function shut(send: boolean) {
-    if (send && reading) void waiting.send([reading]);
-    reading = null;
-    focus();
   }
   const dayOf = (at: number) => { const day = new Date(at); return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`; };
 
@@ -467,11 +456,11 @@
   }
 </script>
 
-<svelte:window onkeydown={typed} onkeyup={(event) => { if (event.key === " " && hold.state !== "idle") { if (hold.state === "pressed" && homeFocus.shown) void homeFocus.pause(); hold.up(); } }} onfocusin={(event) => { if (pane.active && rests(event.target)) focus(); }} />
+<svelte:window onkeydown={typed} onkeyup={(event) => { if (event.key === " " && hold.state !== "idle") { if (hold.state === "pressed" && homeFocus.shown) void homeFocus.pause(); hold.up(); } }} onfocusin={(event) => { if (pane.active && !letters.open && rests(event.target)) focus(); }} />
 
 <div class="home" bind:this={home} bind:clientHeight={high} bind:clientWidth={across} data-fills-window data-writes style:--dot={`${dot}px`} style:--top={`${top}px`}>
   <h1 class="sr-only">Home</h1>
-  <header>
+  <header inert={letters.open}>
     <nav aria-label="Modes">
       {#each modes.list as item (item.id)}
         {#if item.id === naming}
@@ -487,7 +476,7 @@
     </nav>
   </header>
 
-  <div class="room">
+  <div class="room" inert={letters.open}>
     <Sky foot={FEET} />
     {#if homeFocus.shown}<Focus seen={pane.active} aside={awake || gathers || !!(draft.text || asked || done || notice)} />{/if}
     <div class="stand" class:away={awake || !known} inert={awake}>
@@ -528,11 +517,12 @@
     <div class="edges" class:away={!quiet} inert={!quiet} aria-hidden={!quiet || undefined}>
       {#if waiting.ready}
         <div class="left"><JobNews {waiting} onopen={openNews} /></div>
-        <div class="beside"><Letters bind:open={lettersOpen} {waiting} onread={(letter) => (reading = letter)} onask={() => acts.view("rika")} /></div>
+        <div class="beside"><Letters {waiting} onask={() => acts.view("rika")} /></div>
       {/if}
     </div>
   </div>
-  {#if reading}<Letter letter={reading} onsend={() => shut(true)} onclose={() => shut(false)} />{/if}
+  {#if letters.open || letters.out}<LettersPage onleave={() => void tick().then(focus)} />{/if}
+  <p class="sr-only" role="status">{letters.said}</p>
   {#if gathers}<Voice held={heard} foot={awake ? FEET + CAT_HIGH * dot + 40 : null} ongone={() => (gathers = false)} />{/if}
 </div>
 {#if strip}<ModeStrip adding={strip === "add"} onuse={(id) => { strip = null; void useMode(id); }} onadd={add} onname={(id) => { strip = null; naming = id; }} onremove={drop} onclose={() => (strip = null)} />{/if}
@@ -738,9 +728,6 @@
     max-width: 100%;
     height: 30px;
     transition: opacity 900ms ease;
-  }
-  .edges :global(.thing-row.covered) {
-    opacity: 0;
   }
   /* Nobody sees it go: it is gone when they come back. */
   .away :global(.thing-row) {
