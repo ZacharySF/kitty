@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 
 import pytest
 
@@ -38,6 +39,25 @@ def test_a_posting_says_what_the_filters_need(workspace):
         "field": "Hardware & electrical", "skills": ["Python", "C++"], "majors": ["Computer engineering"], "gpa": 3.2, "weeks": 12,
         "flags": ["citizen", "clearance", "housing", "visa_no"],
     }
+
+
+@pytest.mark.parametrize("today, title, text, wanted", [
+    ("2026-12-31", "Firmware Intern, Summer 2027", "", ["Summer 2027"]),
+    ("2027-01-01", "Firmware Intern, Summer 2027", "", ["Summer 2027"]),
+    ("2027-08-31", "Firmware Intern, Summer 2027", "", ["Summer 2027"]),
+    ("2027-09-01", "Firmware Intern, Summer 2027", "", []),
+    ("2027-01-01", "2027 Firmware Intern (Spring)", "", ["Spring 2027"]),
+    ("2027-06-01", "2027 Firmware Intern (Spring)", "", []),
+    ("2027-01-01", "Firmware Intern, Fall 2026", "", []),
+    ("2027-12-01", "Firmware Intern, Autumn 2027", "", ["Fall 2027"]),
+    # A title whose own term is over: the text may name the next one.
+    ("2027-01-01", "Firmware Intern, Summer 2026", "Now hiring for Summer 2027, Fall 2027 and Summer 2027.", ["Summer 2027", "Fall 2027"]),
+])
+def test_a_season_counts_until_it_is_over(workspace, monkeypatch, today, title, text, wanted):
+    monkeypatch.setattr(job_facts, "now", lambda: datetime.fromisoformat(f"{today}T12:00:00+00:00"))
+    made = job(workspace.conn, title=title, jd_text=text)
+    job_facts.read(workspace.conn)
+    assert facts(workspace.conn, made)["seasons"] == wanted
 
 
 def test_what_a_posting_does_not_say_stays_empty(workspace):
