@@ -63,7 +63,7 @@ fn filtered(env: &Env, call: &Call) -> Done<Filter> {
     let (conn, config) = (env.conn, env.config()?);
     if call.names().any(|name| !facts::PARAMETERS.contains(&name)
         && !matches!(name, "view" | "search" | "track" | "tier" | "offset" | "limit" | "saved" | "source" | "eligibility" | "status" | "state"
-                     | "closed" | "order" | "company" | "age" | "favorites" | "since")) {
+                     | "closed" | "order" | "company" | "age" | "favorites" | "since" | "first")) {
         return Err(fail(400, "Unknown jobs query parameter"));
     }
     let view = call.get("view").unwrap_or("jobs");
@@ -102,6 +102,12 @@ fn filtered(env: &Env, call: &Call) -> Done<Filter> {
     if let Some(since) = call.get("since") {
         let moment = dates::parse(Some(since)).ok_or_else(|| fail(400, "since must be a moment such as 2026-12-27T12:00:00Z"))?;
         filt.since = Some(dates::to_iso(&moment)?);
+    }
+    if let Some(first) = call.get("first") {
+        filt.first = first.split(',').map(|id| integer(id, "first", 1, i64::from(i32::MAX))).collect::<Done<Vec<i64>>>()?;
+        if filt.first.len() > 100 {
+            return Err(fail(400, "first takes at most 100 jobs"));
+        }
     }
     let favorites = call.get("favorites").unwrap_or("");
     if favorites != "" && favorites != "1" {
