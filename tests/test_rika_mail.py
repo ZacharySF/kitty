@@ -159,7 +159,7 @@ def test_the_demo_drafts_templates_for_three_kinds_and_never_auto_sends_by_defau
     result = mail.check(app, workspace.conn)
     assert result["new"] == [] and result["scheduled"] == []
     drafts = by_kind(result["drafted"])
-    assert set(drafts) == {"scheduling", "confirmation", "thanks"}
+    assert set(drafts) == {"scheduling", "confirmation", "question"}
     assert all(draft["status"] == "draft" and not draft["auto"] for draft in drafts.values())
     scheduling = drafts["scheduling"]
     assert scheduling["to"] == "maya@northwind.example" and scheduling["subject"] == "Re: Onsite interview: pick a time"

@@ -193,9 +193,13 @@ fn draft(row: &Row) -> Done<Value> {
                "subject": field(row, "original_subject")?, "received_at": field(row, "original_received")?,
                "snippet": snippet(at(row, "original_body")?)?})
     };
+    let promises = match at(row, "promises_json")? {
+        Value::Null => Value::Null,
+        kept => loads(kept)?,
+    };
     Ok(json!({"kind": "mail", "id": field(row, "id")?, "mail_id": field(row, "mail_id")?, "message_id": field(row, "message_id")?,
               "thread_id": field(row, "thread_id")?, "to": field(row, "to_address")?, "subject": field(row, "subject")?,
-              "body": field(row, "body")?, "reply_kind": field(row, "kind")?, "status": field(row, "status")?,
+              "body": field(row, "body")?, "promises": promises, "reply_kind": field(row, "kind")?, "status": field(row, "status")?,
               "auto": py::truthy(at(row, "auto")?), "send_after": field(row, "send_after")?, "sent_at": field(row, "sent_at")?,
               "error": field(row, "error")?, "original": original, "created_at": field(row, "created_at")?,
               "updated_at": field(row, "updated_at")?}))

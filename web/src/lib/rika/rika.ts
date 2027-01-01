@@ -358,6 +358,8 @@ export type RikaDraft = {
   to: string;
   subject: string;
   body: string;
+  /** What it promises, as the model that wrote it said: exact pieces of `body`. Null when no model wrote it. */
+  promises?: string[] | null;
   reply_kind: "scheduling" | "confirmation" | "thanks" | "question" | "personal" | "automated";
   status: MailStatus;
   auto: boolean;
