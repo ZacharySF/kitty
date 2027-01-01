@@ -38,6 +38,7 @@
   import { getTheme } from "./lib/themes/catalog";
   import { desktop } from "./lib/themes/desktopLook.svelte";
   import { shownThemes } from "./lib/themes/installed";
+  import { stage } from "./lib/themes/stage.svelte";
   import PetalDrift from "./lib/PetalDrift.svelte";
   import ThemeLayer from "./lib/themes/ThemeLayer.svelte";
   import QuickCard from "./lib/flashcards/QuickCard.svelte";
@@ -529,7 +530,7 @@
 <svelte:window onpopstate={readRoute} onhashchange={readRoute} onkeydown={keyboard} ondragover={refuseDrop} />
 <svelte:head><title>{tabLabels.find(tab => tab.id === activeId)?.label} · rika!</title></svelte:head>
 <ThemeLayer {view} />
-{#if view === "today" && buildStore.build.ui.appearance.background === "petals"}<PetalDrift />{/if}
+{#if view === "today" && !stage.covered && buildStore.build.ui.appearance.background === "petals"}<PetalDrift />{/if}
 <a href="#main-content" class="skip-link">Skip to content</a>
 <div class="shell" style:margin-right={buildStore.editorRoom ? `${buildStore.editorRoom}px` : undefined}>
   <Sidebar bind:this={sidebar} {sections} current={view === "settings" ? view : place?.id ?? null} list={activeTab.pane?.ownList() ?? "none"} held={nextOpen || shown} {marks} unread={notifier.unread}

@@ -28,7 +28,7 @@ const CACHE = "kitty-study-focus-bar";
 
 /**
  * The study (Pomodoro) timer as the server keeps it, read once for everything that shows
- * it: the top bar and home's Focus widget share this state, one 2 s poll and one 250 ms
+ * it: the sidebar's next step and Home (home/Focus.svelte) share this state, one 2 s poll and one 250 ms
  * clock, running only while something uses it (`use`).
  */
 class StudyTimer {
@@ -41,7 +41,7 @@ class StudyTimer {
   offline = $state(false);
   /** Why the last press did nothing; the next press or answer from the server clears it. */
   error = $state("");
-  #loading = false;
+  #loading: Promise<void> | null = null;
   #zone: Promise<void> | null = null;
   #users = 0;
   #release: (() => void) | null = null;
@@ -65,9 +65,12 @@ class StudyTimer {
     })();
   }
 
-  async load() {
-    if (this.#loading) return;
-    this.#loading = true;
+  /** `fresh`: after a change, when an answer on its way may still be from before it. */
+  async load(fresh = false): Promise<void> {
+    if (fresh) await this.#loading;
+    return (this.#loading ??= this.#ask());
+  }
+  async #ask() {
     try {
       const result = await api<TimerResult>("/study/timer");
       this.result = result;
@@ -80,14 +83,13 @@ class StudyTimer {
     } catch {
       this.offline = true;
     } finally {
-      this.#loading = false;
+      this.#loading = null;
     }
   }
 
   /** `about` is what a focus that starts is on: its class and a few words. */
   async act(action: string, about: { subject_id?: number | null; notes?: string } = {}) {
     if (!this.result || this.busy) return;
-    if (action === "stop" && !confirm("Discard unfinished focus time? Completed sessions remain saved.")) return;
     // The click is the gesture that lets the top bar's sound play.
     window.dispatchEvent(new CustomEvent("kitty-study-unlock-sound"));
     this.busy = true;
@@ -97,10 +99,10 @@ class StudyTimer {
       if (action === "start") await this.followZone();
       const { timer } = action === "start" ? await api<TimerResult>("/study/timer") : this.result;
       await api("/study/timer", { action, revision: timer.revision, request_id: crypto.randomUUID(), ...(action === "start" ? { timezone: deviceZone, subject_id: null, ...about } : {}) });
-      await this.load();
+      await this.load(true);
       window.dispatchEvent(new CustomEvent("kitty-study-changed"));
     } catch (cause) {
-      await this.load();
+      await this.load(true);
       this.error = (cause as Error).message;
     } finally {
       this.busy = false;
@@ -115,10 +117,10 @@ class StudyTimer {
       // Read again first: another window, or the device's zone, may have saved since.
       const { settings } = await api<TimerResult>("/study/timer");
       await api("/study/settings", { ...settings, ...part });
-      await this.load();
+      await this.load(true);
       return true;
     } catch (cause) {
-      await this.load();
+      await this.load(true);
       this.error = (cause as Error).message;
       return false;
     } finally {

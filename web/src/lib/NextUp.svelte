@@ -49,6 +49,9 @@
     await tick();
     if (document.activeElement === document.body) list?.querySelector<HTMLElement>("input, button")?.focus();
   }
+  function stop() {
+    if (confirm("Discard unfinished focus time? Completed sessions remain saved.")) void studyTimer.act("stop");
+  }
   function press() {
     if (running) void studyTimer.act(turn.toLowerCase());
     else if (first) go(first);
@@ -71,7 +74,7 @@
       {#if running}
         <div class="controls">
           {#if timer?.phase === "short_break"}<button class="button" disabled={stuck} onclick={() => studyTimer.act("skip_break")}>Skip break</button>{/if}
-          <button class="button" disabled={stuck} onclick={() => studyTimer.act("stop")}>Stop</button>
+          <button class="button" disabled={stuck} onclick={stop}>Stop</button>
           {@render more()}
         </div>
         {#if settings && studyTimer.result?.settings}<TimerSettings settings={studyTimer.result.settings} />{/if}

@@ -32,8 +32,9 @@ test("a zone that cannot be saved is tried once, and a focus names it itself", a
 
 test("a focus started from Home carries the device's zone, which the workspace keeps", async () => {
   const { page, context } = await app.open("today", { viewport: DESKTOP, timezoneId: zone });
-  // The sidebar's own next step is called this too until its day has loaded.
-  await page.locator("#main-content").getByRole("button", { name: "Start focus", exact: true }).click();
+  await page.getByRole("textbox", { name: "Find, write down, plan or ask" }).fill("focus");
+  await page.locator(".drawn button").getByText("25 min").waitFor();
+  await page.keyboard.press("Enter");
   for (let tries = 0; (await app.kitty.request("/study/timer")).timer.status !== "running"; tries += 1) {
     assert.ok(tries < 50, "the focus did not start");
     await page.waitForTimeout(100);
