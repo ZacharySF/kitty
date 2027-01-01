@@ -108,14 +108,14 @@
     max-width: 100%;
     padding: 0;
     background: none;
-    color: color-mix(in srgb, var(--ink) 30%, transparent);
+    color: color-mix(in srgb, var(--ink) var(--said, 30%), transparent);
     font: 400 var(--size) / calc(1.273 * var(--size)) var(--font-ui);
     white-space: nowrap;
     pointer-events: auto;
     transition: color 300ms;
   }
   button:not(.taken):hover {
-    color: color-mix(in srgb, var(--ink) 46%, transparent);
+    color: color-mix(in srgb, var(--ink) calc(var(--said, 30%) + 16%), transparent);
   }
   b {
     overflow: hidden;

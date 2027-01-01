@@ -132,7 +132,8 @@ test("holding Space with nothing typed listens, and letting go sends what was he
   // As long as a few words take; the browser's made-up voice beeps once a second.
   await page.waitForTimeout(3000);
   await page.keyboard.up(" ");
-  await page.getByText("Added the task Read chapter 3").waitFor({ timeout: 15_000 });
+  // In the first hours after midnight she asks which day "tomorrow" is.
+  await page.getByText(/Added the task Read chapter 3|Is “Read chapter 3” on/).first().waitFor({ timeout: 15_000 });
   assert.equal(await line(page).inputValue(), "Add a task Read chapter 3 tomorrow", "what was heard did not stand in the line");
   assert.deepEqual(problems, []);
   await context.close();

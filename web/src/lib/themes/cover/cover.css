@@ -42,6 +42,15 @@
     content: "";
     pointer-events: none;
   }
+  /* Home's words stand on the picture itself: its greys are lighter there, its corners darker. */
+  & .home {
+    --said: 72%;
+    --muted: color-mix(in srgb, var(--ink) 82%, transparent);
+    --subtle: color-mix(in srgb, var(--ink) 70%, transparent);
+  }
+  & .home .edges {
+    --shade: var(--shade-small);
+  }
   /* Home's modes. The corner's darkness keeps to the window, past the edge of what scrolls. */
   & .home > header::before {
     position: fixed;
