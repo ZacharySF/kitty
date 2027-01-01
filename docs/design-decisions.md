@@ -186,3 +186,10 @@ these of their decisions still hold.
 - **A brighter dot** has an email or something of its own due. The app's own follow-up does not count: everyone who has not answered has one, and then none would stand out.
 - **It runs once** after the app starts; later only what changed moves. The courses are laid once, a breath touches a few cells of each dot, and nothing is drawn while the page cannot be seen.
 - **Test** is the word for the stage that is stored as `oa`, everywhere in the window.
+
+## Words instead of boxes (owner, 31 Dec 2026)
+- **Letters** (lab "your-yes"): what a letter promises in his name is the only thing lit, because that is what he answers for; two promises for one time are joined, so a clash is seen before it is sent. They go out by a push he makes with his hand: only a new movement at the page's end counts, never a wheel that runs on, and letting go before half sends nothing. Passed over: a list with Send on each, one letter at a time, ticking them off.
+- **Settings** (lab "settings"): a page of sentences. What can be changed is the word that is underlined, and it is written over like any word. Rows, frames, symbols and switches are gone; what costs money, hands data on or cannot be undone is said on the line while it is changed.
+- **Resumes** (lab "resume"): the page is the resume, white on black, and a line is written where it prints. The list beside it, the tabs, All lines and Recruiter view are gone; what they did is on the sheet or in one menu.
+- **A filled form** (lab "filled-in"): what he must look at before Submit is what Rika wrote and what is still empty, so only that is lit. It is done by styles alone and only on the three form sites it knows; nothing is added to the company's page, and a page it is not sure of stays as it was.
+- **The icon** (lab "icon", "Over the edge"): the cat looks over the lower edge. Every size is drawn on its own (`scripts/cat_icon.py`), because dots that are made smaller turn grey.

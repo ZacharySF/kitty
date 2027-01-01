@@ -309,12 +309,16 @@ refuses it fills its own window instead.
 
 ## Settings
 
-At the foot of the sidebar. Every page has a link, `#settings/<page>`. Everything
-but the module selection and the model form saves as you change it.
+At the foot of the sidebar. Every page has a link, `#settings/<page>`. A page is a list of sentences:
+what it is stands in grey, and the underlined word behind it is what you can change. Press it, or walk
+to it with the arrows, and write over it; as few letters as make it clear are enough, Tab goes on to the
+next one that fits, Enter keeps it, Escape does not. On and off offer each other. What costs money, hands
+data to someone or cannot be undone is said on the line while you change it. **Ctrl + Z** takes the last
+change back, and everything is saved at once. **more** holds what is rarely needed.
 
 | Page | Link | What is there |
 | --- | --- | --- |
-| Look | `look` | Theme, text size, motion, drifting petals, theme ornaments |
+| Look | `look` | Theme, letters, motion, drifting petals, theme ornaments |
 | Modules | `modules` | [Modules](#modules) and add-ons |
 | Notifications | `notifications` | System alerts, quiet hours |
 | Rika | `rika` | Model, what she can read, how she answers, voice, email, learned shortcuts |
@@ -327,8 +331,8 @@ but the module selection and the model form saves as you change it.
 
 ### Themes
 
-Settings → Look shows the themes you keep; **Choose themes** picks which. The kept ones
-are also what Ctrl + Y brings up, one behind the other like records in a crate: Ctrl + Y, the
+Settings → Look says which theme you wear; write another's name over it. Under **more** is which of them
+Ctrl + Y brings up, one behind the other like records in a crate: Ctrl + Y, the
 arrows, the wheel or a drag leaf through them, the page wears the one in front, Enter keeps it and
 Escape goes back. On Home you can also say or type a theme's name, with nothing else in the
 sentence: "half blood", "put on red". Each of Home's modes keeps the theme you wore in it. **Black** is the default and needs no download;
@@ -410,9 +414,13 @@ to-do's name, lets you write it anew where it stands; a day in it moves it (`buy
 one grey line, **2 by Saturday**: press it, or ↓, to unfold it. **Ctrl + Z** takes the last of these back.
 
 **At the edges.** Job news stands at the bottom left, when a company answered or a job that fits was found in the last three days,
-until you open it; beside the cat is how many letters Rika wrote. Point at those, or press them, to see whom they go to and **Send
-all**; press one to read it first. Ctrl + Z takes back a letter while Rika still holds it. When nothing waits, nothing stands
-there.
+until you open it; beside the cat is how many letters Rika wrote. When nothing waits, nothing stands there.
+
+**Letters.** Press **3 letters to send** and they stand over Home, whom they go to at the left. What they promise in your name is
+white: a yes, a day, a time. The rest is grey. Two that promise the same time, or a time your calendar has taken, are joined by
+a dotted line. Press a letter to write in it. They go out when you push the page out at the top, with the wheel, two fingers, a
+finger or the pen, or with Enter; letting go before half sends nothing, and neither does a wheel that runs on by itself. As long
+as Rika holds them, pull the page back down by its last line, or press Ctrl + Z, and they are not sent.
 
 **While you study.** When the [focus timer](#study) runs, Home is black and Rika comes out of the dark: a few of her dots every
 second, until she is whole when the time is up. Move the pointer to see the minutes. Tap **Space** to pause and go on;
@@ -1079,12 +1087,15 @@ ApplyAI; jobs, fit and tracks appear when both are on. Start from a PDF or Word 
 or from an empty page. Why it works this way is in
 [resume-module-design.md](resume-module-design.md).
 
-**Lines** is what the open resume says, beside the real page, which is redrawn as you type. Click
-a line, or click the page and write on it. The box in front of a shared line puts it on this
-resume or takes it off. Grips move lines, projects and whole sections; after a section moves, one
-press gives the others the same order. An amber mark is a line whose last row holds a word or
-two, with how much to cut. **Format** picks one of ten looks, the spacing and which dates show.
-Every change is written at once and can be undone.
+**The page is the resume**, white on black, exactly as it prints, and redrawn as you type. Press a
+line and it comes close: write on it where it stands. Escape steps back, and once more to all your
+resumes side by side. There a line they share is grey and joined by dots, and a line only one of them
+has can be pulled over to another. Lines, projects and whole sections are moved by dragging them.
+⋯, or Ctrl + K, has the rest: **Format** with ten looks, the spacing and which dates show, **Review**,
+**Files** and **History**. Every change is written at once and can be undone.
+
+**For a job.** Name one of your jobs, and the words it asks for light up where they stand on the page;
+the missing ones stand beside the sheet. Hold **Space** to see what seven seconds of reading touch.
 
 **Lines rest on facts.** The fact file holds what is true about you and who said so. A figure or
 a tool that no fact supports is marked beside its line; **It is true** records it as a fact, with
@@ -1094,7 +1105,7 @@ you as the source. A fact marked `confidential` is never offered for a page.
 exported only when a fact names the same one and its `source` holds a link: the badge, or the page
 that verifies it. **Review** says which are missing. One you still work on may say "in progress".
 
-- **Review** is [Kaleb Kim's resume review](https://khobu.com/reviewer/) beside your lines. It
+- **Review** is [Kaleb Kim's resume review](https://khobu.com/reviewer/). It
   holds the resume against one of 590 roles, a job from your list, or a job description you paste;
   it starts with the role the resume is called after, and keeps the one you choose. At the top are
   **Fit** and **Quality**, then what Fit is made of: requirements, visibility, relevance and clarity,
@@ -1107,12 +1118,11 @@ that verifies it. **Review** says which are missing. One you still work on may s
   really ask for to take it out. **Copy for this job** makes that job's own copy, **Find jobs like
   this** opens Jobs with the role, and the arrow saves the review as a PDF, with numbers on a picture
   of the page and the heat map.
-- **All lines** shows every shared line against every resume; press to print one in more of them.
 - **Files** says which resume each track sends, how often each was sent and answered, where the
   resumes are kept, and whether Rika may read them. Add a finished PDF you made elsewhere here.
 - **History**, in ⋯, keeps the start of each session and every export. Going back can be undone.
 
-**Export** (`Ctrl + S`) writes the PDFs. With ApplyAI on, each is filed under the resume's title
+**Export** (`Ctrl + S`) writes the PDFs; `Ctrl + P` turns the sheet to paper and prints it. With ApplyAI on, each is filed under the resume's title
 for applications to use. An application keeps the exact PDF it was sent with, under a dated
 label; jobs you have not applied to follow the newest export.
 
@@ -1142,9 +1152,8 @@ untidy layout and another degree hold it back. A skill in a line counts more tha
 What 590 kinds of job ask for was counted from real postings. Point at a bar to read what is
 behind it. Never add what is not true: only what your facts support is offered.
 
-**Recruiter view** shows where those simulated recruiters look, for 3 to 60 seconds. Lists of what
-one recruiter asks for appear when your own `recruiter-roles.json` lies in the resume folder or in
-`data/`.
+Lists of what one recruiter asks for appear when your own `recruiter-roles.json` lies in the resume
+folder or in `data/`.
 
 **What leaves the computer: nothing.** The page calls no model. Pages are drawn here by Typst: the
 program `$KITTY_TYPST` names, else the `typst` on `PATH`, else the module's pack. Only Rika's chat
@@ -1348,8 +1357,8 @@ active goal or a Gmail connection there is no brief.
 ### Email
 
 Rika reads your recent inbox, not chats, promotions or social mail, and drafts replies where one
-is expected. Drafts are saved in Gmail and listed in **Settings → Rika → Email**; nothing is sent
-until you press **Send**.
+is expected. Drafts are saved in Gmail and wait as [letters on Home](#home); nothing is sent until
+you push them out.
 
 Auto-send has a switch for each kind of reply (scheduling, confirmations, thanks), all off. It
 sends only when the keyword rules and the model agree on the kind; personal mail and questions are
@@ -2402,6 +2411,12 @@ rika! opens each form in its own Firefox window (a separate profile in `data/fir
 stick and your everyday Firefox is not touched), attaches the track's resume, fills contact and
 education fields from `profile.yaml` and screening questions from `answers.yaml`, and stops.
 **It never submits.** Check each tab, fill what is left and press submit yourself.
+
+A filled Greenhouse, Lever or Ashby form stands on black. Lit are only what rika! wrote and every required
+question that is still empty; an answer it worked out has dots under it. **Tab** goes from one to the next and
+ends on Submit. **Escape**, or pressing Submit, brings the company's own page back; Escape again makes it dark.
+Every other site, and a page rika! is not sure about, looks as the company made it. `dark: false` in
+`config/apply.yaml` turns this off.
 
 ### The browser window
 
