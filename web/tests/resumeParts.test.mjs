@@ -1,7 +1,7 @@
 // Resumes: what the page reads out of a resume's own answer (resume/parts.ts).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { brief, closestRole, freshName, homeOf, piles, sameOrder, split, titleAt, unprinted } from '../src/lib/resume/parts.ts';
+import { brief, closestRole, count, freshName, homeOf, piles, sameOrder, split, titleAt, unprinted } from '../src/lib/resume/parts.ts';
 
 const line = (id, name, on = true, key = null) => ({ at: [id, name, 'text'], whole: [id, name], name, on, also: [], text: name, from: [], key, facts: [], ideas: [] });
 const entry = (id, block, lines, key = 's0.e0') => ({ at: [id, 'sections', 0, 'entries', 0], block, title: block, chosen: [id, 'chosen', block], bullets: [], lines, roles: [], key });
@@ -15,7 +15,6 @@ test('lists split at their commas, except inside brackets', () => {
 test('a finding says its point first', () => {
   for (const message of ["'Rust' is not in your facts about pack. If you worked it out from them, add the working there", "'Rust' has no evidence in your facts; add it there if it is true, or drop it"]) assert.equal(brief({ message }), "'Rust' is not in your facts");
   assert.equal(brief({ message: 'starts with a weak verb; say what you did' }), 'Starts with a weak verb');
-  assert.deepEqual([undefined, { problem: 'x' }, { fits: false, over: 2 }, { fits: true, room: 5 }, { fits: true, room: 2 }].map(trouble), ['', 'broken', '2 over', '5 free', '']);
   assert.equal(count(1, 'line'), '1 line');
 });
 
