@@ -9,6 +9,7 @@ import { notifier } from "./notifications.svelte";
 import { searchPages } from "./places";
 import { rika } from "./rika/session.svelte";
 import { voiceEnabled } from "./rika/rika";
+import type { OverflowItem } from "./ui/OverflowMenu.svelte";
 import { computerIcon, computerPlace, hitDay, hitIcon, hitLabel, hitPaint, hitTarget, markName, nameRank, oneLine, plain, searchGroups, searchPath, type ComputerHit, type Row, type SearchHit, type SearchResult } from "./searchHits";
 import { viewEnabled, type AnyView } from "./workspace";
 
@@ -28,8 +29,10 @@ export type Acts = {
   newCard?: () => void;
   /** Opens Terminal; absent when its module is off. */
   terminal?: () => void;
-  /** Opens the theme carousel. */
+  /** Opens the crate of themes. */
   theme: () => void;
+  /** What the page in sight can do, when it has no header to offer it in. */
+  page: () => readonly OverflowItem[];
 };
 /** One thing that was found. */
 export type Found = Pick<Row, "id" | "label" | "meta" | "icon" | "marks" | "run" | "snippet" | "day" | "paint"> & { spot?: HandHit; where?: string };
@@ -71,6 +74,7 @@ export class Finder {
     const acts = this.#acts();
     const math = (kind: MathLaunch) => { launchMath(kind); acts.view("math"); };
     return [
+      ...acts.page().flatMap((item) => ("separator" in item || item.disabled ? [] : [{ label: item.label, meta: item.kbd, icon: item.icon ?? "more", run: item.onselect }])),
       ...(acts.addJob ? [{ label: "Add job", icon: "jobs", run: acts.addJob }] : []),
       ...(acts.newCard ? [{ label: "New card", icon: "flashcards", run: acts.newCard }] : []),
       ...(this.#mapsOn ? [{ label: "New mind map", icon: "schema", run: () => openMap("new") }] : []),

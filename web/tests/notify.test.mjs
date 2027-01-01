@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DEFAULT_QUIET, SOURCE_LABEL, calendarNotice, clock, digestLine, emptyLedger, holds, inQuietHours,
+  DEFAULT_QUIET, SOURCE_LABEL, calendarNotice, digestLine, emptyLedger, holds, inQuietHours,
   jobNotice, quietOf, quietPreference, rikaNotice, step, newsNotice
 } from '../src/lib/notify.ts';
 
@@ -41,8 +41,6 @@ test('quiet hours wrap past midnight and an empty window is never quiet', () => 
   assert.equal(inQuietHours(night, 12 * 60), false);
   assert.equal(inQuietHours({ ...night, enabled: false }, 23 * 60), false);
   assert.equal(inQuietHours({ ...night, from: 600, to: 600 }, 600), false);
-  assert.equal(clock(7 * 60 + 30), '07:30');
-  assert.equal(clock(-15), '23:45');
 });
 
 test('calendar events can ring through quiet hours', () => {

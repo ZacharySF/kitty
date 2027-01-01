@@ -12,12 +12,16 @@ export type Meaning =
   | { does: "ask" }
   /** The first thing found opens. */
   | { does: "open" }
+  /** A focus begins, on a class when the words name one of his; `typed`, its length was in them. */
+  | { does: "focus"; minutes: number; typed: boolean; subject: number | null }
+  /** The theme of that name is put on. */
+  | { does: "wear"; look: string }
   | { does: "note" };
 
 /** Only a question or Rika's name begins like this, whatever day is in it: "what did we do in math on tuesday". */
-const ASKS = /^(?:what|when|where|who|why|how|which|is|are|does|did|can|could|should|would|rika|tell me|show me|plan my)(?![\w-])/i;
-/** So may something to do: "do laundry tue 9am" is an entry, "do I have class" a question. */
-const MAY_ASK = /^(?:do|will|explain|summarize|draft)(?![\w-])/i;
+const ASKS = /^(?:what|whens?|wehn|where|who|why|how|which|is|are|does|did|can|could|should|would|rika|tell me|show me|plan my)(?![\w-])/i;
+/** So may something to do: "do laundry tue 9am" is an entry, "do I have class" a question. "find the page with" something is asked; "find physics" only names it. */
+const MAY_ASK = /^(?:do|will|explain|summarize|draft|find (?:the|my|me))(?![\w-])/i;
 /** A time said as one: "read ch 3-4" has none. */
 const CLOCK = /\d\s*[ap]m\b|\d:\d\d|\bat\s+\d/i;
 
@@ -42,11 +46,43 @@ export function entryIn(text: string, now: string): Extract<Meaning, { does: "ad
   return said?.does === "add" ? said : null;
 }
 
+/** A length of a focus in these words, in minutes: "50 min", "1.5 h", and "50" where a number can be nothing else. */
+function lengthIn(words: string[], bare: boolean): number | null {
+  const [, count, unit] = /^(\d+(?:\.\d+)?) ?(m|mins?|minutes?|h|hrs?|hours?)?$/.exec(words.join(" ")) ?? [];
+  const minutes = count && (unit || bare) ? Math.round(Number(count) * (unit?.startsWith("h") ? 60 : 1)) : 0;
+  return minutes >= 1 && minutes <= 240 ? minutes : null;
+}
+const wordsOf = (text: string) => text.toLowerCase().replace(/([a-z])(?=\d{3})/g, "$1 ").split(/[^\p{L}\p{N}.]+/u).filter(Boolean);
+/** The focus in `text`, which begins with "focus" or "study" and has a length, a class or both after it, or is only a length. `minutes` is the length it has otherwise. */
+export function focusIn(text: string, minutes: number, classes: readonly { id: number; name: string }[]): Extract<Meaning, { does: "focus" }> | null {
+  const [first, ...rest] = wordsOf(text), begins = first === "focus" || first === "study";
+  if (/[?\n]/.test(text.trim())) return null;
+  const words = begins ? rest.filter((word) => word !== "for" && word !== "on") : wordsOf(text);
+  const focus = (length: number | null, subject: number | null = null) => ({ does: "focus" as const, minutes: length ?? minutes, typed: length !== null, subject });
+  const alone = lengthIn(words, begins);
+  if (alone !== null) return focus(alone);
+  if (!begins) return null;
+  if (!words.length) return focus(null);
+  /** The class these words are, its id where he has it: words of its name, or a course's own "math 152", which "page 120" is not. */
+  const classIn = (said: string[]): { id: number | null } | null => {
+    if (!said.some((word) => /\p{L}/u.test(word))) return null;
+    const his = classes.filter((one) => { const name = wordsOf(one.name); return said.every((word) => name.includes(word)); });
+    return his.length || /^(?!(?:room|pages?|pgs?|pp|ch) )[a-z]{2,5} \d{3}[a-z]?$/.test(said.join(" ")) ? { id: his.length === 1 ? his[0].id : null } : null;
+  };
+  // The whole of it first: the number of a course is no length.
+  for (const [said, length] of [[words, []], [words.slice(0, -2), words.slice(-2)], [words.slice(0, -1), words.slice(-1)], [words.slice(2), words.slice(0, 2)], [words.slice(1), words.slice(0, 1)]]) {
+    const on = classIn(said), long = lengthIn(length, true);
+    if (on && (long !== null || !length.length)) return focus(long, on.id);
+  }
+  return null;
+}
+
 /**
  * What `text` may mean, first what Enter does with it; Tab goes on to the next. `first` is the name of the first thing the
- * search found, `now` the wall time "YYYY-MM-DDTHH:MM".
+ * search found, `now` the wall time "YYYY-MM-DDTHH:MM", `focus` the focus in it (`focusIn`),
+ * `look` the theme it is the name of.
  */
-export function meanings(text: string, first: string | undefined, now: string): Meaning[] {
+export function meanings(text: string, first: string | undefined, now: string, focus: Extract<Meaning, { does: "focus" }> | null = null, look: string | null = null): Meaning[] {
   if (!text.trim()) return [];
   const add = entryIn(text, now), open = first !== undefined && fits(first, text);
   const words = text.trim(), today = now.slice(0, 10);
@@ -56,13 +92,14 @@ export function meanings(text: string, first: string | undefined, now: string): 
   const entry = add ?? plain;
   const all: Meaning[] = [...(entry ? [entry] : []), { does: "ask" }, ...(open ? [{ does: "open" } as const] : []), { does: "note" }];
   const does = asks(text) ? "ask" : add ? "add" : MAY_ASK.test(words) ? "ask" : open ? "open" : plain ? "add" : "note";
-  return [...all.filter((one) => one.does === does), ...all.filter((one) => one.does !== does)];
+  return [...(focus ? [focus] : []), ...(look ? [{ does: "wear", look } as const] : []), ...all.filter((one) => one.does === does), ...all.filter((one) => one.does !== does)];
 }
 
 const inWords = (day: string, options: Intl.DateTimeFormatOptions) => dateAt(day).toLocaleDateString("en-US", { ...options, timeZone: "UTC" });
-/** The grey word after the caret: "Today", "Note", "Ask", "Tue 9 am"; nothing when the first thing found opens. */
+/** The grey word after the caret: "Today", "Note", "Ask", "Tue 9 am", "25 min"; nothing when the first thing found opens. */
 export function meaningWord(meaning: Meaning, now: string): string {
-  if (meaning.does !== "add") return { ask: "Ask", note: "Note", open: "" }[meaning.does];
+  if (meaning.does === "focus") return `${meaning.minutes} min`;
+  if (meaning.does !== "add") return { ask: "Ask", note: "Note", open: "", wear: "" }[meaning.does];
   const { day, start } = meaning.plan, near = daysApart(now.slice(0, 10), day) < 7, time = start === null ? "" : timeWord(start);
   if (day === now.slice(0, 10) && start === null) return "Today";
   return near ? [inWords(day, { weekday: "short" }), time].filter(Boolean).join(" ") : [inWords(day, { month: "short", day: "numeric" }), time].filter(Boolean).join(", ");

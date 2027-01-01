@@ -87,6 +87,8 @@ pub struct Filter {
     pub text: Option<String>,
     pub limit: Option<i64>,
     pub order: String,
+    /// These stand before the others, whatever the order is.
+    pub first: Vec<i64>,
     pub prefer_cities: Vec<String>,
     pub prefer_remote: bool,
     pub company_text: Option<String>,
@@ -257,6 +259,12 @@ impl Filter {
     pub fn list(&self, conn: &Connection) -> Done<Vec<Job>> {
         let (clause, mut params) = self.where_()?;
         let order = if self.order == "best" { best_order(&self.prefer_cities, self.prefer_remote, &mut params) } else { order_sql(&self.order).to_owned() };
+        let order = if self.first.is_empty() {
+            order
+        } else {
+            let ids = self.first.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+            order.replacen(" ORDER BY ", &format!(" ORDER BY j.id IN ({ids}) DESC, "), 1)
+        };
         let mut tail = format!("{clause}{order}");
         if let Some(limit) = self.limit.filter(|limit| *limit != 0) {
             tail.push_str(" LIMIT ?");

@@ -82,7 +82,6 @@
   let profile: { hasUnsavedChanges: () => boolean } | undefined = $state();
   let workshop: { hasUnsavedChanges: () => boolean } | undefined = $state();
   let flashcards: { hasUnsavedChanges: () => boolean } | undefined = $state();
-  let settings: { hasUnsavedChanges: () => boolean } | undefined = $state();
   let notes: {
     hasUnsavedChanges: () => boolean;
     makeInFull: () => Promise<boolean>;
@@ -91,11 +90,12 @@
   export function breadcrumbs() { return trail; }
   export function saveStatus() { return status; }
   export function ownList() { return list; }
+  /** What a page without a header can do: the search offers it. */
+  export function pageMenu() { return BARE.includes(view) ? head.menu : []; }
   export function hasUnsavedChanges(): boolean {
     if (view === "profile") return profile?.hasUnsavedChanges() ?? false;
     if (view === "workshop") return workshop?.hasUnsavedChanges() ?? false;
     if (view === "flashcards") return flashcards?.hasUnsavedChanges() ?? false;
-    if (view === "settings") return settings?.hasUnsavedChanges() ?? false;
     if (isNoteKind(view)) return notes?.hasUnsavedChanges() ?? false;
     return false;
   }
@@ -180,7 +180,7 @@
     {/await}
   {:else if view === "settings"}
     {#await import("./WorkspaceSettings.svelte")}{@render pending()}{:then { default: WorkspaceSettings }}
-      <WorkspaceSettings bind:this={settings} demo={workspace?.demo ?? true} {onchange} />
+      <WorkspaceSettings demo={workspace?.demo ?? true} {onchange} />
     {/await}
   {:else if view === "calendar"}
     {#await import("./Calendar.svelte")}{@render pending()}{:then { default: Calendar }}

@@ -62,7 +62,7 @@
   ] as const;
   type Section = (typeof SECTIONS)[number]["id"];
   const isSection = (value: unknown): value is Section => SECTIONS.some((one) => one.id === value);
-  const slugIn = (hash: string) => { const [name, slug = ""] = hash.slice(1).split("/"); return name === "calendar" ? slug : null; };
+  const slugIn = (hash: string) => { const [name, ...slug] = hash.slice(1).split("/"); return name === "calendar" ? slug.join("/") : null; };
   let section = $state<Section>("calendar");
   /** Opens a page and records it, so Back returns to the previous one. */
   function showSection(next: Section) {
@@ -80,12 +80,13 @@
     if (slug === null) return;
     night = (slug === "" && history.state?.exam) || null;
     const named = slug && SECTIONS.find((one) => one.slug === slug), seen = VIEWS.find((one) => one.id === slug), kept = history.state?.calendarSection;
-    if (/^\d{4}-\d\d-\d\d$/.test(slug)) {
-      // A day: as a view's address it is done once it shows.
+    const [, span = "day", on] = slug.match(/^(?:(week|month)\/)?(\d{4}-\d\d-\d\d)$/) ?? [];
+    if (on) {
+      // A day, or the week or month around one: as a view's address it is done once it shows.
       history.replaceState({ ...history.state, calendarSection: "calendar" }, "", "#calendar");
       section = "calendar";
-      anchor = slug;
-      setView("day");
+      anchor = on;
+      setView(span as CalendarView);
     } else if (named) section = named.id;
     else if (seen) {
       // A view has no page of its own: its address is done once it shows, so it can be asked for again.

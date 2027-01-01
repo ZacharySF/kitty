@@ -7,13 +7,14 @@ import json
 import queue
 import threading
 import time
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import httpx
 import pytest
 
 from kitty import web_ai
-from kitty.core import keys, notes
+from kitty.core import calendar, keys, notes
 from kitty.core.rika import llm, store
 from kitty.core.rika.loop import Rika, RikaError
 
@@ -561,3 +562,33 @@ def test_remember_is_a_deterministic_phrase_and_its_undo_forgets_the_preference(
         ("I study best in the mornings", "stated")]
     app.rika.undo(workspace.conn, action["action"]["id"])
     assert memory.preferences(workspace.conn) == [] and no_network == []
+
+
+def _dentist(workspace, day="2099-03-04"):
+    """Something in the calendar, far enough ahead to be the next one; its id."""
+    return calendar.create_event(workspace.conn, {"title": "Dentist", "start": f"{day}T15:00:00+00:00", "end": f"{day}T15:30:00+00:00",
+                                                  "timezone": "UTC"})["id"]
+
+
+def test_what_she_shows_is_the_whole_answer(build, workspace, openrouter):
+    ident = _dentist(workspace)
+    openrouter.replies = [_tool_call("show", json.dumps({"events": [ident], "day": "2099-03-04"})), _text("It is on Wednesday.")]
+    app, events = build()
+    sent = app.rika.submit(workspace.conn, "remind me which day i see the dentist in the spring of 2099")
+    seen = until(events, finished)
+    assert "show" not in sent and len(openrouter.requests) == 1  # no second call for words
+    [shown] = of(seen, "show")
+    assert shown["reply_to"] == sent["message_id"] and shown["place"]["at"] == "calendar/week/2099-03-04"
+    assert of(seen, "message")[-1]["message"]["text"] == "Showed Dentist in the week of March 2."
+
+
+def test_a_question_the_app_answers_itself_costs_nothing_and_does_not_wait(build, workspace, no_network):
+    soon = (datetime.now(UTC) + timedelta(days=9)).date().isoformat()
+    _dentist(workspace, soon)
+    app, events = build()
+    sent = app.rika.submit(workspace.conn, "when is the dentist")
+    assert sent["show"]["at"] == f"calendar/week/{soon}"
+    seen = until(events, finished)
+    assert seen[-1]["message"]["model"] == "deterministic" and seen[-1]["message"]["reply_to"] == sent["message_id"]
+    # A phone has no page to light: there she says it.
+    assert "show" not in app.rika.submit(workspace.conn, "when is the dentist", here=False)

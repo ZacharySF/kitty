@@ -18,7 +18,7 @@ today's AI budget; it falls back to templates (scheduling, confirmation, thanks)
 skips with a note. The demo never calls Gmail or OpenRouter.
 
 Public shape ``Draft = {kind:'mail', id, mail_id, message_id, thread_id, to, subject,
-body, reply_kind, status, auto, send_after, sent_at, error, original, created_at,
+body, promises, reply_kind, status, auto, send_after, sent_at, error, original, created_at,
 updated_at}`` (stream event ``{type:'mail', mail: Draft}`` on every change).
 """
 from __future__ import annotations
@@ -230,12 +230,12 @@ def _demo(ident, sender, address, subject, minutes, body, bulk=False) -> tuple[M
 _DEMO = (
     _demo("maya", "Maya Chen", "maya@northwind.example", "Onsite interview: pick a time", 45,
           "Hi Alex,\n\nGreat news: the team would like to bring you onsite for the final round. Could you share a few "
-          "windows next Tuesday or Thursday? The loop runs about three hours.\n\nBest,\nMaya"),
-    _demo("dentist", "Brightside Dental", "appointments@brightside.example", "Please confirm: cleaning Thu Nov 6, 10:30",
-          110, "Hi Alex, this is a reminder of your cleaning on Thursday, November 6 at 10:30am with Dr. Patel. "
+          "windows next Tuesday or Friday? The loop runs about three hours.\n\nBest,\nMaya"),
+    _demo("dentist", "Brightside Dental", "appointments@brightside.example", "Please confirm: cleaning Friday, 10:30",
+          110, "Hi Alex, this is a reminder of your cleaning on Friday at 10:30am with Dr. Patel. "
                "Please reply to confirm or reschedule."),
-    _demo("okafor", "Prof. Okafor", "e.okafor@university.example", "TA cover for Thursday lab?", 80,
-          "Alex, Priya is out on Thursday. Could you cover the 3-5 lab section? Same handout as last week, with the "
+    _demo("okafor", "Professor Okafor", "e.okafor@university.example", "TA cover for Thursday lab?", 80,
+          "Alex, Priya is out on Thursday. Could you cover the 4-6 lab section? Same handout as last week, with the "
           "new exercise 4.\n\nThanks,\nE. Okafor"),
     _demo("linnea", "Linnea Berg", "linnea.berg@lumenlabs.example", "Offer details and next steps", 60 * 20,
           "Hi Alex,\n\nAttached are the details of our offer for the Software Engineer Intern role. We'd love an "
@@ -246,6 +246,17 @@ _DEMO = (
           "Top stories this week: the robotics club open house and Friday's hack night.\n\nYou are receiving this "
           "because you subscribed. Unsubscribe at any time.", bulk=True),
 )
+#: What the demo answers to three of them, with the pieces that promise something: two of them meet on Friday. Jordan's
+#: thanks need no answer.
+_DEMO_REPLIES = {
+    "demo-maya": ("Hi Maya,\nThank you, I’d love to come. Tuesday after 4 pm works, or Friday any time before noon. "
+                  "I’ll plan for three hours.\nBest, Alex",
+                  ("I’d love to come", "Tuesday after 4 pm", "Friday any time before noon", "three hours")),
+    "demo-okafor": ("Hi Professor Okafor,\nYes, I can cover Thursday’s lab from 4 to 6. I have last week’s handout; could you "
+                    "send me exercise 4?\nBest, Alex", ("Yes, I can cover Thursday’s lab from 4 to 6",)),
+    "demo-dentist": ("Hello,\nConfirmed, thank you. See you Friday at 10:30.\nBest, Alex", ("Confirmed", "Friday at 10:30")),
+    "demo-jordan": ("", ()),
+}
 #: The demo's synthetic inbox (received times are filled in relative to now).
 DEMO_INBOX = tuple(message for message, _minutes in _DEMO)
 
@@ -352,7 +363,7 @@ def draft_shape(row: sqlite3.Row) -> dict[str, Any]:
                     "snippet": _snippet(row["original_body"])}
     return {"kind": "mail", "id": row["id"], "mail_id": row["mail_id"], "message_id": row["message_id"],
             "thread_id": row["thread_id"], "to": row["to_address"], "subject": row["subject"], "body": row["body"],
-            "reply_kind": row["kind"], "status": row["status"], "auto": bool(row["auto"]),
+            "promises": json.loads(row["promises_json"]) if row["promises_json"] is not None else None, "reply_kind": row["kind"], "status": row["status"], "auto": bool(row["auto"]),
             "send_after": row["send_after"], "sent_at": row["sent_at"], "error": row["error"], "original": original,
             "created_at": row["created_at"], "updated_at": row["updated_at"]}
 
@@ -429,8 +440,11 @@ Classify it as exactly one of: scheduling (proposing or accepting times), confir
 appointment, RSVP or receipt), thanks (a short thank-you or acknowledgement), question (asks the user something \
 else), personal (anything else from a person), automated (no reply expected).
 
-Answer with only a JSON object: {{"kind": "<kind>", "body": "<the reply text>"}}. Use an empty body when no reply \
-is needed."""
+Also name what the reply promises in the user's name, as short exact pieces copied from your reply, word for word: \
+yes, no or confirmed; days, times and how long; amounts; places; what it says is attached or done. Nothing else.
+
+Answer with only a JSON object: {{"kind": "<kind>", "body": "<the reply text>", "promises": ["<piece>", ...]}}. Use an \
+empty body when no reply is needed."""
 
 _EMAIL_TAG = re.compile(r"<(\s*/?\s*email\b)", re.I)
 
@@ -457,6 +471,8 @@ class Composed:
     #: The kind the drafter judged (the model, or the demo's deterministic drafter); None for a live template.
     judged: str | None
     problem: str | None = None
+    #: What it promises, when a model said so: exact pieces of the body.
+    promises: list[str] | None = None
 
 
 def _greeting(sender: str, address: str) -> str:
@@ -486,7 +502,14 @@ def _prompt(conn: sqlite3.Connection, row) -> list[dict]:
             {"role": "user", "content": f"<email>\n{header}\n\n{body}\n</email>"}]
 
 
-def _parse_reply(text: str) -> tuple[str, str]:
+def standing(promises: Any, body: str) -> list[str]:
+    """Those of `promises` that stand in `body` word for word; anything else a model said is dropped."""
+    if not isinstance(promises, list):
+        return []
+    return list(dict.fromkeys(item for item in promises if isinstance(item, str) and item.strip() and item in body))
+
+
+def _parse_reply(text: str) -> tuple[str, str, list[str]]:
     start, end = text.find("{"), text.rfind("}")
     try:
         data = json.loads(text[start:end + 1]) if 0 <= start < end else None
@@ -494,10 +517,11 @@ def _parse_reply(text: str) -> tuple[str, str]:
         data = None
     if not isinstance(data, dict) or data.get("kind") not in KINDS or not isinstance(data.get("body"), str):
         raise _NoModel("the model's answer was not a usable draft")
-    return data["kind"], data["body"].strip()[:MAX_DRAFT]
+    body = data["body"].strip()[:MAX_DRAFT]
+    return data["kind"], body, standing(data.get("promises"), body)
 
 
-def _ask_model(app, conn: sqlite3.Connection, row) -> tuple[str, str]:
+def _ask_model(app, conn: sqlite3.Connection, row) -> tuple[str, str, list[str]]:
     """One standard-tier request; never over today's budget (no approval in the background)."""
     call = llm.prepare(app, conn, llm.model_for(app, conn, "standard"), _prompt(conn, row), [])
     if not llm.fits_budget(conn, call):
@@ -517,11 +541,14 @@ def compose(app, conn: sqlite3.Connection, row) -> Composed:
     heuristic, problem = row["kind"], None
     if not app.settings.demo:
         try:
-            kind, body = _ask_model(app, conn, row)
+            kind, body, promises = _ask_model(app, conn, row)
         except (llm.ModelUnavailable, llm.OverBudget, llm.ModelFailed, _NoModel) as exc:
             problem = str(exc)
         else:
-            return Composed(body or None if kind != "automated" else None, kind, kind)
+            return Composed(body or None if kind != "automated" else None, kind, kind, promises=promises)
+    elif row["id"] in _DEMO_REPLIES:
+        body, pieces = _DEMO_REPLIES[row["id"]]
+        return Composed(body or None, heuristic, heuristic, promises=list(pieces))
     text = template(row)
     if text is None:
         return Composed(None, heuristic, None, problem or "Rika drafts this kind of email only with a model")
@@ -541,16 +568,16 @@ def _fields(row) -> dict[str, Any]:
 
 
 def _new_draft(app, conn: sqlite3.Connection, box: Mailbox, mail_row, body: str, kind: str,
-               message_id: str | None) -> dict[str, Any]:
+               message_id: str | None, promises: list[str] | None = None) -> dict[str, Any]:
     subject = _reply_subject(mail_row["subject"])
     gmail_id = box.create_draft(to=mail_row["sender_email"], subject=subject, body=body, thread_id=mail_row["thread_id"],
                                 in_reply_to=mail_row["rfc_id"] or "")
     ident, stamp = store.new_id(), store.now()
     with transaction(conn):
         conn.execute("INSERT INTO rika_mail_drafts(id,mail_id,message_id,thread_id,to_address,subject,body,kind,"
-                     "gmail_draft_id,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,'draft',?,?)",
+                     "gmail_draft_id,status,created_at,updated_at,promises_json) VALUES(?,?,?,?,?,?,?,?,?,'draft',?,?,?)",
                      (ident, mail_row["id"], message_id, mail_row["thread_id"], mail_row["sender_email"], subject, body,
-                      kind, gmail_id, stamp, stamp))
+                      kind, gmail_id, stamp, stamp, None if promises is None else json.dumps(promises, ensure_ascii=False)))
     return draft(conn, ident)
 
 
@@ -614,7 +641,7 @@ def _check(app, conn: sqlite3.Connection, message_id: str | None) -> dict[str, l
                 with transaction(conn):
                     conn.execute("UPDATE rika_mail_messages SET needs_reply=0 WHERE id=?", (row["id"],))
             continue
-        made = _new_draft(app, conn, box, row, composed.body, composed.reply_kind, message_id)
+        made = _new_draft(app, conn, box, row, composed.body, composed.reply_kind, message_id, composed.promises)
         if (row["kind"] in AUTO_KINDS and composed.judged == row["kind"] and composed.reply_kind == row["kind"]
                 and _auto_on(conn, row["kind"])):
             _schedule(conn, made["id"], auto=True)
@@ -636,13 +663,13 @@ def create_reply(app, conn: sqlite3.Connection, mail_id: str, *, body: str | Non
     box = mailbox(app)
     if box is None:
         raise MailRefused(409, "Connect Gmail first (Settings → Rika → Email)")
-    kind = row["kind"]
+    kind, promises = row["kind"], None
     if body is None:
         composed = compose(app, conn, row)
         if composed.body is None:
             raise MailRefused(409, f"Rika could not draft this reply: {composed.problem or 'no reply seems needed'}")
-        body, kind = composed.body, composed.reply_kind
-    return _publish(app, _new_draft(app, conn, box, row, body[:MAX_DRAFT], kind, message_id))
+        body, kind, promises = composed.body, composed.reply_kind, composed.promises
+    return _publish(app, _new_draft(app, conn, box, row, body[:MAX_DRAFT], kind, message_id, promises))
 
 
 # Sending ----------------------------------------------------------------------
@@ -663,8 +690,8 @@ def _text(value: Any, name: str, maximum: int) -> str:
 
 def edit(app, conn: sqlite3.Connection, ident: str, body: Any, subject: Any = None) -> dict[str, Any]:
     row = _row(conn, ident)
-    if row["status"] not in {"draft", "cancelled"}:
-        raise MailRefused(409, ALREADY_SENT if row["status"] == "sent" else "Only a draft or a cancelled send can be edited")
+    if row["status"] not in {"draft", "cancelled", "failed"}:
+        raise MailRefused(409, ALREADY_SENT if row["status"] == "sent" else "Only a reply that waits can be edited")
     fields = {**_fields(row), "body": _text(body, "body", MAX_DRAFT)}
     if subject is not None:
         fields["subject"] = _text(subject, "subject", 500)
@@ -674,9 +701,19 @@ def edit(app, conn: sqlite3.Connection, ident: str, body: Any, subject: Any = No
             raise MailRefused(409, "Connect Gmail to edit this draft")
         box.update_draft(row["gmail_draft_id"], **fields)
     with transaction(conn):
+        # The model's pieces stay as they were: one that was written over stands in the letter again once that is taken back.
         conn.execute("UPDATE rika_mail_drafts SET body=?,subject=?,updated_at=? WHERE id=?",
                      (fields["body"], fields["subject"], store.now(), ident))
     return _publish(app, draft(conn, ident))
+
+
+def original(conn: sqlite3.Connection, ident: str) -> str:
+    """All of the mail this draft answers."""
+    row = conn.execute("SELECT m.body FROM rika_mail_drafts d JOIN rika_mail_messages m ON m.id=d.mail_id WHERE d.id=?",
+                       (ident,)).fetchone()
+    if row is None:
+        raise MailRefused(404, "The email this answers is not here any more")
+    return row["body"]
 
 
 def send(app, conn: sqlite3.Connection, ident: str) -> dict[str, Any]:
@@ -693,8 +730,13 @@ def send(app, conn: sqlite3.Connection, ident: str) -> dict[str, Any]:
 
 
 def undo(app, conn: sqlite3.Connection, ident: str) -> dict[str, Any]:
-    """Undo-send: cancel a held send while it waits."""
+    """Undo-send: cancel a held send while it waits. A discarded draft waits again; its Gmail draft is made anew when it goes."""
     status = _row(conn, ident)["status"]
+    if status == "discarded":
+        with transaction(conn):
+            conn.execute("UPDATE rika_mail_drafts SET status='draft',gmail_draft_id=NULL,updated_at=? WHERE id=?",
+                         (store.now(), ident))
+        return _publish(app, draft(conn, ident))
     if status == "sent":
         raise MailRefused(409, ALREADY_SENT)
     with transaction(conn):

@@ -52,10 +52,10 @@ export function laterWord(rows: readonly Pick<Due, "at">[], now: number): string
   return `${rows.length} by ${day}`;
 }
 
-/** What can be done with a thing, in one word each. */
-export type Act = "done" | "tomorrow" | "today" | "change" | "open" | "delete";
-export function actsOf({ task, reminder }: Pick<Row, "task" | "reminder">, later: boolean): Act[] {
+/** What can be done with a thing, in one word each; `timed`, a focus can begin on a to-do. */
+export type Act = "done" | "focus" | "tomorrow" | "today" | "change" | "open" | "delete";
+export function actsOf({ task, reminder }: Pick<Row, "task" | "reminder">, later: boolean, timed = false): Act[] {
   const day = later ? "today" : "tomorrow";
-  if (task) return ["done", day, "change", "delete"];
+  if (task) return ["done", ...(timed ? (["focus"] as const) : []), day, "change", "delete"];
   return reminder ? ["done", day, "open", "delete"] : ["open"];
 }

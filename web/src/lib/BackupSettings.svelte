@@ -2,12 +2,17 @@
      folder (never this one); the GitHub copy of the notes. -->
 <script lang="ts">
   import { onMount } from "svelte";
-  import RepoSync from "./RepoSync.svelte";
   import {
     createBackup, loadBackup, previewBackup, restoreBackup, size, stamp,
     type BackupState, type Preview, type Restored,
   } from "./backup";
+  import RepoSync from "./RepoSync.svelte";
+  import Act from "./settings/Act.svelte";
+  import Row from "./settings/Row.svelte";
+  import Word from "./settings/Word.svelte";
+  import { words } from "./settings/words";
 
+  const FOLDER = words({ example: "~/rika-backups", can: "a folder" }), FILE = words({ example: "rika-backup.zip", can: "a backup file" }), INTO = words({ example: "a new, empty folder", can: "a new, empty folder" });
   let backup = $state<BackupState | null>(null);
   let folder = $state("");
   let archive = $state("");
@@ -15,7 +20,6 @@
   let busy = $state<"" | "create" | "preview" | "restore">("");
   let seen = $state<Preview | null>(null);
   let restored = $state<Restored | null>(null);
-  let restoring = $state(false);
   let notice = $state("");
   let error = $state("");
   /** The preview belongs to these two fields; editing either asks for a new one. */
@@ -42,7 +46,7 @@
     const made = await createBackup(folder);
     if (backup) backup = { ...backup, last: made };
     archive = made.path;
-    notice = `Saved ${size(made.bytes)}`;
+    notice = `Saved ${size(made.bytes)}, without keys and sign-ins`;
   });
   const preview = () => run("preview", async () => {
     restored = null;
@@ -53,122 +57,42 @@
     restored = await restoreBackup(archive, into);
     seen = null;
   });
+  const counted = (of: Preview) => [...Object.entries(of.counts).map(([label, count]) => `${label.toLowerCase()} ${count}`), `files ${of.files.count} (${size(of.files.bytes)})`].join(", ");
   async function copy(text: string) {
     try { await navigator.clipboard.writeText(text); notice = "Copied"; }
     catch { notice = "Could not copy; select the text instead."; }
   }
 </script>
 
-<section class="set-group" aria-label="Backup">
-  <div class="set-row">
-    <span class="set-label">Last backup</span>
-    <span class="set-desc" data-testid="last-backup" title={backup?.last?.path}>
-      {#if backup?.last}{stamp(backup.last.created_at)}, {size(backup.last.bytes)}
-      {:else if backup}None yet{/if}
-    </span>
-    <span class="set-end"><button type="button" class="button primary" disabled={!backup || !!busy || !folder.trim()} onclick={create}>{busy === "create" ? "Backing up…" : "Back up now"}</button></span>
-  </div>
-  <div class="set-row">
-    <label class="set-label" for="backup-folder">Folder</label>
-    <span class="set-end"><input id="backup-folder" aria-label="Backup folder" autocomplete="off" spellcheck="false" placeholder="~/rika-backups" disabled={!backup || !!busy} bind:value={folder} /></span>
-  </div>
-  <p class="set-note">Keys and sign-ins are not in a backup.</p>
-  {#if notice}<p class="set-note" role="status">{notice}</p>{/if}
-  {#if error && !restoring}<p class="set-note bad" role="alert">{error}</p>{/if}
-</section>
-
-<section class="set-group" aria-label="Restore">
-  <div class="set-row">
-    <span class="set-label">Restore a backup</span>
-    <span class="set-desc">Into a new folder; this workspace stays as it is</span>
-    <span class="set-end"><button type="button" class="button" aria-expanded={restoring} onclick={() => { restoring = !restoring; error = ""; }}>{restoring ? "Close" : "Restore…"}</button></span>
-  </div>
-  {#if restoring}
-    <div class="set-row">
-      <label class="set-label" for="restore-file">Backup file</label>
-      <span class="set-end"><input id="restore-file" autocomplete="off" spellcheck="false" placeholder="rika-backup.zip" disabled={!!busy} bind:value={archive} /></span>
-    </div>
-    <div class="set-row">
-      <label class="set-label" for="restore-into">Restore into</label>
-      <span class="set-end"><input id="restore-into" autocomplete="off" spellcheck="false" placeholder="A new, empty folder" disabled={!!busy} bind:value={into} /></span>
-    </div>
+{#if backup}
+  <section class="set-group" aria-label="Backup">
+    <Row label="Last backup"><span class="is" data-testid="last-backup" title={backup.last?.path}>{backup.last ? `${stamp(backup.last.created_at)}, ${size(backup.last.bytes)}` : "none yet"}</span>, <Act label={busy === "create" ? "backing up" : "back up now"} name="Back up now" title="Keys and sign-ins are not in a backup" disabled={!!busy || !folder.trim()} onact={create} /></Row>
+    <Row label="Folder"><Word name="Backup folder" value={folder} kind={FOLDER} onchange={(next) => (folder = next)} /></Row>
+    {#if notice}<p class="set-note" role="status">{notice}</p>{/if}
+  </section>
+  <section class="set-group" aria-label="Restore">
+    <Row label="Restore a backup">from <Word name="Backup file" value={archive} kind={FILE} onchange={(next) => (archive = next)} /> into <Word name="Restore into" value={into} kind={INTO} onchange={(next) => (into = next)} />, <Act label={busy === "preview" ? "looking" : "preview"} name="Preview" disabled={!!busy || !archive.trim() || !into.trim()} onact={preview} />{#if current}, <Act label={busy === "restore" ? "restoring" : "restore"} name="Restore" disabled={!!busy || !current.can_restore} onact={restore} />{/if}</Row>
     {#if current}
-      <div class="result" role="group" aria-label="Restore preview">
-        <dl class="counts">
-          {#each Object.entries(current.counts) as [label, count] (label)}<div><dt>{label}</dt><dd>{count}</dd></div>{/each}
-          <div><dt>Files</dt><dd>{current.files.count} ({size(current.files.bytes)})</dd></div>
-        </dl>
-        {#each current.warnings as warning (warning)}<p>{warning}</p>{/each}
-        {#each current.problems as problem (problem)}<p class="bad" role="alert">{problem}</p>{/each}
+      <div role="group" aria-label="Restore preview">
+        <p class="set-note">{counted(current)}</p>
+        {#each current.warnings as warning (warning)}<p class="set-note">{warning}</p>{/each}
+        {#each current.problems as problem (problem)}<p class="set-note bad" role="alert">{problem}</p>{/each}
       </div>
     {/if}
     {#if restored}
-      <div class="result" role="status" aria-label="Restored">
-        <p>Restored to <span class="where">{restored.path}</span>. Open it with:</p>
-        {#each [restored.open, restored.open_cli] as command (command)}
-          <span class="command"><code>{command}</code><button type="button" class="text-button" onclick={() => copy(command)}>Copy</button></span>
-        {/each}
-      </div>
-    {:else}
-      <div class="set-row">
-        <span class="set-end">
-          <button type="button" class={["button", { primary: !current }]} disabled={!!busy || !archive.trim() || !into.trim()} onclick={preview}>{busy === "preview" ? "Checking…" : "Preview"}</button>
-          {#if current}<button type="button" class="button primary" disabled={!!busy || !current.can_restore} onclick={restore}>{busy === "restore" ? "Restoring…" : "Restore"}</button>{/if}
-        </span>
+      <div role="status" aria-label="Restored">
+        <p class="set-note">Restored to <span class="is">{restored.path}</span>. Open it with:</p>
+        {#each [restored.open, restored.open_cli] as command (command)}<p class="set-note"><code class="is">{command}</code>, <Act label="copy" name={`Copy ${command}`} onact={() => copy(command)} /></p>{/each}
       </div>
     {/if}
-    {#if error}<p class="set-note bad" role="alert">{error}</p>{/if}
-  {/if}
-</section>
+  </section>
+{/if}
+{#if error}<p class="set-note bad" role="alert">{error}</p>{/if}
 
 <RepoSync />
 
 <style>
-  .where {
-    color: var(--ink);
-    overflow-wrap: anywhere;
-  }
-  .result {
-    display: grid;
-    gap: 8px;
-    margin: 0 calc(-1 * var(--br-panel-p));
-    padding: 12px var(--br-panel-p);
-    border-top: 1px solid var(--hairline);
-    color: var(--muted);
-    font-size: var(--fs-control);
-  }
-  .result p {
-    margin: 0;
-  }
-  .counts {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
-    gap: 2px 24px;
-    margin: 0;
-  }
-  .counts div {
-    display: flex;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 3px 0;
-  }
-  .counts dd {
-    margin: 0;
-    color: var(--ink);
-    font-variant-numeric: tabular-nums;
-  }
-  .result .bad {
-    color: var(--error);
-  }
-  .command {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-  }
-  .command code {
-    color: var(--ink);
-    font-size: var(--fs-label);
+  code {
     overflow-wrap: anywhere;
   }
 </style>

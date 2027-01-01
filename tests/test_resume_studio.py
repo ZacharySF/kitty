@@ -101,7 +101,7 @@ def test_typing_does_not_wait_for_a_drawing(desk, monkeypatch):
 def test_a_page_is_drawn_once_and_says_where_each_line_landed(desk, monkeypatch):
     page = desk.page("first.yaml")
     assert page["mark"] == desk.open("first.yaml")["mark"] and page["fits"] and page["room"] > 5
-    assert page["pages"][0].lstrip().startswith("<svg") and page["size"] == [612, 792]
+    assert page["pages"] == 1 and page["size"] == [612, 792] and desk.drawing("first.yaml").pictures()[0].lstrip().startswith("<svg")
     line = lines(desk.open("first.yaml"))["Built a pressure sensor board"]
     place = page["places"][line["key"]]
     assert place["page"] == 0 and 0 < place["top"] < place["bottom"] < 1 and place["rows"] == 1
@@ -114,7 +114,8 @@ def test_every_look_can_be_pointed_at(desk, look):
     desk.do("first.yaml", {"do": "set", "at": ["common.yaml", "layout", "template"], "value": look})
     page, opened = desk.page("first.yaml"), desk.open("first.yaml")
     keys = {line["key"] for line in lines(opened).values() if line["on"]}
-    assert keys <= page["places"].keys() and page["font"] in studio.PAPERS
+    assert keys <= page["places"].keys() and {*page["hand"], *(file for file in page["faces"].values() if file)} <= studio.PAPERS
+    assert look == "academic" or all(page["faces"].values()), "the page shows itself in the letters it prints; only Typst has Libertinus"
 
 
 def test_a_computer_without_typst_is_told_where_to_get_it(desk, monkeypatch):

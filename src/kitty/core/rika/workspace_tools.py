@@ -19,6 +19,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from kitty.core import calendar, flashcards, note_blocks, notes, schema_maps, study
+from kitty.core.rika import hand
 from kitty.core.rika.focus import VIEW_LABELS
 from kitty.core.rika.tools import Context, Result, Tool, ToolError, boolean, integer, number, obj, string
 from kitty.modules import MODULE_IDS
@@ -119,6 +120,8 @@ def _read_page(ctx: Context, args: dict) -> Result:
                   for item in elements if item["kind"] in {"text", "sticky", "rect", "ellipse", "image"}],
         "connectors": [{"id": item["id"], "from": item["from"], "to": item["to"]}
                        for item in elements if item["kind"] == "connector"],
+        "handwriting": [{"id": str(line["id"]), "text": _private(ctx.conn, line["text"])}
+                        for line in hand.lines(ctx.app.settings, ctx.conn, page["id"])],
         "note_text_withheld": not _allow_ai(ctx.conn),
     })
 
@@ -586,12 +589,14 @@ def _search(ctx: Context, args: dict) -> Result:
         results["blocks"] = [{"id": row["id"], "page_id": row["page_id"], "text": _private(conn, row["text"])}
                              for row in conn.execute("SELECT id,page_id,text FROM note_outline WHERE text LIKE ? ESCAPE '\\'"
                                                      " LIMIT ?", (pattern, SEARCH_LIMIT))]
+        query = args["query"].casefold()
+        results["handwriting"] = [{"id": str(line["id"]), "page_id": line["number"], "text": _private(conn, line["text"])}
+                                  for line in hand.lines(ctx.app.settings, conn) if query in line["text"].casefold()][:SEARCH_LIMIT]
         results["events"] = [{"id": row["id"], "title": row["title"], "start": row["start"]} for row in conn.execute(
             "SELECT id,title,start FROM calendar_events WHERE deleted=0 AND title LIKE ? ESCAPE '\\'"
             " ORDER BY start DESC LIMIT ?", (pattern, SEARCH_LIMIT))]
         results["tasks"] = [{"id": item["id"], "title": item["title"], "due": item.get("due", ""), "status": item["status"]}
                             for item in calendar.tasks(conn, args["query"])[:SEARCH_LIMIT]]
-        query = args["query"].casefold()
         maps = []
         for row in conn.execute("SELECT id,title,graph_json FROM schema_maps ORDER BY updated_at DESC"):
             topics = [node["label"] for node in json.loads(row["graph_json"])["nodes"] if query in node["label"].casefold()]
@@ -646,7 +651,7 @@ TOOLS = (
          effect="read", run=_search, fit=_search_words),
     Tool("find_pages", "List note pages whose title or text matches.", obj(query=string("Words to match", minimum=0, maximum=300)),
          "read", _find_pages, module="workspace"),
-    Tool("read_page", "Read one note page: its outline blocks and canvas nodes with their ids.",
+    Tool("read_page", "Read one note page: its outline blocks, canvas nodes and handwritten lines with their ids.",
          obj(("page_id",), page_id=integer("Note page id")), "read", _read_page, module="workspace"),
     Tool("find_blocks", "Find outline blocks containing some text.", obj(("query",), query=string("Text", maximum=300)),
          "read", _find_blocks, module="workspace"),

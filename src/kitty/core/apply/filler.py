@@ -30,7 +30,7 @@ import time
 import tempfile
 import unicodedata
 from contextlib import ExitStack, closing, suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from datetime import datetime, timezone
 from pathlib import Path
@@ -55,6 +55,7 @@ from kitty.core.apply.browser import (
     restore_discarded_tab,
 )
 from kitty.core.apply.credentials import CredentialError, credential_binding, load_credentials
+from kitty.core.apply.dark import darken, lift
 from kitty.core.apply.email_verification import complete_email_verification
 from kitty.core.apply.records import fill_required_records
 from kitty.core.apply.recovery import Action, Blocker, Result as RecoveryResult
@@ -62,8 +63,8 @@ from kitty.core.apply.recovery_runtime import (
     JobRecovery, PreparationStopped, finish_model_reservation, model_planner,
 )
 from kitty.core.apply.fields import (
-    MANUAL_CONSENT, TEXT_KINDS, FormField, Plan, accepted_terms, is_affirmative, is_resume_input, lookup_answer,
-    match_option, plan_for,
+    MANUAL_CONSENT, TEXT_KINDS, FormField, Plan, accepted_terms, is_affirmative, is_resume_input, is_source_question,
+    lookup_answer, match_option, plan_for,
 )
 from kitty.core.apply.guard import OWNER_HINT, OwnerTookOver, SubmitGuardStop, UnsafeAction, network_note, stop_for
 from kitty.core.apply import endpoints as endpoints_core
@@ -87,7 +88,7 @@ from kitty.core.apply.watch import (
 from kitty.db import connect
 from kitty.db.connection import transaction
 from kitty.models import Job, Resume
-from kitty.normalize import canonical_url
+from kitty.normalize import canonical_url, norm_location, norm_question
 from kitty.settings import Settings
 
 #: Seconds between opening one job's page and the next: polite over fast.
@@ -448,6 +449,26 @@ def _shown(value: tuple | None) -> bool:
     return bool(value) and any(part and (part[0] or part[1] or part[2]) for part in value)
 
 
+def _derived(frames: list[Frame], form_field: FormField, plan: Plan) -> bool:
+    """Whether the field shows something worked out rather than his own saved words:
+    a term for a month, a similar choice, a picked source."""
+    if plan.source.startswith("consent_ruling") or (form_field.kind == "checkbox" and len(form_field.options) == 1):
+        return False
+    if plan.pick_source or is_source_question(form_field.label) or not plan.candidates:
+        return True
+    parts = field_values(frames, [form_field]).get((form_field.frame, form_field.key)) or ()
+    if form_field.option_keys:
+        shown = " ".join(text for text, part in zip(form_field.options, parts) if part and part[2])
+    else:
+        shown = " ".join(part[1] or part[0] for part in parts if part)
+    # A month from the profile (2032-05) is his own only where the form takes it as it is.
+    saved = plan.graduation if plan.graduation and not plan.from_answers else plan.candidates[0]
+    if plan.field_name == "phone":
+        return re.sub(r"\D", "", shown)[-10:] != re.sub(r"\D", "", saved)[-10:]
+    same = norm_location if plan.location else norm_question
+    return same(shown) != same(saved)
+
+
 def _restore_value(frame: Frame, form_field: FormField, old: tuple) -> bool:
     """Put back a value a resume parser overwrote (text, a native option or a radio)."""
     if form_field.kind in TEXT_KINDS:
@@ -519,7 +540,8 @@ def fill_form(
         if planned.field_name not in result.filled:
             result.filled.append(planned.field_name)
         result.written.append(attempts_core.Written(
-            label, planned.source, frame=form_field.frame, keys=form_field.option_keys or (form_field.key,)))
+            label, planned.source, frame=form_field.frame, keys=form_field.option_keys or (form_field.key,),
+            derived=_derived(frames, form_field, planned)))
         return True
 
     target = next((f for f in fields if is_resume_input(f)), None)
@@ -829,7 +851,7 @@ def fill_job(
             owner_inputs = len({page.bidi.redact(label) for label in result.prefilled} - earlier
                                - {item.label for item in written}) if resume_tab else 0
         for item in result.written:
-            item = attempts_core.Written(page.bidi.redact(item.label), item.provenance, item.frame, item.keys)
+            item = replace(item, label=page.bidi.redact(item.label))
             if not any(old.frame == item.frame and old.keys == item.keys and
                        (item.keys or old.label == item.label) for old in written):
                 written.append(item)
@@ -948,6 +970,8 @@ def fill_job(
             except BidiError:
                 continue
         page.activate()
+        if resume_tab:
+            lift(page)
         # From here until the finally below, the submit guard is armed in this tab
         # (new documents too): nothing kitty or the page does can activate a submit
         # without kitty's one-shot token (L1), and every request the tab sends is
@@ -1394,6 +1418,8 @@ def fill_job(
             written=written, hashes=hashes,
         )
         report.capture = capture
+    if config.apply.dark and report.status in ("ready", "partial"):
+        darken(page, [key for item in written if item.derived for key in item.keys])
     # Read, compare, write: reserve the writer first, so two fills finishing together wait
     # (busy_timeout) instead of SQLite failing one of them at once to avoid a deadlock.
     with transaction(conn, immediate=True):

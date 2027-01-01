@@ -152,10 +152,11 @@ describe("a loop that is held still", () => {
     assert.equal((await elements()).length, formula.length + 2);
     await tap(bounds(formula));
     await off.click();
-    const own = page.getByRole("switch", { name: "Handwriting" });
+    const own = page.getByLabel("Reads handwriting");
     await own.waitFor();
     assert.ok(await own.evaluate((node) => { const { top, bottom } = node.getBoundingClientRect(); return top >= 0 && bottom <= innerHeight; }), "the switch is in sight");
     await own.click();
+    await page.keyboard.press("Enter");
     await page.goBack();
     await canvas.waitFor();
     assert.equal(await page.locator(".asked").count(), 0, "the line waited on the page");

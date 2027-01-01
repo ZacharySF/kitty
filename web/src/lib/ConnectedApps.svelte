@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { CLIENTS_EVENT, decide, kindLabel, loadClients, revoke, scopeLabel, works, type ClientsState, type PairedClient } from "./clients";
+  import { CLIENTS_EVENT, decide, kindLabel, loadClients, revoke, scopeLabel, works, type ClientsState } from "./clients";
+  import Act from "./settings/Act.svelte";
+  import Row from "./settings/Row.svelte";
 
   /** Settings → Devices and apps, the apps: those asking for access, those that have it, and the browser extension's address. */
   let connected = $state<ClientsState | null>(null);
@@ -32,60 +34,34 @@
     catch (cause) { error = (cause as Error).message; await refresh(); }
     finally { busy = false; }
   }
-  function remove(client: PairedClient) {
-    if (!window.confirm(`Revoke ${client.name}? It loses access to rika! at once and has to pair again.`)) return;
-    void run(() => revoke(client.id));
-  }
   async function copy(address: string) {
     copied = await navigator.clipboard.writeText(address).then(() => true, () => false);
   }
   const when = (value: string | null) => (value ? new Date(value).toLocaleString() : "never");
-  const can = scopeLabel;
   const about = (item: { kind: string; origin: string | null }) => `${kindLabel(item.kind)}${item.origin ? ` (${item.origin})` : ""}`;
 </script>
 
 <section class="set-group" aria-label="Apps">
-  <div class="set-head"><h2>Apps</h2></div>
   {#if connected}
-    {#if connected.requests.length}<p class="set-note warn">Approve only if the app shows the same code.</p>{/if}
-    <ul class="rows">
+    <ul>
       {#each connected.requests as request (request.id)}
-        <li class="set-row" title={about(request)}>
-          <span class="set-label">{request.name}</span>
-          <span class="set-desc">Wants to {can(request.scopes)}</span>
-          <span class="set-end">
-            <span class="code" aria-label={`Pairing code ${request.code}`}>{request.code}</span>
-            <button type="button" class="button" disabled={busy} onclick={() => run(() => decide(request.id, false))}>Deny</button>
-            <button type="button" class="button primary" disabled={busy} onclick={() => run(() => decide(request.id, true))}>Approve</button>
-          </span>
-        </li>
+        <li><Row label={request.name} title={about(request)}>wants to <span class="is">{scopeLabel(request.scopes)}</span>, code <span class="code" role="img" aria-label={`Pairing code ${request.code}`}>{request.code}</span>, <Act label="approve" name={`Approve ${request.name}`} note="Approve only if the app shows the same code." disabled={busy} onact={() => run(() => decide(request.id, true))} />, <Act label="deny" name={`Deny ${request.name}`} disabled={busy} onact={() => run(() => decide(request.id, false))} /></Row></li>
       {/each}
       {#each connected.clients as client (client.id)}
-        <li class="set-row" title={`${about(client)}\nConnected ${when(client.created_at)}, last used ${when(client.last_used_at)}`}>
-          <span class="set-label">{client.name}</span>
-          <span class="set-desc">{works(client) ? `Can ${can(client.scopes)}` : kindLabel(client.kind)}</span>
-          <span class="set-end"><button type="button" class="button" disabled={busy} aria-label={`Revoke ${client.name}`} onclick={() => remove(client)}>Revoke</button></span>
-        </li>
-      {:else}
-        {#if !connected.requests.length}<li class="set-row"><span class="set-desc">No app has access.</span></li>{/if}
-      {/each}
+        <li><Row label={client.name} title={`${about(client)}\nConnected ${when(client.created_at)}, last used ${when(client.last_used_at)}`}><span class="is">{works(client) ? `can ${scopeLabel(client.scopes)}` : kindLabel(client.kind).toLowerCase()}</span>, <Act label="revoke" name={`Revoke ${client.name}`} note="It loses access at once and has to pair again." disabled={busy} onact={() => run(() => revoke(client.id))} /></Row></li>
+      {:else}{#if !connected.requests.length}<li><Row label="Apps with access"><span class="is">none</span></Row></li>{/if}{/each}
     </ul>
     {#if connected.address}
       {@const address = connected.address}
-      <div class="set-row">
-        <span class="set-label">Browser extension</span>
-        <span class="set-desc">Paste this address into it once</span>
-        <span class="set-end">{address}<button type="button" class="button" aria-label="Copy extension address" onclick={() => copy(address)}>{copied ? "Copied" : "Copy"}</button></span>
-      </div>
+      <Row label="Address for the browser extension"><span class="is">{address}</span>, <Act label={copied ? "copied" : "copy"} name="Copy extension address" onact={() => copy(address)} /></Row>
     {/if}
-  {:else if !error}<p class="set-note" role="status">Loading…</p>{/if}
+  {/if}
   {#if error}<p class="set-note bad" role="alert">{error}</p>{/if}
 </section>
 
 <style>
   .code {
     color: var(--ink);
-    font-weight: 600;
     font-variant-numeric: tabular-nums;
   }
 </style>

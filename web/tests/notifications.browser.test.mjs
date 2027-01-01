@@ -1,6 +1,7 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { openSearch, PHONE, prefIs, reachBar, rect, startApp } from "./app.mjs";
+import { turn, writeOver } from "./settingsWords.mjs";
 
 let app;
 let open;
@@ -166,7 +167,6 @@ describe("notifications", () => {
 
   test("quiet hours hold notifications, then hand them over as one morning digest", async () => {
     const minute = (() => { const now = new Date(); return now.getHours() * 60 + now.getMinutes(); })();
-    const clock = (minutes) => { const m = (minutes + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
     const { page, problems, context, prefs } = await open("settings/notifications", {
       setup: (context) => mockReminders(context, { calendar: [LECTURE], job: [FOLLOWUP] }),
       // A window that started an hour ago and ends in half an hour; calendar events do not ring through.
@@ -178,8 +178,8 @@ describe("notifications", () => {
     const toasts = page.locator('[aria-label="New notifications"] > li');
     assert.equal(await toasts.count(), 0, "a reminder toasted during quiet hours");
     // The window's end pulled back past now: what waited arrives together.
-    await page.getByLabel("Quiet until").fill(clock(minute - 5));
-    await page.keyboard.press("Tab");
+    const end = (minute - 5 + 1440) % 1440;
+    await writeOver(page.getByLabel("Quiet until"), `${Math.floor(end / 60) % 12 || 12}:${String(end % 60).padStart(2, "0")} ${end < 720 ? "am" : "pm"}`);
     await toasts.filter({ hasText: "Morning digest" }).waitFor();
     assert.equal(await toasts.count(), 1, "held reminders toasted one by one");
     assert.match(await toasts.textContent(), /1 calendar · 1 career/);
@@ -187,8 +187,8 @@ describe("notifications", () => {
     await news(page).waitFor();
     await page.keyboard.press("Escape");
     await news(page).waitFor({ state: "detached" });
-    await prefIs(() => prefs.ui.notifications.quiet.to, (minute - 5 + 1440) % 1440, "the new end is not saved to the build");
-    await page.getByRole("switch", { name: "Let calendar events through" }).click();
+    await prefIs(() => prefs.ui.notifications.quiet.to, end, "the new end is not saved to the build");
+    await turn(page.getByLabel("Let calendar events through"));
     await prefIs(() => prefs.ui.notifications.quiet.let_calendar, true, "the switch is not saved to the build");
     assert.deepEqual(problems, []);
     await context.close();

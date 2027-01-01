@@ -58,6 +58,8 @@
   let order = $state(before.order);
   // svelte-ignore state_referenced_locally
   let open = $state<number | null>(initialJobId);
+  /** What was asked to be shown: first in the list until he looks for something else. */
+  let first: number[] = [];
   let busy = $state(false);
   /** The last Apply or Skip, while it can be taken back. */
   let last = $state<{ job: Job; at: number; words: string; gone: boolean; list: number } | null>(null);
@@ -78,7 +80,7 @@
   const base = $derived({ view: VIEWS[show].view, state: VIEWS[show].state ?? "", search });
 
   function query(offset: number) {
-    return new URLSearchParams({ ...base, ...filterQuery(filters, show === "new"), order, offset: String(offset), limit: String(PAGE) });
+    return new URLSearchParams({ ...base, ...filterQuery(filters, show === "new"), order, offset: String(offset), limit: String(PAGE), ...(first.length ? { first: first.join() } : {}) });
   }
   async function load(more = false) {
     if (more && (loading || jobs.length >= total)) return;
@@ -92,7 +94,7 @@
       const known = new Set(more ? jobs.map((job) => job.id) : []);
       jobs = more ? [...jobs, ...result.jobs.filter((job) => !known.has(job.id))] : result.jobs;
       total = result.total;
-      if (!more && !phone.current && (open === null || !(jobs.some((job) => job.id === open) || open === initialJobId))) open = jobs[0]?.id ?? null;
+      if (!more && !phone.current && (open === null || !(jobs.some((job) => job.id === open) || open === initialJobId || first.includes(open)))) open = jobs[0]?.id ?? null;
     } catch (cause) {
       if (version === request) error = (cause as Error).message;
     } finally {
@@ -101,6 +103,7 @@
   }
   function reload() {
     clearTimeout(typing);
+    first = [];
     if (phone.current) open = null;
     list?.scrollTo({ top: 0 });
     return load();
@@ -232,7 +235,12 @@
     // Another page's search goes over everything; an alert shows what is new to it.
     show = asked.filters ? "new" : "all";
     if (asked.filters) order = "newest";
-    untrack(() => void reload());
+    untrack(() => {
+      if (!asked.ids) return void reload();
+      first = asked.ids;
+      open = phone.current ? null : first[0];
+      void load();
+    });
   });
   onMount(() => {
     void load();

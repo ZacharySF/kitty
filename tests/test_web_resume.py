@@ -119,7 +119,7 @@ def test_a_change_by_another_program_reaches_every_window(here, workspace, folde
 
 def test_the_page_is_a_read_of_its_own(here, workspace):
     page = get(here, workspace, "/page", id="first.yaml")
-    assert page["mark"] == get(here, workspace, "/open", id="first.yaml")["mark"] and page["pages"][0].lstrip().startswith("<svg")
+    assert page["mark"] == get(here, workspace, "/open", id="first.yaml")["mark"] and page["spans"][0][0][0] == "Jordan"
     assert get(here, workspace, "/status", id="first.yaml")["fits"] is True
 
 
@@ -260,8 +260,9 @@ def test_the_feedback_ends_with_where_recruiters_look(here, workspace):
 
 
 def test_the_pages_typeface_is_served_and_nothing_else(here, workspace):
-    font = get(here, workspace, "/page", id="first.yaml")["font"]
-    assert web_resume.download(here, workspace.conn, f"/api/resume/paper/{font}", {})[1] in ("font/otf", "font/ttf")
+    page = get(here, workspace, "/page", id="first.yaml")
+    for font in {*page["faces"].values(), *page["hand"]}:
+        assert web_resume.download(here, workspace.conn, f"/api/resume/paper/{font}", {})[1] in ("font/otf", "font/ttf")
     with pytest.raises(APIError) as absent:
         web_resume.download(here, workspace.conn, "/api/resume/paper/../../model.py", {})
     assert absent.value.status == 404

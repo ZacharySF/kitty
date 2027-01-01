@@ -35,6 +35,13 @@ export function resolveModes(home: Partial<BuildUi["home"]> | undefined): { list
   const list = saved.length ? saved : DEFAULT_BUILD.ui.home.modes;
   return { list, mode: list.find((mode) => mode.id === home?.mode) ?? list[0] };
 }
+/**
+ * Going from mode `from` to `to`, one mode, one look: the one left remembers the theme `worn` there, the other brings its own
+ * back. One that never had another keeps what is on.
+ */
+export function goTo(modes: HomeMode[], from: string, to: string, worn: string): { modes: HomeMode[]; look: string } {
+  return { modes: modes.map((mode) => (mode.id === from ? { ...mode, look: worn } : mode)), look: modes.find((mode) => mode.id === to)?.look ?? worn };
+}
 /** The ready-made modes not in `list`, while there is room for one more; the one for jobs only where there are jobs. */
 export function readyModes(list: readonly HomeMode[], enabled: readonly string[]): HomeMode[] {
   if (list.length >= MAX_MODES) return [];

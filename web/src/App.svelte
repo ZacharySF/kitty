@@ -19,12 +19,13 @@
   import NotificationToasts from "./lib/NotificationToasts.svelte";
   import TimerToasts from "./lib/TimerToasts.svelte";
   import { jobAlerts } from "./lib/jobs/alerts.svelte";
-  import { seekJobs } from "./lib/jobs/handoff.svelte";
+  import { seekJobs, showJobs } from "./lib/jobs/handoff.svelte";
   import { notifier } from "./lib/notifications.svelte";
   import type { Notice } from "./lib/notify";
   import WorkspacePane from "./lib/WorkspacePane.svelte";
   import type { SaveStatus } from "./lib/workspaceContext.svelte";
   import { changePage } from "./lib/pageChange";
+  import type { OverflowItem } from "./lib/ui/OverflowMenu.svelte";
   import { focusContext, FULLSCREEN_ATTRIBUTE, installPanelFullscreen, PANEL_FULLSCREEN_EVENT, type PanelFullscreen } from "./lib/panelFullscreen";
   import { isCloseTabShortcut } from "./lib/tabShortcut";
   import Onboarding from "./lib/Onboarding.svelte";
@@ -35,16 +36,19 @@
   import EffectsPrompt from "./lib/EffectsPrompt.svelte";
   import BuildEditor from "./lib/BuildEditor.svelte";
   import { buildStore, previewLook, setTheme } from "./lib/build.svelte";
-  import ThemeCarousel from "./lib/themes/ThemeCarousel.svelte";
+  import Crate from "./lib/themes/Crate.svelte";
   import { getTheme } from "./lib/themes/catalog";
   import { desktop } from "./lib/themes/desktopLook.svelte";
   import { shownThemes } from "./lib/themes/installed";
+  import { stage } from "./lib/themes/stage.svelte";
   import PetalDrift from "./lib/PetalDrift.svelte";
   import ThemeLayer from "./lib/themes/ThemeLayer.svelte";
   import QuickCard from "./lib/flashcards/QuickCard.svelte";
   import Rika from "./lib/rika/Rika.svelte";
   import { rika } from "./lib/rika/session.svelte";
   import { setFocusView } from "./lib/rika/focus.svelte";
+  import Shown from "./lib/rika/Shown.svelte";
+  import { shown as showing } from "./lib/rika/shown.svelte";
   import { isModeChord } from "./lib/home/modes";
   import { goalHash } from "./lib/goals/goals";
   import { bringsAddress } from "./lib/dragged";
@@ -57,6 +61,7 @@
   type PaneHandle = {
     saveStatus: () => SaveStatus | null;
     ownList: () => "none" | "open" | "folded";
+    pageMenu: () => readonly OverflowItem[];
     hasUnsavedChanges: () => boolean;
     showModes: () => void;
     makeInFull: () => Promise<boolean>;
@@ -197,8 +202,9 @@
   }
   /** What the window does for what is found, in the search and on home. */
   const acts = $derived<Acts>({
-    view: navigate, job: openJob, problem: (why) => (said = why), newTab: () => newTab(), help: () => (help = true), reload: () => void reloadConfig(), theme: () => (carousel = true),
+    view: navigate, job: openJob, problem: (why) => (said = why), newTab: () => newTab(), help: () => (help = true), reload: () => void reloadConfig(), theme: () => (crate += 1),
     addJob: applyai ? () => (addJob = true) : undefined, newCard: cards ? () => (quickCard = { deck: null }) : undefined, terminal: terminal ? () => navigate("herdr") : undefined,
+    page: () => activeTab.pane?.pageMenu() ?? [],
   });
   /** Ctrl + K: the search, over whatever is open. */
   function find() {
@@ -267,9 +273,56 @@
       if (come) void tick().then(() => { const next = paneOf(activeId); if (next) come(next); });
     });
   });
+  // ── Rika shows (lib/rika/shown.svelte.ts) ─────────────────────────────────
+  $effect(() => {
+    const place = showing.asked;
+    if (!place || !workspace || leaving || !rika.looking) return;
+    untrack(() => { showing.asked = null; void showPlace(place).catch((cause: Error) => { error = cause.message; }); });
+  });
+  /** What answers comes up over the page he asked on. Escape leads back to that page as it was; anything else leaves him here. */
+  async function showPlace(place: NonNullable<typeof showing.asked>) {
+    const { at, lit } = place;
+    const link = noteLink(at), next = link?.view ?? viewFromHash(at);
+    if (!next || !viewEnabled(next, enabled, external)) return;
+    sidebar?.close();
+    panelFullscreen?.exit();
+    const old = activeId, { dock } = rika, there = link ? tabs.find(tab => tab.view === link.view && tab.item?.id === link.id) : undefined;
+    const tab = there ?? makeTab(undefined, next, link ? { id: link.id, title: "" } : null), moves = tab.id !== old;
+    const fades = async (id: string) => {
+      if (!still()) { leaving = { id, going: true, soon: true }; await new Promise(resolve => setTimeout(resolve, 300)); }
+      leaving = null;
+    };
+    const over = showing.begin(place);
+    rika.closeDock();
+    if (moves) {
+      leaving = { id: old, going: false, soon: true };
+      if (!there) tabs = tabs.flatMap(one => one.id === old ? [one, tab] : [one]);
+      activeId = tab.id;
+      window.history.pushState({ workspaceTabId: tab.id }, "", `#${at}`);
+    }
+    if (next === "jobs") showJobs(lit.map(name => Number(name.split(" ")[1])));
+    if (link) showing.page = { page: link.id as number, lit };
+    await tick();
+    await showing.light(paneOf(tab.id)!);
+    if (moves) await fades(old);
+    if (!await over) {
+      if (moves && !there) tabs = tabs.filter(one => one.id !== old || one.pane?.hasUnsavedChanges());
+      return;
+    }
+    if (moves) {
+      leaving = { id: tab.id, going: false, soon: true };
+      activeId = old;
+      window.history.back();
+      await tick();
+      await fades(tab.id);
+      if (!there) tabs = tabs.filter(one => one.id !== tab.id);
+    }
+    rika.dock = dock;
+    focusPage();
+  }
   // ── A class begins (lib/classes) ─────────────────────────────────────────
-  /** The tab that gives way to the page of a class; for as long as it is seen it lies over that. */
-  let leaving = $state<{ id: string; going: boolean } | null>(null);
+  /** The tab that gives way to the page of a class, or `soon` to what Rika shows; for as long as it is seen it lies over that. */
+  let leaving = $state<{ id: string; going: boolean; soon?: true } | null>(null);
   const GIVES_WAY = 900, READY = 8000;
   const paneOf = (id: string) => document.getElementById(`workspace-pane-${id}`);
   /** Brings the page of a meeting, alone on the screen, in a tab of its own: Back leads to what was there, as it was left. */
@@ -466,10 +519,10 @@
     event.preventDefault();
     event.dataTransfer!.dropEffect = "none";
   }
-  const carouselThemes = $derived(shownThemes(buildStore.build.ui.themes.installed, getTheme(buildStore.build.theme.base).id, desktop.look));
-  /** Ctrl + O: every tab as a card to pick from. Ctrl + Y: the theme carousel. */
+  const crateThemes = $derived(shownThemes(buildStore.build.ui.themes.installed, getTheme(buildStore.build.theme.base).id, desktop.look));
+  /** Ctrl + O: every tab as a card to pick from. Ctrl + Y: the looks in their crate, a new one each time. */
   let overview = $state(false);
-  let carousel = $state(false);
+  let crate = $state(0);
   function stepTab(direction: number) {
     const index = tabs.findIndex(tab => tab.id === activeId);
     selectTab(tabs[(index + direction + tabs.length) % tabs.length].id);
@@ -491,7 +544,7 @@
       return claim(event, () => stepTab(key === "pageup" || (key === "tab" && event.shiftKey) ? -1 : 1), true);
     if (event.shiftKey) return;
     if (key === "o") claim(event, () => (overview = true));
-    else if (key === "y" && context !== "text") claim(event, () => (carousel = true));
+    else if (key === "y" && context !== "text") claim(event, () => (crate += 1));
     // In full screen in Notes Ctrl + T makes another one there instead of a tab.
     else if (key === "t") claim(event, async () => { if (!await activeTab.pane?.makeInFull()) newTab(); });
   }
@@ -549,7 +602,7 @@
 <svelte:window onpopstate={readRoute} onhashchange={readRoute} onkeydown={keyboard} ondragover={refuseDrop} />
 <svelte:head><title>{tabLabels.find(tab => tab.id === activeId)?.label} · rika!</title></svelte:head>
 <ThemeLayer {view} />
-{#if view === "today" && buildStore.build.ui.appearance.background === "petals"}<PetalDrift />{/if}
+{#if view === "today" && !stage.covered && buildStore.build.ui.appearance.background === "petals"}<PetalDrift />{/if}
 <a href="#main-content" class="skip-link">Skip to content</a>
 <div class="shell" style:margin-right={buildStore.editorRoom ? `${buildStore.editorRoom}px` : undefined}>
   <Sidebar bind:this={sidebar} {sections} current={view === "settings" ? view : place?.id ?? null} list={activeTab.pane?.ownList() ?? "none"} held={nextOpen || shown} {marks} unread={notifier.unread}
@@ -573,7 +626,7 @@
       </div>{/if}
     {#each tabs as tab (tab.id)}
       <div class="view" id={`workspace-pane-${tab.id}`} role="region" aria-label={tabLabels.find(label => label.id === tab.id)?.label} tabindex="-1"
-        class:gives-way={leaving?.id === tab.id} class:going={leaving?.id === tab.id && leaving.going}
+        class:gives-way={leaving?.id === tab.id} class:going={leaving?.id === tab.id && leaving.going} class:soon={leaving?.soon}
         data-kitty-panel="view" data-view={tab.view} hidden={tab.id !== activeId && leaving?.id !== tab.id} inert={tab.id !== activeId}>
         {#if (workspace && viewEnabled(tab.view, enabled, external)) || tab.view === "settings"}
         <WorkspacePane
@@ -603,12 +656,12 @@
   <TabOverview tabs={tabLabels} {activeId} onclose={() => (overview = false)}
     onselect={(id) => { overview = false; selectTab(id); }} />
 {/if}
-{#if carousel}
-  <ThemeCarousel themes={carouselThemes} current={getTheme(buildStore.build.theme.base).id}
-    onpreview={(id) => previewLook({ ...buildStore.build.theme, base: id })}
-    onkeep={(id) => { carousel = false; previewLook(null); void setTheme(id as Parameters<typeof setTheme>[0]); }}
-    oncancel={() => { carousel = false; previewLook(null); }} />
-{/if}
+{#if crate}{#key crate}
+  <Crate themes={crateThemes} current={getTheme(buildStore.build.theme.base).id}
+    onwear={(id) => previewLook({ ...buildStore.build.theme, base: id })}
+    onkeep={(id) => { void setTheme(id as Parameters<typeof setTheme>[0]); previewLook(null); }}
+    oncancel={() => previewLook(null)} ongone={() => (crate = 0)} />
+{/key}{/if}
 {#if buildStore.editorOpen}<BuildEditor onclose={() => (buildStore.editorOpen = false)} />{/if}
 {#if workspace}<Onboarding {workspace} onview={next => { if (next !== view) navigate(next); }} onsidebar={(on) => (shown = on)} />{/if}
 <QuickCapture bind:this={quickCapture} />
@@ -625,6 +678,7 @@
     }}
   />{/if}
 <ModuleDownload />
+<Shown />
 
 <style>
   /* The window: the page and (docked, in a column of her own) Rika, one gap apart; the sidebar in the page's own cell, over
@@ -683,7 +737,7 @@
   .view:focus {
     outline: none;
   }
-  /* What was there when a class begins, over its page until it has gone. */
+  /* What was there when a class begins or Rika shows something, over the page that comes until it has gone. */
   main:has(> .gives-way) {
     position: relative;
   }
@@ -697,6 +751,9 @@
   .gives-way.going {
     opacity: 0;
     transition: opacity 900ms ease;
+  }
+  .gives-way.soon {
+    transition-duration: 300ms;
   }
   main > :global(:is(.demo-notice, .error-banner)) {
     flex: none;

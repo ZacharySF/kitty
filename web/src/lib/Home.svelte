@@ -14,12 +14,15 @@
   import { Finder, type Acts, type Found as FoundRow } from "./finding.svelte";
   import Answer from "./home/Answer.svelte";
   import Cat from "./home/Cat.svelte";
+  import Focus from "./home/Focus.svelte";
   import Found from "./home/Found.svelte";
+  import { homeFocus } from "./home/homeFocus.svelte";
   import JobNews from "./home/JobNews.svelte";
-  import Letter from "./home/Letter.svelte";
+  import { letters } from "./home/letters.svelte";
   import Letters from "./home/Letters.svelte";
+  import LettersPage from "./home/LettersPage.svelte";
   import Line from "./home/Line.svelte";
-  import { asks, entryIn, fits, meanings, meaningWord, type Meaning } from "./home/meaning";
+  import { asks, entryIn, fits, focusIn, meanings, meaningWord, type Meaning } from "./home/meaning";
   import { addMode, MODE_NAME_MAX, modeName, removeMode, tells, type HomeMode } from "./home/modes";
   import { homeModes, saveModes, useMode } from "./home/modes.svelte";
   import ModeStrip from "./home/ModeStrip.svelte";
@@ -34,11 +37,17 @@
   import { activeModules } from "./modules.svelte";
   import { createQuickNote, deleteQuickNote, noteTitle } from "./quickNotes";
   import { SpaceHold } from "./rika/hold";
-  import { conversationBlocks, downloadLabel, voiceEnabled, type Id, type RikaDraft } from "./rika/rika";
+  import { conversationBlocks, downloadLabel, voiceEnabled, type Id } from "./rika/rika";
   import { rika } from "./rika/session.svelte";
+  import { shown as showing } from "./rika/shown.svelte";
   import { standsForRika } from "./rika/standIn.svelte";
   import type { Row } from "./upNext";
   import { upNext } from "./upNext.svelte";
+  import { buildStore, setTheme } from "./build.svelte";
+  import { getTheme, type ThemeId } from "./themes/catalog";
+  import { desktop } from "./themes/desktopLook.svelte";
+  import { shownThemes } from "./themes/installed";
+  import { lookNamed } from "./themes/naming";
   import { useWorkspaceContext } from "./workspaceContext.svelte";
 
   /**
@@ -46,7 +55,8 @@
    * word says (home/meaning.ts): into the calendar, to Rika, open what was found, or keep it as a note. Held, Space speaks to
    * Rika. She sleeps at the foot; pressed she lifts her head, and a small line over her is hers alone. What there is to do
    * today stands over the line, which is that list's next row (home/Rows.svelte); what comes after today is one grey line
-   * under it. The letters Rika wrote and news about jobs stand at the edges.
+   * under it. The letters Rika wrote and news about jobs stand at the edges. While the study timer runs all
+   * of that is gone, and she comes out of the dark (home/Focus.svelte); the line still takes what is typed.
    */
   let { revision, acts }: { revision: number; acts: Acts } = $props();
   const pane = useWorkspaceContext();
@@ -76,6 +86,18 @@
     untrack(() => void upNext.load());
   });
 
+  // ------------------------------------------------------- the name of a look: it comes up behind her, the words go
+  const looks = $derived(shownThemes(buildStore.build.ui.themes.installed, getTheme(buildStore.build.theme.base).id, desktop.look));
+  /** The name as it stands there until the look is on. */
+  let named = $state<{ text: string; gone: boolean } | null>(null);
+  async function wear(look: string, text: string) {
+    draft.text = words = "";
+    const mine = (named = { text, gone: false });
+    await setTheme(look as ThemeId, "rise");
+    named = named === mine ? { text, gone: true } : named;
+    setTimeout(() => { if (named?.gone) named = null; }, 700);
+  }
+
   // ------------------------------------------------------- what is typed, and what it means
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   const now = $derived.by(() => {
@@ -90,11 +112,14 @@
     const all = finder.groups.flatMap((group) => group.rows), fit = (row: FoundRow) => fits(row.label, draft.text);
     return [...all.filter(fit), ...all.filter((row) => !fit(row))].slice(0, MOST);
   });
-  const all = $derived(meanings(draft.text, rows[0]?.label, now));
+  const focusSaid = $derived(homeFocus.minutes === null ? null : focusIn(draft.text, homeFocus.minutes, upNext.sources.calendar?.subjects ?? []));
+  const all = $derived(meanings(draft.text, rows[0]?.label, now, focusSaid, lookNamed(draft.text, looks)));
   /** Another meaning was chosen, by Tab or a press on the word. */
   let chosen = $state<Meaning["does"] | null>(null);
   const meaning = $derived(all.find((one) => one.does === chosen) ?? all[0]);
   const other = () => { if (meaning) chosen = all[(all.indexOf(meaning) + 1) % all.length].does; };
+  /** The words a focus began with, while they fade. */
+  let begun = $state<string>();
   /** What went wrong with the last thing done here. */
   let wrong = $state("");
 
@@ -110,6 +135,7 @@
     timer = setTimeout(() => (done = null), ms);
   }
   async function takeBack() {
+    if (!done && !waiting.back) { letters.undo(); return; }
     const { undo, text } = done ?? { undo: waiting.back, text: "" };
     if (done) draft.text = text;
     else waiting.back = null;
@@ -130,6 +156,7 @@
     if (!text || !means || busy || asked) return;
     wrong = "";
     if (means.does === "ask") return ask(text);
+    if (means.does === "wear") return void wear(means.look, text);
     if (means.does === "open") {
       const [first] = rows;
       draft.text = "";
@@ -158,6 +185,11 @@
         if (!saved) { wrong = records.error; return; }
         stands({ text, plan: means.plan, undo: () => records.undo(saved.undo_id!) }, PLACED);
         void upNext.load();
+      } else if (means.does === "focus") {
+        if (!(await homeFocus.begin(means, text))) return;
+        begun = text;
+        draft.text = "";
+        setTimeout(() => (begun = undefined), 700);
       } else {
         const note = await createQuickNote(text, "rose");
         stands({ text, undo: () => deleteQuickNote(note).catch((cause: Error) => { wrong = cause.message; }) }, KEPT);
@@ -175,7 +207,8 @@
   const request = $derived(rika.entries.filter((entry) => entry.kind === "message" && entry.role === "user").at(-1));
   const last = () => request?.id ?? null;
   const blocks = $derived.by(() => {
-    if (!asked || !request || request.id === asked.after) return [];
+    // What she shows is not said here too (rika/shown.svelte.ts).
+    if (!asked || !request || request.id === asked.after || rika.entries.some((entry) => entry.kind === "message" && entry.reply_to === request.id && rika.showed(entry.id))) return [];
     return conversationBlocks(rika.entries.slice(rika.entries.indexOf(request) + 1), new Date());
   });
   async function ask(text: string) {
@@ -185,7 +218,9 @@
     asked = null;
     wrong = rika.error;
   }
-  const waits = $derived(waiting.letters.length + waiting.asks.length > 0);
+  // It comes up: Escape leads back to the line as it was before the question.
+  $effect(() => { if (showing.now) untrack(() => { if (asked) { asked = null; draft.text = words = ""; } }); });
+  const waits = $derived(letters.waiting.length + waiting.asks.length > 0);
   async function wake(on: boolean) {
     awake = on;
     words = wrong = "";
@@ -202,7 +237,7 @@
     untrack(() => {
       chosen = null;
       if (asked && text !== asked.text) asked = null;
-      if (text) { done = null; wrong = ""; }
+      if (text) { done = named = null; wrong = ""; begun = undefined; }
     });
   });
   // A question that was answered is done with; anything else that is typed waits for the next visit.
@@ -212,7 +247,9 @@
   /** What is heard was begun here. */
   let mine = $state(false);
   const speaking = $derived(mine && rika.voice.mode === "command");
-  const heard = $derived(mine && ["loading", "listening"].includes(rika.voice.phase));
+  /** What is heard so far is the name of a look: it stands in the line already. */
+  const names = $derived(speaking && !!lookNamed(rika.voice.partial, looks, true));
+  const heard = $derived(mine && !names && ["loading", "listening"].includes(rika.voice.phase));
   /** The dots are on their way or in their line. */
   let gathers = $state(false);
   $effect(() => { if (heard) gathers = true; });
@@ -222,10 +259,14 @@
     start: () => {
       wrong = "";
       if (!voiceEnabled(activeModules)) { wrong = "Speaking needs the Voice module. Turn it on in Settings, then restart rika!."; return; }
-      asked = done = null;
+      asked = done = named = null;
       draft.text = words = "";
       mine = true;
-      void rika.listen("command");
+      void rika.listen("command", "", (text) => {
+        const look = lookNamed(text, looks, true);
+        if (look) void wear(look, text.trim());
+        return !!look;
+      });
     },
     latch: () => rika.latch(),
     stop: () => rika.finish(),
@@ -241,12 +282,12 @@
   $effect(() => rika.subscribe((event) => {
     if (event.type !== "voice.final" || !speaking) return;
     const text = (event as { type: string; text: string }).text.trim();
-    if (!text) return;
+    if (!text || lookNamed(text, looks, true)) return;
     if (awake) words = text;
     else draft.text = text;
     asked = { text, after: last() };
   }));
-  const said = $derived(speaking && rika.voice.phase === "finishing" ? rika.voice.partial : undefined);
+  const said = $derived(speaking && (names || rika.voice.phase === "finishing") ? rika.voice.partial : undefined);
   const notice = $derived(mine && rika.model ? `Getting the voice model ready, ${downloadLabel(rika.model.received, rika.model.total)}` : wrong);
 
   // ------------------------------------------------------------------- keys
@@ -265,7 +306,12 @@
       if (plain && (event.key.length === 1 || ["Escape", "Enter", "Backspace"].includes(event.key))) event.preventDefault();
       return;
     }
-    if (chord === "z" && (done || (waiting.back && !text))) {
+    if (chord === "z" && homeFocus.held && !text) {
+      event.preventDefault();
+      void homeFocus.back().then((words) => { if (words) draft.text = words; });
+      return;
+    }
+    if (chord === "z" && (done || ((waiting.back || letters.out) && !text))) {
       event.preventDefault();
       void takeBack();
       return;
@@ -281,6 +327,9 @@
       done = null;
       wrong = "";
       line?.clear();
+    } else if (event.key === "Escape" && homeFocus.shown) {
+      event.preventDefault();
+      void homeFocus.end();
     } else if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       if (!awake) void act();
@@ -291,7 +340,7 @@
     } else if (!awake && event.key === "ArrowDown" && plain && shown.length && !text.includes("\n")) {
       event.preventDefault();
       found?.focus();
-    } else if (!awake && !text && plain && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+    } else if (!awake && !text && plain && !homeFocus.shown && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       event.preventDefault();
       if (event.key === "ArrowUp") list?.focus("last");
       else if (after.length) void showLater(true);
@@ -300,20 +349,14 @@
   /** A letter typed with the keyboard elsewhere on the page goes into the line; the window's own keys stay the window's. */
   function typed(event: KeyboardEvent) {
     const target = event.target as HTMLElement;
-    if (!pane.active || event.defaultPrevented) return;
-    // What had the keyboard is gone (a letter that was sent).
+    if (!pane.active || event.defaultPrevented || letters.open) return;
+    // What had the keyboard is gone.
     if (rests(target) && !document.querySelector("dialog[open]")) {
       focus();
       key(event);
       return;
     }
-    if (event.key === "Escape" && lettersOpen) {
-      event.preventDefault();
-      lettersOpen = false;
-      focus();
-      return;
-    }
-    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "z" && waiting.back && home?.contains(target) && !target.matches("input, textarea")) {
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "z" && (waiting.back || letters.out) && home?.contains(target) && !target.matches("input, textarea")) {
       event.preventDefault();
       void takeBack();
       return;
@@ -323,25 +366,18 @@
   }
   /** The page itself has the keyboard: the line takes it. */
   const rests = (target: EventTarget | null) => target === document.body || (target instanceof Element && target.matches("main, .view") && target.contains(home!));
-  $effect(() => { if (pane.active) void tick().then(() => { if (rests(document.activeElement)) focus(); }); });
+  $effect(() => { if (pane.active) void tick().then(() => { if (!letters.open && rests(document.activeElement)) focus(); }); });
   const shown = $derived(meaning?.does === "ask" || asked || done ? [] : rows);
 
   // -------------------------------------------------------------- what waits
-  let lettersOpen = $state(false);
-  let reading = $state.raw<RikaDraft | null>(null);
   /** Nothing is typed and nothing answered: the page is his list's and what stands at the edges. */
-  const free = $derived(!(awake ? words : draft.text) && !done && !asked && !gathers);
+  const free = $derived(!(awake ? words : draft.text) && !done && !asked && !gathers && !named && !homeFocus.shown);
   const quiet = $derived(waiting.ready && free);
-  $effect(() => { if (!quiet) lettersOpen = false; });
+  $effect(() => { if (pane.active) letters.settle(free); });
   function openNews({ key, job }: News) {
     if (job === null) acts.view("pipeline");
     else acts.job(job);
     jobNews.open(key);
-  }
-  function shut(send: boolean) {
-    if (send && reading) void waiting.send([reading]);
-    reading = null;
-    focus();
   }
   const dayOf = (at: number) => { const day = new Date(at); return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`; };
 
@@ -369,7 +405,7 @@
     return Math.max(HEAD, Math.min(at, foot - (rows + 1) * ROW_HIGH - LATER - (before.length > fit ? MORE : 0)));
   });
   let laterOpen = $state(false);
-  $effect(() => { if (!after.length) laterOpen = false; });
+  $effect(() => { if (!after.length || homeFocus.shown) laterOpen = false; });
   async function showLater(walk: boolean) {
     laterOpen = walk || !laterOpen;
     if (!walk) return focus();
@@ -378,7 +414,10 @@
   }
   function does(act: Act, row: Row) {
     if (act === "done") void waiting.tick(row);
-    else if (act === "delete") void waiting.does(upNext.remove(row));
+    else if (act === "focus") {
+      void homeFocus.begin({ minutes: homeFocus.minutes!, typed: false, subject: null }, "", row.title);
+      focus();
+    } else if (act === "delete") void waiting.does(upNext.remove(row));
     else if (act === "open") {
       if (row.reminder?.job_id) acts.job(row.reminder.job_id);
       else if (row.reminder) acts.view(row.view);
@@ -417,11 +456,11 @@
   }
 </script>
 
-<svelte:window onkeydown={typed} onkeyup={(event) => { if (event.key === " " && hold.state !== "idle") hold.up(); }} onfocusin={(event) => { if (pane.active && rests(event.target)) focus(); }} />
+<svelte:window onkeydown={typed} onkeyup={(event) => { if (event.key === " " && hold.state !== "idle") { if (hold.state === "pressed" && homeFocus.shown) void homeFocus.pause(); hold.up(); } }} onfocusin={(event) => { if (pane.active && !letters.open && rests(event.target)) focus(); }} />
 
 <div class="home" bind:this={home} bind:clientHeight={high} bind:clientWidth={across} data-fills-window data-writes style:--dot={`${dot}px`} style:--top={`${top}px`}>
   <h1 class="sr-only">Home</h1>
-  <header>
+  <header inert={letters.open}>
     <nav aria-label="Modes">
       {#each modes.list as item (item.id)}
         {#if item.id === naming}
@@ -430,25 +469,26 @@
         {:else}
           <!-- The one you are in is this page's name. -->
           <button type="button" class="mode choice" aria-current={item.id === modes.mode.id ? "true" : undefined} data-calls-sidebar={item.id === modes.mode.id || undefined}
-            onclick={(event) => (item.id === modes.mode.id ? pane.callSidebar(!event.detail) : void useMode(item.id))}>{item.name}</button>
+            onclick={(event) => (item.id === modes.mode.id ? pane.callSidebar(!event.detail) : void useMode(item.id, event.currentTarget))}>{item.name}</button>
         {/if}
       {/each}
       <button type="button" class="icon-button" aria-label="More modes" title="Modes · Ctrl Shift M" onclick={() => (strip = "add")}><Icon name="plus" size={16} /></button>
     </nav>
   </header>
 
-  <div class="room">
+  <div class="room" inert={letters.open}>
     <Sky foot={FEET} />
+    {#if homeFocus.shown}<Focus seen={pane.active} aside={awake || gathers || !!(draft.text || asked || done || notice)} />{/if}
     <div class="stand" class:away={awake || !known} inert={awake}>
       {#if before.length}
         <div class="today" class:dim={!free} data-on-art>
           <div class:scrolls={unfolded} style:max-height={unfolded ? `${fit * ROW_HIGH + MORE}px` : undefined}>
-            <Rows bind:this={list} rows={shownRows} label="Today" now={upNext.now} {reads} onact={does} onwrite={write} onleave={focus} />
+            <Rows bind:this={list} rows={shownRows} label="Today" now={upNext.now} {reads} timed={homeFocus.minutes !== null} onact={does} onwrite={write} onleave={focus} />
           </div>
           {#if before.length > shownRows.length}<button type="button" class="more" onclick={() => { unfolded = true; focus(); }}>{before.length - shownRows.length} more</button>{/if}
         </div>
       {/if}
-      <Line bind:this={line} bind:text={draft.text} label="Find, write down, plan or ask" steps={before.length ? ROW : SIZES} row={!!before.length} shown={done?.text ?? (awake ? undefined : said)} away={awake || !!done || gathers}
+      <Line bind:this={line} bind:text={draft.text} label="Find, write down, plan or ask" steps={before.length ? ROW : SIZES} row={!!before.length} shown={named?.text ?? done?.text ?? begun ?? (awake ? undefined : said)} away={awake || !!done || gathers || named?.gone || (homeFocus.shown && !draft.text && !said)}
         word={meaning && !asked ? meaningWord(meaning, now) : ""} onword={() => { other(); focus(); }} onkeydown={key} />
       {#if free && after.length}
         <div class="after" data-on-art>
@@ -469,19 +509,20 @@
       <div class="talk">
         {#if blocks.length}<Answer {blocks} middle onopen={() => acts.view("rika")} />{/if}
         {#if notice}<p class="notice" role="alert" data-on-art>{notice}</p>{/if}
-        <Line bind:this={small} bind:text={words} label="Ask Rika" steps={SMALL} shown={said} middle quiet={!!asked} away={gathers} onkeydown={key} />
+        <Line bind:this={small} bind:text={words} label="Ask Rika" steps={SMALL} shown={named?.text ?? said} middle quiet={!!asked} away={gathers || named?.gone} onkeydown={key} />
       </div>
     {/if}
-    <button type="button" class="cat" aria-label="Rika" aria-pressed={awake} title={awake ? "Esc" : "Ctrl R"} onclick={askRika}><Cat awake={awake || waits || heard || rika.streaming} seen={pane.active} /></button>
+    <button type="button" class="cat" aria-label="Rika" aria-pressed={awake} title={awake ? "Esc" : "Ctrl R"} onclick={askRika}><Cat awake={awake || waits || heard || rika.streaming} seen={pane.active && !homeFocus.shown} /></button>
 
     <div class="edges" class:away={!quiet} inert={!quiet} aria-hidden={!quiet || undefined}>
       {#if waiting.ready}
         <div class="left"><JobNews {waiting} onopen={openNews} /></div>
-        <div class="beside"><Letters bind:open={lettersOpen} {waiting} onread={(letter) => (reading = letter)} onask={() => acts.view("rika")} /></div>
+        <div class="beside"><Letters {waiting} onask={() => acts.view("rika")} /></div>
       {/if}
     </div>
   </div>
-  {#if reading}<Letter letter={reading} onsend={() => shut(true)} onclose={() => shut(false)} />{/if}
+  {#if letters.open || letters.out}<LettersPage onleave={() => void tick().then(focus)} />{/if}
+  <p class="sr-only" role="status">{letters.said}</p>
   {#if gathers}<Voice held={heard} foot={awake ? FEET + CAT_HIGH * dot + 40 : null} ongone={() => (gathers = false)} />{/if}
 </div>
 {#if strip}<ModeStrip adding={strip === "add"} onuse={(id) => { strip = null; void useMode(id); }} onadd={add} onname={(id) => { strip = null; naming = id; }} onremove={drop} onclose={() => (strip = null)} />{/if}
@@ -687,9 +728,6 @@
     max-width: 100%;
     height: 30px;
     transition: opacity 900ms ease;
-  }
-  .edges :global(.thing-row.covered) {
-    opacity: 0;
   }
   /* Nobody sees it go: it is gone when they come back. */
   .away :global(.thing-row) {

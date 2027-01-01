@@ -44,9 +44,9 @@ export type ExternalViewId = `m/${string}/${string}`;
 export type AnyView = View | ExternalViewId;
 export type Externals = readonly ExternalView[];
 /** Pages that bring their own panes: rika! draws no header and no pane around them. */
-export const BARE: readonly AnyView[] = ["today", "study", "calendar"];
+export const BARE: readonly AnyView[] = ["today", "study", "calendar", "settings", "workshop"];
 /** Pages that are nothing but themselves, to the edges of the window. */
-export const ALONE: readonly AnyView[] = ["today", "calendar"];
+export const ALONE: readonly AnyView[] = ["today", "calendar", "settings", "workshop"];
 /** Pages with their header on the theme's plain ground, to the edges of the window: no pane, no lines and no art. */
 export const PLAIN: readonly AnyView[] = ["pipeline"];
 /** One navigable page, built-in or add-on. */
@@ -144,7 +144,7 @@ const shortcutGroups: ShortcutGroup[] = [
       ["Ctrl + Tab", "Next tab; with Shift the previous"],
       ["Ctrl + T / Ctrl + W", "New tab / close tab"],
       ["Ctrl + O", "Every open tab"],
-      ["Ctrl + Y", "Slide through your themes"],
+      ["Ctrl + Y", "Leaf through your themes"],
       ["?", "This list"],
     ],
   },
@@ -157,6 +157,7 @@ const shortcutGroups: ShortcutGroup[] = [
       ["↓", "What was found"],
       ["Space, held", "Speak to Rika"],
       ["Escape · Ctrl + Z", "Empty the line · take the last thing back"],
+      ["Space · Escape in a focus", "Pause it or go on · end it"],
       ["Ctrl + Shift + M", "Every mode, and more to add"],
     ],
   },

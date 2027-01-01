@@ -2,7 +2,7 @@
 // Run with Node >=22.6: node --experimental-strip-types --test tests/homeModes.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_MODES, addMode, isModeChord, readyModes, removeMode, resolveModes, tells } from '../src/lib/home/modes.ts';
+import { MAX_MODES, addMode, goTo, isModeChord, readyModes, removeMode, resolveModes, tells } from '../src/lib/home/modes.ts';
 import { DEFAULT_BUILD } from '../src/lib/buildCore.ts';
 import { navigation } from '../src/lib/workspace.ts';
 
@@ -78,4 +78,14 @@ test('a saved mode keeps its cards and places untouched when another is added or
   assert.deepEqual(added[0], kept);
   const withThird = addMode(withKept, {name: 'Thesis', cards: ['todo']});
   assert.deepEqual(removeMode(withThird, withThird[1].id)[0], kept);
+});
+
+test('each mode has its look: the one left remembers it, the other brings its own back or keeps what is on', () => {
+  const first = goTo(DEFAULTS.modes, 'student', 'work', 'c');
+  assert.equal(first.look, 'c');
+  assert.deepEqual(first.modes.map((mode) => mode.look), ['c', undefined]);
+  const back = goTo(first.modes, 'work', 'student', 'red');
+  assert.equal(back.look, 'c');
+  assert.deepEqual(back.modes.map((mode) => mode.look), ['c', 'red']);
+  assert.equal(goTo(back.modes, 'student', 'work', 'speed').look, 'red');
 });

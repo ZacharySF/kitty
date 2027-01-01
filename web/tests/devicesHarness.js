@@ -60,14 +60,9 @@ window.fetch = async (url, init = {}) => {
   if (path === "/api/devices") return json(state);
   return json({ error: "not in harness" }, 404);
 };
-const confirms = [];
-let confirmAnswer = true;
-window.confirm = (message) => { confirms.push(message); return confirmAnswer; };
-
 await loadBuild();
 mount(Devices, { target: document.getElementById("view") });
 window.devicesHarness = {
-  state, calls, errors, confirms,
-  answerConfirm(answer) { confirmAnswer = answer; },
+  state, calls, errors,
   posts: () => calls.filter((call) => call.method === "POST").map((call) => [call.url, call.body]),
 };

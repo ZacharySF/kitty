@@ -7,7 +7,7 @@
   /**
    * Where the conversation is not on screen each Rika reply lands as a toast: its text, what it did, and Undo for
    * anything reversible. A reply that did many things (a brain dump's plan) lists the first few and offers one Undo
-   * all. A reply still being written holds its toast; the conversation keeps everything after it leaves.
+   * all. A reply still being written holds its toast, and one that came while he was elsewhere waits until he looks; the conversation keeps everything after it leaves.
    */
   const SHOWN = 3;
   const time = (value: string) => {
@@ -18,7 +18,7 @@
 
 <ToastStack items={rika.toasts} total={RIKA_TOAST_MS} label="Rika replies" publish="--rika-toasts"
   tone={(toast) => (rika.message(toast.message)?.status === "failed" ? "var(--danger)" : "var(--c1, var(--violet))")}
-  hold={(toast) => rika.message(toast.message)?.status === "pending"} ondismiss={(toast) => rika.dismiss(toast.id)}>
+  hold={(toast) => !rika.looking || rika.message(toast.message)?.status === "pending"} ondismiss={(toast) => rika.dismiss(toast.id)}>
   {#snippet toast(toast)}
     {@const reply = rika.message(toast.message)}
     {@const actions = rika.actionsOf(toast.message)}

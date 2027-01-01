@@ -1,6 +1,7 @@
 //! The covers six themes wear. They are not rika!'s to give away, so they are in no repository and in no download: the
 //! first time such a theme is turned on, this computer fetches its cover from Apple Music's own picture server, once, and
-//! keeps it in the workspace's private data (`data/looks/`). A page cuts and colours everything from that file.
+//! keeps it in the workspace's private data (`data/looks/`). A page cuts and colours everything from that file. Beside it is
+//! a small one, for the sleeve it has among the other themes: that one is fetched when the sleeves are first looked at.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -17,7 +18,9 @@ const ALBUMS: [(&str, &str); 6] = [
 const CATALOGUE: &str = "https://itunes.apple.com";
 /// Pictures come from `is1-ssl.mzstatic.com` and its siblings.
 const PICTURES: &str = ".mzstatic.com";
-const SIDE: u32 = 3000;
+/// The two sizes that are kept, in px: for the whole window and for a sleeve.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Size { Whole = 3000, Sleeve = 600 }
 const LARGEST: usize = 12 * 1024 * 1024;
 
 static FOLDER: OnceLock<PathBuf> = OnceLock::new();
@@ -32,26 +35,29 @@ fn album(theme: &str) -> Result<&'static str, Refusal> {
     ALBUMS.iter().find(|(id, _)| *id == theme).map(|(_, album)| *album).ok_or_else(|| refuse(400, "Expected a theme with a cover"))
 }
 
-fn file(theme: &str) -> PathBuf {
-    FOLDER.get().expect("started with the server").join(format!("cover-{theme}.jpg"))
+fn name(theme: &str, size: Size) -> String {
+    format!("{}-{theme}.jpg", if size == Size::Whole { "cover" } else { "sleeve" })
+}
+fn file(theme: &str, size: Size) -> PathBuf {
+    FOLDER.get().expect("started with the server").join(name(theme, size))
 }
 
-pub fn kept(theme: &str) -> Result<Vec<u8>, Refusal> {
+pub fn kept(theme: &str, size: Size) -> Result<Vec<u8>, Refusal> {
     album(theme)?;
-    std::fs::read(file(theme)).map_err(|_| refuse(404, "This cover has not been fetched yet"))
+    std::fs::read(file(theme, size)).map_err(|_| refuse(404, "This cover has not been fetched yet"))
 }
 
 /// Fetches the theme's cover unless it is here.
-pub async fn keep(theme: &str) -> Result<(), Refusal> {
+pub async fn keep(theme: &str, size: Size) -> Result<(), Refusal> {
     let album = album(theme)?;
     let _one = FETCHING.lock().await;
-    if file(theme).is_file() {
+    if file(theme, size).is_file() {
         return Ok(());
     }
     // Test-only: a made-up catalogue on this computer. Whoever can set the server's environment can replace the server itself.
     let stand_in = std::env::var("KITTY_COVERS_URL").ok().filter(|url| url.starts_with("http://127.0.0.1:"));
-    let data = fetch(album, stand_in.as_deref()).await.map_err(|why| refuse(502, why))?;
-    let name = format!("cover-{theme}.jpg");
+    let data = fetch(album, size, stand_in.as_deref()).await.map_err(|why| refuse(502, why))?;
+    let name = name(theme, size);
     tokio::task::spawn_blocking(move || {
         let folder = FOLDER.get().expect("started with the server");
         std::fs::create_dir_all(folder)?;
@@ -59,7 +65,7 @@ pub async fn keep(theme: &str) -> Result<(), Refusal> {
     }).await.ok().and_then(Result::ok).ok_or_else(|| refuse(500, "rika! could not write the cover to disk"))
 }
 
-async fn fetch(album: &str, stand_in: Option<&str>) -> Result<Vec<u8>, String> {
+async fn fetch(album: &str, size: Size, stand_in: Option<&str>) -> Result<Vec<u8>, String> {
     let offline = |_| "The cover could not be fetched: Apple Music cannot be reached".to_owned();
     let _ = rustls::crypto::ring::default_provider().install_default();
     let client = reqwest::Client::builder()
@@ -74,19 +80,21 @@ async fn fetch(album: &str, stand_in: Option<&str>) -> Result<Vec<u8>, String> {
     let small = serde_json::from_slice::<Value>(&answer).ok()
         .and_then(|answer| answer.get("results")?.get(0)?.get("artworkUrl100")?.as_str().map(str::to_owned))
         .ok_or("Apple Music does not name this cover any more")?;
-    let picture = receive(&client, &largest(&small, stand_in).ok_or("Apple Music names a cover somewhere else")?, LARGEST).await?;
+    let picture = receive(&client, &address(&small, size, stand_in).ok_or("Apple Music names a cover somewhere else")?, LARGEST).await?;
+    let side = size as u32;
     match jpeg_size(&picture) {
-        Some((SIDE, SIDE)) => Ok(picture),
+        Some(found) if found == (side, side) => Ok(picture),
         _ => Err("What Apple Music sent is not the cover".into()),
     }
 }
 
-/// The address of the 3000 x 3000 picture beside the small one, on the picture server's own hosts only.
-fn largest(small: &str, stand_in: Option<&str>) -> Option<String> {
+/// The address of the picture of that size beside the one it names, on the picture server's own hosts only.
+fn address(small: &str, size: Size, stand_in: Option<&str>) -> Option<String> {
     let (folder, _) = small.rsplit_once('/')?;
     let (host, path) = folder.strip_prefix("https://")?.split_once('/')?;
     let named = host.strip_suffix(PICTURES).is_some_and(|name| !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'));
-    named.then(|| format!("{}/{path}/{SIDE}x{SIDE}bb.jpg", stand_in.map_or(format!("https://{host}"), str::to_owned)))
+    let side = size as u32;
+    named.then(|| format!("{}/{path}/{side}x{side}bb.jpg", stand_in.map_or(format!("https://{host}"), str::to_owned)))
 }
 
 /// The answer's bytes, `most` at most.
@@ -136,7 +144,7 @@ mod tests {
         data
     }
 
-    /// A made-up lookup answer naming a picture on a host `largest()` accepts (`*.mzstatic.com`); the stand-in
+    /// A made-up lookup answer naming a picture on a host `address()` accepts (`*.mzstatic.com`); the stand-in
     /// host replaces it, so only the path after it matters.
     fn lookup_body() -> Vec<u8> {
         br#"{"results":[{"artworkUrl100":"https://is1-ssl.mzstatic.com/image/thumb/made-up/v4/xx/100x100bb.jpg"}]}"#.to_vec()
@@ -199,14 +207,21 @@ mod tests {
         let to_keep = picture.clone();
         let port = serve(move |path| if path.starts_with("/lookup") { (200, "application/json", lookup_body()) } else { (200, "image/jpeg", to_keep.clone()) });
         set_host(port);
-        keep("c").await.unwrap_or_else(|_| panic!("a right picture is kept"));
-        assert_eq!(kept("c").unwrap_or_else(|_| panic!("the right picture should be kept")), picture);
+        keep("c", Size::Whole).await.unwrap_or_else(|_| panic!("a right picture is kept"));
+        assert_eq!(kept("c", Size::Whole).unwrap_or_else(|_| panic!("the right picture should be kept")), picture);
+
+        // The small one is a file of its own, asked for at its own size.
+        let port = serve(|path| if path.starts_with("/lookup") { (200, "application/json", lookup_body()) } else if path.ends_with("/600x600bb.jpg") { (200, "image/jpeg", jpeg(600, 600)) } else { (404, "text/plain", Vec::new()) });
+        set_host(port);
+        keep("c", Size::Sleeve).await.unwrap_or_else(|_| panic!("the small picture is kept"));
+        assert_eq!(kept("c", Size::Sleeve).unwrap_or_else(|_| panic!("the small picture should be kept")), jpeg(600, 600));
+        assert_eq!(kept("c", Size::Whole).unwrap_or_else(|_| panic!("the large one stays")), picture);
 
         // Wrong type: what comes back is not a JPEG at all. Nothing is kept.
         let port = serve(|path| if path.starts_with("/lookup") { (200, "application/json", lookup_body()) } else { (200, "text/html", b"<html>not a picture</html>".to_vec()) });
         set_host(port);
-        assert!(keep("bloodluxe").await.is_err(), "not a JPEG is refused");
-        assert!(kept("bloodluxe").is_err(), "nothing was kept");
+        assert!(keep("bloodluxe", Size::Whole).await.is_err(), "not a JPEG is refused");
+        assert!(kept("bloodluxe", Size::Whole).is_err(), "nothing was kept");
 
         // Too large: past LARGEST, the fetch stops and refuses rather than keeping a partial file.
         let huge = {
@@ -216,20 +231,20 @@ mod tests {
         };
         let port = serve(move |path| if path.starts_with("/lookup") { (200, "application/json", lookup_body()) } else { (200, "image/jpeg", huge.clone()) });
         set_host(port);
-        assert!(keep("bloodluxe").await.is_err(), "a picture past the cap is refused");
-        assert!(kept("bloodluxe").is_err(), "nothing was kept");
+        assert!(keep("bloodluxe", Size::Whole).await.is_err(), "a picture past the cap is refused");
+        assert!(kept("bloodluxe", Size::Whole).is_err(), "nothing was kept");
 
         // Offline: a free port with nobody behind it.
         let offline = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         set_host(offline);
-        assert!(keep("bloodluxe").await.is_err(), "nobody is there to answer");
-        assert!(kept("bloodluxe").is_err(), "nothing was kept");
+        assert!(keep("bloodluxe", Size::Whole).await.is_err(), "nobody is there to answer");
+        assert!(kept("bloodluxe", Size::Whole).is_err(), "nothing was kept");
 
         // A second start that asks nobody: the file is already there, so an offline stand-in is never touched.
         tokio::fs::create_dir_all(&folder).await.unwrap();
         tokio::fs::write(folder.join("cover-bloodluxe.jpg"), b"already kept, made up").await.unwrap();
-        keep("bloodluxe").await.unwrap_or_else(|_| panic!("a cover already kept asks nobody"));
-        assert_eq!(kept("bloodluxe").unwrap_or_else(|_| panic!("the kept cover should read back")), b"already kept, made up");
+        keep("bloodluxe", Size::Whole).await.unwrap_or_else(|_| panic!("a cover already kept asks nobody"));
+        assert_eq!(kept("bloodluxe", Size::Whole).unwrap_or_else(|_| panic!("the kept cover should read back")), b"already kept, made up");
 
         tokio::fs::remove_dir_all(&root).await.ok();
         unsafe { std::env::remove_var("KITTY_COVERS_URL") };

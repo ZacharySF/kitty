@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 import { chromium } from "playwright-core";
+import { says, turn, writeOver } from "./settingsWords.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 let server;
@@ -172,42 +173,35 @@ async function open(hash, { reducedMotion, theme, ...options } = {}) {
   await page.waitForFunction(() => window.rikaSettingsHarness.connected());
   return { page, backend, problems, context };
 }
+const more = (page) => page.getByRole("button", { name: "more", exact: true }).click();
 const region = (page, name) => page.getByRole("region", { name, exact: true });
 
-test("Email: the demo mailbox, auto-send off for every kind until you confirm one, and the hold time", async () => {
+test("Email: the demo mailbox, auto-send off for every kind until you turn one on, which says what that means, and the hold time", async () => {
   const { page, backend, problems, context } = await open("settings/rika");
   const email = region(page, "Email");
-  await email.getByText("Demo mailbox", { exact: true }).waitFor();
-  assert.equal(await email.getByRole("button", { name: "Connect" }).count(), 0);
-  for (const name of ["Scheduling", "Confirmations", "Thanks"])
-    assert.equal(await email.getByRole("switch", { name: `Auto-send ${name}` }).getAttribute("aria-checked"), "false");
-  const scheduling = email.getByRole("switch", { name: "Auto-send Scheduling" });
-  // Turning one on asks first; Cancel leaves it off and sends nothing.
+  await email.getByText("demo mailbox", { exact: true }).waitFor();
+  assert.equal(await email.getByRole("button", { name: "Connect Gmail" }).count(), 0);
+  for (const name of ["scheduling", "confirmations", "thanks"]) await says(email.getByLabel(`Auto-send ${name}`), "off");
+  const scheduling = email.getByLabel("Auto-send scheduling");
+  // Turning one on says what it does first; Escape leaves it off and sends nothing.
   await scheduling.click();
-  const ask = page.getByRole("dialog", { name: "Auto-send scheduling?" });
-  await ask.waitFor();
-  assert.match(await ask.innerText(), /without asking/);
-  await ask.getByRole("button", { name: "Cancel" }).click();
-  await ask.waitFor({ state: "hidden" });
-  assert.equal(await scheduling.getAttribute("aria-checked"), "false");
+  await email.getByText("Rika sends these without asking. After 30 seconds none can be taken back.").waitFor();
+  await page.keyboard.press("Escape");
+  await says(scheduling, "off");
   assert.deepEqual(backend.posts, []);
-  await scheduling.click();
-  await ask.getByRole("button", { name: "Turn on" }).click();
+  await turn(scheduling);
   await until(() => backend.posts.length === 1, "the auto-send setting");
   assert.deepEqual(backend.posts[0], { path: "/api/rika/mail/settings", body: { kind: "scheduling", auto: true, confirm: true } });
-  await page.waitForFunction(() => document.querySelector('[aria-label="Auto-send Scheduling"]')?.getAttribute("aria-checked") === "true");
-  // Turning it off needs no confirmation.
-  await scheduling.click();
+  await says(scheduling, "on");
+  await turn(scheduling);
   await until(() => backend.posts.length === 2, "turning auto-send off");
   assert.deepEqual(backend.posts[1].body, { kind: "scheduling", auto: false });
-  await page.waitForFunction(() => document.querySelector('[aria-label="Auto-send Scheduling"]')?.getAttribute("aria-checked") === "false");
   // The hold: how long a send can be undone.
-  await email.getByRole("combobox", { name: "Time to undo a send" }).click();
-  await page.getByRole("option", { name: "1 minute" }).click();
+  await writeOver(email.getByLabel("Time to undo a send"), "1 m");
   await until(() => backend.posts.length === 3, "the hold setting");
   assert.deepEqual(backend.posts[2], { path: "/api/rika/mail/settings", body: { hold_seconds: 60 } });
   await scheduling.click();
-  await ask.getByText(/You get 60 s to undo/).waitFor();
+  await email.getByText(/After 1 minute none can be taken back/).waitFor();
   assert.deepEqual(problems, []);
   await context.close();
 });
@@ -224,7 +218,7 @@ test("Email drafts: the original, an editable reply, Send with an Undo-send coun
   assert.match(await maya.innerText(), /Could you share a few windows next Tuesday or Thursday\?/);
   assert.match(await maya.innerText(), /Maya Chen/);
   const jordan = list.getByRole("listitem", { name: /Reply to Jordan Lee/ });
-  assert.match(await jordan.innerText(), /Sent /);
+  assert.match(await jordan.innerText(), /sent /);
   // Edit, then leave the field: the reply saves.
   const reply = maya.getByRole("textbox", { name: "Reply to Maya Chen <maya@example.test>" });
   await reply.fill("Hi Maya,\n\nTuesday at 2pm works.\n\nBest,\nAlex");
@@ -232,16 +226,16 @@ test("Email drafts: the original, an editable reply, Send with an Undo-send coun
   await until(() => backend.posts.length === 1, "the draft save");
   assert.deepEqual(backend.posts[0], { path: `/api/rika/mail/drafts/${"a".padEnd(32, "0")}`, body: { body: "Hi Maya,\n\nTuesday at 2pm works.\n\nBest,\nAlex" } });
   // Send is one tap; the send is held and counts down with Undo.
-  await maya.getByRole("button", { name: "Send", exact: true }).click();
-  const undo = maya.getByRole("button", { name: /^Undo send 0:(2\d|30)$/ });
+  await maya.getByRole("button", { name: "send", exact: true }).click();
+  const undo = maya.getByRole("button", { name: /^undo send 0:(2\d|30)$/ });
   await undo.waitFor();
   assert.equal(backend.posts[1].path, `/api/rika/mail/drafts/${"a".padEnd(32, "0")}/send`);
   const first = await undo.innerText();
-  await page.waitForFunction((before) => [...document.querySelectorAll("button")].some((node) => /^Undo send /.test(node.textContent.trim()) && node.textContent.trim() !== before), first);
+  await page.waitForFunction((before) => [...document.querySelectorAll("button")].some((node) => /^undo send /.test(node.textContent.trim()) && node.textContent.trim() !== before), first);
   await undo.click();
-  await maya.getByText("Not sent").waitFor();
+  await maya.getByText("not sent").waitFor();
   assert.equal(backend.posts[2].path, `/api/rika/mail/drafts/${"a".padEnd(32, "0")}/undo`);
-  assert.equal(await maya.getByRole("button", { name: "Send", exact: true }).count(), 1);
+  assert.equal(await maya.getByRole("button", { name: "send", exact: true }).count(), 1);
   // Check mail now writes new drafts and says so.
   await email.getByRole("button", { name: "Check mail now" }).click();
   await email.getByText("2 new messages, 1 draft written").waitFor();
@@ -252,7 +246,7 @@ test("Email drafts: the original, an editable reply, Send with an Undo-send coun
   assert.equal(await jordan.getByRole("textbox").count(), 0, "a sent reply is still editable");
   await maya.getByRole("button", { name: /Maya Chen/ }).click();
   // Discard removes a draft from the list.
-  await maya.getByRole("button", { name: "Discard" }).click();
+  await maya.getByRole("button", { name: "discard" }).click();
   await maya.waitFor({ state: "detached" });
   assert.equal(backend.posts.at(-1).path, `/api/rika/mail/drafts/${"a".padEnd(32, "0")}/discard`);
   assert.deepEqual(problems, []);
@@ -263,10 +257,10 @@ test("Email follows the stream: a held send that goes out turns into Sent", asyn
   const held = draft("d", { status: "scheduled", auto: true, send_after: iso(20_000), updated_at: iso(-1000) });
   const { page, backend, problems, context } = await open("settings/rika", { drafts: [held] });
   const item = region(page, "Email").getByRole("listitem", { name: /Reply to Maya Chen/ });
-  await item.getByRole("button", { name: /^Undo send / }).waitFor();
+  await item.getByRole("button", { name: /^undo send / }).waitFor();
   backend.send({ type: "mail", mail: { ...held, status: "sent", send_after: null, sent_at: iso(), updated_at: iso() } });
-  await item.getByText(/^Sent /).waitFor();
-  assert.equal(await item.getByRole("button", { name: /Undo send/ }).count(), 0);
+  await item.getByText(/^sent /).waitFor();
+  assert.equal(await item.getByRole("button", { name: /undo send/ }).count(), 0);
   assert.deepEqual(problems, []);
   await context.close();
 });
@@ -277,7 +271,7 @@ test("Email without Gmail: the setup text and Connect, which waits for the sign-
   const email = region(page, "Email");
   await email.getByText(mailbox.setup).waitFor();
   assert.equal(await email.getByRole("button", { name: "Check mail now" }).count(), 0);
-  await email.getByRole("button", { name: "Connect" }).click();
+  await email.getByRole("button", { name: "Connect Gmail" }).click();
   await email.getByText("alex@example.test").waitFor();
   assert.deepEqual(backend.posts, [{ path: "/api/rika/mail/connect", body: {} }]);
   assert.ok(backend.gets.filter((path) => path === "/api/tasks/t1").length >= 2);
@@ -288,12 +282,13 @@ test("Email without Gmail: the setup text and Connect, which waits for the sign-
 
 test("Learned shortcuts: what was learned in words, Forget drops one, and nothing learned says so", async () => {
   const { page, backend, problems, context } = await open("settings/rika");
+  await more(page);
   const learned = region(page, "Learned shortcuts");
   const card = learned.getByRole("listitem").filter({ hasText: "Add a flashcard" });
-  await card.getByText("Quick model, used 128 times").waitFor();
-  await learned.getByText("Without a model, used 41 times").waitFor();
+  await card.getByText("quick model, used 128 times").waitFor();
+  await learned.getByText("without a model, used 41 times").waitFor();
   for (const name of ["Add a flashcard", "Move a calendar block", "Plan a day or week"]) await learned.getByRole("button", { name: `Forget ${name}` }).click();
-  await learned.getByText("None yet. Rika learns them from what you ask.").waitFor();
+  await learned.getByText("none yet").waitFor();
   assert.deepEqual(backend.posts[0], { path: "/api/rika/routes/forget", body: { signature: "add-card" } });
   assert.deepEqual(problems, []);
   await context.close();
@@ -302,10 +297,10 @@ test("Learned shortcuts: what was learned in words, Forget drops one, and nothin
 test("How she answers: a choice is kept as a preference and replaces the other one", async () => {
   const { page, backend, problems, context } = await open("settings/rika");
   const answers = region(page, "How she answers");
-  await answers.getByRole("button", { name: "Short" }).click();
+  await writeOver(answers.getByLabel("Replies"), "sh");
   await until(() => backend.posts.length === 1, "the preference");
   assert.deepEqual(backend.posts[0], { path: "/api/rika/preferences", body: { text: "Keep replies short" } });
-  await answers.getByRole("button", { name: "Detailed", disabled: false }).click();
+  await writeOver(answers.getByLabel("Replies"), "det");
   await until(() => backend.posts.length === 3, "the replacement");
   assert.equal(backend.posts[1].path, "/api/rika/preferences/10/delete");
   assert.equal(backend.state.prefs.at(-1).text, "Give detailed replies and explain the reasoning");
@@ -313,17 +308,18 @@ test("How she answers: a choice is kept as a preference and replaces the other o
   await context.close();
 });
 
-test("Files and omp: off at first, one press lets her read, and one line says where it goes", async () => {
+test("Files and omp: off at first, and turning it on says where what she reads goes", async () => {
   const { page, backend, problems, context } = await open("settings/rika");
-  const part = region(page, "What she can read");
-  const control = part.getByRole("switch", { name: "Files and omp" });
-  await part.getByText("What she reads goes to the model she talks on.").waitFor();
-  await page.waitForFunction(() => !document.querySelector('[aria-label="What she can read"] [role="switch"]').disabled);
-  assert.equal(await control.getAttribute("aria-checked"), "false");
+  const part = region(page, "What she can read"), control = part.getByLabel("Reads files and omp"), goes = part.getByText("What she reads goes to the model she thinks with.");
+  await says(control, "off");
+  assert.equal(await goes.count(), 0);
   await control.click();
-  await until(() => backend.state.reach === true, "the switch");
-  await page.waitForFunction(() => document.querySelector('[aria-label="What she can read"] [role="switch"]').getAttribute("aria-checked") === "true");
-  if (process.env.SHOTS) await part.screenshot({ path: `${process.env.SHOTS}/switch.png` });
+  await goes.waitFor();
+  await control.click({ delay: 20 });
+  await until(() => backend.state.reach === true, "the change");
+  await says(control, "on");
+  // Space does what Enter does.
+  await control.press("Space");
   await control.press("Space");
   await until(() => backend.state.reach === false, "off again");
   assert.deepEqual(problems, []);

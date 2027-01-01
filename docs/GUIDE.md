@@ -294,7 +294,7 @@ Links you kept to a page that is now part of another still open the right one: `
 | [ · ] | The sidebar beside the page or away · the same for the page's list |
 | Ctrl + ← / → · ← / → | Next place · next tab of the page |
 | Ctrl + Tab · Ctrl + T · Ctrl + W · Ctrl + O | Next tab · new · close · every open tab |
-| Ctrl + Y | Slide through your themes; Enter keeps one, Escape goes back |
+| Ctrl + Y | Leaf through your themes; Enter keeps one, Escape goes back |
 | Ctrl + Shift + M | Every mode of Home, and more to add |
 | Ctrl + Space | Math from Home; search from anywhere else |
 
@@ -309,12 +309,16 @@ refuses it fills its own window instead.
 
 ## Settings
 
-At the foot of the sidebar. Every page has a link, `#settings/<page>`. Everything
-but the module selection and the model form saves as you change it.
+At the foot of the sidebar. Every page has a link, `#settings/<page>`. A page is a list of sentences:
+what it is stands in grey, and the underlined word behind it is what you can change. Press it, or walk
+to it with the arrows, and write over it; as few letters as make it clear are enough, Tab goes on to the
+next one that fits, Enter keeps it, Escape does not. On and off offer each other. What costs money, hands
+data to someone or cannot be undone is said on the line while you change it. **Ctrl + Z** takes the last
+change back, and everything is saved at once. **more** holds what is rarely needed.
 
 | Page | Link | What is there |
 | --- | --- | --- |
-| Look | `look` | Theme, text size, motion, drifting petals, theme ornaments |
+| Look | `look` | Theme, letters, motion, drifting petals, theme ornaments |
 | Modules | `modules` | [Modules](#modules) and add-ons |
 | Notifications | `notifications` | System alerts, quiet hours |
 | Rika | `rika` | Model, what she can read, how she answers, voice, email, learned shortcuts |
@@ -327,8 +331,11 @@ but the module selection and the model form saves as you change it.
 
 ### Themes
 
-Settings → Look shows the themes you keep; **Choose themes** picks which. The kept ones
-are also what Ctrl + Y slides through. **Black** is the default and needs no download;
+Settings → Look says which theme you wear; write another's name over it. Under **more** is which of them
+Ctrl + Y brings up, one behind the other like records in a crate: Ctrl + Y, the
+arrows, the wheel or a drag leaf through them, the page wears the one in front, Enter keeps it and
+Escape goes back. On Home you can also say or type a theme's name, with nothing else in the
+sentence: "half blood", "put on red". Each of Home's modes keeps the theme you wore in it. **Black** is the default and needs no download;
 turning on another downloads the Themes pack once. SPEED is light by day, the rest
 dark. A theme changes colours, surfaces, corners and art, never the layout, and its text
 stays readable (WCAG AA) over its own backdrop. **Theme ornaments** turns off its marks
@@ -346,7 +353,8 @@ Nine themes show behind every page, not only behind Home:
   (`~/.local/state/skwd-theme/`).
 - **SPEED**, **c**, **red**, **pretti**, **BloodLuxe** and **half blood**: the albums' own covers.
   rika! does not come with them: the first time you turn one on, your computer fetches its cover
-  from Apple Music and keeps it in `data/looks/` in your workspace. Without a connection the theme
+  from Apple Music and keeps it in `data/looks/` in your workspace. The first time they stand in the
+  crate it fetches small ones too, for their sleeves. Without a connection the theme
   wears its colours alone and says so. SPEED is the album's light sleeve by day and the dark one by
   night, changing over ten minutes at sunrise and sunset where the sky is **seen from**.
 
@@ -388,8 +396,9 @@ word after it says what Enter does:
 | You type | Enter |
 | --- | --- |
 | `gym tue 9am` | puts it into the calendar: an event with a time, a to-do without (`Tue 9 am`) |
-| `when is my next exam` | asks Rika; her answer stands under the line (`Ask`) |
+| `when do i have physics` | asks Rika; she [shows you](#rika), or her answer stands under the line (`Ask`) |
 | `phys test 1` | opens the first thing found; the grey word is gone |
+| `focus`, `focus 50`, `study math 152`, `25 min` | starts a focus, on that class if it is one of yours (`25 min`) |
 | `water the plants` | stays there as something to do today (`Today`) |
 
 **Tab**, or a press on the word, takes the next meaning; the last one keeps the words as a quick note (`Note`). What the search finds stands under the line, with its day if it has
@@ -399,15 +408,26 @@ Rika's answer to go on in **Chat**.
 
 **Today.** The list holds the to-dos and the dates of jobs that are late or due today, and today's appointments and exams, not
 your classes: late ones first, then what has a time, then the rest. More than eight are behind **4 more**. Point at one, tap it,
-or walk to it with ↑ from the empty line, and its words come: **done**, **tomorrow**, **change**, **delete**, and **open** for a
-job's date or an appointment. ← → choose a word, Enter does it, Escape or any letter is back in the line. Change, or a press on a
+or walk to it with ↑ from the empty line, and its words come: **done**, **focus** (the study timer runs on it), **tomorrow**,
+**change**, **delete**, and **open** for a job's date or an appointment. ← → choose a word, Enter does it, Escape or any letter is back in the line. Change, or a press on a
 to-do's name, lets you write it anew where it stands; a day in it moves it (`buy paper fri 5pm`). What comes in the next days is
 one grey line, **2 by Saturday**: press it, or ↓, to unfold it. **Ctrl + Z** takes the last of these back.
 
 **At the edges.** Job news stands at the bottom left, when a company answered or a job that fits was found in the last three days,
-until you open it; beside the cat is how many letters Rika wrote. Point at those, or press them, to see whom they go to and **Send
-all**; press one to read it first. Ctrl + Z takes back a letter while Rika still holds it. When nothing waits, nothing stands
-there.
+until you open it; beside the cat is how many letters Rika wrote. When nothing waits, nothing stands there.
+
+**Letters.** Press **3 letters to send** and they stand over Home, whom they go to at the left. What they promise in your name is
+white: a yes, a day, a time. The rest is grey. Two that promise the same time, or a time your calendar has taken, are joined by
+a dotted line. Press a letter to write in it. They go out when you push the page out at the top, with the wheel, two fingers, a
+finger or the pen, or with Enter; letting go before half sends nothing, and neither does a wheel that runs on by itself. As long
+as Rika holds them, pull the page back down by its last line, or press Ctrl + Z, and they are not sent.
+
+**While you study.** When the [focus timer](#study) runs, Home is black and Rika comes out of the dark: a few of her dots every
+second, until she is whole when the time is up. Move the pointer to see the minutes. Tap **Space** to pause and go on;
+**Escape** ends it, and for four seconds **Ctrl + Z** goes on where it was. What you type still lands in the line. In the last
+minute it gets light in the window, and at the end she lifts her head and looks at you. That is the sign: no sound and no
+message, as long as Home is on screen. Any key or press makes it dark again, and she stays awake for the break. A length you
+type becomes your setting. Every other page stays as it is, and there the end is told with the sound and the message.
 
 **Speak.** With an empty line hold **Space**: dots gather and move with your voice. Let go, and what you said is written into the
 line and sent to Rika. Held for eight seconds it becomes a [brain dump](#voice-and-brain-dumps). This needs the Voice module.
@@ -570,7 +590,7 @@ new version; rika! never updates it for you.
 
 **The focus timer** is rika!'s, the next step's line in the sidebar. A focus is followed by a break, then
 the next focus. Only a focus you finish counts as study time, and so does what you tell Rika you
-did; stopping early, breaks and pauses do not. The line's round button pauses it, its words hold **Stop**.
+did; stopping early, breaks and pauses do not. You can also start one from [Home](#home), which then shows it. The line's round button pauses it, its words hold **Stop**.
 The gear beside **Start focus** has both lengths, the sound and notifications; a change applies from
 the next phase. Math and a topic of a mind map start the same timer.
 
@@ -1067,12 +1087,15 @@ ApplyAI; jobs, fit and tracks appear when both are on. Start from a PDF or Word 
 or from an empty page. Why it works this way is in
 [resume-module-design.md](resume-module-design.md).
 
-**Lines** is what the open resume says, beside the real page, which is redrawn as you type. Click
-a line, or click the page and write on it. The box in front of a shared line puts it on this
-resume or takes it off. Grips move lines, projects and whole sections; after a section moves, one
-press gives the others the same order. An amber mark is a line whose last row holds a word or
-two, with how much to cut. **Format** picks one of ten looks, the spacing and which dates show.
-Every change is written at once and can be undone.
+**The page is the resume**, white on black, exactly as it prints, and redrawn as you type. Press a
+line and it comes close: write on it where it stands. Escape steps back, and once more to all your
+resumes side by side. There a line they share is grey and joined by dots, and a line only one of them
+has can be pulled over to another. Lines, projects and whole sections are moved by dragging them.
+⋯, or Ctrl + K, has the rest: **Format** with ten looks, the spacing and which dates show, **Review**,
+**Files** and **History**. Every change is written at once and can be undone.
+
+**For a job.** Name one of your jobs, and the words it asks for light up where they stand on the page;
+the missing ones stand beside the sheet. Hold **Space** to see what seven seconds of reading touch.
 
 **Lines rest on facts.** The fact file holds what is true about you and who said so. A figure or
 a tool that no fact supports is marked beside its line; **It is true** records it as a fact, with
@@ -1082,7 +1105,7 @@ you as the source. A fact marked `confidential` is never offered for a page.
 exported only when a fact names the same one and its `source` holds a link: the badge, or the page
 that verifies it. **Review** says which are missing. One you still work on may say "in progress".
 
-- **Review** is [Kaleb Kim's resume review](https://khobu.com/reviewer/) beside your lines. It
+- **Review** is [Kaleb Kim's resume review](https://khobu.com/reviewer/). It
   holds the resume against one of 590 roles, a job from your list, or a job description you paste;
   it starts with the role the resume is called after, and keeps the one you choose. At the top are
   **Fit** and **Quality**, then what Fit is made of: requirements, visibility, relevance and clarity,
@@ -1095,12 +1118,11 @@ that verifies it. **Review** says which are missing. One you still work on may s
   really ask for to take it out. **Copy for this job** makes that job's own copy, **Find jobs like
   this** opens Jobs with the role, and the arrow saves the review as a PDF, with numbers on a picture
   of the page and the heat map.
-- **All lines** shows every shared line against every resume; press to print one in more of them.
 - **Files** says which resume each track sends, how often each was sent and answered, where the
   resumes are kept, and whether Rika may read them. Add a finished PDF you made elsewhere here.
 - **History**, in ⋯, keeps the start of each session and every export. Going back can be undone.
 
-**Export** (`Ctrl + S`) writes the PDFs. With ApplyAI on, each is filed under the resume's title
+**Export** (`Ctrl + S`) writes the PDFs; `Ctrl + P` turns the sheet to paper and prints it. With ApplyAI on, each is filed under the resume's title
 for applications to use. An application keeps the exact PDF it was sent with, under a dated
 label; jobs you have not applied to follow the newest export.
 
@@ -1130,9 +1152,8 @@ untidy layout and another degree hold it back. A skill in a line counts more tha
 What 590 kinds of job ask for was counted from real postings. Point at a bar to read what is
 behind it. Never add what is not true: only what your facts support is offered.
 
-**Recruiter view** shows where those simulated recruiters look, for 3 to 60 seconds. Lists of what
-one recruiter asks for appear when your own `recruiter-roles.json` lies in the resume folder or in
-`data/`.
+Lists of what one recruiter asks for appear when your own `recruiter-roles.json` lies in the resume
+folder or in `data/`.
 
 **What leaves the computer: nothing.** The page calls no model. Pages are drawn here by Typst: the
 program `$KITTY_TYPST` names, else the `typst` on `PATH`, else the module's pack. Only Rika's chat
@@ -1147,6 +1168,19 @@ Ask from [Home](#home), from her page (**Chat**) or from any page with **Ctrl + 
 the corner; **Dock to the side** stands her beside the page instead. Ctrl + R, Escape or
 **Close** puts her away. While the conversation is not on screen, a reply arrives as a short
 notice with **Undo**. Her page also has **Agents**, **Memory** and **Usage**.
+
+**She shows you.** When what you ask is somewhere in rika!, she says nothing: the place comes up, dark but for what answers,
+and your question stands small at the foot. "When do i have physics" is the week with its three hours lit, "when are my exams
+in february" the month with its days, "find the page with the rocket equation" that page with the line lit; jobs come up in
+**Find**, companies you applied to in **Track**. Any key or press lights the page again and does nothing else: you are where the
+thing is. **Escape** leads back to where you asked. Where the words name one thing without doubt (when, where or find, and a name
+from your calendar, notes or jobs), the app shows it by itself, at once and at no cost; anything else goes to Rika, who shows or
+says it.
+
+**In the bar of your desktop.** The desktop app keeps `$XDG_RUNTIME_DIR/rika-state.json` while Rika works on something you asked
+for longer than two seconds (`walk`; `run` with two things or a coding agent of hers under way) or has something you have not seen
+yet (`sit`). A bar may show it; the file is gone when nothing goes on. `kitty-workspace --home` brings the window to Home, where
+what she has waits.
 
 **Texts and pictures.** Paste a text of up to 100,000 characters with its lines; Shift + Enter
 makes a line, Enter sends. Paste or drop up to eight pictures, with words or alone: press one to
@@ -1323,8 +1357,8 @@ active goal or a Gmail connection there is no brief.
 ### Email
 
 Rika reads your recent inbox, not chats, promotions or social mail, and drafts replies where one
-is expected. Drafts are saved in Gmail and listed in **Settings → Rika → Email**; nothing is sent
-until you press **Send**.
+is expected. Drafts are saved in Gmail and wait as [letters on Home](#home); nothing is sent until
+you push them out.
 
 Auto-send has a switch for each kind of reply (scheduling, confirmations, thanks), all off. It
 sends only when the keyword rules and the model agree on the kind; personal mail and questions are
@@ -1357,7 +1391,8 @@ logs carry their own cost. Claude Code and Codex are estimated at list price
 Header-protected like the rest of the site; none is open to paired apps.
 
 - `POST /api/rika/messages {text, tier?, spoken?}`, `POST /api/rika/dumps {transcript, segments,
-  duration}`, `GET /api/rika/history?before=`
+  duration}`, `GET /api/rika/history?before=`, `POST /api/rika/seen` (the window is in front). A question the app
+  answers itself comes back with `show: {at, lit}`: the page's address and what stays lit on it
 - `POST /api/rika/plans/<id> {decision: approve, items, choices?}` or `{decision: dismiss}` (a date
   question or check-in is a plan too), `POST /api/rika/approvals/<id> {decision}`,
   `POST /api/rika/actions/<id>/undo`
@@ -2376,6 +2411,12 @@ rika! opens each form in its own Firefox window (a separate profile in `data/fir
 stick and your everyday Firefox is not touched), attaches the track's resume, fills contact and
 education fields from `profile.yaml` and screening questions from `answers.yaml`, and stops.
 **It never submits.** Check each tab, fill what is left and press submit yourself.
+
+A filled Greenhouse, Lever or Ashby form stands on black. Lit are only what rika! wrote and every required
+question that is still empty; an answer it worked out has dots under it. **Tab** goes from one to the next and
+ends on Submit. **Escape**, or pressing Submit, brings the company's own page back; Escape again makes it dark.
+Every other site, and a page rika! is not sure about, looks as the company made it. `dark: false` in
+`config/apply.yaml` turns this off.
 
 ### The browser window
 

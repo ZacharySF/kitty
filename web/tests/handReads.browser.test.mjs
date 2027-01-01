@@ -3,6 +3,7 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { openSearch, startApp } from "./app.mjs";
+import { says } from "./settingsWords.mjs";
 import { along, gone, lifted } from "./notesPen.js";
 import { fraction, line, write } from "./handwriting.js";
 import { pointsOf } from "../src/lib/notesCanvas.ts";
@@ -295,14 +296,14 @@ describe("a date is a date", () => {
   });
 });
 
-test("the switch stands beside Files and omp and is off until it is turned on", async (t) => {
+test("reading what is written by hand is off until it is turned on, which says who gets it", async (t) => {
   await allow(false);
   const { page, problems, context } = await app.open("settings/rika", { viewport: VIEW });
   t.after(async () => { await context.close(); assert.deepEqual(problems, []); });
-  const box = page.getByRole("checkbox", { name: /^Handwriting/ }).or(page.getByRole("switch", { name: /^Handwriting/ })).first();
-  await box.waitFor();
+  const reads = page.getByLabel("Reads handwriting");
+  await says(reads, "off");
+  await reads.click();
   await page.getByText("What you write by hand goes to the model that reads it.").waitFor();
-  assert.equal(await box.isChecked(), false);
-  await box.click();
+  await page.keyboard.press("Enter");
   await until(async () => (await call("/rika/hand")).handwriting, "it was turned on");
 });

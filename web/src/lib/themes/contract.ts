@@ -153,6 +153,8 @@ export type ThemeTokens = {
 export type ThemeModule = {
   /** Background art, drawn once behind every surface. Must stay inside the contrast budget. */
   Art?: Component;
+  /** Settles when the art can be drawn at once: until then the look before it stays on. */
+  ready?: () => Promise<unknown>;
   /** Empty-state illustration (decorative; rendered aria-hidden). */
   EmptyArt?: Component;
   /** `EmptyArt` stands on Rika's page too while nothing has been said there. */

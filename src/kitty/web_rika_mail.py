@@ -1,10 +1,11 @@
 """Rika's email: drafts, held sends with Undo-send and per-kind auto-send (/api/rika/mail).
 
 GET  /api/rika/mail  ->  {mailbox, kinds, drafts}  (kitty.core.rika.mail.overview)
+GET  /api/rika/mail/drafts/<id>/original  ->  {body}  the whole mail it answers
 POST /api/rika/mail/settings {kind, auto, confirm?} | {hold_seconds}  ->  GET shape
     Turning a kind's auto-send on needs ``confirm: true`` (409 otherwise).
 POST /api/rika/mail/check {}  ->  {new: int, drafts: [Draft], notes: [str]}
-POST /api/rika/mail/drafts/<id> {body, subject?}  ->  {draft}  (draft or cancelled only)
+POST /api/rika/mail/drafts/<id> {body, subject?}  ->  {draft}  (one that waits: draft, cancelled or failed)
 POST /api/rika/mail/drafts/<id>/send {}  ->  {draft}  held for hold_seconds, then sent
 POST /api/rika/mail/drafts/<id>/undo {}  ->  {draft}  cancelled; 409 once sent
 POST /api/rika/mail/drafts/<id>/discard {}  ->  {draft}
@@ -29,6 +30,7 @@ log = logging.getLogger(__name__)
 
 PREFIX = "/api/rika/mail"
 _DRAFT = re.compile(re.escape(PREFIX) + r"/drafts/([0-9a-f]{32})(?:/(send|undo|discard))?")
+_ORIGINAL = re.compile(re.escape(PREFIX) + r"/drafts/([0-9a-f]{32})/original")
 _MAIL_STATUS = {"auth": 409, "rate_limited": 429, "not_found": 404}
 
 
@@ -81,6 +83,10 @@ def get(app, conn, path, query):
     if path == PREFIX:
         app._no_query(query)
         return mail.overview(app, conn)
+    match = _ORIGINAL.fullmatch(path)
+    if match:
+        app._no_query(query)
+        return {"body": _call(mail.original, conn, match[1])}
     return None
 
 
