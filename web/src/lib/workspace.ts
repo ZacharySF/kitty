@@ -47,6 +47,8 @@ export type Externals = readonly ExternalView[];
 export const BARE: readonly AnyView[] = ["today", "study", "calendar"];
 /** Pages that are nothing but themselves, to the edges of the window. */
 export const ALONE: readonly AnyView[] = ["today", "calendar"];
+/** Pages with their header on the theme's plain ground, to the edges of the window: no pane, no lines and no art. */
+export const PLAIN: readonly AnyView[] = ["pipeline"];
 /** One navigable page, built-in or add-on. */
 export type NavItem = { id: AnyView; label: string; icon: string };
 

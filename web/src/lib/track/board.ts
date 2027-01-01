@@ -6,15 +6,18 @@ export type Card = {
   company_name: string;
   title: string;
   status: string;
+  applied_at: string;
   last_activity_at: string | null;
   next_action_at: string | null;
   has_proposals: boolean;
+  /** What became of it, the first move first: confirmed, and not undone. */
+  moves: { to_status: string; occurred_at: string }[];
 };
 export type Reminder = { id: number; kind: string; due_at: string; note: string | null; job_id: number | null; label: string };
 
 export const STAGES = [
   { id: "applied", label: "Applied" },
-  { id: "oa", label: "Assessment" },
+  { id: "oa", label: "Test" },
   { id: "interview", label: "Interview" },
   { id: "offer", label: "Offer" },
 ] as const;
@@ -51,8 +54,9 @@ const midnight = (date: Date) => new Date(date.getFullYear(), date.getMonth(), d
 const daysUntil = (value: string, now: Date) => Math.round((midnight(new Date(value)) - midnight(now)) / 86_400_000);
 
 /**
- * A card's one line: a waiting email, else the next thing to do (`soon`), else how long nothing has happened. A follow-up
- * is worth a line only from its day on; what you wrote yourself, two weeks ahead.
+ * A card's one line: a waiting email, else the next thing to do, else how long nothing has happened. A follow-up is worth a
+ * line only from its day on; what you wrote yourself, two weeks ahead. `soon` is what tells it from the others: not the
+ * app's own follow-up, which every one without an answer has.
  */
 export function cardLine(card: Card, reminders: Reminder[], now = new Date()): { text: string; soon: boolean } {
   if (!isOpen(card.status)) return { text: stageLabel(card.status), soon: false };
@@ -61,7 +65,7 @@ export function cardLine(card: Card, reminders: Reminder[], now = new Date()): {
   const ago = quiet <= 0 ? "Today" : quiet === 1 ? "1 day" : `${quiet} days`;
   const next = reminders.find((item) => item.job_id === card.job_id && (item.kind !== "followup" || card.status === "applied")
     && daysUntil(item.due_at, now) <= (item.kind === "followup" ? 0 : 14));
-  if (next?.kind === "followup") return { text: `${reminderText(next)} · ${ago}`, soon: true };
+  if (next?.kind === "followup") return { text: `${reminderText(next)} · ${ago}`, soon: reminderText(next) !== "Follow up" };
   if (next) {
     const text = reminderText(next);
     if (daysUntil(next.due_at, now) < 0) return { text, soon: true };
@@ -69,12 +73,19 @@ export function cardLine(card: Card, reminders: Reminder[], now = new Date()): {
     if (card.status === "interview" && text === USUAL.interview) return { text: when, soon: true };
     return { text: `${text} ${when.replace(/^To/, "to")}`, soon: true };
   }
-  if (card.next_action_at && daysUntil(card.next_action_at, now) <= 0) return { text: `Follow up · ${ago}`, soon: true };
+  if (card.next_action_at && daysUntil(card.next_action_at, now) <= 0) return { text: `Follow up · ${ago}`, soon: false };
   return { text: ago, soon: false };
 }
 
+/** When something about it is next, in ms: now for a waiting email, never without one. */
+export function nextStep(card: Card, reminders: Reminder[]): number {
+  if (card.has_proposals) return 0;
+  const due = reminders.filter((item) => item.job_id === card.job_id && (item.kind !== "followup" || card.status === "applied")).map((item) => item.due_at);
+  return Math.min(Infinity, ...[...due, ...(card.next_action_at ? [card.next_action_at] : [])].map((at) => Date.parse(at)));
+}
+
 /** What an email says happened: "Ridgeline Capital: an interview". */
-const NEWS: Record<string, string> = { oa: "an assessment", interview: "an interview", offer: "an offer", rejected: "they said no", ghosted: "no answer", applied: "they got your application" };
+const NEWS: Record<string, string> = { oa: "a test", interview: "an interview", offer: "an offer", rejected: "they said no", ghosted: "no answer", applied: "they got your application" };
 export const news = (company: string, status: string): string => `${company}: ${NEWS[status] ?? stageLabel(status).toLowerCase()}`;
 
 export type Change = { id: number; to_status?: string; status?: string; occurred_at: string; state?: string; undoes_event_id?: number | null };

@@ -3,7 +3,7 @@
   import type { Bootstrap } from "./api";
   import type { Acts } from "./finding.svelte";
   import { isNoteKind, type NoteKind } from "./notes/place";
-  import { BARE, externalViewFor, missingPack, navItem, viewEnabled, type AnyView, type NoteId, type NoteLink, type View } from "./workspace";
+  import { BARE, PLAIN, externalViewFor, missingPack, navItem, viewEnabled, type AnyView, type NoteId, type NoteLink, type View } from "./workspace";
   import { activeModules } from "./modules.svelte";
   import Home from "./Home.svelte";
   import PackMissing from "./PackMissing.svelte";
@@ -77,7 +77,7 @@
 
   let home: { askRika: () => void; showModes: () => void } | undefined = $state();
   let find: { handleKey: (event: KeyboardEvent) => boolean } | undefined = $state();
-  let pipeline: { handleKey: (event: KeyboardEvent) => Promise<boolean> } | undefined = $state();
+  let pipeline: { handleKey: (event: KeyboardEvent) => boolean; goesRight: () => boolean } | undefined = $state();
   let math: { handleKey: (event: KeyboardEvent) => boolean } | undefined = $state();
   let profile: { hasUnsavedChanges: () => boolean } | undefined = $state();
   let workshop: { hasUnsavedChanges: () => boolean } | undefined = $state();
@@ -103,6 +103,8 @@
   export function showModes() { home?.showModes(); }
   /** Ctrl + T in full screen in Notes makes another one there; false anywhere else. */
   export async function makeInFull(): Promise<boolean> { return active && (await notes?.makeInFull() ?? false); }
+  /** → belongs to what the page shows, and not to its tabs. */
+  export function goesRight(): boolean { return view === "pipeline" && (pipeline?.goesRight() ?? false); }
   export async function handleKey(event: KeyboardEvent): Promise<boolean> {
     if (!active) return false;
     // "/" asks Rika, who sleeps on home.
@@ -116,7 +118,7 @@
       head.list.toggle();
       return true;
     }
-    if (view === "pipeline") return await pipeline?.handleKey(event) ?? false;
+    if (view === "pipeline") return pipeline?.handleKey(event) ?? false;
     if (view === "math") return math?.handleKey(event) ?? false;
     if (view === "jobs") return find?.handleKey(event) ?? false;
     return false;
@@ -128,7 +130,7 @@
 {#if !BARE.includes(view)}
   <PageHead {view} {place} {title} {trail} {status} {head} {onview} {onpanel} counts={{ queue: workspace?.counts?.queued, pipeline: workspace?.counts?.applications }} onrika={view === "rika" ? undefined : () => rika.show()} />
 {/if}
-<div class="page-body" class:bare={BARE.includes(view)}>
+<div class="page-body" class:bare={BARE.includes(view) || PLAIN.includes(view)}>
 {#key `${isNoteKind(view) ? "notes" : view}:${epoch}:${initialJobId}`}
   {#if !viewEnabled(view, activeModules.enabled, activeModules.views)}
     <!-- Disabled modules never mount or fetch; App redirects such tabs to the atlas. -->
