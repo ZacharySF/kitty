@@ -181,7 +181,8 @@
 </div>
 
 <style>
-  .crate {
+  /* Said three times: it is no pane, as every other thing that opens over the page is (styles.css, Overlays). */
+  .crate.crate.crate {
     position: fixed;
     inset: 0;
     width: 100vw;
@@ -192,8 +193,12 @@
     padding: 0;
     overflow: clip;
     border: 0;
+    border-radius: 0;
     outline: none;
     background: none;
+    box-shadow: none;
+    backdrop-filter: none;
+    animation: none;
     cursor: pointer;
     touch-action: none;
     user-select: none;

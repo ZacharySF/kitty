@@ -9,7 +9,8 @@ import { DEFAULT_BUILD, deepMerge } from "/src/lib/buildCore.ts";
 
 const KEY = "harness.build";
 /** A made-up 1x1 picture, decodable, never a real cover: `createImageBitmap` only needs valid bytes. */
-const COVER_PNG = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="), (c) => c.charCodeAt(0));
+const made = (base64) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+const COVER_PNG = made("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="), WHITE_PNG = made("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGP4DwABAQEAsTj2FAAAAABJRU5ErkJggg==");
 
 /** The cover for the window and the small one for its sleeve. */
 const PICTURES = ["/api/looks/cover", "/api/looks/sleeve"];
@@ -26,6 +27,7 @@ export function createBuildStub(initial = {}) {
     desktopLook: window.__coverStub?.desktopLook ?? null,
     /**
      * A cover theme's kept state: "missing" (default, a 404 until posted), "kept" (served, a made-up picture),
+     * "white" (kept, and white, to be seen on a dark ground),
      * "broken" (served but not a decodable picture, even once "kept"), or "offline" (posting it always refuses).
      * `window.__coverStub` (set by an init script before the page loads) overrides the default per theme.
      */
@@ -65,7 +67,7 @@ export function createBuildStub(initial = {}) {
         const state = stub.covers[theme] ?? "missing";
         // Not kept yet, whether nothing has asked ("missing") or asking always refuses ("offline").
         if (state === "missing" || state === "offline") return new Response(null, { status: 404 });
-        const bytes = state === "broken" ? new TextEncoder().encode("not a picture, made up for the test") : COVER_PNG;
+        const bytes = state === "broken" ? new TextEncoder().encode("not a picture, made up for the test") : state === "white" ? WHITE_PNG : COVER_PNG;
         return new Response(bytes, { status: 200, headers: { "Content-Type": "image/png" } });
       }
       if (PICTURES.includes(path) && method === "POST") {

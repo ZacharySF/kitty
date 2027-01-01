@@ -417,6 +417,25 @@ describe("an album theme swaps its art, figure and loader without a reload", () 
 
 describe("the album themes wear their covers (server/src/looks/covers.rs; here, a fetch never reaches a real network: tests/buildStub.js stands in for it with a made-up 1x1 picture)", () => {
   /** Whether the theme's own art has something painted: a canvas or a picture inside its `.theme-art` layer. */
+  test("c: its cover is seen again after another look was on", async () => {
+    const { page, problems, context } = await harness("c", { covers: { ...KEPT, c: "white" }, reducedMotion: "reduce" });
+    /** Whether the picture itself can be seen: without it the window looks different. */
+    const seen = async () => {
+      const sheet = page.locator('[data-theme-art="c"] canvas').first();
+      await sheet.waitFor();
+      const shown = await page.screenshot();
+      await sheet.evaluate((canvas) => (canvas.style.visibility = "hidden"));
+      const without = await page.screenshot();
+      await sheet.evaluate((canvas) => (canvas.style.visibility = ""));
+      return !shown.equals(without);
+    };
+    assert.ok(await seen(), "the first time");
+    for (const id of ["red", "c", "blossom", "c"]) await switchTheme(page, id);
+    assert.ok(await seen(), "after other looks");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
   const hasArt = (page, id) => page.evaluate((theme) => !!document.querySelector(`[data-theme-art="${theme}"] :is(canvas, img)`), id);
 
   for (const id of ALBUMS) {

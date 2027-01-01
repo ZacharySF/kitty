@@ -8,7 +8,8 @@ export type Canvas = HTMLCanvasElement;
 
 export function canvas(width: number, height = width): { sheet: Canvas; pen: CanvasRenderingContext2D } {
   const sheet = Object.assign(document.createElement("canvas"), { width, height });
-  const pen = sheet.getContext("2d", { willReadFrequently: width * height < 1e6 })!;
+  // Kept off the graphics card: there WebKitGTK shows such a canvas once, and nothing of it when it is put into the page again.
+  const pen = sheet.getContext("2d", { willReadFrequently: true })!;
   pen.imageSmoothingQuality = "high";
   return { sheet, pen };
 }

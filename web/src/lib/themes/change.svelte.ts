@@ -39,6 +39,11 @@ async function move({ put, how }: Change) {
     for (const [name, value] of Object.entries({ x, y, far })) root.style.setProperty(`--spread-${name}`, `${value}px`);
   }
   root.dataset.change = typeof how === "object" ? "spread" : how;
-  await document.startViewTransition(async () => { await put(); await tick(); }).finished;
+  await document.startViewTransition(async () => {
+    await put();
+    await tick();
+    // An art that paints itself once it stands (CRAM's sky) does it now, before anything moves.
+    await new Promise((painted) => setTimeout(painted));
+  }).finished;
   delete root.dataset.change;
 }

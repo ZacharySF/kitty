@@ -7,7 +7,7 @@ const RADIUS = 0.15;
 
 /** Saturn before the band of stars, still, `side` px wide. */
 export function paint(side: number): HTMLCanvasElement {
-  const dots = Math.round(side * Math.min(2, devicePixelRatio || 1)), sheet = Object.assign(document.createElement("canvas"), { width: dots, height: dots }), pen = sheet.getContext("2d")!;
+  const dots = Math.round(side * Math.min(2, devicePixelRatio || 1)), sheet = Object.assign(document.createElement("canvas"), { width: dots, height: dots }), pen = sheet.getContext("2d", { willReadFrequently: true })!;
   const saturn = saturnModel(dots * RADIUS, { ground: GROUND, ink: INK, sweep: SWEEP });
   const left = Math.round(dots / 2 - saturn.cx), top = Math.round(dots / 2 - saturn.cy);
   pen.putImageData(new ImageData(paintBand(dots, dots, { ground: GROUND, ink: INK, accent: SWEEP[0], chat: SWEEP[0] }), dots, dots), 0, 0);
