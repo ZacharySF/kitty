@@ -101,20 +101,16 @@
   async function move(card: Card, stage: string) {
     if (stage === card.status) return;
     cards = cards!.map((item) => (item === card ? { ...item, status: stage } : item));
-    void back(card.job_id);
     await run(async () => {
       const first = stage === "applied";
       await (first ? backToApplied(card.job_id) : setStage(card.job_id, stage));
       return { said: `${card.company_name}: ${stageLabel(stage)}`, undo: () => (first ? setStage(card.job_id, card.status) : api(`/job-tools/${card.job_id}`, { action: "undo" })) };
     });
-    void back(card.job_id);
   }
-  /** The keyboard is at its dot, unless a panel has it. */
-  const back = (job: number) => (open ? undefined : river?.focus(job));
   function close() {
     const was = open;
     open = null;
-    if (was?.kind === "job") void back(was.job);
+    if (was?.kind === "job") void river?.focus(was.job);
   }
 
   /** With nothing pointed at, → goes into the river; ← is the page before this one. */

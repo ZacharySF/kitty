@@ -32,7 +32,7 @@ const localDay = (days) => new Intl.DateTimeFormat("en-CA").format(new Date(Date
 /** Track's river, which stands at once where less motion is asked for. */
 const STILL = { reducedMotion: "reduce" };
 /** A dot, by its company and the stage it stands at. */
-const dot = (page, company, stage) => page.getByRole("region", { name: "Applications" }).getByRole("button", { name: new RegExp(`^${company}.*, ${stage}$`) });
+const dot = (page, company, stage) => page.getByRole("region", { name: "Applications", exact: true }).getByRole("button", { name: new RegExp(`^${company}.*, ${stage}$`) });
 /** Where a dot is: it is drawn, and the button over it lets the pointer through. */
 async function spot(locator) {
   const { x, y, width, height } = await locator.boundingBox();
@@ -48,7 +48,7 @@ describe("Track", () => {
 
   test("the river runs once, a dot says its company, opens by mouse and key, and changes its stage by key and by hand", async () => {
     const { page, problems, context } = await open("pipeline");
-    const river = page.getByRole("region", { name: "Applications" }), number = (word) => river.locator("p").filter({ hasText: word });
+    const river = page.getByRole("region", { name: "Applications", exact: true }), number = (word) => river.locator("p").filter({ hasText: word });
     // All of them set off together: nobody has come anywhere yet.
     await number("14sent").waitFor();
     assert.equal(await number("tests").evaluate((node) => node.classList.contains("none")), true);
@@ -77,7 +77,7 @@ describe("Track", () => {
     await page.keyboard.press("ArrowRight");
     await page.waitForFunction(() => /, (Test|Interview|Offer)$/.test(document.activeElement?.getAttribute("aria-label") ?? ""));
     await page.keyboard.press("Enter");
-    await page.getByRole("complementary").waitFor();
+    await page.getByRole("complementary", { name: /Intern/ }).waitFor();
     await page.keyboard.press("Escape");
     await dot(page, "Vector Forge", "Applied").focus();
     await page.keyboard.press("Shift+ArrowRight");
@@ -208,7 +208,7 @@ describe("Track", () => {
 
   test("Check email without Gmail says how to connect it", async () => {
     const { page, context } = await open("pipeline", { setup: (context) => answer(context, "/mail", () => mailbox({ client_present: false, token_present: false, ready: false })) });
-    await page.getByRole("region", { name: "Applications" }).waitFor();
+    await page.getByRole("region", { name: "Applications", exact: true }).waitFor();
     await more(page, "Check email");
     await page.getByRole("complementary", { name: "Email" }).getByText("config/gmail_client.json").waitFor();
     await context.close();
@@ -230,7 +230,7 @@ describe("Track", () => {
     const { page, problems, context } = await open("pipeline", { viewport: PHONE, touch: true, ...STILL });
     const vector = dot(page, "Vector Forge", "Applied");
     await vector.waitFor();
-    for (const button of await page.getByRole("region", { name: "Applications" }).getByRole("button").all()) {
+    for (const button of await page.getByRole("region", { name: "Applications", exact: true }).getByRole("button").all()) {
       const [x] = await spot(button);
       assert.ok(x > 4 && x < PHONE.width - 4, `a dot stands at ${x}`);
     }

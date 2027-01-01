@@ -36,8 +36,8 @@
   const cell = $derived(Math.max(1, Math.round(2 * (devicePixelRatio.current ?? 1))) / (devicePixelRatio.current ?? 1));
   /** From its beginning to where all of them stand, after a moment in the field; one that goes on; and room for a panel. In ms. */
   const WAIT = 700, RUN = 4000, ON = 1200, ASIDE = 320;
-  /** A picture at rest, in ms. */
-  const TICK = 90;
+  /** A picture at rest, in ms: a dot needs longer for a cell, and each costs the window a whole new one. */
+  const TICK = 180;
   const WORDS = [["sent", "sent"], ["test", "tests"], ["interview", "interviews"], ["offer", "offers"]];
   /** Of a test, an interview and an offer (design lab); a theme that dresses the classes shows its nearest. */
   const COLOURS = ["#8ab6f9", "#f2d06b", "#87cdb0"];
@@ -50,6 +50,8 @@
   let pen = $state.raw<RiverPen>();
   let memory: Memory | undefined;
   const river = $derived(width > beside && height ? layRiver(cards.map((card) => tripOf(card)), { width: width - beside, height, cell }, memory) : null);
+  /** Always in the same order: a button that changes its place among the others loses the keyboard. */
+  const buttons = $derived(river ? [...river.places].sort((a, b) => a.id - b.id) : []);
   const byId = $derived(new Map(cards.map((card) => [card.job_id, card])));
   const lines = $derived(new Map(cards.map((card) => [card.job_id, cardLine(card, reminders)])));
   /** An email waits, or something is due soon. */
@@ -289,7 +291,7 @@
       {#if all || held}<p class:aside class:none={!counts[stop]} class:to={held && held.to === stop && held.from !== stop} style:translate={`${stop ? river.stops[stop] - 8 : river.stops[0] * 0.545}px`}
           >{#if all}{counts[stop]}{/if}<small>{all === 1 ? one : many}</small></p>{/if}
     {/each}
-    {#each river.places as { id, x, y } (id)}
+    {#each buttons as { id, x, y } (id)}
       {@const card = byId.get(id)}
       {#if card}<button type="button" data-pipeline data-own-caret data-job={id} aria-label={`${card.company_name}, ${stageLabel(card.status)}`} aria-current={opened === id ? "true" : undefined}
           tabindex={id === (focused ?? order[0]) ? 0 : -1} style:translate={`${x - 12}px ${y - 12}px`} onfocus={() => (focused = id)} onblur={() => (focused = null)}
