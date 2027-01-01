@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readdirSync, readFileSync} from 'node:fs';
 import {basename, dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {DEFAULT_THEME, THEMES, getTheme} from '../src/lib/themes/catalog.ts';
+import {DEFAULT_THEME, THEMES, getTheme, speedAt} from '../src/lib/themes/catalog.ts';
 import {FOCUS_STYLES, MIN_SURFACE_ALPHA, MOTION_STYLES, SELECTION_STYLES, SURFACE_STYLES} from '../src/lib/themes/contract.ts';
 
 /* WCAG relative luminance and contrast of two opaque hex colours. */
@@ -128,20 +128,18 @@ function assertDistinctData(theme) {
       assert.ok(distance(theme.graph[i], theme.graph[j]) >= 0.07, `${theme.id}: data colours ${theme.graph[i]} and ${theme.graph[j]} are too close`);
 }
 
-test('SPEED is the light theme: ink on watercolour paper, crimson accent, teal structure', () => {
-  const speed = getTheme('speed');
-  assert.equal(speed.label, 'SPEED');
-  assert.equal(speed.scheme, 'light');
-  assert.equal(speed.surface.style, 'paper');
-  assert.equal(speed.focus, 'bracket');
-  const {roles} = speed;
-  assert.ok(luminance(roles.void) > 0.7 && luminance(roles.panel) > 0.8, 'a light ground and light panels');
-  // Text, and the crimson the motif sets labels in, pass AA on the panels and on the bare paper.
-  for (const role of ['ink', 'mute', 'dim', 'signal', 'danger', 'go'])
-    for (const ground of ['panel', 'void', 'inset', 'raised'])
-      assert.ok(contrast(roles[role], roles[ground]) >= 4.5, `${role} on ${ground} ${contrast(roles[role], roles[ground]).toFixed(2)}`);
-  assert.ok(distance(roles.signal, roles.structure) >= 0.15, 'crimson accent apart from the teal structure');
-  assertDistinctData(speed);
+test('SPEED is the dark sleeve by night, the light one by day, and its words read all the way between', () => {
+  const [night, day] = [speedAt(0), speedAt(1)];
+  assert.deepEqual([night.scheme, day.scheme], ['dark', 'light']);
+  assert.ok(luminance(night.roles.void) < 0.02 && luminance(day.roles.void) > 0.8, 'a dark ground and a light one');
+  assert.deepEqual(night.graph, day.graph, 'the same six by day and by night');
+  for (let step = 0; step <= 100; step += 1) {
+    const light = step / 100, {roles, one} = speedAt(light);
+    // A word changes over in a moment in the middle, not all along.
+    if (Math.abs(light - 0.5) < 0.05) continue;
+    for (const role of ['ink', 'mute']) assert.ok(contrast(roles[role], roles.void) >= 4.5, `${role} at ${light}: ${contrast(roles[role], roles.void).toFixed(2)}`);
+    assert.ok(contrast(one.ink, one.fill) >= 4.5, `the button at ${light}`);
+  }
 });
 
 test('c wears its own cover behind every page: Black\'s convention on near-black glass, a blood-red danger', () => {
@@ -160,58 +158,24 @@ test('c wears its own cover behind every page: Black\'s convention on near-black
   assertDistinctData(c);
 });
 
-test('red is stark: square flat black blocks, paper-white ink, one blood-red accent', () => {
-  const red = getTheme('red');
-  assert.equal(red.label, 'red');
-  assert.equal(red.surface.style, 'flat');
-  assert.equal(red.surface.radius, 0);
-  const {roles} = red;
-  assert.ok(luminance(roles.panel) < 0.01, 'black surfaces');
-  assert.ok(chroma(roles.ink) < 0.03 && chroma(roles.mute) < 0.03 && chroma(roles.structure) < 0.03, 'ink and structure stay black and white');
-  // The one accent: every saturated role is the same blood red.
-  const saturated = Object.values(roles).filter((color) => chroma(color) >= 0.1);
-  assert.ok(saturated.length >= 1 && new Set(saturated).size === 1, `one accent, not ${[...new Set(saturated)]}`);
-  for (const role of ['ink', 'mute', 'dim']) assert.ok(contrast(roles[role], roles.panel) >= 4.5, role);
-  assertDistinctData(red);
-});
-
 /* OKLab hue in degrees, for "this colour reads as green / pink / blue" checks. */
 const hue = (hex) => {
   const [, a, b] = oklab(hex);
   return (Math.atan2(b, a) * 180) / Math.PI;
 };
 
-test('pretti, BloodLuxe and half blood keep six distinct data colours and AA text on their panels', () => {
-  for (const id of ['pretti', 'bloodluxe', 'halfblood']) {
-    const theme = getTheme(id);
-    assert.equal(theme.id, id, `${id} is in the catalog`);
-    const {roles, graph} = theme;
-    for (let i = 0; i < graph.length; i += 1)
-      for (let j = i + 1; j < graph.length; j += 1)
-        assert.ok(distance(graph[i], graph[j]) >= 0.07, `${id}: data colours ${graph[i]} and ${graph[j]} are too close`);
-    for (const role of ['ink', 'mute', 'dim']) assert.ok(contrast(roles[role], roles.panel) >= 4.5, `${id} ${role} on panel`);
-    if (id === 'bloodluxe') {
-      // BloodLuxe follows Black's rule too: signal, go, caution and reference are the ink on purpose; only danger is a colour.
-      for (const role of ['signal', 'go', 'caution', 'reference']) assert.equal(roles[role], roles.ink, role);
-      assert.notEqual(roles.danger, roles.ink, 'danger is still its own colour');
-    } else {
-      // Status colours stay apart (BloodLuxe is handled above: its accent is itself blood red, so danger shares its hue).
-      for (const [a, b] of [['signal', 'go'], ['go', 'caution'], ['caution', 'danger'], ['go', 'danger']])
-        assert.ok(distance(roles[a], roles[b]) >= 0.08, `${id}: ${a} and ${b} read alike`);
-    }
+test('the album themes wear their covers behind every page: words on glass read, the one button too, and only danger is a colour of meaning', () => {
+  for (const id of ['speed', 'c', 'red', 'pretti', 'bloodluxe', 'halfblood']) {
+    const {roles, graph, surface, through, wears, one} = getTheme(id);
+    assert.equal(surface.style, 'glass', id);
+    assert.ok(through.smoke >= 50 && through.veil >= 40 && wears, id);
+    for (const role of ['ink', 'mute', 'dim']) assert.ok(contrast(roles[role], roles.panel) >= 4.5, `${id} ${role} on a panel`);
+    assert.ok(contrast(one.ink, one.fill) >= 4.5, `${id}: the button`);
+    for (const role of ['signal', 'go', 'caution', 'reference']) assert.equal(roles[role], roles.ink, `${id} ${role}`);
+    assert.equal(new Set(graph).size, 6, `${id}: six data colours`);
+    // SPEED's own are close: mint, teal and sage, as its cover is.
+    if (id !== 'speed') assertDistinctData(getTheme(id));
   }
-});
-
-test('pretti is glossy graffiti glass: acid green accent, magenta and purple data, a dark vignette ground', () => {
-  const {roles, graph, surface, focus, motion, scheme} = getTheme('pretti');
-  assert.equal(scheme, 'dark');
-  assert.equal(surface.style, 'glass');
-  assert.equal(focus, 'glow');
-  assert.equal(motion, 'fluid');
-  assert.ok(hue(roles.signal) > 100 && hue(roles.signal) < 150, `accent ${roles.signal} is acid green`);
-  assert.ok(graph.some((color) => hue(color) > -20 && hue(color) < 10), 'a magenta/pink data colour');
-  assert.ok(graph.some((color) => hue(color) < -50 && hue(color) > -100), 'a purple data colour');
-  assert.ok(luminance(roles.void) < 0.02, 'a dark ground');
 });
 
 test('BloodLuxe wears its own cover behind every page: a dark glass theme with blood red, royal blue and grass green', () => {
@@ -223,17 +187,6 @@ test('BloodLuxe wears its own cover behind every page: a dark glass theme with b
   assert.ok(hue(one.fill) > 0 && hue(one.fill) < 40, `the one button ${one.fill} is blood red (the cover's title)`);
   assert.ok(graph.some((color) => hue(color) > -110 && hue(color) < -70), 'a royal blue data colour');
   assert.ok(graph.some((color) => hue(color) > 120 && hue(color) < 150), 'a grass green data colour');
-});
-
-test('half blood is flat heraldic colour on an ultramarine field with a sun-orange accent', () => {
-  const {roles, graph, surface, scheme} = getTheme('halfblood');
-  assert.equal(scheme, 'dark');
-  assert.equal(surface.style, 'flat');
-  assert.deepEqual(surface.alpha, {panel: 100, inset: 100, raised: 100});
-  assert.ok(hue(roles.void) < -70 && hue(roles.void) > -110 && chroma(roles.void) > 0.15, `field ${roles.void} is ultramarine`);
-  assert.ok(hue(roles.signal) > 50 && hue(roles.signal) < 80, `accent ${roles.signal} is sun orange`);
-  assert.ok(graph.some((color) => hue(color) > 120 && hue(color) < 150), 'a grass green data colour');
-  assert.ok(graph.some((color) => hue(color) < -90 && hue(color) > -120 && luminance(color) > 0.4), 'a pale moon blue data colour');
 });
 
 test('theme art runs no live SVG filters or filtered data-URI tiles; each painted source has its WebP', () => {

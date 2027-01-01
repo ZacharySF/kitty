@@ -3,6 +3,7 @@
   import { SvelteSet } from "svelte/reactivity";
   import Icon from "./Icon.svelte";
   import { currentTheme, THEME_EVENT } from "./themes";
+  import { wardrobe } from "./themes/wardrobe.svelte";
   import { getTheme } from "./themes/catalog";
   import { useWorkspaceContext } from "./workspaceContext.svelte";
   import { togglePanelFullscreen } from "./panelFullscreen";
@@ -128,7 +129,10 @@
   const eventOf = $derived(new Map(records.data.events.map((event) => [eventKey(event), event])));
   const taskOf = $derived(new Map(records.tasks.map((task) => [taskKey(task), task])));
   /** A thing's colour: its class's, else (an event) its own or its calendar's; a to-do without a class is grey. */
-  const paint = (event: Pick<CalendarEvent, "calendar_id" | "subject_id" | "color">) => itemPaint(event, records.data.calendars, records.data.subjects).color;
+  const paint = (event: Pick<CalendarEvent, "calendar_id" | "subject_id" | "color">) => {
+    const { color, subject } = itemPaint(event, records.data.calendars, records.data.subjects);
+    return subject ? color : wardrobe.tint(color);
+  };
   const grey = $derived(theme.roles.dim);
   const colorOf = (thing: CalendarEvent | CalendarTask) => "start" in thing ? hexOf(paint(thing), theme.graph) : subjectOf(thing, records.data.subjects)?.color ?? grey;
   /** What is written in the line at the foot. */

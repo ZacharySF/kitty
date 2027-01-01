@@ -34,9 +34,6 @@ export const readStar = ([ra, dec, magnitude, kelvin]: Row): Star => ({
   colour: tint(kelvin),
 });
 
-/** Greenwich mean sidereal time at `ms` since 1970, in radians: how far the sky has turned. */
-export const sidereal = (ms: number): number => ((280.46061837 + 360.98564736629 * (ms / 86400000 + 2440587.5 - 2451545)) % 360) * RAD;
-
 export const lens = (width: number, height: number): Lens => ({ width, height, scale: width / 2 / Math.tan((WIDE * RAD) / 4) });
 
 /**

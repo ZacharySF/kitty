@@ -388,8 +388,9 @@ Stage 1: done.
   and never overwrites or deletes. API: `GET /api/quick-notes[/:id]`,
   `POST /api/quick-notes/{create,save,delete}`. `/#quick-note[/<id>]` renders a
   single note; the desktop shell opens only that same-origin route as a transparent,
-  undecorated, always-on-top window (from the page, the tray's "New quick note" or
-  `kitty-workspace --quick-note`), with the main window's navigation guard and no IPC.
+  undecorated, always-on-top window (from the page), with the main window's navigation guard
+  and no IPC. The tray's "New quick note" and `kitty-workspace --quick-note` bring one such
+  window and put it away (`desktop/src/note.rs`).
 - The interface is specified in `docs/design-decisions.md`, sections **One window** and
   **Softer**. Aspire draws on a canvas graph (`web/src/lib/graph.ts`). Browser checks run with
   `PLAYWRIGHT_BROWSERS_PATH=<browser-store-path> PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=true node --test web/tests/<name>.browser.test.mjs`;

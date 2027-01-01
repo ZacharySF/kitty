@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { longDay } from "../classes/meeting";
+  import { wardrobe } from "../themes/wardrobe.svelte";
   import { still } from "../motion";
   import { watchPen } from "../ink/nativePen";
   import { drawn } from "./drawn.svelte";
@@ -36,7 +37,7 @@
   let on = $state(0);
   const pages = $derived(drawn.here), at = $derived(Math.max(0, pages.findIndex((one) => one.id === on))), now = $derived<DrawnPage | undefined>(pages[at]);
   const place = $derived(along(pages.length, height)), long = $derived(longOf(pages.map((one) => one.ink)));
-  const colours = $derived(new Map(drawn.classes.map((one) => [one.id, one])));
+  const colours = $derived(new Map(wardrobe.dress(drawn.classes).map((one) => [one.id, one])));
   const left = $derived(Math.max(230, 448 - Math.max(0, 1536 - width))), wide = $derived(Math.max(120, Math.min(WIDE, width - left - 48))), high = $derived((wide * HIGH) / WIDE), top = $derived(Math.max(8, (height - high - 35) / 2));
   const name = $derived(now ? (now.subject_id !== null && colours.get(now.subject_id)?.name) || (now.title === "Untitled page" ? "" : shownTitle(now.title)) : ""), day = $derived(now ? longDay(dayOfPage(now)) : "");
 
