@@ -1,4 +1,5 @@
 import zones from "./zones.json" with { type: "json" };
+import { choices, type Kind } from "../settings/words.ts";
 
 /** Where the sky is seen from. */
 export type Place = { name: string; latitude: number; longitude: number };
@@ -26,3 +27,14 @@ export function placeOf(text: string, zone: string): Place | null {
   const found = Object.keys(CITIES).find((name) => name.toLowerCase().replaceAll("_", " ") === wanted || cityOf(name).toLowerCase() === wanted);
   return found ? inZone(found) : null;
 }
+
+const cities = choices(Object.keys(CITIES).map((zone) => ({ value: zone, label: cityOf(zone) })), (typed) => placeOf(typed, "")?.name ?? null);
+/** The same as a word to write over: a city by its first letters, or a latitude and a longitude. */
+export const PLACE: Kind<string> = {
+  say: (name) => name,
+  read(typed, now) {
+    const meant = cities.read(typed, now);
+    return meant && { ...meant, value: cityOf(meant.value) };
+  },
+  can: "a city, or a latitude and a longitude",
+};

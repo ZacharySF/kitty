@@ -1,7 +1,8 @@
-// Settings: ten short pages beside a list of them, in the real app over the disposable synthetic workspace.
+// Settings: ten short pages beside a list of them, all in words that are written over, in the real app over the disposable synthetic workspace.
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { DESKTOP, PHONE, prefIs, startApp } from "./app.mjs";
+import { doIt, says, turn, writeOver } from "./settingsWords.mjs";
 
 const PAGES = ["Look", "Modules", "Notifications", "Rika", "Accounts", "Keys", "Devices and apps", "Agents", "Backup", "Advanced"];
 let app;
@@ -15,6 +16,8 @@ after(() => app?.stop());
 const index = (page) => page.getByRole("navigation", { name: "Settings pages" });
 const current = async (page) => (await index(page).locator('[aria-current="page"]').textContent()).trim();
 const group = (page, name) => page.getByRole("region", { name, exact: true });
+/** One of Settings' words by its name. */
+const word = (page, name) => page.getByLabel(name, { exact: true });
 const shows = (page, slug) => page.locator(`[data-settings-page="${slug}"]`).waitFor();
 /** Answers `path` from `json` (or `json(body)` for a POST) and returns the POST bodies. */
 async function serve(context, path, json) {
@@ -61,7 +64,7 @@ describe("the pages", () => {
   });
 
   for (const [name, viewport] of [["a desktop window", DESKTOP], ["a phone", PHONE]])
-    test(`in ${name} nothing scrolls sideways, controls end on one line and the app is called rika!`, async () => {
+    test(`in ${name} nothing scrolls sideways and the app is called rika!`, async () => {
       const { page, problems, context } = await open("settings", { viewport });
       await index(page).waitFor();
       for (const name of PAGES) {
@@ -71,14 +74,9 @@ describe("the pages", () => {
         await page.waitForTimeout(400);
         const found = await page.locator("[data-settings-page]").evaluate((body) => ({
           wide: body.scrollWidth > body.clientWidth,
-          // Every control group ends at its card's padding.
-          ragged: [...body.querySelectorAll(".set-row > .set-end")].filter((end) => end.getClientRects().length).filter((end) => {
-            const row = end.parentElement;
-            return Math.abs(row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight) - end.getBoundingClientRect().right) > 1.5;
-          }).map((end) => end.parentElement.textContent.trim().slice(0, 40)),
           kitty: /\bkitty\b/.test(body.innerText),
         }));
-        assert.deepEqual(found, { wide: false, ragged: [], kitty: false }, name);
+        assert.deepEqual(found, { wide: false, kitty: false }, name);
         // The page's name is in reach in the list even where the list scrolls.
         const [item, list] = [await index(page).locator("[aria-current]").boundingBox(), await index(page).boundingBox()];
         assert.ok(item.x >= list.x - 1 && item.x + item.width <= list.x + list.width + 1, `${name} is scrolled out of the list`);
@@ -89,21 +87,59 @@ describe("the pages", () => {
 });
 
 describe("what they do", () => {
-  test("Look: a theme and the switches apply at once; Choose themes picks which are offered", async () => {
+  test("by the keyboard alone: a word is written over, left, taken and taken back", async () => {
+    const { page, problems, context, prefs } = await open("settings/look", { build: { ui: { appearance: { density: "compact", motion: "full" } } } });
+    const letters = word(page, "Letters"), motion = word(page, "Motion");
+    await letters.waitFor();
+    assert.equal(await letters.getAttribute("role"), "combobox");
+    assert.equal(await letters.evaluate((field) => document.getElementById(field.getAttribute("aria-describedby")).textContent), "standard or larger");
+    // The arrows go from word to word; Enter begins, and the other value is offered.
+    await word(page, "Theme").focus();
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Letters");
+    const size = () => letters.evaluate((field) => parseFloat(getComputedStyle(field).fontSize));
+    const before = await size();
+    await page.keyboard.press("Enter");
+    await page.locator(".word.marked").getByText("standard larger").waitFor();
+    await page.keyboard.press("Enter");
+    await says(letters, "larger");
+    await prefIs(() => prefs.ui?.appearance?.density, "comfortable", "the letters are not saved");
+    await page.waitForFunction((before) => parseFloat(getComputedStyle(document.activeElement).fontSize) > before * 1.1, before);
+    // As few letters as make it clear; Escape leaves it as it was.
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.type("li");
+    await page.locator(".word.marked").getByText("lively").waitFor();
+    await page.keyboard.press("Escape");
+    await says(motion, "calm");
+    // What fits nothing changes nothing, and Enter offers the nearest.
+    await page.keyboard.type("xalm");
+    await page.keyboard.press("Enter");
+    await page.locator(".word.marked").getByText("calm calm").waitFor();
+    await page.keyboard.press("Escape");
+    await page.keyboard.type("off");
+    await page.keyboard.press("Tab");
+    await prefIs(() => prefs.ui.appearance.motion, "reduced", "leaving the word did not take it");
+    // The last change first.
+    await page.keyboard.press("Control+z");
+    await prefIs(() => prefs.ui.appearance.motion, "full", "Ctrl Z did not take the motion back");
+    await page.keyboard.press("Control+z");
+    await says(letters, "standard");
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test("Look: a theme is found by its letters and applies at once; under more, which ones Ctrl Y goes through", async () => {
     const { page, problems, context, prefs } = await open("settings/look", { setup: (context) => serve(context, "/packs", { version: "1", index: {}, packs: [] }) });
-    const offered = page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio");
-    await offered.first().waitFor();
-    const before = await offered.count();
-    await page.getByRole("switch", { name: "Theme ornaments" }).click();
-    await prefIs(() => prefs.ui?.appearance?.motif, false, "the ornaments switch is not saved");
-    await page.getByRole("button", { name: "Choose themes" }).click();
-    const kept = page.getByRole("group", { name: "Themes to keep" });
-    const nord = kept.getByRole("checkbox", { name: "Nord" });
-    const was = await nord.isChecked();
-    await nord.click();
-    await page.waitForFunction((was) => document.querySelector('input[name="look-kept"][value="nord"]').checked !== was, was);
-    await page.getByRole("button", { name: "Done" }).click();
-    assert.equal(await offered.count(), before + (was ? -1 : 1));
+    await turn(word(page, "Theme ornaments"));
+    await prefIs(() => prefs.ui?.appearance?.motif, false, "the ornaments are not saved");
+    await writeOver(word(page, "Theme"), "nor");
+    await page.waitForFunction(() => document.documentElement.dataset.theme === "nord");
+    await prefIs(() => prefs.ui.themes.installed.includes("nord"), true, "a theme that is worn is not kept");
+    await page.getByRole("button", { name: "more", exact: true }).click();
+    const nord = word(page, "Nord");
+    await says(nord, "on");
+    await turn(nord);
+    await prefIs(() => prefs.ui.themes.installed.includes("nord"), false, "the theme is still kept");
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -119,56 +155,62 @@ describe("what they do", () => {
     });
     const rows = group(page, "Apps").getByRole("listitem");
     await rows.nth(1).waitFor();
-    assert.match(await rows.nth(0).innerText(), /^Old plugin\s+No longer supported\s+Revoke$/);
-    assert.match(await rows.nth(1).innerText(), /^Firefox\s+Can capture notes and page snapshots\s+Revoke$/);
-    page.once("dialog", (dialog) => void dialog.accept());
-    await page.getByRole("button", { name: "Revoke Old plugin" }).click();
+    assert.match(await rows.nth(0).innerText(), /^Old plugin no longer supported, revoke$/);
+    assert.match(await rows.nth(1).innerText(), /^Firefox can capture notes and page snapshots, revoke$/);
+    const revoke = page.getByRole("button", { name: "Revoke Old plugin" });
+    await revoke.click();
+    await rows.nth(0).getByText("It loses access at once and has to pair again.").waitFor();
+    assert.equal(await rows.count(), 2, "one press revoked it");
+    await revoke.press("Enter");
     await page.getByText("Old plugin").waitFor({ state: "detached" });
     assert.equal(await rows.count(), 1);
     assert.deepEqual(problems, []);
     await context.close();
   });
 
-  test("Modules: one switch each; Save and Discard show only with a change", async () => {
-    const { page, problems, context } = await open("settings/modules");
+  test("Modules: on or off, each saved at once, one after the other", async () => {
+    let configured = ["workspace", "math", "brain"];
+    const module = (id, label) => ({ id, label, description: label, packs: [] });
+    const state = () => ({ available: [module("workspace", "Workspace"), module("math", "Math"), module("brain", "Brain")], configured, enabled: ["workspace", "math", "brain"],
+      restart_required: configured.length !== 3, external: { installed: [] } });
+    let posts;
+    const { page, problems, context } = await open("settings/modules", { setup: async (context) => {
+      await serve(context, "/packs", { version: "1", index: {}, packs: [] });
+      posts = await serve(context, "/modules", (body) => { if (body) configured = body.enabled; return state(); });
+    } });
     const modules = group(page, "Modules");
-    const math = modules.getByRole("switch", { name: "Math", exact: true });
-    await math.waitFor();
-    assert.equal(await modules.getByRole("button", { name: "Save" }).count(), 0);
-    const before = await math.getAttribute("aria-checked");
-    // The name turns the switch too.
-    await modules.getByText("Math", { exact: true }).click();
-    assert.notEqual(await math.getAttribute("aria-checked"), before);
-    assert.equal(await modules.getByRole("button", { name: "Save" }).isEnabled(), true);
-    // The choice survives a look at another page.
-    await index(page).getByRole("link", { name: "Keys" }).click();
-    await index(page).getByRole("link", { name: "Modules" }).click();
-    assert.notEqual(await math.getAttribute("aria-checked"), before);
-    await modules.getByRole("button", { name: "Discard" }).click();
-    assert.equal(await math.getAttribute("aria-checked"), before);
-    assert.equal(await modules.getByRole("button", { name: "Save" }).count(), 0);
+    // The second is pressed while the first may still be on its way.
+    await turn(word(modules, "Math"));
+    await turn(word(modules, "Brain"));
+    await modules.getByRole("status").filter({ hasText: "Restart rika! to finish" }).waitFor();
+    for (let tries = 0; posts.length < 2; tries += 1) { assert.ok(tries < 100, "a change was lost"); await page.waitForTimeout(50); }
+    assert.deepEqual(posts.map((post) => post.enabled), [["workspace", "brain"], ["workspace"]]);
+    await says(word(modules, "Math"), "off");
+    await says(word(modules, "Workspace"), "on");
     assert.deepEqual(problems, []);
     await context.close();
   });
 
-  test("Notifications: quiet hours are a switch and two times; a cleared time comes back", async () => {
+  test("Notifications: quiet hours are written as people say them; what is no time changes nothing", async () => {
     const { page, problems, context, prefs } = await open("settings/notifications", { build: { ui: { notifications: { quiet: { enabled: false, from: 1320, to: 450, let_calendar: true, digest: true } } } } });
-    const quiet = page.getByRole("switch", { name: "Quiet hours" });
+    const quiet = word(page.locator('[data-settings-page]'), "Quiet hours").last();
     await quiet.waitFor();
-    assert.equal(await page.getByLabel("Quiet from").count(), 0);
-    await quiet.click();
-    await page.getByLabel("Quiet from").fill("23:15");
+    assert.equal(await word(page, "Quiet from").count(), 0);
+    await turn(quiet);
+    await writeOver(word(page, "Quiet from"), "11:15");
     await prefIs(() => prefs.ui?.notifications?.quiet, { enabled: true, from: 1395, to: 450, let_calendar: true, digest: true }, "the hours are not saved");
-    await page.getByLabel("Quiet until").fill("");
-    assert.equal(await page.getByLabel("Quiet until").inputValue(), "07:30");
-    await page.getByRole("switch", { name: "Let calendar events through" }).click();
-    await prefIs(() => prefs.ui.notifications.quiet.let_calendar, false, "the calendar switch is not saved");
-    await page.getByRole("switch", { name: "System alerts" }).waitFor();
+    await says(word(page, "Quiet from"), "11:15 pm");
+    await writeOver(word(page, "Quiet until"), "soon");
+    await page.keyboard.press("Escape");
+    await says(word(page, "Quiet until"), "7:30 am");
+    await turn(word(page, "Let calendar events through"));
+    await prefIs(() => prefs.ui.notifications.quiet.let_calendar, false, "the calendar's word is not saved");
+    await word(page, "Alerts outside the window").waitFor();
     assert.deepEqual(problems, []);
     await context.close();
   });
 
-  test("Rika: only what the chosen provider needs; pressing Save is the approval", async () => {
+  test("Rika: only what the chosen provider needs; what costs money is said while it is changed", async () => {
     const brain = { provider: "omp", models: { fast: "", standard: "", deep: "" }, model: "", thinking: "low", thinking_levels: ["low"], defaults: { fast: "a", standard: "b", deep: "c" }, omp_installed: false };
     const status = { configured: false, model: "", models: [{ id: "x/one", name: "One", prompt_price: "0.000001", completion_price: "0.000002" }], max_output_tokens: 2048, routing: "latency",
       daily_budget_usd: 1, spent_today: 0, revision: 4, rika_tiers: { fast: "", standard: "", deep: "" }, rika_tier_defaults: { fast: "f", standard: "s", deep: "d" } };
@@ -182,25 +224,31 @@ describe("what they do", () => {
     } });
     const model = group(page, "Model");
     await model.getByRole("alert").filter({ hasText: "omp is not installed" }).waitFor();
-    assert.equal(await model.getByLabel("Key", { exact: true }).count(), 0);
-    await model.getByRole("button", { name: "OpenRouter" }).click();
-    await model.getByLabel("Key", { exact: true }).waitFor();
+    assert.equal(await word(model, "OpenRouter key").count(), 0);
+    const bills = model.getByText("OpenRouter bills every request up to the limit.");
+    await word(model, "Thinks with").click();
+    await bills.waitFor();
+    await page.keyboard.press("Enter");
+    const key = word(model, "OpenRouter key");
+    await key.waitFor();
     assert.equal(thinks[0].provider, "openrouter");
-    assert.equal(await model.getByRole("button", { name: "Save" }).count(), 0, "Save shows with nothing to save");
-    await model.getByLabel("Key", { exact: true }).fill("sk-synthetic-0001");
-    await model.getByLabel("Daily limit").fill("2.5");
-    await model.getByRole("button", { name: "Save" }).click();
-    await model.getByRole("button", { name: /^Sav/ }).waitFor({ state: "detached" });
-    assert.deepEqual(saved, [{ revision: 4, model: "", routing: "latency", max_output_tokens: 2048, daily_budget_usd: 2.5, rika_tiers: { fast: "", standard: "", deep: "" }, key: "sk-synthetic-0001", confirmed: true }]);
-    assert.equal(await model.getByLabel("Key", { exact: true }).inputValue(), "", "the key stays on the page");
-    // Removing the key asks first.
-    page.once("dialog", (dialog) => void dialog.dismiss());
-    await model.getByRole("button", { name: "Remove OpenRouter key" }).click();
-    assert.equal(saved.length, 1);
-    page.once("dialog", (dialog) => void dialog.accept());
-    await model.getByRole("button", { name: "Remove OpenRouter key" }).click();
-    await page.waitForTimeout(200);
-    assert.deepEqual(saved[1], { revision: 5, remove_key: true, confirmed: true });
+    assert.equal(await bills.count(), 0, "the sentence stays after the change");
+    await writeOver(key, "sk-synthetic-0001");
+    await model.getByRole("button", { name: "Remove OpenRouter key" }).waitFor();
+    assert.equal(await key.inputValue(), "", "the key stays on the page");
+    await writeOver(word(model, "Daily limit"), "$2.5");
+    await says(word(model, "Daily limit"), "2.50 dollars");
+    for (let tries = 0; saved.length < 2; tries += 1) { assert.ok(tries < 100, "the limit was not sent"); await page.waitForTimeout(50); }
+    assert.deepEqual(saved, [{ revision: 4, key: "sk-synthetic-0001", confirmed: true }, { revision: 5, daily_budget_usd: 2.5, confirmed: true }]);
+    // Removing the key says what that does first.
+    const remove = model.getByRole("button", { name: "Remove OpenRouter key" });
+    await remove.click();
+    await model.getByText("Rika can't answer with OpenRouter until you add one again.").waitFor();
+    await page.keyboard.press("Escape");
+    assert.equal(saved.length, 2);
+    await doIt(remove);
+    for (let tries = 0; saved.length < 3; tries += 1) { assert.ok(tries < 100, "the key was not removed"); await page.waitForTimeout(50); }
+    assert.deepEqual(saved[2], { revision: 5, remove_key: true, confirmed: true });
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -211,26 +259,27 @@ describe("what they do", () => {
     const maya = email.getByRole("listitem", { name: /Re: Onsite interview: pick a time/ });
     await maya.getByRole("button", { name: /Maya Chen/ }).click();
     await maya.getByRole("textbox").waitFor();
-    assert.equal(await maya.getByRole("button", { name: "Send", exact: true }).count(), 1);
+    assert.equal(await maya.getByRole("button", { name: "send", exact: true }).count(), 1);
+    await page.getByRole("button", { name: "more", exact: true }).click();
     const learned = group(page, "Learned shortcuts").getByRole("listitem").filter({ hasText: "Add card" }).first();
-    assert.match(await learned.innerText(), /Without a model, used \d+ times/);
+    assert.match(await learned.innerText(), /without a model, used \d+ times/);
     assert.deepEqual(problems, []);
     await context.close();
   });
 
-  test("Accounts: each service is a row with one action", async () => {
+  test("Accounts: each service is a line with what can be done", async () => {
     const { page, problems, context } = await open("settings/accounts");
     const signedIn = group(page, "Signed in");
-    await signedIn.locator('[data-provider="slack"]').getByRole("button", { name: "Set up" }).click();
-    await signedIn.getByLabel("Client ID").waitFor();
+    await signedIn.locator('[data-provider="slack"]').getByRole("button", { name: "Set up Slack" }).click();
+    await word(signedIn, "Slack client ID").waitFor();
     await signedIn.getByRole("button", { name: "Connect Google" }).waitFor();
-    assert.equal(await signedIn.getByRole("link", { name: "Setup guide" }).getAttribute("target"), "_blank");
-    await group(page, "Job sites").getByRole("switch", { name: "Workday grant" }).waitFor();
+    assert.equal(await signedIn.getByRole("link", { name: "setup guide" }).getAttribute("target"), "_blank");
+    await group(page, "Job sites").getByRole("combobox", { name: "Workday" }).waitFor();
     assert.deepEqual(problems, []);
     await context.close();
   });
 
-  test("Keys: a value is sent once and never shown; Remove asks", async () => {
+  test("Keys: a value is sent once and never shown; remove says what it does first", async () => {
     const key = { name: "GITHUB", label: "GitHub token", env: "GITHUB_TOKEN", custom: false, set: false, backend: null, in_file: false, error: null };
     const reply = () => ({ keys: [key], keyring: true, keyring_label: "Keyring", store: "keyring", account_passwords: { count: 0, in_file: 0 }, warnings: [] });
     let sets;
@@ -241,36 +290,42 @@ describe("what they do", () => {
       removes = await serve(context, "/keys/remove", () => { Object.assign(key, { set: false, backend: null }); return reply(); });
     } });
     const row = page.locator('[data-key="GITHUB"]');
-    await row.getByRole("button", { name: "Set GitHub token" }).click();
+    const token = word(row, "GitHub token");
+    await token.click();
     await page.keyboard.type("ghp_synthetic");
+    assert.ok(!(await row.innerText()).includes("ghp_"), "the key is shown while it is written");
     await page.keyboard.press("Enter");
-    await row.getByText("OS keyring").waitFor();
+    const remove = row.getByRole("button", { name: "Remove GitHub token" });
+    await remove.waitFor();
+    assert.match(await row.innerText(), /set/);
     assert.deepEqual(sets, [{ name: "GITHUB", value: "ghp_synthetic" }]);
     assert.ok(!(await page.content()).includes("ghp_synthetic"));
-    page.once("dialog", (dialog) => void dialog.accept());
-    await row.getByRole("button", { name: "Remove GitHub token" }).click();
-    await row.getByText("Not set").waitFor();
+    await remove.click();
+    await row.getByText("What uses it stops working until it is set again.").waitFor();
+    await page.keyboard.press("Enter");
+    await remove.waitFor({ state: "detached" });
     assert.deepEqual(removes, [{ name: "GITHUB" }]);
     assert.deepEqual(problems, []);
     await context.close();
   });
 
-  test("Agents: the demo's rules in words, its sessions, and the rules behind More", async () => {
+  test("Agents: the demo's rules in words, its sessions, and the rules under more", async () => {
     const { page, problems, context } = await open("settings/agents");
     const may = group(page, "What agents may do").getByRole("listitem");
     await may.first().waitFor();
-    assert.deepEqual((await may.first().innerText()).split("\n").filter(Boolean), ["Notes", "codex: read only", "Read and write"]);
-    assert.match(await may.filter({ hasText: "Email" }).innerText(), /No access/);
+    assert.equal((await may.first().innerText()).trim(), "Notes read and write, codex read only");
+    assert.match(await may.filter({ hasText: "Email" }).innerText(), /no access/);
     await group(page, "Sessions").getByRole("button", { name: "omp-3f2a91c4" }).click();
     const drawer = page.getByRole("dialog", { name: "omp-3f2a91c4" });
     await drawer.getByRole("list", { name: "Journal" }).waitFor();
     await drawer.getByRole("button", { name: "Close session" }).click();
-    const more = group(page, "More");
-    assert.equal(await more.getByRole("textbox").isVisible(), false);
-    await more.getByText("More", { exact: true }).click();
-    await more.getByRole("button", { name: "Simulate" }).click();
+    assert.equal(await page.getByRole("textbox", { name: "Rules (YAML)" }).count(), 0);
+    await page.getByRole("button", { name: "more", exact: true }).click();
+    const rules = group(page, "Rules");
+    await rules.getByRole("textbox", { name: "Rules (YAML)" }).waitFor();
+    await rules.getByRole("button", { name: "Simulate" }).click();
     await group(page, "Simulation").getByText("256 replayed, no decision changes").waitFor();
-    assert.equal(await more.getByRole("button", { name: "Apply", exact: true }).isDisabled(), true);
+    assert.equal(await rules.getByRole("button", { name: "Apply", exact: true }).isDisabled(), true);
     assert.deepEqual(problems, []);
     await context.close();
   });

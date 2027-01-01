@@ -3,6 +3,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { DESKTOP, startApp } from "./app.mjs";
+import { doIt, says, writeOver } from "./settingsWords.mjs";
 
 let app;
 before(async () => { app = await startApp(); });
@@ -111,28 +112,29 @@ test("without Cram the picker has your classes alone", async () => {
 test("Settings names, colours and deletes a class; notes keep their words", async () => {
   await app.kitty.request("/study/subjects", { action: "save", name: "HIST 105", color: "#4c9be8" });
   const { page, problems, context } = await app.open("settings/advanced", { viewport: DESKTOP });
-  page.on("dialog", (dialog) => void dialog.accept());
   const section = page.getByRole("region", { name: "Classes" });
-  const name = section.getByRole("textbox", { name: "Name of HIST 105" });
-  await name.fill("HIST 106");
-  await page.keyboard.press("Enter");
-  await section.getByRole("textbox", { name: "Name of HIST 106" }).waitFor();
+  await writeOver(section.getByLabel("Name of HIST 105"), "HIST 106");
+  await section.getByLabel("Name of HIST 106").waitFor();
   assert.ok((await names()).includes("HIST 106"));
-  await section.getByLabel("Colour of HIST 106").evaluate((node) => { node.value = "#46b38a"; node.dispatchEvent(new Event("change", { bubbles: true })); });
-  await page.waitForFunction(() => document.querySelector('[aria-label="Colour of HIST 106"]')?.value === "#46b38a");
+  const colour = section.getByLabel("Colour of HIST 106");
+  await says(colour, "blue");
+  await writeOver(colour, "gre");
+  await says(colour, "green");
   for (let tries = 0; (await classes()).find((one) => one.name === "HIST 106")?.color !== "#46b38a"; tries += 1) {
     assert.ok(tries < 40, "the colour was not saved");
     await page.waitForTimeout(100);
   }
-  await section.getByRole("button", { name: "Delete HIST 106" }).click();
-  await section.getByRole("textbox", { name: "Name of HIST 106" }).waitFor({ state: "detached" });
+  await doIt(section.getByRole("button", { name: "Delete HIST 106" }));
+  await section.getByLabel("Name of HIST 106").waitFor({ state: "detached" });
   assert.ok(!(await names()).includes("HIST 106"));
-  // A name that is refused goes back to the one that stands, with why.
-  const other = section.getByRole("textbox", { name: "Name of CHEM 117" });
-  await other.fill("  ");
-  await page.keyboard.press("Enter");
-  await section.getByRole("alert").waitFor();
-  await page.waitForFunction(() => document.querySelector('[aria-label="Name of CHEM 117"]').value === "CHEM 117");
+  // A name that is refused goes back to the one that stands, with why; nothing written keeps it too.
+  const other = section.getByLabel("Name of CHEM 117");
+  await context.route("**/api/study/subjects", (route) => (route.request().method() === "POST" ? route.fulfill({ status: 400, json: { error: "That name is taken." } }) : route.continue()));
+  await writeOver(other, "MATH 151");
+  await section.getByRole("alert").filter({ hasText: "That name is taken." }).waitFor();
+  await says(other, "CHEM 117");
+  await writeOver(other, "  ");
+  await says(other, "CHEM 117");
   assert.deepEqual(problems, []);
   await context.close();
 });

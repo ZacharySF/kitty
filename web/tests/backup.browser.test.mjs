@@ -1,6 +1,6 @@
 // Settings → Backup in a real browser against a stand-in /api/backup (tests/backupHarness.js):
 // History, Sync and Backup named apart, a backup, a preview with counts, a refused destination,
-// a restore, and the GitHub backup's warning beside its control. Nothing touches disk.
+// a restore, and the GitHub backup's warning while its repository is written. Nothing touches disk.
 // Run with Node >=22 and a matching Playwright Chromium:
 // PLAYWRIGHT_BROWSERS_PATH=<Nix playwright-driver.browsers store path> \
 // PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=true node --test tests/backup.browser.test.mjs
@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { createServer } from "vite";
 import { chromium } from "playwright-core";
+import { writeOver } from "./settingsWords.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const shots = process.env.KITTY_SCREENSHOTS;
@@ -44,38 +45,39 @@ const posts = (page) => page.evaluate(() => window.backupHarness.posts());
 test("backing up, previewing and restoring into a new folder", async () => {
   const { page, context, problems } = await harness();
   const panel = page.getByRole("region", { name: "Backup", exact: true });
-  await panel.getByText("None yet").waitFor();
+  await panel.getByText("none yet").waitFor();
 
-  // The GitHub backup keeps its privacy warning beside its own control.
+  // What a GitHub copy means is said while its repository is written.
   const github = page.getByRole("region", { name: "GitHub copy" });
-  await github.getByText(/unencrypted, so GitHub can read them/).waitFor();
-  await github.getByRole("textbox", { name: "GitHub repository" }).waitFor();
+  const warning = github.getByText(/unencrypted, so GitHub can read them/);
+  await github.getByLabel("GitHub repository").click();
+  await warning.waitFor();
+  await page.keyboard.press("Escape");
+  await warning.waitFor({ state: "detached" });
 
   assert.equal(await panel.getByRole("textbox", { name: "Backup folder" }).inputValue(), "/home/synthetic/rika-backups");
   await panel.getByRole("button", { name: "Back up now" }).click();
   await panel.locator('[data-testid="last-backup"][title="/home/synthetic/rika-backups/rika-backup-20261117-090000.zip"]').waitFor();
-  await page.getByRole("status").filter({ hasText: "Saved 5.0 MB" }).waitFor();
+  await page.getByRole("status").filter({ hasText: "Saved 5.0 MB, without keys and sign-ins" }).waitFor();
   // What was just saved is what a restore starts from.
   const restoring = page.getByRole("region", { name: "Restore", exact: true });
-  await restoring.getByRole("button", { name: "Restore…" }).click();
   assert.equal(await restoring.getByRole("textbox", { name: "Backup file" }).inputValue(),
     "/home/synthetic/rika-backups/rika-backup-20261117-090000.zip");
 
   // The open workspace is refused before anything is written.
   const preview = restoring.getByRole("button", { name: "Preview" });
   assert.equal(await preview.isDisabled(), true);
-  await restoring.getByRole("textbox", { name: "Restore into" }).fill("/home/synthetic/workspace");
+  await writeOver(restoring.getByLabel("Restore into"), "/home/synthetic/workspace");
   await preview.click();
   await restoring.getByRole("alert").filter({ hasText: "That is the open workspace" }).waitFor();
   assert.equal(await restoring.getByRole("button", { name: "Restore", exact: true }).isDisabled(), true);
 
   // A new folder: counts and warnings, then a restore and the commands that open the copy.
-  await restoring.getByRole("textbox", { name: "Restore into" }).fill("/home/synthetic/restored");
+  await writeOver(restoring.getByLabel("Restore into"), "/home/synthetic/restored");
   assert.equal(await restoring.getByRole("button", { name: "Restore", exact: true }).count(), 0, "a preview outlived its fields");
   await preview.click();
   const result = restoring.getByLabel("Restore preview");
-  await result.getByText("Flashcard reviews").waitFor();
-  assert.equal((await result.locator("dd").allTextContents()).length, 9);
+  await result.getByText(/note pages 12, .*flashcard reviews 118, .*files 7 \(3\.8 MB\)/).waitFor();
   await result.getByText("Not in this backup: Keys and passwords, Sign-ins").waitFor();
   if (shots) await page.screenshot({ path: join(shots, "backup-preview.png"), fullPage: true });
   await restoring.getByRole("button", { name: "Restore", exact: true }).click();

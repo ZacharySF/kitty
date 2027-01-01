@@ -1,15 +1,19 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import OverflowMenu from "./ui/OverflowMenu.svelte";
   import {
     backupBad, backupNow, backupStatus, connectBackup, disconnectBackup, loadBackup, pauseBackup, type BackupState,
   } from "./reposync";
+  import Act from "./settings/Act.svelte";
+  import Row from "./settings/Row.svelte";
+  import { Turns } from "./settings/turns.svelte";
+  import Word from "./settings/Word.svelte";
+  import { words } from "./settings/words";
 
   /** Settings → Backup, the GitHub copy: a push-only copy of the notes in the owner's private repository. */
-  let backup = $state<BackupState | null>(null);
-  let error = $state("");
-  let busy = $state(false);
-  let draft = $state("");
+  const REPOSITORY = words({ example: "owner/private-repo", can: "a private repository on GitHub" });
+  let backup = $state.raw<BackupState | null>(null);
+  let lost = $state("");
+  const turns = new Turns();
   let now = $state(Date.now());
   /** Bumped by every change so an older poll response never overwrites a newer state. */
   let generation = 0;
@@ -19,7 +23,7 @@
     try {
       const next = await loadBackup();
       if (started === generation) { backup = next; now = Date.now(); }
-    } catch (cause) { if (started === generation && !backup) error = (cause as Error).message; }
+    } catch (cause) { if (started === generation && !backup) lost = (cause as Error).message; }
   }
   onMount(() => {
     void refresh();
@@ -27,52 +31,21 @@
     return () => clearInterval(poll);
   });
 
-  async function run(action: () => Promise<BackupState>) {
-    if (busy) return;
-    busy = true; error = "";
+  const run = (action: () => Promise<BackupState>) => turns.run("copy", async () => {
     generation += 1;
-    try { backup = await action(); now = Date.now(); draft = ""; }
-    catch (cause) { error = (cause as Error).message; }
-    finally { busy = false; }
-  }
-  function disconnect() {
-    if (!backup?.repo) return;
-    if (!window.confirm(`Stop backing up to ${backup.repo}? What is already on GitHub stays there.`)) return;
-    void run(disconnectBackup);
-  }
+    backup = await action();
+    now = Date.now();
+  });
 </script>
 
 <section class="set-group" aria-label="GitHub copy">
-  {#if backup && !backup.enabled}
-    <div class="set-row"><span class="set-label">GitHub copy</span><span class="set-desc" role="status">{backup.reason}</span></div>
-  {:else if backup?.repo}
-    <div class="set-row">
-      <span class="set-label">GitHub copy</span>
-      <span class={["set-desc", { bad: backupBad(backup) }]} role="status">{backupStatus(backup, now)}</span>
-      <span class="set-end">
-        {#if !backup.paused}<button type="button" class="button" disabled={busy || backup.running} aria-label="Copy to GitHub now" onclick={() => run(backupNow)}>Copy now</button>{/if}
-        <OverflowMenu label="More GitHub copy actions" items={[
-          { label: backup.paused ? "Resume" : "Pause", disabled: busy, onselect: () => void run(() => pauseBackup(!backup!.paused)) },
-          { label: "Disconnect", danger: true, disabled: busy, onselect: disconnect },
-        ]} />
-      </span>
-    </div>
-    <p class="set-note">Notes only, unencrypted, in <a href={`https://github.com/${backup.repo}`} target="_blank" rel="noopener noreferrer">{backup.repo}</a>.</p>
-  {:else if backup}
-    <form class="set-row" onsubmit={(event) => { event.preventDefault(); void run(() => connectBackup(draft)); }}>
-      <label class="set-label" for="github-repo">GitHub copy</label>
-      <span class="set-end">
-        <input id="github-repo" aria-label="GitHub repository" autocomplete="off" spellcheck="false" placeholder="owner/private-repo" disabled={busy} bind:value={draft} />
-        <button type="submit" class="button" disabled={busy || !draft.trim()}>{busy ? "Checking…" : "Connect"}</button>
-      </span>
-    </form>
-    <p class="set-note warn">Notes go to GitHub unencrypted, so GitHub can read them.</p>
+  {#if backup}
+    <Row label="GitHub copy">
+      {#if !backup.enabled}<span class="is" role="status">{backup.reason}</span>
+      {:else if backup.repo}
+        <span class={backupBad(backup) ? "bad" : "is"} role="status">{backupStatus(backup, now).replace(/^./, (first) => first.toLowerCase())}</span>, in <Act label={backup.repo} title="Notes only, unencrypted" href={`https://github.com/${backup.repo}`} />{#if !backup.paused}, <Act label="copy now" name="Copy to GitHub now" disabled={!!turns.busy || backup.running} onact={() => run(backupNow)} />{/if}, <Act label={backup.paused ? "resume" : "pause"} name={`${backup.paused ? "Resume" : "Pause"} the GitHub copy`} onact={() => run(() => pauseBackup(!backup!.paused))} />, <Act label="disconnect" name="Disconnect the GitHub copy" note="What is already on GitHub stays there." onact={() => run(disconnectBackup)} />
+      {:else}<Word name="GitHub repository" value="" kind={REPOSITORY} note="Notes go to GitHub unencrypted, so GitHub can read them." adds onchange={(repo) => run(() => connectBackup(repo))} />{/if}
+    </Row>
   {/if}
-  {#if error}<p class="set-note bad" role="alert">{error}</p>{/if}
+  {#if turns.error || lost}<p class="set-note bad" role="alert">{turns.error || lost}</p>{/if}
 </section>
-
-<style>
-  a {
-    color: inherit;
-  }
-</style>

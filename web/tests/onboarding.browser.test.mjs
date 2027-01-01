@@ -15,6 +15,7 @@ import { chromium } from "playwright-core";
 import { routeBuild } from "./buildRoutes.mjs";
 import { routeModules } from "./moduleRoutes.mjs";
 import { startHarness, startKitty } from "./kittyServer.js";
+import { says, turn } from "./settingsWords.mjs";
 
 const SHOTS = process.env.ONBOARDING_SHOTS;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
@@ -337,11 +338,11 @@ test("the question preselects modules, the list shows the chosen ones with sizes
   await card.getByRole("button", { name: "Studying", exact: true }).click();
   assert.deepEqual(await moduleRows(card), ["workspace"], "Flashcards or Math came without being asked for");
   await card.getByRole("button", { name: "Show all 9 modules" }).click();
-  await card.getByRole("switch", { name: "Math" }).click();
+  await turn(card.getByLabel("Math", { exact: true }));
   await card.getByRole("button", { name: "Show only chosen" }).click();
   assert.deepEqual(await moduleRows(card), ["workspace", "math"]);
   const math = card.locator('[data-module="math"]');
-  assert.equal(await math.getByRole("switch", { name: "Math" }).getAttribute("aria-checked"), "true");
+  await says(math.getByLabel("Math", { exact: true }), "on");
   assert.match(await math.innerText(), /29\.6 MB/);
   assert.doesNotMatch(await card.locator('[data-module="workspace"]').innerText(), /MB/, "a module without a download shows a size");
   assert.equal((await total.innerText()).trim(), "29.6 MB to download");
@@ -353,11 +354,11 @@ test("the question preselects modules, the list shows the chosen ones with sizes
   await card.getByRole("button", { name: "Show all 9 modules" }).click();
   assert.equal((await moduleRows(card)).length, 9);
   // Every line says what you do, in one line, with no full stop.
-  for (const line of await card.locator(".set-desc").allInnerTexts()) assert.match(line, /^[A-Z][^.]*$/, line);
+  for (const line of await card.locator("[data-module] .line").allInnerTexts()) assert.match(line, /^[A-Z][^.]*$/, line);
   await shot(page, "picker-show-all");
-  // A switch is the last word: off stays off, and its row stays in sight.
+  // Your own word is the last one: off stays off, and its row stays in sight.
   await card.getByRole("button", { name: "Show only chosen" }).click();
-  await card.getByRole("switch", { name: "Terminal" }).click();
+  await turn(card.getByLabel("Terminal", { exact: true }));
   assert.deepEqual(await moduleRows(card), ["workspace", "math", "terminal", "brain"]);
   assert.equal((await total.innerText()).trim(), "31.2 MB to download");
 
@@ -419,8 +420,8 @@ test("offline the bundled list still shows; a module that needs a download canno
   await card.getByRole("button", { name: "Show all 9 modules" }).click();
   assert.equal((await moduleRows(card)).length, 9);
   // Math's pack is here already, so it can be turned on.
-  await card.getByRole("switch", { name: "Math" }).click();
-  const brain = card.getByRole("switch", { name: "Brain" });
+  await turn(card.getByLabel("Math", { exact: true }));
+  const brain = card.getByLabel("Brain", { exact: true });
   assert.ok(await brain.isDisabled());
   assert.equal(await brain.getAttribute("title"), "rika! could not reach GitHub to check for downloads");
   await card.getByRole("status").filter({ hasText: "Downloads: rika! could not reach GitHub to check for downloads." }).waitFor();
@@ -462,10 +463,9 @@ test("Settings module downloads share the full-window cover; reduced motion stay
   await card.waitFor({ state: "hidden" });
   await page.evaluate(() => { location.hash = "#settings/modules"; });
   const modules = page.getByRole("region", { name: "Modules", exact: true });
-  await modules.getByRole("switch", { name: "Math", exact: true }).click();
   await page.emulateMedia({ reducedMotion: "reduce" });
   picker.hold = true;
-  await modules.getByRole("button", { name: "Save", exact: true }).click();
+  await turn(modules.getByLabel("Math", { exact: true }));
   const cover = await assertDownloadCover(page, { amount: "11.8 MB of 29.6 MB", value: 40, reduced: true });
   picker.hold = false;
   await cover.waitFor({ state: "hidden" });

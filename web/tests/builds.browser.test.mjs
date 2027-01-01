@@ -155,7 +155,7 @@ test("importing a build shows the diff with a restart flag, installs it everywhe
   await panel.locator('input[type="file"]').setInputFiles({ name: "second.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(second)) });
   const modules = panel.locator('[data-path="modules"]');
   await modules.waitFor();
-  assert.match(await modules.innerText(), /Needs a restart/);
+  assert.match(await modules.innerText(), /needs a restart/);
   assert.match(await panel.locator('[data-path="theme.css"]').innerText(), /1 line of CSS → no CSS/);
   await modules.scrollIntoViewIfNeeded();
   await shot(windowA, "build-import-diff");
@@ -167,8 +167,8 @@ test("importing a build shows the diff with a restart flag, installs it everywhe
     assert.equal(await scopedCss(page), null);
     assert.equal(await property(page, "--probe2"), "");
   }
-  await panel.getByText("More", { exact: true }).click();
-  await panel.getByRole("button", { name: "Roll back to previous build" }).click();
+  await windowA.getByRole("button", { name: "more", exact: true }).click();
+  await windowA.getByRole("button", { name: "Roll back to previous build" }).click();
   for (const page of [windowA, windowB]) {
     await waitProperty(page, "--probe2", "#abcdef");
     await page.waitForFunction(() => document.documentElement.dataset.theme === "kitty");

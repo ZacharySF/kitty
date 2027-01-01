@@ -1,105 +1,62 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import Select from "./ui/Select.svelte";
-  import TagEditor from "./TagEditor.svelte";
-  import { MODE_LABELS, createTag, deleteTag, listTags, setTagMode, type TagMode, type TagsState } from "./tags";
+  import Act from "./settings/Act.svelte";
+  import Row from "./settings/Row.svelte";
+  import { Turns } from "./settings/turns.svelte";
+  import Word from "./settings/Word.svelte";
+  import { choices, ON_OFF, onOff, words } from "./settings/words";
+  import { MODE_LABELS, createTag, deleteTag, listTags, parseTerms, setTagMode, shortTerms, termsText, updateTag, type TagFields, type TagMode, type TagsState } from "./tags";
 
-  /** Settings → Advanced, tags: what a tag's keyword in your notes does, and the tags, each opening to its keywords. */
-  let tagsState = $state<TagsState | null>(null);
-  let error = $state("");
-  let notice = $state("");
-  let busy = $state(false);
-  let open = $state<string | null>(null);
-  let name = $state("");
-  let all = $state(false);
+  /** Settings → Advanced, tags: what a tag's keyword in your notes does, and the tags, each opening to its words. */
   const SHOWN = 6;
-  const MODES: TagMode[] = ["suggest", "always"];
-  const uid = $props.id();
-
-  async function refresh() {
-    try { tagsState = await listTags(); error = ""; }
-    catch (cause) { error = (cause as Error).message; }
-  }
-  onMount(() => { void refresh(); });
-
-  async function run(action: () => Promise<unknown>, done: string) {
-    if (busy) return;
-    busy = true; error = ""; notice = "";
-    try { await action(); notice = done; await refresh(); }
-    catch (cause) { error = (cause as Error).message; await refresh(); }
-    finally { busy = false; }
-  }
-  function chooseMode(mode: TagMode) {
-    const current = tagsState;
-    if (!current || current.mode === mode) return;
-    void run(() => setTagMode(mode, current.revision), `Tags now ${mode === "always" ? "attach automatically" : "are suggested"}`);
-  }
-  async function create(event: SubmitEvent) {
-    event.preventDefault();
-    const title = name.trim();
-    if (!title) return;
-    await run(async () => {
-      const tag = await createTag({ name: title });
-      open = tag.id;
-    }, `#${title} created`);
-    if (!error) name = "";
-  }
-  function remove(id: string, title: string) {
-    if (!window.confirm(`Move #${title} to Trash? Blocks keep their text; the tag comes back with Trash → Restore.`)) return;
-    void run(() => deleteTag(id), `#${title} moved to Trash`);
-  }
+  const MODES = (["suggest", "always"] as const).map((value) => ({ value, label: MODE_LABELS[value].toLowerCase() }));
+  const MODE = choices<TagMode>(MODES), OWN = choices<"" | TagMode>([{ value: "", label: "the same as every tag" }, ...MODES]);
+  const NAME = words({ can: "a name" }), NEW = words({ example: "python", can: "a name" });
+  const KEYWORDS = words({ example: "pandas, numpy", empties: true, can: "words with commas between" }), OTHERS = words({ example: "py, python3", empties: true, can: "words with commas between" });
+  let tagsState = $state.raw<TagsState | null>(null);
+  let open = $state<string | null>(null);
+  let all = $state(false);
+  const turns = new Turns();
+  const load = async () => { tagsState = await listTags(); };
+  onMount(() => void turns.run("load", load));
+  const run = (action: () => Promise<unknown>) => turns.run("tag", async () => {
+    try { await action(); }
+    finally { await load(); }
+  });
+  const save = (id: string, fields: TagFields) => run(() => updateTag(id, fields));
+  const create = (name: string) => run(async () => { open = (await createTag({ name })).id; });
 </script>
 
 <section class="set-group" aria-label="Tags">
-  <div class="set-head"><h2>Tags</h2></div>
   {#if tagsState}
     {@const tags = tagsState.tags}
-    <div class="set-row">
-      <span class="set-label">When a keyword appears</span>
-      <span class="set-end">
-        <Select label="When a keyword appears" kind="segments" value={tagsState.mode} disabled={busy}
-          options={MODES.map((mode) => ({ value: mode, label: MODE_LABELS[mode] }))} onchange={(mode) => chooseMode(mode as TagMode)} />
-      </span>
-    </div>
-    <ul class="rows" aria-label="Your tags">
+    {#if tags.length}<h2>Tags</h2>{/if}
+    <Row label="When a tag's keyword appears"><Word value={tagsState.mode} kind={MODE} onchange={(mode) => run(() => setTagMode(mode, tagsState!.revision))} /></Row>
+    <ul aria-label="Your tags">
       {#each tags.filter((tag, index) => all || index < SHOWN || tag.id === open) as tag (tag.id)}
+        {@const ignored = shortTerms([...tag.keywords, ...tag.aliases, tag.name], tag.short)}
         <li>
-          <div class="set-row">
-            <button type="button" class="set-label name" aria-expanded={open === tag.id} title={`${tag.count} block${tag.count === 1 ? "" : "s"}`} onclick={() => (open = open === tag.id ? null : tag.id)}>#{tag.name}</button>
-            <span class="set-desc">{tag.keywords.join(", ")}</span>
-            <span class="set-end"><button type="button" class="text-button" disabled={busy} aria-label={`Delete #${tag.name}`} onclick={() => remove(tag.id, tag.name)}>Delete</button></span>
-          </div>
+          <Row title={`${tag.count} block${tag.count === 1 ? "" : "s"}`}><Act label={`#${tag.name}`} expanded={open === tag.id} onact={() => (open = open === tag.id ? null : tag.id)} />{#if tag.keywords.length}, <span class="is">{termsText(tag.keywords)}</span>{/if}, <Act label="delete" name={`Delete #${tag.name}`} note="It goes to Trash; the blocks keep their text." onact={() => run(() => deleteTag(tag.id))} /></Row>
           {#if open === tag.id}
-            <div class="editor"><TagEditor {tag} globalMode={tagsState.mode} onsaved={(saved) => { notice = `#${saved.name} saved`; void refresh(); }} /></div>
+            <div class="open" role="group" aria-label={`Tag ${tag.name}`}>
+              <Row label="Name"><Word value={tag.name} kind={NAME} max={100} onchange={(name) => save(tag.id, { name })} /></Row>
+              <Row label="Keywords"><Word value={termsText(tag.keywords)} kind={KEYWORDS} onchange={(typed) => save(tag.id, { keywords: parseTerms(typed) })} /></Row>
+              <Row label="Other names"><Word value={termsText(tag.aliases)} kind={OTHERS} onchange={(typed) => save(tag.id, { aliases: parseTerms(typed) })} /></Row>
+              <Row label="When its keyword appears"><Word value={tag.mode ?? ""} kind={OWN} onchange={(mode: "" | TagMode) => save(tag.id, { mode: mode || null })} /></Row>
+              <Row label="Match words under 3 letters"><Word value={onOff(tag.short)} kind={ON_OFF} onchange={(next) => save(tag.id, { short: next === "on" })} />{#if ignored.length}, <span class="is">too short now: {ignored.join(", ")}</span>{/if}</Row>
+            </div>
           {/if}
         </li>
       {/each}
-      {#if !all && tags.length > SHOWN}<li class="set-row"><button type="button" class="text-button" onclick={() => (all = true)}>Show all {tags.length}</button></li>{/if}
+      {#if !all && tags.length > SHOWN}<li><Row><Act label={`all ${tags.length}`} name={`Show all ${tags.length}`} onact={() => (all = true)} /></Row></li>{/if}
     </ul>
-    <form class="set-row" aria-label="New tag" onsubmit={create}>
-      <label class="set-label" for={`${uid}-name`}>New tag</label>
-      <span class="set-end">
-        <input id={`${uid}-name`} aria-label="New tag name" placeholder="Name" bind:value={name} maxlength="100" />
-        <button type="submit" class="button" disabled={busy || !name.trim()}>Add</button>
-      </span>
-    </form>
-  {:else if !error}<p class="set-note" role="status">Loading…</p>{/if}
-  {#if notice}<p class="set-note" role="status">{notice}</p>{/if}
-  {#if error}<p class="set-note bad" role="alert">{error}</p>{/if}
+    <Row label="New tag"><Word name="New tag name" value="" kind={NEW} max={100} adds onchange={create} /></Row>
+  {/if}
+  {#if turns.error}<p class="set-note bad" role="alert">{turns.error}</p>{/if}
 </section>
 
 <style>
-  .name {
-    padding: 0;
-    background: none;
-    font: 500 var(--fs-control) / 1.3 var(--font-ui);
-    text-align: left;
-  }
-  .name:hover {
-    text-decoration: underline;
-    text-underline-offset: 3px;
-  }
-  .editor {
-    padding: 0 0 14px;
+  .open {
+    padding-left: 1.5em;
   }
 </style>

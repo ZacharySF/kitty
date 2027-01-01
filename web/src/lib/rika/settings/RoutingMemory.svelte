@@ -1,6 +1,10 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { api } from "../../api";
+  import Act from "../../settings/Act.svelte";
+  import More from "../../settings/More.svelte";
+  import Row from "../../settings/Row.svelte";
+  import { Turns } from "../../settings/turns.svelte";
   import type { Route, RoutesState, RouteTier } from "./settings";
 
   /**
@@ -8,55 +12,29 @@
    * drops one, so the next request of that kind is worked out afresh. Stays on this machine.
    */
   const SHOWN = 5;
-  const WAY: Record<RouteTier, string> = { direct: "Without a model", fast: "Quick model", standard: "Everyday model", deep: "Big model" };
-  let routes = $state<Route[] | null>(null);
-  let error = $state("");
-  let forgetting = $state("");
+  const WAY: Record<RouteTier, string> = { direct: "without a model", fast: "quick model", standard: "everyday model", deep: "big model" };
+  let routes = $state.raw<Route[] | null>(null);
   let all = $state(false);
-
-  async function refresh() {
-    try {
-      routes = (await api<RoutesState>("/rika/routes")).routes;
-      error = "";
-    } catch (cause) {
-      error = (cause as Error).message;
-    }
-  }
-  async function forget(route: Route) {
-    forgetting = route.signature;
-    try {
-      routes = (await api<RoutesState>("/rika/routes/forget", { signature: route.signature })).routes;
-      error = "";
-    } catch (cause) {
-      error = `Could not forget “${route.label}”: ${(cause as Error).message}`;
-    } finally {
-      forgetting = "";
-    }
-  }
+  const turns = new Turns();
+  const refresh = () => turns.run("load", async () => { routes = (await api<RoutesState>("/rika/routes")).routes; });
+  const forget = ({ label, signature }: Route) => turns.run(signature, async () => {
+    try { routes = (await api<RoutesState>("/rika/routes/forget", { signature })).routes; }
+    catch (cause) { throw new Error(`Could not forget “${label}”: ${(cause as Error).message}`); }
+  });
   onMount(() => void refresh());
 </script>
 
-<section class="set-group" aria-label="Learned shortcuts">
-  <div class="set-head"><h2>Learned shortcuts</h2></div>
-  {#if routes}
-    <ul class="rows">
-      {#each all ? routes : routes.slice(0, SHOWN) as route (route.signature)}
-        <li class="set-row">
-          <span class="set-label" title={route.example ? `For example: “${route.example}”` : undefined}>{route.label}</span>
-          <span class="set-desc">{route.shortcut?.active ? WAY.direct : WAY[route.tier]}, used {route.uses === 1 ? "once" : `${route.uses} times`}</span>
-          <span class="set-end"><button type="button" class="text-button" aria-label={`Forget ${route.label}`} disabled={forgetting === route.signature} onclick={() => void forget(route)}>Forget</button></span>
-        </li>
-      {:else}<li class="set-row"><span class="set-desc">None yet. Rika learns them from what you ask.</span></li>{/each}
-      {#if !all && routes.length > SHOWN}
-        <li class="set-row"><button type="button" class="text-button" onclick={() => (all = true)}>Show all {routes.length}</button></li>
-      {/if}
-    </ul>
-  {:else if !error}<p class="set-note" role="status">Loading…</p>{/if}
-  {#if error}<p class="set-note bad" role="alert">{error} <button type="button" class="text-button" onclick={refresh}>Retry</button></p>{/if}
-</section>
-
-<style>
-  .set-label {
-    min-width: 220px;
-  }
-</style>
+<More>
+  <section class="set-group" aria-label="Learned shortcuts">
+    {#if routes?.length}
+      <h2>Learned shortcuts</h2>
+      <ul>
+        {#each all ? routes : routes.slice(0, SHOWN) as route (route.signature)}
+          <li><Row label={route.label} title={route.example ? `For example: “${route.example}”` : undefined}><span class="is">{route.shortcut?.active ? WAY.direct : WAY[route.tier]}, used {route.uses === 1 ? "once" : `${route.uses} times`}</span>, <Act label="forget" name={`Forget ${route.label}`} disabled={turns.busy === route.signature} onact={() => void forget(route)} /></Row></li>
+        {/each}
+        {#if !all && routes.length > SHOWN}<li><Row><Act label={`all ${routes.length}`} name={`Show all ${routes.length}`} onact={() => (all = true)} /></Row></li>{/if}
+      </ul>
+    {:else if routes}<Row label="Learned shortcuts"><span class="is">none yet</span></Row>{/if}
+    {#if turns.error}<Row><span class="bad" role="alert">{turns.error}</span>, <Act label="try again" onact={refresh} /></Row>{/if}
+  </section>
+</More>

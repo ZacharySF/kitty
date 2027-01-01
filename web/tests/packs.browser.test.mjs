@@ -20,6 +20,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { startKitty } from "./kittyServer.js";
 import { goTo } from "./app.mjs";
+import { says, turn } from "./settingsWords.mjs";
 
 const web = fileURLToPath(new URL("..", import.meta.url));
 const repo = fileURLToPath(new URL("../..", import.meta.url));
@@ -179,7 +180,7 @@ describe("module packs", () => {
     const row = card.locator('[data-module="brain"]');
     const size = megabytes(brainEntry().size);
     await row.getByText(size, { exact: true }).waitFor();
-    assert.equal(await row.getByRole("switch", { name: "Brain" }).getAttribute("aria-checked"), "true");
+    await says(row.getByLabel("Brain", { exact: true }), "on");
     assert.match((await card.locator(".total").innerText()).trim(), new RegExp(`^${size.replace(".", "\\.")} to download$`));
     await shot(page, "first-run-brain-chosen");
 
@@ -208,25 +209,17 @@ describe("module packs", () => {
     hold();
   });
 
-  test("Settings → Modules: the Brain is switched on, Save downloads it with progress and then saves", async () => {
+  test("Settings → Modules: the Brain is turned on, which downloads it with progress and then saves it", async () => {
     const { page, context, problems } = await open("#settings/modules");
     const modules = modulesRegion(page);
     const row = brainRow(page);
-    const size = megabytes(brainEntry().size);
-    await row.getByText(size, { exact: true }).waitFor();
-    const toggle = row.getByRole("switch", { name: "Brain" });
-    const save = modules.getByRole("button", { name: "Save", exact: true });
-    const total = modules.locator(".total");
-    assert.equal(await toggle.getAttribute("aria-checked"), "false");
-    assert.equal(await save.count(), 0, "Save shows with nothing to save");
+    await row.getByText(megabytes(brainEntry().size), { exact: true }).waitFor();
+    const brain = row.getByLabel("Brain", { exact: true });
+    await says(brain, "off");
     assert.equal(await row.getByRole("button").count(), 0, "the row has its own download button again");
     await shot(page, "modules-available");
 
-    await toggle.click();
-    assert.equal(await save.isDisabled(), false);
-    assert.match((await total.innerText()).trim(), new RegExp(`^${size.replace(".", "\\.")} to download$`));
-    await shot(page, "modules-brain-chosen");
-    await save.click();
+    await turn(brain);
     const bar = row.getByRole("progressbar", { name: "Brain download" });
     await bar.waitFor();
     await moving(page);
@@ -237,11 +230,11 @@ describe("module packs", () => {
     await shot(page, "modules-downloading");
 
     gate.open();
-    await row.getByText("After restart", { exact: true }).waitFor();
+    await row.getByText("after a restart", { exact: true }).waitFor();
     assert.deepEqual((await kitty.request("/modules")).configured, ["workspace", "brain"]);
     assert.equal(await row.getByRole("button", { name: "Remove Brain download" }).count(), 0, "an enabled module's pack offers Remove");
     await modules.getByRole("status").filter({ hasText: "Restart rika! to finish" }).waitFor();
-    assert.equal(await modules.getByRole("button", { name: "Restart now" }).count(), 0, "a plain website offers a restart it cannot do");
+    assert.equal(await modules.getByRole("button", { name: "restart now" }).count(), 0, "a plain website offers a restart it cannot do");
     for (const name of listed) assert.equal(await asset(page, name), 200, `${name} is not served from the pack`);
     await shot(page, "modules-brain-on");
     assert.deepEqual(problems, []);
