@@ -203,10 +203,11 @@ _DARK_JS = r"""(derivedKeys) => {
     return Math.ceil(pen.measureText(text).width);
   };
   const dots = (element, text) => {
-    const width = Math.ceil(measure(element, text) / 6) * 6;
-    return {backgroundImage: `linear-gradient(90deg, transparent ${width}px, #000 ${width}px), ` +
+    const left = Number.parseFloat(shapes.get(element)?.paddingLeft ?? getComputedStyle(element).paddingLeft) || 0;
+    const end = left + Math.ceil(measure(element, text) / 6) * 6;
+    return {backgroundImage: `linear-gradient(90deg, #000 ${left}px, transparent ${left}px, transparent ${end}px, #000 ${end}px), ` +
         `radial-gradient(circle at 3px 3px, ${ink(1)} 1px, transparent 1.35px)`,
-      backgroundPosition: '0px 0px, 0px 100%', backgroundSize: 'auto auto, 6px 6px', backgroundRepeat: 'no-repeat, repeat-x',
+      backgroundPosition: `0px 0px, ${left}px 100%`, backgroundSize: 'auto auto, 6px 6px', backgroundRepeat: 'no-repeat, repeat-x',
       backgroundOrigin: 'padding-box, padding-box'};
   };
   const textOfControl = el => el.matches('select') ? clean(el.selectedOptions[0]?.textContent) : el.value || '';
