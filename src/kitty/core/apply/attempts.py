@@ -271,6 +271,7 @@ class Written:
     provenance: str
     frame: int | None = None
     keys: tuple[str, ...] = ()
+    derived: bool = False           # worked out, not his own words: dots under it (dark.py)
 
 
 @dataclass

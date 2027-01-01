@@ -59,6 +59,11 @@ browser:
 # background/credit/drug checks, opt-ins and waivers always stay yours.
 accept_application_terms: false
 
+# A filled form waits for you on black: lit is only what rika! wrote, and every required question
+# that is still empty. Tab goes from one to the next and ends on Submit; Escape shows the page as
+# the company made it, and back. false leaves every page as it is.
+dark: true
+
 # `kitty apply learn` (from a git checkout of kitty): after each stop an agent teaches the
 # filler, merged only through the full test suite. Stops on sites fewer than reach_to_teach
 # open jobs use are finished by hand in their window instead (no code, no Submit).

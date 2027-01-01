@@ -917,6 +917,9 @@ class ApplyFile(_Base):
     #: checkboxes for the owner (fields.accepted_terms); certifications, signatures, background
     #: checks, opt-ins and waivers stay the owner's. Off unless set locally.
     accept_application_terms: StrictBool = False
+    #: A filled form waits for you on black, lit only where kitty wrote and where an answer
+    #: is missing (kitty.core.apply.dark). False leaves the page as the company made it.
+    dark: StrictBool = True
 
     @field_validator("followup_days")
     @classmethod

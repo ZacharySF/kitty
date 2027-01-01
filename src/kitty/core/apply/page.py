@@ -619,6 +619,13 @@ _READ_FIELDS_JS = r"""
     // Phenom's form components use a literal label attribute without <label for>.
     return el.matches('.phw-form-control[form-field]') ? clean(el.getAttribute('label')) : '';
   };
+  // The elements that carry an element's own label (dark.py lights them).
+  const labelNodes = el => {
+    const named = (el?.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean)
+      .map(id => reference(el, id)).filter(node => node && textOf(node));
+    const lab = el && !named.length ? ownLabelEl(el) : null;
+    return named.length ? named : lab && textOf(lab) ? [lab] : [];
+  };
   // The question heading nearest the element, searched only in ancestors that hold no
   // other field (radio / checkbox siblings of the same kind are the same question).
   const foreign = (node, el) => queryAll(
@@ -726,6 +733,9 @@ _READ_FIELDS_JS = r"""
       (choice || type === 'file'
       ? (question ? textOf(question) : own)
       : (own || (question ? textOf(question) : '')));
+    const asks = [labelNodes(uploadGroup), labelNodes(group), listLegend ? [listLegend] : [], dateLabel ? [dateLabel] : [],
+      ...(choice || type === 'file' ? [question ? [question] : [], labelNodes(el)] : [labelNodes(el), question ? [question] : []]),
+    ].find(nodes => nodes.length) || [];
     let blank = !el.value;
     if (choice) blank = custom ? !ariaChecked(el) : !el.checked;
     if (type === 'file') blank = !(el.files && el.files.length) && !retained(el);
@@ -749,7 +759,7 @@ _READ_FIELDS_JS = r"""
     const refused = verdict.trap || (blank && !verdict.host ? 'H' : '');
     if (refused && !required) continue;
     rows.push({
-      key, kind, type, label, option: choice ? own : '',
+      key, kind, type, label, asks: asks.map(keyOf), option: choice ? own : '',
       scope: keyOf(group || el.getRootNode()),
       name: el.getAttribute('name') || '', id: el.id || '',
       autocomplete: el.getAttribute('autocomplete') || '',
@@ -769,7 +779,7 @@ _READ_FIELDS_JS = r"""
     const label = group.matches('resume-upload-button') ? 'Resume' : ownLabel(group);
     if (!label) continue;
     rows.push({
-      key: keyOf(group), kind: 'file', type: 'file', label, option: '',
+      key: keyOf(group), kind: 'file', type: 'file', label, asks: labelNodes(group).map(keyOf), option: '',
       name: '', id: '', autocomplete: '',
       required: group.getAttribute('aria-required') === 'true',
       options: [], blank: false, invalid: false,
@@ -789,7 +799,7 @@ _READ_FIELDS_JS = r"""
     if (!required || !label ||
         !queryAll('button, input, [role=button], [role=combobox]', group).length) continue;
     rows.push({
-      key: keyOf(group), kind: 'unsupported', type: '', label, option: '',
+      key: keyOf(group), kind: 'unsupported', type: '', label, asks: heading ? [keyOf(heading)] : [], option: '',
       name: '', id: group.id || '', autocomplete: '', required: true,
       options: [], blank: true, invalid: false, autofill: false,
     });
