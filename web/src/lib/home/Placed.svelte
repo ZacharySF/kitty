@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { clockOf, dateAt } from "../calendar/dates";
+  import { dateAt } from "../calendar/dates";
   import type { QuickPlan } from "../calendar/quickAdd";
   import { fade } from "../dither";
+  import { timeWord } from "./things";
 
   /** What was just put into the calendar, as the field of dots it is there; pressed, the calendar opens on its day. */
   let { plan, onopen }: { plan: QuickPlan; onopen: () => void } = $props();
@@ -14,7 +15,7 @@
 
 <div class="placed" data-on-art use:read>
   <span>{day}</span>
-  <button type="button" title="Undo · Ctrl Z" style:width={`${WIDE}px`} style:height={`${HIGH}px`} style:background={ink && fade(HIGH, HIGH / 4, ink).css} onclick={onopen}><b>{plan.title}</b>{#if plan.start !== null}<time>{clockOf(plan.start)}</time>{/if}</button>
+  <button type="button" title="Undo · Ctrl Z" style:width={`${WIDE}px`} style:height={`${HIGH}px`} style:background={ink && fade(HIGH, HIGH / 4, ink).css} onclick={onopen}><b>{plan.title}</b>{#if plan.start !== null}<time>{timeWord(plan.start)}</time>{/if}</button>
 </div>
 
 <style>

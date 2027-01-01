@@ -1,8 +1,8 @@
-// What waits on Home and the order the line says it in.
+// What Home lists: today, what comes after it, and the words behind a thing.
 // Run with Node >=22.6: node --experimental-strip-types --test tests/things.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dueName, dueWord, lettersWord, onward, sayable } from "../src/lib/home/things.ts";
+import { actsOf, daysOf, dueName, dueWord, laterWord, lettersWord, timeWord, todayWord } from "../src/lib/home/things.ts";
 
 const at = (...parts) => new Date(...parts).getTime();
 
@@ -12,7 +12,7 @@ test("dueWord: late beats everything else", () => {
 
 test("dueWord: today is a time when timed, just \"today\" when all day", () => {
   const now = at(2027, 0, 19, 8);
-  assert.equal(dueWord({ at: at(2027, 0, 19, 14, 30), allDay: false, overdue: false }, now), "14:30");
+  assert.equal(dueWord({ at: at(2027, 0, 19, 14, 30), allDay: false, overdue: false }, now), "2:30 pm");
   assert.equal(dueWord({ at: at(2027, 0, 19, 0), allDay: true, overdue: false }, now), "today");
 });
 
@@ -23,6 +23,10 @@ test("dueWord: tomorrow, then a weekday under a week, then month and day", () =>
   assert.match(soon, /^[A-Za-z]{3}$/);
   const far = dueWord({ at: at(2027, 1, 2, 10), allDay: true, overdue: false }, now); // 14 days
   assert.match(far, /^[A-Za-z]{3} \d{1,2}$/);
+});
+
+test("timeWord: as one says it", () => {
+  assert.deepEqual([0, 545, 720, 1020].map(timeWord), ["12 am", "9:05 am", "12 pm", "5 pm"]);
 });
 
 test("dueName: a job reminder's \"Company - Title\" becomes \"Title, Company\"; anything else keeps its title", () => {
@@ -36,49 +40,43 @@ test("lettersWord: one letter, or more", () => {
   assert.equal(lettersWord(3), "3 letters to send");
 });
 
-test("sayable: late first, then Rika's questions, letters, the rest due, then jobs", () => {
-  const now = at(2027, 0, 19, 8);
-  const due = [
-    { key: "late", title: "Email the lab report to Dr. Chen", at: at(2027, 0, 18, 9), allDay: false, overdue: true },
-    { key: "today", title: "Call the orthodontist", at: at(2027, 0, 19, 0), allDay: true, overdue: false },
+/** Tuesday, January 19, 2027, 8:00. */
+const NOW = at(2027, 0, 19, 8);
+const todo = (key, when, more = {}) => ({ key, at: when, allDay: true, overdue: false, task: {}, ...more });
+
+test("daysOf: late, then what has a time, then the rest; what comes after today is apart", () => {
+  const rows = [
+    todo("call", at(2027, 0, 19)), todo("sat", at(2027, 0, 23)), todo("tomorrow", at(2027, 0, 20)),
+    todo("half past two", at(2027, 0, 19, 14, 30), { allDay: false }), todo("late", at(2027, 0, 11), { overdue: true }),
+    { key: "job", at: at(2027, 0, 19, 12), allDay: false, overdue: false, reminder: { job_id: 3 } },
+    todo("far", at(2027, 1, 20)),
   ];
-  const asks = [{ key: "a1", name: "Approve the counteroffer?" }];
-  const news = [
-    { key: "n1", title: "Backend Intern", company: "Acme Corp", said: "they replied", job: 7 },
-    { key: "n2", title: "Frontend Intern", company: "Globex", said: "no word yet", job: null },
-  ];
-  const things = sayable({ due, asks, letters: 2, news, now });
-  assert.deepEqual(things.map((thing) => thing.key), ["late", "a1", "letters", "today", "n1", "n2"]);
-  assert.deepEqual(things.map((thing) => thing.word), ["done", "open", "open", "done", "open", "open"]);
-  const [late, ask, letters, today, n1, n2] = things;
-  assert.deepEqual([late.kind, late.name, late.fact], ["due", "Email the lab report to Dr. Chen", "late"]);
-  assert.deepEqual([ask.kind, ask.name, ask.fact], ["ask", "Approve the counteroffer?", "Rika"]);
-  assert.deepEqual([letters.kind, letters.name], ["letters", "2 letters to send"]);
-  assert.deepEqual([today.kind, today.fact], ["due", "today"]);
-  assert.deepEqual([n1.kind, n1.name, n1.fact], ["job", "Backend Intern", "Acme Corp"], "a job already opened just names the company");
-  assert.deepEqual([n2.kind, n2.name, n2.fact], ["job", "Frontend Intern", "Globex, no word yet"], "a new one says what they said");
+  const { today, later } = daysOf(rows, NOW);
+  assert.deepEqual(today.map((row) => row.key), ["late", "job", "half past two", "call"]);
+  assert.deepEqual(later.map((row) => row.key), ["tomorrow", "sat"], "further than what is read, or out of order");
 });
 
-test("sayable: no letters line when there are none", () => {
-  const things = sayable({ due: [], asks: [], letters: 0, news: [], now: at(2027, 0, 19, 8) });
-  assert.deepEqual(things, []);
+test("daysOf: an exam today stands there, a class, tomorrow's exam and the cards do not", () => {
+  const event = (key, when, once) => ({ key, at: when, allDay: false, overdue: false, once });
+  const rows = [event("exam", at(2027, 0, 19, 10), true), event("class", at(2027, 0, 19, 11), false), event("next exam", at(2027, 0, 20, 10), true), { key: "cards", at: at(2027, 0, 19), allDay: true, overdue: false, count: 4 }];
+  assert.deepEqual(Object.values(daysOf(rows, NOW)).map((list) => list.map((row) => row.key)), [["exam"], []]);
 });
 
-test("onward: -1 with nothing to say", () => {
-  assert.equal(onward([], "x", 0, 1), -1);
+test("todayWord: late or the time; a whole day today says nothing", () => {
+  assert.equal(todayWord(todo("a", at(2027, 0, 18), { overdue: true }), NOW), "late");
+  assert.equal(todayWord(todo("b", at(2027, 0, 19, 14, 30), { allDay: false }), NOW), "2:30 pm");
+  assert.equal(todayWord(todo("c", at(2027, 0, 19)), NOW), "");
 });
 
-test("onward: steps forward and back, wrapping", () => {
-  const things = [{ key: "a" }, { key: "b" }, { key: "c" }];
-  assert.equal(onward(things, "a", 0, 1), 1);
-  assert.equal(onward(things, "c", 0, 1), 0, "it wraps forward");
-  assert.equal(onward(things, "a", 0, -1), 2, "it wraps back");
-  assert.equal(onward(things, "b", 0, 0), 1, "0 stays put");
+test("laterWord: how many, and the day of the last one", () => {
+  assert.equal(laterWord([todo("a", at(2027, 0, 20))], NOW), "1 by tomorrow");
+  assert.equal(laterWord([todo("a", at(2027, 0, 20)), todo("b", at(2027, 0, 23))], NOW), "2 by Saturday");
+  assert.equal(laterWord([todo("a", at(2027, 0, 26))], NOW), "1 by Jan 26", "a week on, the weekday would be today's");
 });
 
-test("onward: what has gone leaves its place to the next one", () => {
-  const things = [{ key: "a" }, { key: "b" }, { key: "c" }];
-  assert.equal(onward(things, "gone", 1, 1), 1, "forward, the one that took its place stands");
-  assert.equal(onward(things, "gone", 1, -1), 0, "back, the one before its place");
-  assert.equal(onward(things, "gone", 1, 0), 1, "0 stays at its old place");
+test("actsOf: what can be done with a to-do, a job's date and an event", () => {
+  assert.deepEqual(actsOf({ task: {} }, false), ["done", "tomorrow", "change", "delete"]);
+  assert.deepEqual(actsOf({ task: {} }, false, true), ["done", "focus", "tomorrow", "change", "delete"]);
+  assert.deepEqual(actsOf({ reminder: {} }, true), ["done", "today", "open", "delete"]);
+  assert.deepEqual(actsOf({}, false), ["open"]);
 });

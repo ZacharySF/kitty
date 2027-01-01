@@ -23,9 +23,14 @@ test('"phys test 1" opens the exam it finds', () => {
   assert.equal(does("phys test 1", "PHYS 206 Test 1"), "open");
 });
 
-test('"ask about late credit" is a note: it does not begin a question and finds no page', () => {
-  assert.equal(does("ask about late credit"), "note");
+test("plain words are something to do today; Tab goes on to asking and to a note", () => {
+  const all = meanings("return the calculator", undefined, NOW);
+  assert.deepEqual(all.map((one) => one.does), ["add", "ask", "note"]);
+  assert.deepEqual([all[0].event, all[0].plan.title, all[0].plan.day, all[0].plan.start], [false, "return the calculator", "2026-12-31", null]);
+  assert.equal(meaningWord(all[0], NOW), "Today");
 });
+
+test("several lines are a note", () => assert.equal(does("milk\neggs"), "note"));
 
 test('"meeting notes" opens a document of that name when one is found', () => {
   assert.equal(does("meeting notes", "meeting notes"), "open");
@@ -36,9 +41,8 @@ test("an empty line, and one of only spaces, mean nothing", () => {
   assert.deepEqual(meanings("   ", undefined, NOW), []);
 });
 
-test('"may" or "sun" alone are no entry: there is no day or time left once the word is gone', () => {
-  assert.equal(does("may"), "note");
-  assert.equal(does("sun"), "note");
+test('"may" or "sun" alone name no day: they are plain words', () => {
+  for (const word of ["may", "sun"]) assert.equal(meanings(word, undefined, NOW)[0].plan.title, word);
 });
 
 test("upper case and extra spaces change nothing", () => {
@@ -71,12 +75,12 @@ describe("a focus", () => {
   test("what else begins like one stays what it was", () => {
     assert.equal(says("study group tue 5pm"), "add");
     assert.equal(says("study math 152 tue 5pm"), "add");
-    for (const text of ["study guide draft", "study page 120", "study room 205", "focusing", "study-group"]) assert.equal(says(text), "note", text);
+    for (const text of ["study guide draft", "study page 120", "study room 205", "focusing", "study-group"]) assert.equal(says(text), "add", text);
     assert.equal(says("focus?"), "ask");
   });
   test("the grey word is the length that will run; the other meanings come after it", () => {
     assert.equal(says("focus"), "25 min");
     assert.equal(says("focus 1 h"), "60 min");
-    assert.deepEqual(meanings("study", "Study", NOW, focus("study")).map((one) => one.does), ["focus", "open", "ask", "note"]);
+    assert.deepEqual(meanings("study", "Study", NOW, focus("study")).map((one) => one.does), ["focus", "open", "add", "ask", "note"]);
   });
 });

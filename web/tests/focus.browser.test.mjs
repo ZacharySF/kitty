@@ -34,7 +34,7 @@ const lit = (page) => page.evaluate(() => {
   const canvas = document.querySelector(".focus canvas"), { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
   let count = 0;
   for (let i = 0; i < data.length; i += 4) if (data[i] > 200 && data[i + 3] === 255) count += 1;
-  return count;
+  return Math.round(count / Math.floor(canvas.width / 340) ** 2);
 });
 const light = (page) => page.evaluate(() => Number(getComputedStyle(document.querySelector(".focus > i")).opacity));
 const open = (timer, options = {}) => app.open(options.hash ?? "today", { viewport: DESKTOP, ...options, setup: timer?.setup });
@@ -64,6 +64,27 @@ test("a focus begins from the line with its length and its class, Home gives way
   assert.equal(await line(page).inputValue(), "focus math 152 50");
   await becomes(async () => (await study()).timer.status, "idle");
   await becomes(async () => (await study()).settings.focus_seconds, 1500);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("a focus begins on a to-do from its row, which is not there meanwhile", async () => {
+  const day = new Date().toLocaleDateString("en-CA"), title = "Learn the amines";
+  await app.kitty.request("/calendar/tasks", { title, due: day, timezone: "UTC", priority: "normal", status: "todo", tags: [], project: "", description: "", calendar_id: "personal" });
+  const { page, problems, context } = await open();
+  const row = page.getByRole("list", { name: "Today" }).locator("li", { hasText: title });
+  await row.hover();
+  await row.getByText("focus", { exact: true }).click();
+  await black(page).waitFor();
+  const { timer } = await study();
+  assert.deepEqual([timer.status, timer.notes, timer.duration_seconds], ["running", title, 1500]);
+  await row.waitFor({ state: "hidden" });
+  // Neither the arrows nor Enter reach it.
+  for (const key of ["ArrowUp", "Enter", "ArrowDown"]) await page.keyboard.press(key);
+  assert.equal((await study()).timer.status, "running");
+  await page.keyboard.press("Control+z");
+  await row.waitFor();
+  await becomes(async () => (await study()).timer.status, "idle");
   assert.deepEqual(problems, []);
   await context.close();
 });
@@ -146,7 +167,7 @@ test("what is typed lands in the line over her, and she steps back until it is e
   await stands(0.25);
   await becomes(shown, 1);
   assert.equal(await line(page).inputValue(), "gym");
-  assert.equal(await word(page).innerText(), "Note");
+  assert.equal(await word(page).innerText(), "Today");
   await page.keyboard.press("Escape");
   await stands(1);
   await black(page).waitFor();

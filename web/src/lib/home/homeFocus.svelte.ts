@@ -25,7 +25,7 @@ class HomeFocus {
   /** What was done last can still be taken back. */
   readonly held = $derived(!!this.#way);
 
-  #act(action: string, about?: { subject_id: number | null }) {
+  #act(action: string, about?: { subject_id: number | null; notes?: string }) {
     return (this.#last = this.#last.then(() => studyTimer.act(action, about)));
   }
   #offer(words: string, go: () => Promise<unknown>, over?: () => void) {
@@ -38,15 +38,15 @@ class HomeFocus {
     this.#way = null;
   }
 
-  /** Begins what `words` mean; the length that was typed is the setting from now on. False when it did not begin: the timer's toast says why. */
-  async begin({ minutes, typed, subject }: Extract<Meaning, { does: "focus" }>, words: string): Promise<boolean> {
+  /** Begins what `words` mean, or a thing of his list, which `notes` names; the length that was typed is the setting from now on. False when it did not begin: the timer's toast says why. */
+  async begin({ minutes, typed, subject }: Omit<Extract<Meaning, { does: "focus" }>, "does">, words: string, notes = ""): Promise<boolean> {
     this.#forget();
     await this.#last;
     const before = studyTimer.result?.settings?.focus_seconds, length = minutes * 60, other = typed && length !== before;
     if (this.#timer && this.#timer.status !== "idle") await this.#act("stop");
     this.#ended = null;
     if (other && !(await studyTimer.save({ focus_seconds: length }))) return false;
-    await this.#act("start", { subject_id: subject });
+    await this.#act("start", { subject_id: subject, notes });
     if (this.#timer?.status !== "running") return false;
     this.#offer(words, async () => {
       await this.#act("stop");

@@ -870,6 +870,38 @@ html[data-panel-fullscreen] body :is(
   transition: none !important;
   animation: none !important;
 }
+/* From page to page (pageChange.ts): the picture of the page that goes, and the word that goes up to be the next one's name. */
+main.page-goes {
+  position: fixed;
+  z-index: 1;
+  margin: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+main.page-goes::before {
+  display: none;
+}
+main.page-goes * {
+  animation: none !important;
+  transition: none !important;
+}
+.walking-word {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 56;
+  pointer-events: none;
+}
+.walking-word > span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  white-space: pre;
+}
+.walking-word > span::before {
+  content: attr(data-word);
+}
 @media (forced-colors: active) {
   :root body {
     background: Canvas;

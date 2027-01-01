@@ -1,11 +1,12 @@
 /** What Enter does with the words in Home's line, decided and said before it is pressed. Pure: the clock is given. */
-import { addDays, clockOf, dateAt, daysApart } from "../calendar/dates.ts";
+import { addDays, dateAt, daysApart } from "../calendar/dates.ts";
 import { readLine } from "../calendar/line.ts";
 import type { QuickPlan } from "../calendar/quickAdd.ts";
 import { parseQuickEvent } from "../calendar/quickParse.ts";
+import { timeWord } from "./things.ts";
 
 export type Meaning =
-  /** Into the calendar: an event, or a to-do when it has no time. */
+  /** Into the calendar: an event, or a to-do when it has no time. Words that name no day are for today. */
   | { does: "add"; plan: QuickPlan; event: boolean }
   /** To Rika. */
   | { does: "ask" }
@@ -35,7 +36,7 @@ export function fits(name: string, text: string): boolean {
 }
 
 /** The entry in `text`, when a day or a time is in it and words are left. A time alone is its next one. */
-function entryIn(text: string, now: string): Extract<Meaning, { does: "add" }> | null {
+export function entryIn(text: string, now: string): Extract<Meaning, { does: "add" }> | null {
   const today = now.slice(0, 10), tomorrow = addDays(today, 1), { title, date, start } = parseQuickEvent(text, today, tomorrow);
   if (!title || (date === null && (start === null || !CLOCK.test(text)))) return null;
   const over = date === null && start! <= Number(now.slice(11, 13)) * 60 + Number(now.slice(14, 16));
@@ -81,17 +82,23 @@ export function focusIn(text: string, minutes: number, classes: readonly { id: n
 export function meanings(text: string, first: string | undefined, now: string, focus: Extract<Meaning, { does: "focus" }> | null = null): Meaning[] {
   if (!text.trim()) return [];
   const add = entryIn(text, now), open = first !== undefined && fits(first, text);
-  const all: Meaning[] = [...(add ? [add] : []), { does: "ask" }, ...(open ? [{ does: "open" } as const] : []), { does: "note" }];
-  const does = asks(text) ? "ask" : add ? "add" : MAY_ASK.test(text.trim()) ? "ask" : open ? "open" : "note";
+  const words = text.trim(), today = now.slice(0, 10);
+  // Several lines are no name of something to do.
+  const plain: Meaning | null = add || words.includes("\n") ? null
+    : { does: "add", event: false, plan: { title: words, day: today, start: null, end: null, whole: false, endDay: addDays(today, 1), where: "", rrule: "", repeat: "" } };
+  const entry = add ?? plain;
+  const all: Meaning[] = [...(entry ? [entry] : []), { does: "ask" }, ...(open ? [{ does: "open" } as const] : []), { does: "note" }];
+  const does = asks(text) ? "ask" : add ? "add" : MAY_ASK.test(words) ? "ask" : open ? "open" : plain ? "add" : "note";
   return [...(focus ? [focus] : []), ...all.filter((one) => one.does === does), ...all.filter((one) => one.does !== does)];
 }
 
 const inWords = (day: string, options: Intl.DateTimeFormatOptions) => dateAt(day).toLocaleDateString("en-US", { ...options, timeZone: "UTC" });
-/** The grey word after the caret: "Note", "Ask", "Tue 9:00", "25 min"; nothing when the first thing found opens. */
+/** The grey word after the caret: "Today", "Note", "Ask", "Tue 9 am", "25 min"; nothing when the first thing found opens. */
 export function meaningWord(meaning: Meaning, now: string): string {
   if (meaning.does === "focus") return `${meaning.minutes} min`;
   if (meaning.does !== "add") return { ask: "Ask", note: "Note", open: "" }[meaning.does];
-  const { day, start } = meaning.plan, near = daysApart(now.slice(0, 10), day) < 7, time = start === null ? "" : clockOf(start);
+  const { day, start } = meaning.plan, near = daysApart(now.slice(0, 10), day) < 7, time = start === null ? "" : timeWord(start);
+  if (day === now.slice(0, 10) && start === null) return "Today";
   return near ? [inWords(day, { weekday: "short" }), time].filter(Boolean).join(" ") : [inWords(day, { month: "short", day: "numeric" }), time].filter(Boolean).join(", ");
 }
 

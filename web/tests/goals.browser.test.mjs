@@ -384,46 +384,17 @@ describe("Goals view", () => {
 });
 
 describe("Morning brief", () => {
-  test("home's chip carries today's brief: a popover that lists it, marks it seen and opens a goal", async () => {
-    const { brief } = await call("/rika/brief");
-    assert.ok(brief.items.length > 0, "the demo brief has no items");
+  test("Ctrl K offers Morning brief, whose lines open their goals, and Goals", async () => {
     const { page, problems, context } = await open("#today");
-    const chip = page.locator(".home").getByRole("button", { name: /^Morning brief/ });
-    await chip.waitFor({ timeout: 60_000 });
-    assert.equal(await chip.getAttribute("aria-label"), "Morning brief, new");
-    // Keyboard: focus the chip and open it with Enter.
-    await chip.focus();
-    await page.keyboard.press("Enter");
-    const popover = page.getByRole("dialog", { name: "Morning brief" });
-    await popover.waitFor();
-    const chipBox = await chip.boundingBox();
-    const popBox = await popover.boundingBox();
-    assert.ok(popBox.y + popBox.height <= chipBox.y || popBox.y >= chipBox.y + chipBox.height, "the popover covers its chip");
-    assert.ok(popBox.y >= 0 && popBox.y + popBox.height <= page.viewportSize().height, "the popover leaves the window");
-    assert.equal(await popover.getByRole("list").getByRole("link").count(), brief.items.length);
-    await page.waitForFunction(async () => (await (await fetch("/api/rika/brief", { headers: { "X-Kitty-Secret": window.__KITTY_UI_SECRET__ } })).json()).brief.seen === true);
-    await page.waitForFunction(() => !document.querySelector(".brief-chip")?.getAttribute("aria-label")?.endsWith(", new"));
-    await page.keyboard.press("Escape");
-    await popover.waitFor({ state: "detached" });
-    assert.equal(await chip.evaluate((node) => node === document.activeElement), true, "Escape did not return focus to the chip");
-    // An item opens its goal.
-    await chip.click();
-    const item = brief.items[0];
-    await popover.getByRole("link", { name: new RegExp(item.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) }).first().click();
-    await page.getByRole("heading", { name: item.goal_title, level: 2 }).waitFor({ timeout: 30_000 });
-    assert.ok(page.url().includes(`#goals/${item.goal_id}`), page.url());
-    await popover.waitFor({ state: "detached" });
-    assert.deepEqual(problems, []);
-    await context.close();
-  });
-
-  test("Ctrl K offers Morning brief and Goals", async () => {
-    const { page, problems, context } = await open("#today");
-    await page.locator(".home").getByRole("button", { name: /^Morning brief/ }).waitFor({ timeout: 60_000 });
+    await page.locator("#main-content .home .stand").waitFor({ timeout: 60_000 });
     await (await openSearch(page)).fill("Morning brief");
     await page.keyboard.press("Enter");
     const { brief } = await call("/rika/brief");
-    await page.getByRole("link", { name: new RegExp(brief.items[0].title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) }).first().waitFor();
+    await page.getByRole("link", { name: new RegExp(brief.items[0].title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) }).first().click();
+    await page.getByRole("heading", { name: brief.items[0].goal_title, level: 2 }).waitFor({ timeout: 30_000 });
+    assert.ok(page.url().includes(`#goals/${brief.items[0].goal_id}`), page.url());
+    await page.evaluate(() => { location.hash = "#today"; });
+    await page.locator("#main-content .home .stand").waitFor();
     await (await openSearch(page)).fill("Goals");
     await page.keyboard.press("Enter");
     await goalList(page).waitFor();

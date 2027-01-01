@@ -382,28 +382,33 @@ of parts that no longer exist stay in the file and do nothing.
 
 ## Home
 
-A line that waits. Whatever you type on Home lands in it, and a grey word after it says what Enter does:
+What there is to do today, as a list, and under it a line that waits. Whatever you type on Home lands in the line, and a grey
+word after it says what Enter does:
 
 | You type | Enter |
 | --- | --- |
-| `gym tue 9am` | puts it into the calendar: an event with a time, a to-do without (`Tue 9:00`) |
+| `gym tue 9am` | puts it into the calendar: an event with a time, a to-do without (`Tue 9 am`) |
 | `when is my next exam` | asks Rika; her answer stands under the line (`Ask`) |
 | `phys test 1` | opens the first thing found; the grey word is gone |
 | `focus`, `focus 50`, `study math 152`, `25 min` | starts a focus, on that class if it is one of yours (`25 min`) |
-| anything else | keeps it as a quick note (`Note`) |
+| `water the plants` | stays there as something to do today (`Today`) |
 
-**Tab**, or a press on the word, takes the next meaning. What the search finds stands under the line, with its day if it has
+**Tab**, or a press on the word, takes the next meaning; the last one keeps the words as a quick note (`Note`). What the search finds stands under the line, with its day if it has
 one; ↓ goes there. Shift + Enter breaks the line. **Escape** empties it, and right after an entry or a note **Ctrl + Z** takes it
-back and returns your words. An entry stands there for a moment as it is in the calendar; press it to go there. Press
+back and returns your words. An entry for another day stands there for a moment as it is in the calendar; press it to go there. Press
 Rika's answer to go on in **Chat**.
 
-**What waits.** While you type nothing, the line says one thing at a time: what is late, what Rika needs a yes for, what is due,
-news about jobs. ↓ and ↑ go through them, and Enter ticks it off or opens it. By itself it goes on every six seconds, twice
-round, then it rests on the first. The others stand at the edges: the next three things due at the top right, with a box when you
-point at one; job news at the bottom left, when a company answered or a job that fits was found in the last three days, until
-you open it; and beside the cat how many letters Rika wrote. Point at those, or press them, to see whom they go to and **Send
-all**; press one to read it first. Ctrl + Z takes back a tick, and a letter while Rika still holds it. When nothing waits,
-nothing stands there.
+**Today.** The list holds the to-dos and the dates of jobs that are late or due today, and today's appointments and exams, not
+your classes: late ones first, then what has a time, then the rest. More than eight are behind **4 more**. Point at one, tap it,
+or walk to it with ↑ from the empty line, and its words come: **done**, **focus** (the study timer runs on it), **tomorrow**,
+**change**, **delete**, and **open** for a job's date or an appointment. ← → choose a word, Enter does it, Escape or any letter is back in the line. Change, or a press on a
+to-do's name, lets you write it anew where it stands; a day in it moves it (`buy paper fri 5pm`). What comes in the next days is
+one grey line, **2 by Saturday**: press it, or ↓, to unfold it. **Ctrl + Z** takes the last of these back.
+
+**At the edges.** Job news stands at the bottom left, when a company answered or a job that fits was found in the last three days,
+until you open it; beside the cat is how many letters Rika wrote. Point at those, or press them, to see whom they go to and **Send
+all**; press one to read it first. Ctrl + Z takes back a letter while Rika still holds it. When nothing waits, nothing stands
+there.
 
 **While you study.** When the [focus timer](#study) runs, Home is black and Rika comes out of the dark: a few of her dots every
 second, until she is whole when the time is up. Move the pointer to see the minutes. Tap **Space** to pause and go on;

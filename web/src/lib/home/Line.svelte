@@ -7,7 +7,7 @@
    * caret are drawn under it, so that the caret can be as drawn and a word can stand after what is typed. What is too long
    * gets smaller in the steps given and then goes on in the next line.
    */
-  let { text = $bindable(), label, describedby, steps, shown, word = "", onword, onkeydown, middle = false, quiet = false, away = false }: {
+  let { text = $bindable(), label, describedby, steps, shown, word = "", onword, onkeydown, middle = false, row = false, quiet = false, away = false }: {
     text: string;
     /** What the line is for, said to who cannot see it. */
     label: string;
@@ -23,6 +23,8 @@
     onword?: () => void;
     onkeydown: (event: KeyboardEvent) => void;
     middle?: boolean;
+    /** It is the last row of a list. */
+    row?: boolean;
     /** Already sent. */
     quiet?: boolean;
     /** Faded out. */
@@ -78,7 +80,7 @@
   });
 </script>
 
-<div class="line" class:middle class:quiet class:away style:--size={`${size}px`} bind:clientWidth={wide}>
+<div class="line" class:middle class:row class:quiet class:away style:--size={`${size}px`} bind:clientWidth={wide}>
   <textarea bind:this={field} bind:value={text} rows="1" aria-label={label} aria-describedby={describedby} autocomplete="off" spellcheck="false" enterkeyhint="go" data-own-caret data-waits={text ? undefined : ""} oninput={input} {onkeydown}></textarea>
   <div class="drawn" data-on-art>
     <span class="words" aria-hidden="true">{#if caret === null}{words}{:else}{words.slice(0, caret)}{#key caret}<u></u>{/key}{words.slice(caret)}{/if}{"\u200b"}</span>{#if word}<button type="button" tabindex="-1" aria-live="polite" title="Tab" onpointerdown={(event) => event.preventDefault()} onclick={onword}>{word}</button>{/if}
@@ -96,6 +98,9 @@
   .middle {
     --leading: 1.429;
     text-align: center;
+  }
+  .row {
+    --leading: 1.5714;
   }
   .middle .drawn {
     margin: 0 auto;

@@ -256,6 +256,11 @@
   :global(.room:has(> .focus)) ~ :global(canvas) {
     z-index: 5;
   }
+  .focus:not(:global(.leaves)) ~ :global(.stand > .today) {
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 300ms ease, visibility 0s 300ms;
+  }
   .focus:not(:global(.leaves)) ~ :global(:is(.cat, .edges)),
   :global(.home:has(> .room > .focus:not(.leaves)) > header) {
     visibility: hidden;

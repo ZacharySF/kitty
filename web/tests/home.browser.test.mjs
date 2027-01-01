@@ -12,9 +12,6 @@ const open = (options = {}) => app.open("today", { viewport: DESKTOP, ...options
 const line = (page) => page.getByRole("textbox", { name: "Find, write down, plan or ask" });
 const rikaLine = (page) => page.getByRole("textbox", { name: "Ask Rika" });
 const cat = (page) => page.getByRole("button", { name: "Rika", exact: true });
-/** What the line says while nothing is typed; the one before it may still be fading. */
-const says = (page) => page.locator("#home-says button:not([inert])");
-const saying = (page, text) => page.waitForFunction((text) => document.querySelector("#home-says button:not([inert]) b")?.textContent === text, text);
 const list = (page, name) => page.getByRole("list", { name });
 /** The page with this and nothing else waiting. Ticks and letters are answered as the server does. */
 function waiting({ tasks = [], letters = [], proposals = [], jobs = [] } = {}) {
@@ -84,6 +81,7 @@ test("Enter puts an entry in the calendar, keeps a note, or opens what was found
   await page.getByRole("button", { name: /gym/i }).waitFor({ state: "detached" });
   // A note: kept as one, and Ctrl Z takes it back too.
   await line(page).fill("ask about late credit");
+  while ((await word(page).innerText()) !== "Note") await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await page.getByRole("status").getByText("ask about late credit").waitFor();
   await page.keyboard.press("Control+z");
@@ -158,88 +156,126 @@ test("Rika's cat wakes for her own line and sleeps again; what is typed there go
   await context.close();
 });
 
-test("the line says one waiting thing at a time, late first, and it is gone from its corner meanwhile", async () => {
-  const { setup } = waiting({ tasks: [DUE, LATE], letters: LETTERS, proposals: [ANSWER], jobs: [JOB] });
-  const { page, problems, context } = await open({ setup, build: { ui: { home: { mode: "work" } } } });
-  await saying(page, LATE.title);
-  const due = list(page, "Due"), stood = await due.locator("li").nth(1).boundingBox();
-  assert.equal(await due.getByText(LATE.title).count(), 1);
-  assert.equal(await due.getByRole("button", { name: LATE.title }).count(), 0, "it stands in its corner too");
-  await due.getByRole("button", { name: DUE.title }).waitFor();
-  const order = [];
-  for (let i = 0; i < 5; i++) {
-    order.push(await says(page).locator("b").innerText());
-    await page.keyboard.press("ArrowDown");
-  }
-  assert.deepEqual(order, [LATE.title, "2 letters to send", DUE.title, ANSWER.title, JOB.title]);
-  await saying(page, LATE.title);
-  await page.keyboard.press("ArrowUp");
-  await saying(page, JOB.title);
-  await due.getByRole("button", { name: LATE.title }).waitFor();
-  assert.deepEqual(await due.locator("li").nth(1).boundingBox(), stood, "a row moved");
-  assert.deepEqual(problems, []);
-  await context.close();
-});
+const today = (page) => list(page, "Today");
+const names = (page) => page.locator('[aria-label="Today"] .name').allInnerTexts();
+/** The list, once it holds exactly these. */
+const holds = (page, titles) => page.waitForFunction((titles) => JSON.stringify([...document.querySelectorAll('[aria-label="Today"] .name')].map((one) => one.textContent)) === JSON.stringify(titles), titles);
+const PAPER = { id: "t3", title: "Buy graph paper", due: day(0) };
 
-test("by itself it goes on after six seconds, not while something is typed, and rests on the first after two rounds", async () => {
-  const { setup } = waiting({ tasks: [LATE, DUE] });
-  const { page, problems, context } = await open({ setup: async (context) => { await context.clock.install(); await setup(context); } });
-  await saying(page, LATE.title);
-  await page.keyboard.type("x");
-  await context.clock.runFor(13_000);
-  assert.equal(await says(page).count(), 0);
-  await page.keyboard.press("Backspace");
-  const next = [];
-  for (let i = 0; i < 6; i++) {
-    next.push(await says(page).locator("b").innerText());
-    await context.clock.runFor(6_100);
-  }
-  assert.deepEqual(next, [LATE.title, DUE.title, LATE.title, DUE.title, LATE.title, LATE.title]);
-  assert.deepEqual(problems, []);
-  await context.close();
-});
-
-test("Enter ticks what the line says and Ctrl Z brings it back; so does its box in the corner", async () => {
-  const { setup } = waiting({ tasks: [LATE, DUE] });
+test("what is to be done today stands over the line, late first; what comes later is one line that unfolds", async () => {
+  const { setup } = waiting({ tasks: [DUE, PAPER, LATE], letters: LETTERS, jobs: [JOB] });
   const { page, problems, context } = await open({ setup });
-  await saying(page, LATE.title);
-  await page.keyboard.press("Enter");
-  await saying(page, DUE.title);
-  await list(page, "Due").getByText(LATE.title).waitFor({ state: "detached" });
-  await page.keyboard.press("Control+z");
-  const box = page.getByRole("checkbox", { name: `Done: ${LATE.title}` });
-  await box.waitFor();
-  await box.click();
-  await list(page, "Due").getByText(LATE.title).waitFor({ state: "detached" });
-  await page.keyboard.press("Control+z");
-  await box.waitFor();
-  assert.equal(await box.isChecked(), false);
+  await today(page).waitFor();
+  assert.deepEqual(await names(page), [LATE.title, PAPER.title]);
+  assert.equal(await today(page).getByText("late", { exact: true }).count(), 1);
+  const last = await today(page).locator("li").last().boundingBox(), caret = await line(page).boundingBox();
+  assert.ok(Math.abs(last.y + last.height - caret.y) < 1 && Math.abs(last.x - caret.x) < 1, "the line is not the list's next row");
+  await page.getByRole("button", { name: /^1 by / }).click();
+  await list(page, "Later").getByRole("button", { name: DUE.title, exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await list(page, "Later").waitFor({ state: "detached" });
+  await page.keyboard.type("x");
+  await page.locator(".today.dim").waitFor();
+  assert.equal(await page.getByRole("button", { name: /^1 by / }).count(), 0);
   assert.deepEqual(problems, []);
   await context.close();
 });
 
-test("Enter on the letters only opens them; one is read before it goes, Send all sends the rest, Ctrl Z holds them back", async () => {
+test("plain words stay where they are typed as something to do today, one after the other; Ctrl Z takes the last one back", async () => {
+  const { page, problems, context } = await open();
+  await today(page).waitFor();
+  const before = await names(page), stands = await line(page).boundingBox();
+  await page.keyboard.type("water the plants");
+  await word(page).getByText("Today").waitFor();
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("oil the bike");
+  await holds(page, [...before, "water the plants"]);
+  const row = await today(page).locator("li").last().boundingBox();
+  assert.ok(Math.abs(row.y - stands.y) < 1, `the words moved from ${stands.y} to ${row.y}`);
+  await page.keyboard.press("Enter");
+  await holds(page, [...before, "water the plants", "oil the bike"]);
+  await page.waitForTimeout(500);
+  await page.keyboard.press("Control+z");
+  await holds(page, [...before, "water the plants"]);
+  const { tasks } = await app.kitty.request(`/calendar?${new URLSearchParams({ start: new Date(Date.now() - 864e5).toISOString(), end: new Date(Date.now() + 864e5).toISOString(), timezone: "UTC" })}`);
+  assert.deepEqual(tasks.filter((task) => /plants|bike/.test(task.title)).map((task) => [task.title, task.due]), [["water the plants", day(0)]]);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("with the pointer: tomorrow, a new name with a day, delete; each comes back with Ctrl Z", async () => {
+  for (const title of ["Sharpen the pencils", "Sort the slides"]) await app.kitty.request("/calendar/tasks", { title, due: day(0), timezone: "UTC", priority: "normal", status: "todo", tags: [], project: "", description: "", calendar_id: "personal" });
+  const { page, problems, context } = await open();
+  const row = (text) => today(page).locator("li", { hasText: text }), there = (text) => row(text).waitFor(), gone = (text) => row(text).waitFor({ state: "detached" });
+  await there("Sharpen");
+  const words = row("Sharpen").locator(".acts");
+  await page.mouse.move(5, 400);
+  assert.equal(await words.isVisible(), false);
+  await row("Sharpen").hover();
+  await words.waitFor();
+  assert.deepEqual([...new Set(await today(page).locator("li").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height)))], [44], "a row is higher than the others");
+  await words.getByText("tomorrow").click();
+  await gone("Sharpen");
+  await page.keyboard.press("Control+z");
+  await there("Sharpen");
+  await row("Sort").getByRole("button", { name: "Sort the slides", exact: true }).click();
+  await page.keyboard.type(" and label them");
+  await page.keyboard.press("Enter");
+  await there("Sort the slides and label them");
+  await row("Sort").getByRole("button", { name: /^Sort/ }).first().click();
+  await page.keyboard.type(" tomorrow 5pm");
+  await page.locator(".today small", { hasText: /5 pm/ }).waitFor();
+  await page.keyboard.press("Escape");
+  await there("Sort the slides and label them");
+  await row("Sort").hover();
+  await row("Sort").locator(".acts").getByText("delete").click();
+  await gone("Sort");
+  await page.keyboard.press("Control+z");
+  await there("Sort the slides and label them");
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("with the keyboard: up to the last row, over its words, done and back; a letter is typed in the line again", async () => {
+  const { setup } = waiting({ tasks: [LATE, PAPER] });
+  const { page, problems, context } = await open({ setup });
+  await today(page).waitFor();
+  const lit = () => page.evaluate(() => [document.activeElement.textContent, document.activeElement.closest("li")?.querySelector(".name").textContent]);
+  await page.keyboard.press("ArrowUp");
+  assert.deepEqual(await lit(), ["done", PAPER.title]);
+  await page.keyboard.press("ArrowRight");
+  assert.deepEqual(await lit(), ["focus", PAPER.title]);
+  await page.keyboard.press("ArrowUp");
+  assert.deepEqual(await lit(), ["done", LATE.title]);
+  await page.keyboard.press("Enter");
+  await holds(page, [PAPER.title]);
+  await page.keyboard.press("Control+z");
+  await holds(page, [LATE.title, PAPER.title]);
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.type("x");
+  assert.equal(await line(page).inputValue(), "x");
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("the letters open at a press; one is read before it goes, Send all sends the rest, Ctrl Z holds them back", async () => {
   const { setup, sent } = waiting({ letters: LETTERS });
   const { page, problems, context } = await open({ setup });
-  await saying(page, "2 letters to send");
-  assert.equal(await page.locator(".edges").getByRole("button").count(), 0, "one thing only leaves the corners empty");
-  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "2 letters to send" }).click();
   const letters = list(page, "Letters to send");
-  await letters.getByRole("button", { name: "jordan.lee Problem set" }).waitFor();
+  await letters.getByRole("button", { name: "jordan.lee Problem set" }).click();
   assert.deepEqual(sent, []);
-  await page.keyboard.press("Enter");
   const letter = page.getByRole("region", { name: "Letter to jordan.lee@studygroup.example" });
   await letter.getByText("Thank you!").waitFor();
   await page.keyboard.press("Enter");
   assert.deepEqual(sent, [], "Enter sent a letter");
   await page.keyboard.press("Escape");
   await letter.waitFor({ state: "detached" });
-  await page.keyboard.press("Enter");
   await page.getByRole("button", { name: "Send all" }).click();
   await letters.waitFor({ state: "detached" });
   assert.deepEqual(sent, ["send m1", "send m2"]);
   await page.keyboard.press("Control+z");
-  await saying(page, "2 letters to send");
+  await page.getByRole("button", { name: "2 letters to send" }).waitFor();
   assert.deepEqual(sent.slice(2), ["undo m1", "undo m2"]);
   assert.deepEqual(problems, []);
   await context.close();
@@ -248,15 +284,14 @@ test("Enter on the letters only opens them; one is read before it goes, Send all
 test("new jobs show in a mode that tells them, an answer in every mode, and news is gone once it was opened", async () => {
   const { setup } = waiting({ proposals: [ANSWER], jobs: [JOB] });
   const { page, problems, context } = await open({ setup });
-  await saying(page, ANSWER.title);
+  await list(page, "News about jobs").getByText(ANSWER.title).waitFor();
   assert.equal(await page.getByText(JOB.title).count(), 0, "Student does not tell new jobs");
   await page.getByRole("navigation", { name: "Modes" }).getByRole("button", { name: "Work", exact: true }).click();
   await list(page, "News about jobs").getByText(JOB.title).waitFor();
-  await line(page).focus();
-  await page.keyboard.press("Enter");
+  await list(page, "News about jobs").getByText(ANSWER.title).click();
   await at(page, "#pipeline");
   await page.goBack();
-  await saying(page, JOB.title);
+  await list(page, "News about jobs").getByText(JOB.title).waitFor();
   await page.waitForFunction((title) => !document.querySelector(".home").textContent.includes(title), ANSWER.title);
   assert.deepEqual(problems, []);
   await context.close();
@@ -279,24 +314,13 @@ test("pressing a mode changes what Home may tell; pressing the one you are in br
   await context.close();
 });
 
-test("an empty day has the line and the cat; while something waits, typing takes all of it away and an empty line brings it back", async () => {
+test("an empty day has the line and the cat and no word", async () => {
   const bare = await open({ build: { ui: { home: { mode: "work" } } }, setup: waiting().setup });
   await cat(bare.page).waitFor();
   await bare.page.waitForFunction(() => !document.querySelector(".edges.away"));
   assert.equal(await bare.page.locator(".home .room").innerText().then((text) => text.replace(/[\sz\u200b]/g, "")), "", "an empty day has words");
   assert.deepEqual(bare.problems, []);
   await bare.context.close();
-
-  const { page, problems, context } = await open({ setup: waiting({ tasks: [LATE, DUE] }).setup });
-  await saying(page, LATE.title);
-  await page.keyboard.type("x");
-  await page.waitForFunction(() => document.querySelector(".edges.away") && !document.querySelector("#home-says button"));
-  await page.keyboard.press("Escape");
-  assert.equal(await line(page).inputValue(), "");
-  await saying(page, LATE.title);
-  await list(page, "Due").getByRole("button", { name: DUE.title }).waitFor();
-  assert.deepEqual(problems, []);
-  await context.close();
 });
 
 test("her stars stand still on a plain dark page and not under another look; she breathes, and lies still with less motion", async () => {
