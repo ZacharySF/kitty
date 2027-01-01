@@ -137,25 +137,29 @@ export function changePage(main: HTMLElement, view: HTMLElement, pressed: Elemen
     next.animate({ opacity: [0, 1] }, { ...COMES, easing: "ease-in-out", fill: "backwards" });
     if (!word) { drop(); return; }
     const since = performance.now();
-    let was: number | undefined;
-    (function find() {
-      const name = nameIn(next), to = name ? wordOf(name) : next.getAttribute("data-view") === "today" ? caretIn(next) : null;
-      // A page puts its list's button before its name right after it came: only a name that holds still is where it will be.
-      const holds = to && to.x === was;
-      was = to?.x;
-      if (!to || !holds) {
-        if (performance.now() - since > LATE || !next.isConnected) return drop();
-        if (!walker) {
-          stand(word);
-          if (!barStays) hidden = [hide(pressed!, LATE)];
-        }
-        requestAnimationFrame(find);
-        return;
-      }
-      const hides = [name && hide(name, WALK), !barStays && pressed && hide(pressed, WALK)].filter((one): one is Animation => !!one);
+    /** Sends it to `name`, and after that when the name moves: a page puts its list's button before it once it has loaded. */
+    const go = (to: Word | { x: number; y: number; high: number }, name: Element | null) => {
+      const hides = [name && hide(name, WALK), !barStays && hide(pressed!, WALK)].filter((one): one is Animation => !!one);
       void walk(word, to);
       for (const one of hidden) one.cancel();
       hidden = hides;
+      const mine = walker;
+      if (name) requestAnimationFrame(function follow() {
+        if (walker !== mine) return;
+        const now = wordOf(name);
+        if (Math.abs(now.x - to.x) >= 1) go(now, name);
+        else requestAnimationFrame(follow);
+      });
+    };
+    (function find() {
+      const name = nameIn(next), to = name ? wordOf(name) : next.getAttribute("data-view") === "today" ? caretIn(next) : null;
+      if (to) return go(to, name);
+      if (performance.now() - since > LATE || !next.isConnected) return drop();
+      if (!walker) {
+        stand(word);
+        if (!barStays) hidden = [hide(pressed!, LATE)];
+      }
+      requestAnimationFrame(find);
     })();
   };
 }

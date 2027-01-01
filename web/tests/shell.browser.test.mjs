@@ -12,7 +12,8 @@ const open = (hash, options = {}) => app.open(hash, { viewport: DESKTOP, ...opti
 const places = (page) => page.getByRole("navigation", { name: "Places" });
 const place = (page, name) => places(page).getByRole("link", { name, exact: true });
 const at = (page, hash) => page.waitForFunction((hash) => location.hash === hash, hash);
-const title = (page) => page.locator(".page-head h1");
+// The page that leaves is drawn for a moment beside the one that is there (pageChange.ts).
+const title = (page) => page.locator("#main-content .page-head h1");
 /** Puts focus on the page itself, so keys are the app's. */
 const onPage = (page) => page.evaluate(() => { document.activeElement?.blur?.(); document.getElementById("main-content").focus(); });
 const current = (page) => places(page).locator('[aria-current="page"]').allInnerTexts().then((texts) => texts.map((text) => text.trim()));
@@ -89,7 +90,7 @@ describe("the bar, away", () => {
     const { page, problems, context } = await open("today", { storage: { "rika.sidebar": "open" } });
     await place(page, "Home").waitFor();
     assert.equal(await shown(page), false);
-    const main = await rect(page.locator("main"));
+    const main = await rect(page.locator("#main-content"));
     assert.deepEqual([main.left, main.right], [0, DESKTOP.width], "Home goes to the edges of the window");
     const drawn = await line(page).evaluate((node) => {
       const box = node.getBoundingClientRect(), mark = getComputedStyle(node, "::before");
@@ -103,13 +104,13 @@ describe("the bar, away", () => {
   test("the pointer at the left edge brings it over the page, which does not move; it goes a moment after the pointer left it", async () => {
     const { page, problems, context } = await open("today");
     await place(page, "Home").waitFor();
-    const main = await rect(page.locator("main"));
+    const main = await rect(page.locator("#main-content"));
     await pointAt(page, 30);
     await moment(page);
     assert.equal(await shown(page), false, "30 px in is not the edge");
     await page.mouse.move(20, 300);
     await out(page);
-    assert.deepEqual(await rect(page.locator("main")), main, "the page moved");
+    assert.deepEqual(await rect(page.locator("#main-content")), main, "the page moved");
     assert.equal((await rect(page.locator(".side"))).width, 236);
     assert.equal(await line(page).isVisible(), false, "the line stands over the bar");
     await page.mouse.move(200, 500);
@@ -193,7 +194,7 @@ describe("the bar, away", () => {
 
   test("the Tab key reaches it; it stays for the keyboard, and Escape gives the keyboard back", async () => {
     const { page, problems, context } = await open("goals");
-    const opener = page.locator(".page-head").getByRole("button", { name: "Ask Rika" });
+    const opener = page.locator("#main-content .page-head").getByRole("button", { name: "Ask Rika" });
     await opener.focus();
     // Back past the page's start: the bar's last place, with nothing pointing at it.
     await page.evaluate(() => document.getElementById("main-content").focus());
@@ -232,7 +233,7 @@ describe("the bar, away", () => {
 
   test("it never comes by accident: with a button held, with the pen near, or in full screen", async () => {
     const { page, problems, context } = await open("goals");
-    await page.locator(".page-head").waitFor();
+    await page.locator("#main-content .page-head").waitFor();
     await page.mouse.move(600, 300);
     await page.mouse.down();
     await page.mouse.move(5, 300, { steps: 5 });
@@ -398,13 +399,13 @@ describe("the bar, beside the page", () => {
     for (const [view, stands] of steps) {
       await page.evaluate((view) => (location.hash = view), view);
       await (stands ? beside : gone)(page).catch(() => assert.fail(`${view}: ${stands ? "the bar did not return" : "two bars stand there"}`));
-      if (!stands) assert.equal((await rect(page.locator("main"))).left, 8, `${view} left the bar's room empty`);
+      if (!stands) assert.equal((await rect(page.locator("#main-content"))).left, 8, `${view} left the bar's room empty`);
     }
     await page.evaluate(() => (location.hash = "notes"));
     await gone(page);
     await pointAt(page, 10);
     await out(page);
-    assert.equal((await rect(page.locator("main"))).left, 8);
+    assert.equal((await rect(page.locator("#main-content"))).left, 8);
     await page.keyboard.press("Escape");
     await gone(page);
     // [ there stands it beside the list, until the page is left.
@@ -548,8 +549,8 @@ describe("page header", () => {
       await at(page, `#${view}`);
       // The page's own code has arrived when the first loader is gone.
       await page.locator(".page-body > :not(.kitty-loader)").first().waitFor();
-      const box = await rect(page.locator(".page-head .where"));
-      const head = await rect(page.locator(".page-head"));
+      const box = await rect(page.locator("#main-content .page-head .where"));
+      const head = await rect(page.locator("#main-content .page-head"));
       seat ??= { left: box.left, top: head.top, height: head.height };
       assert.deepEqual({ left: box.left, top: head.top, height: head.height }, seat, `${view}'s header moved`);
       const facts = await page.evaluate(() => ({
@@ -592,12 +593,12 @@ describe("page header", () => {
   test("the quieter pages of a place are in its ⋯ menu, and lead back to it", async () => {
     const { page, problems, context } = await open("jobs");
     await page.locator("[data-job-id]").first().waitFor();
-    await page.locator(".page-head").getByRole("button", { name: "More" }).click();
+    await page.locator("#main-content .page-head").getByRole("button", { name: "More" }).click();
     await page.getByRole("menuitem", { name: "Job sources" }).click();
     await at(page, "#sources");
     assert.equal(await title(page).innerText(), "Job sources");
     assert.deepEqual(await current(page), ["Jobs"]);
-    await page.locator(".page-head").getByRole("button", { name: "Jobs", exact: true }).click();
+    await page.locator("#main-content .page-head").getByRole("button", { name: "Jobs", exact: true }).click();
     await at(page, "#jobs");
     assert.deepEqual(problems, []);
     await context.close();
@@ -762,27 +763,27 @@ describe("Rika over a page", () => {
 
   test("Ctrl + R floats her in the bottom right without reloading; docked she stands beside the page; Ctrl + R or Escape closes her and gives focus back", async () => {
     const { page, problems, context } = await open("goals");
-    const opener = page.locator(".page-head").getByRole("button", { name: "Ask Rika" });
+    const opener = page.locator("#main-content .page-head").getByRole("button", { name: "Ask Rika" });
     await opener.waitFor();
     await opener.focus();
     await watchReload(page);
-    const wide = await rect(page.locator("main"));
+    const wide = await rect(page.locator("#main-content"));
     await page.keyboard.press("Control+r");
     await floating(page).waitFor();
     assert.equal(await page.evaluate(() => window.__claimed), true, "Ctrl + R was left to the browser, which reloads");
     await asking(page);
     const box = await rect(floating(page));
     assert.ok(DESKTOP.width - box.right <= 32 && DESKTOP.height - box.bottom <= 32 && box.width < DESKTOP.width / 2, JSON.stringify(box));
-    assert.equal((await rect(page.locator("main"))).right, wide.right, "floating, she narrowed the page");
+    assert.equal((await rect(page.locator("#main-content"))).right, wide.right, "floating, she narrowed the page");
     await field(page).fill("hello");
 
     await floating(page).getByRole("button", { name: "Dock to the side" }).click();
     await docked(page).waitFor();
     assert.equal(await field(page).inputValue(), "hello", "docking lost the draft");
-    assert.ok((await rect(page.locator("main"))).right <= (await rect(docked(page))).left, "the page runs under her");
+    assert.ok((await rect(page.locator("#main-content"))).right <= (await rect(docked(page))).left, "the page runs under her");
     await docked(page).getByRole("button", { name: "Float", exact: true }).click();
     await floating(page).waitFor();
-    assert.equal((await rect(page.locator("main"))).right, wide.right, "the page stayed narrow");
+    assert.equal((await rect(page.locator("#main-content"))).right, wide.right, "the page stayed narrow");
 
     await page.keyboard.press("Control+r");
     await floating(page).waitFor({ state: "detached" });
@@ -799,7 +800,7 @@ describe("Rika over a page", () => {
 
   test("the header's Rika button and / bring her up; her page opens from there", async () => {
     const { page, problems, context } = await open("goals");
-    await page.locator(".page-head").getByRole("button", { name: "Ask Rika" }).click();
+    await page.locator("#main-content .page-head").getByRole("button", { name: "Ask Rika" }).click();
     await asking(page);
     await page.keyboard.press("Escape");
     await floating(page).waitFor({ state: "detached" });
@@ -827,7 +828,7 @@ describe("Rika over a page", () => {
 
   test("in a theme whose focus glows, her field is one box and the glow wraps all of it", async () => {
     const { page, problems, context } = await open("goals", { theme: "dracula" });
-    await page.locator(".page-head").getByRole("button", { name: "Ask Rika" }).click();
+    await page.locator("#main-content .page-head").getByRole("button", { name: "Ask Rika" }).click();
     await asking(page);
     assert.equal(await page.evaluate(() => document.documentElement.dataset.themeFocus), "glow");
     assert.equal(await field(page).evaluate((node) => getComputedStyle(node).backgroundColor), "rgba(0, 0, 0, 0)", "the words sit in a box of their own");
@@ -1012,7 +1013,7 @@ describe("small windows", () => {
     await page.waitForFunction(() => location.hash.startsWith("#settings"));
     await page.evaluate(() => (location.hash = "goals"));
     await at(page, "#goals");
-    await page.locator(".page-head").getByRole("button", { name: "Ask Rika" }).click();
+    await page.locator("#main-content .page-head").getByRole("button", { name: "Ask Rika" }).click();
     await page.getByRole("button", { name: "Close Rika" }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Dock to the side" }).count(), 0, "a phone has no side to dock to");
     await page.getByRole("button", { name: "Close Rika" }).click();

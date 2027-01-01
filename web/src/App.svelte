@@ -252,7 +252,9 @@
   /** The word in the sidebar that leads to the next page. */
   let pressed: { word: Element | null; barStays: boolean } | null = null;
   const page = $derived(`${activeId} ${isNoteKind(view) ? "notes" : view}`);
-  let pageWas = untrack(() => page), tabWas = untrack(() => activeId);
+  let pageWas = untrack(() => page), tabWas = untrack(() => activeId), stands = false;
+  // The page the window opens on does not come from another one.
+  $effect(() => { stands = !!workspace; });
   // Before anything is drawn anew: the old page still stands.
   $effect.pre(() => {
     if (page === pageWas) return;
@@ -260,8 +262,8 @@
     untrack(() => {
       const main = document.getElementById("main-content"), old = paneOf(tabWas);
       tabWas = activeId;
-      const stands = main && old && !leaving ? changePage(main, old, pressed?.word ?? null, pressed?.barStays ?? false) : null;
-      if (stands) void tick().then(() => { const next = paneOf(activeId); if (next) stands(next); });
+      const come = stands && main && old && !leaving ? changePage(main, old, pressed?.word ?? null, pressed?.barStays ?? false) : null;
+      if (come) void tick().then(() => { const next = paneOf(activeId); if (next) come(next); });
     });
   });
   // ── A class begins (lib/classes) ─────────────────────────────────────────
