@@ -44,7 +44,7 @@
     <span class="set-end"><button type="button" class="button" onclick={() => (choosing = !choosing)}>{choosing ? "Done" : "Choose themes"}</button></span>
   </div>
   {#if choosing}
-    <p class="set-note">Tick the themes to keep. Ctrl + Y steps through them.</p>
+    <p class="set-note">Tick the themes to keep. Ctrl + Y leafs through them.</p>
     <ThemeTiles themes={themesHere(desktop.look)} selected={[DEFAULT_THEME, ...installed]} locked={DEFAULT_THEME} kind="checkbox" name="look-kept" label="Themes to keep" onpick={(id) => void keep(id)} />
   {:else}
     <ThemeTiles themes={shownThemes(installed, theme, desktop.look)} selected={[theme]} kind="radio" name="look-theme" label="Theme" onpick={(id) => void setTheme(id as ThemeId)} />

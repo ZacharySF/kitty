@@ -91,22 +91,28 @@ function applyTokens(theme: ThemeTokens): void {
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme.roles.void);
 }
 
+/** The theme's motif module; null where it has none or it did not load (a chunk gone after an update): the engine presets stand in. */
+export async function motifOf(id: ThemeId): Promise<ThemeModule | null> {
+  try {
+    return (await MODULES[id]?.())?.default ?? null;
+  } catch (error) {
+    console.warn(`rika!: the ${id} theme motif did not load`, error);
+    return null;
+  }
+}
+/** Settles when theme `id` can be put on whole; what has not come after ten seconds comes later. */
+export async function themeReady(id: ThemeId): Promise<void> {
+  const late = new Promise<void>((settle) => setTimeout(settle, 10_000));
+  await Promise.race([motifOf(id).then((module) => module?.ready?.()), late]);
+}
+
 let pending = 0;
 
 /** Loads the theme's motif module (if any) and swaps it in, unless another theme won meanwhile. */
 async function applyMotif(id: ThemeId): Promise<void> {
   const ticket = ++pending;
   const root = document.documentElement;
-  const load = MODULES[id];
-  let module: ThemeModule | null = null;
-  if (load) {
-    try {
-      module = (await load()).default;
-    } catch (error) {
-      // A missing chunk (e.g. after an update) leaves the engine presets in place.
-      console.warn(`rika!: the ${id} theme motif did not load`, error);
-    }
-  }
+  const module = await motifOf(id);
   if (ticket !== pending) return;
   if (module) root.dataset.themeMotif = id;
   else delete root.dataset.themeMotif;

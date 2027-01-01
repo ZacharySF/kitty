@@ -142,7 +142,7 @@ const shortcutGroups: ShortcutGroup[] = [
       ["Ctrl + Tab", "Next tab; with Shift the previous"],
       ["Ctrl + T / Ctrl + W", "New tab / close tab"],
       ["Ctrl + O", "Every open tab"],
-      ["Ctrl + Y", "Slide through your themes"],
+      ["Ctrl + Y", "Leaf through your themes"],
       ["?", "This list"],
     ],
   },

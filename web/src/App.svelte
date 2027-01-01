@@ -34,7 +34,7 @@
   import EffectsPrompt from "./lib/EffectsPrompt.svelte";
   import BuildEditor from "./lib/BuildEditor.svelte";
   import { buildStore, previewLook, setTheme } from "./lib/build.svelte";
-  import ThemeCarousel from "./lib/themes/ThemeCarousel.svelte";
+  import Crate from "./lib/themes/Crate.svelte";
   import { getTheme } from "./lib/themes/catalog";
   import { desktop } from "./lib/themes/desktopLook.svelte";
   import { shownThemes } from "./lib/themes/installed";
@@ -195,7 +195,7 @@
   }
   /** What the window does for what is found, in the search and on home. */
   const acts = $derived<Acts>({
-    view: navigate, job: openJob, problem: (why) => (said = why), newTab: () => newTab(), help: () => (help = true), reload: () => void reloadConfig(), theme: () => (carousel = true),
+    view: navigate, job: openJob, problem: (why) => (said = why), newTab: () => newTab(), help: () => (help = true), reload: () => void reloadConfig(), theme: () => (crate += 1),
     addJob: applyai ? () => (addJob = true) : undefined, newCard: cards ? () => (quickCard = { deck: null }) : undefined, terminal: terminal ? () => navigate("herdr") : undefined,
   });
   /** Ctrl + K: the search, over whatever is open. */
@@ -446,10 +446,10 @@
     event.preventDefault();
     event.dataTransfer!.dropEffect = "none";
   }
-  const carouselThemes = $derived(shownThemes(buildStore.build.ui.themes.installed, getTheme(buildStore.build.theme.base).id, desktop.look));
-  /** Ctrl + O: every tab as a card to pick from. Ctrl + Y: the theme carousel. */
+  const crateThemes = $derived(shownThemes(buildStore.build.ui.themes.installed, getTheme(buildStore.build.theme.base).id, desktop.look));
+  /** Ctrl + O: every tab as a card to pick from. Ctrl + Y: the looks in their crate, a new one each time. */
   let overview = $state(false);
-  let carousel = $state(false);
+  let crate = $state(0);
   function stepTab(direction: number) {
     const index = tabs.findIndex(tab => tab.id === activeId);
     selectTab(tabs[(index + direction + tabs.length) % tabs.length].id);
@@ -471,7 +471,7 @@
       return claim(event, () => stepTab(key === "pageup" || (key === "tab" && event.shiftKey) ? -1 : 1), true);
     if (event.shiftKey) return;
     if (key === "o") claim(event, () => (overview = true));
-    else if (key === "y" && context !== "text") claim(event, () => (carousel = true));
+    else if (key === "y" && context !== "text") claim(event, () => (crate += 1));
     // In full screen in Notes Ctrl + T makes another one there instead of a tab.
     else if (key === "t") claim(event, async () => { if (!await activeTab.pane?.makeInFull()) newTab(); });
   }
@@ -583,12 +583,12 @@
   <TabOverview tabs={tabLabels} {activeId} onclose={() => (overview = false)}
     onselect={(id) => { overview = false; selectTab(id); }} />
 {/if}
-{#if carousel}
-  <ThemeCarousel themes={carouselThemes} current={getTheme(buildStore.build.theme.base).id}
-    onpreview={(id) => previewLook({ ...buildStore.build.theme, base: id })}
-    onkeep={(id) => { carousel = false; previewLook(null); void setTheme(id as Parameters<typeof setTheme>[0]); }}
-    oncancel={() => { carousel = false; previewLook(null); }} />
-{/if}
+{#if crate}{#key crate}
+  <Crate themes={crateThemes} current={getTheme(buildStore.build.theme.base).id}
+    onwear={(id) => previewLook({ ...buildStore.build.theme, base: id })}
+    onkeep={(id) => { void setTheme(id as Parameters<typeof setTheme>[0]); previewLook(null); }}
+    oncancel={() => previewLook(null)} ongone={() => (crate = 0)} />
+{/key}{/if}
 {#if buildStore.editorOpen}<BuildEditor onclose={() => (buildStore.editorOpen = false)} />{/if}
 {#if workspace}<Onboarding {workspace} onview={next => { if (next !== view) navigate(next); }} onsidebar={(on) => (shown = on)} />{/if}
 <QuickCapture bind:this={quickCapture} />

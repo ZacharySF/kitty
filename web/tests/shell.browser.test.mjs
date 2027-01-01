@@ -932,46 +932,58 @@ describe("tabs and themes", () => {
     await context.close();
   });
 
-  test("Ctrl + Y slides to the next theme and shows it live; Escape puts the old one back, Enter keeps it after a reload", async () => {
+  test("Ctrl + Y brings the looks' crate with the one he wears in front; leafing puts on the one he rests at, Escape brings back his, Enter keeps", async () => {
     const { page, problems, context } = await open("goals", { build: { theme: { base: "nord" }, ui: { themes: { installed: ["aero", "blossom", "nord", "gruvbox", "tokyo-night", "scythe", "liquid-glass"] } } } });
     await title(page).waitFor();
     const theme = () => page.evaluate(() => document.documentElement.dataset.theme);
-    const changes = (from) => page.waitForFunction((from) => document.documentElement.dataset.theme !== from, from);
-    const first = await theme();
+    const wears = (id) => page.waitForFunction((id) => document.documentElement.dataset.theme === id, id, { timeout: 15_000 });
     await onPage(page);
     await page.keyboard.press("Control+y");
-    const carousel = page.getByRole("dialog", { name: "Themes" });
-    await carousel.waitFor();
-    await changes(first);
-    await page.waitForFunction(() => {
-      const box = document.querySelector('dialog.carousel [aria-current="true"]').getBoundingClientRect();
-      return Math.abs(box.left + box.width / 2 - innerWidth / 2) < 1;
-    });
-    assert.equal(await carousel.evaluate((node) => node.scrollLeft), 0, "the strip stands scrolled to one side");
-    const second = await theme();
-    assert.equal(await carousel.locator('[aria-current="true"]').count(), 1);
+    const crate = page.getByRole("dialog", { name: "Themes" }), name = crate.locator(".name"), front = () => name.innerText();
+    await crate.waitFor();
+    const first = await front();
+    await page.waitForTimeout(600);
+    assert.equal(await theme(), "nord", "opening it changed the look");
+    // One on and one back; the arrows do the same; a look only passed is not put on.
     await page.keyboard.press("Control+y");
-    await changes(second);
+    const second = await front();
+    assert.notEqual(second, first);
+    await page.keyboard.press("Control+Shift+y");
+    assert.equal(await front(), first);
+    await page.keyboard.press("ArrowRight");
+    assert.equal(await front(), second);
+    await page.waitForFunction(() => document.documentElement.dataset.theme !== "nord");
     await page.keyboard.press("Escape");
-    await carousel.waitFor({ state: "detached" });
-    assert.equal(await theme(), first, "Escape kept the previewed theme");
+    await crate.waitFor({ state: "detached" });
+    await wears("nord");
+    // The wheel leafs; a press on the one behind brings it to the front, a press beside keeps it.
     await page.keyboard.press("Control+y");
-    await carousel.waitFor();
-    await changes(first);
-    const kept = await theme();
-    const saved = page.waitForResponse((response) => response.url().endsWith("/api/build/preferences"));
-    await page.keyboard.press("Enter");
-    await carousel.waitFor({ state: "detached" });
+    await crate.waitFor();
+    await page.waitForTimeout(700);
+    await page.mouse.move(DESKTOP.width / 2, DESKTOP.height - 200);
+    await page.mouse.wheel(0, 120);
+    await page.waitForFunction((name) => document.querySelector(".crate .name").textContent === name, second);
+    await page.mouse.wheel(0, -120);
+    await page.waitForFunction((name) => document.querySelector(".crate .name").textContent === name, first);
+    await page.waitForTimeout(900);
+    const behind = await crate.locator(".sleeve").evaluateAll((all) => { const second = all.filter((one) => one.style.zIndex === "38")[0].getBoundingClientRect(); return { x: second.x + second.width / 2, y: second.y + 6 }; });
+    await page.mouse.click(behind.x, behind.y);
+    await page.waitForFunction((name) => document.querySelector(".crate .name").textContent === name, second);
+    await page.waitForFunction(() => document.documentElement.dataset.theme !== "nord" && !document.documentElement.dataset.change);
+    const kept = await theme(), saved = page.waitForResponse((response) => response.url().endsWith("/api/build/preferences"));
+    await page.mouse.click(60, DESKTOP.height - 200);
+    await crate.waitFor({ state: "detached" });
     assert.equal((await saved).status(), 200);
     await page.reload();
     await title(page).waitFor();
-    assert.equal(await theme(), kept, "the kept theme did not survive a reload");
+    assert.equal(await theme(), kept, "the kept look did not survive a reload");
     // In a text field Ctrl + Y stays the field's own (redo).
     await page.keyboard.press("Control+r");
     await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Ask Rika");
+    await page.keyboard.type("hello");
     await page.keyboard.press("Control+y");
     await page.waitForTimeout(200);
-    assert.equal(await carousel.count(), 0, "Ctrl + Y in a text field opened the carousel");
+    assert.equal(await crate.count(), 0, "Ctrl + Y in a text field opened the crate");
     assert.deepEqual(problems, []);
     await context.close();
   });

@@ -28,7 +28,7 @@ export type Acts = {
   newCard?: () => void;
   /** Opens Terminal; absent when its module is off. */
   terminal?: () => void;
-  /** Opens the theme carousel. */
+  /** Opens the crate of themes. */
   theme: () => void;
 };
 /** One thing that was found. */

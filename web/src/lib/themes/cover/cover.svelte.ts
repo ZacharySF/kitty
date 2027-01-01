@@ -47,12 +47,12 @@ export const wide = () => Math.min(3000, Math.ceil(Math.max(innerWidth, innerHei
  */
 export class Cover<Pieces> {
   pieces = $state.raw<Pieces | null>(null);
-  #asked = false;
+  #asked: Promise<void> | null = null;
   constructor(private theme: ThemeId, private cut: (cover: ImageBitmap) => Promise<Pieces>) {}
 
-  async load(): Promise<void> {
-    if (this.#asked) return;
-    this.#asked = true;
+  /** Settles when the pieces are there, or will not be. */
+  load = (): Promise<void> => (this.#asked ??= this.#fetch());
+  async #fetch(): Promise<void> {
     try {
       const get = () => apiFetch(`/looks/cover?theme=${this.theme}`);
       let answer = await get();
@@ -66,7 +66,7 @@ export class Cover<Pieces> {
       cover.close();
     } catch (cause) {
       // Asked again the next time the theme is turned on.
-      this.#asked = false;
+      this.#asked = null;
       buildStore.error = (cause as Error).message;
     }
   }
