@@ -275,7 +275,8 @@
     untrack(() => { showing.asked = null; void showPlace(place).catch((cause: Error) => { error = cause.message; }); });
   });
   /** What answers comes up over the page he asked on. Escape leads back to that page as it was; anything else leaves him here. */
-  async function showPlace({ at, lit, question }: NonNullable<typeof showing.asked>) {
+  async function showPlace(place: NonNullable<typeof showing.asked>) {
+    const { at, lit } = place;
     const link = noteLink(at), next = link?.view ?? viewFromHash(at);
     if (!next || !viewEnabled(next, enabled, external)) return;
     sidebar?.close();
@@ -286,7 +287,7 @@
       if (!still()) { leaving = { id, going: true, soon: true }; await new Promise(resolve => setTimeout(resolve, 300)); }
       leaving = null;
     };
-    const over = showing.begin(question, lit);
+    const over = showing.begin(place);
     rika.closeDock();
     if (moves) {
       leaving = { id: old, going: false, soon: true };

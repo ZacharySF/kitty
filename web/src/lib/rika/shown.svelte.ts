@@ -4,9 +4,9 @@
  * (kitty.core.rika.show_tools); this finds them on the page by those names, whichever page it is. Shown.svelte draws the dark
  * over the page, so no page knows of it; App.svelte brings the page and leads back.
  */
-export type Place = { at: string; lit: string[] };
-/** Where something stands in the window. */
-export type Box = { x: number; y: number; w: number; h: number; r: number };
+export type Place = { at: string; lit: string[]; names?: Record<string, string> };
+/** Where something stands in the window; a day of the month, which has no names of its own, also says what is on it. */
+export type Box = { x: number; y: number; w: number; h: number; r: number; day?: { date: number; name: string } };
 type Now = { question: string; boxes: Box[]; dark: boolean };
 
 /** So long a page that is still loading is waited for, and one that lacks some of what answers, in ms. */
@@ -24,15 +24,24 @@ const WHERE: Record<string, (id: string) => string> = {
 const split = (name: string) => { const at = name.indexOf(" "); return [name.slice(0, at), name.slice(at + 1)]; };
 const frame = () => new Promise(requestAnimationFrame);
 
-/** What can be seen of an element: what scrolls inside the page cuts it off. */
+/** What can be seen of an element: what scrolls inside the page cuts it off. Of a line of text only its words are meant. */
 function boxOf(element: Element): Box | null {
-  let { left, top, right, bottom } = element.getBoundingClientRect();
+  let { left, top, right, bottom } = element.getBoundingClientRect(), radius = parseFloat(getComputedStyle(element).borderTopLeftRadius) || 0;
+  const words = element.querySelector(":scope[data-block-id] [contenteditable]");
+  if (words?.textContent) {
+    const range = document.createRange();
+    range.selectNodeContents(words);
+    ({ left, top, right, bottom } = range.getBoundingClientRect());
+    [left, top, right, bottom, radius] = [left - AROUND, top - AROUND / 2, right + AROUND, bottom + AROUND / 2, AROUND];
+  }
   for (let over = element.parentElement; over && over !== document.body; over = over.parentElement) {
     if (getComputedStyle(over).overflow === "visible") continue;
     const edge = over.getBoundingClientRect();
     [left, top, right, bottom] = [Math.max(left, edge.left), Math.max(top, edge.top), Math.min(right, edge.right), Math.min(bottom, edge.bottom)];
   }
-  return right - left > 1 && bottom - top > 1 ? { x: left, y: top, w: right - left, h: bottom - top, r: parseFloat(getComputedStyle(element).borderTopLeftRadius) || 0 } : null;
+  // Whole pixels: nothing of its neighbour stays lit with it.
+  [left, top, right, bottom] = [Math.round(left), Math.round(top), Math.floor(right), Math.floor(bottom)];
+  return right - left > 1 && bottom - top > 1 ? { x: left, y: top, w: right - left, h: bottom - top, r: radius } : null;
 }
 
 class Shown {
@@ -45,13 +54,15 @@ class Shown {
   /** That page's answer: where one of them stands in the window. */
   spot: ((name: string) => Omit<Box, "r"> | null) | null = null;
   #lit: string[] = [];
+  #names: Record<string, string> = {};
   #watch: (() => void) | null = null;
   #over: (back: boolean) => void = () => {};
 
   /** The question goes to the foot. The promise is kept when he goes on: true where Escape leads him back. */
-  begin(question: string, lit: string[]): Promise<boolean> {
+  begin({ question, lit, names = {} }: Place & { question: string }): Promise<boolean> {
     this.now = { question, boxes: [], dark: false };
     this.#lit = lit;
+    this.#names = names;
     return new Promise((resolve) => { this.#over = resolve; });
   }
 
@@ -106,7 +117,8 @@ class Shown {
     return this.#lit.flatMap((name) => {
       const drawn = this.spot?.(name);
       if (drawn) return [{ x: drawn.x - AROUND, y: drawn.y - AROUND, w: drawn.w + 2 * AROUND, h: drawn.h + 2 * AROUND, r: AROUND }];
-      return this.#elements(pane, name).flatMap((one) => boxOf(one) ?? []);
+      const day = this.#names[name] && { date: Number(name.slice(-2)), name: this.#names[name] };
+      return this.#elements(pane, name).flatMap((one) => { const box = boxOf(one); return box ? [day ? { ...box, day } : box] : []; });
     });
   }
 }

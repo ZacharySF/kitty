@@ -3,7 +3,7 @@
 A place is ``{"at": <address>, "lit": [<id>, ...]}``: the address is the page's own (``calendar/week/2027-01-25``,
 ``notes/12``, ``jobs``, ``pipeline``), an id names one thing on it: ``event <id> <occurrence>``, ``task <id>``,
 ``day 2027-02-11``, ``block <id>``, ``node <id>``, ``line <id>``, ``job <id>``. Nothing in ``lit`` is a whole page that is
-the answer itself. The page finds them by these ids (web/src/lib/rika/shown.svelte.ts) and lights them in this order.
+the answer itself. A month is too small for names, so ``names`` says what stands on each of its lit days. The page finds them by these ids (web/src/lib/rika/shown.svelte.ts) and lights them in this order.
 
 Rika's one tool for it takes the ids her other tools returned. What a question names without doubt the app shows
 without her (:mod:`~kitty.core.rika.sure`); both end in the same places.
@@ -75,8 +75,8 @@ def _names(titles: Iterable[str]) -> str:
     return ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
 
 
-def _result(at: str, lit: list[str], summary: str) -> Result:
-    place = {"at": at, "lit": lit[:MOST]}
+def _result(at: str, lit: list[str], summary: str, **more) -> Result:
+    place = {"at": at, "lit": lit[:MOST], **more}
     return Result(summary, {"shown": summary}, client={"type": "show", "place": place})
 
 
@@ -87,8 +87,11 @@ def in_week(found: list[Spot]) -> Result:
 
 def in_month(found: list[Spot]) -> Result:
     """A month lights whole days."""
-    return _result(f"calendar/month/{found[0].day.isoformat()}", list(dict.fromkeys(f"day {spot.day.isoformat()}" for spot in found)),
-                   f"Showed {_names(spot.title for spot in found)} in {found[0].day:%B}")
+    days: dict[str, list[str]] = {}
+    for spot in found:
+        days.setdefault(f"day {spot.day.isoformat()}", []).append(spot.title)
+    return _result(f"calendar/month/{found[0].day.isoformat()}", list(days), f"Showed {_names(spot.title for spot in found)} in {found[0].day:%B}",
+                   names={day: ", ".join(dict.fromkeys(titles)) for day, titles in days.items()})
 
 
 def on_page(page: dict, lit: list[str]) -> Result:

@@ -170,7 +170,8 @@ def test_her_tool_shows_by_the_ids_the_others_return(desk):
     assert week["type"] == "show" and week["place"]["at"] == "calendar/week/2027-01-25" and len(week["place"]["lit"]) == 3
     assert show(desk, events=exams).client["place"]["at"] == "calendar/week/2027-02-09"
     assert show(desk, events=exams, span="month").client["place"] == {
-        "at": "calendar/month/2027-02-09", "lit": ["day 2027-02-09", "day 2027-02-11"]}
+        "at": "calendar/month/2027-02-09", "lit": ["day 2027-02-09", "day 2027-02-11"],
+        "names": {"day 2027-02-09": "MATH 152 exam", "day 2027-02-11": "PHYS 206 exam"}}
     assert len(show(desk, events=[physics], day="2027-02-10", span="month").client["place"]["lit"]) == 12
     page = desk.pages["Momentum"]["id"]
     line = show(desk, page_id=page, lines=["00000000-0000-4000-8000-000000000001"])

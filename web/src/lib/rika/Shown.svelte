@@ -48,6 +48,7 @@
 <svelte:window onkeydowncapture={key} onpointerdowncapture={press} onwheelcapture={press} />
 
 {#if seen}
+  {#each seen.boxes as { x, y, w, day } (day?.date ?? `${x} ${y}`)}{#if day}<b class="day" class:going={!now} class:still={still()} style:left={`${x}px`} style:top={`${y}px`} style:max-width={`${w}px`}><i>{day.date}</i>{day.name}</b>{/if}{/each}
   <div class="veil" class:over={now} class:dark={now?.dark} class:still={still()} data-shown={now?.dark ? "" : undefined} aria-hidden="true">
     <i class="around" style:clip-path={around}></i>
     {#if several && now}{#each seen.boxes as box, turn (turn)}<i class="not-yet" style:left={`${box.x}px`} style:top={`${box.y}px`} style:width={`${box.w}px`} style:height={`${box.h}px`}
@@ -86,9 +87,28 @@
   @keyframes lights {
     to { opacity: 0; }
   }
+  /* Under the veil: it lights up with its day. */
+  .day {
+    position: fixed;
+    z-index: 899;
+    overflow: hidden;
+    background: var(--solid-void);
+    color: var(--ink);
+    font: 700 15px / 17px var(--font-ui);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    pointer-events: none;
+    transition: opacity 300ms;
+  }
+  .day i {
+    display: inline-block;
+    min-width: 26px;
+    font-size: 13px;
+    font-style: normal;
+  }
   .asked {
     position: fixed;
-    bottom: 12px;
+    bottom: 15px;
     left: 20px;
     z-index: 901;
     max-width: calc(100vw - 40px);
@@ -104,7 +124,7 @@
     pointer-events: none;
     transition: opacity 300ms;
   }
-  .asked.going {
+  .going {
     opacity: 0;
   }
   .still {
