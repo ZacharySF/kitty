@@ -578,7 +578,7 @@ describe("art behind every page stops while hidden, with less motion, or while i
     await context.close();
   });
 
-  for (const id of ["speed", "halfblood", "red"])
+  for (const id of ["speed", "halfblood", "red", "pretti"])
     test(`${id}: what moves is moved on by a beat, not by playing, and stands while hidden`, async () => {
       const { page, problems, context } = await harness(id, { covers: KEPT });
       const runs = () => page.evaluate(() => document.querySelector(".theme-art").getAnimations({ subtree: true }).filter((run) => run instanceof CSSAnimation).map((run) => [run.playState, run.currentTime]));

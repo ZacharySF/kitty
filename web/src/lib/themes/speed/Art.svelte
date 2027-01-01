@@ -1,6 +1,6 @@
 <script lang="ts">
   import { holds } from "../cover/cover.svelte";
-  import { slowly } from "../cover/slowly.svelte";
+  import { paced } from "../cover/paced.svelte";
   import { stage } from "../stage.svelte";
   import { PLACES, WHEEL, cover, type Part } from "./cover";
   import { daylight } from "../daylight.svelte";
@@ -20,7 +20,7 @@
 {/snippet}
 
 {#if cover.pieces}
-  <div class="cover" class:behind={!stage.home} class:out={stage.empty} {@attach slowly}>
+  <div class="cover" class:behind={!stage.home} class:out={stage.empty} {@attach paced(20)}>
     {@render both("ground")}
     <div class="round small" style={box("small")}>{@render both("small")}</div>
     <div class="round big" style={box("big")}>{@render both("big")}</div>

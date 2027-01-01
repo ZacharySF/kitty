@@ -1,5 +1,6 @@
 <script lang="ts">
   import { holds } from "../cover/cover.svelte";
+  import { paced } from "../cover/paced.svelte";
   import { stage } from "../stage.svelte";
   import type { Chalk } from "./chalk";
   import { HEART, cover } from "./cover";
@@ -37,7 +38,7 @@
 
 {#if cover.pieces}
   <div class="art" class:out={!stage.home}>
-    <div class="cover">
+    <div class="cover" {@attach paced(30, () => stage.home)}>
       <div class="sheet" {@attach holds(cover.pieces.picture)}></div>
       <img src={cover.pieces.heart} alt="" style={heart} />
       <div class="veil"></div>
