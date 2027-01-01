@@ -6,8 +6,8 @@ import type { View } from "./workspace";
  * nudge, read from what each module already serves. Pure, so Node tests can run it; upNext.svelte.ts loads it for
  * the sidebar's Next block and home.
  */
-export type CalendarEvent = { id: string; occurrence?: string; title: string; start: string; end?: string | null; all_day: boolean; calendar_id: string; source_key?: string | null };
-export type Task = { id: string; title: string; due: string; status: string; revision: number; completed_at?: string | null };
+export type CalendarEvent = { id: string; occurrence?: string; title: string; start: string; end?: string | null; all_day: boolean; calendar_id: string; source_key?: string | null; rrule?: string };
+export type Task = { id: string; title: string; due: string; status: string; revision: number; completed_at?: string | null; repeat_frequency?: string };
 export type Reminder = { id: number; kind: string; due_at: string; label: string; job_id?: number | null };
 export type Sources = {
   calendar?: { events: CalendarEvent[]; tasks: Task[] } | null;
@@ -28,6 +28,8 @@ export type Row = {
   count?: number;
   /** Math's lesson or practice, waiting for its page. */
   launch?: MathLaunch;
+  /** An event that stands there once: an exam, an appointment, no class. */
+  once?: boolean;
   task?: Task;
   reminder?: Reminder;
 };
@@ -60,7 +62,7 @@ export function nextRows({ calendar, cards, reminders, math }: Sources, now: num
     if (Math.max(at, end) < now && !(event.all_day && at >= today)) continue;
     if (reminders && event.source_key?.startsWith("reminder:")) continue;
     rows.push({ rank: !event.all_day && at - now <= SOON ? 0 : 4,
-      row: { key: `event:${event.id}:${event.occurrence ?? event.start}`, title: event.title, icon: "calendar", at, allDay: event.all_day, overdue: false, view: "calendar" } });
+      row: { key: `event:${event.id}:${event.occurrence ?? event.start}`, title: event.title, icon: "calendar", at, allDay: event.all_day, overdue: false, view: "calendar", once: !event.rrule } });
   }
   for (const task of calendar?.tasks ?? []) {
     if (!task.due || task.status === "done" || task.status === "cancelled") continue;

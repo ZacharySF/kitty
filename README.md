@@ -105,9 +105,9 @@ she remembers, and what all of it has used.
 <details>
 <summary><b>A home for each part of your day.</b> One for class, one for work, and any you make.</summary>
 
-Home is one line. Type, and it finds, keeps a note, puts "gym tue 9am" into the calendar or asks
-Rika; a grey word says which before you press Enter. Hold **Space** and say it instead. While you
-type nothing, it tells you what waits: what is due, the letters Rika wrote, news about jobs.
+Home lists what there is to do today. Under it is a line: type, and it adds to the list, finds, puts
+"gym tue 9am" into the calendar or asks Rika; a grey word says which before you press Enter. Hold
+**Space** and say it instead. Point at a thing to tick it off, move it to tomorrow or change it.
 
 A **mode** decides what it tells. rika! starts you with **Student** and **Work**.
 **Ctrl + Shift + M** slides through them, and on to ready-made ones for exams, a job hunt, a
