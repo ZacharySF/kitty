@@ -1027,13 +1027,18 @@ best held against it), your notes and **Remove**. **Teach Rika this form** shows
 
 ### Track
 
-Four columns: Applied, Assessment, Interview, Offer; ended ones are under **closed**. Drag a
-card or press Shift + ← / → to change its stage, with Undo. Pressing a card shows what
-happened, its reminders and a note that saves itself. **Add** records an application you sent
-elsewhere.
+Every application is a dot. All of them set off at the left, and each stands where it got to; the
+numbers say how many were sent, had a test, an interview, an offer. A no runs on in grey from
+where it came. Who has not answered stays in the field at the left, dimmer once you gave up on
+it. A dot that is brighter than the ones around it has a new email or something due soon.
 
-⋯ → **Check email** reads recent recruiting mail in Gmail and proposes stage changes. Nothing
-changes until you say **Yes**. It needs the [Gmail setup](#replies-from-gmail) once. ⋯ →
+Point at a dot for the company and what is next. Press it for what happened, its reminders and a
+note that saves itself. The arrow keys go from dot to dot, the ones still in it first, and Enter
+opens one. Drag a dot to another stop, or press Shift + ← / →, to change its stage, with Undo.
+**Add** records an application you sent elsewhere.
+
+⋯ → **Check email** reads recent recruiting mail in Gmail and proposes stage changes; what it
+found is one line at the foot of the page. Nothing changes until you say **Yes**. It needs the [Gmail setup](#replies-from-gmail) once. ⋯ →
 **Reminders** lists them all.
 
 ### Your details, answers, sources, reports

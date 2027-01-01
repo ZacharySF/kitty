@@ -36,10 +36,10 @@ test("the page says what came by email, else that it could not be read", () => {
 
 test("a follow-up shows from its day on, and only while nothing has come back", () => {
   const followup = (due_at) => reminder({ kind: "followup", note: "7 days after applying", due_at });
-  assert.deepEqual(line({}, followup(at(2026, 11, 21, 12))), { text: "Follow up · 9 days", soon: true });
+  assert.deepEqual(line({}, followup(at(2026, 11, 21, 12))), { text: "Follow up · 9 days", soon: false });
   assert.equal(line({}, followup(at(2026, 11, 26, 12))).text, "9 days");
   // Its text, once you have changed it.
-  assert.equal(line({}, { ...followup(at(2026, 11, 21, 12)), note: "Write to Sam" }).text, "Write to Sam · 9 days");
+  assert.deepEqual(line({}, { ...followup(at(2026, 11, 21, 12)), note: "Write to Sam" }), { text: "Write to Sam · 9 days", soon: true });
   assert.equal(line({ status: "interview" }, followup(at(2026, 11, 21, 12))).text, "9 days");
 });
 
