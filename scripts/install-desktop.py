@@ -234,8 +234,15 @@ def main() -> None:
             (entry, args.icon, "", "Name=rika!\nComment=Private local opportunities, learning and planning workspace\nCategories=Office;Utility;\n"),
             (applications / "com.zacharysf.kitty.resumes.desktop", root / "desktop/icons/resumes.png", " --resumes",
              "Name=Resumes\nComment=Your resumes beside the page they print\nCategories=Office;\nKeywords=resume;cv;job;\n")):
-        icon = icons / f"{file.stem}.png"
+        icon: Path | str = icons / f"{file.stem}.png"
         shutil.copy2(picture, icon)
+        if file == entry and picture == root / "desktop/icons/icon.png":
+            # Every size is its own drawing (scripts/cat_icon.py): by its name the launcher finds the one it needs.
+            icon = entry.stem
+            for size in (16, 24, 32, 48, 64, 128, 256):
+                drawn = icons.parents[1] / f"{size}x{size}/apps/{icon}.png"
+                drawn.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(picture if size == 256 else picture.with_name(f"icon-{size}.png"), drawn)
         file.write_text(f"[Desktop Entry]\nType=Application\n{fields}Exec={desktop_quote(str(launcher))}{option}\n"
                         f"Icon={str(icon).replace(chr(92), chr(92) * 2)}\nTerminal=false\nStartupNotify=true\n")
     database_updater = shutil.which("update-desktop-database")
