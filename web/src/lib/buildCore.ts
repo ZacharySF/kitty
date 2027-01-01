@@ -44,8 +44,8 @@ export type BuildUi = {
   /** The Animations module (motion.ts, the `animations` pack). */
   animations: { on: boolean };
 };
-/** One of home's modes: `cards` says what home may tell in it (home/modes.ts); `places` is of the board home once had. */
-export type HomeMode = { id: string; name: string; cards: string[]; places?: Record<string, number[]> };
+/** One of home's modes: `cards` says what home may tell in it (home/modes.ts), `look` is the theme worn when it was left; `places` is of the board home once had. */
+export type HomeMode = { id: string; name: string; cards: string[]; look?: string; places?: Record<string, number[]> };
 export type Build = {
   schema: number;
   kitty_version: string;
