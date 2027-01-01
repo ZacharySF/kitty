@@ -130,6 +130,9 @@ _DARK_JS = r"""(derivedKeys) => {
     }));
     const controls = all.flatMap(field => field.els);
     for (const field of all) {
+      // Lever's upload button carries a label of its own; the question stands beside it.
+      const beside = field.kind === 'file' && closest(field.els[0], '.application-question')?.querySelector('.application-label');
+      if (beside) field.asks = [beside];
       // The boxes drawn around the control: every wrapper that holds neither the question nor another field.
       const mine = new Set(field.els), el = field.els[0];
       field.boxes = [];
@@ -200,14 +203,24 @@ _DARK_JS = r"""(derivedKeys) => {
     return Math.ceil(pen.measureText(text).width);
   };
   const dots = (element, text) => {
-    const width = Math.ceil(measure(element, text) / 6) * 6;
-    return {backgroundImage: `linear-gradient(90deg, transparent ${width}px, #000 ${width}px), ` +
+    const left = Number.parseFloat(shapes.get(element)?.paddingLeft ?? getComputedStyle(element).paddingLeft) || 0;
+    const end = left + Math.ceil(measure(element, text) / 6) * 6;
+    return {backgroundImage: `linear-gradient(90deg, #000 ${left}px, transparent ${left}px, transparent ${end}px, #000 ${end}px), ` +
         `radial-gradient(circle at 3px 3px, ${ink(1)} 1px, transparent 1.35px)`,
-      backgroundPosition: '0px 0px, 0px 100%', backgroundSize: 'auto auto, 6px 6px', backgroundRepeat: 'no-repeat, repeat-x',
+      backgroundPosition: `0px 0px, ${left}px 100%`, backgroundSize: 'auto auto, 6px 6px', backgroundRepeat: 'no-repeat, repeat-x',
       backgroundOrigin: 'padding-box, padding-box'};
   };
   const textOfControl = el => el.matches('select') ? clean(el.selectedOptions[0]?.textContent) : el.value || '';
 
+  /** How far the question above is set in from the control: its answer starts under it. */
+  const inset = (field, element) => {
+    const ask = field.asks.find(shown);
+    if (!ask) return '0px';
+    const words = document.createRange();
+    words.selectNodeContents(ask);
+    const by = words.getBoundingClientRect().left - element.getBoundingClientRect().left;
+    return (by > 0 && by <= 24 ? Math.round(by) : 0) + 'px';
+  };
   /** Sizes of the lit answers, once per going dark: nothing moves under his hand later. */
   const shape = () => {
     const big = {fontSize: '19px', lineHeight: '28px'};
@@ -215,7 +228,7 @@ _DARK_JS = r"""(derivedKeys) => {
       const state = stateOf(field), el = field.els[0], dotted = field.derived ? 6 : 0;
       if (state !== 'answer' && state !== 'gap') continue;
       if (typed(field)) {
-        const style = getComputedStyle(el), left = Number.parseFloat(style.paddingLeft) > 24 ? {} : {paddingLeft: '0px'};
+        const style = getComputedStyle(el), left = Number.parseFloat(style.paddingLeft) > 24 ? {} : {paddingLeft: inset(field, el)};
         const border = Number.parseFloat(style.borderTopWidth) + Number.parseFloat(style.borderBottomWidth);
         const inner = 28 + dotted + (style.boxSizing === 'border-box' ? border : 0);
         if (!el.matches('textarea') && measure(el, textOfControl(el)) > el.clientWidth) continue;    // larger, it would be cut off
@@ -227,7 +240,7 @@ _DARK_JS = r"""(derivedKeys) => {
             shapes.set(box, {paddingLeft: '0px', minHeight: '0px'});
       } else if (field.kind === 'combobox' && state === 'answer') {
         for (const value of shownValue(field)) {
-          shapes.set(value, {...big, marginLeft: '0px', paddingLeft: '0px', paddingBottom: dotted + 'px'});
+          shapes.set(value, {...big, marginLeft: inset(field, field.around), paddingLeft: '0px', paddingBottom: dotted + 'px'});
           for (let n = parentOf(value); n && contains(field.around, n); n = parentOf(n))
             shapes.set(n, {paddingLeft: '0px', paddingTop: '0px', paddingBottom: '0px', marginLeft: '0px', minHeight: '0px'});
         }
@@ -344,7 +357,7 @@ _DARK_JS = r"""(derivedKeys) => {
   // ------------------------------------------------------------ where he is
 
   const bounds = field => {
-    const rects = [...field.asks, ...field.els.map(e => shown(e) && !(field.kind === 'combobox') ? e : field.around), ...(field.els.length > 1 ? field.els.map(optionText) : [])]
+    const rects = [...field.asks, ...field.els.map(e => shown(e) && !['combobox', 'file'].includes(field.kind) ? e : field.around), ...(field.els.length > 1 ? field.els.map(optionText) : [])]
       .filter(e => e && shown(e)).map(e => e.getBoundingClientRect()).filter(r => r.width && r.height);
     if (!rects.length) return null;
     const left = Math.min(...rects.map(r => r.left)), top = Math.min(...rects.map(r => r.top));
