@@ -61,6 +61,11 @@ test("typing anywhere on Home lands in the line and shows what is found", async 
   await page.keyboard.type("meeting notes");
   assert.equal(await line(page).inputValue(), "meeting notes");
   await found(page).getByText("Synthetic meeting notes").waitFor();
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await found(page).getByRole("button").first().evaluate((button) => button === document.activeElement), true, "down does not reach what was found");
+  await page.keyboard.press("Escape");
+  assert.equal(await line(page).evaluate((field) => field === document.activeElement), true, "Escape does not bring the line back");
+  assert.equal(await line(page).inputValue(), "meeting notes");
   assert.deepEqual(problems, []);
   await context.close();
 });
