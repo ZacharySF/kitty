@@ -129,8 +129,8 @@ test("holding Space with nothing typed listens, and letting go sends what was he
   await page.keyboard.down(" ");
   await page.waitForFunction(() => document.querySelector(".stand .line")?.classList.contains("away"), null, { timeout: 15_000 });
   assert.equal(await line(page).inputValue(), "", "holding Space typed into the line");
-  // As long as a few words take.
-  await page.waitForTimeout(1500);
+  // As long as a few words take; the browser's made-up voice beeps once a second.
+  await page.waitForTimeout(3000);
   await page.keyboard.up(" ");
   await page.getByText("Added the task Read chapter 3").waitFor({ timeout: 15_000 });
   assert.equal(await line(page).inputValue(), "Add a task Read chapter 3 tomorrow", "what was heard did not stand in the line");
