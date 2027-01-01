@@ -818,10 +818,30 @@ The small pictures this shows are kept in `data/notes-pictures/` and made again 
 
 Scratch notes of up to 64 KiB. **Turn into a page** makes the first line the title. A note can
 **float in its own window**: in the desktop app a small transparent window that stays on top.
-Escape closes it. The tray's **New quick note** and `kitty-workspace --quick-note` open one,
-so a compositor key can too, for example in niri:
-`Mod+N { spawn "kitty-workspace" "--quick-note"; }`. These windows have no title bar; move
-them with the compositor.
+Escape closes it.
+
+One key of your desktop brings a quick note alone, without the rest of rika!, ready to type. The
+same key, Escape or its × puts it away, saved. rika! need not be open: it starts in the tray.
+Your latest notes stand under the empty one until you write; press one, or take it with the arrows
+and Enter. Ctrl + N is a new one, and one without words is not kept. The tray's **New quick note**
+does the same as the key.
+
+The key runs `kitty-workspace --quick-note`. In niri, at the right edge of the screen:
+
+```kdl
+binds {
+    Mod+N repeat=false { spawn "kitty-workspace" "--quick-note"; }
+}
+window-rule {
+    match app-id="^(K|k)itty-workspace$" title="^rika! quick note$"
+    open-floating true
+    open-focused true
+    default-floating-position x=16 y=0 relative-to="right"
+    draw-border-with-background false
+}
+```
+
+These windows have no title bar; move them with the compositor.
 
 ### Maps
 
