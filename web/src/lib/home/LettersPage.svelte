@@ -301,11 +301,12 @@
   async function does(act: () => unknown) { await act(); await tick(); page?.focus(); }
 
   onMount(() => {
-    const scrolls = scroller!;
-    scrolls.addEventListener("wheel", wheel, { passive: false });
+    // On the page, not on what is pushed: that moves away from under the pointer.
+    const stays = page!;
+    stays.addEventListener("wheel", wheel, { passive: false });
     // He came back to Home while they are still out.
     if (letters.out) void tick().then(() => { out = outAt(); const [one] = letters.held, all = Date.parse(one?.send_after ?? "") - Date.parse(one?.updated_at ?? ""); set(out + SINKS * Math.min(1, Math.max(0, 1 - (Date.parse(one?.send_after ?? "") - Date.now()) / all || 0))); void sink(); });
-    return () => { clearTimeout(timer); moving?.cancel(); scrolls.removeEventListener("wheel", wheel); };
+    return () => { clearTimeout(timer); moving?.cancel(); stays.removeEventListener("wheel", wheel); };
   });
   $effect(() => { void [shown, high, shownMail, wide]; void tick().then(() => { ends = atEnd(); }); });
   // The last one was deleted or put off: nothing is left to look at.
@@ -364,6 +365,7 @@
     z-index: 5;
     overflow: hidden;
     outline: none;
+    touch-action: none;
   }
   .ground {
     position: absolute;
