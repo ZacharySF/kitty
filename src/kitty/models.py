@@ -338,6 +338,8 @@ class PipelineCard:
     days_since_change: int
     next_action_at: str | None
     has_proposals: bool = False
+    #: The confirmed moves that were not undone, the first one first: ``to_status`` and ``occurred_at``.
+    moves: list[dict[str, str]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

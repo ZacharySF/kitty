@@ -205,6 +205,17 @@ fn wants_sheet(args: &[String]) -> bool {
     args.iter().skip(1).any(|arg| arg == "--sheet")
 }
 
+/// `--home`: brings the window to the front at Home, where what Rika has for the person waits. The cat in the bar of the
+/// desktop does it.
+fn wants_home(args: &[String]) -> bool {
+    args.iter().skip(1).any(|arg| arg == "--home")
+}
+
+fn show_home(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") { let _ = window.eval("location.hash = '#today'"); }
+    show(app);
+}
+
 fn toggle_sheet(app: &tauri::AppHandle) {
     #[cfg(target_os = "linux")]
     if let Some(sheet) = app.try_state::<Desktop>().as_ref().and_then(|state| state.sheet.as_ref()) { sheet.toggle(); }
@@ -537,13 +548,13 @@ fn main() {
     #[cfg(target_os = "linux")]
     {
         let args = std::env::args().collect::<Vec<_>>();
-        if (wants_sheet(&args) || wants_quick_note(&args)) && handed_over(&args) { return; }
+        if (wants_sheet(&args) || wants_quick_note(&args) || wants_home(&args)) && handed_over(&args) { return; }
     }
     let context = tauri::generate_context!();
     if resumes::wanted(std::env::args()) { return resumes::run(context); }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            if wants_sheet(&args) { toggle_sheet(app) } else if wants_quick_note(&args) { note::press(app) } else { show(app) }
+            if wants_sheet(&args) { toggle_sheet(app) } else if wants_quick_note(&args) { note::press(app) } else if wants_home(&args) { show_home(app) } else { show(app) }
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -840,6 +851,13 @@ mod tests {
         assert!(!wants_safe_mode(&args(&["--safe"])));
         assert!(wants_sheet(&args(&["kitty-workspace", "--workspace", "/w", "--sheet"])));
         assert!(!wants_sheet(&args(&["--sheet"])) && !wants_sheet(&args(&["kitty-workspace", "--sheets"])));
+    }
+    #[test]
+    fn home_launch_flag_is_exact_and_opens_the_window() {
+        let args = |values: &[&str]| values.iter().map(|value| value.to_string()).collect::<Vec<_>>();
+        assert!(wants_home(&args(&["kitty-workspace", "--workspace", "/w", "--home"])));
+        assert!(!wants_home(&args(&["--home"])) && !wants_home(&args(&["kitty-workspace", "--homes"])));
+        assert!(!starts_hidden(&args(&["kitty-workspace", "--home"]), true));
     }
     #[test]
     fn starts_hidden_needs_a_tray_and_a_hiding_flag() {

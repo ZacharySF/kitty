@@ -36,6 +36,7 @@
   import { SpaceHold } from "./rika/hold";
   import { conversationBlocks, downloadLabel, voiceEnabled, type Id, type RikaDraft } from "./rika/rika";
   import { rika } from "./rika/session.svelte";
+  import { shown as showing } from "./rika/shown.svelte";
   import { standsForRika } from "./rika/standIn.svelte";
   import type { Row } from "./upNext";
   import { upNext } from "./upNext.svelte";
@@ -175,7 +176,8 @@
   const request = $derived(rika.entries.filter((entry) => entry.kind === "message" && entry.role === "user").at(-1));
   const last = () => request?.id ?? null;
   const blocks = $derived.by(() => {
-    if (!asked || !request || request.id === asked.after) return [];
+    // What she shows is not said here too (rika/shown.svelte.ts).
+    if (!asked || !request || request.id === asked.after || rika.entries.some((entry) => entry.kind === "message" && entry.reply_to === request.id && rika.showed(entry.id))) return [];
     return conversationBlocks(rika.entries.slice(rika.entries.indexOf(request) + 1), new Date());
   });
   async function ask(text: string) {
@@ -185,6 +187,8 @@
     asked = null;
     wrong = rika.error;
   }
+  // It comes up: Escape leads back to the line as it was before the question.
+  $effect(() => { if (showing.now) untrack(() => { if (asked) { asked = null; draft.text = words = ""; } }); });
   const waits = $derived(waiting.letters.length + waiting.asks.length > 0);
   async function wake(on: boolean) {
     awake = on;

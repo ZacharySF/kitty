@@ -4,6 +4,7 @@
 import type { AgentNow } from "../agentSkills";
 import type { Guarantee } from "../agents/agents";
 import type { SessionUsage } from "../usage/usage";
+import type { Place } from "./shown.svelte";
 
 export type Id = number | string;
 export type Tier = "fast" | "standard" | "deep";
@@ -123,6 +124,7 @@ export type Entry =
 
 type VoiceEvent = { session: string; mode: VoiceMode };
 export type StreamEvent =
+  | { type: "show"; place: Place; reply_to: Id }
   | { type: "token"; message_id: Id; text: string; reply_to?: Id | null }
   | { type: "message"; message: RikaMessage }
   | { type: "action"; action: RikaAction }

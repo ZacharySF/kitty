@@ -59,6 +59,16 @@ def allow(settings, on: bool) -> bool:
     return allowed(settings)
 
 
+def lines(settings, conn: sqlite3.Connection, page: int | None = None) -> list[dict]:
+    """What was read on every page, or on one: ``{id, page, number, text}``, `page` being its root block. Empty while the switch is off."""
+    if not allowed(settings):
+        return []
+    return [dict(row) for row in conn.execute(
+        "SELECT l.id,l.page_id AS page,json_extract(r.properties,'$.number') AS number,l.text FROM hand_lines l JOIN blocks r ON r.id=l.page_id"
+        " WHERE l.gone_at IS NULL AND l.text<>'' AND r.deleted_at IS NULL"
+        " AND (?1 IS NULL OR json_extract(r.properties,'$.number')=?1) ORDER BY l.id", (page,))]
+
+
 def _answers(text: str) -> dict[int, str]:
     """``3 \\frac{1}{2}`` a line; anything else a model says around it is dropped."""
     found = {}

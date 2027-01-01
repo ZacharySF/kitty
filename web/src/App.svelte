@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
   import { api, type Bootstrap } from "./lib/api";
-  import { ALONE, BARE, isView, moduleOf, navItem, navigation, noteLink, viewEnabled, viewFromHash, type AnyView, type NoteId, type NoteLink, type View } from "./lib/workspace";
+  import { ALONE, BARE, PLAIN, isView, moduleOf, navItem, navigation, noteLink, viewEnabled, viewFromHash, type AnyView, type NoteId, type NoteLink, type View } from "./lib/workspace";
   import { isNoteKind, type NoteKind } from "./lib/notes/place";
   import { placeOf, placeSections, stepPlace } from "./lib/places";
   import { activeModules, setActiveModules } from "./lib/modules.svelte";
@@ -19,7 +19,7 @@
   import NotificationToasts from "./lib/NotificationToasts.svelte";
   import TimerToasts from "./lib/TimerToasts.svelte";
   import { jobAlerts } from "./lib/jobs/alerts.svelte";
-  import { seekJobs } from "./lib/jobs/handoff.svelte";
+  import { seekJobs, showJobs } from "./lib/jobs/handoff.svelte";
   import { notifier } from "./lib/notifications.svelte";
   import type { Notice } from "./lib/notify";
   import WorkspacePane from "./lib/WorkspacePane.svelte";
@@ -45,6 +45,8 @@
   import Rika from "./lib/rika/Rika.svelte";
   import { rika } from "./lib/rika/session.svelte";
   import { setFocusView } from "./lib/rika/focus.svelte";
+  import Shown from "./lib/rika/Shown.svelte";
+  import { shown as showing } from "./lib/rika/shown.svelte";
   import { isModeChord } from "./lib/home/modes";
   import { goalHash } from "./lib/goals/goals";
   import { bringsAddress } from "./lib/dragged";
@@ -60,6 +62,7 @@
     hasUnsavedChanges: () => boolean;
     showModes: () => void;
     makeInFull: () => Promise<boolean>;
+    goesRight: () => boolean;
     handleKey: (event: KeyboardEvent) => Promise<boolean>;
   };
   type WorkspaceTab = {
@@ -266,9 +269,56 @@
       if (come) void tick().then(() => { const next = paneOf(activeId); if (next) come(next); });
     });
   });
+  // ── Rika shows (lib/rika/shown.svelte.ts) ─────────────────────────────────
+  $effect(() => {
+    const place = showing.asked;
+    if (!place || !workspace || leaving || !rika.looking) return;
+    untrack(() => { showing.asked = null; void showPlace(place).catch((cause: Error) => { error = cause.message; }); });
+  });
+  /** What answers comes up over the page he asked on. Escape leads back to that page as it was; anything else leaves him here. */
+  async function showPlace(place: NonNullable<typeof showing.asked>) {
+    const { at, lit } = place;
+    const link = noteLink(at), next = link?.view ?? viewFromHash(at);
+    if (!next || !viewEnabled(next, enabled, external)) return;
+    sidebar?.close();
+    panelFullscreen?.exit();
+    const old = activeId, { dock } = rika, there = link ? tabs.find(tab => tab.view === link.view && tab.item?.id === link.id) : undefined;
+    const tab = there ?? makeTab(undefined, next, link ? { id: link.id, title: "" } : null), moves = tab.id !== old;
+    const fades = async (id: string) => {
+      if (!still()) { leaving = { id, going: true, soon: true }; await new Promise(resolve => setTimeout(resolve, 300)); }
+      leaving = null;
+    };
+    const over = showing.begin(place);
+    rika.closeDock();
+    if (moves) {
+      leaving = { id: old, going: false, soon: true };
+      if (!there) tabs = tabs.flatMap(one => one.id === old ? [one, tab] : [one]);
+      activeId = tab.id;
+      window.history.pushState({ workspaceTabId: tab.id }, "", `#${at}`);
+    }
+    if (next === "jobs") showJobs(lit.map(name => Number(name.split(" ")[1])));
+    if (link) showing.page = { page: link.id as number, lit };
+    await tick();
+    await showing.light(paneOf(tab.id)!);
+    if (moves) await fades(old);
+    if (!await over) {
+      if (moves && !there) tabs = tabs.filter(one => one.id !== old || one.pane?.hasUnsavedChanges());
+      return;
+    }
+    if (moves) {
+      leaving = { id: tab.id, going: false, soon: true };
+      activeId = old;
+      window.history.back();
+      await tick();
+      await fades(tab.id);
+      if (!there) tabs = tabs.filter(one => one.id !== tab.id);
+    }
+    rika.dock = dock;
+    focusPage();
+  }
   // ── A class begins (lib/classes) ─────────────────────────────────────────
-  /** The tab that gives way to the page of a class; for as long as it is seen it lies over that. */
-  let leaving = $state<{ id: string; going: boolean } | null>(null);
+  /** The tab that gives way to the page of a class, or `soon` to what Rika shows; for as long as it is seen it lies over that. */
+  let leaving = $state<{ id: string; going: boolean; soon?: true } | null>(null);
   const GIVES_WAY = 900, READY = 8000;
   const paneOf = (id: string) => document.getElementById(`workspace-pane-${id}`);
   /** Brings the page of a meeting, alone on the screen, in a tab of its own: Back leads to what was there, as it was left. */
@@ -529,7 +579,7 @@
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key === "?") { event.preventDefault(); help = true; return; }
-    if (arrow && !event.shiftKey && !target?.closest(ARROW_OWNERS) && !document.querySelector('[role="dialog"], :popover-open') && stepPageTab(arrow)) {
+    if (arrow && !event.shiftKey && !target?.closest(ARROW_OWNERS) && !document.querySelector('[role="dialog"], :popover-open') && !(arrow > 0 && activeTab.pane?.goesRight()) && stepPageTab(arrow)) {
       event.preventDefault();
       return;
     }
@@ -555,7 +605,7 @@
     onplace={(next, inNewTab, word, barStays) => { pressed = { word, barStays }; if (inNewTab) newTab(next); else navigate(next); void tick().then(() => (pressed = null)); }} onsearch={find}>
     {#snippet next()}{#if workspace}<NextUp bind:open={nextOpen} study={studyTools} {revision} onview={navigate} />{/if}{/snippet}
   </Sidebar>
-  <main id="main-content" tabindex="-1" class:pane={!BARE.includes(view)} class:alone={ALONE.includes(view)}>
+  <main id="main-content" tabindex="-1" class:pane={![...BARE, ...PLAIN].includes(view)} class:alone={ALONE.includes(view)} class:plain={PLAIN.includes(view)}>
     {#if workspace && view !== "settings"}<PairingPrompt />{/if}
     {#if workspace}<EffectsPrompt />{/if}
     {#if workspace?.modules.restart_required && view !== "settings"}<div class="demo-notice" role="status">
@@ -572,7 +622,7 @@
       </div>{/if}
     {#each tabs as tab (tab.id)}
       <div class="view" id={`workspace-pane-${tab.id}`} role="region" aria-label={tabLabels.find(label => label.id === tab.id)?.label} tabindex="-1"
-        class:gives-way={leaving?.id === tab.id} class:going={leaving?.id === tab.id && leaving.going}
+        class:gives-way={leaving?.id === tab.id} class:going={leaving?.id === tab.id && leaving.going} class:soon={leaving?.soon}
         data-kitty-panel="view" data-view={tab.view} hidden={tab.id !== activeId && leaving?.id !== tab.id} inert={tab.id !== activeId}>
         {#if (workspace && viewEnabled(tab.view, enabled, external)) || tab.view === "settings"}
         <WorkspacePane
@@ -624,6 +674,7 @@
     }}
   />{/if}
 <ModuleDownload />
+<Shown />
 
 <style>
   /* The window: the page and (docked, in a column of her own) Rika, one gap apart; the sidebar in the page's own cell, over
@@ -653,9 +704,21 @@
   main.alone {
     margin: calc(-1 * var(--gap));
   }
+  /* Such a page with its header, which stands where it does on every other page. */
+  main.plain {
+    margin: calc(-1 * var(--gap));
+    background: var(--solid-void);
+  }
+  main.plain :global(.page-head) {
+    margin: var(--gap) var(--gap) 0;
+    border-color: transparent;
+  }
   @media (min-width: 761px) {
     :global(.side.beside) + main {
       margin-left: calc(236px + var(--gap));
+    }
+    :global(.side.beside) + main.plain :global(.page-head) {
+      margin-left: 0;
     }
   }
   .view {
@@ -670,7 +733,7 @@
   .view:focus {
     outline: none;
   }
-  /* What was there when a class begins, over its page until it has gone. */
+  /* What was there when a class begins or Rika shows something, over the page that comes until it has gone. */
   main:has(> .gives-way) {
     position: relative;
   }
@@ -684,6 +747,9 @@
   .gives-way.going {
     opacity: 0;
     transition: opacity 900ms ease;
+  }
+  .gives-way.soon {
+    transition-duration: 300ms;
   }
   main > :global(:is(.demo-notice, .error-banner)) {
     flex: none;

@@ -388,7 +388,7 @@ word after it says what Enter does:
 | You type | Enter |
 | --- | --- |
 | `gym tue 9am` | puts it into the calendar: an event with a time, a to-do without (`Tue 9 am`) |
-| `when is my next exam` | asks Rika; her answer stands under the line (`Ask`) |
+| `when do i have physics` | asks Rika; she [shows you](#rika), or her answer stands under the line (`Ask`) |
 | `phys test 1` | opens the first thing found; the grey word is gone |
 | `water the plants` | stays there as something to do today (`Today`) |
 
@@ -1027,13 +1027,18 @@ best held against it), your notes and **Remove**. **Teach Rika this form** shows
 
 ### Track
 
-Four columns: Applied, Assessment, Interview, Offer; ended ones are under **closed**. Drag a
-card or press Shift + ← / → to change its stage, with Undo. Pressing a card shows what
-happened, its reminders and a note that saves itself. **Add** records an application you sent
-elsewhere.
+Every application is a dot. All of them set off at the left, and each stands where it got to; the
+numbers say how many were sent, had a test, an interview, an offer. A no runs on in grey from
+where it came. Who has not answered stays in the field at the left, dimmer once you gave up on
+it. A dot that is brighter than the ones around it has a new email or something due soon.
 
-⋯ → **Check email** reads recent recruiting mail in Gmail and proposes stage changes. Nothing
-changes until you say **Yes**. It needs the [Gmail setup](#replies-from-gmail) once. ⋯ →
+Point at a dot for the company and what is next. Press it for what happened, its reminders and a
+note that saves itself. The arrow keys go from dot to dot, the ones still in it first, and Enter
+opens one. Drag a dot to another stop, or press Shift + ← / →, to change its stage, with Undo.
+**Add** records an application you sent elsewhere.
+
+⋯ → **Check email** reads recent recruiting mail in Gmail and proposes stage changes; what it
+found is one line at the foot of the page. Nothing changes until you say **Yes**. It needs the [Gmail setup](#replies-from-gmail) once. ⋯ →
 **Reminders** lists them all.
 
 ### Your details, answers, sources, reports
@@ -1142,6 +1147,19 @@ Ask from [Home](#home), from her page (**Chat**) or from any page with **Ctrl + 
 the corner; **Dock to the side** stands her beside the page instead. Ctrl + R, Escape or
 **Close** puts her away. While the conversation is not on screen, a reply arrives as a short
 notice with **Undo**. Her page also has **Agents**, **Memory** and **Usage**.
+
+**She shows you.** When what you ask is somewhere in rika!, she says nothing: the place comes up, dark but for what answers,
+and your question stands small at the foot. "When do i have physics" is the week with its three hours lit, "when are my exams
+in february" the month with its days, "find the page with the rocket equation" that page with the line lit; jobs come up in
+**Find**, companies you applied to in **Track**. Any key or press lights the page again and does nothing else: you are where the
+thing is. **Escape** leads back to where you asked. Where the words name one thing without doubt (when, where or find, and a name
+from your calendar, notes or jobs), the app shows it by itself, at once and at no cost; anything else goes to Rika, who shows or
+says it.
+
+**In the bar of your desktop.** The desktop app keeps `$XDG_RUNTIME_DIR/rika-state.json` while Rika works on something you asked
+for longer than two seconds (`walk`; `run` with two things or a coding agent of hers under way) or has something you have not seen
+yet (`sit`). A bar may show it; the file is gone when nothing goes on. `kitty-workspace --home` brings the window to Home, where
+what she has waits.
 
 **Texts and pictures.** Paste a text of up to 100,000 characters with its lines; Shift + Enter
 makes a line, Enter sends. Paste or drop up to eight pictures, with words or alone: press one to
@@ -1352,7 +1370,8 @@ logs carry their own cost. Claude Code and Codex are estimated at list price
 Header-protected like the rest of the site; none is open to paired apps.
 
 - `POST /api/rika/messages {text, tier?, spoken?}`, `POST /api/rika/dumps {transcript, segments,
-  duration}`, `GET /api/rika/history?before=`
+  duration}`, `GET /api/rika/history?before=`, `POST /api/rika/seen` (the window is in front). A question the app
+  answers itself comes back with `show: {at, lit}`: the page's address and what stays lit on it
 - `POST /api/rika/plans/<id> {decision: approve, items, choices?}` or `{decision: dismiss}` (a date
   question or check-in is a plan too), `POST /api/rika/approvals/<id> {decision}`,
   `POST /api/rika/actions/<id>/undo`

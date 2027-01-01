@@ -15,9 +15,9 @@ export type Meaning =
   | { does: "note" };
 
 /** Only a question or Rika's name begins like this, whatever day is in it: "what did we do in math on tuesday". */
-const ASKS = /^(?:what|when|where|who|why|how|which|is|are|does|did|can|could|should|would|rika|tell me|show me|plan my)(?![\w-])/i;
-/** So may something to do: "do laundry tue 9am" is an entry, "do I have class" a question. */
-const MAY_ASK = /^(?:do|will|explain|summarize|draft)(?![\w-])/i;
+const ASKS = /^(?:what|whens?|wehn|where|who|why|how|which|is|are|does|did|can|could|should|would|rika|tell me|show me|plan my)(?![\w-])/i;
+/** So may something to do: "do laundry tue 9am" is an entry, "do I have class" a question. "find the page with" something is asked; "find physics" only names it. */
+const MAY_ASK = /^(?:do|will|explain|summarize|draft|find (?:the|my|me))(?![\w-])/i;
 /** A time said as one: "read ch 3-4" has none. */
 const CLOCK = /\d\s*[ap]m\b|\d:\d\d|\bat\s+\d/i;
 

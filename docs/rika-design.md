@@ -179,6 +179,8 @@ B lost because it makes a consumer agent depend on a terminal tool. C lost becau
 ## Routine choices
 
 - **Q2, where conversations show:** D. Replies appear as toasts above the bar, and the history drawer holds the full conversation. The bar never grows into a sheet.
+- **Showing instead of saying (owner, 31 Dec 2026, lab "rika-talks", A):** what answers is somewhere in the app, so the place comes up and everything else goes to 16 %. One tool, `show`, takes the ids her other tools return and ends her turn; a place is an address and the names of what stays lit (`core/rika/show_tools.py`). One veil finds them on any page (`web/src/lib/rika/shown.svelte.ts`), so a page only has to carry its items' ids. Questions that name one thing of his are answered before a turn exists (`core/rika/sure.py`): every word has to be understood, and doubt goes to her, since a wrong page costs more than a second's wait.
+- **The cat in his bar (same lab, "works", B):** `core/rika/presence.py` turns what he asked for into walk, run, sit or nothing, and writes a file only when that changes; the bar watches it. Mail and nightly work never count.
 - **Q3, how to start talking:** A. Hold Space in the Rika bar (held past about 0.3 s; a tap types a space). The global shortcut, hands-free toggle and wake word were not chosen.
 - **Q4, listening animation:** C. The whole bar breathes with a soft ring of light while listening. There is no Space keycap or hint (Q5 discussion).
 - **Q6, spoken replies:** C. Rika speaks only when you spoke to it, and only a short summary. Text-to-speech runs on the fast tier or locally.

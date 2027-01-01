@@ -6,6 +6,7 @@ import { currentContext, focusSent } from "./focus.svelte";
 import { notifier } from "../notifications.svelte";
 import { NOTICE_EVENT, sendSystem } from "../systemNotify";
 import { Mic, MicError } from "./mic";
+import { shown, type Place } from "./shown.svelte";
 import type { CanvasDocument } from "../notesCanvas";
 import type { Picture } from "./pictures";
 import { askedAt, mergeEntries, rikaSocketUrl, voiceEnabled, type Entry, type History, type Id, type PlanChoice, type RikaAction, type RikaAgent, type RikaApproval, type RikaDraft, type RikaMessage, type RikaPlan, type Segment, type SentPicture, type StreamEvent, type VoiceMode } from "./rika";
@@ -68,6 +69,12 @@ export class RikaSession {
   voice = $state<VoiceState>({ ...IDLE });
   /** The Whisper model's first-use download, while it runs. */
   model = $state<{ received: number; total: number } | null>(null);
+  /** He has the window in front of him: what comes up now he sees. */
+  looking = $state(!document.hidden && document.hasFocus());
+  /** Something may wait for him that the core does not know he has seen (kitty.core.rika.presence). */
+  private unseen = true;
+  /** The requests this window sent, by what was asked: only here comes up what answers them. */
+  private asked = new Map<string, string>();
   /** Requests sent whose reply has not started yet. */
   private waiting = $state<string[]>([]);
   private nextBefore: string | null = null;
@@ -109,8 +116,14 @@ export class RikaSession {
       if (agent) void this.open(agent);
     };
     window.addEventListener(NOTICE_EVENT, clicked);
+    const look = () => { this.looking = !document.hidden && document.hasFocus(); this.see(); };
+    for (const event of ["focus", "blur"]) window.addEventListener(event, look);
+    document.addEventListener("visibilitychange", look);
+    look();
     return () => {
       window.removeEventListener(NOTICE_EVENT, clicked);
+      for (const event of ["focus", "blur"]) window.removeEventListener(event, look);
+      document.removeEventListener("visibilitychange", look);
       this.stop();
     };
   }
@@ -121,8 +134,17 @@ export class RikaSession {
       const before = this.agents.find((item) => item.id === agent.id);
       if (agent.status === "blocked" && before && before.status !== "blocked" && notifier.system)
         void sendSystem({ key: `agent:${agent.id}`, title: `${agent.name} is waiting for you`, body: agent.line || agent.task, actions: false });
+      if (before?.status === "working" && agent.status !== "working") this.unseen = true;
     }
+    this.see();
     this.agents = next;
+  }
+
+  /** What waited is in sight: the cat in the bar of the desktop goes. */
+  private see() {
+    if (!this.unseen || !this.looking) return;
+    this.unseen = false;
+    void api("/rika/seen", {}).catch(() => { this.unseen = true; });
   }
 
   stop() {
@@ -199,7 +221,9 @@ export class RikaSession {
         this.reply(message.id, message.reply_to, () => ({ status: "done", ...message }));
         // The request's own message event (with its source) always comes before its reply's.
         const request = message.reply_to == null ? undefined : this.message(message.reply_to);
-        if (message.status !== "pending" && request?.source === "voice" && !this.said.has(String(message.id))) {
+        if (message.status !== "pending") { this.unseen = true; this.see(); }
+        // What only showed something has nothing to say.
+        if (message.status !== "pending" && !this.showed(message.id) && request?.source === "voice" && !this.said.has(String(message.id))) {
           this.said.add(String(message.id));
           void this.speak(message);
         }
@@ -214,8 +238,15 @@ export class RikaSession {
       case "action":
         this.upsert({ kind: "action", ...event.action });
         break;
+      case "show": {
+        const question = this.asked.get(String(event.reply_to));
+        if (question !== undefined) shown.asked = { ...event.place, question };
+        break;
+      }
       case "approval":
         this.approval(event.approval);
+        this.unseen = true;
+        this.see();
         break;
       case "agents":
         this.watchAgents(event.agents);
@@ -299,7 +330,12 @@ export class RikaSession {
     const sentAt = new Date().toISOString();
     this.waiting = [...this.waiting, ticket];
     try {
-      const sent = await api<{ conversation_id: Id; message_id: Id; images?: SentPicture[] }>(path, body);
+      const sent = await api<{ conversation_id: Id; message_id: Id; images?: SentPicture[]; show?: Place }>(path, body);
+      this.asked.set(String(sent.message_id), text);
+      if (sent.show) {
+        shown.asked = { ...sent.show, question: text };
+        this.waiting = this.waiting.filter((item) => item !== ticket);
+      }
       // The reply's first event names the user message it answers.
       this.waiting = this.waiting.map((item) => (item === ticket ? String(sent.message_id) : item));
       if (!this.message(sent.message_id))
@@ -522,6 +558,10 @@ export class RikaSession {
   actionsOf(message: Id): RikaAction[] {
     return this.entries.filter((entry): entry is Entry & { kind: "action" } => entry.kind === "action" && String(entry.message_id) === String(message));
   }
+  /** The reply showed a place instead of saying something (shown.svelte.ts). */
+  showed(message: Id): boolean {
+    return this.actionsOf(message).some((action) => action.tool === "show");
+  }
   message(id: Id): (Entry & { kind: "message" }) | undefined {
     return this.entries.find((entry): entry is Entry & { kind: "message" } => entry.kind === "message" && String(entry.id) === String(id));
   }
@@ -586,6 +626,7 @@ export class RikaSession {
     // The conversation on screen shows the reply itself.
     if (this.panelVisible) return;
     const key = String(message);
+    if (this.showed(message)) { this.toasts = this.toasts.filter((toast) => toast.message !== key); return; }
     if (this.toasts.some((toast) => toast.message === key)) {
       this.toasts = this.toasts.map((toast) => (toast.message === key ? { ...toast, left: RIKA_TOAST_MS } : toast));
       return;

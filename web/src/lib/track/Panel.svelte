@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, type Snippet } from "svelte";
   import Icon from "../Icon.svelte";
-  /** What is open beside Track's columns: one application, the email, the reminders. */
+  /** What is open beside Track's river: one application, the email, the reminders. */
   let { title, onclose, children }: { title: string; onclose: () => void; children: Snippet } = $props();
   let heading: HTMLHeadingElement;
   onMount(() => heading.focus({ preventScroll: true }));

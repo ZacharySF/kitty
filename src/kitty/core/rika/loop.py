@@ -2,6 +2,8 @@
 
 A turn creates the reply message, routes it to a tier and then, in order of cost:
 
+0. a question whose answer is a place in the app (:mod:`~kitty.core.rika.sure`) never becomes a turn: the
+   place goes back with the request itself, also while another turn runs;
 1. a deterministic phrase (:mod:`~kitty.core.rika.commands`) runs its tools with no model;
    so does a learned shortcut (:mod:`~kitty.core.rika.routes`) when no tier was chosen.
    A text of several lines or one with pictures is neither;
@@ -34,7 +36,10 @@ turn ends with a ``confirm`` plan that asks one question per item, and the choic
 as a plan does, so no thread waits. A check-in (:mod:`~kitty.core.rika.followups`) is a
 ``checkin`` plan the scheduler posts; its answer runs the same way. Everything the page needs is published on
 :class:`Hub` as stream events: ``token``, ``message``, ``action``, ``approval``,
-``plan``, ``tier``, ``navigate``, ``agents`` and ``voice.model``.
+``plan``, ``tier``, ``navigate``, ``show``, ``agents`` and ``voice.model``.
+
+A turn in which she showed something (:mod:`~kitty.core.rika.show_tools`) ends there: what is lit is the answer. That
+she is at work, or something of hers waits, the bar of the desktop is told (:mod:`~kitty.core.rika.presence`).
 """
 from __future__ import annotations
 
@@ -53,7 +58,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from kitty.core.blocks.actor import Actor, acting
-from kitty.core.rika import brain, commands, dumps, focus, followups, guard, learnings, llm, memory, pictures, reach, router, routes, slots, speech, store, tools as toolset
+from kitty.core.rika import brain, commands, dumps, focus, followups, guard, learnings, llm, memory, pictures, presence, reach, router, routes, slots, speech, store, sure, tools as toolset
 from kitty.core.rika.agents import Agents
 from kitty.core.rika.tools import Context, ToolError
 from kitty.core.rika.voice import Voice
@@ -98,6 +103,10 @@ tool again and do not guess.
 
 When the user states a lasting preference (how they like things done from now on), call remember_preference \
 with it in one short sentence.
+
+When the answer to when, where or which is something in the user's calendar, on a note page or among the jobs, find \
+its ids and end with show: the app brings up the place with that lit, and no words are needed. Use words when \
+something has to be worked out, compared or explained, and on the user's phone.
 
 You can fill job applications: prepare_applications opens each named job's form in Firefox, fills it and stops \
 before Submit. tailor_resume gives a job its own copy of a resume, and suggest_resume_line leaves a wording \
@@ -198,6 +207,11 @@ class _Job:
     #: Asked at this computer. A phone's request travels over the network, so files and agent chats stay out of it.
     here: bool = True
 
+    @property
+    def work(self) -> str:
+        """What the bar knows it by (kitty.core.rika.presence)."""
+        return self.plan_id or self.user_id
+
 
 class _Turn:
     def __init__(self, conn, job: _Job, reply: dict):
@@ -239,6 +253,7 @@ class Rika:
         self.hub = Hub()
         self.agents = Agents(app)
         self.voice = Voice(app, self.hub.publish)
+        self.presence = presence.Presence(presence.place(app))
         self._jobs: queue.Queue[_Job | None] = queue.Queue()
         self._waiting: dict[str, threading.Event] = {}
         self._closed = threading.Event()
@@ -257,6 +272,7 @@ class Rika:
         self._jobs.put(None)
         self._worker.join(timeout=15)
         self._poller.join(timeout=5)
+        self.presence.close()
 
     # Requests -----------------------------------------------------------------
 
@@ -298,9 +314,36 @@ class Rika:
             pictures.drop(self.app.settings.data_dir, kept)
             raise
         self.hub.publish({"type": "message", "message": message})
-        self._jobs.put(_Job(conversation, message["id"], message["text"], message["created_at"], tier, spoken=spoken,
-                            focus=looking, images=kept, here=here))
-        return {"conversation_id": conversation, "message_id": message["id"], "images": kept}
+        sent = {"conversation_id": conversation, "message_id": message["id"], "images": kept}
+        # A phone has no page to show it on.
+        place = self._sure(conn, message) if here and tier is None and not kept else None
+        if place is not None:
+            return {**sent, "show": place}
+        self._queue(_Job(conversation, message["id"], message["text"], message["created_at"], tier, spoken=spoken,
+                         focus=looking, images=kept, here=here))
+        return sent
+
+    def _sure(self, conn, message: dict) -> dict | None:
+        """The place that answers a question by itself, with the reply that says so; None when it is Rika's to answer."""
+        try:
+            result = sure.answer(self.app, conn, message["text"])
+        except Exception:  # noqa: BLE001 - she can still answer it
+            log.exception("The app could not look for an answer")
+            return None
+        if result is None:
+            return None
+        reply = store.add_message(conn, conversation_id=message["conversation_id"], role="rika", text=result.summary + ".",
+                                  reply_to=message["id"], tier="fast", model="deterministic")
+        action = store.add_action(conn, message_id=reply["id"], tool="show", args=result.client["place"], summary=result.summary,
+                                  reversible=False, undo=None)
+        # The action first: a reply that only showed something is neither read out nor raised as a toast.
+        self.hub.publish({"type": "action", "action": action})
+        self.hub.publish({"type": "message", "message": reply})
+        return result.client["place"]
+
+    def _queue(self, job: _Job) -> None:
+        self.presence.begin(job.work)
+        self._jobs.put(job)
 
     def dump(self, conn, transcript: Any, segments: Any, duration: Any, *, conversation_id: Any = None) -> dict:
         """Keep a brain dump's transcript as a dump note and queue its plan (Q7 A, Q8 A)."""
@@ -315,8 +358,8 @@ class Rika:
             page, block = dumps.create_note(conn, transcript=text, segments=lines, duration=seconds)
             note = (page["id"], block)
         self.hub.publish({"type": "message", "message": message})
-        self._jobs.put(_Job(conversation, message["id"], text, message["created_at"], None, kind="dump",
-                            segments=lines, duration=seconds, note=note))
+        self._queue(_Job(conversation, message["id"], text, message["created_at"], None, kind="dump",
+                         segments=lines, duration=seconds, note=note))
         return {"conversation_id": conversation, "message_id": message["id"]}
 
     def decide_plan(self, conn, ident: str, decision: Any, items: Any = None, choices: Any = None) -> dict:
@@ -348,8 +391,8 @@ class Rika:
         self.hub.publish({"type": "plan", "plan": plan})
         if decision == "approve":
             request = store.message(conn, record["request_id"])
-            self._jobs.put(_Job(request["conversation_id"], request["id"], request["text"], request["created_at"], None,
-                                kind="plan", plan_id=ident))
+            self._queue(_Job(request["conversation_id"], request["id"], request["text"], request["created_at"], None,
+                             kind="plan", plan_id=ident))
         return plan
 
     def speak(self, conn, ident: str) -> dict:
@@ -415,13 +458,15 @@ class Rika:
                     self._turn(conn, job)
                 except Exception:  # noqa: BLE001 - one broken turn must not stop Rika
                     log.exception("Rika's turn failed")
+                    self.presence.end(job.work)
 
     def _turn(self, conn, job: _Job) -> None:
         reply = store.add_message(conn, conversation_id=job.conversation_id, role="rika", text="",
                                   reply_to=job.user_id, status="pending")
         turn = _Turn(conn, job, reply)
         try:
-            available = {name: tool for name, tool in toolset.available(self.app).items() if job.here or not tool.reach}
+            available = {name: tool for name, tool in toolset.available(self.app).items()
+                         if job.here or not (tool.reach or name == "show")}
             if job.kind == "dump":
                 self._make_plan(turn, available)
             elif job.kind == "plan":
@@ -441,6 +486,8 @@ class Rika:
                                      cost_usd=turn.cost if turn.charged else None, **self._usage(turn))
         if not turn.failed:
             self._remember(turn)
+        # Before the page hears of it, so that what it says it has seen is this.
+        self.presence.end(job.work)
         self.hub.publish({"type": "message", "message": final})
 
     def _request(self, turn: _Turn, available: dict) -> None:
@@ -703,7 +750,8 @@ class Rika:
                                       reversible=tool.reversible and result.undo is not None, undo=result.undo)
             self.hub.publish({"type": "action", "action": action})
         if result.client is not None:
-            self.hub.publish(result.client)
+            # What she shows comes up only in the window that asked.
+            self.hub.publish({**result.client, "reply_to": turn.job.user_id} if name == "show" else result.client)
         try:
             with self.app.mutation_lock:
                 followups.after_call(turn.conn, tool.name, result.data)
@@ -717,6 +765,7 @@ class Rika:
         approval = store.add_approval(turn.conn, message_id=turn.id, tool=tool, args=args, summary=summary,
                                       detail=detail, cost_usd=float(cost) if cost is not None else None)
         waiter = self._waiting[approval["id"]] = threading.Event()
+        self.presence.ask(turn.job.work)
         try:
             self.hub.publish({"type": "approval", "approval": approval})
             deadline = time.monotonic() + APPROVAL_TIMEOUT
@@ -733,6 +782,7 @@ class Rika:
             return current
         finally:
             self._waiting.pop(approval["id"], None)
+            self.presence.answered(turn.job.work)
 
     # The model ----------------------------------------------------------------
 
@@ -866,6 +916,10 @@ class Rika:
                     invalid = invalid or outcome["status"] == "invalid"
                     messages.append({"role": "tool", "tool_call_id": item["id"],
                                      "content": json.dumps(outcome, ensure_ascii=False, default=str)[:60_000]})
+                    if item["name"] == "show" and outcome["status"] == "done":
+                        # What is lit is the whole answer, whatever she wrote on the way to it.
+                        turn.text = outcome["summary"] + "."
+                        return
                 if turn.seen:  # models take pictures from the user's side only, not in a tool's result
                     messages.append({"role": "user", "content": [part for summary, picture in turn.seen for part in (
                         {"type": "text", "text": f"[From your tools, not from the user] {summary}:"}, pictures.content_part(picture))]})
@@ -894,7 +948,7 @@ class Rika:
         """Push the roster to connected pages every few seconds while it changes."""
         last = None
         while not self._closed.wait(AGENTS_INTERVAL):
-            if not self.hub.listening:
+            if not self.hub.listening and not self.agents.out:
                 last = None
                 continue
             try:
@@ -902,6 +956,7 @@ class Rika:
             except Exception:  # noqa: BLE001 - a broken poll waits for the next one
                 log.exception("Rika could not read the worker agents")
                 continue
+            self.presence.workers(self.agents.started(agents))
             if agents != last:
                 last = agents
                 self.hub.publish({"type": "agents", "agents": agents})

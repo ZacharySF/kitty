@@ -27,8 +27,17 @@ SELECT a.id            AS application_id,
   LEFT JOIN resumes r ON r.id = a.resume_id
 """
 
+#: Every move that happened: a waiting mail proposal never did, nor did what was undone.
+_MOVES = """
+SELECT application_id, to_status, occurred_at FROM status_events
+ WHERE state = 'confirmed' AND undoes_event_id IS NULL
+   AND id NOT IN (SELECT undoes_event_id FROM status_events
+                   WHERE state = 'confirmed' AND undoes_event_id IS NOT NULL)
+ ORDER BY occurred_at, id
+"""
 
-def _card(row: sqlite3.Row) -> PipelineCard:
+
+def _card(row: sqlite3.Row, moves: list[dict[str, str]] | None = None) -> PipelineCard:
     """Build one board card, computing how stale it is."""
     return PipelineCard(
         application_id=row["application_id"],
@@ -43,6 +52,7 @@ def _card(row: sqlite3.Row) -> PipelineCard:
         days_since_change=days_since(row["last_activity_at"]),
         next_action_at=row["next_action_at"],
         has_proposals=bool(row["has_proposals"]),
+        moves=moves or [],
     )
 
 
@@ -60,9 +70,12 @@ def board(
         params.append(track)
     sql += " ORDER BY a.last_activity_at"
 
+    moves: dict[int, list[dict[str, str]]] = {}
+    for row in conn.execute(_MOVES):
+        moves.setdefault(row["application_id"], []).append({"to_status": row["to_status"], "occurred_at": row["occurred_at"]})
     columns: dict[Status, list[PipelineCard]] = {status: [] for status in PIPELINE_STATUSES}
     for row in conn.execute(sql, params):
-        card = _card(row)
+        card = _card(row, moves.get(row["application_id"]))
         columns.setdefault(card.status, []).append(card)
     return columns
 
@@ -131,7 +144,7 @@ def funnel(conn: sqlite3.Connection, *, track: str | None = None) -> Funnel:
 
 #: The board's open stages in order, with the words the website shows.
 OPEN_STAGES: tuple[tuple[Status, str], ...] = (
-    ("applied", "Applied"), ("oa", "Assessment"), ("interview", "Interview"), ("offer", "Offer"),
+    ("applied", "Applied"), ("oa", "Test"), ("interview", "Interview"), ("offer", "Offer"),
 )
 CLOSED_STATUSES: tuple[Status, ...] = ("rejected", "ghosted", "withdrawn")
 
@@ -159,7 +172,7 @@ def stage_reach(conn: sqlite3.Connection) -> list[Reach]:
     """Per track, each open stage's count of applications that ever reached it or a later one.
 
     Unlike `funnel`, this reads the history: an application that went applied -> OA ->
-    rejected counts as having reached Assessment. Only confirmed moves count; a move that
+    rejected counts as having reached Test. Only confirmed moves count; a move that
     was undone, or a mail proposal still waiting, never happened. Skipping a stage passes
     it. Withdrawn applications count too (the board leaves them out). One entry per track
     that has applications (None: no track), so a page can add up any set of tracks.
