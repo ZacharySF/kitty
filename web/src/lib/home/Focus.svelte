@@ -31,7 +31,7 @@
   import { stage } from "../themes/stage.svelte";
   import { timerAlerts } from "../timerAlerts.svelte";
   import { blinkAt, frameAt, RATE } from "./catSheet";
-  import { DAWN, dotFor, dotsAt, FEET, greyOn, GROUND, lightAt, MIDDLE, minutesOf } from "./focusFace";
+  import { DAWN, dotsAt, greyOn, lightAt, minutesOf, placeOf } from "./focusFace";
 
   /**
    * Home while the study timer runs: a black window in every look, and Rika coming out of the dark, as many of her dots every
@@ -85,34 +85,39 @@
   let canvas: HTMLCanvasElement;
   let she = $state.raw<Her>();
   let wide = $state(0), high = $state(0);
-  const ratio = $derived(devicePixelRatio.current ?? 1), dot = $derived(dotFor(wide, high, ratio));
+  const ratio = $derived(devicePixelRatio.current ?? 1), stands = $derived(placeOf(wide, high, ratio));
   /** How far her head is up, and the count of pictures since. */
   let up = 0, beat = 0;
   /** She is on the screen: what happens now is seen to happen. */
   let here = false;
   let waits: ReturnType<typeof setTimeout> | undefined, frame = 0;
-  /** Her dots, how many of them are lit, and what the canvas shows. */
-  let picture: ImageData | undefined, lit = 0, drawn = "";
+  /** Her dots one to a pixel, how many of them are lit, and what the canvas shows. */
+  let small: CanvasRenderingContext2D | undefined, picture: ImageData, lit = 0, drawn = "";
+  /** A tile of `from`, each dot as large as it is on the screen: the desktop app's engine would blur one that CSS makes larger. */
+  function paint(from: CanvasImageSource, tile: readonly [number, number], part = [0, 0, W, H], clear = true) {
+    const pen = canvas.getContext("2d")!, { pixels, shift } = stands, [x, y, wide, high] = part;
+    if (clear) pen.clearRect(0, 0, canvas.width, canvas.height);
+    pen.imageSmoothingEnabled = false;
+    pen.drawImage(from, tile[0] + x, tile[1] + y, wide, high, shift[0] + x * pixels, shift[1] + y * pixels, wide * pixels, high * pixels);
+  }
   function dots() {
     const count = dotsAt(left, timer.duration_seconds ?? 1500, she!.order.length), name = `${count} dots`;
     if (name === drawn) return;
     drawn = name;
+    small ??= Object.assign(document.createElement("canvas"), { width: W, height: H }).getContext("2d")!;
     picture ??= new ImageData(W, H);
     const cells = new Uint32Array(picture.data.buffer);
     if (!lit || count < lit) { cells.set(she!.shape); lit = 0; }
     for (; lit < count; lit++) cells[she!.order[lit]] = LIT;
-    canvas.getContext("2d")!.putImageData(picture, 0, 0);
+    small.putImageData(picture, 0, 0);
+    paint(small.canvas, [0, 0]);
   }
   function awake() {
     const at = frameAt(up, beat), blink = blinkAt(up, beat), name = `${at} ${blink}`;
     if (name === drawn) return;
     drawn = name;
-    const pen = canvas.getContext("2d")!;
-    pen.clearRect(0, 0, W, H);
-    pen.drawImage(she!.image, ...place(at - BREATHS), W, H, 0, 0, W, H);
-    if (blink === null) return;
-    const [x, y] = place(blink - BREATHS), eyes = [EYES.left * TIMES, EYES.top * TIMES] as const, size = [(EYES.right - EYES.left + 1) * TIMES, (EYES.bottom - EYES.top + 2) * TIMES] as const;
-    pen.drawImage(she!.image, x + eyes[0], y + eyes[1], ...size, ...eyes, ...size);
+    paint(she!.image, place(at - BREATHS));
+    if (blink !== null) paint(she!.image, place(blink - BREATHS), [EYES.left, EYES.top, EYES.right - EYES.left + 1, EYES.bottom - EYES.top + 2].map((value) => value * TIMES), false);
   }
   function halt() {
     clearTimeout(waits);
@@ -146,7 +151,9 @@
       });
     }, up ? 0 : WAITS);
   }
-  $effect(() => { void [live, resting, she]; untrack(go); });
+  // A canvas of another size is empty.
+  $effect(() => { void stands; drawn = ""; });
+  $effect(() => { void [live, resting, she, stands]; untrack(go); });
   $effect(() => { void [left, timer.duration_seconds]; if (live && !resting) untrack(() => { if (she && up === 0) dots(); }); });
 
   // ------------------------------------------------------------- the minutes
@@ -178,8 +185,8 @@
   onintrostart={(event) => event.currentTarget.classList.remove("leaves")} onoutrostart={(event) => event.currentTarget.classList.add("leaves")}>
   <i style:opacity={light} style:transition-duration={`${turns}s`}></i>
   <div bind:clientWidth={wide} bind:clientHeight={high}>
-    <b class:aside><canvas bind:this={canvas} width={W} height={H} aria-hidden="true" style:width={`${(W * dot) / ratio}px`} style:height={`${(H * dot) / ratio}px`}
-      style:left={`${(Math.round((wide * ratio) / 2) - MIDDLE * dot) / ratio}px`} style:top={`${(Math.round((high - FEET) * ratio) - GROUND * dot) / ratio}px`}></canvas></b>
+    <b class:aside><canvas bind:this={canvas} width={stands.width} height={stands.height} aria-hidden="true"
+      style:width={`${stands.width / ratio}px`} style:height={`${stands.height / ratio}px`} style:left={`${stands.left}px`} style:top={`${stands.top}px`}></canvas></b>
     <p role="timer" aria-label={`${studyTimer.phase}, ${minutesOf(left)} left`} class:told={told || paused} style:color={greyOn(light)} style:transition-duration={`0.6s, ${turns}s`}>{minutesOf(left)}</p>
   </div>
 </div>
@@ -207,7 +214,6 @@
   canvas {
     position: absolute;
     max-width: none;
-    image-rendering: pixelated;
   }
   b {
     transition: opacity 300ms ease;

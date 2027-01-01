@@ -10,13 +10,25 @@ export const W = WIDE * TIMES, H = HIGH * TIMES;
 /** The sheet is that of Home's cat without her breaths asleep; its last tile holds the light at which each dot comes. */
 export const SHARES = FRAMES - BREATHS;
 /** Her middle and the row under her lowest dots, in cells; and how far those dots are from the foot of the window, in px. */
-export const MIDDLE = 86 * TIMES, GROUND = 111 * TIMES, FEET = 78;
+const MIDDLE = 86 * TIMES, GROUND = 111 * TIMES, FEET = 78;
 /** So much of the window she needs, in cells: her width, and her height once her head is up. */
 const BODY = 300, TALL = 190, AIR = 16;
 
-/** One of her dots in device pixels: as large as drawn, less where the window has no room for her. */
-export function dotFor(wide: number, high: number, ratio: number): number {
-  return Math.max(1, Math.min(Math.round(3.2 * ratio), Math.floor((wide * ratio) / BODY), Math.floor(((high - FEET - AIR) * ratio) / TALL)));
+/** One of her dots in px, as drawn. */
+const DOT = 3.2;
+/**
+ * Her canvas in a window: its left and upper edge in px, and in device pixels its size, one of her dots, and how far she is
+ * from those edges, which stand on whole ones. Dots are whole device pixels, and smaller where there is no
+ * room for her. But on a screen at 125 % the desktop app's engine draws at 200 % and the compositor makes that smaller: there
+ * only the size drawn is whole, four true pixels a dot, and she stands on true pixels, each 0.8 px.
+ */
+export function placeOf(wide: number, high: number, ratio: number) {
+  const room = Math.min(wide / BODY, (high - FEET - AIR) / TALL), drawn = ratio >= 2 && room >= DOT;
+  const dot = drawn ? DOT : Math.max(1, Math.min(Math.round(DOT * ratio), Math.floor(room * ratio))) / ratio;
+  const step = drawn ? 0.8 : 1 / ratio;
+  const at = [wide / 2 - MIDDLE * dot, high - FEET - GROUND * dot].map((value) => Math.round(Math.round(value / step) * step * ratio * 100) / 100), [left, top] = at.map(Math.floor);
+  const pixels = Math.round(dot * ratio * 100) / 100, shift = [at[0] - left, at[1] - top];
+  return { left: left / ratio, top: top / ratio, pixels, shift, width: Math.ceil(shift[0] + W * pixels), height: Math.ceil(shift[1] + H * pixels) };
 }
 
 const share = (value: number) => Math.max(0, Math.min(1, value));

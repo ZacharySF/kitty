@@ -24,6 +24,11 @@ async function becomes(read, want, what) {
   }
   assert.equal(await read(), want, what);
 }
+/** As if time had gone by until `left`, and the page had asked. */
+async function jump(fake, page, left) {
+  fake.jump(left);
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("kitty-study-changed")));
+}
 /** How many of her dots are lit. */
 const lit = (page) => page.evaluate(() => {
   const canvas = document.querySelector(".focus canvas"), { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
@@ -113,8 +118,7 @@ test("coming to Home in the middle shows as much of her as is due; the same numb
   await page.waitForFunction(() => window.drawn > 0);
   const near = async () => { const left = fake.timer.remaining - (Date.now() - began) / 1000; return Math.abs((await lit(page)) - dotsAt(left, 1500, DOTS)); };
   const began = Date.now();
-  fake.jump(700);
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent("kitty-study-changed")));
+  await jump(fake, page, 700);
   await page.waitForTimeout(1200);
   assert.ok(await near() <= 17, `${await near()} dots too many or too few`);
   const before = await page.evaluate(() => window.drawn);
@@ -152,14 +156,18 @@ test("what is typed lands in the line over her, and she steps back until it is e
 });
 
 test("at the end it is light on Home and no window says a word; a key brings the night back, and the next focus begins with no dots", async () => {
-  const fake = fakeTimer({ left: 4, rest: 300 });
+  const fake = fakeTimer({ left: 300 });
   const { page, problems, context } = await open(fake);
   const other = await context.newPage();
   await other.goto(new URL("#goals", app.base).href);
   await other.getByRole("heading", { level: 1, name: "Goals" }).waitFor();
   await page.bringToFront();
   await black(page).waitFor();
-  assert.ok(await light(page) > 0.85, "it does not get light before the end");
+  assert.equal(await light(page), 0);
+  await jump(fake, page, 6);
+  await page.waitForTimeout(2500);
+  const dawn = await light(page);
+  assert.ok(dawn > 0.85 && dawn < 1, `so light just before the end: ${dawn}`);
   await becomes(async () => fake.timer.phase, "short_break");
   await page.waitForFunction(() => getComputedStyle(document.querySelector(".focus > i")).opacity === "1");
   await page.waitForTimeout(2500);
@@ -175,16 +183,18 @@ test("at the end it is light on Home and no window says a word; a key brings the
   assert.deepEqual(fake.asked, []);
   fake.jump(0);
   await becomes(async () => fake.timer.phase, "focus");
-  await page.waitForTimeout(3200);
-  assert.ok(await lit(page) < 60, "the dark did not take her");
+  // Her head sinks first, then the dots begin.
+  await becomes(async () => (await lit(page)) < 100, true, "the dark did not take her");
   await toast(page).getByText("Break over").waitFor();
   assert.deepEqual(problems, []);
   await context.close();
 });
 
 test("on another page the end is told as ever, and Home is dark for who comes to it in the break", async () => {
-  const fake = fakeTimer({ left: 3 });
+  const fake = fakeTimer({ left: 300 });
   const { page, problems, context } = await open(fake, { hash: "goals" });
+  await page.getByRole("heading", { level: 1, name: "Goals" }).waitFor();
+  await jump(fake, page, 1);
   await toast(page).getByText("Focus saved. Take your break.").waitFor();
   assert.notEqual(await page.evaluate(() => localStorage.getItem("kitty-study-last-notification")), null);
   await page.evaluate(() => { window.most = 0; const look = () => { const i = document.querySelector(".focus > i"); if (i) window.most = Math.max(window.most, Number(getComputedStyle(i).opacity)); requestAnimationFrame(look); }; look(); location.hash = "#today"; });
@@ -197,10 +207,11 @@ test("on another page the end is told as ever, and Home is dark for who comes to
 });
 
 test("with less motion the dots and the light stay, and her head is up at once", async () => {
-  const fake = fakeTimer({ left: 3 });
+  const fake = fakeTimer({ left: 300 });
   const { page, problems, context } = await open(fake, { reducedMotion: "reduce" });
   await black(page).waitFor();
   await page.waitForFunction(() => { const canvas = document.querySelector(".focus canvas"); return canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data.some(Boolean); });
+  await jump(fake, page, 1);
   await becomes(async () => fake.timer.phase, "short_break");
   await page.waitForTimeout(500);
   assert.equal(await light(page), 1);

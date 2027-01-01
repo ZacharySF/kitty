@@ -2,7 +2,7 @@
 // Run with Node >=22.6: node --experimental-strip-types --test tests/focusFace.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dotFor, dotsAt, greyOn, inOrder, lightAt, minutesOf } from "../src/lib/home/focusFace.ts";
+import { dotsAt, greyOn, inOrder, lightAt, minutesOf, placeOf } from "../src/lib/home/focusFace.ts";
 
 test("as many of her dots come every second, and none is missing at the end", () => {
   const ALL = 11854, LONG = 1500, at = (left) => dotsAt(left, LONG, ALL);
@@ -34,11 +34,23 @@ test("it gets light evenly in the last minute, and the minutes stay legible on i
   assert.equal(greyOn(1), "rgb(11 11 11)");
 });
 
-test("her dots are whole device pixels, as large as drawn where there is room", () => {
-  assert.equal(dotFor(1536, 830, 1), 3);
-  assert.equal(dotFor(1536, 830, 1.25), 4);
-  assert.equal(dotFor(390, 780, 3), 3);
-  assert.equal(dotFor(200, 200, 1), 1);
+test("her dots are whole pixels, as large as drawn where there is room", () => {
+  for (const [wide, high, ratio, dot] of [[1536, 830, 1, 3], [1520, 823, 1.25, 4], [390, 780, 3, 3], [200, 200, 1, 1]]) {
+    const { pixels, shift, left, width } = placeOf(wide, high, ratio);
+    assert.equal(pixels, dot);
+    assert.deepEqual(shift, [0, 0]);
+    assert.equal(width, 340 * dot);
+    assert.ok(Math.abs((left * ratio) % 1) < 1e-6 || Math.abs((left * ratio) % 1) > 1 - 1e-6);
+  }
+});
+
+test("where the engine draws twice as large for a screen at 125 %, they are whole on the screen", () => {
+  for (const [wide, high] of [[1536, 830], [1520, 823], [1299, 911]]) {
+    const { pixels, shift, left, top } = placeOf(wide, high, 2);
+    assert.equal(pixels * 0.625, 4);
+    assert.ok(Number.isInteger(left * 2) && Number.isInteger(top * 2), "the canvas is between two pixels");
+    for (const value of [left * 2 + shift[0], top * 2 + shift[1]]) assert.ok(Math.abs(value * 0.625 - Math.round(value * 0.625)) < 0.01, `${value}`);
+  }
 });
 
 test("the minutes", () => {

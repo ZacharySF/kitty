@@ -155,6 +155,7 @@ const shortcutGroups: ShortcutGroup[] = [
       ["↓", "What was found"],
       ["Space, held", "Speak to Rika"],
       ["Escape · Ctrl + Z", "Empty the line · take the last thing back"],
+      ["Space · Escape in a focus", "Pause it or go on · end it"],
       ["Ctrl + Shift + M", "Every mode, and more to add"],
     ],
   },
