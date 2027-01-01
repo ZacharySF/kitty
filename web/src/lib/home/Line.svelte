@@ -80,7 +80,7 @@
 
 <div class="line" class:middle class:quiet class:away style:--size={`${size}px`} bind:clientWidth={wide}>
   <textarea bind:this={field} bind:value={text} rows="1" aria-label={label} aria-describedby={describedby} autocomplete="off" spellcheck="false" enterkeyhint="go" data-own-caret data-waits={text ? undefined : ""} oninput={input} {onkeydown}></textarea>
-  <div class="drawn" data-on-art={words ? "" : undefined}>
+  <div class="drawn" data-on-art>
     <span class="words" aria-hidden="true">{#if caret === null}{words}{:else}{words.slice(0, caret)}{#key caret}<u></u>{/key}{words.slice(caret)}{/if}{"\u200b"}</span>{#if word}<button type="button" tabindex="-1" aria-live="polite" title="Tab" onpointerdown={(event) => event.preventDefault()} onclick={onword}>{word}</button>{/if}
   </div>
 </div>
@@ -97,6 +97,9 @@
     --leading: 1.429;
     text-align: center;
   }
+  .middle .drawn {
+    margin: 0 auto;
+  }
   .away {
     opacity: 0;
     transition-duration: 700ms;
@@ -104,8 +107,11 @@
   .quiet {
     color: var(--subtle);
   }
+  /* As wide as its words: darkness stands behind them, not across the page. */
   .drawn {
     position: relative;
+    width: fit-content;
+    max-width: 100%;
     min-height: calc(var(--leading) * var(--size));
     pointer-events: none;
   }

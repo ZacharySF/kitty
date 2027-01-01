@@ -5,9 +5,11 @@
 
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
+  import { devicePixelRatio } from "svelte/reactivity/window";
   import { addDays, wallParts } from "./calendar/dates";
   import type { QuickPlan } from "./calendar/quickAdd";
   import { Records } from "./calendar/records.svelte";
+  import { DOT } from "./dither";
   import { Finder, type Acts, type Found as FoundRow } from "./finding.svelte";
   import Answer from "./home/Answer.svelte";
   import Cat from "./home/Cat.svelte";
@@ -25,6 +27,7 @@
   import Placed from "./home/Placed.svelte";
   import Saying from "./home/Saying.svelte";
   import type { News, Thing } from "./home/things";
+  import Sky from "./home/Sky.svelte";
   import Voice from "./home/Voice.svelte";
   import { Waiting } from "./home/waiting.svelte";
   import Icon from "./Icon.svelte";
@@ -48,6 +51,9 @@
   let { revision, acts }: { revision: number; acts: Acts } = $props();
   const pane = useWorkspaceContext();
   const SIZES = [44, 34, 28], SMALL = [28, 22];
+  /** One of the cat's dots, in px; how many of them she is high, awake; and how far her feet are from the foot of the page, in px. */
+  const dot = $derived(DOT / (devicePixelRatio.current ?? 1));
+  const CAT_HIGH = 95, FEET = 24;
   /** How long an entry and a note stand there, in ms. */
   const PLACED = 3600, KEPT = 2600;
   /** At most so many of what was found. */
@@ -361,7 +367,7 @@
 
 <svelte:window onkeydown={typed} onpointerdown={(event) => { if (home?.contains(event.target as Node)) saying?.stir(); }} onkeyup={(event) => { if (event.key === " " && hold.state !== "idle") hold.up(); }} onfocusin={(event) => { if (pane.active && rests(event.target)) focus(); }} />
 
-<div class="home" bind:this={home} data-fills-window data-writes>
+<div class="home" bind:this={home} data-fills-window data-writes style:--dot={`${dot}px`}>
   <h1 class="sr-only">Home</h1>
   <header>
     <nav aria-label="Modes">
@@ -380,6 +386,7 @@
   </header>
 
   <div class="room">
+    <Sky foot={FEET} />
     <div class="stand" class:away={awake} inert={awake}>
       <Line bind:this={line} bind:text={draft.text} label="Find, write down, plan or ask" describedby="home-says" steps={SIZES} shown={done?.text ?? (awake ? undefined : said)} away={awake || !!done || gathers}
         word={meaning && !asked ? meaningWord(meaning, now) : ""} onword={() => { other(); focus(); }} onkeydown={key} />
@@ -400,7 +407,7 @@
         <Line bind:this={small} bind:text={words} label="Ask Rika" steps={SMALL} shown={said} middle quiet={!!asked} away={gathers} onkeydown={key} />
       </div>
     {/if}
-    <button type="button" class="cat" aria-label="Rika" aria-pressed={awake} title={awake ? "Esc" : "Ctrl R"} onclick={askRika}><Cat mood={rika.streaming ? "working" : awake || waits || heard ? "awake" : "asleep"} /></button>
+    <button type="button" class="cat" aria-label="Rika" aria-pressed={awake} title={awake ? "Esc" : "Ctrl R"} onclick={askRika}><Cat awake={awake || waits || heard || rika.streaming} seen={pane.active} /></button>
 
     <!-- svelte-ignore a11y_no_static_element_interactions (it only notes that the pointer is there) -->
     <div class="edges" class:away={!quiet} inert={!quiet} aria-hidden={!quiet || undefined} onpointerover={() => (pointed = true)} onpointerleave={() => (pointed = false)}>
@@ -412,7 +419,7 @@
     </div>
   </div>
   {#if reading}<Letter letter={reading} onsend={() => shut(true)} onclose={() => shut(false)} />{/if}
-  {#if gathers}<Voice held={heard} foot={awake ? 168 : null} ongone={() => (gathers = false)} />{/if}
+  {#if gathers}<Voice held={heard} foot={awake ? FEET + CAT_HIGH * dot + 40 : null} ongone={() => (gathers = false)} />{/if}
 </div>
 {#if strip}<ModeStrip adding={strip === "add"} onuse={(id) => { strip = null; void useMode(id); }} onadd={add} onname={(id) => { strip = null; naming = id; }} onremove={drop} onclose={() => (strip = null)} />{/if}
 
@@ -422,9 +429,24 @@
     container-type: size;
     overflow: hidden auto;
   }
-  /* Black is black here: its dust is for the pages behind glass. */
-  :global(:root[data-theme="kitty"]) .home {
+  /* Where the stars are (Sky.svelte) the ground is plain, and none of them stands beside a word, where it would read as a full
+     stop. Black's own dust is for the pages behind glass. */
+  :global(:root[data-scheme="dark"]:is([data-theme="kitty"], :not([data-theme-motif]))) .home {
     background: var(--solid-void);
+    & :global([data-on-art]) {
+      position: relative;
+      isolation: isolate;
+    }
+    & :global([data-on-art])::before,
+    & header::before {
+      position: absolute;
+      inset: -12px;
+      z-index: -1;
+      background: var(--solid-void);
+      box-shadow: 0 0 4px 3px var(--solid-void);
+      content: "";
+      pointer-events: none;
+    }
   }
   header {
     position: absolute;
@@ -464,7 +486,7 @@
   .room {
     position: relative;
     min-height: 100cqh;
-    padding: 43.86cqh 36px 170px calc(100cqw / 3 - 2px);
+    padding: 43.86cqh 36px calc(64px + 95 * var(--dot)) calc(100cqw / 3 - 2px);
   }
   .stand {
     position: relative;
@@ -508,7 +530,7 @@
   .talk {
     position: absolute;
     right: 64px;
-    bottom: 148px;
+    bottom: calc(44px + 95 * var(--dot));
     left: 64px;
     display: grid;
     gap: 8px;
@@ -517,15 +539,27 @@
   .talk > :global(.answer),
   .talk .notice {
     justify-self: center;
-    max-height: calc(100cqh - 280px);
+    max-height: calc(100cqh - 176px - 95 * var(--dot));
     overflow-y: auto;
+    /* So much is clear of stars around it. */
+    margin: -14px;
+    padding: 14px;
   }
+  /* As large as she is awake; the sheet she is drawn from has some room around her (catSheet.ts). Her feet are 24 px (FEET) over
+     the foot of the page. */
   .cat {
     position: absolute;
-    bottom: 28px;
-    left: calc(50% - 75px);
+    bottom: calc(24px - 2 * var(--dot));
+    left: calc(50% - 74.5 * var(--dot));
+    width: calc(150 * var(--dot));
+    height: calc(95 * var(--dot));
     padding: 0;
     background: none;
+  }
+  .cat > :global(canvas) {
+    position: absolute;
+    top: calc(-14 * var(--dot));
+    left: calc(-6 * var(--dot));
   }
 
   /* At the edges, each kind in its own corner: small, and out of the way of the line. */
@@ -540,12 +574,12 @@
   .left {
     bottom: 32px;
     left: 32px;
-    max-width: calc(50% - 130px);
+    max-width: calc(50% - 74.5 * var(--dot) - 60px);
   }
   .beside {
     bottom: 32px;
-    left: calc(50% + 104px);
-    max-width: calc(50% - 140px);
+    left: calc(50% + 74.5 * var(--dot) + 52px);
+    max-width: calc(50% - 74.5 * var(--dot) - 88px);
   }
   .edges :global(ul) {
     margin: 0;
@@ -600,7 +634,7 @@
   /* No corners on a phone: what is due stands over the line, the rest under it. */
   @media (max-width: 760px) {
     .room {
-      padding: 34cqh 20px 320px;
+      padding: 34cqh 20px calc(230px + 95 * var(--dot));
     }
     .talk {
       right: 20px;
@@ -617,10 +651,10 @@
       max-width: calc(100% - 40px);
     }
     .edges .left {
-      bottom: 190px;
+      bottom: calc(84px + 95 * var(--dot));
     }
     .edges .beside {
-      bottom: 150px;
+      bottom: calc(44px + 95 * var(--dot));
     }
   }
 </style>

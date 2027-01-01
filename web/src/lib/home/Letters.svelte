@@ -65,12 +65,16 @@
     bottom: 100%;
     left: 0;
     width: max-content;
-    max-width: calc(50cqw - 140px);
+    max-width: calc(50cqw - 74.5 * var(--dot) - 88px);
     padding-top: 10px;
     opacity: 0;
     transform: translateY(10px);
     transition: opacity 400ms, transform 500ms cubic-bezier(0.4, 0, 0.2, 1);
     pointer-events: none;
+  }
+  /* The clear ground behind what opens over it ends at it. */
+  .head {
+    position: relative;
   }
   .open .up {
     opacity: 1;

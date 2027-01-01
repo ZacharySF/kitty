@@ -25,7 +25,7 @@ The thing you're looking for is always in the other app. The note is in one plac
 
 In rika!, a paragraph can belong to a project, a question and next Tuesday's study session all at once. You don't have to file it right the first time. Write it down, link it when you know where it goes, and **home shows you what's next**:
 
-<img src="docs/screenshots/readme/home.jpg" width="100%" alt="The rika! home on black: one large line with a caret, in which the next thing to do stands in grey; what is due small at the top right, news about jobs at the bottom left, and a cat at the foot with three letters to send beside her.">
+<img src="docs/screenshots/readme/home.jpg" width="100%" alt="The rika! home on black among still stars: one large line with a caret, in which the next thing to do stands in grey; what is due small at the top right, news about jobs at the bottom left, and at the foot a cat of white dots, her head up, with three letters to send beside her.">
 
 <table>
   <tr>

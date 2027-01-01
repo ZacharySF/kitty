@@ -7,7 +7,7 @@ import { NOISE_SIDE, noise } from "./blueNoise.ts";
  */
 const SIDE = 8;
 /** Device pixels to a dot. */
-const DOT = 2;
+export const DOT = 2;
 
 const THRESHOLDS: number[][] = (() => {
   let matrix = [[0]];
