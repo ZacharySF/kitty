@@ -1,7 +1,11 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { api } from "./api";
-  import Select from "./ui/Select.svelte";
+  import Act from "./settings/Act.svelte";
+  import Row from "./settings/Row.svelte";
+  import { Turns } from "./settings/turns.svelte";
+  import Word from "./settings/Word.svelte";
+  import { choices, words } from "./settings/words";
 
   /**
    * Settings → Devices and apps, the phone. The phone surface is a second listener that serves
@@ -17,97 +21,42 @@
     setup?: { url: string; code: string; expires_in: number };
   };
   const ALLOWS: { value: string; label: string; scopes: Scope[] }[] = [
-    { value: "inbox", label: "Add to the Inbox", scopes: ["capture"] },
-    { value: "rika", label: "Also ask Rika", scopes: ["capture", "rika"] },
-    { value: "today", label: "Also show today", scopes: ["capture", "rika", "read"] },
+    { value: "inbox", label: "add to the Inbox", scopes: ["capture"] },
+    { value: "rika", label: "also ask Rika", scopes: ["capture", "rika"] },
+    { value: "today", label: "also show today", scopes: ["capture", "rika", "read"] },
   ];
-  let phone = $state<State | null>(null);
-  let error = $state("");
-  let busy = $state(false);
-  let adding = $state(false);
-  let name = $state("iPhone");
+  const ALLOW = choices(ALLOWS), NAME = words({ example: "iPhone", can: "a name" });
+  const OVER = choices<State["network"]>([{ value: "off", label: "off", also: "no" }, { value: "wifi", label: "over this Wi-Fi", also: "wifi" }, { value: "tailscale", label: "over Tailscale" }]);
+  let phone = $state.raw<State | null>(null);
   let allow = $state("inbox");
-  let setup = $state<State["setup"] | null>(null);
-  const uid = $props.id();
-
-  async function run(path: string, body?: object) {
-    if (busy) return;
-    busy = true; error = "";
-    try {
-      const next = await api<State>(path, body);
-      phone = next;
-      if (next.setup) { setup = next.setup; adding = false; }
-    } catch (cause) { error = (cause as Error).message; }
-    finally { busy = false; }
-  }
+  let setup = $state.raw<State["setup"] | null>(null);
+  const turns = new Turns();
+  const run = (path: string, body?: object) => turns.run("phone", async () => {
+    phone = await api<State>(path, body);
+    if (phone.setup) setup = phone.setup;
+  });
   onMount(() => void run("/phone"));
-  function remove(item: Phone) {
-    if (!window.confirm(`Remove ${item.name}? Its shortcut stops working at once.`)) return;
-    void run("/phone/devices/remove", { id: item.id });
-  }
   const can = (scopes: Scope[]) => [...ALLOWS].reverse().find((item) => item.scopes.every((scope) => scopes.includes(scope)))?.label ?? "";
   const when = (value: string | null) => (value ? new Date(value).toLocaleString() : "never");
 </script>
 
 <section class="set-group" aria-label="Phone">
-  <div class="set-head"><h2>Phone</h2></div>
   {#if phone}
-    <div class="set-row">
-      <span class="set-label">Reach rika! over</span>
-      <span class="set-end">
-        <Select label="Where phones reach rika!" kind="segments" value={phone.network} disabled={busy}
-          options={[{ value: "off", label: "Off" }, { value: "wifi", label: "This Wi-Fi" }, { value: "tailscale", label: "Tailscale" }]}
-          onchange={(network) => run("/phone/network", { network })} />
-      </span>
-    </div>
-    {#if phone.listening && phone.network === "wifi"}<p class="set-note warn">Wi-Fi sends the phone's token unencrypted; Tailscale is safer.</p>{/if}
+    <Row label="Phone"><Word value={phone.network} kind={OVER} note={(next) => (next === "wifi" ? "Wi-Fi sends the phone's token unencrypted; Tailscale is safer." : "")} onchange={(network) => run("/phone/network", { network })} />{#if phone.listening}{" "}at <span class="is" title={`If phones cannot reach it, allow port ${phone.port} in this computer's firewall.`}>{phone.address}</span>{/if}</Row>
     {#if phone.error}<p class={["set-note", { bad: phone.network !== "off" }]} role="alert">{phone.error}</p>{/if}
-    {#if phone.listening}
-      <div class="set-row">
-        <span class="set-label">Address</span>
-        <span class="set-desc" title={`If phones cannot reach it, allow port ${phone.port} in this computer's firewall.`}>{phone.address}</span>
-      </div>
-    {/if}
-    {#if phone.phones.length}
-      <ul class="rows">
-        {#each phone.phones as item (item.id)}
-          <li class="set-row" title={`Last used ${when(item.last_used_at)}`}>
-            <span class="set-label">{item.name}</span>
-            <span class="set-desc">{can(item.scopes)}</span>
-            <span class="set-end"><button type="button" class="button" disabled={busy} aria-label={`Remove ${item.name}`} onclick={() => remove(item)}>Remove</button></span>
-          </li>
-        {/each}
-      </ul>
-    {/if}
+    <ul>
+      {#each phone.phones as item (item.id)}
+        <li><Row label={item.name} title={`Last used ${when(item.last_used_at)}`}>may <span class="is">{can(item.scopes)}</span>, <Act label="remove" name={`Remove ${item.name}`} note="Its shortcut stops working at once." onact={() => run("/phone/devices/remove", { id: item.id })} /></Row></li>
+      {/each}
+    </ul>
     {#if setup}
-      <div class="set-row" role="status">
-        <span class="set-label">Open in Safari</span>
-        <span class="set-desc address">{setup.url}</span>
-        <span class="set-end"><button type="button" class="button" onclick={() => (setup = null)}>Done</button></span>
-      </div>
+      <div role="status"><Row label="Open in Safari"><span class="address">{setup.url}</span>, <Act label="done" onact={() => (setup = null)} /></Row></div>
       <p class="set-note">It shows the phone's token once, to paste into the shortcut.</p>
-    {:else if adding}
-      <form onsubmit={(event) => { event.preventDefault(); void run("/phone/devices", { name, scopes: ALLOWS.find((item) => item.value === allow)!.scopes }); }}>
-        <div class="set-row">
-          <label class="set-label" for={`${uid}-name`}>Name</label>
-          <span class="set-end"><input id={`${uid}-name`} type="text" bind:value={name} maxlength="80" required /></span>
-        </div>
-        <div class="set-row">
-          <span class="set-label">It may</span>
-          <span class="set-end"><Select label="What this phone may do" kind="segments" value={allow} options={ALLOWS.map(({ value, label }) => ({ value, label }))} onchange={(value) => (allow = value)} /></span>
-        </div>
-        <div class="set-row">
-          <span class="set-end">
-            <button type="button" class="button" onclick={() => (adding = false)}>Cancel</button>
-            <button type="submit" class="button primary" disabled={busy}>Add phone</button>
-          </span>
-        </div>
-      </form>
     {:else if phone.listening}
-      <div class="set-row"><span class="set-label">Another phone</span><span class="set-end"><button type="button" class="button" onclick={() => (adding = true)}>Add a phone</button></span></div>
+      <Row label="New phone">may <Word name="What this phone may do" value={allow} kind={ALLOW} onchange={(next) => (allow = next, true)} />, called <Word name="Name of the new phone" value="" kind={NAME} max={80} adds onchange={(name) => run("/phone/devices", { name, scopes: ALLOWS.find((item) => item.value === allow)!.scopes })} /></Row>
     {/if}
-  {:else if !error}<p class="set-note" role="status">Loading…</p>{/if}
-  {#if error}<p class="set-note bad" role="alert">{error}</p>{/if}
+  {/if}
+  {#if turns.error}<p class="set-note bad" role="alert">{turns.error}</p>{/if}
 </section>
 
 <style>

@@ -19,6 +19,7 @@ import { chromium } from "playwright-core";
 import { routeBuild } from "./buildRoutes.mjs";
 import { announcement, authorize, exchange } from "./kittyServer.js";
 import { goTo } from "./app.mjs";
+import { writeOver } from "./settingsWords.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const repository = fileURLToPath(new URL("../..", import.meta.url));
@@ -183,6 +184,7 @@ async function open(hash, { views, routes } = {}) {
   await page.goto(new URL(`#${hash}`, base).href);
   return { page, problems, context };
 }
+const add = (section) => section.getByLabel("Add from GitHub");
 const addons = (page) => page.getByRole("region", { name: "Add-ons", exact: true });
 
 /** Holds `/api/external-modules/install` until the returned release runs, so the cover can be inspected. */
@@ -201,7 +203,7 @@ async function assertCover(page, { name, reduced = false }) {
   await cover.getByRole("status").filter({ hasText: `Downloading ${name}…` }).waitFor();
   const state = await cover.evaluate((node) => {
     const box = node.getBoundingClientRect();
-    const target = document.querySelector("form button[type=submit]")?.getBoundingClientRect();
+    const target = document.querySelector("[data-module] input")?.getBoundingClientRect();
     return {
       box: [box.x, box.y, box.width, box.height],
       viewport: [0, 0, innerWidth, innerHeight],
@@ -225,14 +227,14 @@ async function assertCover(page, { name, reduced = false }) {
 }
 
 describe("Settings → Modules → Add-ons", () => {
-  test("a repository that is not owner/repo is refused in plain words before anything is fetched", async () => {
+  test("a repository that is not owner/repo is not taken, and nothing is fetched", async () => {
     const { page, problems, context } = await open("settings/modules");
     const section = addons(page);
     const before = hits.length;
-    await section.getByRole("textbox", { name: "Add from GitHub" }).fill("just-a-name");
-    await section.getByRole("button", { name: "Add", exact: true }).click();
-    await section.getByRole("alert").filter({ hasText: "Enter the repository as owner/repo" }).waitFor();
-    assert.equal(await section.getByRole("textbox", { name: "Add from GitHub" }).getAttribute("aria-invalid"), "true");
+    await writeOver(add(section), "just-a-name");
+    await section.getByText("An add-on can read your workspace: add only what you trust.").waitFor();
+    await section.getByText("just-a-name owner/repo").waitFor();
+    assert.equal(await add(section).getAttribute("aria-invalid"), "true");
     assert.equal(hits.length, before, "an invalid name reached GitHub");
     assert.deepEqual(problems, []);
     await context.close();
@@ -242,9 +244,7 @@ describe("Settings → Modules → Add-ons", () => {
     const { page, problems, context } = await open("settings/modules");
     const section = addons(page);
     const release = await holdInstall(context);
-    await section.getByRole("textbox", { name: "Add from GitHub" }).fill("octo-org/rika-tampered");
-    const add = section.getByRole("button", { name: "Add", exact: true });
-    await add.click();
+    await writeOver(add(section), "octo-org/rika-tampered");
     const cover = await assertCover(page, { name: "octo-org/rika-tampered" });
     release();
     await cover.waitFor({ state: "hidden", timeout: 30_000 });
@@ -253,8 +253,8 @@ describe("Settings → Modules → Add-ons", () => {
     assert.doesNotMatch(await alert.innerText(), /Traceback|Exception|\bError:/);
     assert.equal(await section.locator('[data-module="rika-tampered"]').count(), 0);
     assert.ok(hits.includes("GET /repos/octo-org/rika-tampered/releases/latest"));
-    await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Add");
-    assert.ok(await add.isEnabled(), "the form stays usable after a failure");
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Add from GitHub");
+    assert.ok(await add(section).isEnabled(), "another can be written after a failure");
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -264,8 +264,7 @@ describe("Settings → Modules → Add-ons", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     const section = addons(page);
     const release = await holdInstall(context);
-    await section.getByRole("textbox", { name: "Add from GitHub" }).fill("octo-org/rika-demo");
-    await section.getByRole("button", { name: "Add", exact: true }).click();
+    await writeOver(add(section), "octo-org/rika-demo");
     const cover = await assertCover(page, { name: "octo-org/rika-demo", reduced: true });
     release();
     await cover.waitFor({ state: "hidden", timeout: 30_000 });
@@ -274,7 +273,7 @@ describe("Settings → Modules → Add-ons", () => {
     const text = await row.innerText();
     for (const fact of ["Demo", "0.1.0", "Restart to install"])
       assert.ok(text.toLowerCase().includes(fact.toLowerCase()), `${fact} is missing from the row:\n${text}`);
-    assert.match(await row.getByRole("link").first().getAttribute("title"), /octo-org\/rika-demo.*MIT/);
+    assert.match(await row.getByRole("link").first().getAttribute("title"), /octo-org\/rika-demo\s.*MIT/);
     const modules = await page.evaluate(async () =>
       (await (await fetch("/api/modules", { headers: { "X-Kitty-Secret": window.__KITTY_UI_SECRET__ } })).json()));
     const installed = modules.external.installed.find((item) => item.id === "rika-demo");
@@ -282,8 +281,8 @@ describe("Settings → Modules → Add-ons", () => {
     assert.equal(modules.restart_required, true);
     await page.getByRole("status").filter({ hasText: "Restart rika! to finish" }).waitFor();
     assert.ok(hits.some((hit) => hit.startsWith("GET /repos/octo-org/rika-demo/releases/assets/")), "the asset was downloaded");
-    assert.equal(await section.getByRole("textbox", { name: "Add from GitHub" }).inputValue(), "");
-    await page.waitForFunction(() => document.activeElement?.getAttribute("placeholder") === "owner/repo");
+    assert.equal(await add(section).inputValue(), "");
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Add from GitHub");
     assert.deepEqual(problems, []);
     await context.close();
   });

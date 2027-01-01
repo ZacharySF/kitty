@@ -6,6 +6,11 @@
   import { api, ApiError, downloadApi, type Problem, type TaskRecord } from "./api";
   import { buildStore, reloadBuild, setPreferences } from "./build.svelte";
   import { describeValue, type HistoryEntry } from "./buildCore";
+  import Act from "./settings/Act.svelte";
+  import More from "./settings/More.svelte";
+  import Row from "./settings/Row.svelte";
+  import Word from "./settings/Word.svelte";
+  import { ON_OFF, onOff, words } from "./settings/words";
 
   type Change = { path: string; before: unknown; after: unknown; restart: boolean; sensitive: boolean };
   type Preview = {
@@ -17,9 +22,7 @@
   };
   type Incoming = { text: string; source: string; preview: Preview | null; problems: Problem[]; error: string };
 
-  let url = $state("");
-  /** The import-from-link row. */
-  let linkOpen = $state(false);
+  const ANY = words({ empties: true }), LINK = words({ example: "https://…", read: (typed) => (/^https:\/\/./i.test(typed) ? typed : null), can: "a link that starts with https" });
   let fileInput = $state<HTMLInputElement>();
   let busy = $state("");
   let error = $state("");
@@ -42,11 +45,6 @@
       .catch(() => { /* The list stays as it was. */ });
     return () => { cancelled = true; };
   });
-
-  async function about(field: "name" | "author" | "description", value: string) {
-    if (value === buildStore.build[field]) return;
-    if (await setPreferences({ [field]: value })) notice = "Saved.";
-  }
 
   async function preview(text: string, source: string) {
     incoming = { text, source, preview: null, problems: [], error: "" };
@@ -76,8 +74,7 @@
     }
   }
 
-  async function fromLink(event: SubmitEvent) {
-    event.preventDefault();
+  async function fromLink(url: string) {
     if (busy) return;
     busy = "fetch";
     error = "";
@@ -90,8 +87,6 @@
       if (task.status === "failed") throw new Error(task.error || "Could not fetch that build");
       const result = task.result as { text: string; source: string };
       await preview(result.text, result.source);
-      linkOpen = false;
-      url = "";
     } catch (cause) {
       error = (cause as Error).message;
     } finally {
@@ -145,7 +140,6 @@
 </script>
 
 <section class="set-group" aria-label="Build file">
-  <div class="set-head"><h2>Build file</h2></div>
   <input bind:this={fileInput} hidden type="file" accept=".json,application/json" aria-label="Import a build file" onchange={fromFile} />
   {#if fileProblems.length}
     <div class="set-note bad" role="alert">
@@ -153,64 +147,25 @@
       <ul>{#each fileProblems as problem, index (index)}<li>Line {problem.line}, column {problem.column}: {problem.message}</li>{/each}</ul>
     </div>
   {/if}
-  <div class="set-row">
-    <span class="set-label">Your setup</span>
-    <span class="set-desc">Modules, theme and preferences</span>
-    <span class="set-end">
-      <button type="button" class="text-button" onclick={exportBuild}>Export</button>
-      <button type="button" class="button" aria-label="Open build editor" onclick={() => (buildStore.editorOpen = true)}>Edit</button>
-    </span>
-  </div>
-  <div class="set-row">
-    <span class="set-label">Import</span>
-    <span class="set-desc">Shows what changes first</span>
-    <span class="set-end">
-      <button type="button" class="text-button" aria-expanded={linkOpen} onclick={() => (linkOpen = !linkOpen)}>From a link</button>
-      <button type="button" class="button" onclick={() => fileInput?.click()}>Choose a file</button>
-    </span>
-  </div>
-  {#if linkOpen}
-    <form class="set-row" onsubmit={fromLink}>
-      <label class="set-label" for="build-link">Link</label>
-      <span class="set-end">
-        <input id="build-link" type="url" placeholder="https://" pattern="https://.*" bind:value={url} required {@attach (field) => field.focus()} />
-        <button type="submit" class="button primary" disabled={!!busy || !url}>{busy === "fetch" ? "Fetching…" : "Preview"}</button>
-      </span>
-    </form>
-  {/if}
-
+  <Row label="Build file" title="Modules, theme and preferences"><Act label="export" name="Export the build file" onact={exportBuild} />, <Act label="edit" name="Open build editor" onact={() => (buildStore.editorOpen = true)} /></Row>
+  <Row label="Import a build from"><Act label="a file" name="Import a build from a file" onact={() => fileInput?.click()} /> or from <Word name="Link to a build" value="" kind={LINK} adds onchange={fromLink} /></Row>
   {#if incoming}
     <section class="incoming" aria-label="Build to install">
-      <h3>{incoming.preview?.about.name || "Unnamed build"}{#if incoming.preview?.about.author} by {incoming.preview.about.author}{/if}</h3>
-      {#if incoming.preview?.about.description}<p>{incoming.preview.about.description}</p>{/if}
+      <h3><span class="is">{incoming.preview?.about.name || "Unnamed build"}{#if incoming.preview?.about.author} by {incoming.preview.about.author}{/if}</span></h3>
+      {#if incoming.preview?.about.description}<p class="set-note">{incoming.preview.about.description}</p>{/if}
       {#if incoming.error}
-        <div class="bad" role="alert">
+        <div class="set-note bad" role="alert">
           {incoming.error}
           {#if incoming.problems.length}<ul>{#each incoming.problems as problem, index (index)}<li>Line {problem.line}: {problem.message}</li>{/each}</ul>{/if}
         </div>
-      {:else if !incoming.preview}
-        <p role="status">Comparing with your build…</p>
-      {:else}
-        {#each incoming.preview.warnings as warning, index (index)}<p class="warn">{warning}</p>{/each}
-        {#if incoming.preview.changes.length}
-          <dl>
-            {#each incoming.preview.changes as change (change.path)}
-              <div data-path={change.path}>
-                <dt>{change.path}</dt>
-                <dd>{describeValue(change.path, change.before)} → <b>{describeValue(change.path, change.after)}</b></dd>
-                {#if change.restart || change.sensitive}<dd class="warn">{[change.sensitive && "Privacy or cost", change.restart && "Needs a restart"].filter(Boolean).join(", ")}</dd>{/if}
-              </div>
-            {/each}
-          </dl>
-        {:else}
-          <p role="status">Same as your build; installing changes nothing.</p>
-        {/if}
-        {#if sensitive}<label class="check"><input type="checkbox" bind:checked={acceptSensitive} />Also apply the privacy and cost changes</label>{/if}
+      {:else if incoming.preview}
+        {#each incoming.preview.warnings as warning, index (index)}<p class="set-note warn">{warning}</p>{/each}
+        {#each incoming.preview.changes as change (change.path)}
+          <p class="set-note" data-path={change.path}>{change.path} {describeValue(change.path, change.before)} → <span class="is">{describeValue(change.path, change.after)}</span>{#if change.restart || change.sensitive}, <span class="warn">{[change.sensitive && "privacy or cost", change.restart && "needs a restart"].filter(Boolean).join(", ")}</span>{/if}</p>
+        {:else}<p class="set-note" role="status">Same as your build; installing changes nothing.</p>{/each}
+        {#if sensitive}<Row label="Also apply the privacy and cost changes"><Word value={onOff(acceptSensitive)} kind={ON_OFF} onchange={(next) => (acceptSensitive = next === "on", true)} /></Row>{/if}
       {/if}
-      <div class="acts">
-        <button type="button" class="button" onclick={() => (incoming = null)}>Cancel</button>
-        {#if incoming.preview}<button type="button" class="button primary" disabled={!!busy} onclick={install}>{busy === "install" ? "Installing…" : "Install"}</button>{/if}
-      </div>
+      <Row>{#if incoming.preview}<Act label={busy === "install" ? "installing" : "install"} name="Install" disabled={!!busy} onact={install} />,{" "}{/if}<Act label="cancel" onact={() => (incoming = null)} /></Row>
     </section>
   {/if}
   {#if restartPrompt}<p class="set-note warn" role="status">This build changes modules. They apply after you restart rika!.</p>{/if}
@@ -221,90 +176,27 @@
   {/if}
   {#if notice}<p class="set-note" role="status">{notice}</p>{/if}
   {#if error}<p class="set-note bad" role="alert">{error}</p>{/if}
-
-  <details class="set-more">
-    <summary>More</summary>
-    <div class="set-row">
-      <label class="set-label" for="build-name">Name</label>
-      <span class="set-end"><input id="build-name" value={buildStore.build.name} maxlength="80" onchange={(event) => void about("name", event.currentTarget.value)} /></span>
-    </div>
-    <div class="set-row">
-      <label class="set-label" for="build-author">Author</label>
-      <span class="set-end"><input id="build-author" value={buildStore.build.author} maxlength="80" onchange={(event) => void about("author", event.currentTarget.value)} /></span>
-    </div>
-    <div class="set-row">
-      <label class="set-label" for="build-description">Description</label>
-      <span class="set-end"><input id="build-description" value={buildStore.build.description} onchange={(event) => void about("description", event.currentTarget.value)} /></span>
-    </div>
-    <ul class="rows" aria-label="Earlier builds">
-      {#each history as entry, index (entry.id)}
-        <li class="set-row">
-          <span class="set-label">{when(entry.saved_at)}</span>
-          <span class="set-desc">{entry.valid ? entry.name || entry.reason : "Cannot be restored"}</span>
-          <span class="set-end"><button type="button" class="text-button" disabled={!entry.valid || !!busy} aria-label={index ? `Roll back to the build saved ${when(entry.saved_at)}` : "Roll back to previous build"} onclick={() => rollback(index ? entry.id : undefined)}>Roll back</button></span>
-        </li>
-      {:else}<li class="set-row"><span class="set-desc">No earlier builds yet.</span></li>{/each}
-    </ul>
-  </details>
 </section>
+<More>
+  <section class="set-group" aria-label="About this build">
+    <Row label="Build name"><Word value={buildStore.build.name} kind={ANY} max={80} onchange={(name) => setPreferences({ name })} /></Row>
+    <Row label="Author"><Word value={buildStore.build.author} kind={ANY} max={80} onchange={(author) => setPreferences({ author })} /></Row>
+    <Row label="Description"><Word value={buildStore.build.description} kind={ANY} onchange={(description) => setPreferences({ description })} /></Row>
+  </section>
+  <section class="set-group" aria-label="Earlier builds">
+    {#if history.length}
+      <h2>Earlier builds</h2>
+      <ul>
+        {#each history as entry, index (entry.id)}
+          <li><Row label={when(entry.saved_at)}><span class="is">{entry.valid ? entry.name || entry.reason : "cannot be restored"}</span>{#if entry.valid}, <Act label="roll back" name={index ? `Roll back to the build saved ${when(entry.saved_at)}` : "Roll back to previous build"} disabled={!!busy} onact={() => rollback(index ? entry.id : undefined)} />{/if}</Row></li>
+        {/each}
+      </ul>
+    {:else}<Row label="Earlier builds"><span class="is">none yet</span></Row>{/if}
+  </section>
+</More>
 
 <style>
-  ul:not(.rows) {
-    margin: 4px 0 0;
-    padding-left: 1.2rem;
-  }
   .incoming {
-    display: grid;
-    gap: 8px;
-    margin: 0 calc(-1 * var(--br-panel-p));
-    padding: 12px var(--br-panel-p);
-    border-top: 1px solid var(--hairline);
-    color: var(--muted);
-    font-size: var(--fs-control);
-  }
-  .incoming h3 {
-    margin: 0;
-    color: var(--ink);
-  }
-  .incoming p,
-  dl,
-  dd {
-    margin: 0;
-  }
-  dl > div {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px 14px;
-    padding: 7px 0;
-    border-top: 1px solid var(--hairline);
-    overflow-wrap: anywhere;
-  }
-  dt {
-    min-width: 190px;
-    color: var(--ink);
-  }
-  dd b {
-    color: var(--ink);
-    font-weight: 500;
-  }
-  dd.warn {
-    margin-left: auto;
-  }
-  .warn {
-    color: var(--warning);
-  }
-  .bad {
-    color: var(--error);
-  }
-  .check {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    color: var(--ink);
-  }
-  .acts {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
+    padding-block: 0.9em;
   }
 </style>

@@ -2,7 +2,11 @@
   import { untrack } from "svelte";
   import { api } from "../api";
   import { activeModules } from "../modules.svelte";
-  import Select from "../ui/Select.svelte";
+  import Act from "../settings/Act.svelte";
+  import Row from "../settings/Row.svelte";
+  import { Turns } from "../settings/turns.svelte";
+  import Word from "../settings/Word.svelte";
+  import { choices } from "../settings/words";
   import { downloadLabel, voiceEnabled } from "./rika";
   import { rika } from "./session.svelte";
 
@@ -18,70 +22,38 @@
     downloading: { received: number; total: number } | null;
     speech: string | null;
   };
-  let voice = $state<Voice | null>(null);
-  let error = $state("");
-  let busy = $state(false);
+  let voice = $state.raw<Voice | null>(null);
+  const turns = new Turns();
   const progress = $derived(rika.model ?? voice?.downloading ?? null);
-  const size = (bytes: number) => `${Math.round(bytes / 1_000_000)} MB`;
-
-  async function load() {
-    try {
-      voice = await api<Voice>("/rika/voice");
-    } catch (cause) {
-      error = (cause as Error).message;
-    }
-  }
+  const MODEL = $derived(choices(voice?.models.map(({ id, label }) => ({ value: id, label })) ?? []));
+  const load = () => turns.run("load", async () => { voice = await api<Voice>("/rika/voice"); });
   // Without the voice module Rika is text only and there is nothing to set.
   const voiceOn = $derived(voiceEnabled(activeModules));
   $effect(() => { if (voiceOn) untrack(load); });
   // A finished download (the session clears its progress) shows the model as installed.
   $effect(() => {
-    if (!rika.model && voice?.downloading) void load();
+    if (!rika.model && voice?.downloading) untrack(load);
   });
-
-  async function choose(model: string) {
-    busy = true;
-    error = "";
-    try {
-      voice = await api<Voice>("/rika/voice", { model });
-    } catch (cause) {
-      error = (cause as Error).message;
-    } finally {
-      busy = false;
-    }
-  }
-  async function download() {
-    busy = true;
-    error = "";
-    try {
-      await api("/rika/voice/model", {});
-      await load();
-    } catch (cause) {
-      error = (cause as Error).message;
-    } finally {
-      busy = false;
-    }
+  const choose = (model: string) => turns.run("model", async () => { voice = await api<Voice>("/rika/voice", { model }); });
+  const download = () => turns.run("download", async () => {
+    await api("/rika/voice/model", {});
+    voice = await api<Voice>("/rika/voice");
+  });
+  function size(id: string) {
+    const model = voice?.models.find((one) => one.id === id);
+    return model && !model.installed ? `${Math.round(model.size / 1_000_000)} MB to download.` : "";
   }
 </script>
 
 {#if voiceOn}<section class="set-group" aria-label="Voice">
-  <div class="set-head"><h2>Voice</h2></div>
   {#if voice}
-    <div class="set-row">
-      <span class="set-label">Hears you with</span>
-      <span class="set-end">
-        {#if voice.engine === "demo"}A sample in this demo
-        {:else}
-          {#if progress}<span role="status">Downloading, {downloadLabel(progress.received, progress.total)}</span>
-          {:else if !voice.installed}<button type="button" class="text-button" disabled={busy} onclick={download}>Download now</button>{/if}
-          <Select label="Speech model" kind="list" value={voice.model} disabled={busy} options={voice.models.map((item) => ({ value: item.id, label: item.label, hint: item.installed ? "Downloaded" : size(item.size) }))} onchange={(model) => void choose(model)} />
-        {/if}
-      </span>
-    </div>
-    <div class="set-row">
-      <span class="set-label">Speaks with</span>
-      <span class="set-end words">{voice.speech ?? "Nothing yet: install Piper or espeak-ng"}</span>
-    </div>
-  {:else if !error}<p class="set-note" role="status">Loading…</p>{/if}
-  {#if error}<p class="set-note bad" role="alert">{error}</p>{/if}
+    <Row label="Hears you with">
+      {#if voice.engine === "demo"}<span class="is">a sample in this demo</span>
+      {:else}
+        <Word name="Speech model" value={voice.model} kind={MODEL} note={size} onchange={choose} />{#if progress}, <span class="is" role="status">downloading, {downloadLabel(progress.received, progress.total)}</span>{:else if !voice.installed}, <Act label="download now" title={size(voice.model)} disabled={!!turns.busy} onact={download} />{/if}
+      {/if}
+    </Row>
+    <Row label="Speaks with"><span class="is">{voice.speech ?? "nothing yet: install Piper or espeak-ng"}</span></Row>
+  {/if}
+  {#if turns.error}<p class="set-note bad" role="alert">{turns.error}</p>{/if}
 </section>{/if}

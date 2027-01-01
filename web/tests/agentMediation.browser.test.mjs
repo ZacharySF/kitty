@@ -146,39 +146,38 @@ const agentsPage = async (page) => {
   await sessionsOf(page).getByRole("button", { name: "omp-3f2a91c4" }).waitFor();
   return page.locator('[data-settings-page="agents"]');
 };
-/** The rules, opened from More. */
+/** The rules, under more. */
 const rulesOf = async (page) => {
   const agents = await agentsPage(page);
-  await agents.getByText("More", { exact: true }).click();
+  await agents.getByRole("button", { name: "more", exact: true }).click();
   return agents.getByRole("region", { name: "Rules", exact: true });
 };
 const badge = (scope, label) => scope.getByRole("img", { name: `Guarantee: ${label}`, exact: true });
 
-test("Settings → Agents: what agents may do in words, the sessions, and the rules under More", async () => {
+test("Settings → Agents: what agents may do in words, the sessions, and the rules under more", async () => {
   const { page, problems, context } = await open("settings/agents");
   const agents = await agentsPage(page);
   const may = agents.getByRole("region", { name: "What agents may do" });
-  assert.deepEqual((await may.getByRole("listitem").innerText()).split("\n").filter(Boolean), ["Notes", "Read and write"]);
+  assert.equal((await may.getByRole("listitem").innerText()).trim(), "Notes read and write");
   assert.equal(await may.getByRole("note").count(), 0, "a fully guarded computer warns");
   const rows = sessionsOf(page).getByRole("listitem");
   assert.equal(await rows.count(), 3);
-  assert.match(await rows.nth(0).innerText(), /omp-3f2a91c4[\s\S]*Confined/);
-  assert.match(await rows.nth(1).innerText(), /Unconfined, attribution only/);
-  assert.match(await rows.nth(2).innerText(), /Refused/);
+  assert.match(await rows.nth(0).innerText(), /omp-3f2a91c4[\s\S]*confined/);
+  assert.match(await rows.nth(1).innerText(), /unconfined, attribution only/);
+  assert.match(await rows.nth(2).innerText(), /refused/);
 
   const rules = await rulesOf(page);
   const editor = rules.getByRole("textbox", { name: "Rules (YAML)" });
   assert.equal(await editor.inputValue(), SOURCE);
-  await rules.getByText("Version 1", { exact: true }).waitFor();
+  await rules.getByText("version 1", { exact: true }).waitFor();
   await editor.fill(`${SOURCE}# edited\n`);
-  await rules.getByText("Version 1, edited").waitFor();
+  await rules.getByText("version 1, edited").waitFor();
   await agents.getByText("230 rows").waitFor();
   await agents.getByText("Linux 7.2.5, Landlock ABI 10").waitFor();
   await rules.getByRole("button", { name: "Purposes", exact: true }).click();
-  await page.getByRole("dialog", { name: "Purposes" }).getByText("Quick notes").waitFor();
-  await page.keyboard.press("Escape");
+  await rules.getByLabel("Purposes", { exact: true }).getByText("Quick notes").waitFor();
   await rules.getByRole("button", { name: "Tools", exact: true }).click();
-  await page.getByRole("dialog", { name: "Tools" }).getByText("append_blocks").waitFor();
+  await rules.getByText("append_blocks").waitFor();
   assert.deepEqual(problems, []);
   await context.close();
 });
@@ -265,7 +264,7 @@ test("End asks first: Cancel keeps the session, End session revokes it", async (
   assert.deepEqual(backend.posts.at(-1), { path: "/api/agents/sessions/end", body: { id: "omp-3f2a91c4" } });
   await drawer.locator(".state", { hasText: "Ended" }).waitFor();
   assert.equal(await drawer.getByRole("button", { name: "End", exact: true }).count(), 0, "an ended session still offers End");
-  assert.match(await sessionsOf(page).getByRole("listitem").first().innerText(), /Ended/);
+  assert.match(await sessionsOf(page).getByRole("listitem").first().innerText(), /ended/);
   // Refused sessions never offered End.
   await agents.getByRole("button", { name: "claude-c41e9a07", exact: true }).click();
   const refused = page.getByRole("dialog", { name: "claude-c41e9a07" });
@@ -275,7 +274,7 @@ test("End asks first: Cancel keeps the session, End session revokes it", async (
   await context.close();
 });
 
-test("Simulate lists the flips; Apply is enabled only after simulating that exact source, and confirms", async () => {
+test("Simulate lists the flips; Apply is enabled only after simulating that exact source, and says what it does first", async () => {
   const { page, backend, problems, context } = await open("settings/agents");
   const policy = await rulesOf(page);
   const editor = policy.getByRole("textbox", { name: "Rules (YAML)" });
@@ -299,24 +298,22 @@ test("Simulate lists the flips; Apply is enabled only after simulating that exac
   const edited = `${draft}# and more\n`;
   await editor.fill(edited);
   assert.equal(await apply.isDisabled(), true, "Apply stayed on after the source changed");
-  await result.getByText("Edited since. Simulate again to apply.").waitFor();
+  await result.getByText(/Edited since: simulate again to apply/).waitFor();
   await editor.fill(draft);
   assert.equal(await apply.isDisabled(), false, "the simulated source is not applicable");
   await editor.fill(edited);
   await simulate.click();
   await until(() => backend.posts.at(-1)?.body?.source === edited, "the second simulation");
   await policy.getByRole("button", { name: "Apply", exact: true, disabled: false }).waitFor();
-  assert.equal(await result.getByText("Edited since. Simulate again to apply.").count(), 0);
+  assert.equal(await result.getByText(/Edited since: simulate again to apply/).count(), 0);
 
   await apply.click();
-  const confirm = page.getByRole("dialog", { name: "Apply these rules?" });
-  await confirm.getByText("Apply as version 2?").waitFor();
-  await confirm.getByText("Agents get these rules on their next access.").waitFor();
-  assert.equal(backend.posts.filter((post) => post.path === "/api/agents/policy/apply").length, 0, "applied before confirming");
-  await confirm.getByRole("button", { name: "Apply rules" }).click();
+  await policy.getByText("Agents get version 2 on their next access. 256 replayed, 2 allow → deny.").waitFor();
+  assert.equal(backend.posts.filter((post) => post.path === "/api/agents/policy/apply").length, 0, "one press applied them");
+  await page.keyboard.press("Enter");
   await policy.getByRole("status").filter({ hasText: "Version 2 applied." }).waitFor();
   assert.deepEqual(backend.posts.at(-1), { path: "/api/agents/policy/apply", body: { source: edited } });
-  assert.match(await policy.innerText(), /Version 2/);
+  assert.match(await policy.innerText(), /version 2/);
   assert.equal(await apply.isDisabled(), true, "Apply stays on after applying");
 
   // A source with problems lists them and never enables Apply.

@@ -37,11 +37,6 @@ const MEMORY = 400;
 
 type Storage = Pick<globalThis.Storage, "getItem" | "setItem">;
 
-export function clock(minutes: number): string {
-  const m = ((Math.round(minutes) % 1440) + 1440) % 1440;
-  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-}
-
 export const minuteOfDay = (date: Date) => date.getHours() * 60 + date.getMinutes();
 
 export function inQuietHours(quiet: QuietHours, minute: number): boolean {

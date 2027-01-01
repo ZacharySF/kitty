@@ -2,6 +2,10 @@
   import { api, type ExternalModule, type ModulesState, type TaskRecord } from "./api";
   import { parseRepository } from "./externalModules";
   import { moduleStore } from "./modulePicker.svelte";
+  import Act from "./settings/Act.svelte";
+  import Row from "./settings/Row.svelte";
+  import Word from "./settings/Word.svelte";
+  import { words } from "./settings/words";
 
   /**
    * Settings → Modules, add-on part: modules installed from a GitHub repository's latest
@@ -12,21 +16,19 @@
     /** A newer saved state from the backend. */
     onstate: (next: ModulesState) => Promise<void> | void;
   } = $props();
-  const uid = $props.id();
 
   /** What a status other than active says, and whether it is a failure. */
   const STATUS: Partial<Record<ExternalModule["status"], { label: string; tone: "warn" | "bad" }>> = {
-    "restart-to-install": { label: "Restart to install", tone: "warn" },
-    "restart-to-update": { label: "Restart to update", tone: "warn" },
-    "restart-to-remove": { label: "Restart to remove", tone: "warn" },
-    failed: { label: "Could not start", tone: "bad" },
+    "restart-to-install": { label: "restart to install", tone: "warn" },
+    "restart-to-update": { label: "restart to update", tone: "warn" },
+    "restart-to-remove": { label: "restart to remove", tone: "warn" },
+    failed: { label: "could not start", tone: "bad" },
   };
+  const REPOSITORY = words({ example: "owner/repo", read: parseRepository, can: "a repository on GitHub, as owner/repo" });
   const installed = $derived(modules.external?.installed ?? []);
 
   /** One operation at a time: "add", "check", or "update:<id>" / "remove:<id>". */
   let busy = $state<string | null>(null);
-  let repository = $state("");
-  let invalid = $state("");
   let addError = $state("");
   let notice = $state("");
   let updates = $state<Record<string, string>>({});
@@ -47,17 +49,10 @@
   }
   const message = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 
-  async function add(event: SubmitEvent) {
-    event.preventDefault();
-    if (busy) return;
+  async function add(repo: string) {
+    if (busy) return false;
     notice = "";
     addError = "";
-    const repo = parseRepository(repository);
-    if (!repo) {
-      invalid = "Enter the repository as owner/repo, for example octo-org/rika-demo.";
-      return;
-    }
-    invalid = "";
     busy = "add";
     moduleStore.addon = repo;
     const before = new Set(installed.map((item) => item.id));
@@ -66,7 +61,6 @@
       await onstate(next);
       const added = next.external.installed.find((item) => !before.has(item.id)) ?? next.external.installed.find((item) => item.repo === repo);
       notice = added ? `Added ${added.name} ${added.version}.` : "";
-      repository = "";
     } catch (cause) {
       addError = message(cause);
     } finally {
@@ -108,7 +102,7 @@
     }
   }
   async function remove(item: ExternalModule) {
-    if (busy || !window.confirm(`Remove ${item.name}?`)) return;
+    if (busy) return;
     busy = `remove:${item.id}`;
     rowErrors = { ...rowErrors, [item.id]: "" };
     try {
@@ -125,63 +119,27 @@
 </script>
 
 <section class="set-group" aria-label="Add-ons">
-  <div class="set-head">
-    <h2>Add-ons</h2>
-    {#if installed.length}
-      <span class="set-end">
-        {#if upToDate}<span role="status">Up to date</span>{/if}
-        <button type="button" class="button" disabled={!!busy} onclick={check}>{busy === "check" ? "Checking…" : "Check for updates"}</button>
-      </span>
-    {/if}
-  </div>
-  {#if checkError}<p class="set-note bad" role="alert">{checkError}</p>{/if}
   {#if installed.length}
-    <ul class="rows" aria-label="Installed add-ons">
+    <h2>Add-ons</h2>
+    <ul aria-label="Installed add-ons">
       {#each installed as item (item.id)}
         {@const status = STATUS[item.status]}
         {@const latest = newer(item)}
         <li data-module={item.id}>
-          <div class="set-row">
-            <a class="set-label" href={`https://github.com/${item.repo}`} target="_blank" rel="noopener noreferrer"
-              title={[item.repo, item.license && `License: ${item.license}`].filter(Boolean).join(", ")}>{item.name}</a>
-            <span class="set-desc" title={item.sha256 ? `SHA-256 ${item.sha256}` : undefined}>{item.version}</span>
-            <span class="set-end">
-              {#if status}<span class={status.tone}>{status.label}</span>{/if}
-              {#if item.status !== "restart-to-remove"}
-                {#if latest}<button type="button" class="button" disabled={!!busy} onclick={() => update(item)}>Update to {latest}</button>{/if}
-                <button type="button" class="text-button" disabled={!!busy} aria-label={`Remove ${item.name}`} onclick={() => remove(item)}>{busy === `remove:${item.id}` ? "Removing…" : "Remove"}</button>
-              {/if}
-            </span>
-          </div>
+          <Row>
+            <Act label={item.name} href={`https://github.com/${item.repo}`} title={[item.repo, item.license && `License: ${item.license}`, item.sha256 && `SHA-256 ${item.sha256}`].filter(Boolean).join("\n")} />
+            <span class="is">{item.version}</span>{#if status}, <span class={status.tone}>{status.label}</span>{/if}{#if item.status !== "restart-to-remove"}{#if latest}, <Act label={`update to ${latest}`} name={`Update ${item.name} to ${latest}`} disabled={!!busy} onact={() => update(item)} />{/if}, <Act label={busy === `remove:${item.id}` ? "removing" : "remove"} name={`Remove ${item.name}`} note="It goes when rika! restarts." disabled={!!busy} onact={() => remove(item)} />{/if}
+          </Row>
           {#if item.error}<p class="set-note bad" role="alert">{item.error}</p>{/if}
           {#if checkErrors[item.id]}<p class="set-note bad" role="alert">Could not check for updates: {checkErrors[item.id]}</p>{/if}
           {#if rowErrors[item.id]}<p class="set-note bad" role="alert">{rowErrors[item.id]}</p>{/if}
         </li>
       {/each}
     </ul>
+    <Row label="Updates">{#if upToDate}<span class="is" role="status">none</span>,{" "}{/if}<Act label={busy === "check" ? "checking" : "check now"} name="Check for updates" disabled={!!busy} onact={check} /></Row>
+    {#if checkError}<p class="set-note bad" role="alert">{checkError}</p>{/if}
   {/if}
-  <form class="set-row" onsubmit={add} novalidate>
-    <label class="set-label" for={`${uid}-repo`}>Add from GitHub</label>
-    <span class="set-end">
-      <input id={`${uid}-repo`} type="text" placeholder="owner/repo" autocomplete="off" spellcheck="false"
-        bind:value={repository} disabled={busy === "add"} aria-invalid={invalid ? "true" : undefined}
-        aria-describedby={invalid ? `${uid}-repo-invalid ${uid}-trust` : `${uid}-trust`}
-        oninput={() => { invalid = ""; addError = ""; }} />
-      <button type="submit" class="button" disabled={!!busy || !repository.trim()}>Add</button>
-    </span>
-  </form>
-  {#if invalid}<p class="set-note bad" id={`${uid}-repo-invalid`} role="alert">{invalid}</p>{/if}
+  <Row label="Add from GitHub"><Word value="" kind={REPOSITORY} note="An add-on can read your workspace: add only what you trust." adds disabled={!!busy && busy !== "add"} onchange={add} /></Row>
   {#if addError}<p class="set-note bad" role="alert">{addError}</p>{/if}
   {#if notice}<p class="set-note" role="status">{notice}</p>{/if}
-  <p class="set-note" id={`${uid}-trust`}>Add only what you trust: an add-on can read your workspace.</p>
 </section>
-
-<style>
-  a.set-label {
-    text-decoration: none;
-  }
-  a.set-label:hover {
-    text-decoration: underline;
-    text-underline-offset: 3px;
-  }
-</style>

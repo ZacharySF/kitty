@@ -3,6 +3,8 @@
   import { api } from "./api";
   import ConnectionSettings from "./ConnectionSettings.svelte";
   import type { AccountState } from "./onboarding";
+  import Act from "./settings/Act.svelte";
+  import Row from "./settings/Row.svelte";
   const GUIDE = "https://github.com/ZacharySF/kitty/blob/main/docs/GOOGLE_ONBOARDING.md";
   /** Settings → Accounts: who is signed in, then the calendars, mail and chat that are connected. */
   let account = $state<AccountState | null>(null);
@@ -29,22 +31,14 @@
 </script>
 
 <section class="set-group" aria-label="Signed in">
-  <div class="set-row">
-    <span class="set-label">Google</span>
-    <span class="set-desc">{account?.identity?.email ?? (account ? "Not connected" : "")}</span>
-    <span class="set-end">
-      {#if account?.identity}
-        <button type="button" class="button" disabled={busy} onclick={disconnect}>Disconnect</button>
-      {:else}
-        {#if account && !account.configured}<a class="text-button" href={GUIDE} target="_blank" rel="noreferrer">Setup guide</a>{/if}
-        <button type="button" class="button" aria-label="Connect Google" onclick={() => open("account")}>Connect</button>
-      {/if}
-    </span>
-  </div>
-  {#if error}<p class="set-note bad" role="alert">{error} <button type="button" class="text-button" onclick={refresh}>Retry</button></p>{/if}
+  {#if account}
+    <Row label="Google">
+      <span class="is">{account.identity?.email ?? "not connected"}</span>,
+      {#if account.identity}<Act label="disconnect" name="Disconnect Google" disabled={busy} onact={disconnect} />
+      {:else}{#if !account.configured}<Act label="setup guide" href={GUIDE} />,{" "}{/if}<Act label="connect" name="Connect Google" onact={() => open("account")} />{/if}
+    </Row>
+  {/if}
+  {#if error}<Row><span class="bad" role="alert">{error}</span>, <Act label="try again" onact={refresh} /></Row>{/if}
   <ConnectionSettings />
-  <div class="set-row">
-    <span class="set-label">Guided tour</span>
-    <span class="set-end"><button type="button" class="button" onclick={() => open("tutorial")}>Take the tour</button></span>
-  </div>
+  <Row label="Guided tour"><Act label="take it" name="Take the tour" onact={() => open("tutorial")} /></Row>
 </section>

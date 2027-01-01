@@ -44,9 +44,9 @@ export type ExternalViewId = `m/${string}/${string}`;
 export type AnyView = View | ExternalViewId;
 export type Externals = readonly ExternalView[];
 /** Pages that bring their own panes: rika! draws no header and no pane around them. */
-export const BARE: readonly AnyView[] = ["today", "study", "calendar"];
+export const BARE: readonly AnyView[] = ["today", "study", "calendar", "settings"];
 /** Pages that are nothing but themselves, to the edges of the window. */
-export const ALONE: readonly AnyView[] = ["today", "calendar"];
+export const ALONE: readonly AnyView[] = ["today", "calendar", "settings"];
 /** One navigable page, built-in or add-on. */
 export type NavItem = { id: AnyView; label: string; icon: string };
 

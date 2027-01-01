@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { startHarness, startKitty } from "./kittyServer.js";
+import { says, turn } from "./settingsWords.mjs";
 
 const repository = fileURLToPath(new URL("../..", import.meta.url));
 const PASSWORD = "Synthetic-Generated#4821Qz";
@@ -83,17 +84,17 @@ after(async () => {
 test("an empty registry lists the four family grants, none granted", async () => {
   const { page, problems, context } = await open("settings/apply-accounts");
   const panel = page.getByRole("region", { name: "Job sites", exact: true });
-  const switches = panel.getByRole("switch");
-  await switches.first().waitFor();
+  const words = panel.getByRole("combobox");
+  await words.first().waitFor();
   assert.equal(await page.getByRole("region", { name: "Employer accounts" }).count(), 0);
-  assert.deepEqual(await switches.evaluateAll((nodes) => nodes.map((node) => [node.getAttribute("aria-label"), node.getAttribute("aria-checked")])), [
-    ["Workday grant", "false"], ["Oracle Recruiting Cloud grant", "false"], ["Eightfold grant", "false"], ["iCIMS grant", "false"],
+  assert.deepEqual(await words.evaluateAll((nodes) => nodes.map((node) => [node.getAttribute("aria-label"), node.value])), [
+    ["Workday", "off"], ["Oracle Recruiting Cloud", "off"], ["Eightfold", "off"], ["iCIMS", "off"],
   ]);
   assert.deepEqual(problems, []);
   await context.close();
 });
 
-test("granting a family is one confirmed switch; registry rows show state and storage, never a password", async () => {
+test("granting a family says what it allows; registry rows show state and storage, never a password", async () => {
   seed();
   const { page, problems, context } = await open("settings/apply-accounts");
   const panel = page.getByRole("region", { name: "Job sites", exact: true });
@@ -101,35 +102,33 @@ test("granting a family is one confirmed switch; registry rows show state and st
   await rows.first().waitFor();
   assert.equal(await rows.count(), 2);
   const workday = rows.filter({ hasText: "synthetic.wd5.myworkdayjobs.com" });
-  assert.match(await workday.innerText(), /Signed in/);
-  assert.match(await workday.getAttribute("title"), /Password: standard, owner-only file/);
+  assert.match(await workday.innerText(), /signed in/);
+  assert.match(await workday.locator(".set-row").getAttribute("title"), /Password: standard, owner-only file/);
   assert.match(await workday.innerText(), /pat\.synthetic@example\.invalid/);
   const icims = rows.filter({ hasText: "careers-synthetic.icims.com" });
-  assert.match(await icims.innerText(), /Locked by the employer/);
+  assert.match(await icims.innerText(), /locked by the employer/);
   assert.equal(await icims.getAttribute("data-state"), "locked");
   // No keyring in this workspace: the owner-only file fallback is visible.
   await panel.getByRole("note").filter({ hasText: "owner-only files" }).waitFor();
 
-  let asked = "";
-  page.once("dialog", (dialog) => { asked = dialog.message(); void dialog.accept(); });
-  const toggle = panel.getByRole("switch", { name: "Workday grant" });
+  const workdayWord = panel.getByLabel("Workday", { exact: true });
+  assert.match(await workdayWord.getAttribute("title"), /https:\/\/\*\.myworkdayjobs\.com/);
+  await workdayWord.click();
+  await panel.getByText("rika! makes, uses and resets your accounts there. Submit stays yours.").waitFor();
   const saved = page.waitForResponse((response) => response.url().includes("/api/apply/accounts/grant"));
-  await toggle.click();
+  await page.keyboard.press("Enter");
   assert.equal((await saved).status(), 200);
-  assert.match(asked, /Workday sites \(https:\/\/\*\.myworkdayjobs\.com/);
-  assert.match(asked, /Submit always stays yours/);
-  await page.waitForFunction(() => document.querySelector('[aria-label="Workday grant"]')?.getAttribute("aria-checked") === "true");
+  await says(workdayWord, "on");
   const state = await kitty.request("/apply/accounts");
   assert.equal(state.grants.find((grant) => grant.family === "workday").granted, true);
 
-  // Declining the confirmation changes nothing.
-  page.once("dialog", (dialog) => void dialog.dismiss());
-  await panel.getByRole("switch", { name: "iCIMS grant" }).click();
-  assert.equal(await panel.getByRole("switch", { name: "iCIMS grant" }).getAttribute("aria-checked"), "false");
+  // Left at that sentence, nothing changes.
+  await panel.getByLabel("iCIMS", { exact: true }).click();
+  await page.keyboard.press("Escape");
+  await says(panel.getByLabel("iCIMS", { exact: true }), "off");
 
-  // Revoking needs no confirmation.
-  await toggle.click();
-  await page.waitForFunction(() => document.querySelector('[aria-label="Workday grant"]')?.getAttribute("aria-checked") === "false");
+  await turn(workdayWord);
+  await says(workdayWord, "off");
 
   assert.ok(!(await page.content()).includes(PASSWORD), "a password reached the page");
   assert.ok(!JSON.stringify(state).includes(PASSWORD), "a password reached the API");

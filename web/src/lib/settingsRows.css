@@ -1,218 +1,160 @@
-/* Settings rows, shared by Settings and Rika's page: a label at the left, its control at the right edge, a hairline
-   between rows. A `.set-group` is a hairlined card of rows that belong together; its rarer rows sit in one
-   `.set-more` fold at its end. `:root` keeps these above a component's own reset. */
+/* Settings in words: what a line is in grey, and behind it, in the page's ink, the words that can be changed (settings/Word.svelte)
+   or done (settings/Act.svelte), each with a dotted line of 2 px dots under it, every 6 px. Groups stand apart by one empty
+   line. The size is that of what it stands in. `:root` keeps these above a component's own reset. */
 :root .settings-rows {
-  container-type: inline-size;
-}
-:root .settings-rows .set-group {
-  min-width: 0;
-  padding: 0 var(--br-panel-p);
-  border: 1px solid var(--hairline);
-  border-radius: min(10px, var(--r-panel));
-}
-:root .settings-rows .set-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 46px;
-}
-:root .settings-rows .set-head h2 {
-  margin: 0;
-  font-size: var(--fs-heading);
-}
-:root .settings-rows .rows {
+  --grey: var(--subtle);
   display: grid;
+  align-content: start;
+  gap: 1.8333em;
+  min-width: 0;
+  color: var(--grey);
+  font-weight: 400;
+  line-height: 1.8333;
+}
+:root .settings-rows :is(.set-group, ul) {
+  display: block;
   min-width: 0;
   margin: 0;
   padding: 0;
-  border: 0;
   list-style: none;
+}
+:root:root .settings-rows :is(h2, h3) {
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
 }
 :root .settings-rows .set-row {
-  display: flex;
-  align-items: center;
-  gap: 6px 12px;
   min-width: 0;
-  min-height: 46px;
-  margin: 0 calc(-1 * var(--br-panel-p));
-  padding: 7px var(--br-panel-p);
-  border-top: 1px solid var(--hairline);
-  font-size: var(--fs-control);
-}
-/* No line above the first row of a card without a title. */
-:root .settings-rows .set-group > .set-row:first-child,
-:root .settings-rows .set-group > :first-child > .set-row:first-child,
-:root .settings-rows .set-group > :first-child > li:first-child > .set-row:first-child,
-:root .settings-rows .set-group > .set-more:first-child > summary,
-:root .settings-rows .module-picker > .rows:first-child > .set-row:first-of-type {
-  border-top: 0;
-}
-:root .settings-rows .set-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  flex-shrink: 0;
-  min-width: 150px;
-  color: var(--ink);
-  font-weight: 500;
-}
-:root .settings-rows .set-desc {
-  min-width: 0;
-  color: var(--muted);
-  line-height: 1.45;
   overflow-wrap: anywhere;
 }
-:root .settings-rows .set-end {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex: none;
-  gap: 12px;
-  margin-left: auto;
-  color: var(--muted);
-  white-space: nowrap;
-}
-/* Words that may be long, in the control's place. */
-:root .settings-rows .set-end.words {
-  flex: 0 1 auto;
-  text-align: right;
-  white-space: normal;
-}
-:root .settings-rows .set-end > a.text-button {
-  text-decoration: none;
-}
-/* Text fields stand in one column at the right edge. */
-:root .settings-rows .set-end > input:not([type="checkbox"], [type="time"], [type="number"]) {
-  flex: 0 1 20rem;
-  width: 20rem;
-  min-width: 0;
-}
-:root .settings-rows .set-end:has(> input:not([type="checkbox"], [type="time"], [type="number"])) {
-  flex: 0 1 auto;
-  min-width: 0;
-}
-:root .settings-rows .set-end > input:is([type="number"], .set-short) {
-  flex: none;
-  width: 8rem;
-}
-:root .settings-rows .set-note {
+:root .settings-rows :is(.set-note, .set-row > small) {
+  max-width: none;
   margin: 0;
-  padding: 8px 0 12px;
+  color: inherit;
+  font-size: 0.7084em;
+}
+:root .settings-rows .set-row > small:not(:empty) {
+  margin-left: 0.9em;
+}
+/* What is so, next to the grey that says of what. */
+:root:root .settings-rows .is {
   color: var(--muted);
-  font-size: var(--fs-label);
-  line-height: 1.45;
 }
-:root .settings-rows .set-head + .set-note {
-  padding-top: 0;
-}
-:root .settings-rows :is(.set-note, .set-desc, .set-end).bad,
-:root .settings-rows .set-end > .bad {
+:root:root .settings-rows .bad {
   color: var(--error);
 }
-:root .settings-rows :is(.set-note, .set-desc, .set-end).warn,
-:root .settings-rows .set-end > .warn {
+:root:root .settings-rows .warn {
   color: var(--warning);
 }
-/* The rarer rows of a group: a row that opens. */
-:root .settings-rows .set-more > summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 46px;
-  margin: 0 calc(-1 * var(--br-panel-p));
-  padding: 7px var(--br-panel-p);
-  border-top: 1px solid var(--hairline);
-  font: 500 var(--fs-control) / 1.3 var(--font-ui);
-  list-style: none;
-}
-:root .settings-rows .set-more > summary::-webkit-details-marker {
-  display: none;
-}
-:root .settings-rows .set-more > summary::after {
-  content: "";
-  width: 6px;
-  height: 6px;
-  margin-right: 4px;
-  border: solid currentColor;
-  border-width: 0 1.5px 1.5px 0;
-  rotate: 45deg;
-  transition: rotate var(--motion-ms, 140ms) var(--motion-ease, ease);
-}
-:root .settings-rows .set-more[open] > summary::after {
-  rotate: 225deg;
-}
-:root .settings-rows .set-switch {
+
+:root:root .settings-rows .word {
+  --dots: var(--muted);
   position: relative;
-  flex-shrink: 0;
-  width: 34px;
-  height: 18px;
-  padding: 0;
-  border: 1px solid color-mix(in srgb, var(--ink) 26%, transparent);
-  border-radius: min(5px, var(--r-panel));
-  background: var(--sunk);
+  display: inline-block;
+  max-width: 100%;
+  min-height: 0;
+  height: auto;
+  padding: 0 0 0.1em;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  background: radial-gradient(circle, var(--dots) 1px, transparent 1.25px) 0 100% / 6px 3px repeat-x;
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.2;
+  text-align: left;
+  text-decoration: none;
+  overflow-wrap: anywhere;
   cursor: pointer;
-  transition: border-color var(--motion-ms, 140ms) ease;
+  transition: none;
 }
-/* A thumb-sized target around the small switch. */
-:root .settings-rows .set-switch::after {
-  content: "";
-  position: absolute;
-  inset: -9px;
+:root:root .settings-rows .word:is(:focus-visible, :has(> input:focus)) {
+  background-image: radial-gradient(circle, var(--ink) 1.5px, transparent 1.7px);
 }
-:root .settings-rows .set-switch i {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 12px;
-  height: 12px;
-  border-radius: min(3px, var(--r-panel));
-  background: var(--muted);
-  transition: transform var(--motion-ms, 140ms) var(--motion-ease, ease), background-color var(--motion-ms, 140ms) ease;
+:root:root .settings-rows .word.marked {
+  background-color: color-mix(in srgb, var(--ink) 16%, transparent);
 }
-:root .settings-rows .set-switch[aria-checked="true"] {
-  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
-}
-:root .settings-rows .set-switch[aria-checked="true"]::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: var(--accent);
-  mask: var(--dither-half);
-}
-:root .settings-rows .set-switch[aria-checked="true"] i {
-  transform: translateX(16px);
-  background: var(--ink);
-}
-:root .settings-rows .set-switch:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-:root .settings-rows .set-switch:disabled {
-  opacity: 0.55;
+:root:root .settings-rows .word:is(:disabled, :has(> input:disabled)) {
+  opacity: 0.5;
   cursor: default;
 }
-/* Where the page is narrow (a phone, or beside Rika) the label and its control share the first line; what describes
-   them and long fields take the next one. */
-@container (max-width: 440px) {
-  :root .settings-rows .set-row {
-    flex-wrap: wrap;
+:root .settings-rows .word > .drawn {
+  white-space: pre-wrap;
+}
+/* A place to write into. */
+:root:root .settings-rows .word.empty {
+  min-width: 5em;
+}
+/* Thumbs and pointers get the whole line. */
+:root:root .settings-rows .word::after {
+  position: absolute;
+  inset: -0.28em 0;
+  content: "";
+}
+:root:root:root .settings-rows .word > input {
+  position: absolute;
+  inset: -0.28em 0;
+  z-index: 1;
+  width: 100%;
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  background: none;
+  box-shadow: none;
+  color: transparent;
+  caret-color: transparent;
+  font: inherit;
+  text-shadow: none;
+  cursor: text;
+}
+:root .settings-rows .word > input::selection {
+  background: none;
+  color: transparent;
+}
+:root .settings-rows .word i {
+  color: var(--grey);
+  font-style: normal;
+}
+:root .settings-rows .word u {
+  display: inline-block;
+  width: 2px;
+  height: 0.9em;
+  margin: 0 -1px;
+  vertical-align: -0.1em;
+  background: var(--ink);
+  animation: settings-caret 1.1s steps(2, jump-none) infinite alternate;
+}
+@keyframes settings-caret {
+  to { opacity: 0; }
+}
+/* On a phone, and wherever the words are small, the grey is a lighter one. */
+@media (max-width: 760px) {
+  :root .settings-rows {
+    --grey: var(--muted);
   }
-  :root .settings-rows .set-label {
-    flex: 1 1 25%;
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  :root .settings-rows .set-row > .set-desc {
-    order: 1;
-    flex-basis: 100%;
-  }
-  :root .settings-rows .set-end {
-    flex: 0 1 auto;
-    flex-wrap: wrap;
-    min-width: 0;
-  }
-  :root .settings-rows .set-end:has(> input:not([type="checkbox"], [type="time"], [type="number"])) {
-    flex: 1 1 100%;
-    flex-wrap: nowrap;
-  }
+}
+/* Longer writing (a reply, a rule, a build file): no box, and the ground of a marked word while it is written. */
+:root:root:root .settings-rows .set-writing {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 5.5em;
+  padding: 0.3em 0;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--ink);
+  font-size: 0.7084em;
+  line-height: 1.5;
+  resize: vertical;
+  /* All of it shows where the engine sizes fields to what is in them; elsewhere it scrolls. */
+  field-sizing: content;
+}
+:root:root:root .settings-rows .set-writing:focus {
+  background: color-mix(in srgb, var(--ink) 16%, transparent);
 }

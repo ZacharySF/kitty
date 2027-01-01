@@ -2,17 +2,20 @@
   import { untrack } from "svelte";
   import type { ModuleId, ModulesState } from "./api";
   import { buildStore } from "./build.svelte";
-  import Icon from "./Icon.svelte";
   import { USES, megabytes, moduleLine, moduleObtainable, packsOf, percent, preselect, sameSelection, totalLine, totals, wantedModules, withoutDownload } from "./modulePicker";
   import { moduleStore as store } from "./modulePicker.svelte";
+  import Act from "./settings/Act.svelte";
+  import Row from "./settings/Row.svelte";
+  import { Turns } from "./settings/turns.svelte";
+  import Word from "./settings/Word.svelte";
+  import { ON_OFF, onOff } from "./settings/words";
   import "./settingsRows.css";
 
   /**
-   * The one module picker: one row per module with what it is for, the size of a download it
-   * still needs and its switch, and one bar once there is something to save or to restart for.
-   * Saving downloads what the selection lacks first. `question` is the first run: plain answers
-   * preselect modules and only the chosen ones show until "Show all"; `fresh` starts from every
-   * module without a download instead of the saved selection.
+   * The one module picker: one line per module, on or off. In Settings a change is made at once: what it lacks is
+   * downloaded, then it is saved, and a restart finishes it. `question` is the first run: plain answers preselect modules,
+   * only the chosen ones show until "Show all", and Continue saves them together; `fresh` starts from every module without
+   * a download instead of the saved selection.
    */
   let { question = false, fresh = false, overrides = $bindable({}), onsaved }: {
     question?: boolean;
@@ -21,12 +24,10 @@
     overrides?: Partial<Record<ModuleId, boolean>>;
     onsaved: (state: ModulesState) => void | Promise<void>;
   } = $props();
-  const uid = $props.id();
-
+  const turns = new Turns();
   let answers = $state<string[]>([]);
   let showAll = $state(false);
   let failure = $state("");
-  const MODULE_ICONS: Record<string, string> = { applyai: "jobs", resume: "resumes", workspace: "notes", flashcards: "flashcards", math: "math", learnharness: "learnharness", terminal: "terminal", voice: "voice", brain: "brain" };
   const available = $derived(store.modules?.available ?? []);
   const configured = $derived(store.modules?.configured ?? []);
   const base = $derived(fresh ? withoutDownload(available, store.packs) : configured);
@@ -56,6 +57,11 @@
     // An answer speaks for its modules again, whatever their switches said.
     overrides = Object.fromEntries(Object.entries(overrides).filter(([module]) => !use.modules.includes(module as ModuleId)));
   }
+  /** In Settings: this one on or off, the others as they are. */
+  const turn = (id: ModuleId, on: boolean) => turns.run(id, async () => {
+    try { await onsaved(await store.apply(preselect(available, store.packs, configured, [], { [id]: on }))); }
+    catch (cause) { throw new Error(`Could not save modules: ${(cause as Error).message}`); }
+  });
   async function save() {
     if (!store.modules || store.busy) return;
     failure = "";
@@ -69,7 +75,7 @@
   }
 </script>
 
-<div class="module-picker settings-rows">
+<div class={["module-picker settings-rows", { question }]}>
   {#if question}
     <div class="uses" role="group" aria-label="What will you use rika! for?">
       {#each USES as use (use.id)}
@@ -78,85 +84,49 @@
     </div>
   {/if}
   {#if store.modules}
-    <fieldset class="rows" disabled={store.busy}>
-      <legend class="sr-only">Modules</legend>
+    <div class="set-group" role="group" aria-label="Modules">
       {#each rows as item (item.id)}
-        {@const on = selection.includes(item.id)}
-        {@const saved = configured.includes(item.id)}
+        {@const on = question ? selection.includes(item.id) : configured.includes(item.id)}
         {@const locked = !on && !moduleObtainable(item, store.packs)}
-        <div class="set-row" data-module={item.id}>
-          <label class="set-label" for={`${uid}-${item.id}`}><Icon name={MODULE_ICONS[item.id] ?? "atlas"} size={17} />{item.label}</label>
-          <span class="set-desc" id={`${uid}-${item.id}-about`}>{moduleLine(item)}</span>
-          <span class="set-end">
-            {#if !question && saved !== store.modules.enabled.includes(item.id)}<span class="warn">After restart</span>{/if}
-            {#if item.packs.length && !store.packs && store.packsError}<span>Not available</span>{/if}
-            {#each packsOf(item, store.packs) as pack (pack.id)}
-              {#if pack.state === "downloading" && pack.progress}
-                {@const done = percent(pack.progress)}
-                <span class="meter" role="progressbar" aria-label={`${pack.label} download`} aria-valuemin={0} aria-valuemax={100}
-                  aria-valuenow={done} aria-valuetext={`${megabytes(pack.progress.received)} of ${megabytes(pack.progress.total)}`} style:--share={done / 100}><i></i></span>
-                <output>{done}%</output>
-              {:else if pack.state === "available" || pack.state === "outdated"}
-                <span class="size">{megabytes(pack.size)}</span>
-              {:else if pack.state === "unavailable"}
-                <span>Not available</span>
-              {:else if pack.state === "installed" && !question && !on && !saved}
-                <button type="button" class="text-button" aria-label={`Remove ${pack.label} download`} onclick={() => store.remove(pack.id)}>Remove download</button>
-              {/if}
-            {/each}
-            <button type="button" class="set-switch" role="switch" id={`${uid}-${item.id}`} aria-checked={on} aria-label={item.label}
-              aria-describedby={`${uid}-${item.id}-about`} disabled={locked}
-              title={locked ? (store.packs?.index.error ?? `${item.label}'s download is not available`) : undefined}
-              onclick={() => (overrides = { ...overrides, [item.id]: !on })}><i></i></button>
-          </span>
-        </div>
+        <Row label={item.label} data-module={item.id}>
+          <Word value={onOff(on)} kind={ON_OFF} disabled={locked || (question && store.busy)} title={locked ? (store.packs?.index.error ?? `${item.label}'s download is not available`) : moduleLine(item)}
+            note={(next) => (next === "on" && !question ? `${moduleLine(item)}.` : "")}
+            onchange={(next) => (question ? (overrides = { ...overrides, [item.id]: next === "on" }, true) : turn(item.id, next === "on"))} />{#if !question && on !== store.modules.enabled.includes(item.id)}, <span class="warn">after a restart</span>{/if}{#if item.packs.length && !store.packs && store.packsError}, <span class="is">not available</span>{/if}{#each packsOf(item, store.packs) as pack (pack.id)}{#if pack.state === "downloading" && pack.progress}, <span class="is" role="progressbar" aria-label={`${pack.label} download`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent(pack.progress)} aria-valuetext={`${megabytes(pack.progress.received)} of ${megabytes(pack.progress.total)}`}>{percent(pack.progress)}%</span>{:else if pack.state === "available" || pack.state === "outdated"}, <span class="is">{megabytes(pack.size)}</span>{:else if pack.state === "unavailable"}, <span class="is">not available</span>{:else if pack.state === "installed" && !question && !on}, <Act label="remove download" name={`Remove ${pack.label} download`} onact={() => store.remove(pack.id)} />{/if}{/each}{#if question}<span class="line">{moduleLine(item)}</span>{/if}
+        </Row>
       {/each}
-    </fieldset>
-    {#if question && (showAll || rows.length < available.length)}
-      <button type="button" class="text-button more" aria-expanded={showAll} onclick={() => (showAll = !showAll)}>{showAll ? "Show only chosen" : `Show all ${available.length} modules`}</button>
-    {/if}
-    {#if failure}<p class="set-note bad" role="alert">{failure}</p>{/if}
+      {#if question && (showAll || rows.length < available.length)}
+        <Row><Act label={showAll ? "only the chosen" : `all ${available.length} modules`} name={showAll ? "Show only chosen" : `Show all ${available.length} modules`} expanded={showAll} onact={() => (showAll = !showAll)} /></Row>
+      {/if}
+    </div>
+    {#if failure || turns.error}<p class="set-note bad" role="alert">{failure || turns.error}</p>{/if}
     {#if store.packsError}<p class="set-note bad" role="alert">{store.packsError}</p>
     {:else if store.packs?.index.error && available.some((item) => packsOf(item, store.packs).some((pack) => pack.state !== "built-in" && pack.state !== "installed"))}
       <p class="set-note" role="status">Downloads: {store.packs.index.error}.</p>
     {/if}
     {#if store.modules.error}<p class="set-note bad" role="alert">Saved selection unreadable ({store.modules.error}). Saving replaces it.</p>{/if}
-    {#if question || dirty || total.downloads.length || store.busy || store.progress}
-      <div class="set-row bar">
-        <span class="total" role="status">
-          {#if store.progress}Downloading {megabytes(store.progress.received)} of {megabytes(store.progress.total)}
-          {:else if store.busy}Saving…
-          {:else}{totalLine(total) || (question ? "" : "Applies after a restart")}{/if}
-        </span>
-        <span class="set-end">
-          {#if question}
-            <button type="button" class="button primary" disabled={store.busy} onclick={save}>Continue</button>
-          {:else}
-            {#if dirty}<button type="button" class="button" disabled={store.busy} onclick={() => (overrides = {})}>Discard</button>{/if}
-            <button type="button" class="button primary" disabled={store.busy} onclick={save}>Save</button>
-          {/if}
-        </span>
+    {#if question}
+      <div class="go">
+        <span class="total" role="status">{#if store.progress}Downloading {megabytes(store.progress.received)} of {megabytes(store.progress.total)}{:else if store.busy}Saving…{:else}{totalLine(total)}{/if}</span>
+        <button type="button" class="button primary" disabled={store.busy} onclick={save}>Continue</button>
       </div>
-    {:else if store.modules.restart_required}
-      <div class="set-row bar" role="status">
-        <span>{store.restarting ? "Restarting…" : "Restart rika! to finish"}</span>
-        {#if store.desktop && !store.restarting}<span class="set-end"><button type="button" class="button primary" onclick={() => store.restart()}>Restart now</button></span>{/if}
-      </div>
+    {:else if store.modules.restart_required && !store.busy}
+      <div role="status"><Row label={store.restarting ? "Restarting…" : "Restart rika! to finish"}>{#if store.desktop && !store.restarting}<Act label="restart now" onact={() => store.restart()} />{/if}</Row></div>
     {/if}
-  {:else if !store.error}<p class="set-note" role="status">Loading modules…</p>{/if}
+  {/if}
   {#if store.error}<p class="set-note bad" role="alert">{store.error}</p>{/if}
 </div>
 
 <style>
-  .module-picker {
-    display: grid;
-    min-width: 0;
+  /* In the setup guide's small window. */
+  .question {
+    font-size: 17px;
+    line-height: 32px;
+    gap: 14px;
   }
   .uses {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-    margin-bottom: 14px;
   }
   /* An answer not chosen is still a control: a hairline outline, no fill. */
   :global(:root body) .uses .pill {
@@ -167,23 +137,18 @@
     background: var(--ink);
     color: var(--solid-void, #141414);
   }
-  .set-label {
-    cursor: pointer;
+  .line {
+    margin-left: 0.9em;
+    font-size: var(--fs-control);
   }
-  .size,
-  .total,
-  output {
-    font-variant-numeric: tabular-nums;
-  }
-  .meter {
-    width: 96px;
-  }
-  .more {
-    justify-self: start;
-    margin-top: 6px;
+  .go {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
   }
   .total {
-    min-width: 0;
-    color: var(--muted);
+    font-size: var(--fs-control);
+    font-variant-numeric: tabular-nums;
   }
 </style>

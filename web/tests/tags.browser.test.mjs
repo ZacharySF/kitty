@@ -9,6 +9,7 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { startHarness, startKitty } from "./kittyServer.js";
+import { writeOver } from "./settingsWords.mjs";
 
 let kitty;
 let vite;
@@ -118,8 +119,8 @@ test("Esc ignores a suggestion for good, also after a reload", async () => {
 
 test("Always attach tags as you write; a removed tag is never attached again", async () => {
   const { page, context, problems } = await open(await newPage("Always attach"));
-  const settings = page.getByRole("region", { name: "Tags" });
-  await settings.getByRole("button", { name: "Always attach", exact: true }).click();
+  const mode = page.getByRole("region", { name: "Tags" }).getByLabel("When a tag's keyword appears");
+  await writeOver(mode, "al");
   await until(async () => (await kitty.request("/tags")).mode === "always", "the setting is saved");
   try {
     await write(page, "Notes on event streaming");
@@ -140,7 +141,7 @@ test("Always attach tags as you write; a removed tag is never attached again", a
     const view = await tagPage(tags.kafka);
     assert.ok(!view.blocks.some((item) => item.id === id) && !view.unlinked.some((item) => item.id === id));
   } finally {
-    await settings.getByRole("button", { name: "Suggest", exact: true }).click();
+    await writeOver(mode, "su");
     await until(async () => (await kitty.request("/tags")).mode === "suggest", "the setting is back to Suggest");
   }
   assert.deepEqual(problems, []);
