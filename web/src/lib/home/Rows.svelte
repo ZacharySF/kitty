@@ -134,6 +134,11 @@
   .later .name {
     color: color-mix(in srgb, var(--ink) 55%, transparent);
   }
+  /* Lower than the name: on its baseline they would make the row higher when they come. */
+  small,
+  .acts {
+    line-height: 36px;
+  }
   small {
     flex: none;
     color: var(--muted);

@@ -213,6 +213,7 @@ test("with the pointer: tomorrow, a new name with a day, delete; each comes back
   assert.equal(await words.isVisible(), false);
   await row("Sharpen").hover();
   await words.waitFor();
+  assert.deepEqual([...new Set(await today(page).locator("li").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height)))], [44], "a row is higher than the others");
   await words.getByText("tomorrow").click();
   await gone("Sharpen");
   await page.keyboard.press("Control+z");
