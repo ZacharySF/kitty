@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { flip } from "svelte/animate";
   import { fade, fly } from "svelte/transition";
   import { still } from "../motion";
@@ -49,7 +50,7 @@
           <button type="button" class="button primary" disabled={waiting.busy} onclick={() => void waiting.send(waiting.letters)}>Send all</button>
         </div>
       </div>
-      <button type="button" class="thing-row head" aria-expanded={open} onpointerenter={() => point(true)} onclick={() => { clearTimeout(timer); open = true; }}>{lettersWord(waiting.letters.length)}</button>
+      <button type="button" class="thing-row head" aria-expanded={open} onpointerenter={() => point(true)} onclick={(event) => { clearTimeout(timer); open = true; if (!event.detail) void tick().then(focus); }}>{lettersWord(waiting.letters.length)}</button>
     </div>
   {/if}
 </div>
