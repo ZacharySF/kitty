@@ -14,6 +14,8 @@ export type Meaning =
   | { does: "open" }
   /** A focus begins, on a class when the words name one of his; `typed`, its length was in them. */
   | { does: "focus"; minutes: number; typed: boolean; subject: number | null }
+  /** The theme of that name is put on. */
+  | { does: "wear"; look: string }
   | { does: "note" };
 
 /** Only a question or Rika's name begins like this, whatever day is in it: "what did we do in math on tuesday". */
@@ -77,9 +79,10 @@ export function focusIn(text: string, minutes: number, classes: readonly { id: n
 
 /**
  * What `text` may mean, first what Enter does with it; Tab goes on to the next. `first` is the name of the first thing the
- * search found, `now` the wall time "YYYY-MM-DDTHH:MM", `focus` the focus in it (`focusIn`).
+ * search found, `now` the wall time "YYYY-MM-DDTHH:MM", `focus` the focus in it (`focusIn`),
+ * `look` the theme it is the name of.
  */
-export function meanings(text: string, first: string | undefined, now: string, focus: Extract<Meaning, { does: "focus" }> | null = null): Meaning[] {
+export function meanings(text: string, first: string | undefined, now: string, focus: Extract<Meaning, { does: "focus" }> | null = null, look: string | null = null): Meaning[] {
   if (!text.trim()) return [];
   const add = entryIn(text, now), open = first !== undefined && fits(first, text);
   const words = text.trim(), today = now.slice(0, 10);
@@ -89,14 +92,14 @@ export function meanings(text: string, first: string | undefined, now: string, f
   const entry = add ?? plain;
   const all: Meaning[] = [...(entry ? [entry] : []), { does: "ask" }, ...(open ? [{ does: "open" } as const] : []), { does: "note" }];
   const does = asks(text) ? "ask" : add ? "add" : MAY_ASK.test(words) ? "ask" : open ? "open" : plain ? "add" : "note";
-  return [...(focus ? [focus] : []), ...all.filter((one) => one.does === does), ...all.filter((one) => one.does !== does)];
+  return [...(focus ? [focus] : []), ...(look ? [{ does: "wear", look } as const] : []), ...all.filter((one) => one.does === does), ...all.filter((one) => one.does !== does)];
 }
 
 const inWords = (day: string, options: Intl.DateTimeFormatOptions) => dateAt(day).toLocaleDateString("en-US", { ...options, timeZone: "UTC" });
 /** The grey word after the caret: "Today", "Note", "Ask", "Tue 9 am", "25 min"; nothing when the first thing found opens. */
 export function meaningWord(meaning: Meaning, now: string): string {
   if (meaning.does === "focus") return `${meaning.minutes} min`;
-  if (meaning.does !== "add") return { ask: "Ask", note: "Note", open: "" }[meaning.does];
+  if (meaning.does !== "add") return { ask: "Ask", note: "Note", open: "", wear: "" }[meaning.does];
   const { day, start } = meaning.plan, near = daysApart(now.slice(0, 10), day) < 7, time = start === null ? "" : timeWord(start);
   if (day === now.slice(0, 10) && start === null) return "Today";
   return near ? [inWords(day, { weekday: "short" }), time].filter(Boolean).join(" ") : [inWords(day, { month: "short", day: "numeric" }), time].filter(Boolean).join(", ");

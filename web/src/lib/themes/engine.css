@@ -362,3 +362,61 @@ span.dot:not(.kitty-loader .dot) {
     display: none;
   }
 }
+
+/* From one look to the next (change.svelte.ts): the page as it was, and over it the page as it is. Nobody can touch a picture. */
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 700ms;
+  animation-timing-function: ease-in-out;
+}
+/* The looks' own crate goes on moving, drawn once. */
+::view-transition-old(crate) {
+  display: none;
+}
+::view-transition-new(crate) {
+  animation: none;
+}
+/* Both are cut along the same edge: what the new one lets through is never the old one. */
+:root:is([data-change="rise"], [data-change="spread"])::view-transition-old(root),
+:root:is([data-change="rise"], [data-change="spread"])::view-transition-new(root) {
+  mix-blend-mode: plus-lighter;
+}
+:root[data-change="rise"]::view-transition-old(root) {
+  animation: 1.2s ease-in-out both look-sinks;
+  mask: linear-gradient(#000 calc(100% - 170px), transparent) 0 0 / 100% calc(100vh + 170px) no-repeat;
+}
+:root[data-change="rise"]::view-transition-new(root) {
+  animation: 1.2s ease-in-out both look-rises;
+  mask: linear-gradient(transparent, #000 170px) 0 0 / 100% calc(100vh + 170px) no-repeat;
+}
+@keyframes look-rises {
+  from { mask-position: 0 100vh; }
+  to { mask-position: 0 -170px; }
+}
+@keyframes look-sinks {
+  from { mask-position: 0 0; }
+  to { mask-position: 0 calc(-100vh - 170px); }
+}
+@property --spread {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+/* t² (1.9 - 0.9 t): it gathers way and comes to the far corner without stopping short. */
+:root[data-change="spread"]::view-transition-old(root),
+:root[data-change="spread"]::view-transition-new(root) {
+  animation: 900ms linear(0, 0.0181, 0.0688, 0.1469, 0.2464, 0.3625, 0.4896, 0.6223, 0.7552, 0.8829, 1) both look-spreads;
+}
+:root[data-change="spread"]::view-transition-old(root) {
+  mask: radial-gradient(circle at var(--spread-x) var(--spread-y), transparent var(--spread), #000 calc(var(--spread) + 1px));
+}
+:root[data-change="spread"]::view-transition-new(root) {
+  clip-path: circle(var(--spread) at var(--spread-x) var(--spread-y));
+}
+@keyframes look-spreads {
+  from { --spread: 0px; }
+  to { --spread: var(--spread-far); }
+}

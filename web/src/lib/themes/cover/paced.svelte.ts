@@ -10,7 +10,7 @@ export const paced = (fps: number, seen = () => !stage.empty) => (box: Element) 
   // Not the transitions: those are short and play.
   const runs = box.getAnimations({ subtree: true }).filter((run) => run instanceof CSSAnimation);
   for (const run of runs) run.pause();
-  if (!runs.length || stage.still || !seen()) return;
+  if (!runs.length || stage.waits || !seen()) return;
   let before = performance.now();
   return onBeat(fps, () => {
     const now = performance.now(), passed = now - before;

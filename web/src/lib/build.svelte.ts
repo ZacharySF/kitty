@@ -12,8 +12,9 @@ import {
 } from "./buildCore";
 import { onLive, type LiveMessage } from "./live";
 import { applyAppearance } from "./appearance";
-import { applyBuildLook } from "./themes";
-import type { ThemeId } from "./themes/catalog";
+import { applyBuildLook, themeReady } from "./themes";
+import { getTheme, type ThemeId } from "./themes/catalog";
+import { changing, goOver, type Movement } from "./themes/change.svelte";
 import { daylight } from "./themes/daylight.svelte";
 import { desktop } from "./themes/desktopLook.svelte";
 
@@ -60,9 +61,10 @@ export function onBuildChange(listener: (next: Build, previous: Build) => void):
 }
 
 let appliedLook = "";
+let worn: ThemeId | null = null;
 let lookReady: Promise<void> = Promise.resolve();
-/** `anew`: the theme's own colours are other ones, though the build names the same theme. */
-function applyLook(anew = false) {
+/** `anew`: the theme's own colours are other ones, though the build names the same theme. `how` another theme comes. */
+function applyLook(anew = false, how: Movement = "fade") {
   applyAppearance(buildStore.build.ui.appearance);
   void setAnimations(buildStore.build.ui.animations.on);
   const look = buildStore.preview ?? buildStore.build.theme;
@@ -71,7 +73,10 @@ function applyLook(anew = false) {
   const key = JSON.stringify([look, buildStore.safe]);
   if (key === appliedLook && !anew) return;
   appliedLook = key;
-  lookReady = applyBuildLook(look, buildStore.safe);
+  const safe = buildStore.safe, { id } = getTheme(look.base), put = () => applyBuildLook(look, safe);
+  // Another theme comes slowly, once the app stands; the rest is put on at once, or with the theme that is on its way.
+  lookReady = buildStore.loaded && ((worn && id !== worn) || changing()) ? goOver({ ready: () => themeReady(id), put, how }) : put();
+  worn = id;
 }
 
 /** Settles once the look in effect has its theme's motif module (await before the first paint). */
@@ -79,12 +84,12 @@ export function lookApplied(): Promise<void> {
   return lookReady;
 }
 
-function effective(next: Build) {
+function effective(next: Build, how?: Movement) {
   const previous = buildStore.build;
   // Every key present, so readers need no fallbacks (a server build always is; this guards drafts).
   next = deepMerge(DEFAULT_BUILD, next);
   buildStore.build = next;
-  applyLook();
+  applyLook(false, how);
   for (const listener of [...changeListeners]) listener(next, previous);
 }
 
@@ -163,11 +168,11 @@ export async function loadBuild(): Promise<void> {
 /**
  * Change interface preferences (and the build's name, author or description): applied in
  * this window at once, then saved to the build file. A refused save reverts the change
- * and shows the error; resolves to whether it was saved.
+ * and shows the error; resolves to whether it was saved. `how` another theme in it comes.
  */
-export async function setPreferences(patch: PreferencePatch): Promise<boolean> {
+export async function setPreferences(patch: PreferencePatch, how?: Movement): Promise<boolean> {
   pending.push(patch);
-  effective(deepMerge(buildStore.build, patch));
+  effective(deepMerge(buildStore.build, patch), how);
   try {
     await api("/build/preferences", patch);
     pending.splice(pending.indexOf(patch), 1);
@@ -186,8 +191,8 @@ export async function setPreferences(patch: PreferencePatch): Promise<boolean> {
  * Choose the base theme (`theme.base`): applied at once, saved to the build; settles once the
  * save answered and the theme's motif module is in.
  */
-export async function setTheme(id: ThemeId): Promise<boolean> {
-  const saved = await setPreferences({ theme: { base: id } });
+export async function setTheme(id: ThemeId, how?: Movement): Promise<boolean> {
+  const saved = await setPreferences({ theme: { base: id } }, how);
   await lookApplied();
   return saved;
 }

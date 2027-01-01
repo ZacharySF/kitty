@@ -6,6 +6,7 @@
 //! GET  /api/looks/wallpaper          ->  the picture behind the windows
 //! GET  /api/looks/cover?theme=<id>   ->  the kept cover, a JPEG
 //! POST /api/looks/cover {"theme"}    ->  {"kept": true}; fetches it the one time it is missing
+//! GET, POST /api/looks/sleeve        ->  the same with a small one, 600 px wide
 //! ```
 
 mod covers;
@@ -22,6 +23,7 @@ use crate::target::Target;
 const DESKTOP: &str = "/api/looks/desktop";
 const WALLPAPER: &str = "/api/looks/wallpaper";
 const COVER: &str = "/api/looks/cover";
+const SLEEVE: &str = "/api/looks/sleeve";
 
 pub fn start(workspace: &Path, demo: bool) {
     covers::start(workspace);
@@ -30,25 +32,26 @@ pub fn start(workspace: &Path, demo: bool) {
 
 /// Whether a request is this module's.
 pub fn owns(path: &str, mutation: bool) -> bool {
-    if mutation { path == COVER } else { [DESKTOP, WALLPAPER, COVER].contains(&path) }
+    [COVER, SLEEVE].contains(&path) || (!mutation && [DESKTOP, WALLPAPER].contains(&path))
 }
 
 pub async fn answer(target: &Target, body: Option<Map<String, Value>>, head: bool) -> Result<Response<Body>, Refusal> {
     let gone = || refuse(500, "Local operation failed; inspect CLI diagnostics");
+    let size = if target.path == SLEEVE { covers::Size::Sleeve } else { covers::Size::Whole };
     if let Some(body) = body {
         let theme = match body.get("theme") {
             Some(Value::String(theme)) if body.len() == 1 => theme.clone(),
             _ => return Err(refuse(400, "Expected {theme} with a cover")),
         };
-        covers::keep(&theme).await?;
+        covers::keep(&theme, size).await?;
         return Ok(send_json(StatusCode::OK, &json!({ "kept": true }), false));
     }
-    if target.path == COVER {
+    if [COVER, SLEEVE].contains(&target.path.as_str()) {
         let theme = match target.query.as_slice() {
             [(name, theme)] if name == "theme" => theme.clone(),
             _ => return Err(refuse(400, "Expected a theme with a cover")),
         };
-        let data = tokio::task::spawn_blocking(move || covers::kept(&theme)).await.map_err(|_| gone())??;
+        let data = tokio::task::spawn_blocking(move || covers::kept(&theme, size)).await.map_err(|_| gone())??;
         return Ok(send(StatusCode::OK, data, "image/jpeg", head));
     }
     crate::ported::no_query(target)?;

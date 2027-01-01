@@ -99,6 +99,8 @@ export class RikaSession {
       this.entries.some((entry) => entry.kind === "message" && entry.role === "rika" && entry.status === "pending" &&
         !this.pending.some((approval) => String(approval.message_id) === String(entry.id))),
   );
+  /** Who may have what is being said before it is sent. */
+  private takes: ((text: string) => boolean) | undefined;
   readonly listening = $derived(this.voice.phase !== "idle");
   readonly panelVisible = $derived(this.panels > 0);
 
@@ -353,14 +355,15 @@ export class RikaSession {
   /**
    * Opens the microphone and streams it to the backend (Q3 A, Q5 A). A command is sent as
    * a spoken request when it ends; a brain dump (Q7 A) shows its live transcript in the
-   * dock, which opens by itself, and is planned when it ends.
+   * dock, which opens by itself, and is planned when it ends. What `takes` takes of a command was not meant for her.
    */
-  async listen(mode: VoiceMode, prefix = "") {
+  async listen(mode: VoiceMode, prefix = "", takes?: (text: string) => boolean) {
     // Without the voice module Rika is text only.
     if (this.listening || !voiceEnabled(activeModules)) return;
     this.error = "";
     const session = `v${Date.now().toString(36)}${this.nextVoice++}`;
     this.voice = { ...IDLE, phase: "starting", mode, session, prefix };
+    this.takes = takes;
     if (mode === "dump") this.openAuto();
     const mic = (this.mic = new Mic());
     try {
@@ -441,6 +444,7 @@ export class RikaSession {
         const { mode, prefix } = this.voice;
         this.endVoice();
         if (mode === "dump") void this.dump(event.text, event.segments, event.duration);
+        else if (this.takes?.(event.text)) break;
         else if (event.text.trim()) void this.say(`${prefix} ${event.text}`.trim(), true);
         else this.error = "Rika heard nothing; hold Space and speak";
         break;

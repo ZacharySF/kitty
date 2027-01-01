@@ -18,7 +18,7 @@
   /** Five stand there and the sixth is being drawn when the theme is put on. */
   let time = $state(5 * EVERY + 1.1);
   $effect(() => {
-    if (stage.still || stage.home || stage.empty || !cover.pieces) return;
+    if (stage.waits || stage.home || stage.empty || !cover.pieces) return;
     let before = performance.now();
     const timer = setInterval(() => {
       const now = performance.now();

@@ -42,6 +42,11 @@
   import { standsForRika } from "./rika/standIn.svelte";
   import type { Row } from "./upNext";
   import { upNext } from "./upNext.svelte";
+  import { buildStore, setTheme } from "./build.svelte";
+  import { getTheme, type ThemeId } from "./themes/catalog";
+  import { desktop } from "./themes/desktopLook.svelte";
+  import { shownThemes } from "./themes/installed";
+  import { lookNamed } from "./themes/naming";
   import { useWorkspaceContext } from "./workspaceContext.svelte";
 
   /**
@@ -80,6 +85,18 @@
     untrack(() => void upNext.load());
   });
 
+  // ------------------------------------------------------- the name of a look: it comes up behind her, the words go
+  const looks = $derived(shownThemes(buildStore.build.ui.themes.installed, getTheme(buildStore.build.theme.base).id, desktop.look));
+  /** The name as it stands there until the look is on. */
+  let named = $state<{ text: string; gone: boolean } | null>(null);
+  async function wear(look: string, text: string) {
+    draft.text = words = "";
+    const mine = (named = { text, gone: false });
+    await setTheme(look as ThemeId, "rise");
+    named = named === mine ? { text, gone: true } : named;
+    setTimeout(() => { if (named?.gone) named = null; }, 700);
+  }
+
   // ------------------------------------------------------- what is typed, and what it means
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   const now = $derived.by(() => {
@@ -95,7 +112,7 @@
     return [...all.filter(fit), ...all.filter((row) => !fit(row))].slice(0, MOST);
   });
   const focusSaid = $derived(homeFocus.minutes === null ? null : focusIn(draft.text, homeFocus.minutes, upNext.sources.calendar?.subjects ?? []));
-  const all = $derived(meanings(draft.text, rows[0]?.label, now, focusSaid));
+  const all = $derived(meanings(draft.text, rows[0]?.label, now, focusSaid, lookNamed(draft.text, looks)));
   /** Another meaning was chosen, by Tab or a press on the word. */
   let chosen = $state<Meaning["does"] | null>(null);
   const meaning = $derived(all.find((one) => one.does === chosen) ?? all[0]);
@@ -137,6 +154,7 @@
     if (!text || !means || busy || asked) return;
     wrong = "";
     if (means.does === "ask") return ask(text);
+    if (means.does === "wear") return void wear(means.look, text);
     if (means.does === "open") {
       const [first] = rows;
       draft.text = "";
@@ -217,7 +235,7 @@
     untrack(() => {
       chosen = null;
       if (asked && text !== asked.text) asked = null;
-      if (text) { done = null; wrong = ""; begun = undefined; }
+      if (text) { done = named = null; wrong = ""; begun = undefined; }
     });
   });
   // A question that was answered is done with; anything else that is typed waits for the next visit.
@@ -227,7 +245,9 @@
   /** What is heard was begun here. */
   let mine = $state(false);
   const speaking = $derived(mine && rika.voice.mode === "command");
-  const heard = $derived(mine && ["loading", "listening"].includes(rika.voice.phase));
+  /** What is heard so far is the name of a look: it stands in the line already. */
+  const names = $derived(speaking && !!lookNamed(rika.voice.partial, looks, true));
+  const heard = $derived(mine && !names && ["loading", "listening"].includes(rika.voice.phase));
   /** The dots are on their way or in their line. */
   let gathers = $state(false);
   $effect(() => { if (heard) gathers = true; });
@@ -237,10 +257,14 @@
     start: () => {
       wrong = "";
       if (!voiceEnabled(activeModules)) { wrong = "Speaking needs the Voice module. Turn it on in Settings, then restart rika!."; return; }
-      asked = done = null;
+      asked = done = named = null;
       draft.text = words = "";
       mine = true;
-      void rika.listen("command");
+      void rika.listen("command", "", (text) => {
+        const look = lookNamed(text, looks, true);
+        if (look) void wear(look, text.trim());
+        return !!look;
+      });
     },
     latch: () => rika.latch(),
     stop: () => rika.finish(),
@@ -256,12 +280,12 @@
   $effect(() => rika.subscribe((event) => {
     if (event.type !== "voice.final" || !speaking) return;
     const text = (event as { type: string; text: string }).text.trim();
-    if (!text) return;
+    if (!text || lookNamed(text, looks, true)) return;
     if (awake) words = text;
     else draft.text = text;
     asked = { text, after: last() };
   }));
-  const said = $derived(speaking && rika.voice.phase === "finishing" ? rika.voice.partial : undefined);
+  const said = $derived(speaking && (names || rika.voice.phase === "finishing") ? rika.voice.partial : undefined);
   const notice = $derived(mine && rika.model ? `Getting the voice model ready, ${downloadLabel(rika.model.received, rika.model.total)}` : wrong);
 
   // ------------------------------------------------------------------- keys
@@ -353,7 +377,7 @@
   let lettersOpen = $state(false);
   let reading = $state.raw<RikaDraft | null>(null);
   /** Nothing is typed and nothing answered: the page is his list's and what stands at the edges. */
-  const free = $derived(!(awake ? words : draft.text) && !done && !asked && !gathers && !homeFocus.shown);
+  const free = $derived(!(awake ? words : draft.text) && !done && !asked && !gathers && !named && !homeFocus.shown);
   const quiet = $derived(waiting.ready && free);
   $effect(() => { if (!quiet) lettersOpen = false; });
   function openNews({ key, job }: News) {
@@ -456,7 +480,7 @@
         {:else}
           <!-- The one you are in is this page's name. -->
           <button type="button" class="mode choice" aria-current={item.id === modes.mode.id ? "true" : undefined} data-calls-sidebar={item.id === modes.mode.id || undefined}
-            onclick={(event) => (item.id === modes.mode.id ? pane.callSidebar(!event.detail) : void useMode(item.id))}>{item.name}</button>
+            onclick={(event) => (item.id === modes.mode.id ? pane.callSidebar(!event.detail) : void useMode(item.id, event.currentTarget))}>{item.name}</button>
         {/if}
       {/each}
       <button type="button" class="icon-button" aria-label="More modes" title="Modes · Ctrl Shift M" onclick={() => (strip = "add")}><Icon name="plus" size={16} /></button>
@@ -475,7 +499,7 @@
           {#if before.length > shownRows.length}<button type="button" class="more" onclick={() => { unfolded = true; focus(); }}>{before.length - shownRows.length} more</button>{/if}
         </div>
       {/if}
-      <Line bind:this={line} bind:text={draft.text} label="Find, write down, plan or ask" steps={before.length ? ROW : SIZES} row={!!before.length} shown={done?.text ?? begun ?? (awake ? undefined : said)} away={awake || !!done || gathers || (homeFocus.shown && !draft.text && !said)}
+      <Line bind:this={line} bind:text={draft.text} label="Find, write down, plan or ask" steps={before.length ? ROW : SIZES} row={!!before.length} shown={named?.text ?? done?.text ?? begun ?? (awake ? undefined : said)} away={awake || !!done || gathers || named?.gone || (homeFocus.shown && !draft.text && !said)}
         word={meaning && !asked ? meaningWord(meaning, now) : ""} onword={() => { other(); focus(); }} onkeydown={key} />
       {#if free && after.length}
         <div class="after" data-on-art>
@@ -496,7 +520,7 @@
       <div class="talk">
         {#if blocks.length}<Answer {blocks} middle onopen={() => acts.view("rika")} />{/if}
         {#if notice}<p class="notice" role="alert" data-on-art>{notice}</p>{/if}
-        <Line bind:this={small} bind:text={words} label="Ask Rika" steps={SMALL} shown={said} middle quiet={!!asked} away={gathers} onkeydown={key} />
+        <Line bind:this={small} bind:text={words} label="Ask Rika" steps={SMALL} shown={named?.text ?? said} middle quiet={!!asked} away={gathers || named?.gone} onkeydown={key} />
       </div>
     {/if}
     <button type="button" class="cat" aria-label="Rika" aria-pressed={awake} title={awake ? "Esc" : "Ctrl R"} onclick={askRika}><Cat awake={awake || waits || heard || rika.streaming} seen={pane.active && !homeFocus.shown} /></button>

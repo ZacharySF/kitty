@@ -17,7 +17,7 @@
     return () => { made?.end(); sky = null; };
   };
   $effect(() => { if (width && height) sky?.resize(width, height, Math.max(width, height)); });
-  $effect(() => sky?.play(!stage.still && !stage.empty));
+  $effect(() => sky?.play(!stage.waits && !stage.empty));
 </script>
 
 <svelte:window bind:innerWidth={width} bind:innerHeight={height} />

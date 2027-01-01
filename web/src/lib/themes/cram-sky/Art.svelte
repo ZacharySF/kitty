@@ -6,6 +6,7 @@
   import { skyPlaces, type BlackHoleFrame, type BlackHoleJob } from "./blackhole.ts";
   import type { BlackHoleMessage } from "./blackhole.worker.ts";
   import { watchScreenSize } from "./screen.ts";
+  import { changing } from "../change.svelte";
   import { stage } from "../stage.svelte";
 
   /**
@@ -93,8 +94,10 @@
     };
   });
 
+  /** Nobody sees it, or the look before it is on its way out: it stands where it is. */
+  const waits = $derived(stage.unseen || changing());
   $effect(() => {
-    const rests = { hidden: stage.unseen };
+    const rests = { hidden: waits };
     saturnWorker?.postMessage(rests satisfies SaturnMessage);
     holeWorker?.postMessage(rests satisfies BlackHoleMessage);
   });
@@ -235,14 +238,14 @@
   // Drift and twinkle are slow: Saturn's beat moves them on instead of every frame, which costs the computer half as
   // much. While nobody sees it everything waits where it is. A tick later, when the stars just painted twinkle.
   $effect(() => {
-    const { unseen } = stage;
+    const rests = waits;
     if (!painted || stage.reduced) return;
     let stop: (() => void) | undefined;
     queueMicrotask(() => {
       const all = box?.getAnimations({ subtree: true }) ?? [], slow = all.filter((run) => !run.id);
       // A shooting star and a comet pass at the screen's own rate.
-      for (const run of all) if (run.id && !unseen) run.play(); else run.pause();
-      if (unseen) return;
+      for (const run of all) if (run.id && !rests) run.play(); else run.pause();
+      if (rests) return;
       let before = performance.now();
       stop = onBeat(TURN.fps, () => {
         const now = performance.now(), passed = now - before;
