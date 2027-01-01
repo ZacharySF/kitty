@@ -104,6 +104,10 @@ tool again and do not guess.
 When the user states a lasting preference (how they like things done from now on), call remember_preference \
 with it in one short sentence.
 
+When the answer to when, where or which is something in the user's calendar, on a note page or among the jobs, find \
+its ids and end with show: the app brings up the place with that lit, and no words are needed. Use words when \
+something has to be worked out, compared or explained, and on the user's phone.
+
 You can fill job applications: prepare_applications opens each named job's form in Firefox, fills it and stops \
 before Submit. tailor_resume gives a job its own copy of a resume, and suggest_resume_line leaves a wording \
 beside a line for the user to use or dismiss; claim only what that line's facts say. The user always submits; never say an \
@@ -454,7 +458,6 @@ class Rika:
                     self._turn(conn, job)
                 except Exception:  # noqa: BLE001 - one broken turn must not stop Rika
                     log.exception("Rika's turn failed")
-                finally:
                     self.presence.end(job.work)
 
     def _turn(self, conn, job: _Job) -> None:
@@ -483,6 +486,8 @@ class Rika:
                                      cost_usd=turn.cost if turn.charged else None, **self._usage(turn))
         if not turn.failed:
             self._remember(turn)
+        # Before the page hears of it, so that what it says it has seen is this.
+        self.presence.end(job.work)
         self.hub.publish({"type": "message", "message": final})
 
     def _request(self, turn: _Turn, available: dict) -> None:
@@ -745,8 +750,8 @@ class Rika:
                                       reversible=tool.reversible and result.undo is not None, undo=result.undo)
             self.hub.publish({"type": "action", "action": action})
         if result.client is not None:
-            # Only the window that asked follows it.
-            self.hub.publish({**result.client, "reply_to": turn.job.user_id})
+            # What she shows comes up only in the window that asked.
+            self.hub.publish({**result.client, "reply_to": turn.job.user_id} if name == "show" else result.client)
         try:
             with self.app.mutation_lock:
                 followups.after_call(turn.conn, tool.name, result.data)
