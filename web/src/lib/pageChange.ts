@@ -137,9 +137,13 @@ export function changePage(main: HTMLElement, view: HTMLElement, pressed: Elemen
     next.animate({ opacity: [0, 1] }, { ...COMES, easing: "ease-in-out", fill: "backwards" });
     if (!word) { drop(); return; }
     const since = performance.now();
+    let was: number | undefined;
     (function find() {
       const name = nameIn(next), to = name ? wordOf(name) : next.getAttribute("data-view") === "today" ? caretIn(next) : null;
-      if (!to) {
+      // A page puts its list's button before its name right after it came: only a name that holds still is where it will be.
+      const holds = to && to.x === was;
+      was = to?.x;
+      if (!to || !holds) {
         if (performance.now() - since > LATE || !next.isConnected) return drop();
         if (!walker) {
           stand(word);

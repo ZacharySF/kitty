@@ -17,6 +17,13 @@ const watch = (page) => page.evaluate(() => {
       if (node.classList?.contains("page-goes")) window.went += 1;
     }
   }).observe(document.querySelector(".shell"), { childList: true });
+  // Where the word was last, and where the page's name is.
+  const left = (element) => { const range = document.createRange(); range.selectNodeContents(element); return range.getBoundingClientRect().left; };
+  (function look() {
+    const word = document.querySelector(".walking-word > span:last-child"), name = document.querySelector("main:not(.page-goes) .page-head [data-calls-sidebar]");
+    if (word && name) window.ended = [word.getBoundingClientRect().left, left(name)];
+    requestAnimationFrame(look);
+  })();
 });
 const nothingLeft = (page) => page.waitForFunction((left) => !document.querySelector(left), LEFT, { timeout: 5000 });
 const name = (page) => page.locator("main:not(.page-goes) .page-head [data-calls-sidebar]");
@@ -38,6 +45,8 @@ test("the word pressed in the sidebar becomes the page's name, the page takes ke
   assert.equal(await page.evaluate(() => document.activeElement?.closest("main:not(.page-goes)")?.id), "main-content", "the new page did not take the keys");
   await nothingLeft(page);
   assert.equal((await page.evaluate(() => window.walked)).at(-1), "Goals > Goals");
+  const [word, title] = await page.evaluate(() => window.ended);
+  assert.ok(Math.abs(word - title) < 3, `the word ended at ${word}, the name stands at ${title}`);
   assert.equal(await shows(name(page)), "1", "the page's name stayed hidden");
   // Another page pressed on the way: one word, and it ends as the last one's name.
   await bar(page);
